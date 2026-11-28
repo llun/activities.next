@@ -1,0 +1,58 @@
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_9f8862ce16f61a 8,26,59
+  s_f193227df3df34::t_05804d44e819d3 216-323,1464-1467
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_add477944f931c 39-43,47,163,720-724,749-753,761-765,776-780
+  s_f193227df3df34::t_b72aa2c31218c5 159-162,687-719,725-748,754-760,766-775,781,784-805
+  s_f193227df3df34::t_f43715f35a4a8e 782-783
+  s_f193227df3df34::t_de031fe71eb971 806-807
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_c9665be0b09b80 263-271
+lib/services/pds/keys.ts
+  s_f193227df3df34::t_f43715f35a4a8e 51-57,68
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_652918ebe01098 1275-1284,1792
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_f43715f35a4a8e 672
+  s_f193227df3df34::t_c9665be0b09b80 215-221,316-319
+  s_f193227df3df34::t_512a481f022493 533,578-603,621-628,643,647,658,664-671,673-713,727,734-752
+  s_f193227df3df34::t_08fa6ee7c5c0ca 56-60,72,323-324,328-330,856
+  s_f193227df3df34::t_dc9323314b7ce9 237-251,514,618,640-642,645,649,651-654,656-657
+  s_f193227df3df34::t_655b1489c43778 644,646,648,650,655
+  s_f193227df3df34::t_1cccda14556a77 527-532,753
+migrations/names.ts
+  s_f193227df3df34::t_652918ebe01098 38,40
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_fdf939cb2ccbae 387
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_05804d44e819d3 94-113,291-307
+migrations/schema.sql
+  s_f193227df3df34::t_652918ebe01098 1334-1343,2241-2248
+  s_f193227df3df34::t_aae82850449778 2249
+lib/database/domains/pds/pendingAccountsMigration.test.ts
+  s_f193227df3df34::t_0e4dbab5f6c509 1-30
+lib/database/domains/pds/pds.test.ts
+  s_f193227df3df34::t_0e4dbab5f6c509 2052-2120
+migrations/20261128150000_add_pds_pending_accounts.ts
+  s_f193227df3df34::t_652918ebe01098 1-37
+migrations/index.ts
+  s_f193227df3df34::t_652918ebe01098 39,85,87
+lib/database/domains/blueskyAccount/blueskyAccount.test.ts
+  s_f193227df3df34::t_b37b0494f06498 551-586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "006cc4239b494c12cbf6eddd6c2c64c10bcb7672",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
