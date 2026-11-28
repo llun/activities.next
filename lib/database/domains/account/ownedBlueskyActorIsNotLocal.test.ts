@@ -244,6 +244,39 @@ describe('an account-owned Bluesky actor is not a local profile', () => {
     })
   })
 
+  it('keeps a keyed accountless signer on another domain out of the local and pending lists', async () => {
+    const signerId = 'https://second.llun.test/users/__instance__'
+    await db
+      .insertInto('actors')
+      .values({
+        id: signerId,
+        username: '__instance__',
+        domain: 'second.llun.test',
+        accountId: null,
+        publicKey: 'public-key',
+        privateKey: 'private-key',
+        settings: JSON.stringify({
+          followersUrl: `${signerId}/followers`,
+          inboxUrl: `${signerId}/inbox`,
+          sharedInboxUrl: 'https://second.llun.test/inbox'
+        }),
+        createdAt: new Date(2_500_000),
+        updatedAt: new Date(2_500_000)
+      })
+      .execute()
+    try {
+      for (const params of [{ local: true }, { pending: true }]) {
+        const ids = (await database.getAdminAccounts(params)).map(
+          (record) => record.actor.id
+        )
+        expect(ids).toContain(LOCAL_ID)
+        expect(ids).not.toContain(signerId)
+      }
+    } finally {
+      await db.deleteFrom('actors').where('id', '=', signerId).execute()
+    }
+  })
+
   it('is never the instance contact account', async () => {
     expect(await database.getInstanceAdminActorId()).toBe(LOCAL_ID)
   })

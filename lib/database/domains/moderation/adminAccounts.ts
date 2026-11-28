@@ -114,7 +114,11 @@ export const getAdminAccounts = async (
       )
     )
 
-  if (local) query = query.where(isLocalActor)
+  // Local is a profile this server hosts AND has an account: a keyed but
+  // accountless signer on a domain other than the primary one is neither.
+  if (local) {
+    query = query.where(isLocalActor).where('actors.accountId', 'is not', null)
+  }
   if (remote) query = query.where((eb) => eb.not(isLocalActor(eb)))
   if (active) {
     query = query
@@ -127,7 +131,12 @@ export const getAdminAccounts = async (
   // left join would make `accounts.approvedAt IS NULL` true for every remote
   // actor (they have no account row), wrongly listing them all as pending.
   if (pending) {
-    query = query.where(isLocalActor).where('accounts.approvedAt', 'is', null)
+    query = query
+      .where(isLocalActor)
+      // The account must have joined: an unmatched row reads approvedAt as
+      // NULL too.
+      .where('accounts.id', 'is not', null)
+      .where('accounts.approvedAt', 'is', null)
   }
   if (disabled) query = query.where('accounts.disabledAt', 'is not', null)
   if (silenced) query = query.where('actors.silencedAt', 'is not', null)
