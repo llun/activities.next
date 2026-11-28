@@ -385,3 +385,9 @@ CREATE INDEX "pds_record_blobs_did_blob_cid_idx" on "pds_record_blobs" ("did", "
 CREATE UNIQUE INDEX "pds_repos_handle_live_unique" on "pds_repos" ("handle") where "status" <> 'deleted' and "handle" is not null;
 CREATE TABLE IF NOT EXISTS "pds_preferences" ("did" varchar(255) primary key, "preferences" text not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
 CREATE TABLE IF NOT EXISTS "pds_pending_accounts" ("actorId" varchar(255) primary key, "did" varchar(255) not null unique, "domain" varchar(255) not null, "handle" varchar(253) not null unique, "signingKey" text not null, "plcOperation" text not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE TABLE IF NOT EXISTS "pds_app_passwords" ("id" varchar(36) primary key, "did" varchar(255) not null, "name" varchar(64) not null, "prefix" varchar(4) not null, "passwordHash" varchar(255) not null, "privileged" boolean default false not null, "createdAt" datetime default CURRENT_TIMESTAMP not null, "lastUsedAt" datetime);
+CREATE UNIQUE INDEX "pds_app_passwords_did_name_unique" on "pds_app_passwords" ("did", "name");
+CREATE INDEX "pds_app_passwords_did_prefix_idx" on "pds_app_passwords" ("did", "prefix");
+CREATE TABLE IF NOT EXISTS "pds_sessions" ("id" varchar(36) primary key, "did" varchar(255) not null, "appPasswordId" varchar(36) not null, "currentRefreshJti" varchar(64) not null unique, "previousRefreshJti" varchar(64), "previousRefreshGraceExpiresAt" datetime, "createdAt" datetime default CURRENT_TIMESTAMP not null, "refreshedAt" datetime, "expiresAt" datetime not null);
+CREATE INDEX "pds_sessions_did_idx" on "pds_sessions" ("did");
+CREATE INDEX "pds_sessions_app_password_id_idx" on "pds_sessions" ("appPasswordId");

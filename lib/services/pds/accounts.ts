@@ -834,9 +834,12 @@ export const deactivateHostedBlueskyAccount = async ({
   await writeLiveRepo(database, repo.did, async (current) => {
     const currentMovedTo = getMovedToHost(current)
     if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
+    // Signed-in Bluesky apps are signed out; app passwords stay for turning
+    // back on.
     const changed = await database.updatePdsRepoStatus({
       did: repo.did,
-      status: 'deactivated'
+      status: 'deactivated',
+      revokeCredentials: 'sessions'
     })
     if (!changed) return false
     await database.appendPdsEvent({

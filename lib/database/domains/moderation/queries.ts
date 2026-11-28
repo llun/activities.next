@@ -323,6 +323,18 @@ const listAccountActorIds = async (trx: Db, accountId: string) =>
       .execute()
   ).flatMap((row) => (row.id ? [row.id] : []))
 
+// Ends the Bluesky app sessions of these actors' hosted repos; their app
+// passwords stay for when the block is lifted.
+const deletePdsSessionsForActors = async (trx: Db, actorIds: string[]) => {
+  if (actorIds.length === 0) return
+  await trx
+    .deleteFrom('pds_sessions')
+    .where('did', 'in', (eb) =>
+      eb.selectFrom('pds_repos').select('did').where('actorId', 'in', actorIds)
+    )
+    .execute()
+}
+
 /**
  * Applies a moderation action and everything that must land with it — the
  * actor/account state change, the session wipe for suspend/disable, the
@@ -357,6 +369,7 @@ export const applyModerationAction = async (
         if (accountId) {
           await deleteAllAccountSessions(trx, { accountId })
         }
+        await deletePdsSessionsForActors(trx, [targetActorId])
         await appendPdsAccountStatusEvent(trx, {
           actorId: targetActorId,
           active: false,
@@ -392,10 +405,12 @@ export const applyModerationAction = async (
           sensitized: false
         })
         break
-      case 'disable':
+      case 'disable': {
         await setAccountDisabled(trx, { accountId: accountId!, disabled: true })
         await deleteAllAccountSessions(trx, { accountId: accountId! })
-        for (const actorId of await listAccountActorIds(trx, accountId!)) {
+        const disabledActorIds = await listAccountActorIds(trx, accountId!)
+        await deletePdsSessionsForActors(trx, disabledActorIds)
+        for (const actorId of disabledActorIds) {
           await appendPdsAccountStatusEvent(trx, {
             actorId,
             active: false,
@@ -403,6 +418,7 @@ export const applyModerationAction = async (
           })
         }
         break
+      }
       case 'enable':
         await setAccountDisabled(trx, {
           accountId: accountId!,

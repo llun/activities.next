@@ -1247,6 +1247,17 @@ export interface Passkey {
   userId: string
 }
 
+export interface PdsAppPasswords {
+  createdAt: WithDefault<Timestamp>
+  did: string
+  id: string
+  lastUsedAt: Nullable<Timestamp>
+  name: string
+  passwordHash: string
+  prefix: string
+  privileged: WithDefault<boolean>
+}
+
 export interface PdsBlobs {
   cid: string
   createdAt: WithDefault<Timestamp>
@@ -1317,6 +1328,18 @@ export interface PdsRepos {
   signingKeyDid: string
   status: WithDefault<string>
   updatedAt: WithDefault<Timestamp>
+}
+
+export interface PdsSessions {
+  appPasswordId: string
+  createdAt: WithDefault<Timestamp>
+  currentRefreshJti: string
+  did: string
+  expiresAt: Timestamp
+  id: string
+  previousRefreshGraceExpiresAt: Nullable<Timestamp>
+  previousRefreshJti: Nullable<string>
+  refreshedAt: Nullable<Timestamp>
 }
 
 export interface PollAnswers {
@@ -1786,6 +1809,7 @@ export interface DB {
   oauthRefreshToken: OauthRefreshToken
   oauthResource: OauthResource
   passkey: Passkey
+  pds_app_passwords: PdsAppPasswords
   pds_blobs: PdsBlobs
   pds_blocks: PdsBlocks
   pds_events: PdsEvents
@@ -1794,6 +1818,7 @@ export interface DB {
   pds_record_blobs: PdsRecordBlobs
   pds_records: PdsRecords
   pds_repos: PdsRepos
+  pds_sessions: PdsSessions
   poll_answers: PollAnswers
   poll_choices: PollChoices
   poll_voters: PollVoters

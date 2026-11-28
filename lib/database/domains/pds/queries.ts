@@ -4,9 +4,11 @@ import type {
   AppendPdsEventParams,
   CommitPdsRepoWriteParams,
   CommitPdsRepoWriteResult,
+  CreatePdsAppPasswordParams,
   CreatePdsBlobParams,
   CreatePdsPendingAccountResult,
   CreatePdsRepoParams,
+  CreatePdsSessionParams,
   GetPdsPreferencesParams,
   GetPdsRepoByHandleParams,
   GetPdsRepoParams,
@@ -18,6 +20,8 @@ import type {
   ListPdsEventsParams,
   ListPdsRecordsParams,
   ListPdsReposParams,
+  PdsAppPassword,
+  PdsAppPasswordSummary,
   PdsBlob,
   PdsBlock,
   PdsEvent,
@@ -28,8 +32,10 @@ import type {
   PdsRecord,
   PdsRepo,
   PdsRepoStatus,
+  PdsSession,
   PutPdsBlocksParams,
   PutPdsPreferencesParams,
+  RotatePdsSessionRefreshParams,
   UpdatePdsRepoHeadParams,
   UpdatePdsRepoIdentityParams,
   UpsertPdsRecordParams
@@ -41,11 +47,13 @@ import {
   isInTransaction
 } from '@/lib/database/kysely'
 import type {
+  PdsAppPasswords,
   PdsBlobs,
   PdsBlocks,
   PdsEvents,
   PdsRecords,
-  PdsRepos
+  PdsRepos,
+  PdsSessions
 } from '@/lib/database/kysely/db'
 import {
   acquirePostgresAdvisoryXactLock,
@@ -402,8 +410,29 @@ export const updatePdsRepoHead = async (
 
 export const updatePdsRepoStatus = async (
   db: Db,
-  { did, status }: { did: string; status: PdsRepoStatus }
+  {
+    did,
+    status,
+    revokeCredentials
+  }: {
+    did: string
+    status: PdsRepoStatus
+    revokeCredentials?: 'sessions' | 'all'
+  }
 ): Promise<boolean> => {
+  if (revokeCredentials) {
+    // The credentials go in the same transaction as the status change.
+    return inTransaction(db, async (trx) => {
+      const changed = await updatePdsRepoStatus(trx, { did, status })
+      if (changed) {
+        await deletePdsCredentialsForDid(trx, {
+          did,
+          includeAppPasswords: revokeCredentials === 'all'
+        })
+      }
+      return changed
+    })
+  }
   const result = await db
     .updateTable('pds_repos')
     .set({
@@ -1436,13 +1465,14 @@ export const deletePdsRepoData = async (
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
+    await deletePdsCredentialsForDid(trx, { did, includeAppPasswords: true })
     await trx.deleteFrom('pds_repos').where('did', '=', did).execute()
     return { blobStorageKeys: blobs.map((blob) => blob.storageKey) }
   })
 
 /**
- * Removes a repo's records, blocks, blobs, record-blob references and
- * preferences, keeping the `pds_repos` tombstone row and its `pds_events`
+ * Removes a repo's records, blocks, blobs, record-blob references,
+ * preferences, app passwords and app sessions, keeping the `pds_repos` tombstone row and its `pds_events`
  * history.
  */
 export const deletePdsRepoContent = async (
@@ -1460,8 +1490,273 @@ export const deletePdsRepoContent = async (
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
+    await deletePdsCredentialsForDid(trx, { did, includeAppPasswords: true })
     return { blobStorageKeys: blobs.map((blob) => blob.storageKey) }
   })
+
+const toAppPasswordSummary = (
+  row: Pick<
+    Selectable<PdsAppPasswords>,
+    (typeof PDS_APP_PASSWORD_SUMMARY_COLUMNS)[number]
+  >
+): PdsAppPasswordSummary => ({
+  id: row.id,
+  did: row.did,
+  name: row.name,
+  privileged: Boolean(row.privileged),
+  createdAt: getCompatibleTime(row.createdAt),
+  lastUsedAt: row.lastUsedAt === null ? null : getCompatibleTime(row.lastUsedAt)
+})
+
+const PDS_APP_PASSWORD_SUMMARY_COLUMNS = [
+  'id',
+  'did',
+  'name',
+  'privileged',
+  'createdAt',
+  'lastUsedAt'
+] as const
+
+const toSession = (row: Selectable<PdsSessions>): PdsSession => ({
+  id: row.id,
+  did: row.did,
+  appPasswordId: row.appPasswordId,
+  currentRefreshJti: row.currentRefreshJti,
+  previousRefreshJti: row.previousRefreshJti ?? null,
+  previousRefreshGraceExpiresAt:
+    row.previousRefreshGraceExpiresAt === null
+      ? null
+      : getCompatibleTime(row.previousRefreshGraceExpiresAt),
+  createdAt: getCompatibleTime(row.createdAt),
+  refreshedAt:
+    row.refreshedAt === null ? null : getCompatibleTime(row.refreshedAt),
+  expiresAt: getCompatibleTime(row.expiresAt)
+})
+
+export const createPdsAppPassword = async (
+  db: Db,
+  params: CreatePdsAppPasswordParams
+): Promise<PdsAppPasswordSummary> => {
+  const row = await db
+    .insertInto('pds_app_passwords')
+    .values({ ...params, createdAt: new Date() })
+    .returning(PDS_APP_PASSWORD_SUMMARY_COLUMNS)
+    .executeTakeFirstOrThrow()
+  return toAppPasswordSummary(row)
+}
+
+export const countPdsAppPasswords = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<number> => {
+  const row = await db
+    .selectFrom('pds_app_passwords')
+    .select((eb) => eb.fn.countAll<number | string>().as('count'))
+    .where('did', '=', did)
+    .executeTakeFirst()
+  return Number(row?.count ?? 0)
+}
+
+export const listPdsAppPasswords = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<PdsAppPasswordSummary[]> => {
+  const rows = await db
+    .selectFrom('pds_app_passwords')
+    .select(PDS_APP_PASSWORD_SUMMARY_COLUMNS)
+    .where('did', '=', did)
+    .orderBy('createdAt', 'asc')
+    .orderBy('name', 'asc')
+    .execute()
+  return rows.map(toAppPasswordSummary)
+}
+
+export const getPdsAppPassword = async (
+  db: Db,
+  { did, id }: { did: string; id: string }
+): Promise<PdsAppPasswordSummary | null> => {
+  const row = await db
+    .selectFrom('pds_app_passwords')
+    .select(PDS_APP_PASSWORD_SUMMARY_COLUMNS)
+    .where('did', '=', did)
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return row ? toAppPasswordSummary(row) : null
+}
+
+export const listPdsAppPasswordsByPrefix = async (
+  db: Db,
+  { did, prefix }: { did: string; prefix: string }
+): Promise<PdsAppPassword[]> => {
+  const rows = await db
+    .selectFrom('pds_app_passwords')
+    .selectAll()
+    .where('did', '=', did)
+    .where('prefix', '=', prefix)
+    .orderBy('createdAt', 'asc')
+    .orderBy('id', 'asc')
+    .execute()
+  return rows.map((row) => ({
+    ...toAppPasswordSummary(row),
+    prefix: row.prefix,
+    passwordHash: row.passwordHash
+  }))
+}
+
+export const deletePdsSessionsByAppPassword = async (
+  db: Db,
+  { appPasswordId }: { appPasswordId: string }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_sessions')
+    .where('appPasswordId', '=', appPasswordId)
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
+export const deletePdsAppPassword = async (
+  db: Db,
+  { did, name }: { did: string; name: string }
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const row = await trx
+      .deleteFrom('pds_app_passwords')
+      .where('did', '=', did)
+      .where('name', '=', name)
+      .returning('id')
+      .executeTakeFirst()
+    if (!row) return false
+    await deletePdsSessionsByAppPassword(trx, { appPasswordId: row.id })
+    return true
+  })
+
+export const updatePdsAppPasswordLastUsed = async (
+  db: Db,
+  { id, lastUsedAt }: { id: string; lastUsedAt?: Date | number }
+): Promise<void> => {
+  await db
+    .updateTable('pds_app_passwords')
+    .set({ lastUsedAt: toDate(lastUsedAt) })
+    .where('id', '=', id)
+    .execute()
+}
+
+/** The most sessions one app password keeps; signing in again drops the oldest. */
+export const MAX_PDS_SESSIONS_PER_APP_PASSWORD = 100
+
+export const createPdsSession = async (
+  db: Db,
+  {
+    id,
+    did,
+    appPasswordId,
+    currentRefreshJti,
+    expiresAt
+  }: CreatePdsSessionParams
+): Promise<PdsSession> =>
+  inTransaction(db, async (trx) => {
+    const row = await trx
+      .insertInto('pds_sessions')
+      .values({
+        id,
+        did,
+        appPasswordId,
+        currentRefreshJti,
+        createdAt: new Date(),
+        expiresAt: toDate(expiresAt)
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow()
+    const sessions = await trx
+      .selectFrom('pds_sessions')
+      .select('id')
+      .where('appPasswordId', '=', appPasswordId)
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .execute()
+    // The new session always stays; the oldest of the rest go past the cap.
+    const overflow = sessions
+      .map((session) => session.id)
+      .filter((sessionId) => sessionId !== id)
+      .slice(MAX_PDS_SESSIONS_PER_APP_PASSWORD - 1)
+    if (overflow.length > 0) {
+      await trx.deleteFrom('pds_sessions').where('id', 'in', overflow).execute()
+    }
+    return toSession(row)
+  })
+
+export const getPdsSession = async (
+  db: Db,
+  { id }: { id: string }
+): Promise<PdsSession | null> => {
+  const row = await db
+    .selectFrom('pds_sessions')
+    .selectAll()
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return row ? toSession(row) : null
+}
+
+export const rotatePdsSessionRefresh = async (
+  db: Db,
+  {
+    id,
+    expectedJti,
+    nextJti,
+    graceExpiresAt,
+    expiresAt
+  }: RotatePdsSessionRefreshParams
+): Promise<boolean> => {
+  const result = await db
+    .updateTable('pds_sessions')
+    .set({
+      currentRefreshJti: nextJti,
+      previousRefreshJti: expectedJti,
+      previousRefreshGraceExpiresAt: toDate(graceExpiresAt),
+      refreshedAt: new Date(),
+      expiresAt: toDate(expiresAt)
+    })
+    .where('id', '=', id)
+    .where('currentRefreshJti', '=', expectedJti)
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
+}
+
+export const deletePdsSession = async (
+  db: Db,
+  { id, did }: { id: string; did: string }
+): Promise<boolean> => {
+  const result = await db
+    .deleteFrom('pds_sessions')
+    .where('id', '=', id)
+    .where('did', '=', did)
+    .executeTakeFirst()
+  return Number(result.numDeletedRows) > 0
+}
+
+export const deletePdsCredentialsForDid = async (
+  db: Db,
+  {
+    did,
+    includeAppPasswords = false
+  }: { did: string; includeAppPasswords?: boolean }
+): Promise<void> => {
+  await db.deleteFrom('pds_sessions').where('did', '=', did).execute()
+  if (includeAppPasswords) {
+    await db.deleteFrom('pds_app_passwords').where('did', '=', did).execute()
+  }
+}
+
+export const deleteExpiredPdsSessions = async (
+  db: Db,
+  { before }: { before: Date | number }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_sessions')
+    .where('expiresAt', '<', timestampValue(before))
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
 
 export const pdsQueries = {
   createPdsRepo,
@@ -1505,5 +1800,18 @@ export const pdsQueries = {
   initializePdsRepo,
   commitPdsRepoWrite,
   deletePdsRepoData,
-  deletePdsRepoContent
+  deletePdsRepoContent,
+  createPdsAppPassword,
+  countPdsAppPasswords,
+  listPdsAppPasswords,
+  getPdsAppPassword,
+  listPdsAppPasswordsByPrefix,
+  deletePdsAppPassword,
+  updatePdsAppPasswordLastUsed,
+  createPdsSession,
+  getPdsSession,
+  rotatePdsSessionRefresh,
+  deletePdsSession,
+  deletePdsSessionsByAppPassword,
+  deleteExpiredPdsSessions
 }

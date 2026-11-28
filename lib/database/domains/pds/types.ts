@@ -284,6 +284,59 @@ export type InitializePdsRepoResult = {
   events: PdsEvent[]
 }
 
+/** An app password as listed: never its hashes. */
+export interface PdsAppPasswordSummary {
+  id: string
+  did: string
+  name: string
+  privileged: boolean
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+export interface PdsAppPassword extends PdsAppPasswordSummary {
+  prefix: string
+  passwordHash: string
+}
+
+export type CreatePdsAppPasswordParams = {
+  id: string
+  did: string
+  name: string
+  prefix: string
+  passwordHash: string
+  privileged: boolean
+}
+
+export interface PdsSession {
+  id: string
+  did: string
+  appPasswordId: string
+  currentRefreshJti: string
+  previousRefreshJti: string | null
+  previousRefreshGraceExpiresAt: number | null
+  createdAt: number
+  refreshedAt: number | null
+  expiresAt: number
+}
+
+export type CreatePdsSessionParams = {
+  id: string
+  did: string
+  appPasswordId: string
+  currentRefreshJti: string
+  expiresAt: Date | number
+}
+
+export type RotatePdsSessionRefreshParams = {
+  id: string
+  /** Rotates only while this is still the session's current refresh jti. */
+  expectedJti: string
+  nextJti: string
+  graceExpiresAt: Date | number
+  expiresAt: Date | number
+}
+
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
   getPdsRepo(params: GetPdsRepoParams): Promise<PdsRepo | null>
@@ -317,6 +370,8 @@ export interface PdsDatabase {
   updatePdsRepoStatus(params: {
     did: string
     status: PdsRepoStatus
+    /** Also deletes the DID's app sessions, or its app passwords too, atomically. */
+    revokeCredentials?: 'sessions' | 'all'
   }): Promise<boolean>
 
   getPdsPreferences(
@@ -406,4 +461,39 @@ export interface PdsDatabase {
   deletePdsRepoContent(params: {
     did: string
   }): Promise<{ blobStorageKeys: string[] }>
+
+  createPdsAppPassword(
+    params: CreatePdsAppPasswordParams
+  ): Promise<PdsAppPasswordSummary>
+  countPdsAppPasswords(params: { did: string }): Promise<number>
+  listPdsAppPasswords(params: { did: string }): Promise<PdsAppPasswordSummary[]>
+  getPdsAppPassword(params: {
+    did: string
+    id: string
+  }): Promise<PdsAppPasswordSummary | null>
+  // The account's app passwords whose first 4 characters are `prefix`,
+  // with their bcrypt hashes (normally one, at most the 25 the account has).
+  listPdsAppPasswordsByPrefix(params: {
+    did: string
+    prefix: string
+  }): Promise<PdsAppPassword[]>
+  /** Deletes the app password and its sessions; false when there was none. */
+  deletePdsAppPassword(params: { did: string; name: string }): Promise<boolean>
+  updatePdsAppPasswordLastUsed(params: {
+    id: string
+    lastUsedAt?: Date | number
+  }): Promise<void>
+
+  createPdsSession(params: CreatePdsSessionParams): Promise<PdsSession>
+  getPdsSession(params: { id: string }): Promise<PdsSession | null>
+  /** Compare-and-set on `currentRefreshJti`; false when it no longer matches. */
+  rotatePdsSessionRefresh(
+    params: RotatePdsSessionRefreshParams
+  ): Promise<boolean>
+  /** Deletes the session only when it belongs to `did`. */
+  deletePdsSession(params: { id: string; did: string }): Promise<boolean>
+  deletePdsSessionsByAppPassword(params: {
+    appPasswordId: string
+  }): Promise<number>
+  deleteExpiredPdsSessions(params: { before: Date | number }): Promise<number>
 }

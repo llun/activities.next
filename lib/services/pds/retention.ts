@@ -22,6 +22,12 @@ export const pruneExpiredPdsEvents = async (
   return database.deletePdsEventsBefore({ before: cutoff })
 }
 
+/** Deletes app sessions whose refresh token has expired. */
+export const pruneExpiredPdsSessions = (
+  database: Database,
+  { now = new Date() }: { now?: Date | number } = {}
+): Promise<number> => database.deleteExpiredPdsSessions({ before: now })
+
 /**
  * Removes the tombstone rows a deleted hosted account keeps until the event
  * window has passed: `pds_repos` rows with status `deleted` whose `updatedAt`

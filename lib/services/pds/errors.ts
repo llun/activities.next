@@ -364,3 +364,53 @@ export class PdsAccountMovedError extends PdsError {
     )
   }
 }
+
+/** The DID already has an app password with this name. */
+export class PdsAppPasswordNameTakenError extends PdsError {
+  constructor() {
+    super(
+      'An app password with that name already exists.',
+      'AppPasswordNameTaken',
+      409
+    )
+  }
+}
+
+/** The DID already has the most app passwords allowed. */
+export class PdsAppPasswordLimitError extends PdsError {
+  constructor(limit: number) {
+    super(
+      `An account can have at most ${limit} app passwords. Revoke one first.`,
+      'AppPasswordLimit',
+      409
+    )
+  }
+}
+
+/** A session token that is malformed, tampered with, revoked or not for this PDS. */
+export class PdsInvalidTokenError extends PdsError {
+  constructor(message = 'Token could not be verified') {
+    super(message, 'InvalidToken', 400)
+  }
+}
+
+/** A correctly signed session token whose `exp` has passed. */
+export class PdsExpiredTokenError extends PdsError {
+  constructor() {
+    super('Token has expired', 'ExpiredToken', 400)
+  }
+}
+
+/**
+ * Bluesky app sign-in is unavailable because the instance has no valid session
+ * keys. The public message names no configuration; the server logs which.
+ */
+export class PdsSessionKeysMissingError extends PdsError {
+  constructor() {
+    super(
+      'Signing in from Bluesky apps is not configured on this server.',
+      'SessionKeysMissing',
+      503
+    )
+  }
+}

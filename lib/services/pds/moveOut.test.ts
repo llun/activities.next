@@ -1052,7 +1052,27 @@ describe('hosted Bluesky account move-out', () => {
     const prevLast = prevPlcOps[prevPlcOps.length - 1]
     const expectedPrevCid = await cidForOperation(prevLast)
 
+    const appPassword = await database.createPdsAppPassword({
+      id: 'move-app-password',
+      did,
+      name: 'Phone',
+      prefix: 'abcd',
+      passwordHash: 'hash',
+      privileged: false
+    })
+    await database.createPdsSession({
+      id: 'move-session',
+      did,
+      appPasswordId: appPassword.id,
+      currentRefreshJti: 'move-jti',
+      expiresAt: Date.now() + 60_000
+    })
+
     const finished = await finishMoveOut({ database, actor })
+
+    // No app may sign in here once the account lives on the destination.
+    expect(await database.listPdsAppPasswords({ did })).toEqual([])
+    expect(await database.getPdsSession({ id: 'move-session' })).toBeNull()
 
     // Repo was re-sent at finish because rev changed.
     expect(importRepoCount).toBe(2)
@@ -1378,8 +1398,20 @@ describe('hosted Bluesky account move-out', () => {
       PdsMoveOutSwitchedError
     )
 
+    // The switch removed the app passwords; a retry that does not switch again
+    // leaves the credentials table alone.
+    await database.createPdsAppPassword({
+      id: 'move-retry-app-password',
+      did,
+      name: 'Phone',
+      prefix: 'abcd',
+      passwordHash: 'hash',
+      privileged: false
+    })
+
     // Second attempt skips PLC/credentials/events and only runs activateAccount + cleanup.
     const retried = await finishMoveOut({ database, actor })
+    expect(await database.listPdsAppPasswords({ did })).toHaveLength(1)
     expect(credsCalls).toBe(1)
     expect(activateCalls).toBe(2)
     expect(plcOpsByDid.get(did)!.length).toBe(plcCountAfterSwitch)

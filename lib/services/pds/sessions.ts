@@ -1,0 +1,434 @@
+import crypto from 'node:crypto'
+
+import {
+  type PdsSessionKeys,
+  getPdsConfig,
+  getPdsSessionKeys
+} from '@/lib/config/blueskyPds'
+import type {
+  PdsAppPassword,
+  PdsSession
+} from '@/lib/database/domains/pds/types'
+import type { Database } from '@/lib/database/types'
+import { normalizeServedDomainChoice } from '@/lib/utils/host'
+import { logger } from '@/lib/utils/logger'
+
+import {
+  PdsAccountNotFoundError,
+  PdsExpiredTokenError,
+  PdsInvalidTokenError,
+  PdsSessionKeysMissingError
+} from './errors'
+import { withPdsRepoLock } from './lock'
+import { requireActiveHostedPrincipal } from './principal'
+
+export const PDS_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
+/** Renewed on each refresh, as the reference PDS does. */
+export const PDS_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+/**
+ * How long a just-replaced refresh token still gets an answer (the session's
+ * current tokens, without rotating) instead of counting as a replay.
+ */
+export const PDS_REFRESH_GRACE_MS = 15_000
+
+const ACCESS_TYP = 'at+jwt'
+const REFRESH_TYP = 'refresh+jwt'
+const SCOPE_APP_PASS = 'com.atproto.appPass'
+const SCOPE_APP_PASS_PRIVILEGED = 'com.atproto.appPassPrivileged'
+const SCOPE_REFRESH = 'com.atproto.refresh'
+const BASE64URL = /^[A-Za-z0-9_-]+$/
+
+type TokenClaims = {
+  scope: string
+  sub: string
+  aud: string
+  sid: string
+  iat: number
+  exp: number
+  jti: string
+}
+
+export type PdsSessionTokens = {
+  accessJwt: string
+  refreshJwt: string
+  sid: string
+}
+
+const newJti = () => crypto.randomBytes(24).toString('base64url')
+
+const encodeJson = (value: object) =>
+  Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+
+const hmac = (key: Buffer, input: string) =>
+  crypto.createHmac('sha256', key).update(input).digest()
+
+const signToken = (
+  keys: PdsSessionKeys,
+  typ: string,
+  claims: TokenClaims
+): string => {
+  const input = `${encodeJson({ alg: 'HS256', typ, kid: keys.current.kid })}.${encodeJson(claims)}`
+  return `${input}.${hmac(keys.current.key, input).toString('base64url')}`
+}
+
+const decodeJson = (part: string): Record<string, unknown> | null => {
+  if (!BASE64URL.test(part)) return null
+  try {
+    const value: unknown = JSON.parse(
+      Buffer.from(part, 'base64url').toString('utf8')
+    )
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The claims of a token signed by one of the session keys, with the expected
+ * `typ`, `aud` and one of `scopes`. A bad token of any kind is InvalidToken; a
+ * good one past its `exp` is ExpiredToken, so apps know to refresh.
+ */
+const verifyToken = (
+  token: string,
+  { typ, aud, scopes }: { typ: string; aud: string; scopes: string[] }
+): TokenClaims => {
+  const keys = getPdsSessionKeys()
+  const parts = token.split('.')
+  if (!keys || parts.length !== 3) throw new PdsInvalidTokenError()
+  const [headerPart, payloadPart, signaturePart] = parts
+
+  const header = decodeJson(headerPart)
+  const key =
+    typeof header?.kid === 'string' ? keys.all.get(header.kid) : undefined
+  if (!header || !key || header.alg !== 'HS256' || header.typ !== typ) {
+    throw new PdsInvalidTokenError()
+  }
+  if (!BASE64URL.test(signaturePart)) throw new PdsInvalidTokenError()
+  const expected = hmac(key, `${headerPart}.${payloadPart}`)
+  const actual = Buffer.from(signaturePart, 'base64url')
+  if (
+    // Canonical encoding only, so one signature has one spelling.
+    actual.toString('base64url') !== signaturePart ||
+    actual.length !== expected.length ||
+    !crypto.timingSafeEqual(actual, expected)
+  ) {
+    throw new PdsInvalidTokenError()
+  }
+
+  const claims = decodeJson(payloadPart)
+  if (
+    !claims ||
+    claims.aud !== aud ||
+    typeof claims.scope !== 'string' ||
+    !scopes.includes(claims.scope) ||
+    typeof claims.sub !== 'string' ||
+    typeof claims.sid !== 'string' ||
+    typeof claims.jti !== 'string' ||
+    typeof claims.iat !== 'number' ||
+    typeof claims.exp !== 'number'
+  ) {
+    throw new PdsInvalidTokenError()
+  }
+  if (Date.now() / 1000 >= claims.exp) throw new PdsExpiredTokenError()
+  return claims as TokenClaims
+}
+
+const issueTokens = ({
+  keys,
+  did,
+  sid,
+  aud,
+  privileged,
+  refreshJti,
+  refreshExpSeconds,
+  nowSeconds
+}: {
+  keys: PdsSessionKeys
+  did: string
+  sid: string
+  aud: string
+  privileged: boolean
+  refreshJti: string
+  refreshExpSeconds: number
+  nowSeconds: number
+}): PdsSessionTokens => ({
+  sid,
+  accessJwt: signToken(keys, ACCESS_TYP, {
+    scope: privileged ? SCOPE_APP_PASS_PRIVILEGED : SCOPE_APP_PASS,
+    sub: did,
+    aud,
+    sid,
+    iat: nowSeconds,
+    exp: nowSeconds + PDS_ACCESS_TOKEN_TTL_SECONDS,
+    jti: newJti()
+  }),
+  refreshJwt: signToken(keys, REFRESH_TYP, {
+    scope: SCOPE_REFRESH,
+    sub: did,
+    aud,
+    sid,
+    iat: nowSeconds,
+    exp: refreshExpSeconds,
+    jti: refreshJti
+  })
+})
+
+let didWarnAboutMissingKeys = false
+
+const requireSessionKeys = (): PdsSessionKeys => {
+  const keys = getPdsSessionKeys()
+  if (keys) return keys
+  if (!didWarnAboutMissingKeys) {
+    didWarnAboutMissingKeys = true
+    logger.warn({
+      message:
+        'ACTIVITIES_BLUESKY_PDS_SESSION_KEYS is missing or invalid; Bluesky app sign-in is refused'
+    })
+  }
+  throw new PdsSessionKeysMissingError()
+}
+
+/** The PDS `did:web` of a served domain: every session token's `aud`. */
+const getPdsAudience = (domain: string): string | null => {
+  const normalized = normalizeServedDomainChoice(domain)
+  return (normalized && getPdsConfig()?.[normalized]?.did) || null
+}
+
+const requireAudience = (domain: string): string => {
+  const aud = getPdsAudience(domain)
+  if (!aud) throw new PdsInvalidTokenError()
+  return aud
+}
+
+// The session a verified token names, while it exists, belongs to the token's
+// subject and has not expired.
+const requireLiveSession = async (
+  database: Database,
+  claims: TokenClaims
+): Promise<PdsSession> => {
+  const session = await database.getPdsSession({ id: claims.sid })
+  if (
+    !session ||
+    session.did !== claims.sub ||
+    session.expiresAt <= Date.now()
+  ) {
+    throw new PdsInvalidTokenError()
+  }
+  return session
+}
+
+const isWithinGrace = (session: PdsSession, jti: string, now: number) =>
+  jti === session.previousRefreshJti &&
+  session.previousRefreshGraceExpiresAt !== null &&
+  now <= session.previousRefreshGraceExpiresAt
+
+/**
+ * Signs an app session in with an app password row from `verifyAppPassword`.
+ * The DID and privilege come from that row and the `aud` from `domain`'s PDS;
+ * an account that may not act on this PDS (blocked, turned off, moved,
+ * deleted, or the PDS off) gets no tokens.
+ */
+export const createPdsSession = async ({
+  database,
+  domain,
+  appPassword
+}: {
+  database: Database
+  domain: string
+  appPassword: PdsAppPassword
+}): Promise<PdsSessionTokens> => {
+  const keys = requireSessionKeys()
+  const { did, privileged } = appPassword
+  const { repo } = await requireActiveHostedPrincipal(database, {
+    did,
+    domain
+  })
+  const aud = getPdsAudience(domain)
+  if (repo.did !== did || !aud) throw new PdsAccountNotFoundError(did)
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const refreshExpSeconds = nowSeconds + PDS_REFRESH_TOKEN_TTL_SECONDS
+  const sid = crypto.randomUUID()
+  const refreshJti = newJti()
+  // One insert-and-trim per account at a time, so two sign-ins near an app
+  // password's cap cannot both keep their overflow.
+  await withPdsRepoLock(database, `pds-sessions:${repo.did}`, () =>
+    database.createPdsSession({
+      id: sid,
+      did,
+      appPasswordId: appPassword.id,
+      currentRefreshJti: refreshJti,
+      expiresAt: refreshExpSeconds * 1000
+    })
+  )
+  await database.updatePdsAppPasswordLastUsed({ id: appPassword.id })
+  return issueTokens({
+    keys,
+    did,
+    sid,
+    aud,
+    privileged,
+    refreshJti,
+    refreshExpSeconds,
+    nowSeconds
+  })
+}
+
+/**
+ * The session an access token belongs to, checked live on every call: the
+ * session and the app password that signed it in still exist, and the account
+ * may still act on `domain`'s PDS (not suspended, disabled, unapproved,
+ * unconfirmed, deleting, turned off, moved, or the PDS off).
+ */
+export const verifyPdsAccessToken = async (
+  database: Database,
+  token: string,
+  { domain }: { domain: string }
+): Promise<{ did: string; sid: string; privileged: boolean }> => {
+  const claims = verifyToken(token, {
+    typ: ACCESS_TYP,
+    aud: requireAudience(domain),
+    scopes: [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED]
+  })
+  const session = await requireLiveSession(database, claims)
+  await requireActiveHostedPrincipal(database, { did: session.did, domain })
+  const appPassword = await database.getPdsAppPassword({
+    did: session.did,
+    id: session.appPasswordId
+  })
+  if (!appPassword) throw new PdsInvalidTokenError()
+  return {
+    did: session.did,
+    sid: session.id,
+    privileged: appPassword.privileged
+  }
+}
+
+/**
+ * The session a refresh token belongs to, without rotating it: the session's
+ * current refresh token, or the one it just replaced within the grace. For
+ * signing out, so it needs no live account check.
+ */
+export const verifyPdsRefreshToken = async (
+  database: Database,
+  refreshJwt: string,
+  { domain }: { domain: string }
+): Promise<{ did: string; sid: string }> => {
+  const claims = verifyToken(refreshJwt, {
+    typ: REFRESH_TYP,
+    aud: requireAudience(domain),
+    scopes: [SCOPE_REFRESH]
+  })
+  const session = await requireLiveSession(database, claims)
+  if (
+    claims.jti !== session.currentRefreshJti &&
+    !isWithinGrace(session, claims.jti, Date.now())
+  ) {
+    throw new PdsInvalidTokenError()
+  }
+  return { did: session.did, sid: session.id }
+}
+
+/**
+ * Exchanges the session's current refresh token for a new pair, single use;
+ * the refresh expiry is renewed on each refresh, as the reference PDS does.
+ * The token just replaced still gets an answer for a short grace (two tabs or
+ * a retry racing): a new access token and the session's current refresh
+ * token, without rotating. Any other jti is a replay and ends the session.
+ */
+export const refreshPdsSession = async (
+  database: Database,
+  refreshJwt: string,
+  { domain }: { domain: string }
+): Promise<PdsSessionTokens> => {
+  const keys = requireSessionKeys()
+  const aud = requireAudience(domain)
+  const claims = verifyToken(refreshJwt, {
+    typ: REFRESH_TYP,
+    aud,
+    scopes: [SCOPE_REFRESH]
+  })
+  const session = await requireLiveSession(database, claims)
+  const now = Date.now()
+
+  if (
+    claims.jti !== session.currentRefreshJti &&
+    !isWithinGrace(session, claims.jti, now)
+  ) {
+    await database.deletePdsSession({ id: session.id, did: session.did })
+    logger.warn({
+      message: 'PDS refresh token reused; session revoked',
+      did: session.did,
+      sid: session.id
+    })
+    throw new PdsInvalidTokenError()
+  }
+
+  await requireActiveHostedPrincipal(database, { did: session.did, domain })
+  const appPassword = await database.getPdsAppPassword({
+    did: session.did,
+    id: session.appPasswordId
+  })
+  if (!appPassword) throw new PdsInvalidTokenError()
+
+  const nowSeconds = Math.floor(now / 1000)
+  const reissue = (current: PdsSession) => {
+    logger.info({
+      message: 'PDS refresh token reused within grace; current tokens reissued',
+      did: current.did,
+      sid: current.id
+    })
+    return issueTokens({
+      keys,
+      did: current.did,
+      sid: current.id,
+      aud,
+      privileged: appPassword.privileged,
+      refreshJti: current.currentRefreshJti,
+      refreshExpSeconds: Math.floor(current.expiresAt / 1000),
+      nowSeconds
+    })
+  }
+  if (claims.jti !== session.currentRefreshJti) return reissue(session)
+
+  const refreshJti = newJti()
+  const refreshExpSeconds = nowSeconds + PDS_REFRESH_TOKEN_TTL_SECONDS
+  const rotated = await database.rotatePdsSessionRefresh({
+    id: session.id,
+    expectedJti: session.currentRefreshJti,
+    nextJti: refreshJti,
+    graceExpiresAt: now + PDS_REFRESH_GRACE_MS,
+    expiresAt: refreshExpSeconds * 1000
+  })
+  if (!rotated) {
+    // A concurrent refresh with the same token rotated first: answer as the
+    // grace does, from the row it wrote.
+    const latest = await database.getPdsSession({ id: session.id })
+    if (
+      latest &&
+      latest.did === session.did &&
+      isWithinGrace(latest, claims.jti, now)
+    ) {
+      return reissue(latest)
+    }
+    throw new PdsInvalidTokenError()
+  }
+  return issueTokens({
+    keys,
+    did: session.did,
+    sid: session.id,
+    aud,
+    privileged: appPassword.privileged,
+    refreshJti,
+    refreshExpSeconds,
+    nowSeconds
+  })
+}
+
+/** Signs a session out; only a session that belongs to `did` is deleted. */
+export const deletePdsSession = (
+  database: Database,
+  { did, sid }: { did: string; sid: string }
+): Promise<boolean> => database.deletePdsSession({ id: sid, did })

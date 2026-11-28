@@ -1297,6 +1297,17 @@ CREATE TABLE public.passkey (
     "rpID" character varying(255)
 );
 
+CREATE TABLE public.pds_app_passwords (
+    id character varying(36) NOT NULL,
+    did character varying(255) NOT NULL,
+    name character varying(64) NOT NULL,
+    prefix character varying(4) NOT NULL,
+    "passwordHash" character varying(255) NOT NULL,
+    privileged boolean DEFAULT false NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "lastUsedAt" timestamp with time zone
+);
+
 CREATE TABLE public.pds_blobs (
     did character varying(255) NOT NULL,
     cid character varying(255) NOT NULL,
@@ -1376,6 +1387,18 @@ CREATE TABLE public.pds_repos (
     handle character varying(253),
     "recoveryKeyDid" character varying(255),
     "plcOperation" text
+);
+
+CREATE TABLE public.pds_sessions (
+    id character varying(36) NOT NULL,
+    did character varying(255) NOT NULL,
+    "appPasswordId" character varying(36) NOT NULL,
+    "currentRefreshJti" character varying(64) NOT NULL,
+    "previousRefreshJti" character varying(64),
+    "previousRefreshGraceExpiresAt" timestamp with time zone,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "refreshedAt" timestamp with time zone,
+    "expiresAt" timestamp with time zone NOT NULL
 );
 
 CREATE TABLE public.poll_answers (
@@ -2229,6 +2252,9 @@ ALTER TABLE ONLY public.passkey
 ALTER TABLE ONLY public.passkey
     ADD CONSTRAINT passkey_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.pds_app_passwords
+    ADD CONSTRAINT pds_app_passwords_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.pds_blobs
     ADD CONSTRAINT pds_blobs_pkey PRIMARY KEY (did, cid);
 
@@ -2261,6 +2287,12 @@ ALTER TABLE ONLY public.pds_repos
 
 ALTER TABLE ONLY public.pds_repos
     ADD CONSTRAINT pds_repos_pkey PRIMARY KEY (did);
+
+ALTER TABLE ONLY public.pds_sessions
+    ADD CONSTRAINT "pds_sessions_currentRefreshJti_key" UNIQUE ("currentRefreshJti");
+
+ALTER TABLE ONLY public.pds_sessions
+    ADD CONSTRAINT pds_sessions_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.poll_answers
     ADD CONSTRAINT poll_answers_pkey PRIMARY KEY ("answerId");
@@ -2629,6 +2661,10 @@ CREATE INDEX passkey_userid_rpid_index ON public.passkey USING btree ("userId", 
 
 CREATE INDEX "passwordResetCodeIndex" ON public.accounts USING btree ("passwordResetCode");
 
+CREATE UNIQUE INDEX pds_app_passwords_did_name_unique ON public.pds_app_passwords USING btree (did, name);
+
+CREATE INDEX pds_app_passwords_did_prefix_idx ON public.pds_app_passwords USING btree (did, prefix);
+
 CREATE INDEX pds_blocks_did_repo_rev_idx ON public.pds_blocks USING btree (did, "repoRev");
 
 CREATE INDEX pds_events_created_at_idx ON public.pds_events USING btree ("createdAt");
@@ -2642,6 +2678,10 @@ CREATE INDEX pds_records_did_repo_rev_idx ON public.pds_records USING btree (did
 CREATE INDEX pds_repos_domain_idx ON public.pds_repos USING btree (domain);
 
 CREATE UNIQUE INDEX pds_repos_handle_live_unique ON public.pds_repos USING btree (handle) WHERE (((status)::text <> 'deleted'::text) AND (handle IS NOT NULL));
+
+CREATE INDEX pds_sessions_app_password_id_idx ON public.pds_sessions USING btree ("appPasswordId");
+
+CREATE INDEX pds_sessions_did_idx ON public.pds_sessions USING btree (did);
 
 CREATE INDEX poll_answers_statusid_actorid_index ON public.poll_answers USING btree ("statusId", "actorId");
 
