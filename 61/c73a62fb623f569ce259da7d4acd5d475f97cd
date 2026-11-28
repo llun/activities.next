@@ -1,0 +1,21 @@
+lib/services/pds/serviceProxy.ts
+  s_f193227df3df34::t_bdd06731065489 375-376
+lib/services/pds/serviceProxy.test.ts
+  s_f193227df3df34::t_133db3f045dbe4 287-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "61c73a62fb623f569ce259da7d4acd5d475f97cd",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
