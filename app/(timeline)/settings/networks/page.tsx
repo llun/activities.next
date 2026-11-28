@@ -8,6 +8,7 @@ import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getBlueskyAccountState } from '@/lib/services/bluesky/account'
 import { getBlueskySharingState } from '@/lib/services/blueskySharing'
 import { getHostedBlueskyAccountState } from '@/lib/services/pds/accounts'
+import { listHostedAppPasswords } from '@/lib/services/pds/hostedAppPasswords'
 import { backfillHostedBlueskyProfile } from '@/lib/services/pds/profile'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -35,9 +36,13 @@ const Page = async ({
   const hostedState = await getHostedBlueskyAccountState({ database, actor })
   // A hosted account with no Bluesky profile record yet repairs itself here.
   await backfillHostedBlueskyProfile(database, actor)
-  const [accountState, sharingState] = await Promise.all([
+  const [accountState, sharingState, { appPasswords }] = await Promise.all([
     getBlueskyAccountState(database, actor),
-    getBlueskySharingState(database, actor)
+    getBlueskySharingState(database, actor),
+    // Listed even while app sign-in is off, so they can still be revoked.
+    hostedState.repo
+      ? listHostedAppPasswords({ database, actor })
+      : { appPasswords: [] }
   ])
 
   return (
@@ -76,6 +81,8 @@ const Page = async ({
               accountState.account !== null &&
               accountState.account.authType !== 'hosted'
             }
+            appPasswords={appPasswords}
+            hasPassword={Boolean(actor.account.passwordHash)}
           />
         </Section>
       ) : null}

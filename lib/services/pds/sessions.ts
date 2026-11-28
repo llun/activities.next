@@ -52,6 +52,7 @@ export type PdsSessionTokens = {
   accessJwt: string
   refreshJwt: string
   sid: string
+  did: string
 }
 
 const newJti = () => crypto.randomBytes(24).toString('base64url')
@@ -155,6 +156,7 @@ const issueTokens = ({
   nowSeconds: number
 }): PdsSessionTokens => ({
   sid,
+  did,
   accessJwt: signToken(keys, ACCESS_TYP, {
     scope: privileged ? SCOPE_APP_PASS_PRIVILEGED : SCOPE_APP_PASS,
     sub: did,

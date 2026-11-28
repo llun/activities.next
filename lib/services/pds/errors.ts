@@ -394,6 +394,13 @@ export class PdsInvalidTokenError extends PdsError {
   }
 }
 
+/** A session-only XRPC method was called without a bearer token. */
+export class PdsAuthenticationRequiredError extends PdsError {
+  constructor(message = 'Authentication Required') {
+    super(message, 'AuthenticationRequired', 401)
+  }
+}
+
 /** A correctly signed session token whose `exp` has passed. */
 export class PdsExpiredTokenError extends PdsError {
   constructor() {

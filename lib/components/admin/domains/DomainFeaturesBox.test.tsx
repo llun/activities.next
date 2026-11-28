@@ -35,6 +35,7 @@ const RUN: AdminDomainDetail = {
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
   blueskyBareHandleHolder: null,
+  blueskyClientSignIn: null,
   lastCheckedAt: null,
   lastCheck: null
 }

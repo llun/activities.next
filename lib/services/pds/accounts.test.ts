@@ -95,6 +95,7 @@ const ROTATION_KEY_HEX =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
 const ALLOWED_USERNAMES = [
+  'hosted-client-sign-in',
   'hosted-create',
   'hosted-nokey',
   'hosted-notallowed',
@@ -1062,6 +1063,40 @@ describe('hosted Bluesky accounts', () => {
       { handle: pdsHandle('hosted-state'), kind: 'pds' }
     ])
     expect(state.customHandleAllowed).toBe(false)
+    expect(state.clientSignIn).toBe(false)
+  })
+
+  it('reports the domain’s app sign-in switch for a live account only', async () => {
+    const actor = await createActor('hosted-client-sign-in')
+    await database.updateServedDomain({
+      domain: TEST_DOMAIN,
+      blueskyClientSignIn: true
+    })
+    try {
+      // No account yet: nothing to sign in with.
+      expect(
+        (await getHostedBlueskyAccountState({ database, actor })).clientSignIn
+      ).toBe(false)
+      const created = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle: pdsHandle('hosted-client-sign-in')
+      })
+      expect(created.clientSignIn).toBe(true)
+
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyClientSignIn: false
+      })
+      expect(
+        (await getHostedBlueskyAccountState({ database, actor })).clientSignIn
+      ).toBe(false)
+    } finally {
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyClientSignIn: null
+      })
+    }
   })
 
   const countEvents = async (did: string) =>

@@ -271,6 +271,145 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
     })
   })
 
+  describe('Sign in from Bluesky apps', () => {
+    it('saves the switch on, off, and back to the server configuration', async () => {
+      for (const value of [true, false, null]) {
+        const response = await patch('run.example', {
+          blueskyClientSignIn: value
+        })
+        expect(response.status).toBe(200)
+        await expect(response.json()).resolves.toMatchObject({
+          blueskyClientSignIn: value
+        })
+        await expect((await get('run.example')).json()).resolves.toMatchObject({
+          blueskyClientSignIn: value
+        })
+      }
+    })
+
+    it('saves the primary domain’s switch on its own row as a hosting-only patch', async () => {
+      const response = await patch('social.example', {
+        blueskyClientSignIn: true
+      })
+      expect(response.status).toBe(200)
+      await expect(response.json()).resolves.toMatchObject({
+        domain: 'social.example',
+        source: 'primary',
+        blueskyClientSignIn: true
+      })
+    })
+
+    it('still refuses a primary patch that mixes in other settings', async () => {
+      const response = await patch('social.example', {
+        blueskyClientSignIn: true,
+        name: 'Social'
+      })
+      expect(response.status).not.toBe(200)
+    })
+
+    // A hosted repo on the domain with one app password and one app session.
+    const signedInRepo = async (did: string, domain = 'run.example') => {
+      const db = holder.db!
+      await db.createPdsRepo({
+        did,
+        actorId: `https://${domain}/users/${did.slice(8)}`,
+        domain,
+        signingKey: 'v1:key',
+        signingKeyDid: 'did:key:zQ3shkey',
+        status: 'active'
+      })
+      const appPassword = await db.createPdsAppPassword({
+        id: `ap-${did.slice(8)}`,
+        did,
+        name: 'Phone',
+        prefix: 'abcd',
+        passwordHash: 'hash',
+        privileged: false
+      })
+      const session = await db.createPdsSession({
+        id: `s-${did.slice(8)}`,
+        did,
+        appPasswordId: appPassword.id,
+        currentRefreshJti: `jti-${did.slice(8)}`,
+        expiresAt: Date.now() + 60_000
+      })
+      return { appPassword, session }
+    }
+
+    it('ends every app session on the domain when a save turns app sign-in off, keeping app passwords', async () => {
+      const db = holder.db!
+      const here = await signedInRepo('did:plc:signedinhere')
+      await db.createServedDomain({ domain: 'other.example', status: 'on' })
+      const there = await signedInRepo('did:plc:signedinthere', 'other.example')
+
+      // Off to on, and an unrelated save, end nothing.
+      expect(
+        (await patch('run.example', { blueskyClientSignIn: true })).status
+      ).toBe(200)
+      expect((await patch('run.example', { name: 'Run Club' })).status).toBe(
+        200
+      )
+      expect(await db.getPdsSession({ id: here.session.id })).not.toBeNull()
+
+      // On to off (here: back to the environment's default, off).
+      expect(
+        (await patch('run.example', { blueskyClientSignIn: null })).status
+      ).toBe(200)
+      expect(await db.getPdsSession({ id: here.session.id })).toBeNull()
+      expect(
+        await db.getPdsAppPassword({
+          did: 'did:plc:signedinhere',
+          id: here.appPassword.id
+        })
+      ).not.toBeNull()
+      // Another domain's sessions stay.
+      expect(await db.getPdsSession({ id: there.session.id })).not.toBeNull()
+    })
+
+    it('ends the sessions when an env domain’s first save turns its environment switch off', async () => {
+      const original = process.env.ACTIVITIES_BLUESKY_PDS
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        'club.example': {
+          enabled: true,
+          hostname: 'pds.club.example',
+          clientSignIn: true
+        }
+      })
+      try {
+        const club = await signedInRepo('did:plc:clubmember', 'club.example')
+        const response = await patch('club.example', {
+          blueskyClientSignIn: false
+        })
+        expect(response.status).toBe(200)
+        expect(
+          await holder.db!.getPdsSession({ id: club.session.id })
+        ).toBeNull()
+      } finally {
+        if (original === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+        else process.env.ACTIVITIES_BLUESKY_PDS = original
+      }
+    })
+
+    it('refuses a value that is not a boolean or null', async () => {
+      const response = await patch('run.example', {
+        blueskyClientSignIn: 'yes'
+      })
+      expect(response.status).toBe(422)
+      await expect(response.json()).resolves.toMatchObject({
+        code: 'invalid',
+        field: 'blueskyClientSignIn'
+      })
+    })
+
+    it('is not mixed into a status change', async () => {
+      const response = await patch('run.example', {
+        status: 'off',
+        blueskyClientSignIn: true
+      })
+      expect(response.status).toBe(422)
+    })
+  })
+
   describe('Bluesky hosting', () => {
     it('saves a listed policy with normalised emails and profiles', async () => {
       const response = await patch('run.example', {

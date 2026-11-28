@@ -55,7 +55,7 @@ import {
 } from './errors'
 import { formatPdsAccountEvent, formatPdsIdentityEvent } from './events'
 import { getHostedPdsUrl, isReservedPdsSubdomainHandle } from './host'
-import { isHostingAllowed } from './hostingPolicy'
+import { isHostingAllowed, isPdsClientSignInEnabled } from './hostingPolicy'
 import {
   createPdsSigningKey,
   encryptPdsSigningKey,
@@ -158,7 +158,7 @@ const requireUsableHostedContext = async (
 // creating an account, on the repo's own domain: an actor renamed onto another
 // domain must not manage the repo of the domain it left. A profile the hosting
 // policy no longer allows can still turn its account off and delete it.
-const requireRepoDomainContext = async (
+export const requireRepoDomainContext = async (
   database: Database,
   actor: Actor,
   repo: PdsRepo
@@ -499,6 +499,11 @@ export const getHostedBlueskyAccountState = async ({
   const rotationKeyConfigured = getPdsRotationKeyHex() !== null
   const liveRepo = repo && repo.status !== 'deleted' ? repo : null
   const movedTo = liveRepo ? getMovedToHost(liveRepo) : null
+  // The repo's own domain decides, read now (not the served-domain snapshot).
+  const clientSignIn =
+    liveRepo && !movedTo
+      ? await isPdsClientSignInEnabled(database, liveRepo.domain)
+      : false
   let moveOut: HostedBlueskyMoveOutSummary | null = null
   if (liveRepo) {
     const stored = await readStoredBlueskySession(database, liveRepo.did)
@@ -524,7 +529,8 @@ export const getHostedBlueskyAccountState = async ({
       handleChoices: [],
       customHandleAllowed: false,
       movedTo,
-      moveOut
+      moveOut,
+      clientSignIn
     }
   }
 
@@ -537,7 +543,8 @@ export const getHostedBlueskyAccountState = async ({
     handleChoices: await getStateHandleChoices(database, actor, context),
     customHandleAllowed: Boolean(liveRepo && !movedTo),
     movedTo,
-    moveOut
+    moveOut,
+    clientSignIn
   }
 }
 

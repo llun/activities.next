@@ -4,7 +4,11 @@ import type { Database } from '@/lib/database/types'
 import { getEnvDomains } from '@/lib/services/domains/envDomains'
 import { resetServedDomainsForTests } from '@/lib/services/domains/servedDomainSnapshot'
 
-import { getEffectiveHostingPolicy, isHostingAllowed } from './hostingPolicy'
+import {
+  getEffectiveHostingPolicy,
+  isHostingAllowed,
+  isPdsClientSignInEnabled
+} from './hostingPolicy'
 
 vi.mock('@/lib/services/domains/envDomains', () => ({
   getEnvDomains: vi.fn(() => ({ primary: null, trusted: [], wildcards: [] }))
@@ -16,11 +20,13 @@ const PDS_HOSTNAME = `pds.${DOMAIN}`
 const config = ({
   enabled = true,
   allowEmails = [],
-  allowActors = []
+  allowActors = [],
+  clientSignIn = false
 }: {
   enabled?: boolean
   allowEmails?: string[]
   allowActors?: string[]
+  clientSignIn?: boolean
 } = {}): BlueskyPdsConfig => ({
   [DOMAIN]: {
     domain: DOMAIN,
@@ -30,7 +36,7 @@ const config = ({
     allowEmails,
     allowActors,
     relays: ['https://bsky.network'],
-    clientSignIn: false
+    clientSignIn
   }
 })
 
@@ -49,6 +55,7 @@ const row = (overrides: Partial<ServedDomainData> = {}): ServedDomainData => ({
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
   blueskyBareHandleActorId: null,
+  blueskyClientSignIn: null,
   lastCheckedAt: null,
   lastCheckStatus: null,
   lastCheckResult: null,
@@ -316,6 +323,74 @@ describe('Bluesky hosting policy', () => {
           config: config({ allowActors: ['bob@social.example'] })
         })
       ).toBe(true)
+    })
+  })
+
+  describe('isPdsClientSignInEnabled', () => {
+    it('uses the environment while the domain has no row or no setting', async () => {
+      envPins(DOMAIN)
+      for (const saved of [null, row()]) {
+        expect(
+          await isPdsClientSignInEnabled(
+            databaseWith(saved),
+            DOMAIN,
+            config({ clientSignIn: true })
+          )
+        ).toBe(true)
+        expect(
+          await isPdsClientSignInEnabled(databaseWith(saved), DOMAIN, config())
+        ).toBe(false)
+      }
+    })
+
+    it('lets the row’s saved value win either way', async () => {
+      expect(
+        await isPdsClientSignInEnabled(
+          databaseWith(row({ blueskyClientSignIn: false })),
+          DOMAIN,
+          config({ clientSignIn: true })
+        )
+      ).toBe(false)
+      expect(
+        await isPdsClientSignInEnabled(
+          databaseWith(row({ blueskyClientSignIn: true })),
+          DOMAIN,
+          config()
+        )
+      ).toBe(true)
+    })
+
+    it('is off for a domain that is not served, whatever the switch says', async () => {
+      // Turned off in Admin.
+      expect(
+        await isPdsClientSignInEnabled(
+          databaseWith(row({ status: 'off', blueskyClientSignIn: true })),
+          DOMAIN,
+          config({ clientSignIn: true })
+        )
+      ).toBe(false)
+      // No row and no environment pin.
+      expect(
+        await isPdsClientSignInEnabled(
+          databaseWith(null),
+          DOMAIN,
+          config({ clientSignIn: true })
+        )
+      ).toBe(false)
+    })
+
+    it('is off for a domain without an enabled PDS, whatever the row says', async () => {
+      const saved = databaseWith(row({ blueskyClientSignIn: true }))
+      expect(
+        await isPdsClientSignInEnabled(saved, 'other.example', config())
+      ).toBe(false)
+      expect(
+        await isPdsClientSignInEnabled(
+          saved,
+          DOMAIN,
+          config({ enabled: false })
+        )
+      ).toBe(false)
     })
   })
 })

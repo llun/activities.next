@@ -2,8 +2,17 @@ import { isValidNsid } from '@atproto/syntax'
 import type { NextRequest } from 'next/server'
 
 import type { BlueskyPdsDomainConfig } from '@/lib/config/blueskyPds'
+import type { Database } from '@/lib/database/types'
 
+import { isPdsClientSignInEnabled } from './hostingPolicy'
 import { handlePublicReadXrpc } from './publicRead'
+import {
+  handleCreateSession,
+  handleDeleteSession,
+  handleGetSession,
+  handleManageAppPasswords,
+  handleRefreshSession
+} from './sessionXrpc'
 
 /**
  * What a dispatched method may do, and therefore what gates it:
@@ -46,6 +55,12 @@ const publicRead = (nsid: string): PdsXrpcDispatchEntry => ({
   handler: handlePublicReadXrpc
 })
 
+const session = (
+  method: PdsXrpcHttpMethod,
+  nsid: string,
+  handler: PdsXrpcHandler
+): PdsXrpcDispatchEntry => ({ method, nsid, category: 'session', handler })
+
 const pending = (
   method: PdsXrpcHttpMethod,
   nsid: string,
@@ -53,9 +68,9 @@ const pending = (
 ): PdsXrpcDispatchEntry => ({ method, nsid, category, handler: null })
 
 /**
- * Every XRPC method the PDS answers, by HTTP method and NSID. Public reads are
- * served today; the rest are listed so later work fills their handlers here
- * and the route never changes again.
+ * Every XRPC method the PDS answers, by HTTP method and NSID. Public reads and
+ * the sign-in methods are served today; the rest are listed so later work
+ * fills their handlers here and the route never changes again.
  */
 export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   publicRead('com.atproto.server.describeServer'),
@@ -71,14 +86,27 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   publicRead('com.atproto.sync.listBlobs'),
   publicRead('com.atproto.sync.getBlob'),
 
-  pending('POST', 'com.atproto.server.createSession', 'session'),
-  pending('POST', 'com.atproto.server.refreshSession', 'session'),
-  pending('GET', 'com.atproto.server.getSession', 'session'),
-  pending('POST', 'com.atproto.server.deleteSession', 'session'),
+  session('POST', 'com.atproto.server.createSession', handleCreateSession),
+  session('POST', 'com.atproto.server.refreshSession', handleRefreshSession),
+  session('GET', 'com.atproto.server.getSession', handleGetSession),
+  session('POST', 'com.atproto.server.deleteSession', handleDeleteSession),
+  session(
+    'GET',
+    'com.atproto.server.listAppPasswords',
+    handleManageAppPasswords
+  ),
+  session(
+    'POST',
+    'com.atproto.server.revokeAppPassword',
+    handleManageAppPasswords
+  ),
+  session(
+    'POST',
+    'com.atproto.server.createAppPassword',
+    handleManageAppPasswords
+  ),
   pending('GET', 'com.atproto.server.getServiceAuth', 'session'),
   pending('GET', 'com.atproto.server.checkAccountStatus', 'session'),
-  pending('GET', 'com.atproto.server.listAppPasswords', 'session'),
-  pending('POST', 'com.atproto.server.revokeAppPassword', 'session'),
 
   pending('GET', 'com.atproto.identity.resolveHandle', 'authed-read'),
   pending('GET', 'app.bsky.actor.getPreferences', 'authed-read'),
@@ -124,9 +152,19 @@ export const getPdsXrpcDispatchEntry = (
 
 /**
  * Whether `entry` may run on `pdsDomain`: public reads always, every other
- * category only when the domain opts in to Bluesky-app sign-in.
+ * category only while the domain's "Sign in from Bluesky apps" switch is on
+ * (its row's value, else ACTIVITIES_BLUESKY_PDS's `clientSignIn`), read now.
  */
-export const isPdsXrpcCategoryEnabled = (
+export const isPdsXrpcCategoryEnabled = async (
   entry: PdsXrpcDispatchEntry,
-  pdsDomain: Pick<BlueskyPdsDomainConfig, 'clientSignIn'>
-): boolean => entry.category === 'public-read' || pdsDomain.clientSignIn
+  pdsDomain: Pick<BlueskyPdsDomainConfig, 'domain'>,
+  // Called only for a non-public method, so public reads never touch it.
+  loadDatabase: () => Database | null
+): Promise<boolean> => {
+  if (entry.category === 'public-read') return true
+  const database = loadDatabase()
+  return (
+    database !== null &&
+    (await isPdsClientSignInEnabled(database, pdsDomain.domain))
+  )
+}

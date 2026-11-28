@@ -59,6 +59,9 @@ export type AdminDomainDetail = AdminDomain & {
   // this domain's bare handle as its Bluesky handle; null means an admin's
   // profile on this domain.
   blueskyBareHandleHolder: string | null
+  // "Sign in from Bluesky apps". Null means the domain has no setting of its
+  // own and ACTIVITIES_BLUESKY_PDS's `clientSignIn` decides.
+  blueskyClientSignIn: boolean | null
 }
 
 /**
@@ -112,6 +115,7 @@ export type AdminDomainHostingPatch = {
   blueskyHostingAllowActors?: string[] | null
   // An admin's profile as `username@domain`; null clears it.
   blueskyBareHandleHolder?: string | null
+  blueskyClientSignIn?: boolean | null
 }
 
 export type AdminDomainSettingsPatch = AdminDomainRegistrationsPatch &

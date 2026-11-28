@@ -144,3 +144,137 @@ export const consumeHostedBlueskyRateLimit = async (
   })
   if (!result.allowed) throw new PdsHostedRateLimitedError()
 }
+
+// `com.atproto.server.createSession`: every limit is checked before any
+// bcrypt runs, so a flood of guesses costs the server counter updates only.
+// The per-domain bcrypt budget (about 10 a second) caps CPU spent on hashing;
+// only attempts that will hash count, so junk cannot use it up.
+export const PDS_LOGIN_GLOBAL_LIMIT = 3000
+export const PDS_LOGIN_IP_LIMIT = 30
+// Without a trusted client IP every caller shares one bucket per domain.
+export const PDS_LOGIN_ANONYMOUS_IP_LIMIT = 600
+export const PDS_LOGIN_IDENTIFIER_LIMIT = 30
+export const PDS_LOGIN_WINDOW_MS = 5 * 60_000
+export const PDS_LOGIN_FAILURE_LIMIT = 10
+// Failures for one account from every client together: bounds guessing spread
+// over many addresses without letting one address lock the account out.
+export const PDS_LOGIN_ACCOUNT_FAILURE_LIMIT = 100
+export const PDS_LOGIN_FAILURE_WINDOW_MS = 15 * 60_000
+
+let warnedNoLoginClientKey = false
+
+export const resetPdsLoginWarningForTests = () => {
+  warnedNoLoginClientKey = false
+}
+
+const pdsLoginKey = (
+  bucket: 'ip' | 'id' | 'fail' | 'fail-all',
+  value: string
+) => `${APP_RATE_LIMIT_KEY_PREFIX}pds-login-${bucket}:${digestClientKey(value)}`
+
+/**
+ * The first sign-in limit, counted before the request body is read: one per
+ * trusted client IP (or, without one, a shared bucket per domain). Answers it
+ * with the client key the account limits are scoped to.
+ */
+export const consumePdsLoginClientLimit = async (
+  database: Database,
+  req: NextRequest | Request,
+  domain: string
+): Promise<RateLimitConsumeResult & { clientKey: string | null }> => {
+  const clientKey = getTrustedClientRateLimitKey(req) ?? null
+  if (!clientKey && !warnedNoLoginClientKey) {
+    warnedNoLoginClientKey = true
+    logger.warn({
+      message:
+        'Bluesky app sign-in has no trusted client IP, so only shared per-domain limits apply; set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
+    })
+  }
+  const ip = await database.consumeRateLimit({
+    key: clientKey
+      ? pdsLoginKey('ip', clientKey)
+      : `${APP_RATE_LIMIT_KEY_PREFIX}pds-login-ip:anonymous:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey ? PDS_LOGIN_IP_LIMIT : PDS_LOGIN_ANONYMOUS_IP_LIMIT,
+    windowMs: PDS_LOGIN_WINDOW_MS
+  })
+  return { ...ip, clientKey }
+}
+
+/**
+ * Who a sign-in's account limits count against: the repo DID when the
+ * identifier resolves (so its handle and DID share one budget), else the
+ * identifier as typed, scoped to the trusted client key when there is one.
+ */
+export type PdsLoginAccountKey = {
+  accountKey: string
+  clientKey: string | null
+}
+
+const scopedAccountKey = ({ accountKey, clientKey }: PdsLoginAccountKey) =>
+  clientKey ? `${accountKey}|${clientKey}` : accountKey
+
+/**
+ * Counts one attempt against the account (from this client) and peeks at its
+ * failures, from this client and, with a client key, from every client. Run
+ * after the identifier lookup and before any bcrypt.
+ */
+export const consumePdsLoginAccountLimit = async (
+  database: Database,
+  key: PdsLoginAccountKey
+): Promise<RateLimitConsumeResult> => {
+  const scoped = scopedAccountKey(key)
+  const attempts = await database.consumeRateLimit({
+    key: pdsLoginKey('id', scoped),
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_LOGIN_IDENTIFIER_LIMIT,
+    windowMs: PDS_LOGIN_WINDOW_MS
+  })
+  if (!attempts.allowed) return attempts
+  const failures = await database.checkRateLimit({
+    key: pdsLoginKey('fail', scoped),
+    limit: PDS_LOGIN_FAILURE_LIMIT
+  })
+  if (!failures.allowed || !key.clientKey) return failures
+  return database.checkRateLimit({
+    key: pdsLoginKey('fail-all', key.accountKey),
+    limit: PDS_LOGIN_ACCOUNT_FAILURE_LIMIT
+  })
+}
+
+/**
+ * Counts one bcrypt against the domain's budget: call it only for a sign-in
+ * that will hash (a well-formed app password that passed the client and
+ * account limits), so malformed or refused requests never spend it.
+ */
+export const consumePdsLoginBcryptBudget = (
+  database: Database,
+  domain: string
+): Promise<RateLimitConsumeResult> =>
+  database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-login-global:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_LOGIN_GLOBAL_LIMIT,
+    windowMs: PDS_LOGIN_WINDOW_MS
+  })
+
+/** Counts a failed sign-in against the account, per client and overall. */
+export const recordPdsLoginFailure = async (
+  database: Database,
+  key: PdsLoginAccountKey
+): Promise<void> => {
+  await database.consumeRateLimit({
+    key: pdsLoginKey('fail', scopedAccountKey(key)),
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_LOGIN_FAILURE_LIMIT,
+    windowMs: PDS_LOGIN_FAILURE_WINDOW_MS
+  })
+  if (key.clientKey) {
+    await database.consumeRateLimit({
+      key: pdsLoginKey('fail-all', key.accountKey),
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      limit: PDS_LOGIN_ACCOUNT_FAILURE_LIMIT,
+      windowMs: PDS_LOGIN_FAILURE_WINDOW_MS
+    })
+  }
+}

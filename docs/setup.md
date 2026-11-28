@@ -383,7 +383,7 @@ ACTIVITIES_BLUESKY_PDS='{
 - `hostname` is the PDS's own hostname; it must not collide with a served domain or another PDS hostname, and yields `did:web:<hostname>`.
 - `allowEmails` and `allowActors` decide who may create an account when the domain has no saved setting of its own; empty lists allow nobody. See **Who can host** below.
 - `relays` is an optional list of HTTPS relay origins to ask for a crawl at start-up (default `https://bsky.network`; `[]` disables crawl requests).
-- `clientSignIn` (default `false`) is reserved for signing in from Bluesky apps; nothing uses it yet.
+- `clientSignIn` (default `false`) lets members sign in to Bluesky apps with app passwords while the domain has no saved setting of its own. See **Signing in from Bluesky apps** below.
 
 Unset or blank turns the PDS off; malformed JSON or an invalid entry turns it off and logs a warning, and a hostname used twice or equal to a served domain drops only that domain. See [Environment Variables](environment-variables.md) for the full schema.
 
@@ -396,6 +396,21 @@ The environment's `allowEmails` and `allowActors` are the fallback: they decide 
 - **Everyone on this domain** — any profile on the domain whose account is approved and confirmed. Suspended, unconfirmed, unapproved, disabled and deleting accounts are still refused.
 
 The setting only decides who. An existing hosted account it no longer allows keeps its repo and posts and can still be turned off or deleted, but can't be turned back on or have its handle or recovery key changed. The PDS hostname, relays and whether the domain's PDS is on stay in `ACTIVITIES_BLUESKY_PDS`. Clearing the setting returns the domain to the environment's lists. The bare-domain handle stays admin-only, and `<name>.<PDS hostname>` handles need the wildcard DNS record and certificate below.
+
+#### Signing in from Bluesky apps
+
+A member with an active hosted account can sign in to the official Bluesky app (and other apps that sign in with app passwords) once the domain's **Sign in from Bluesky apps** switch is on. It is off by default; an admin sets it per domain in **Admin › Served domains › Bluesky hosting**, and while the domain has no saved setting `clientSignIn` decides. The switch is read on every request, so turning it off, or turning the domain off in Admin, stops new sign-ins and every app call at once (the methods answer `501`); an Admin save that turns the switch off also ends every app session on the domain (app passwords stay, and members can still revoke them in Settings). Turning the account off, suspending or deleting it ends its app sessions too.
+
+Turn the switch on only behind a proxy you trust with `ACTIVITIES_TRUST_PROXY_IP_HEADERS=true` and `ACTIVITIES_TRUST_PROXY_IP_HEADER` pinned to the header it overwrites: sign-in is limited per client IP, and without a trusted address every client shares one bucket per domain (a one-time warning says so), which one caller can fill for everyone.
+
+The server needs `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`, the HMAC keys that sign app session tokens (see [Environment Variables](environment-variables.md)). Generate a secret with `openssl rand -base64 32`, keep it in your secret store, and put a new key first when rotating. Without it app sign-in is refused.
+
+The member then:
+
+1. Opens **Settings › Other networks**, and under the hosted account creates an app password: a name, **Allow direct messages** (off by default), and their current site password (a profile with only a passkey signs out and back in first: a sign-in from the last 10 minutes confirms it instead).
+2. In the Bluesky app taps **Sign in**, chooses **Custom** under **Hosting provider** and pastes `https://<PDS hostname>`, then enters `@<handle>` and the app password.
+
+The app password is shown once. Revoking it signs out every app it signed in. The site password is never accepted by the PDS, and an app password cannot list, create or revoke app passwords.
 
 #### Rotation key
 

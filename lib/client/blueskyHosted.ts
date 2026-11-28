@@ -1,6 +1,8 @@
 import { throwApiError } from '@/lib/client/http'
 import type {
   HostedBlueskyAccountState,
+  HostedBlueskyAppPassword,
+  HostedBlueskyCreatedAppPassword,
   HostedBlueskyMoveOutBlobsResult,
   HostedBlueskyMoveOutCancelResult,
   HostedBlueskyMoveOutFinishResult,
@@ -131,3 +133,41 @@ export const finishHostedBlueskyMoveOut = (
 export const cancelHostedBlueskyMoveOut =
   (): Promise<HostedBlueskyMoveOutCancelResult> =>
     send(MOVE_PATH, 'DELETE', 'Unable to cancel the move.')
+
+const APP_PASSWORDS_PATH = '/api/v1/bluesky/hosted/app-passwords'
+
+/** The hosted account's app passwords, newest first. */
+export const getHostedBlueskyAppPasswords = async (): Promise<
+  HostedBlueskyAppPassword[]
+> => {
+  const response = await fetch(APP_PASSWORDS_PATH, {
+    method: 'GET',
+    headers: { Accept: 'application/json' }
+  })
+  if (!response.ok) {
+    await throwApiError(response, 'Unable to load app passwords.')
+  }
+  return (await response.json()).appPasswords
+}
+
+/** Creates an app password; the answer is the only time it is shown. */
+export const createHostedBlueskyAppPassword = (input: {
+  name: string
+  privileged: boolean
+  /** The site password; left out by a profile that has none. */
+  currentPassword?: string
+}): Promise<HostedBlueskyCreatedAppPassword> =>
+  send(APP_PASSWORDS_PATH, 'POST', 'Unable to create the app password.', input)
+
+/** Revokes an app password and signs out the apps it signed in. */
+export const revokeHostedBlueskyAppPassword = async (
+  name: string
+): Promise<HostedBlueskyAppPassword[]> =>
+  (
+    await send<{ appPasswords: HostedBlueskyAppPassword[] }>(
+      APP_PASSWORDS_PATH,
+      'DELETE',
+      'Unable to revoke the app password.',
+      { name }
+    )
+  ).appPasswords

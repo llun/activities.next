@@ -47,6 +47,29 @@ export interface HostedBlueskyAccountState {
   movedTo: string | null
   // Summary of an in-progress move to another PDS, or null when none.
   moveOut: HostedBlueskyMoveOutSummary | null
+  // Whether the domain's "Sign in from Bluesky apps" switch is on, so the
+  // card offers app passwords.
+  clientSignIn: boolean
+}
+
+// One app password as Settings › Other networks lists it; the password itself
+// is never readable after it is created.
+export interface HostedBlueskyAppPassword {
+  name: string
+  privileged: boolean
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+// `POST /api/v1/bluesky/hosted/app-passwords`: the new password, shown once,
+// and what the Bluesky app's sign-in screen asks for.
+export interface HostedBlueskyCreatedAppPassword {
+  name: string
+  password: string
+  privileged: boolean
+  createdAt: number
+  pdsUrl: string
+  handle: string
 }
 
 // The destination server's own account status, as

@@ -3,8 +3,11 @@ import fetchMock from 'jest-fetch-mock'
 import {
   cancelHostedBlueskyMoveOut,
   copyHostedBlueskyMoveOutBlobs,
+  createHostedBlueskyAppPassword,
   finishHostedBlueskyMoveOut,
+  getHostedBlueskyAppPasswords,
   getHostedBlueskyMoveOut,
+  revokeHostedBlueskyAppPassword,
   sendHostedBlueskyMoveOutRepo,
   startHostedBlueskyMoveOut
 } from './blueskyHosted'
@@ -96,5 +99,63 @@ describe('hosted Bluesky move', () => {
     await expect(sendHostedBlueskyMoveOutRepo()).rejects.toThrow(
       'Enter a valid email address.'
     )
+  })
+})
+
+describe('hosted Bluesky app passwords', () => {
+  const PATH = '/api/v1/bluesky/hosted/app-passwords'
+  const list = [
+    { name: 'Phone', privileged: false, createdAt: 1, lastUsedAt: null }
+  ]
+
+  beforeEach(() => {
+    fetchMock.resetMocks()
+    fetchMock.doMock()
+  })
+  afterEach(() => {
+    fetchMock.dontMock()
+  })
+
+  it('lists, creates and revokes through the app-passwords route', async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ appPasswords: list }))
+    await expect(getHostedBlueskyAppPasswords()).resolves.toEqual(list)
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    })
+
+    fetchMock.mockResponseOnce(JSON.stringify({ name: 'Phone' }))
+    await createHostedBlueskyAppPassword({
+      name: 'Phone',
+      privileged: true,
+      currentPassword: 'local-secret'
+    })
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Phone',
+        privileged: true,
+        currentPassword: 'local-secret'
+      })
+    })
+
+    fetchMock.mockResponseOnce(JSON.stringify({ appPasswords: [] }))
+    await expect(revokeHostedBlueskyAppPassword('Phone')).resolves.toEqual([])
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Phone' })
+    })
+  })
+
+  it('surfaces the server’s refusal', async () => {
+    fetchMock.mockResponseOnce(
+      JSON.stringify({ error: 'Current password is incorrect' }),
+      { status: 403 }
+    )
+    await expect(
+      createHostedBlueskyAppPassword({ name: 'Phone', privileged: false })
+    ).rejects.toThrow('Current password is incorrect')
   })
 })

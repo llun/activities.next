@@ -126,6 +126,7 @@ const Page = async ({ params }: Props) => {
       server={server}
       scope={scope}
       pdsHostname={pdsHostname}
+      pdsClientSignIn={pdsEntry?.clientSignIn ?? false}
     />
   )
 }

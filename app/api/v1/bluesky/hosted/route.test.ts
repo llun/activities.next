@@ -86,7 +86,8 @@ const state: HostedBlueskyAccountState = {
   handleChoices: [{ handle: 'alice.pds.social.example', kind: 'pds' }],
   customHandleAllowed: false,
   movedTo: null,
-  moveOut: null
+  moveOut: null,
+  clientSignIn: false
 }
 
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {

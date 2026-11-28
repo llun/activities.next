@@ -1747,6 +1747,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       'com.atproto.server.checkAccountStatus',
       'com.atproto.server.listAppPasswords',
       'com.atproto.server.revokeAppPassword',
+      'com.atproto.server.createAppPassword',
       'com.atproto.identity.resolveHandle',
       'app.bsky.actor.getPreferences',
       'app.bsky.actor.putPreferences',
@@ -1782,7 +1783,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect((await res.json()).error).toBe('InvalidRequest')
     })
 
-    it('keeps non-public methods at 501 when clientSignIn is on', async () => {
+    it('serves the sign-in methods and keeps the rest at 501 when clientSignIn is on', async () => {
       const original = process.env.ACTIVITIES_BLUESKY_PDS
       const parsed = JSON.parse(PDS_ENV) as Record<string, object>
       process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
@@ -1792,8 +1793,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
 
       try {
         for (const res of [
-          await callPost('com.atproto.server.createSession'),
-          await callGet('com.atproto.server.getSession'),
+          await callGet('com.atproto.server.getServiceAuth'),
           await callGet('app.bsky.feed.getTimeline')
         ]) {
           expect(res.status).toBe(501)
@@ -1802,8 +1802,58 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
             message: 'Method Not Implemented'
           })
         }
+        // Answered by its handler: no token, so authentication is required.
+        const session = await callGet('com.atproto.server.getSession')
+        expect(session.status).toBe(401)
+        expect((await session.json()).error).toBe('AuthenticationRequired')
       } finally {
         process.env.ACTIVITIES_BLUESKY_PDS = original
+      }
+    })
+
+    it('reads the domain row’s switch at request time over the environment', async () => {
+      const original = process.env.ACTIVITIES_BLUESKY_PDS
+      const parsed = JSON.parse(PDS_ENV) as Record<string, object>
+      const getSessionStatus = async () =>
+        (await callGet('com.atproto.server.getSession')).status
+      // The POST branch: createSession answers 400 for its missing body.
+      const createSessionStatus = async () =>
+        (await callPost('com.atproto.server.createSession')).status
+
+      await database.updateServedDomain({
+        domain: DOMAIN_A,
+        blueskyClientSignIn: true
+      })
+      try {
+        // Row on, environment off (the default): served.
+        expect(await getSessionStatus()).toBe(401)
+        expect(await createSessionStatus()).toBe(400)
+
+        // Row off beats environment on, with no snapshot refresh between.
+        process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+          ...parsed,
+          [DOMAIN_A]: { ...parsed[DOMAIN_A], clientSignIn: true }
+        })
+        await database.updateServedDomain({
+          domain: DOMAIN_A,
+          blueskyClientSignIn: false
+        })
+        expect(await getSessionStatus()).toBe(501)
+        expect(await createSessionStatus()).toBe(501)
+
+        // Null hands the decision back to the environment.
+        await database.updateServedDomain({
+          domain: DOMAIN_A,
+          blueskyClientSignIn: null
+        })
+        expect(await getSessionStatus()).toBe(401)
+        expect(await createSessionStatus()).toBe(400)
+      } finally {
+        process.env.ACTIVITIES_BLUESKY_PDS = original
+        await database.updateServedDomain({
+          domain: DOMAIN_A,
+          blueskyClientSignIn: null
+        })
       }
     })
 

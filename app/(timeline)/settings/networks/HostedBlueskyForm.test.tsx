@@ -37,9 +37,28 @@ vi.mock('@/lib/client', () => ({
   getHostedBlueskyMoveOut: vi.fn(),
   sendHostedBlueskyMoveOutRepo: vi.fn(),
   startHostedBlueskyMoveOut: vi.fn(),
-  updateHostedBlueskyAccount: vi.fn()
+  updateHostedBlueskyAccount: vi.fn(),
+  createHostedBlueskyAppPassword: vi.fn(),
+  revokeHostedBlueskyAppPassword: vi.fn()
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+
+// Radix measures the switch's hidden form input with a ResizeObserver, which
+// jsdom does not have.
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+
+afterAll(() => {
+  vi.unstubAllGlobals()
+})
 
 const activeRepo: HostedBlueskyRepoSummary = {
   did: 'did:plc:abc123',
@@ -63,6 +82,7 @@ const state = (
   customHandleAllowed: false,
   movedTo: null,
   moveOut: null,
+  clientSignIn: false,
   ...overrides
 })
 
@@ -936,5 +956,79 @@ describe('HostedBlueskyForm', () => {
     // The switch cleared the handle here, so there is nothing to type back.
     expect(within(dialog).queryByLabelText('Handle')).not.toBeInTheDocument()
     expect(within(dialog).queryByText(/to confirm/)).not.toBeInTheDocument()
+  })
+
+  describe('App passwords', () => {
+    const appPasswords = [
+      { name: 'Phone', privileged: false, createdAt: 1, lastUsedAt: null }
+    ]
+    const showWith = (initialState: HostedBlueskyAccountState) =>
+      render(
+        <HostedBlueskyForm
+          initialState={initialState}
+          linked={false}
+          appPasswords={appPasswords}
+          hasPassword
+        />
+      )
+    const appPasswordsPart = () =>
+      screen.queryByRole('button', { name: 'Create app password' })
+
+    it('shows while the account is on and the domain’s switch is on', () => {
+      showWith(state({ repo: activeRepo, clientSignIn: true }))
+      expect(appPasswordsPart()).toBeInTheDocument()
+      expect(screen.getByText('Phone')).toBeInTheDocument()
+    })
+
+    it('only lists and revokes while the domain’s switch is off', () => {
+      showWith(state({ repo: activeRepo, clientSignIn: false }))
+      expect(appPasswordsPart()).not.toBeInTheDocument()
+      expect(screen.getByText('Phone')).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Revoke Phone' })
+      ).toBeInTheDocument()
+    })
+
+    it('shows nothing while the switch is off and there are none', () => {
+      render(
+        <HostedBlueskyForm
+          initialState={state({ repo: activeRepo, clientSignIn: false })}
+          linked={false}
+          appPasswords={[]}
+          hasPassword
+        />
+      )
+      expect(screen.queryByText('App passwords')).not.toBeInTheDocument()
+    })
+
+    it('hides once the account is turned off or deleted', async () => {
+      vi.mocked(updateHostedBlueskyAccount).mockResolvedValue(
+        state({
+          repo: { ...activeRepo, status: 'deactivated' },
+          clientSignIn: true
+        })
+      )
+      const { unmount } = showWith(
+        state({ repo: activeRepo, clientSignIn: true })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+      await waitFor(() => expect(appPasswordsPart()).not.toBeInTheDocument())
+      unmount()
+
+      vi.mocked(deleteHostedBlueskyAccount).mockResolvedValue(
+        state({ repo: null, clientSignIn: false })
+      )
+      showWith(state({ repo: activeRepo, clientSignIn: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+      fireEvent.change(screen.getByLabelText('Handle'), {
+        target: { value: activeRepo.handle }
+      })
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Delete account'
+        })
+      )
+      await waitFor(() => expect(appPasswordsPart()).not.toBeInTheDocument())
+    })
   })
 })

@@ -57,6 +57,9 @@ export type ServedDomainData = {
   // Bluesky handle (an admin's profile on any served domain); null means an
   // admin's profile on this domain.
   blueskyBareHandleActorId: string | null
+  // "Sign in from Bluesky apps"; null means the domain has no setting of its
+  // own and ACTIVITIES_BLUESKY_PDS's `clientSignIn` decides.
+  blueskyClientSignIn: boolean | null
   lastCheckedAt: number | null
   lastCheckStatus: 'passed' | 'failed' | null
   lastCheckResult: DomainCheckResult | null
@@ -100,6 +103,11 @@ type ServedDomainHostingParams = {
   blueskyHostingAllowEmails?: string[] | null
   blueskyHostingAllowActors?: string[] | null
   blueskyBareHandleActorId?: string | null
+  blueskyClientSignIn?: boolean | null
+  // Also deletes the Bluesky app sessions of every hosted repo on the domain
+  // (app passwords stay), in the same transaction: set when a save turns app
+  // sign-in off.
+  endPdsSessions?: boolean
 }
 
 export type CreateServedDomainParams = ServedDomainIdentityParams &
