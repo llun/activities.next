@@ -1,0 +1,21 @@
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_3759291563072f 1753-1755,1764,1776,1784
+app/api/v1/bluesky/hosted/app-passwords/route.test.ts
+  s_f193227df3df34::t_4472ff9954b26e 186-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d22bcbcc0e7473c573f2f462ef7822fd8b4c16e2",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
