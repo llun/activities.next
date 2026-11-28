@@ -422,6 +422,37 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
         })
       })
 
+      it('refuses a holder while another profile’s hosted account uses the domain as its handle', async () => {
+        await createProfile('holder', 'club.example', 'admin')
+        const otherId = await createProfile('runner', 'run.example', 'admin')
+        await raw.db
+          .insertInto('pds_repos')
+          .values({
+            did: 'did:plc:runnerholdsrun',
+            actorId: otherId,
+            domain: 'run.example',
+            signingKey: 'enc',
+            signingKeyDid: 'did:key:zRunner',
+            status: 'active',
+            handle: 'run.example'
+          })
+          .execute()
+
+        const response = await patch('run.example', {
+          blueskyBareHandleHolder: 'holder@club.example'
+        })
+        expect(response.status).toBe(409)
+        await expect(response.json()).resolves.toMatchObject({
+          code: 'holder-blocked',
+          field: 'blueskyBareHandleHolder',
+          error: expect.stringContaining('runner@run.example')
+        })
+        expect(
+          (await holder.db!.getServedDomain({ domain: 'run.example' }))
+            ?.blueskyBareHandleActorId
+        ).toBeNull()
+      })
+
       it.each([
         {
           name: 'a profile that is not an admin’s',

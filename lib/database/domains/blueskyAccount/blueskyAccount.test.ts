@@ -536,6 +536,13 @@ describe('BlueskyAccount', () => {
       })
       expect(await eligible(owner.actorId)).toBe(false)
       expect(await eligible(local.actorId)).toBe(true)
+
+      // A named profile that no longer exists names nobody.
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyBareHandleActorId: `https://${TEST_DOMAIN_2}/users/gone`
+      })
+      expect(await eligible(local.actorId)).toBe(true)
     } finally {
       await database.deleteServedDomain({ domain: TEST_DOMAIN })
     }

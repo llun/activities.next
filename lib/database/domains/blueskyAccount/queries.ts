@@ -59,11 +59,13 @@ export const getBlueskyAccountByDid = async (
 // none, a profile on that domain (an actor can move to another). A claim whose
 // holder lost any of that answers nothing and can be taken.
 const eligibleClaimHolderIds = (db: Db, host: string) => {
+  // A named actor that no longer exists names nobody, so the domain's own
+  // admins hold it again (the admin page shows the field empty then).
   const named = db
     .selectFrom('domains')
-    .select('blueskyBareHandleActorId')
-    .where('domain', '=', host)
-    .where('blueskyBareHandleActorId', 'is not', null)
+    .innerJoin('actors', 'actors.id', 'domains.blueskyBareHandleActorId')
+    .select('domains.blueskyBareHandleActorId')
+    .where('domains.domain', '=', host)
   return db
     .selectFrom('actors')
     .innerJoin('accounts', 'accounts.id', 'actors.accountId')

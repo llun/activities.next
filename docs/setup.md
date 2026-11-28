@@ -421,7 +421,7 @@ Point the PDS hostname at this server, and add a wildcard record for the handles
 | A/AAAA | `pds.social.example`   | this server |
 | A/AAAA | `*.pds.social.example` | this server |
 
-A hosted account's handle is `<username>.<PDS hostname>` (for example `alex.pds.social.example`), so the wildcard record is what makes those handles resolve. An admin's profile may also claim the bare served domain as its handle, which needs no extra record. By default that is an admin's profile on the domain itself; Admin › Served domains › Bluesky handle can name one admin's profile, on any served domain, as the only holder instead.
+A hosted account's handle is `<username>.<PDS hostname>` (for example `alex.pds.social.example`), so the wildcard record is what makes those handles resolve. An admin's profile may also claim the bare served domain as its handle, which needs no extra record. By default that is an admin's profile on the domain itself; Admin › Served domains › Bluesky handle can name one admin's profile, on any served domain, as the only holder instead; it takes the domain as a hosted account's handle. Naming a holder is refused while another profile's hosted account uses the domain as its handle: change that account's handle first.
 
 #### TLS and the proxy
 

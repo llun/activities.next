@@ -317,6 +317,7 @@ export type UpdateDomainSettingsResult =
   | { type: 'not-found' }
   | { type: 'primary' }
   | { type: 'invalid-holder' }
+  | { type: 'holder-blocked'; acct: string | null }
 
 type PolicyValues = Pick<
   UpdateServedDomainParams,
@@ -423,6 +424,18 @@ export const updateDomainSettings = async (
       : null
     if (blueskyBareHandleActorId === undefined) {
       return { type: 'invalid-holder' }
+    }
+    // Another profile's live hosted account keeping the domain as its handle
+    // would block the holder (one live repo per handle): it moves off first.
+    if (blueskyBareHandleActorId) {
+      const repo = await database.getPdsRepoByHandle({ handle: domain })
+      if (repo && repo.actorId !== blueskyBareHandleActorId) {
+        const user = await database.getActorFromId({ id: repo.actorId })
+        return {
+          type: 'holder-blocked',
+          acct: user ? `${user.username}@${user.domain}` : null
+        }
+      }
     }
   }
 

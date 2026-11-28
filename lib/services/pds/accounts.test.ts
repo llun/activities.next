@@ -2373,6 +2373,41 @@ describe('hosted Bluesky accounts', () => {
       })
       expect(await offered()).toContain(TEST_DOMAIN_2)
 
+      // While another profile is named, that domain's own admin is not offered
+      // the claim and cannot make it, even with no hosted account holding it.
+      await database.createAccount({
+        email: `hosted-named-local@${TEST_DOMAIN_2}`,
+        username: 'hosted-named-local',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN_2,
+        privateKey: 'ap-priv-hosted-named-local',
+        publicKey: 'ap-pub-hosted-named-local'
+      })
+      const localActor = (await database.getActorFromUsername({
+        username: 'hosted-named-local',
+        domain: TEST_DOMAIN_2
+      }))!
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', localActor.account!.id)
+        .execute()
+      const local = (await database.getActorFromId({ id: localActor.id }))!
+      await database.saveBlueskyAccount({
+        actorId: local.id,
+        did: 'did:plc:namedlocalclaim',
+        handle: 'namedlocal.bsky.social',
+        pdsUrl: 'https://bsky.social',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      expect(
+        (await getBlueskyAccountState(database, local)).instanceHandle
+      ).toEqual({ host: TEST_DOMAIN_2, status: 'taken' })
+      await expect(
+        setBlueskyInstanceHandle(database, local, true)
+      ).rejects.toMatchObject({ status: 409 })
+
       const state = await createHostedBlueskyAccount({
         database,
         actor: admin,

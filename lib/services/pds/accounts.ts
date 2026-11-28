@@ -192,15 +192,16 @@ const getHandleChoices = async (
   // one profile the domain names as its holder) while no other admin's claim
   // and no other live hosted account holds it. A served domain is the point
   // here, so the subdomain reservation does not apply.
+  // A named domain must be one this server serves now (an `off` row is not),
+  // or atproto-did could never answer for it; the actor's own is served.
   const own = getClaimableHost(actor)
-  const named = await database.getBareHandleDomainsForActor({
-    actorId: actor.id
-  })
+  const named = (
+    await database.getBareHandleDomainsForActor({ actorId: actor.id })
+  ).filter(isServedDomain)
   const hosts = [...new Set([...(own ? [own] : []), ...named])]
   for (const host of hosts) {
     if (
       !isValidHandle(host) ||
-      !isServedDomain(host) ||
       !(await database.canHoldInstanceHandle({ actorId: actor.id, host }))
     ) {
       continue

@@ -198,18 +198,26 @@ export const getBlueskyAccountState = async (
         actorId: hostedRepo.actorId,
         host
       }))
-    const holder = hostedHolds
-      ? null
-      : await database.getBlueskyAccountByInstanceHandle({ host })
+    // A domain that names another profile as its bare-handle holder
+    // (Admin › Served domains) leaves this admin ineligible.
+    const eligible = await database.isEligibleInstanceHandleHolder({
+      actorId: actor.id,
+      host
+    })
+    const holder =
+      hostedHolds || !eligible
+        ? null
+        : await database.getBlueskyAccountByInstanceHandle({ host })
     instanceHandle = {
       host,
-      status: hostedHolds
-        ? 'taken'
-        : !holder
-          ? 'free'
-          : holder.actorId === actor.id
-            ? 'yours'
-            : 'taken'
+      status:
+        hostedHolds || !eligible
+          ? 'taken'
+          : !holder
+            ? 'free'
+            : holder.actorId === actor.id
+              ? 'yours'
+              : 'taken'
     }
   }
   // A claim this actor can no longer hold (not an admin now, or moved to
@@ -656,6 +664,17 @@ export const setBlueskyInstanceHandle = async (
     throw new BlueskyLinkError('This server’s address cannot be a handle.', 400)
   }
   await requireLinkedAccount(database, actor, 'Link a Bluesky account first.')
+  if (
+    !(await database.isEligibleInstanceHandleHolder({
+      actorId: actor.id,
+      host
+    }))
+  ) {
+    throw new BlueskyLinkError(
+      `Another profile already answers for ${host}.`,
+      409
+    )
+  }
   const saved = await database.setBlueskyInstanceHandle({
     actorId: actor.id,
     host

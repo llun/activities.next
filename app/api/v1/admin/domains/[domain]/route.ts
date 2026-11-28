@@ -226,6 +226,16 @@ export const PATCH = traceApiRoute(
           'The bare handle holder must be an admin’s profile on this server.',
           { field: 'blueskyBareHandleHolder' }
         )
+      case 'holder-blocked':
+        return failure(
+          req,
+          HTTP_STATUS.CONFLICT,
+          'holder-blocked',
+          result.acct
+            ? `${result.acct}’s Bluesky account uses this domain as its handle. Change that handle first.`
+            : 'Another Bluesky account uses this domain as its handle. Change that handle first.',
+          { field: 'blueskyBareHandleHolder' }
+        )
       case 'updated':
         return apiResponse({
           req,
