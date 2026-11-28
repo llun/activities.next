@@ -358,8 +358,10 @@ let didWarnAboutGatewaySecret = false
  * reopening the direct-origin path. Unset, PDS requests are handled as they
  * arrive (self-hosted, single process).
  */
+// Set at all, even blank: a blank or short value refuses forwarded requests
+// (getPdsGatewaySecret is null) rather than reopening the direct origin.
 export const isPdsGatewayConfigured = (): boolean =>
-  Boolean(process.env.ACTIVITIES_PDS_GATEWAY_SECRET?.trim())
+  process.env.ACTIVITIES_PDS_GATEWAY_SECRET !== undefined
 
 /**
  * The secret the PDS gateway (the PDS process's reverse proxy) sends in
@@ -377,6 +379,17 @@ export const getPdsGatewaySecret = (): string | null => {
   hasCachedGatewaySecret = true
 
   if (!raw) {
+    // Set but blank: refuse forwarded requests, and say so once.
+    if (
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET !== undefined &&
+      !didWarnAboutGatewaySecret
+    ) {
+      didWarnAboutGatewaySecret = true
+      logger.warn({
+        message:
+          'ACTIVITIES_PDS_GATEWAY_SECRET is set but blank; forwarded Bluesky PDS requests will be refused'
+      })
+    }
     cachedGatewaySecret = null
     return null
   }

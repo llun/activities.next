@@ -330,11 +330,11 @@ describe('GET /.well-known/did.json', () => {
       }
     })
 
-    it('keeps serving a raw Host that is the PDS hostname without a proof', async () => {
+    it('refuses even a raw Host that is the PDS hostname without a proof', async () => {
       const res = await GET(makeRequest({ host: 'pds.social.example' }), {
         params: Promise.resolve({})
       })
-      expect(res.status).toBe(200)
+      expect(res.status).toBe(404)
     })
   })
 })

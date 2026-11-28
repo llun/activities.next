@@ -434,7 +434,7 @@ describe('Bluesky PDS config', () => {
     }
   })
 
-  it('leaves the PDS gateway unconfigured when ACTIVITIES_PDS_GATEWAY_SECRET is unset or blank', async () => {
+  it('leaves the PDS gateway unconfigured only when ACTIVITIES_PDS_GATEWAY_SECRET is unset', async () => {
     const { logger } = await import('@/lib/utils/logger')
     const { getPdsGatewaySecret, isPdsGatewayConfigured } =
       await import('./blueskyPds')
@@ -443,10 +443,14 @@ describe('Bluesky PDS config', () => {
     expect(getPdsGatewaySecret()).toBeNull()
     expect(isPdsGatewayConfigured()).toBe(false)
 
+    expect(logger.warn).not.toHaveBeenCalled()
+
+    // Set but blank counts as configured, so forwarded requests are refused,
+    // and it is reported once, naming the variable only.
     process.env.ACTIVITIES_PDS_GATEWAY_SECRET = '   '
     expect(getPdsGatewaySecret()).toBeNull()
-    expect(isPdsGatewayConfigured()).toBe(false)
-    expect(logger.warn).not.toHaveBeenCalled()
+    expect(isPdsGatewayConfigured()).toBe(true)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 
   it('returns a gateway secret of at least 32 characters, trimmed, without warning', async () => {

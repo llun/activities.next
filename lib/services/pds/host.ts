@@ -159,10 +159,9 @@ export const getPdsDomainForRequest = (
   // (or is a comma list) or if it differs from the resolved PDS hostname and
   // names a served domain of this instance or another configured PDS hostname.
   const rawHostValue = getHeaderValue(headers, 'host')?.trim()
-  let rawHost: string | null = null
   if (rawHostValue) {
     if (rawHostValue.includes(',')) return null
-    rawHost = normalizeServedDomainChoice(rawHostValue)
+    const rawHost = normalizeServedDomainChoice(rawHostValue)
     if (!rawHost) return null
     if (
       rawHost !== hostname &&
@@ -173,14 +172,12 @@ export const getPdsDomainForRequest = (
     }
   }
 
-  // Behind the PDS gateway, a PDS host the raw Host does not name arrived in a
-  // forwarding header, which only the gateway may set: without its proof this
-  // is a direct call to the app's own origin, refused as an unknown host.
-  if (
-    rawHost !== hostname &&
-    isPdsGatewayConfigured() &&
-    !hasValidPdsGatewayProof(headers)
-  ) {
+  // Behind the PDS gateway every PDS request comes through it, so without its
+  // proof this is a direct call to the app's own origin, refused as an unknown
+  // host. That holds even for a raw Host naming the PDS host: the gateway
+  // always rewrites Host, so nothing legitimate arrives that way, and a future
+  // domain mapping or load balancer must not quietly open the origin.
+  if (isPdsGatewayConfigured() && !hasValidPdsGatewayProof(headers)) {
     return null
   }
 

@@ -758,15 +758,16 @@ describe('PDS host routing', () => {
       ).toBe('pds.social.example')
     })
 
-    it('keeps handling a raw Host that is itself the PDS hostname without a proof', () => {
-      expect(resolve({ host: 'pds.social.example' })).toBe('pds.social.example')
-      expect(resolve({ host: 'pds.port.example:8443' })).toBe(
-        'pds.port.example:8443'
-      )
+    it('refuses even a raw Host that is itself the PDS hostname, or no Host at all, without a proof', () => {
+      expect(resolve({ host: 'pds.social.example' })).toBeNull()
+      expect(resolve({ host: 'pds.port.example:8443' })).toBeNull()
+      expect(
+        resolve({ 'x-activity-next-host': 'pds.social.example' })
+      ).toBeNull()
       expect(
         resolve({
           host: 'pds.social.example',
-          'x-activity-next-host': 'pds.social.example'
+          'x-activity-next-gateway': SECRET
         })
       ).toBe('pds.social.example')
     })
@@ -780,7 +781,7 @@ describe('PDS host routing', () => {
           'x-activity-next-gateway': 'too-short'
         })
       ).toBeNull()
-      expect(resolve({ host: 'pds.social.example' })).toBe('pds.social.example')
+      expect(resolve({ host: 'pds.social.example' })).toBeNull()
     })
 
     it('keeps the collision, comma-list and X-Forwarded-Host conflict refusals with a valid proof', () => {

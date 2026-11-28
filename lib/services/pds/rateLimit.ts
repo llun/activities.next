@@ -11,7 +11,7 @@ import { getTrustedClientRateLimitKey } from '@/lib/utils/getTrustedClientIp'
 import { logger } from '@/lib/utils/logger'
 
 import { PdsHostedRateLimitedError } from './errors'
-import { getPdsGatewayClientIp } from './gateway'
+import { getPdsGatewayClientIp, hasValidPdsGatewayProof } from './gateway'
 
 export const PDS_SYNC_RATE_LIMIT = 60
 export const PDS_SYNC_BLOB_RATE_LIMIT = 120
@@ -39,6 +39,12 @@ const ANONYMOUS_RATE_LIMIT_BY_BUCKET: Record<PdsRateLimitBucket, number> = {
 }
 
 let warnedNoClientKey = false
+let warnedGatewayWithoutClientIp = false
+
+/** Test helper: lets the one-time gateway warning fire again. */
+export const resetPdsGatewayClientIpWarningForTests = (): void => {
+  warnedGatewayWithoutClientIp = false
+}
 
 const digestClientKey = (value: string): string =>
   createHash('sha256').update(value).digest('hex')
@@ -53,9 +59,17 @@ export const getPdsClientRateLimitKey = (
   req: NextRequest | Request
 ): string | undefined => {
   const gatewayIp = getPdsGatewayClientIp(req.headers)
-  return gatewayIp
-    ? normalizeIP(gatewayIp, { ipv6Subnet: 64 })
-    : getTrustedClientRateLimitKey(req)
+  if (gatewayIp) return normalizeIP(gatewayIp, { ipv6Subnet: 64 })
+  // A gateway request without a usable client IP would share the gateway's own
+  // address with every other caller: say so once.
+  if (hasValidPdsGatewayProof(req.headers) && !warnedGatewayWithoutClientIp) {
+    warnedGatewayWithoutClientIp = true
+    logger.warn({
+      message:
+        'A Bluesky PDS gateway request had no usable X-Activity-Next-Client-IP; its rate limits fall back to the proxy address'
+    })
+  }
+  return getTrustedClientRateLimitKey(req)
 }
 
 /**

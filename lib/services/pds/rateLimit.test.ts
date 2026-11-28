@@ -10,8 +10,10 @@ import {
   PDS_SYNC_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT_WINDOW_MS,
   checkPdsSyncRateLimit,
-  getPdsClientRateLimitKey
+  getPdsClientRateLimitKey,
+  resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
+import { logger } from '@/lib/utils/logger'
 
 describe('PDS sync/repo rate limiting', () => {
   const testDb = createTestDatabase()
@@ -238,6 +240,27 @@ describe('PDS sync/repo rate limiting', () => {
             gatewayRequest({ ...headers, 'x-forwarded-for': '198.51.100.10' })
           )
         ).toBe('198.51.100.10')
+      }
+    })
+
+    it('warns once when a proven gateway request has no usable client IP', () => {
+      resetPdsGatewayClientIpWarningForTests()
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+      try {
+        for (let i = 0; i < 2; i += 1) {
+          getPdsClientRateLimitKey(
+            gatewayRequest({ 'x-activity-next-gateway': SECRET })
+          )
+        }
+        expect(
+          warn.mock.calls.filter(([entry]) =>
+            String((entry as { message?: string }).message).includes(
+              'X-Activity-Next-Client-IP'
+            )
+          )
+        ).toHaveLength(1)
+      } finally {
+        warn.mockRestore()
       }
     })
 

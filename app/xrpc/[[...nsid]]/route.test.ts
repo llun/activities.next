@@ -889,9 +889,9 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       }
     })
 
-    it('keeps handling a request whose raw Host is the PDS hostname', async () => {
+    it('refuses even a request whose raw Host is the PDS hostname without the proof', async () => {
       const res = await callGet('com.atproto.server.describeServer')
-      expect(res.status).toBe(200)
+      expect(res.status).toBe(404)
     })
 
     it('keeps refusing a forwarded PDS host on a served-domain raw Host even with the proof', async () => {
