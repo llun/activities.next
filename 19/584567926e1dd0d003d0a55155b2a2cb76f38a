@@ -1,0 +1,21 @@
+app/(timeline)/[actor]/(profile)/page.tsx
+  s_f193227df3df34::t_7088a6c3d5efbb 45,388,393
+app/(timeline)/[actor]/(profile)/page.test.tsx
+  s_f193227df3df34::t_7088a6c3d5efbb 887-906
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19584567926e1dd0d003d0a55155b2a2cb76f38a",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
