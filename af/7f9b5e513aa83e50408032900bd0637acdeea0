@@ -1,0 +1,44 @@
+migrations/20261128160000_add_pds_app_passwords_and_sessions.ts
+  s_f193227df3df34::t_6286308d57f980 26
+lib/services/pds/moveOut.test.ts
+  s_f193227df3df34::t_b4333fa1cfd23a 1055-1070,1073-1075
+  s_f193227df3df34::t_d7676b1fc15d23 1076
+lib/services/pds/appPasswords.test.ts
+  s_f193227df3df34::t_6286308d57f980 55-57
+lib/services/pds/sessions.ts
+  s_f193227df3df34::t_e9a0f3e91c9213 97-98
+  s_f193227df3df34::t_85170ca25e96ac 227-231
+  s_f193227df3df34::t_edf9e83a17beab 1-96,99-226,232-317
+lib/services/actors/actorDeletion.ts
+  s_f193227df3df34::t_e98d8032449f15 10-11,269-279
+  s_f193227df3df34::t_10a64f3d8bd8a0 280-282
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_a115542b6de290 637-638
+lib/services/pds/sessions.test.ts
+  s_f193227df3df34::t_86cb550e1c96dc 1-220,224-345
+  s_f193227df3df34::t_6286308d57f980 221-223
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_b4333fa1cfd23a 271-293,447,453-457,622,629-632,735,738-741
+lib/services/pds/retention.ts
+  s_f193227df3df34::t_e98d8032449f15 25-30
+lib/services/pds/moveOut.ts
+  s_f193227df3df34::t_a115542b6de290 1500-1504
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_605f85ac0a07d0 1416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af7f9b5e513aa83e50408032900bd0637acdeea0",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
