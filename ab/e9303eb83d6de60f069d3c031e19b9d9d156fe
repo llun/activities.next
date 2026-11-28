@@ -1,0 +1,23 @@
+docs/environment-variables.md
+  s_f193227df3df34::t_932f1602902cc3 522-523
+lib/database/domains/servedDomain/types.ts
+  s_f193227df3df34::t_71a0b1218d7432 59,105
+lib/services/domains/adminDomainTypes.ts
+  s_f193227df3df34::t_ddf244374e6aee 61,117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "abe9303eb83d6de60f069d3c031e19b9d9d156fe",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
