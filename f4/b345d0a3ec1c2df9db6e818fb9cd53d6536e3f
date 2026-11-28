@@ -1,0 +1,46 @@
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_f9a6405b3db4c1 892,894
+lib/config/blueskyPds.ts
+  s_f193227df3df34::t_71707764f525d4 382-392
+  s_f193227df3df34::t_5cb6ee39ee1beb 361-362,364
+lib/services/pds/host.test.ts
+  s_f193227df3df34::t_bf039adc9b2284 761-766,770,784
+lib/services/pds/rateLimit.test.ts
+  s_f193227df3df34::t_75d16be6d2c732 13-14,247
+  s_f193227df3df34::t_4c5460e1cddee5 16,246,248-263
+  s_f193227df3df34::t_8bc289c8d02e44 264-266
+lib/services/pds/host.ts
+  s_f193227df3df34::t_5cb6ee39ee1beb 175-180
+  s_f193227df3df34::t_75d16be6d2c732 164
+lib/config/blueskyPds.test.ts
+  s_f193227df3df34::t_bf039adc9b2284 437,446-449,452-453
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_154c3cef8155b7 14
+  s_f193227df3df34::t_71707764f525d4 42,62-72
+  s_f193227df3df34::t_75d16be6d2c732 44-47
+  s_f193227df3df34::t_6e92bca442b592 43
+app/api/well-known/did.json/route.test.ts
+  s_f193227df3df34::t_f9a6405b3db4c1 333,337
+docs/environment-variables.md
+  s_f193227df3df34::t_00252e76496106 523
+.env.example
+  s_f193227df3df34::t_a92be04e16f2c2 272-274
+docs/setup.md
+  s_f193227df3df34::t_2885112bd5cd1d 452
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4b345d0a3ec1c2df9db6e818fb9cd53d6536e3f",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
