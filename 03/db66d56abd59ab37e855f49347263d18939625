@@ -1,0 +1,22 @@
+app/api/v1/admin/domains/[domain]/route.test.ts
+  s_f193227df3df34::t_073ef018b49836 461-468,471
+lib/services/domains/adminDomains.ts
+  s_f193227df3df34::t_77d9b03441465b 346-347,357-359
+  s_f193227df3df34::t_073ef018b49836 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "03db66d56abd59ab37e855f49347263d18939625",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
