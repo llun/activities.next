@@ -1,0 +1,28 @@
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_3529407c43b56d 325-338,344
+lib/services/pds/lexicons.ts
+  s_f193227df3df34::t_3529407c43b56d 336
+lib/services/pds/writeXrpc.ts
+  s_f193227df3df34::t_0c7de31f7040a1 447-450
+  s_f193227df3df34::t_3529407c43b56d 34-35,400-402,445-446,451-452,456-458,460,469-472,484-485
+lib/services/pds/writeXrpc.test.ts
+  s_f193227df3df34::t_0c7de31f7040a1 27,1384-1458,1478-1479,1481
+  s_f193227df3df34::t_6ef3a8ba2650a4 1482
+  s_f193227df3df34::t_70ba9cc3d29093 1459-1477,1480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65e54f5db84b7ed3d538ca801af889d3c06ad606",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
