@@ -4,10 +4,12 @@ lib/database/kysely/db.ts
   s_f193227df3df34::t_e1593b9ca76b50 1250-1260,1323-1334,1802,1810
 migrations/names.ts
   s_f193227df3df34::t_5e9ccfe7176ffa 38,40
+  s_f193227df3df34::t_3b1317a66539ff 39
 migrations/schema.sqlite.sql
   s_f193227df3df34::t_10cdd8d933901f 387-392
 migrations/index.ts
   s_f193227df3df34::t_5e9ccfe7176ffa 39,85,87-88
+  s_f193227df3df34::t_3b1317a66539ff 86
 lib/database/domains/pds/appPasswordsMigration.test.ts
   s_f193227df3df34::t_5b0d63f97ee8bd 1-55
 migrations/schema.sql
