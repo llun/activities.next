@@ -31,6 +31,7 @@ import {
   findActorRowByUsernameExact,
   findActorRowByUsernameFolded
 } from '@/lib/database/kysely/usernameMatch'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import {
   resolveIdsByPublicIds,
@@ -111,6 +112,12 @@ export const getActorFromEmail = async (
   const row = await selectActor(db)
     .leftJoin('accounts', 'actors.accountId', 'accounts.id')
     .where('accounts.email', '=', email)
+    // The account's local profiles only, never an account-owned Bluesky actor,
+    // and the same one on every backend: the first created, as
+    // getActorsForAccount orders them.
+    .where(isLocalActor)
+    .orderBy('actors.createdAt', 'asc')
+    .orderBy('actors.id', 'asc')
     .limit(1)
     .executeTakeFirst()
   if (!row) return null

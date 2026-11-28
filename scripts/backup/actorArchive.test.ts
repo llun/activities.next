@@ -5,6 +5,7 @@ import path from 'path'
 import { NOTE_ACTIVITY_CONTEXT } from '@/lib/activities/noteContext'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { Status, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { logger } from '@/lib/utils/logger'
@@ -23,7 +24,8 @@ import {
   forEachLike,
   getArchiveFitnessPath,
   getArchiveMediaPath,
-  parseExportActorArgs
+  parseExportActorArgs,
+  resolveActor
 } from './actorArchive'
 import { buildAttachment } from './actorArchive.testUtils'
 
@@ -543,6 +545,53 @@ describe('createOrderedCollectionWriter', () => {
     } finally {
       await fs.rm(dir, { force: true, recursive: true })
     }
+  })
+})
+
+// A hosted Bluesky identity's row carries its owner's accountId but is not a
+// local profile, so the archive refuses it as it refuses any remote actor.
+describe('resolveActor', () => {
+  const testDb = createTestDatabase()
+  const { database, db } = testDb
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  it('refuses an account-owned Bluesky actor', async () => {
+    const accountId = await database.createAccount({
+      domain: 'archive-owned.llun.test',
+      email: 'archive-owned@example.test',
+      username: 'archiveowned',
+      privateKey: 'test-private-key',
+      publicKey: 'test-public-key',
+      passwordHash: 'unused'
+    })
+    const owned = await storeOwnedBlueskyActor(database, db, {
+      key: 'archiveowned',
+      accountId
+    })
+
+    await expect(
+      resolveActor(
+        database,
+        { actorId: owned.actorId } as Parameters<typeof resolveActor>[1],
+        'archive-owned.llun.test'
+      )
+    ).rejects.toThrow('Actor is not a local actor')
+    const local = await resolveActor(
+      database,
+      { email: 'archive-owned@example.test' } as Parameters<
+        typeof resolveActor
+      >[1],
+      'archive-owned.llun.test'
+    )
+    expect(local.username).toBe('archiveowned')
   })
 })
 

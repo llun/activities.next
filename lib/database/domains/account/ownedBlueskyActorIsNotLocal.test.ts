@@ -83,6 +83,45 @@ describe('an account-owned Bluesky actor is not a local profile', () => {
     expect(actors.map((actor) => actor.id)).toEqual([LOCAL_ID])
   })
 
+  it('is never the actor found by the account e-mail', async () => {
+    // The Bluesky row is stored before the profile, so an unordered,
+    // unfiltered read would find it first.
+    await db
+      .insertInto('accounts')
+      .values({
+        id: 'acct-email',
+        email: 'sam@llun.test',
+        approvedAt: new Date(1_000_000)
+      })
+      .execute()
+    await storeOwnedBlueskyActor(database, db, {
+      key: 'emailowned',
+      accountId: 'acct-email'
+    })
+    const samId = `https://${DOMAIN}/users/sam`
+    await db
+      .insertInto('actors')
+      .values({
+        id: samId,
+        username: 'sam',
+        domain: DOMAIN,
+        accountId: 'acct-email',
+        publicKey: 'public-key',
+        privateKey: 'private-key',
+        settings: JSON.stringify({
+          followersUrl: `${samId}/followers`,
+          inboxUrl: `${samId}/inbox`,
+          sharedInboxUrl: `https://${DOMAIN}/inbox`
+        }),
+        createdAt: new Date(3_000_000),
+        updatedAt: new Date(3_000_000)
+      })
+      .execute()
+
+    const actor = await database.getActorFromEmail({ email: 'sam@llun.test' })
+    expect(actor?.id).toBe(samId)
+  })
+
   it('is not listed under its account in Admin', async () => {
     const result = await database.getAccountWithActors({
       accountId: ACCOUNT_ID
