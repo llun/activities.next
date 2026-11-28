@@ -568,10 +568,8 @@ describe('BlueskyAccount', () => {
       })
     ).toBe(false)
 
-    await database.deletePdsPendingAccount({
-      actorId: creator.actorId,
-      did: 'did:plc:pendingcreator'
-    })
+    // A creator who may no longer hold the domain reserves nothing.
+    await setRole(creator.accountId, null)
     expect(
       await database.setBlueskyInstanceHandle({
         actorId: claimant.actorId,

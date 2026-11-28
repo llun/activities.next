@@ -1194,6 +1194,12 @@ export const initializePdsRepo = async (
   }: InitializePdsRepoParams
 ): Promise<InitializePdsRepoResult> =>
   inTransaction(db, async (trx) => {
+    // The repo supersedes the actor's pending account (the create it
+    // finishes), in the same transaction, so none is left behind.
+    await trx
+      .deleteFrom('pds_pending_accounts')
+      .where('actorId', '=', actorId)
+      .execute()
     const repo = await createPdsRepo(trx, {
       did,
       actorId,

@@ -42,11 +42,13 @@ import {
   PdsMoveOutPendingError
 } from './errors'
 import { decodePdsEvent } from './events'
+import { createPdsSigningKey, encryptPdsSigningKey } from './keys'
 import { withPdsRepoLock } from './lock'
 import {
   PlcDirectoryError,
   type PlcSignedOperation,
   cidForOperation,
+  createGenesisOperation,
   createUpdateOperation,
   verifyPlcOperationSignature
 } from './plc'
@@ -160,6 +162,11 @@ const ALLOWED_USERNAMES = [
   'hosted-resume-local',
   'hosted-resume-refused',
   'hosted-resume-other',
+  'hosted-resume-late',
+  'hosted-resume-forger',
+  'hosted-resume-forged',
+  'hosted-resume-rotated',
+  'hosted-resume-stale',
   'hosted-resume-timeout2',
   'hosted-policy-blocked',
   'hosted-named-owner',
@@ -802,6 +809,118 @@ describe('hosted Bluesky accounts', () => {
         })
       ).rejects.toBeInstanceOf(PdsHandleTakenError)
       expect(submissions).toHaveLength(0)
+    })
+
+    // A pending account written straight to the table, signed with `keypair`
+    // for the actor's own `<username>.<PDS host>` handle unless told otherwise.
+    const seedPending = async (
+      actorId: string,
+      {
+        handle,
+        rotation = rotationKeypair,
+        endpoint = `https://${PDS_HOSTNAME}`
+      }: { handle: string; rotation?: Secp256k1Keypair; endpoint?: string }
+    ) => {
+      const signingKey = await createPdsSigningKey()
+      const { did, operation } = await createGenesisOperation({
+        rotationKeys: [rotation.did()],
+        signingKeyDid: signingKey.did(),
+        handle,
+        pdsEndpoint: endpoint,
+        rotationKeypair: rotation
+      })
+      await database.createPdsPendingAccount({
+        actorId,
+        did,
+        domain: TEST_DOMAIN,
+        handle,
+        signingKey: await encryptPdsSigningKey(signingKey, did),
+        plcOperation: JSON.stringify(operation)
+      })
+      return { did, operation }
+    }
+
+    it('drops a pending account whose handle is no longer offered, and creates afresh', async () => {
+      const actor = await createActor('hosted-resume-stale')
+      const handle = pdsHandle('hosted-resume-stale')
+      const stale = await seedPending(actor.id, {
+        handle: 'not-offered.example.net'
+      })
+
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle
+      })
+      expect(state.repo?.handle).toBe(handle)
+      expect(state.repo?.did).not.toBe(stale.did)
+      expect(submissions).toHaveLength(1)
+    })
+
+    it('starts over when the pending operation was signed with another rotation key or PDS host and never registered', async () => {
+      const actor = await createActor('hosted-resume-rotated')
+      const handle = pdsHandle('hosted-resume-rotated')
+      const stale = await seedPending(actor.id, {
+        handle,
+        rotation: await Secp256k1Keypair.create()
+      })
+
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle
+      })
+      expect(state.repo?.did).not.toBe(stale.did)
+      expect(submissions).toHaveLength(1)
+      expect(submissions[0].operation.rotationKeys).toEqual([
+        rotationKeypair.did()
+      ])
+    })
+
+    it('keeps the pending account when the directory holds a different operation for its DID', async () => {
+      const actor = await createActor('hosted-resume-forged')
+      const handle = pdsHandle('hosted-resume-forged')
+      const { did } = await seedPending(actor.id, { handle })
+      const other = await seedPending(
+        (await createActor('hosted-resume-forger')).id,
+        { handle: pdsHandle('hosted-resume-forger') }
+      )
+      directoryLog.set(did, [other.operation])
+
+      await expect(
+        createHostedBlueskyAccount({ database, actor, handle })
+      ).rejects.toBeInstanceOf(PlcDirectoryError)
+      expect(submissions).toHaveLength(0)
+      expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
+      expect(
+        await database.getPdsPendingAccount({ actorId: actor.id })
+      ).toMatchObject({ did })
+    })
+
+    it('finishes when the directory refuses a resubmit of an operation it already took', async () => {
+      const actor = await createActor('hosted-resume-late')
+      const handle = pdsHandle('hosted-resume-late')
+      const { did, operation } = await seedPending(actor.id, { handle })
+      // The first submit landed after the client gave up; a later GET sees it
+      // only after the refused resubmit.
+      const directory = vi.mocked(safeRemoteFetch).getMockImplementation()!
+      let gets = 0
+      vi.mocked(safeRemoteFetch).mockImplementation(async (options) => {
+        if (options.body) {
+          directoryLog.set(did, [operation])
+          return okResponse(options.url, '{"message":"exists"}', 400)
+        }
+        gets += 1
+        if (gets === 1) return okResponse(options.url, '', 404)
+        return directory(options)
+      })
+
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle
+      })
+      expect(state.repo?.did).toBe(did)
     })
   })
 

@@ -2112,10 +2112,8 @@ describe('PDS database domain', () => {
       )
     ).toBe('created')
 
-    await database.deletePdsPendingAccount({
-      actorId: rival,
-      did: 'did:plc:pendingrival'
-    })
+    // Deleting the actor removes its pending account, signing key included.
+    await database.deleteActorData({ actorId: rival })
     expect(await database.getPdsPendingAccount({ actorId: rival })).toBeNull()
   })
 })
