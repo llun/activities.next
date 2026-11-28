@@ -354,7 +354,13 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
           }
         }
       )
-      await consumePdsLoginClientLimit(database, req, 'example.test')
+      const { clientKey } = await consumePdsLoginClientLimit(
+        database,
+        req,
+        'example.test'
+      )
+      // The account limits are scoped to this key.
+      expect(clientKey).toBe(ip)
       await consumePdsServiceAuthClientLimit(database, req, 'example.test')
       return consumeRateLimit.mock.calls.map(([{ key }]) => key as string)
     }
@@ -363,6 +369,7 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     const second = await keysFor('203.0.113.71')
     expect(first).toHaveLength(2)
     for (const key of first) expect(key).not.toContain('anonymous')
-    expect(second).not.toEqual(first)
+    expect(second[0]).not.toBe(first[0])
+    expect(second[1]).not.toBe(first[1])
   })
 })
