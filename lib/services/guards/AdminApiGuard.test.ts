@@ -792,7 +792,7 @@ describe('AdminApiGuard', () => {
       // when the scope check is skipped).
       const storeToken = (scopes: string) => {
         mockStoredToken = {
-          userId: 'user-id',
+          userId: adminActor.account!.id,
           referenceId: adminActor.id,
           scopes,
           expiresAt: Date.now() + 60 * 60 * 1000

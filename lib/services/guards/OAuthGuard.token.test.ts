@@ -450,6 +450,55 @@ describe('OAuthGuard', () => {
       )
     })
 
+    // A token's actor reference must name a local profile of the token's own
+    // account, on the user guard and the app guard alike.
+    test.each([
+      { guard: 'OAuthGuard', reference: 'owned' },
+      { guard: 'OAuthGuard', reference: 'other' },
+      { guard: 'OAuthAppGuard', reference: 'owned' },
+      { guard: 'OAuthAppGuard', reference: 'other' }
+    ])(
+      '$guard refuses a referenceId naming an $reference actor',
+      async ({ guard, reference }) => {
+        mockGetServerSession.mockResolvedValue(null)
+        const suffix = `${guard}-${reference}`.toLowerCase()
+        const accountId = await database.createAccount({
+          domain: 'llun.test',
+          email: `token-ref-${suffix}@llun.test`,
+          username: `tokenref${suffix.replace(/[^a-z]/g, '')}`,
+          passwordHash: 'ref-password-hash',
+          privateKey: 'ref-private-key',
+          publicKey: 'ref-public-key'
+        })
+        const referenceId =
+          reference === 'owned'
+            ? (
+                await storeOwnedBlueskyActor(database, db, {
+                  key: `tokenref${suffix.replace(/[^a-z]/g, '')}`,
+                  accountId
+                })
+              ).actorId
+            : (await database.getActorFromEmail({ email: seedActor1.email }))!
+                .id
+        const token = `token-ref-${suffix}`
+        mockStoredTokens.set(hashToken(token), {
+          referenceId,
+          userId: accountId,
+          expiresAt: Date.now() + 3600000,
+          scopes: JSON.stringify(['read'])
+        })
+
+        const run = guard === 'OAuthGuard' ? OAuthGuard : OAuthAppGuard
+        const response = await run([Scope.enum.read], mockHandler)(
+          createRequest({ Authorization: `Bearer ${token}` }),
+          { params: Promise.resolve({}) }
+        )
+
+        expect(response.status).toBe(401)
+        expect(mockHandler).not.toHaveBeenCalled()
+      }
+    )
+
     test('never acts as an account-owned Bluesky actor when the token has no actor referenceId', async () => {
       mockGetServerSession.mockResolvedValue(null)
 

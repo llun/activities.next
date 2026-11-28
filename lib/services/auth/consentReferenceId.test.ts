@@ -138,6 +138,38 @@ describe('resolveConsentReferenceId', () => {
   })
 })
 
+describe('resolveConsentReferenceId fallbacks with a Bluesky session actor', () => {
+  const BLUESKY_ACTOR =
+    'https://bsky.app/profile/did:plc:fallbackfallbackfallback'
+
+  it.each([
+    { name: 'without a database', database: null, userId: ACCOUNT_ID },
+    { name: 'without an account', database: databaseWith(), userId: null },
+    {
+      name: 'when the actor lookup fails',
+      database: {
+        getAccountFromId: vi.fn().mockRejectedValue(new Error('down')),
+        getActorsForAccount: vi.fn().mockRejectedValue(new Error('down'))
+      } as unknown as Database,
+      userId: ACCOUNT_ID
+    }
+  ])('never returns it $name', async ({ database, userId }) => {
+    expect(
+      await resolveConsentReferenceId({
+        database,
+        session: { userId, actorId: BLUESKY_ACTOR }
+      })
+    ).toBeUndefined()
+    // A fediverse session actor is still kept on the same path.
+    expect(
+      await resolveConsentReferenceId({
+        database,
+        session: { userId, actorId: FIRST_ACTOR }
+      })
+    ).toBe(FIRST_ACTOR)
+  })
+})
+
 // A hosted Bluesky identity's actor row carries its owner's accountId but is
 // not an actor the account can act as, so a grant never resolves to it. A
 // second login is the case that matters: consent is stored, the screen is

@@ -13,6 +13,7 @@ import { oauthLogger } from '@/lib/services/oauth/logging'
 import { Scope } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
 import { Client } from '@/lib/types/oauth2/client'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -164,6 +165,14 @@ type TokenSlide = {
   hashedToken: string
   storedExpiresAt: Date
 }
+
+// A token acts only as a local profile of the account it was issued to: never
+// an account-owned Bluesky actor (which carries its owner's accountId but is
+// not a profile here), never the headless signer, never another account's
+// actor. A token with no user (none is issued for an actor that way) is not
+// held to the ownership half.
+const isTokenActor = (actor: Actor | null, userId: string | null) =>
+  isLocalAccountActor(actor) && (!userId || actor.account.id === userId)
 
 // The actor an account acts as when a token carries no actor reference of its
 // own. Only reached on that fallback path, so the two extra reads stay off the
@@ -460,6 +469,12 @@ const resolveAuthenticatedContext = async <P>({
           response: rejectBearer('actor_not_found', 401)
         }
       }
+      if (!isTokenActor(actor, userId)) {
+        return {
+          authenticated: false,
+          response: rejectBearer('actor_not_token_profile', 401)
+        }
+      }
       const parsedActor = Actor.parse(actor)
       if (isActorModerationBlocked(parsedActor)) {
         return {
@@ -672,6 +687,9 @@ export const OAuthAppGuard =
         const actor = await database.getActorFromId({ id: resolvedActorId })
         if (!actor) {
           return fail(rejectBearer('actor_not_found', 401))
+        }
+        if (!isTokenActor(actor, userId)) {
+          return fail(rejectBearer('actor_not_token_profile', 401))
         }
         currentActor = Actor.parse(actor)
         if (isActorModerationBlocked(currentActor)) {
