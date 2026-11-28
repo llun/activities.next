@@ -1,0 +1,108 @@
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_f193227df3df34::t_6e948a005343b5 35-40,101-103,107-110,786-791
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_e47f543d0c6020 55
+  s_f193227df3df34::t_446b18e4e39e55 439-443,469-470,483-484
+docs/environment-variables.md
+  s_f193227df3df34::t_0e16324a44c221 518-526
+docs/setup.md
+  s_f193227df3df34::t_0e16324a44c221 386,400-411
+  s_f193227df3df34::t_9dc2d03b5017f6 412
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_466f35d5a48e9e 90
+  s_f193227df3df34::t_ddc18283a10886 809-842
+lib/services/pds/dispatch.ts
+  s_f193227df3df34::t_e152787831d4ef 9-15,58-63,71-73,89-107
+  s_f193227df3df34::t_ca5be05981796f 161-170
+  s_f193227df3df34::t_65035a3e4a7fde 5,7,155-156,158,160
+lib/services/pds/hostedAppPasswords.test.ts
+  s_f193227df3df34::t_687cd5bbb47af3 1-199
+app/api/v1/bluesky/hosted/app-passwords/route.ts
+  s_f193227df3df34::t_04689b4bb17080 4,6,45,52-57,89
+  s_f193227df3df34::t_8df18cbc122cd2 1-3,5,7-26,28-44,46-51,58-88,90-121
+  s_f193227df3df34::t_5e35fa9ea821a6 27
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.test.tsx
+  s_f193227df3df34::t_7bec554b4a88ad 18-34
+  s_f193227df3df34::t_b2cc44aa6466c5 1-17,35-242
+lib/services/pds/sessions.ts
+  s_f193227df3df34::t_48663f37cc4076 54,158
+lib/services/pds/appPasswords.ts
+  s_f193227df3df34::t_939a7157c2ac15 136-148
+  s_f193227df3df34::t_e492ca4b4e6255 135
+lib/services/pds/sessionXrpc.test.ts
+  s_f193227df3df34::t_57521749d43d6c 1-324,329-346,355-383,393-495
+  s_f193227df3df34::t_e4104884a1be34 325-328,347-354,384-392
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_5be4e182ec56b7 1754,1781-1784
+  s_f193227df3df34::t_27eb5c7c9292bc 1684,1720,1730,1739-1742,1748-1753,1755-1780
+  s_f193227df3df34::t_4187fede001ffb 1785-1787
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_6de7ae893bec88 1410
+  s_f193227df3df34::t_0e16324a44c221 1416
+lib/services/pds/reads.ts
+  s_f193227df3df34::t_6ce97d831e5d9c 38,654-692,737
+app/api/v1/bluesky/hosted/move/route.test.ts
+  s_f193227df3df34::t_a12c2ec96507a6 93-94
+app/xrpc/[[...nsid]]/route.ts
+  s_f193227df3df34::t_ca5be05981796f 51,131
+  s_f193227df3df34::t_65035a3e4a7fde 5,48-50,52,129-130,132
+lib/services/pds/bearerAuth.ts
+  s_f193227df3df34::t_473fead547b87c 1-72
+lib/services/pds/errors.ts
+  s_f193227df3df34::t_48663f37cc4076 397-403
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.tsx
+  s_f193227df3df34::t_dfe21cffaa8bef 153,170-176
+  s_f193227df3df34::t_d809b3027d471e 1-100,103-152,154-169,177-300
+  s_f193227df3df34::t_316646c1c90142 101-102
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_7b7c0ecc67dc4d 115-173
+lib/client/blueskyHosted.test.ts
+  s_f193227df3df34::t_e4104884a1be34 107-109
+  s_f193227df3df34::t_5947dea192d7a6 6,8,10,104-106,110-160
+  s_f193227df3df34::t_283e6c48052845 161
+app/api/v1/bluesky/hosted/route.test.ts
+  s_f193227df3df34::t_a12c2ec96507a6 89-90
+app/(timeline)/settings/networks/page.test.tsx
+  s_f193227df3df34::t_3b332979e3816a 8,29-31,33-34,52-67,191-232
+  s_f193227df3df34::t_a12c2ec96507a6 99-100,146-147,178-179
+  s_f193227df3df34::t_763fe3a09667bf 68,233-234
+lib/services/pds/sessionXrpc.ts
+  s_f193227df3df34::t_d229d798aa7590 1-7,12-245
+  s_f193227df3df34::t_316646c1c90142 8-11
+app/(timeline)/settings/networks/HostedBlueskyForm.test.tsx
+  s_f193227df3df34::t_3ccaf42943944b 85
+  s_f193227df3df34::t_7bec554b4a88ad 46-62
+  s_f193227df3df34::t_de1b53c6281ab4 40-42,960-1016
+  s_f193227df3df34::t_ddc967d9ebbd01 1017
+app/(timeline)/settings/networks/page.tsx
+  s_f193227df3df34::t_6e948a005343b5 11,39,41-44,83-84
+app/api/v1/bluesky/hosted/app-passwords/route.test.ts
+  s_f193227df3df34::t_d769c9ce05f8b9 1-237
+lib/utils/blueskyHosted.ts
+  s_f193227df3df34::t_557da6e9f88210 50-72
+lib/services/pds/dispatch.test.ts
+  s_f193227df3df34::t_316646c1c90142 155-160
+  s_f193227df3df34::t_fa50e78bc9cd86 1-2,27-36,59-66,132,141-154,161,163-164,166-170,172
+  s_f193227df3df34::t_ca5be05981796f 162,165
+lib/services/pds/hostedAppPasswords.ts
+  s_f193227df3df34::t_ece7829c05edac 1-119
+lib/client/blueskyHosted.ts
+  s_f193227df3df34::t_5e35fa9ea821a6 4-5,136-159,161-173
+  s_f193227df3df34::t_316646c1c90142 160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9362c730847dffdb3eb99dd9cd837e2f1432d26e",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
