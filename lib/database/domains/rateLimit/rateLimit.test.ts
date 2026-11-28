@@ -50,6 +50,24 @@ describe('rateLimit domain', () => {
     expect(await consume('b')).toEqual({ allowed: true, retryAfterSeconds: 0 })
   })
 
+  it('spends a cost of several hits at once, a fresh window starting at the cost', async () => {
+    const spend = (cost: number, now = 1_000) =>
+      database.consumeRateLimit({
+        key: `${KEY_PREFIX}test:cost`,
+        keyPrefix: KEY_PREFIX,
+        limit: 10,
+        windowMs: 1_000,
+        cost,
+        now
+      })
+    expect(await spend(4)).toMatchObject({ allowed: true })
+    expect(await spend(6)).toMatchObject({ allowed: true })
+    expect(await spend(1)).toMatchObject({ allowed: false })
+    // A new window counts the cost that opened it.
+    expect(await spend(11, 2_001)).toMatchObject({ allowed: false })
+    expect(await spend(10, 3_002)).toMatchObject({ allowed: true })
+  })
+
   it('starts a fresh window once the previous one has ended', async () => {
     expect(
       await consume('reset', { limit: 1, windowMs: 1_000, now: 1_000 })

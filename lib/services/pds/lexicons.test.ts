@@ -1,0 +1,188 @@
+import { validatePdsRecord } from './lexicons'
+
+const POST = 'app.bsky.feed.post'
+const CID = 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm'
+const createdAt = '2026-11-28T00:00:00.000Z'
+
+const check =
+  (record: Record<string, unknown>, collection = POST) =>
+  () =>
+    validatePdsRecord({ collection, rkey: '3kpost00000001', record })
+
+describe('validatePdsRecord', () => {
+  it('accepts a full post with facets, a quote with media, labels and unknown fields', () => {
+    expect(
+      check({
+        $type: POST,
+        text: 'hi @alice.test',
+        facets: [
+          {
+            index: { byteStart: 3, byteEnd: 14 },
+            features: [
+              {
+                $type: 'app.bsky.richtext.facet#mention',
+                did: 'did:plc:alice'
+              }
+            ]
+          }
+        ],
+        embed: {
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: {
+            record: { uri: 'at://did:plc:bob/app.bsky.feed.post/3k', cid: CID }
+          },
+          media: {
+            $type: 'app.bsky.embed.images',
+            images: [
+              {
+                alt: '',
+                image: {
+                  $type: 'blob',
+                  ref: { $link: CID },
+                  mimeType: 'image/jpeg',
+                  size: 1000
+                }
+              }
+            ]
+          }
+        },
+        labels: {
+          $type: 'com.atproto.label.defs#selfLabels',
+          values: [{ val: 'nudity' }]
+        },
+        langs: ['en'],
+        futureField: { anything: true },
+        createdAt
+      })()
+    ).toBe('valid')
+  })
+
+  it('lets an unknown union member through', () => {
+    expect(
+      check({
+        $type: POST,
+        text: 'x',
+        embed: { $type: 'com.example.embed', whatever: 1 },
+        createdAt
+      })()
+    ).toBe('valid')
+  })
+
+  it.each([
+    [{ $type: POST, createdAt }, 'Record/text'],
+    [{ $type: POST, text: 'x', createdAt: 'yesterday' }, 'Record/createdAt'],
+    [{ $type: POST, text: 'é'.repeat(301), createdAt }, 'Record/text'],
+    [
+      {
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: {
+          $type: 'app.bsky.embed.images',
+          images: [
+            {
+              alt: '',
+              image: {
+                $type: 'blob',
+                ref: { $link: CID },
+                mimeType: 'video/mp4',
+                size: 10
+              }
+            }
+          ]
+        }
+      },
+      'Record/embed/images/0/image'
+    ],
+    [
+      {
+        $type: POST,
+        text: 'x',
+        createdAt,
+        reply: { root: { uri: 'not-a-uri', cid: CID }, parent: {} }
+      },
+      'Record/reply'
+    ]
+  ])('refuses %o at %s', (record, path) => {
+    expect(check(record)).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining(path)
+      })
+    )
+  })
+
+  it('checks the other core collections', () => {
+    expect(
+      check(
+        {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: 'at://did:plc:bob/app.bsky.feed.post/3k', cid: CID },
+          createdAt
+        },
+        'app.bsky.feed.like'
+      )()
+    ).toBe('valid')
+    expect(
+      check(
+        { $type: 'app.bsky.graph.follow', subject: 'bob', createdAt },
+        'app.bsky.graph.follow'
+      )
+    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    expect(
+      check(
+        { $type: 'app.bsky.graph.list', purpose: 'x', name: '', createdAt },
+        'app.bsky.graph.list'
+      )
+    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+  })
+
+  it('refuses a blob ref with keys beyond the four of a typed blob ref', () => {
+    for (const image of [
+      {
+        $type: 'blob',
+        ref: { $link: CID },
+        mimeType: 'image/png',
+        size: 10,
+        extra: 1
+      },
+      {
+        $type: 'blob',
+        ref: { $link: CID, extra: 1 },
+        mimeType: 'image/png',
+        size: 10
+      }
+    ]) {
+      expect(
+        check({
+          $type: POST,
+          text: 'x',
+          createdAt,
+          embed: {
+            $type: 'app.bsky.embed.images',
+            images: [{ alt: '', image }]
+          }
+        })
+      ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    }
+  })
+
+  it('treats a union $type naming an Object.prototype key as unknown and nsid#main as nsid', () => {
+    expect(
+      check({
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: { $type: 'constructor' }
+      })()
+    ).toBe('valid')
+    expect(
+      check({
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: { $type: 'app.bsky.embed.images#main', images: 'not a list' }
+      })
+    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+  })
+})

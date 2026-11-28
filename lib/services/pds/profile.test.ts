@@ -5,7 +5,11 @@ import sharp from 'sharp'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME } from '@/lib/jobs/names'
 import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
-import { createPdsRepo, getPdsRecordValue } from '@/lib/services/pds'
+import {
+  createPdsRepo,
+  getPdsRecordValue,
+  putPdsRecord
+} from '@/lib/services/pds'
 import { uploadPdsBlob } from '@/lib/services/pds/blobs'
 import {
   HOSTED_PROFILE_COLLECTION,
@@ -123,6 +127,7 @@ describe('syncHostedBlueskyProfile', () => {
         allowEmails: [],
         allowActors: [
           'profile-write',
+          'profile-keep',
           'profile-images',
           'profile-inactive',
           'profile-plain',
@@ -140,19 +145,25 @@ describe('syncHostedBlueskyProfile', () => {
     vi.mocked(getQueue).mockReturnValue({ publish } as never)
     vi.mocked(readStoredImage).mockReset()
     vi.mocked(uploadPdsBlob).mockReset()
+    // Registers the blob row as a real upload does, so a record may name it.
     vi.mocked(uploadPdsBlob).mockImplementation(
-      async (_database, { bytes, mimeType }) => ({
-        cid: 'cid',
-        mimeType,
-        size: bytes.byteLength,
-        storageKey: 'key',
-        blob: {
-          $type: 'blob',
-          ref: await cidForRawBytes(Buffer.from(bytes)),
+      async (blobDatabase, { did, bytes, mimeType }) => {
+        const ref = await cidForRawBytes(Buffer.from(bytes))
+        await blobDatabase.createPdsBlob({
+          did,
+          cid: ref.toString(),
           mimeType,
-          size: bytes.byteLength
+          size: bytes.byteLength,
+          storageKey: `key-${ref.toString()}`
+        })
+        return {
+          cid: ref.toString(),
+          mimeType,
+          size: bytes.byteLength,
+          storageKey: `key-${ref.toString()}`,
+          blob: { $type: 'blob', ref, mimeType, size: bytes.byteLength }
         }
-      })
+      }
     )
   })
 
@@ -224,6 +235,41 @@ describe('syncHostedBlueskyProfile', () => {
     await syncHostedBlueskyProfile(database, actor.id)
     expect((await database.getPdsRepo({ did }))?.rev).toBe(rev)
     expect((await readProfile(did))?.cid).toBe(first?.cid)
+  })
+
+  it('keeps the fields the Bluesky app wrote and still updates the ones it owns', async () => {
+    const { actor, did } = await createHosted('profile-keep')
+    const pinnedPost = {
+      uri: `at://${did}/app.bsky.feed.post/3kpinnedpost001`,
+      cid: (await cidForRawBytes(Buffer.from('pinned'))).toString()
+    }
+    await putPdsRecord(database, {
+      did,
+      collection: HOSTED_PROFILE_COLLECTION,
+      rkey: HOSTED_PROFILE_RKEY,
+      record: {
+        $type: HOSTED_PROFILE_COLLECTION,
+        displayName: 'Name from the app',
+        description: 'Bio from the app',
+        pronouns: 'they/them',
+        pinnedPost
+      }
+    })
+    await database.updateActor({
+      actorId: actor.id,
+      name: 'Fediverse name',
+      summary: '<p>Fediverse bio</p>'
+    })
+
+    await syncHostedBlueskyProfile(database, actor.id)
+
+    expect((await readProfile(did))?.value).toEqual({
+      $type: HOSTED_PROFILE_COLLECTION,
+      displayName: 'Fediverse name',
+      description: `Fediverse bio\n\nhttps://${TEST_DOMAIN}/@profile-keep`,
+      pronouns: 'they/them',
+      pinnedPost
+    })
   })
 
   it('uploads the avatar and banner as blobs', async () => {

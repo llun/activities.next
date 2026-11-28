@@ -1,10 +1,13 @@
-import type { Keypair } from '@atproto/crypto'
+import { type Keypair, verifySignature } from '@atproto/crypto'
+import { isValidDid } from '@atproto/syntax'
 import crypto from 'node:crypto'
 
 import {
   type SafeRemoteFetchResult,
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
+
+import { PdsError } from './errors'
 
 // atproto inter-service auth (https://atproto.com/specs/xrpc#inter-service-authentication-jwt):
 // a short-lived compact JWS the account's repo signing key signs, bound to one
@@ -52,6 +55,130 @@ export const createServiceAuthToken = async ({
   const signingInput = `${toBase64UrlJson(header)}.${toBase64UrlJson(payload)}`
   const signature = await keypair.sign(Buffer.from(signingInput, 'utf8'))
   return `${signingInput}.${Buffer.from(signature).toString('base64url')}`
+}
+
+/** How far a service token's `iat` may be ahead of this server's clock. */
+export const SERVICE_AUTH_CLOCK_SKEW_SECONDS = 30
+
+const BASE64URL = /^[A-Za-z0-9_-]+$/
+
+const decodeJwtJson = (part: string | undefined) => {
+  if (!part || !BASE64URL.test(part)) return null
+  try {
+    const value: unknown = JSON.parse(
+      Buffer.from(part, 'base64url').toString('utf8')
+    )
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether a bearer token is shaped as a service-auth token (ES256K JWS). */
+export const isServiceAuthToken = (token: string): boolean =>
+  decodeJwtJson(token.split('.')[0])?.alg === 'ES256K'
+
+const invalidServiceToken = (message: string) =>
+  new PdsError(message, 'InvalidToken', 401)
+
+/** One answer for an unknown issuer and a bad signature, so neither leaks. */
+export const INVALID_SERVICE_TOKEN = 'Invalid service token'
+
+export type ServiceAuthClaims = {
+  iss: string
+  aud: string
+  lxm: string
+  iat: number
+  exp: number
+  jti: string
+}
+
+export type ParsedServiceAuthToken = {
+  claims: ServiceAuthClaims
+  signingInput: string
+  signature: string
+}
+
+/**
+ * The free, stateless half of checking a service-auth token in
+ * `createServiceAuthToken`'s format: ES256K, `typ` JWT, `aud` and `lxm` as
+ * expected, finite `iat` and `exp` with `exp` after `iat`, `iat` not ahead of
+ * the clock (30 s skew), `exp` in the future and at most `maxLifetimeSeconds`
+ * after `iat`. Touches no database; `verifyServiceAuthSignature` does the
+ * rest. Throws 401 `InvalidToken`.
+ */
+export const parseServiceAuthToken = (
+  token: string,
+  {
+    aud,
+    lxm,
+    maxLifetimeSeconds,
+    now = Date.now()
+  }: { aud: string; lxm: string; maxLifetimeSeconds: number; now?: number }
+): ParsedServiceAuthToken => {
+  const parts = token.split('.')
+  if (parts.length !== 3) throw invalidServiceToken('Malformed service token')
+  const header = decodeJwtJson(parts[0])
+  const claims = decodeJwtJson(parts[1])
+  if (!header || header.alg !== 'ES256K' || header.typ !== 'JWT' || !claims) {
+    throw invalidServiceToken('Malformed service token')
+  }
+  const { iss, iat, exp, jti } = claims
+  if (
+    typeof iss !== 'string' ||
+    !isValidDid(iss) ||
+    typeof iat !== 'number' ||
+    !Number.isFinite(iat) ||
+    typeof exp !== 'number' ||
+    !Number.isFinite(exp) ||
+    exp <= iat ||
+    typeof jti !== 'string' ||
+    !jti
+  ) {
+    throw invalidServiceToken('Malformed service token')
+  }
+  if (claims.aud !== aud) throw invalidServiceToken('Wrong service token aud')
+  if (claims.lxm !== lxm) throw invalidServiceToken('Wrong service token lxm')
+  const nowSeconds = now / 1000
+  if (exp <= nowSeconds) throw invalidServiceToken('Service token has expired')
+  if (iat > nowSeconds + SERVICE_AUTH_CLOCK_SKEW_SECONDS) {
+    throw invalidServiceToken('Service token iat is in the future')
+  }
+  if (exp - iat > maxLifetimeSeconds) {
+    throw invalidServiceToken('Service token lives too long')
+  }
+  return {
+    claims: { iss, aud, lxm, iat, exp, jti },
+    signingInput: `${parts[0]}.${parts[1]}`,
+    signature: parts[2]
+  }
+}
+
+/**
+ * Whether a parsed token is signed by the public did:key `didKey` (the repo's
+ * stored key, never one from a DID document). Throws 401 `InvalidToken`.
+ */
+export const verifyServiceAuthSignature = async (
+  { signingInput, signature }: ParsedServiceAuthToken,
+  didKey: string
+): Promise<void> => {
+  let valid: boolean
+  try {
+    valid =
+      BASE64URL.test(signature) &&
+      (await verifySignature(
+        didKey,
+        Buffer.from(signingInput, 'utf8'),
+        Buffer.from(signature, 'base64url'),
+        { jwtAlg: 'ES256K' }
+      ))
+  } catch {
+    // A stored key or signature verifySignature cannot read is a bad token.
+    valid = false
+  }
+  if (!valid) throw invalidServiceToken(INVALID_SERVICE_TOKEN)
 }
 
 /**

@@ -296,3 +296,128 @@ export const consumePdsProxyRateLimit = (
     limit: PDS_PROXY_RATE_LIMIT,
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
   })
+
+// Repo writes and uploads from a signed-in Bluesky app, per account, as the
+// reference PDS counts them: a create costs 3 points, an update 2 and a delete
+// 1 (applyWrites adds its writes up), checked before any work.
+export const PDS_WRITE_POINTS = { create: 3, update: 2, delete: 1 } as const
+export const PDS_WRITE_POINTS_PER_HOUR = 5_000
+export const PDS_WRITE_POINTS_PER_DAY = 35_000
+export const PDS_BLOB_UPLOADS_PER_HOUR = 100
+export const PDS_BLOB_UPLOADS_PER_DAY = 500
+
+const HOUR_MS = 60 * 60 * 1000
+
+// Spends `cost` against each window in turn and answers the first refusal.
+const consumeWindows = async (
+  database: Database,
+  bucket: string,
+  did: string,
+  cost: number,
+  windows: ReadonlyArray<{ limit: number; windowMs: number; name: string }>
+): Promise<RateLimitConsumeResult> => {
+  for (const { limit, windowMs, name } of windows) {
+    const result = await database.consumeRateLimit({
+      key: `${APP_RATE_LIMIT_KEY_PREFIX}${bucket}-${name}:${digestClientKey(did)}`,
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      limit,
+      windowMs,
+      cost
+    })
+    if (!result.allowed) return result
+  }
+  return { allowed: true, retryAfterSeconds: 0 }
+}
+
+/** Spends `points` of the account's hourly and daily write budget. */
+export const consumePdsWriteRateLimit = (
+  database: Database,
+  did: string,
+  points: number
+): Promise<RateLimitConsumeResult> =>
+  consumeWindows(database, 'pds-write', did, points, [
+    { name: 'hour', limit: PDS_WRITE_POINTS_PER_HOUR, windowMs: HOUR_MS },
+    { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
+  ])
+
+/** Spends one of the account's hourly and daily blob uploads. */
+export const consumePdsBlobUploadRateLimit = (
+  database: Database,
+  did: string
+): Promise<RateLimitConsumeResult> =>
+  consumeWindows(database, 'pds-upload', did, 1, [
+    { name: 'hour', limit: PDS_BLOB_UPLOADS_PER_HOUR, windowMs: HOUR_MS },
+    { name: 'day', limit: PDS_BLOB_UPLOADS_PER_DAY, windowMs: DAY_MS }
+  ])
+
+/**
+ * Records a service-auth token's `jti` until just past its `exp`; false when
+ * it was already used, so each token is accepted once.
+ */
+const serviceAuthJtiKey = ({ iss, jti }: { iss: string; jti: string }) =>
+  `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-jti:${digestClientKey(`${iss} ${jti}`)}`
+
+/**
+ * Whether a service-auth token's `jti` was already spent, without spending
+ * it: a replay is refused before it costs the account anything.
+ */
+export const isPdsServiceAuthJtiUsed = async (
+  database: Database,
+  claims: { iss: string; jti: string }
+): Promise<boolean> =>
+  !(await database.checkRateLimit({ key: serviceAuthJtiKey(claims), limit: 1 }))
+    .allowed
+
+export const consumePdsServiceAuthJti = async (
+  database: Database,
+  { iss, jti, exp }: { iss: string; jti: string; exp: number }
+): Promise<boolean> => {
+  const result = await database.consumeRateLimit({
+    key: serviceAuthJtiKey({ iss, jti }),
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: 1,
+    // Past exp by the clock skew allowed, so no accepted token outlives its row.
+    windowMs: Math.max(0, exp * 1000 - Date.now()) + 60_000
+  })
+  return result.allowed
+}
+
+// Service-auth uploads are checked against a repo key, so a flood of forged
+// tokens costs signature checks: limited per trusted client IP before any,
+// with a shared circuit breaker per domain when there is no trusted address.
+export const PDS_SERVICE_AUTH_CLIENT_LIMIT = 300
+export const PDS_SERVICE_AUTH_ANONYMOUS_LIMIT = 30_000
+export const PDS_SERVICE_AUTH_WINDOW_MS = 5 * 60_000
+
+// The client a service-auth upload is counted against: the same key the
+// sign-in limiter uses, so a gateway-provided client IP applies to both.
+const getPdsServiceAuthClientKey = (req: NextRequest | Request) =>
+  getTrustedClientRateLimitKey(req)
+
+let warnedNoServiceAuthClientKey = false
+
+/** Counts one service-auth token check for the request's client. */
+export const consumePdsServiceAuthClientLimit = (
+  database: Database,
+  req: NextRequest | Request,
+  domain: string
+): Promise<RateLimitConsumeResult> => {
+  const clientKey = getPdsServiceAuthClientKey(req)
+  if (!clientKey && !warnedNoServiceAuthClientKey) {
+    warnedNoServiceAuthClientKey = true
+    logger.warn({
+      message:
+        'Bluesky video uploads have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
+    })
+  }
+  return database.consumeRateLimit({
+    key: clientKey
+      ? `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-auth:${digestClientKey(clientKey)}`
+      : `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-auth:anonymous:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey
+      ? PDS_SERVICE_AUTH_CLIENT_LIMIT
+      : PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
+    windowMs: PDS_SERVICE_AUTH_WINDOW_MS
+  })
+}

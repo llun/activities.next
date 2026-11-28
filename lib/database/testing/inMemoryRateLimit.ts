@@ -8,13 +8,24 @@ export const createInMemoryRateLimitDatabase = (): RateLimitDatabase => {
   const rows = new Map<string, { count: number; lastRequest: number }>()
 
   return {
-    async consumeRateLimit({ key, limit, windowMs, now = Date.now() }) {
+    async consumeRateLimit({
+      key,
+      limit,
+      windowMs,
+      cost = 1,
+      now = Date.now()
+    }) {
       const current = rows.get(key)
       if (!current || current.lastRequest <= now) {
-        rows.set(key, { count: 1, lastRequest: now + windowMs })
-        return { allowed: true, retryAfterSeconds: 0 }
+        rows.set(key, { count: cost, lastRequest: now + windowMs })
+        return cost <= limit
+          ? { allowed: true, retryAfterSeconds: 0 }
+          : {
+              allowed: false,
+              retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000))
+            }
       }
-      if (current.count <= limit) current.count += 1
+      if (current.count <= limit) current.count += cost
       const allowed = current.count <= limit
       return {
         allowed,

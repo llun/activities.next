@@ -18,6 +18,9 @@ export interface ConsumeRateLimitParams {
   limit: number
   // The fixed window length in milliseconds.
   windowMs: number
+  // How many of the window's hits this one spends (default 1), for a limit
+  // counted in points rather than calls.
+  cost?: number
   // Injectable clock so tests can exercise window resets deterministically.
   now?: number
 }

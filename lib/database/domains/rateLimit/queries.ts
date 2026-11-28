@@ -25,9 +25,12 @@ let consumesSinceCleanup = Math.floor(Math.random() * CLEANUP_EVERY)
 
 // One atomic statement: insert the first hit, or update the existing row. The
 // window is fixed: `lastRequest` holds the window's END (epoch ms), so a row
-// whose end has passed starts a new window at `now + windowMs`. `count` stops
-// at `limit + 1`, which is enough to tell an allowed hit (count <= limit) from
-// a refused one without a second read, and keeps the integer column bounded.
+// whose end has passed starts a new window at `now + windowMs`. Each hit adds
+// its `cost` (default 1) while the count is still within `limit`, so `count`
+// stops at most at `limit + cost`: enough to tell an allowed hit
+// (count <= limit) from a refused one without a second read, and it keeps the
+// integer column bounded. A refused hit still counts, as
+// rate-limiter-flexible's points do.
 //
 // `lastRequest` is the window end rather than the last hit on purpose:
 // better-auth prunes rows whose `lastRequest` is older than its longest window
@@ -40,17 +43,17 @@ let consumesSinceCleanup = Math.floor(Math.random() * CLEANUP_EVERY)
 // the row id inside the `varchar(255)` column whatever the key length.
 const consumeStatement = (
   db: Db,
-  { key, limit, windowMs, now = Date.now() }: ConsumeRateLimitParams
+  { key, limit, windowMs, cost = 1, now = Date.now() }: ConsumeRateLimitParams
 ) => {
   const windowEnd = now + windowMs
   return db
     .insertInto('rateLimit')
-    .values({ id: randomUUID(), key, count: 1, lastRequest: windowEnd })
+    .values({ id: randomUUID(), key, count: cost, lastRequest: windowEnd })
     .onConflict((oc) =>
       oc.column('key').doUpdateSet((eb) => ({
         count: sql<number>`case
-          when ${eb.ref('rateLimit.lastRequest')} <= ${now} then 1
-          when ${eb.ref('rateLimit.count')} <= ${limit} then ${eb.ref('rateLimit.count')} + 1
+          when ${eb.ref('rateLimit.lastRequest')} <= ${now} then ${cost}
+          when ${eb.ref('rateLimit.count')} <= ${limit} then ${eb.ref('rateLimit.count')} + ${cost}
           else ${eb.ref('rateLimit.count')}
         end`,
         lastRequest: sql<number>`case

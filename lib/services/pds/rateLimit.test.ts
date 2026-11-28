@@ -3,13 +3,16 @@ import { NextRequest } from 'next/server'
 import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import type { Database } from '@/lib/database/types'
 import {
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
+  PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT_WINDOW_MS,
   checkPdsSyncRateLimit,
+  consumePdsServiceAuthClientLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
@@ -275,5 +278,42 @@ describe('PDS sync/repo rate limiting', () => {
         )
       ).toBeUndefined()
     })
+  })
+})
+
+describe('consumePdsServiceAuthClientLimit', () => {
+  it('without a trusted client IP uses one 30,000 per 5 minutes bucket per domain and warns once', async () => {
+    delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+    delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADER
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    const consumeRateLimit = vi
+      .fn()
+      .mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
+    const database = { consumeRateLimit } as unknown as Database
+    const req = new NextRequest(
+      'https://pds.example/xrpc/com.atproto.repo.uploadBlob'
+    )
+    try {
+      await consumePdsServiceAuthClientLimit(database, req, 'example.test')
+      await consumePdsServiceAuthClientLimit(database, req, 'example.test')
+      expect(consumeRateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-auth:anonymous:example.test`,
+          limit: PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
+          windowMs: 5 * 60_000
+        })
+      )
+      expect(PDS_SERVICE_AUTH_ANONYMOUS_LIMIT).toBe(30_000)
+      expect(
+        warn.mock.calls.filter(([entry]) =>
+          String((entry as { message?: string }).message).includes(
+            'video uploads have no trusted client IP'
+          )
+        )
+      ).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

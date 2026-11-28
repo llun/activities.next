@@ -56,7 +56,7 @@ type Session = { did: string; sid: string; privileged: boolean }
 // authentication failure the app's error, anything else thrown the XRPC
 // error it maps to. `rateLimited` spends one call of the account's budget
 // (the proxy's) before `run`.
-const withSession = async (
+export const withSession = async (
   { req, pdsDomain, isHead }: PdsXrpcHandlerContext,
   run: (
     database: NonNullable<ReturnType<typeof getDatabase>>,
@@ -267,9 +267,8 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
       const chatDid = getPdsChatService().did
       const videoDid = getBlueskyVideoDid().split('#')[0]
       // The app asks for a token to this PDS itself for a video upload: the
-      // video service calls our uploadBlob with it. S4's uploadBlob must
-      // verify such tokens (signed by the repo's key, aud, lxm, exp and a
-      // single-use jti) before accepting one.
+      // video service calls our uploadBlob with it, which verifies the
+      // signature with the repo's key, aud, lxm, exp and a single-use jti.
       const isOwnUpload = aud === pdsDomain.did && lxm === UPLOAD_BLOB_NSID
       const allowed = [
         getPdsAppViewService().did,

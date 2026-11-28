@@ -11,6 +11,7 @@ import {
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type {
+  PdsBlob,
   PdsCommitRecordWrite,
   PdsRepo
 } from '@/lib/database/domains/pds/types'
@@ -25,7 +26,11 @@ import {
   type PdsBlobObjectStore,
   deletePdsBlobFilesBestEffort
 } from './blobStorage'
-import { MAX_PDS_DID_LENGTH, MAX_PDS_WRITES_PER_COMMIT } from './constants'
+import {
+  MAX_PDS_DID_LENGTH,
+  MAX_PDS_NSID_LENGTH,
+  MAX_PDS_WRITES_PER_COMMIT
+} from './constants'
 import {
   PdsInvalidSwapError,
   PdsNotAllowedError,
@@ -120,6 +125,28 @@ const parseOptionalCid = (
     )
   }
 }
+
+// `swapRecord`: undefined asks nothing, null means the record must not exist,
+// a CID means it must be the current one.
+const assertRecordSwap = (
+  swapRecordCid: Cid | null | undefined,
+  existingCid: string | null
+) => {
+  if (swapRecordCid === undefined) return
+  const matches =
+    swapRecordCid === null
+      ? existingCid === null
+      : existingCid !== null && parseCid(existingCid).equals(swapRecordCid)
+  if (!matches) {
+    throw new PdsInvalidSwapError(
+      `Record was at ${existingCid ?? 'null'}`,
+      existingCid
+    )
+  }
+}
+
+const parseSwapRecord = (value: string | null | undefined) =>
+  value === null ? null : parseOptionalCid(value, 'swapRecord')
 
 const assertActiveRepoForWrite = async (
   database: Database,
@@ -267,6 +294,31 @@ const commitPreparedWritesLocked = async (
       `Commit was at ${currentRootCid.toString()}`,
       currentRootCid.toString()
     )
+  }
+
+  // Every blob a record names must be one this repo stored, with the type and
+  // size the record claims, checked under the lock the upload also takes. Each
+  // distinct CID is read once.
+  const storedBlobs = new Map<string, PdsBlob | null>()
+  for (const write of preparedWrites) {
+    if (write.action === WriteOpAction.Delete) continue
+    for (const blob of write.blobs) {
+      const cid = blob.ref.toString()
+      if (!storedBlobs.has(cid)) {
+        storedBlobs.set(
+          cid,
+          await database.getPdsBlob({ did, cid, includeUnreferenced: true })
+        )
+      }
+      const stored = storedBlobs.get(cid)
+      if (
+        !stored ||
+        stored.mimeType !== blob.mimeType ||
+        stored.size !== blob.size
+      ) {
+        throw new PdsValidationError(`Could not find blob: ${cid}`)
+      }
+    }
   }
 
   const storage = new PdsSqlRepoStorage(database, did)
@@ -534,13 +586,15 @@ export const putPdsRecordLocked = async (
     collection,
     rkey,
     record,
-    swapCommit
+    swapCommit,
+    swapRecord
   }: {
     did: string
     collection: string
     rkey: string
     record: Record<string, unknown>
     swapCommit?: string
+    swapRecord?: string | null
   },
   options: { blobStore?: PdsBlobObjectStore } = {}
 ): Promise<{
@@ -553,6 +607,7 @@ export const putPdsRecordLocked = async (
     throw new PdsValidationError(`Invalid DID: ${did}`)
   }
   const swapCommitCid = parseOptionalCid(swapCommit, 'swapCommit')
+  const swapRecordCid = parseSwapRecord(swapRecord)
 
   // Validate collection, rkey, and record payload before touching the repo.
   const preparedTemplate = (await preparePdsWrite({
@@ -570,6 +625,7 @@ export const putPdsRecordLocked = async (
   }
 
   const existing = await database.getPdsRecord({ did, collection, rkey })
+  assertRecordSwap(swapRecordCid, existing?.cid ?? null)
   if (existing && existing.cid === preparedTemplate.cid.toString()) {
     return {
       uri: preparedTemplate.uri,
@@ -608,6 +664,7 @@ export const putPdsRecord = async (
     rkey: string
     record: Record<string, unknown>
     swapCommit?: string
+    swapRecord?: string | null
   },
   options: { blobStore?: PdsBlobObjectStore } = {}
 ): Promise<{
@@ -626,12 +683,14 @@ export const deletePdsRecord = async (
     did,
     collection,
     rkey,
-    swapCommit
+    swapCommit,
+    swapRecord
   }: {
     did: string
     collection: string
     rkey: string
     swapCommit?: string
+    swapRecord?: string | null
   },
   options: { blobStore?: PdsBlobObjectStore } = {}
 ): Promise<{
@@ -642,7 +701,7 @@ export const deletePdsRecord = async (
   if (!isValidDid(did)) {
     throw new PdsValidationError(`Invalid DID: ${did}`)
   }
-  if (!isValidNsid(collection)) {
+  if (collection.length > MAX_PDS_NSID_LENGTH || !isValidNsid(collection)) {
     throw new PdsValidationError(`Invalid collection NSID: ${collection}`)
   }
   if (!isValidRecordKey(rkey)) {
@@ -650,6 +709,7 @@ export const deletePdsRecord = async (
   }
 
   const swapCommitCid = parseOptionalCid(swapCommit, 'swapCommit')
+  const swapRecordCid = parseSwapRecord(swapRecord)
 
   return withPdsRepoLock(database, did, async () => {
     const repoRow = await assertActiveRepoForWrite(database, did)
@@ -662,6 +722,7 @@ export const deletePdsRecord = async (
     }
 
     const existing = await database.getPdsRecord({ did, collection, rkey })
+    assertRecordSwap(swapRecordCid, existing?.cid ?? null)
     if (!existing) {
       return { deleted: false, commit: null, seq: null }
     }

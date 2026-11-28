@@ -21,6 +21,9 @@ export const isPdsBlobStoragePath = (file: string) => {
 /** Maximum length of a DID stored in PDS tables. */
 export const MAX_PDS_DID_LENGTH = 255
 
+/** Maximum length of a collection NSID a write may name. */
+export const MAX_PDS_NSID_LENGTH = 255
+
 /** Maximum CBOR-encoded size of a single ATProto record (1 MiB). */
 export const MAX_PDS_RECORD_SIZE_BYTES = 1024 * 1024
 
@@ -32,6 +35,18 @@ export const MAX_PDS_WRITES_PER_COMMIT = 200
 
 /** Maximum size of a single PDS blob upload (50 MiB). */
 export const MAX_PDS_BLOB_SIZE_BYTES = 50 * 1024 * 1024
+
+/** Per-DID cap on the declared bytes of uploads running at once (200 MiB). */
+export const MAX_PDS_UPLOAD_BYTES_IN_FLIGHT = 200 * 1024 * 1024
+
+/** Per-DID cap on all stored blob bytes (10 GiB). */
+export const MAX_PDS_BLOB_TOTAL_BYTES = 10 * 1024 * 1024 * 1024
+
+/** Per-DID cap on uploaded blobs no record references yet (1 GiB). */
+export const MAX_PDS_STAGED_BLOB_BYTES = 1024 * 1024 * 1024
+
+/** Age after which a blob no record references is deleted (24 hours). */
+export const PDS_STAGED_BLOB_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Retention window for sequenced PDS events in `pds_events` (7 days). */
 export const PDS_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000

@@ -1,4 +1,9 @@
-import { type SelectQueryBuilder, type Selectable, sql } from 'kysely'
+import {
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+  type Selectable,
+  sql
+} from 'kysely'
 
 import type {
   AppendPdsEventParams,
@@ -1118,9 +1123,30 @@ export const listPdsBlobStorageKeys = async (
   return rows.map((row) => row.storageKey)
 }
 
+const isReferencedBlob = (eb: ExpressionBuilder<DB, 'pds_blobs'>) =>
+  eb.exists(
+    eb
+      .selectFrom('pds_record_blobs')
+      .select(sql`1`.as('one'))
+      .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
+      .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
+  )
+
 export const deletePdsBlob = async (
   db: Db,
-  { did, cid, storageKey }: { did: string; cid: string; storageKey?: string }
+  {
+    did,
+    cid,
+    storageKey,
+    onlyUnreferenced = false,
+    createdBefore
+  }: {
+    did: string
+    cid: string
+    storageKey?: string
+    onlyUnreferenced?: boolean
+    createdBefore?: Date | number
+  }
 ): Promise<boolean> => {
   let query = db
     .deleteFrom('pds_blobs')
@@ -1129,8 +1155,83 @@ export const deletePdsBlob = async (
   if (storageKey !== undefined) {
     query = query.where('storageKey', '=', storageKey)
   }
+  if (onlyUnreferenced) {
+    query = query.where((eb) => eb.not(isReferencedBlob(eb)))
+  }
+  if (createdBefore !== undefined) {
+    query = query.where('createdAt', '<', timestampValue(createdBefore))
+  }
   const result = await query.executeTakeFirst()
   return Number(result.numDeletedRows) > 0
+}
+
+/** Restarts an unreferenced blob's staging clock (a re-upload of it). */
+export const refreshPdsBlobCreatedAt = async (
+  db: Db,
+  {
+    did,
+    cid,
+    createdAt
+  }: { did: string; cid: string; createdAt?: Date | number }
+): Promise<void> => {
+  await db
+    .updateTable('pds_blobs')
+    .set({ createdAt: toDate(createdAt) })
+    .where('did', '=', did)
+    .where('cid', '=', cid)
+    .where((eb) => eb.not(isReferencedBlob(eb)))
+    .execute()
+}
+
+/** Bytes the DID's blobs take, all of them and the unreferenced (staged) ones. */
+export const getPdsBlobUsage = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<{ totalBytes: number; stagedBytes: number }> => {
+  const row = await db
+    .selectFrom('pds_blobs')
+    .select((eb) => [
+      sql<string | number | null>`sum(${sql.ref('pds_blobs.size')})`.as(
+        'totalBytes'
+      ),
+      sql<
+        string | number | null
+      >`sum(case when ${eb.not(isReferencedBlob(eb))} then ${sql.ref('pds_blobs.size')} else 0 end)`.as(
+        'stagedBytes'
+      )
+    ])
+    .where('did', '=', did)
+    .executeTakeFirst()
+  return {
+    totalBytes: Number(row?.totalBytes ?? 0),
+    stagedBytes: Number(row?.stagedBytes ?? 0)
+  }
+}
+
+/**
+ * Unreferenced (staged) blobs created before `before`, oldest first, leaving
+ * out the accounts in `excludeDids`.
+ */
+export const listStalePdsBlobs = async (
+  db: Db,
+  {
+    before,
+    limit,
+    excludeDids = []
+  }: { before: Date | number; limit: number; excludeDids?: string[] }
+): Promise<Array<{ did: string; cid: string; storageKey: string }>> => {
+  let query = db
+    .selectFrom('pds_blobs')
+    .select(['did', 'cid', 'storageKey'])
+    .where('createdAt', '<', timestampValue(before))
+    .where((eb) => eb.not(isReferencedBlob(eb)))
+  if (excludeDids.length > 0) {
+    query = query.where('did', 'not in', excludeDids)
+  }
+  return query
+    .orderBy('createdAt', 'asc')
+    .limit(clampLimit(limit, 100))
+    .execute()
 }
 
 export const putPdsRecordBlobs = async (
@@ -1825,6 +1926,9 @@ export const pdsQueries = {
   listPdsBlobs,
   listPdsBlobStorageKeys,
   deletePdsBlob,
+  getPdsBlobUsage,
+  listStalePdsBlobs,
+  refreshPdsBlobCreatedAt,
   putPdsRecordBlobs,
   deletePdsRecordBlobs,
   getPdsRecordBlobs,

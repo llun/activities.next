@@ -1786,7 +1786,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect((await res.json()).error).toBe('InvalidRequest')
     })
 
-    it('serves the sign-in, account and proxy methods and keeps repo writes at 501 when clientSignIn is on', async () => {
+    it('serves the sign-in, account, proxy and write methods when clientSignIn is on', async () => {
       const original = process.env.ACTIVITIES_BLUESKY_PDS
       const parsed = JSON.parse(PDS_ENV) as Record<string, object>
       process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
@@ -1795,18 +1795,10 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       })
 
       try {
-        for (const res of [
-          await callPost('com.atproto.repo.createRecord'),
-          await callPost('com.atproto.repo.uploadBlob')
-        ]) {
-          expect(res.status).toBe(501)
-          expect(await res.json()).toEqual({
-            error: 'MethodNotImplemented',
-            message: 'Method Not Implemented'
-          })
-        }
         // Answered by their handlers: no token, so authentication is required.
         for (const res of [
+          await callPost('com.atproto.repo.createRecord'),
+          await callPost('com.atproto.repo.uploadBlob'),
           await callGet('com.atproto.server.getSession'),
           await callGet('com.atproto.server.getServiceAuth'),
           await callGet('app.bsky.actor.getPreferences'),
