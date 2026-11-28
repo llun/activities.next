@@ -174,20 +174,20 @@ const pdsLoginKey = (
 
 /**
  * The first sign-in limit, counted before the request body is read: one per
- * trusted client IP (or, without one, a shared bucket per domain). Answers it
- * with the client key the account limits are scoped to.
+ * client IP from `getPdsClientRateLimitKey` (or, without one, a shared bucket
+ * per domain). Answers it with the client key the account limits are scoped to.
  */
 export const consumePdsLoginClientLimit = async (
   database: Database,
   req: NextRequest | Request,
   domain: string
 ): Promise<RateLimitConsumeResult & { clientKey: string | null }> => {
-  const clientKey = getTrustedClientRateLimitKey(req) ?? null
+  const clientKey = getPdsClientRateLimitKey(req) ?? null
   if (!clientKey && !warnedNoLoginClientKey) {
     warnedNoLoginClientKey = true
     logger.warn({
       message:
-        'Bluesky app sign-in has no trusted client IP, so only shared per-domain limits apply; set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
+        'Bluesky app sign-in has no trusted client IP, so only shared per-domain limits apply; put the app behind the PDS gateway, or set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
     })
   }
   const ip = await database.consumeRateLimit({
@@ -383,16 +383,11 @@ export const consumePdsServiceAuthJti = async (
 }
 
 // Service-auth uploads are checked against a repo key, so a flood of forged
-// tokens costs signature checks: limited per trusted client IP before any,
-// with a shared circuit breaker per domain when there is no trusted address.
+// tokens costs signature checks: limited per client IP (`getPdsClientRateLimitKey`)
+// before any, with a shared circuit breaker per domain when there is no address.
 export const PDS_SERVICE_AUTH_CLIENT_LIMIT = 300
 export const PDS_SERVICE_AUTH_ANONYMOUS_LIMIT = 30_000
 export const PDS_SERVICE_AUTH_WINDOW_MS = 5 * 60_000
-
-// The client a service-auth upload is counted against: the same key the
-// sign-in limiter uses, so a gateway-provided client IP applies to both.
-const getPdsServiceAuthClientKey = (req: NextRequest | Request) =>
-  getTrustedClientRateLimitKey(req)
 
 let warnedNoServiceAuthClientKey = false
 
@@ -402,12 +397,12 @@ export const consumePdsServiceAuthClientLimit = (
   req: NextRequest | Request,
   domain: string
 ): Promise<RateLimitConsumeResult> => {
-  const clientKey = getPdsServiceAuthClientKey(req)
+  const clientKey = getPdsClientRateLimitKey(req)
   if (!clientKey && !warnedNoServiceAuthClientKey) {
     warnedNoServiceAuthClientKey = true
     logger.warn({
       message:
-        'Bluesky video uploads have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
+        'Bluesky video uploads have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; put the app behind the PDS gateway, or set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
     })
   }
   return database.consumeRateLimit({
