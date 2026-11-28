@@ -29,7 +29,8 @@ const config = ({
     did: `did:web:${PDS_HOSTNAME}`,
     allowEmails,
     allowActors,
-    relays: ['https://bsky.network']
+    relays: ['https://bsky.network'],
+    clientSignIn: false
   }
 })
 

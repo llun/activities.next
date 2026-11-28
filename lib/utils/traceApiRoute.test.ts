@@ -160,14 +160,12 @@ describe('traceApiRoute', () => {
   // `headerHost` reads the snapshot synchronously, so a stale one would hand
   // an added domain's request to the primary.
   it('refreshes a stale served-domain snapshot before the handler runs', async () => {
-    const getServedDomains = vi.fn().mockResolvedValue([])
+    const getActiveServedDomains = vi.fn().mockResolvedValue([])
     try {
       await refreshServedDomains({
-        getServedDomains
+        getActiveServedDomains
       } as unknown as Database)
-      getServedDomains.mockResolvedValue([
-        { domain: 'run.example', status: 'on' }
-      ])
+      getActiveServedDomains.mockResolvedValue([{ domain: 'run.example' }])
       const later = Date.now() + SERVED_DOMAIN_REFRESH_MS + 1
       vi.spyOn(Date, 'now').mockReturnValue(later)
 

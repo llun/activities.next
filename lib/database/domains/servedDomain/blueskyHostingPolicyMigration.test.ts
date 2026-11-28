@@ -80,4 +80,15 @@ describe('add_bluesky_hosting_policy migration', () => {
       blueskyHostingAllowActors: null
     })
   })
+  it('reads a stored policy it does not know as "nobody", not as unset', async () => {
+    await db
+      .updateTable('domains')
+      .set({ blueskyHostingPolicy: 'sometimes' })
+      .where('domain', '=', 'run.example')
+      .execute()
+
+    await expect(
+      database.getServedDomain({ domain: 'run.example' })
+    ).resolves.toMatchObject({ blueskyHostingPolicy: 'nobody' })
+  })
 })

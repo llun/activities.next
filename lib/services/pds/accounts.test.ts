@@ -736,7 +736,7 @@ describe('hosted Bluesky accounts', () => {
   const countEvents = async (did: string) =>
     (await database.listPdsEvents({ did })).length
 
-  it('keeps handle and recovery key changes working once the actor leaves the allowlist', async () => {
+  it('refuses a handle or recovery key change once the actor leaves the allowlist', async () => {
     const actor = await createActor('hosted-gate-allow')
     await createHostedBlueskyAccount({
       database,
@@ -753,17 +753,21 @@ describe('hosted Bluesky accounts', () => {
     })
     submissions = []
 
-    await changeHostedBlueskyHandle({
-      database,
-      actor,
-      handle: pdsHandle('hosted-gate-allow')
-    })
-    await setHostedBlueskyRecoveryKey({
-      database,
-      actor,
-      recoveryKeyDid: (await Secp256k1Keypair.create()).did()
-    })
-    expect(submissions).toHaveLength(2)
+    await expect(
+      changeHostedBlueskyHandle({
+        database,
+        actor,
+        handle: pdsHandle('hosted-gate-allow')
+      })
+    ).rejects.toMatchObject({ code: 'PdsNotAllowed' })
+    await expect(
+      setHostedBlueskyRecoveryKey({
+        database,
+        actor,
+        recoveryKeyDid: (await Secp256k1Keypair.create()).did()
+      })
+    ).rejects.toMatchObject({ code: 'PdsNotAllowed' })
+    expect(submissions).toHaveLength(0)
   })
 
   it('refuses a handle or recovery key change on a disabled domain', async () => {
@@ -1188,7 +1192,7 @@ describe('hosted Bluesky accounts', () => {
     })
   }
 
-  it('keeps an existing account working when the server no longer offers accounts to it', async () => {
+  it('lets a profile the server no longer offers accounts to turn its account off and delete it', async () => {
     const actor = await createActor('hosted-limited')
     const handle = pdsHandle('hosted-limited')
     await createHostedBlueskyAccount({ database, actor, handle })
@@ -1199,10 +1203,9 @@ describe('hosted Bluesky accounts', () => {
     expect(state.repo?.status).toBe('active')
 
     await deactivateHostedBlueskyAccount({ database, actor })
-    await reactivateHostedBlueskyAccount({ database, actor })
-    expect((await database.getPdsRepo({ actorId: actor.id }))?.status).toBe(
-      'active'
-    )
+    await expect(
+      reactivateHostedBlueskyAccount({ database, actor })
+    ).rejects.toMatchObject({ code: 'PdsNotAllowed' })
     await deleteHostedBlueskyAccount({ database, actor, confirmHandle: handle })
     expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
   })

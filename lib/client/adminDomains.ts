@@ -131,7 +131,9 @@ export const updateAdminDomainPolicies = async (
 // Bluesky hosting: the policy and its 'listed' lists, null for "not set".
 export const updateAdminDomainHosting = async (
   domain: string,
-  hosting: Required<AdminDomainHostingPatch>
+  // The lists may be left out: they are only sent under 'listed'.
+  hosting: AdminDomainHostingPatch &
+    Required<Pick<AdminDomainHostingPatch, 'blueskyHostingPolicy'>>
 ): Promise<AdminDomainDetail> =>
   readResponse(
     await send(domainPath(domain), 'PATCH', hosting),

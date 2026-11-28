@@ -45,10 +45,7 @@ type Snapshot = {
 // call and `getServedHostConfig` keeps returning the same object.
 const NO_DOMAINS: readonly string[] = Object.freeze([])
 
-const EMPTY_SNAPSHOT: Snapshot = {
-  domains: NO_DOMAINS,
-  loadedAt: 0
-}
+const EMPTY_SNAPSHOT: Snapshot = { domains: NO_DOMAINS, loadedAt: 0 }
 
 type SnapshotState = {
   snapshot: Snapshot
@@ -91,13 +88,9 @@ const toTrustedDomains = (domains: readonly string[]): string[] => [
 
 const loadSnapshot = async (database: Database): Promise<void> => {
   try {
-    // Every row, not only the active ones: an env-pinned domain keeps its
-    // settings on a row stored off (its trust comes from the env).
-    const rows = await database.getServedDomains()
+    const rows = await database.getActiveServedDomains()
     state.snapshot = {
-      domains: toTrustedDomains(
-        rows.filter((row) => row.status === 'on').map((row) => row.domain)
-      ),
+      domains: toTrustedDomains(rows.map((row) => row.domain)),
       loadedAt: Date.now()
     }
     state.lastLoadFailed = false
@@ -232,10 +225,7 @@ export const isServedDomainSnapshotFresh = (): boolean =>
 
 /** Test helper: sets the snapshot as if it had just been loaded. */
 export const setServedDomainsForTests = (domains: readonly string[]) => {
-  state.snapshot = {
-    domains: toTrustedDomains(domains),
-    loadedAt: Date.now()
-  }
+  state.snapshot = { domains: toTrustedDomains(domains), loadedAt: Date.now() }
   state.lastLoadFailed = false
 }
 

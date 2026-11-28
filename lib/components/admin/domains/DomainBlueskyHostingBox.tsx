@@ -88,10 +88,15 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
     setSaving(true)
     setError(null)
     try {
+      // The lists are only on screen (and only checked) under 'listed'.
       const next = await updateAdminDomainHosting(name, {
         blueskyHostingPolicy: draft.policy,
-        blueskyHostingAllowEmails: draft.emails,
-        blueskyHostingAllowActors: draft.actors
+        ...(draft.policy === 'listed'
+          ? {
+              blueskyHostingAllowEmails: draft.emails,
+              blueskyHostingAllowActors: draft.actors
+            }
+          : null)
       })
       setDraft(pickDraft(next))
       setBaseline(pickDraft(next))
@@ -193,9 +198,10 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
         </>
       ) : null}
       <p className="text-muted-foreground px-4 py-2.5 text-sm">
-        This setting decides who may create an account; existing hosted accounts
-        keep working when it changes. The bare domain handle stays admin-only.
-        Handles of the form{' '}
+        This setting decides who may host a Bluesky account. An existing account
+        it no longer allows keeps its posts and can be turned off or deleted,
+        but not turned back on or changed. The bare domain handle stays
+        admin-only. Handles of the form{' '}
         <span className="wrap-anywhere">name.{pdsHostname}</span> need a
         wildcard DNS record for{' '}
         <span className="wrap-anywhere">*.{pdsHostname}</span> and a certificate

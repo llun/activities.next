@@ -107,9 +107,7 @@ describe('DomainBlueskyHostingBox', () => {
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
-        blueskyHostingPolicy: null,
-        blueskyHostingAllowEmails: [],
-        blueskyHostingAllowActors: []
+        blueskyHostingPolicy: null
       })
     )
   })

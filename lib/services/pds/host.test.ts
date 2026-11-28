@@ -657,12 +657,12 @@ describe('PDS host routing', () => {
       ).toBeNull()
 
       // 2. Loaded and fresh -> matches.
-      const getServedDomains = vi
+      const getActiveServedDomains = vi
         .fn()
         .mockResolvedValueOnce([])
         .mockRejectedValueOnce(new Error('database offline'))
         .mockResolvedValueOnce([])
-      const mockDb = { getServedDomains } as unknown as Database
+      const mockDb = { getActiveServedDomains } as unknown as Database
       await refreshServedDomains(mockDb)
       expect(
         getPdsDomainForRequest(new Headers({ host: 'pds.social.example' }))
@@ -685,7 +685,7 @@ describe('PDS host routing', () => {
         .mockRejectedValueOnce(new Error('db unreachable'))
         .mockResolvedValueOnce([])
       const db2 = {
-        getServedDomains: failingRefresh
+        getActiveServedDomains: failingRefresh
       } as unknown as Database
       await refreshServedDomains(db2)
       expect(

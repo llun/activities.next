@@ -114,12 +114,12 @@ describe('/api/oauth/authorize served-domain refresh', () => {
     '$method refreshes a stale snapshot before resolving the host',
     async ({ handler, init }) => {
       vi.useFakeTimers({ toFake: ['Date'] })
-      const getServedDomains = vi
+      const getActiveServedDomains = vi
         .fn()
         .mockResolvedValueOnce([])
-        .mockResolvedValue([{ domain: 'run.example', status: 'on' }])
+        .mockResolvedValue([{ domain: 'run.example' }])
       await refreshServedDomains({
-        getServedDomains
+        getActiveServedDomains
       } as unknown as Database)
       vi.advanceTimersByTime(SERVED_DOMAIN_REFRESH_MS + 1)
 

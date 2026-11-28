@@ -88,12 +88,12 @@ describe('/account/security', () => {
   // the passkey chooser would miss it and "here" would be the primary.
   it('refreshes a stale served-domain snapshot before resolving the current domain', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const getServedDomains = vi
+    const getActiveServedDomains = vi
       .fn()
       .mockResolvedValueOnce([])
-      .mockResolvedValue([{ domain: 'run.example', status: 'on' }])
+      .mockResolvedValue([{ domain: 'run.example' }])
     await refreshServedDomains({
-      getServedDomains
+      getActiveServedDomains
     } as unknown as Database)
     vi.advanceTimersByTime(SERVED_DOMAIN_REFRESH_MS + 1)
 

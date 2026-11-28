@@ -146,37 +146,20 @@ const requireUsableHostedContext = async (
   return context
 }
 
-// A management write (reactivate, handle, recovery key) acts on the repo's own
-// domain, not the actor's current one: an actor renamed onto another domain
-// must not manage the repo of the domain it left. The domain's PDS must be on
-// and the actor unblocked; the hosting policy is admission only, so an existing
-// account keeps working after an admin picks 'nobody'.
-const requireRepoDomainContext = (
+// A management write (reactivate, handle, recovery key) passes the same gate as
+// creating an account, on the repo's own domain: an actor renamed onto another
+// domain must not manage the repo of the domain it left. A profile the hosting
+// policy no longer allows can still turn its account off and delete it.
+const requireRepoDomainContext = async (
+  database: Database,
   actor: Actor,
   repo: PdsRepo
-): {
-  domain: string
-  entry: BlueskyPdsDomainConfig
-  config: BlueskyPdsConfig
-} => {
+): Promise<HostedAccountContext> => {
   const domain = normalizeServedDomainChoice(actor.domain)
   if (!domain || domain !== repo.domain) {
     throw new PdsNotAllowedError(actor.id)
   }
-  const config = getPdsConfig()
-  const entry = config?.[domain]
-  if (!entry || !entry.enabled) {
-    throw new PdsDisabledError(domain)
-  }
-  if (
-    isActorModerationBlocked(actor) ||
-    isActorConfirmationPending(actor) ||
-    actor.account?.approvedAt == null ||
-    Boolean(actor.deletionStatus)
-  ) {
-    throw new PdsNotAllowedError(actor.id)
-  }
-  return { domain, entry, config }
+  return requireUsableHostedContext(database, actor)
 }
 
 // The card shows the effective status, so a suspended or disabled profile's
@@ -670,7 +653,7 @@ export const reactivateHostedBlueskyAccount = async ({
   if (repo.status === 'deleted') throw new PdsHostedAccountNotFoundError()
   const movedTo = getMovedToHost(repo)
   if (movedTo) throw new PdsAccountMovedError(movedTo)
-  requireRepoDomainContext(actor, repo)
+  await requireRepoDomainContext(database, actor, repo)
 
   await writeLiveRepo(database, repo.did, async (current) => {
     const currentMovedTo = getMovedToHost(current)
@@ -715,7 +698,7 @@ export const changeHostedBlueskyHandle = async ({
   if (movedTo) throw new PdsAccountMovedError(movedTo)
   if (repo.status !== 'active') throw new PdsHostedAccountInactiveError()
   await assertNoMoveInProgress(database, repo.did)
-  const context = requireRepoDomainContext(actor, repo)
+  const context = await requireRepoDomainContext(database, actor, repo)
 
   const normalizedHandle = normalizeHandleInput(handle)
   await assertHandleFree(database, normalizedHandle, repo.did)
@@ -808,7 +791,7 @@ export const setHostedBlueskyRecoveryKey = async ({
   const movedTo = getMovedToHost(repo)
   if (movedTo) throw new PdsAccountMovedError(movedTo)
   await assertNoMoveInProgress(database, repo.did)
-  requireRepoDomainContext(actor, repo)
+  await requireRepoDomainContext(database, actor, repo)
 
   if (recoveryKeyDid !== null) {
     try {

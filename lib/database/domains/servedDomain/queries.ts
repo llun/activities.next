@@ -50,12 +50,13 @@ const parseHostingList = (
   return parsed ?? []
 }
 
+// An unrecognised stored value fails closed to 'nobody', not to the env lists.
 const parseHostingPolicy = (
   value: string | null | undefined
-): BlueskyHostingPolicy | null =>
-  value === 'nobody' || value === 'listed' || value === 'everyone'
-    ? value
-    : null
+): BlueskyHostingPolicy | null => {
+  if (value == null || value === '') return null
+  return value === 'listed' || value === 'everyone' ? value : 'nobody'
+}
 
 const parseCheck = (
   value: string | null | undefined
