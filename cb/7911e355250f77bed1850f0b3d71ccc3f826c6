@@ -1,0 +1,60 @@
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_9f8862ce16f61a 8,26,59
+  s_f193227df3df34::t_05804d44e819d3 216-323,1464-1467
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_add477944f931c 39-43,47,163,719-723,748-752,760-764,775-779
+  s_f193227df3df34::t_b72aa2c31218c5 159-162,686-718,724-747,753-759,765-774,780,783-804
+  s_f193227df3df34::t_f43715f35a4a8e 781-782
+  s_f193227df3df34::t_de031fe71eb971 805-806
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_c9665be0b09b80 244-252
+lib/services/pds/keys.ts
+  s_f193227df3df34::t_f43715f35a4a8e 51-57,68
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_652918ebe01098 1274-1283,1791
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_f43715f35a4a8e 663
+  s_f193227df3df34::t_c9665be0b09b80 205-211,307-310
+  s_f193227df3df34::t_512a481f022493 524,569-594,612-619,634,638,649,655-662,664-704,718,725-743
+  s_f193227df3df34::t_08fa6ee7c5c0ca 56-60,72,314-315,319-321,847
+  s_f193227df3df34::t_dc9323314b7ce9 228-242,505,609,631-633,636,640,642-645,647-648
+  s_f193227df3df34::t_655b1489c43778 635,637,639,641,646
+  s_f193227df3df34::t_1cccda14556a77 518-523,744
+migrations/names.ts
+  s_f193227df3df34::t_652918ebe01098 38-39
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_fdf939cb2ccbae 387
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_05804d44e819d3 94-113,291-307
+migrations/schema.sql
+  s_f193227df3df34::t_652918ebe01098 1333-1342,2240-2247
+  s_f193227df3df34::t_aae82850449778 2248
+lib/database/domains/pds/pendingAccountsMigration.test.ts
+  s_f193227df3df34::t_0e4dbab5f6c509 1-30
+lib/database/domains/pds/pds.test.ts
+  s_f193227df3df34::t_0e4dbab5f6c509 2052-2120
+migrations/20261128150000_add_pds_pending_accounts.ts
+  s_f193227df3df34::t_652918ebe01098 1-37
+migrations/index.ts
+  s_f193227df3df34::t_652918ebe01098 38,84-85
+lib/database/domains/blueskyAccount/blueskyAccount.test.ts
+  s_f193227df3df34::t_b37b0494f06498 495-530
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_6aa464b670a57a 1415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb7911e355250f77bed1850f0b3d71ccc3f826c6",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
