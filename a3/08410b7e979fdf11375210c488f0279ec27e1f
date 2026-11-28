@@ -1,0 +1,57 @@
+lib/services/pds/lexicons.test.ts
+  s_f193227df3df34::t_6f87655cca5e70 139-187
+lib/services/pds/prepare.ts
+  s_f193227df3df34::t_4653dffdaedaa7 12-13,30,148-151,153-157,194-195,241-244
+  s_f193227df3df34::t_dc081ff7885a69 152
+lib/services/pds/blobs.ts
+  s_f193227df3df34::t_7fd089d6e47224 113-117
+lib/services/pds/writeXrpc.test.ts
+  s_f193227df3df34::t_a93fabe5512fe0 3,22,1040-1431
+  s_f193227df3df34::t_8574fe73119fee 1432
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_dc081ff7885a69 1060-1064
+  s_f193227df3df34::t_7fd089d6e47224 1030-1031,1037,1050-1052,1057-1059,1065-1074,1798
+lib/services/pds/serviceAuth.ts
+  s_f193227df3df34::t_632cab38546b04 99-101,131,133-134,152-164
+  s_f193227df3df34::t_754d28a04608ab 165
+lib/services/pds/retention.ts
+  s_f193227df3df34::t_7fd089d6e47224 2-3,100-119,121-136
+lib/services/pds/writeXrpc.ts
+  s_f193227df3df34::t_dc081ff7885a69 10-14,31,63-66,68-69,79,88,94-95,100,194-196,204-222,235,252,276,332,350-358,360-361,368-374,376,379-389,391,396-400,408-423,427,436-441,461-466
+lib/services/pds/lexicons.ts
+  s_f193227df3df34::t_4653dffdaedaa7 84-85,88,90,112-113,116-118,345-347
+lib/services/pds/constants.ts
+  s_f193227df3df34::t_4653dffdaedaa7 24-26
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_43857ad015b81d 338-363
+lib/database/domains/rateLimit/queries.ts
+  s_f193227df3df34::t_d62ecff5d2d2d4 28-33
+lib/database/testing/inMemoryRateLimit.ts
+  s_f193227df3df34::t_d62ecff5d2d2d4 11-17,20-26,28
+docs/setup.md
+  s_f193227df3df34::t_b58e21761a4a7a 424
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_7fd089d6e47224 406-407,409-413
+lib/database/testing/inMemoryRateLimit.test.ts
+  s_f193227df3df34::t_6f87655cca5e70 1-21
+lib/services/pds/serviceProxy.ts
+  s_f193227df3df34::t_43857ad015b81d 274-275
+lib/services/pds/repo.ts
+  s_f193227df3df34::t_4653dffdaedaa7 14,29-33,300-302,307-313,704
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a308410b7e979fdf11375210c488f0279ec27e1f",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
