@@ -1,4 +1,5 @@
 import { getConfig } from '@/lib/config'
+import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type {
   DomainCheckResult,
   LocalActorOnDomain,
@@ -69,6 +70,7 @@ const emptyRow = (domain: string): ServedDomainData => ({
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
   blueskyBareHandleActorId: null,
+  blueskyClientSignIn: null,
   lastCheckedAt: null,
   lastCheckStatus: null,
   lastCheckResult: null,
@@ -168,7 +170,8 @@ export const getAdminDomain = async (
     blueskyBareHandleHolder: await describeBareHandleHolder(
       database,
       row?.blueskyBareHandleActorId ?? null
-    )
+    ),
+    blueskyClientSignIn: row?.blueskyClientSignIn ?? null
   }
 }
 
@@ -386,7 +389,8 @@ const HOSTING_KEYS = [
   'blueskyHostingPolicy',
   'blueskyHostingAllowEmails',
   'blueskyHostingAllowActors',
-  'blueskyBareHandleHolder'
+  'blueskyBareHandleHolder',
+  'blueskyClientSignIn'
 ] as const
 
 const hasHostingFields = (patch: AdminDomainSettingsPatch) =>
@@ -409,6 +413,21 @@ const isHostingOnlyPatch = (patch: AdminDomainSettingsPatch) =>
  * time (stored off: its trust comes from the env, never from the row). The
  * primary's other settings are Admin › Server settings.
  */
+// Whether this save turns the domain's effective "Sign in from Bluesky apps"
+// off (its row's value, else ACTIVITIES_BLUESKY_PDS's `clientSignIn`): then
+// every app session on the domain ends with the save.
+const endsAppSignIn = (
+  domain: string,
+  existing: { blueskyClientSignIn: boolean | null } | null,
+  patch: AdminDomainSettingsPatch
+): boolean => {
+  if (patch.blueskyClientSignIn === undefined) return false
+  const fromEnv = getPdsConfig()?.[domain]?.clientSignIn ?? false
+  const before = existing?.blueskyClientSignIn ?? fromEnv
+  const after = patch.blueskyClientSignIn ?? fromEnv
+  return before && !after
+}
+
 export const updateDomainSettings = async (
   database: Database,
   domain: string,
@@ -476,6 +495,12 @@ export const updateDomainSettings = async (
       : null),
     ...(blueskyBareHandleActorId !== undefined
       ? { blueskyBareHandleActorId }
+      : null),
+    ...(patch.blueskyClientSignIn !== undefined
+      ? { blueskyClientSignIn: patch.blueskyClientSignIn }
+      : null),
+    ...(endsAppSignIn(domain, existing, patch)
+      ? { endPdsSessions: true }
       : null),
     ...policyValues(
       'termsOfService',

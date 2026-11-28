@@ -44,6 +44,11 @@ const isEnvPinnedDomain = (domain: string): boolean => {
   return env.primary === domain || env.trusted.includes(domain)
 }
 
+// Served: an `on` row, or pinned by the environment. A domain an admin turned
+// off is not served, whatever its PDS entry says.
+const isServed = (domain: string, row: ServedDomainData | null): boolean =>
+  row?.status === 'on' || isEnvPinnedDomain(domain)
+
 // The saved setting, or the environment's lists when the row confirms none is
 // saved (NULL) or the domain has no row and the environment pins it. Null when
 // neither applies: no policy, so nobody.
@@ -111,7 +116,7 @@ export const isHostingAllowed = async ({
   if (!resolved || !resolved.entry.enabled) return false
 
   const row = await database.getServedDomain({ domain: resolved.domain })
-  if (row?.status !== 'on' && !isEnvPinnedDomain(resolved.domain)) return false
+  if (!isServed(resolved.domain, row)) return false
 
   const effective = effectiveFromRow(resolved, row)
   if (!effective) return false
@@ -123,4 +128,25 @@ export const isHostingAllowed = async ({
     allowEmails: effective.allowEmails,
     allowActors: effective.allowActors
   })
+}
+
+/**
+ * Whether members of `domain` may sign in from Bluesky apps: the domain's
+ * saved "Sign in from Bluesky apps" switch when it has one, otherwise
+ * ACTIVITIES_BLUESKY_PDS's `clientSignIn`, and only while the domain's PDS is
+ * enabled and the domain is served (as `isHostingAllowed` requires). Like the
+ * hosting policy it reads the row at request time, never the served-domain
+ * snapshot, so turning the switch or the domain off takes effect on the next
+ * call.
+ */
+export const isPdsClientSignInEnabled = async (
+  database: Database,
+  domain: string,
+  config: BlueskyPdsConfig | null = getPdsConfig()
+): Promise<boolean> => {
+  const resolved = resolveEntry(domain, config)
+  if (!resolved || !resolved.entry.enabled) return false
+  const row = await database.getServedDomain({ domain: resolved.domain })
+  if (!isServed(resolved.domain, row)) return false
+  return row?.blueskyClientSignIn ?? resolved.entry.clientSignIn
 }

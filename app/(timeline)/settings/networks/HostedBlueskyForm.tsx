@@ -32,7 +32,12 @@ import {
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { Input } from '@/lib/components/ui/input'
-import type { HostedBlueskyAccountState } from '@/lib/utils/blueskyHosted'
+import type {
+  HostedBlueskyAccountState,
+  HostedBlueskyAppPassword
+} from '@/lib/utils/blueskyHosted'
+
+import { HostedBlueskyAppPasswords } from './HostedBlueskyAppPasswords'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
@@ -93,10 +98,16 @@ const copyStepLabel: Record<CopyStep, string> = {
 
 export const HostedBlueskyForm = ({
   initialState,
-  linked
+  linked,
+  appPasswords = [],
+  hasPassword = false
 }: {
   initialState: HostedBlueskyAccountState
   linked: boolean
+  /** The account's app passwords, when its domain allows app sign-in. */
+  appPasswords?: HostedBlueskyAppPassword[]
+  /** Whether the profile has a site password to confirm app passwords with. */
+  hasPassword?: boolean
 }) => {
   const router = useRouter()
   const [state, setState] = useState(initialState)
@@ -772,6 +783,15 @@ export const HostedBlueskyForm = ({
             </div>
           </FormRow>
         </Frame>
+        {/* While app sign-in is off, existing app passwords stay listed so
+            they can be revoked; new ones need the switch on. */}
+        {editable && (state.clientSignIn || appPasswords.length > 0) ? (
+          <HostedBlueskyAppPasswords
+            initialAppPasswords={appPasswords}
+            hasPassword={hasPassword}
+            canCreate={state.clientSignIn}
+          />
+        ) : null}
         {moving && state.moveOut ? (
           <>
             {copy.error ? (

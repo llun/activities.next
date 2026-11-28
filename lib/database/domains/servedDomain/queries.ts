@@ -89,6 +89,7 @@ const SERVED_DOMAIN_COLUMNS = [
   'blueskyHostingAllowEmails',
   'blueskyHostingAllowActors',
   'blueskyBareHandleActorId',
+  'blueskyClientSignIn',
   'lastCheckedAt',
   'lastCheckStatus',
   'lastCheckResult',
@@ -124,6 +125,9 @@ const toServedDomain = (row: ServedDomainRow): ServedDomainData => {
     blueskyHostingAllowEmails: parseHostingList(row.blueskyHostingAllowEmails),
     blueskyHostingAllowActors: parseHostingList(row.blueskyHostingAllowActors),
     blueskyBareHandleActorId: row.blueskyBareHandleActorId ?? null,
+    // SQLite hands booleans back as 0/1.
+    blueskyClientSignIn:
+      row.blueskyClientSignIn == null ? null : Boolean(row.blueskyClientSignIn),
     lastCheckedAt: row.lastCheckedAt ?? null,
     lastCheckStatus:
       row.lastCheckStatus === 'passed' || row.lastCheckStatus === 'failed'
@@ -176,12 +180,14 @@ const hostingValues = ({
   blueskyHostingPolicy,
   blueskyHostingAllowEmails,
   blueskyHostingAllowActors,
-  blueskyBareHandleActorId
+  blueskyBareHandleActorId,
+  blueskyClientSignIn
 }: CreateServedDomainParams | UpdateServedDomainParams) => ({
   ...(blueskyBareHandleActorId !== undefined
     ? { blueskyBareHandleActorId }
     : null),
   ...(blueskyHostingPolicy !== undefined ? { blueskyHostingPolicy } : null),
+  ...(blueskyClientSignIn !== undefined ? { blueskyClientSignIn } : null),
   ...(blueskyHostingAllowEmails !== undefined
     ? {
         blueskyHostingAllowEmails: blueskyHostingAllowEmails
@@ -237,10 +243,31 @@ export const getServedDomainWithPolicies = async (
   }
 }
 
+// Ends the Bluesky app sessions of every hosted repo on the domain; their app
+// passwords stay for when app sign-in is turned back on.
+const deletePdsSessionsForDomain = async (trx: Db, domain: string) => {
+  await trx
+    .deleteFrom('pds_sessions')
+    .where('did', 'in', (eb) =>
+      eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
+    )
+    .execute()
+}
+
 export const createServedDomain = async (
   db: Db,
   params: CreateServedDomainParams
 ): Promise<ServedDomainData> => {
+  if (params.endPdsSessions) {
+    return inTransaction(db, async (trx) => {
+      const created = await createServedDomain(trx, {
+        ...params,
+        endPdsSessions: false
+      })
+      await deletePdsSessionsForDomain(trx, params.domain)
+      return created
+    })
+  }
   const {
     domain,
     status = 'off',
@@ -278,6 +305,16 @@ export const updateServedDomain = async (
   db: Db,
   params: UpdateServedDomainParams
 ): Promise<ServedDomainData | null> => {
+  if (params.endPdsSessions) {
+    return inTransaction(db, async (trx) => {
+      const updated = await updateServedDomain(trx, {
+        ...params,
+        endPdsSessions: false
+      })
+      if (updated) await deletePdsSessionsForDomain(trx, params.domain)
+      return updated
+    })
+  }
   const {
     domain,
     status,

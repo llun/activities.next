@@ -75,7 +75,8 @@ const FIELD_LABELS: Record<string, string> = {
   blueskyHostingPolicy: 'Bluesky hosting',
   blueskyHostingAllowEmails: 'Bluesky hosting emails',
   blueskyHostingAllowActors: 'Bluesky hosting profiles',
-  blueskyBareHandleHolder: 'Bare handle holder'
+  blueskyBareHandleHolder: 'Bare handle holder',
+  blueskyClientSignIn: 'Sign in from Bluesky apps'
 }
 
 // The first problem of a refused body, as a sentence the page can show. The

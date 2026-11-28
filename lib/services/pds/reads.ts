@@ -35,7 +35,7 @@ import {
 } from './errors'
 import { PdsReadOnlyRepoStorage } from './storage'
 
-const INVALID_HANDLE = 'handle.invalid'
+export const INVALID_HANDLE = 'handle.invalid'
 export const CAR_BLOCK_PAGE_SIZE = 100
 export const CAR_BLOCK_PAGE_MAX_BYTES = 2 * 1024 * 1024
 export const LIST_RECORDS_MAX_BYTES = 2 * 1024 * 1024
@@ -651,6 +651,45 @@ export const listPdsRepos = async (
   }
 }
 
+/**
+ * The DID document this PDS describes a hosted repo with: its atproto signing
+ * key, its handle when valid, and this domain's PDS as its service endpoint.
+ */
+export const buildPdsDidDoc = (
+  repo: Pick<PdsRepo, 'did' | 'domain' | 'signingKeyDid'>,
+  validHandle: string | undefined
+): Record<string, unknown> => {
+  const publicKeyMultibase = repo.signingKeyDid.replace(/^did:key:/, '')
+  const pdsDomainConfig = getPdsConfig()?.[repo.domain]
+  return {
+    '@context': [
+      'https://www.w3.org/ns/did/v1',
+      'https://w3id.org/security/multikey/v1'
+    ],
+    id: repo.did,
+    ...(validHandle ? { alsoKnownAs: [`at://${validHandle}`] } : {}),
+    verificationMethod: [
+      {
+        id: `${repo.did}#atproto`,
+        type: 'Multikey',
+        controller: repo.did,
+        publicKeyMultibase
+      }
+    ],
+    ...(pdsDomainConfig?.hostname
+      ? {
+          service: [
+            {
+              id: '#atproto_pds',
+              type: 'AtprotoPersonalDataServer',
+              serviceEndpoint: `https://${pdsDomainConfig.hostname}`
+            }
+          ]
+        }
+      : {})
+  }
+}
+
 export type PdsRepoDescription = {
   handle: string
   did: string
@@ -695,38 +734,7 @@ export const describePdsRepo = async (
       : undefined
   const effectiveHandle = validHandle ?? INVALID_HANDLE
 
-  let resolvedDidDoc = didDoc
-  if (!resolvedDidDoc) {
-    const publicKeyMultibase = repo.signingKeyDid.replace(/^did:key:/, '')
-    const pdsDomainConfig = getPdsConfig()?.[repo.domain]
-    resolvedDidDoc = {
-      '@context': [
-        'https://www.w3.org/ns/did/v1',
-        'https://w3id.org/security/multikey/v1'
-      ],
-      id: repo.did,
-      ...(validHandle ? { alsoKnownAs: [`at://${validHandle}`] } : {}),
-      verificationMethod: [
-        {
-          id: `${repo.did}#atproto`,
-          type: 'Multikey',
-          controller: repo.did,
-          publicKeyMultibase
-        }
-      ],
-      ...(pdsDomainConfig?.hostname
-        ? {
-            service: [
-              {
-                id: '#atproto_pds',
-                type: 'AtprotoPersonalDataServer',
-                serviceEndpoint: `https://${pdsDomainConfig.hostname}`
-              }
-            ]
-          }
-        : {})
-    }
-  }
+  const resolvedDidDoc = didDoc ?? buildPdsDidDoc(repo, validHandle)
 
   return {
     handle: effectiveHandle,

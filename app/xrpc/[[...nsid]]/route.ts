@@ -2,6 +2,7 @@ import { isValidNsid } from '@atproto/syntax'
 import { NextRequest } from 'next/server'
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
+import { getDatabase } from '@/lib/database'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import {
   getPdsDomainForRequest,
@@ -44,7 +45,11 @@ const handleGetOrHeadInner = async (
   }
 
   const entry = getPdsXrpcDispatchEntry('GET', nsid)
-  if (!entry || !isPdsXrpcCategoryEnabled(entry, pdsDomain) || !entry.handler) {
+  if (
+    !entry ||
+    !entry.handler ||
+    !(await isPdsXrpcCategoryEnabled(entry, pdsDomain, getDatabase))
+  ) {
     return xrpcMethodNotImplementedResponse(isHead)
   }
   return entry.handler({ req, pdsDomain, nsid, isHead })
@@ -121,7 +126,10 @@ export const POST = traceApiRoute<Params>(
       }
       return withXrpcHsts(xrpcMethodNotImplementedResponse(), req)
     }
-    if (!isPdsXrpcCategoryEnabled(entry, pdsDomain) || !entry.handler) {
+    if (
+      !entry.handler ||
+      !(await isPdsXrpcCategoryEnabled(entry, pdsDomain, getDatabase))
+    ) {
       return withXrpcHsts(xrpcMethodNotImplementedResponse(), req)
     }
     return withXrpcHsts(

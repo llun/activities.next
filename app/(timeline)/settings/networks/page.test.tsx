@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react'
 import { getBlueskyAccountState } from '@/lib/services/bluesky/account'
 import { getBlueskySharingState } from '@/lib/services/blueskySharing'
 import { getHostedBlueskyAccountState } from '@/lib/services/pds/accounts'
+import { listHostedAppPasswords } from '@/lib/services/pds/hostedAppPasswords'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import Page from './page'
@@ -25,7 +26,12 @@ vi.mock('@/lib/services/blueskySharing', () => ({
 vi.mock('@/lib/services/pds/accounts', () => ({
   getHostedBlueskyAccountState: vi.fn()
 }))
+vi.mock('@/lib/services/pds/hostedAppPasswords', () => ({
+  listHostedAppPasswords: vi.fn()
+}))
 vi.mock('@/lib/client', () => ({
+  createHostedBlueskyAppPassword: vi.fn(),
+  revokeHostedBlueskyAppPassword: vi.fn(),
   updateBlueskySharing: vi.fn(),
   checkBlueskyHandle: vi.fn(),
   createHostedBlueskyAccount: vi.fn(),
@@ -43,6 +49,23 @@ vi.mock('next/navigation', () => ({
   }
 }))
 
+// Radix measures the switch's hidden form input with a ResizeObserver, which
+// jsdom does not have.
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+
+afterAll(() => {
+  vi.unstubAllGlobals()
+})
+
 const database = {}
 const actor = {
   id: 'https://personal.example/users/alice',
@@ -53,6 +76,7 @@ describe('/settings/networks', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
+    vi.mocked(listHostedAppPasswords).mockResolvedValue({ appPasswords: [] })
     vi.mocked(getBlueskyAccountState).mockResolvedValue({
       oauthAvailable: true,
       account: null,
@@ -73,7 +97,8 @@ describe('/settings/networks', () => {
       handleChoices: [],
       customHandleAllowed: false,
       movedTo: null,
-      moveOut: null
+      moveOut: null,
+      clientSignIn: false
     })
   })
 
@@ -119,7 +144,8 @@ describe('/settings/networks', () => {
       handleChoices: [{ handle: 'alice.pds.example.com', kind: 'pds' }],
       customHandleAllowed: false,
       movedTo: null,
-      moveOut: null
+      moveOut: null,
+      clientSignIn: false
     })
     render(await Page())
     expect(
@@ -150,7 +176,8 @@ describe('/settings/networks', () => {
       handleChoices: [],
       customHandleAllowed: true,
       movedTo: null,
-      moveOut: null
+      moveOut: null,
+      clientSignIn: false
     })
     render(await Page())
     expect(
@@ -160,6 +187,54 @@ describe('/settings/networks', () => {
       screen.getByText('Your Bluesky account on this server.')
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument()
+  })
+
+  it('lists the app passwords, offering new ones only while the domain allows app sign-in', async () => {
+    const hosted = {
+      available: true,
+      pdsEnabled: true,
+      pdsHostname: 'pds.example.com',
+      rotationKeyConfigured: true,
+      repo: {
+        did: 'did:plc:abc123',
+        handle: 'alice.pds.example.com',
+        status: 'active' as const,
+        recoveryKeyDid: null
+      },
+      handleChoices: [],
+      customHandleAllowed: true,
+      movedTo: null,
+      moveOut: null
+    }
+    vi.mocked(listHostedAppPasswords).mockResolvedValue({
+      appPasswords: [
+        { name: 'Phone', privileged: false, createdAt: 1, lastUsedAt: null }
+      ]
+    })
+    vi.mocked(getHostedBlueskyAccountState).mockResolvedValue({
+      ...hosted,
+      clientSignIn: false
+    })
+    const { unmount } = render(await Page())
+    expect(listHostedAppPasswords).toHaveBeenCalledWith({ database, actor })
+    expect(screen.getByText('Phone')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Create app password' })
+    ).not.toBeInTheDocument()
+    unmount()
+
+    vi.mocked(getHostedBlueskyAccountState).mockResolvedValue({
+      ...hosted,
+      clientSignIn: true
+    })
+    render(await Page())
+    expect(
+      screen.getByRole('button', { name: 'Create app password' })
+    ).toBeInTheDocument()
+    expect(listHostedAppPasswords).toHaveBeenCalledWith({ database, actor })
+    expect(screen.getByText('Phone')).toBeInTheDocument()
+    // This profile has no site password, so the form asks for none.
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
   })
 
   it('redirects unauthenticated visitors', async () => {

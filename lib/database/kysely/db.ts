@@ -531,6 +531,7 @@ export interface Domains {
   allowExistingUsers: WithDefault<boolean>
   allowedEmails: WithDefault<string>
   blueskyBareHandleActorId: Nullable<string>
+  blueskyClientSignIn: Nullable<boolean>
   blueskyHostingAllowActors: Nullable<string>
   blueskyHostingAllowEmails: Nullable<string>
   blueskyHostingPolicy: Nullable<string>

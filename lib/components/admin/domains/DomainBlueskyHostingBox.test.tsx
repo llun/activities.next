@@ -34,17 +34,22 @@ const RUN: AdminDomainDetail = {
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
   blueskyBareHandleHolder: null,
+  blueskyClientSignIn: null,
   lastCheckedAt: null,
   lastCheck: null
 }
 
 const PDS_HOSTNAME = 'pds.run.example'
 
-const renderBox = (domain: AdminDomainDetail = RUN) =>
+const renderBox = (
+  domain: AdminDomainDetail = RUN,
+  serverClientSignIn = false
+) =>
   render(
     <DomainBlueskyHostingBox
       domain={domain}
       pdsHostname={PDS_HOSTNAME}
+      serverClientSignIn={serverClientSignIn}
       onSaved={vi.fn()}
     />
   )
@@ -92,7 +97,8 @@ describe('DomainBlueskyHostingBox', () => {
       expect(mockSave).toHaveBeenCalledWith('run.example', {
         blueskyHostingPolicy: 'listed',
         blueskyHostingAllowEmails: ['alice@run.example'],
-        blueskyHostingAllowActors: ['bob@run.example']
+        blueskyHostingAllowActors: ['bob@run.example'],
+        blueskyClientSignIn: null
       })
     )
   })
@@ -108,7 +114,8 @@ describe('DomainBlueskyHostingBox', () => {
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
-        blueskyHostingPolicy: null
+        blueskyHostingPolicy: null,
+        blueskyClientSignIn: null
       })
     )
   })
@@ -119,5 +126,53 @@ describe('DomainBlueskyHostingBox', () => {
     expect(screen.getByText(/wildcard DNS record for/)).toBeInTheDocument()
     expect(screen.getByText(`*.${PDS_HOSTNAME}`)).toBeInTheDocument()
     expect(screen.getByText(/certificate that covers it/)).toBeInTheDocument()
+  })
+
+  describe('Sign in from Bluesky apps', () => {
+    const signInSwitch = () =>
+      screen.getByRole('switch', { name: 'Sign in from Bluesky apps' })
+
+    it('shows the server configuration while the domain has no setting', () => {
+      renderBox(RUN, true)
+      expect(signInSwitch()).toHaveAttribute('aria-checked', 'true')
+      expect(
+        screen.getByText(
+          /Not set — using the server configuration \(\s*on\s*\)/
+        )
+      ).toBeInTheDocument()
+    })
+
+    it('saves the switch on the domain, off by default', async () => {
+      mockSave.mockResolvedValue({ ...RUN, blueskyClientSignIn: true })
+      renderBox()
+      expect(signInSwitch()).toHaveAttribute('aria-checked', 'false')
+
+      fireEvent.click(signInSwitch())
+      fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+
+      await waitFor(() =>
+        expect(mockSave).toHaveBeenCalledWith('run.example', {
+          blueskyHostingPolicy: null,
+          blueskyClientSignIn: true
+        })
+      )
+    })
+
+    it('clears a saved switch back to the server configuration', async () => {
+      mockSave.mockResolvedValue(RUN)
+      renderBox({ ...RUN, blueskyClientSignIn: false })
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Use the server configuration' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+
+      await waitFor(() =>
+        expect(mockSave).toHaveBeenCalledWith('run.example', {
+          blueskyHostingPolicy: null,
+          blueskyClientSignIn: null
+        })
+      )
+    })
   })
 })

@@ -11,6 +11,7 @@ import { RadioCard } from '@/lib/components/surface/RadioCard'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Button } from '@/lib/components/ui/button'
 import { RadioGroup } from '@/lib/components/ui/radio-group'
+import { Switch } from '@/lib/components/ui/switch'
 import type { AdminDomainDetail } from '@/lib/services/domains/adminDomainTypes'
 import {
   BLUESKY_HOSTING_POLICIES,
@@ -42,18 +43,23 @@ type Draft = {
   policy: BlueskyHostingPolicy | null
   emails: string[]
   actors: string[]
+  // null: not set, ACTIVITIES_BLUESKY_PDS's `clientSignIn` decides.
+  clientSignIn: boolean | null
 }
 
 const pickDraft = (domain: AdminDomainDetail): Draft => ({
   policy: domain.blueskyHostingPolicy,
   emails: domain.blueskyHostingAllowEmails ?? [],
-  actors: domain.blueskyHostingAllowActors ?? []
+  actors: domain.blueskyHostingAllowActors ?? [],
+  clientSignIn: domain.blueskyClientSignIn
 })
 
 interface Props {
   domain: AdminDomainDetail
   /** The domain's PDS hostname, from ACTIVITIES_BLUESKY_PDS. */
   pdsHostname: string
+  /** ACTIVITIES_BLUESKY_PDS's `clientSignIn`, used while the domain has none. */
+  serverClientSignIn?: boolean
   onSaved: (domain: AdminDomainDetail) => void
 }
 
@@ -65,6 +71,7 @@ interface Props {
 export const DomainBlueskyHostingBox: FC<Props> = ({
   domain,
   pdsHostname,
+  serverClientSignIn = false,
   onSaved
 }) => {
   const [draft, setDraft] = useState(() => pickDraft(domain))
@@ -76,6 +83,7 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
 
   const dirty =
     draft.policy !== baseline.policy ||
+    draft.clientSignIn !== baseline.clientSignIn ||
     !sameList(draft.emails, baseline.emails) ||
     !sameList(draft.actors, baseline.actors)
 
@@ -91,6 +99,7 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
       // The lists are only on screen (and only checked) under 'listed'.
       const next = await updateAdminDomainHosting(name, {
         blueskyHostingPolicy: draft.policy,
+        blueskyClientSignIn: draft.clientSignIn,
         ...(draft.policy === 'listed'
           ? {
               blueskyHostingAllowEmails: draft.emails,
@@ -197,6 +206,39 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
           </SettingsField>
         </>
       ) : null}
+      <FormRow
+        label="Sign in from Bluesky apps"
+        htmlFor="domain-bluesky-client-sign-in"
+        hint="Members create app passwords in Settings › Other networks and sign in to the Bluesky app with them."
+      >
+        {({ describedBy }) => (
+          // A column, so the inline switch and the reset button never share a
+          // line.
+          <div className="flex flex-col items-start gap-2">
+            <Switch
+              id="domain-bluesky-client-sign-in"
+              aria-describedby={describedBy}
+              checked={draft.clientSignIn ?? serverClientSignIn}
+              onCheckedChange={(clientSignIn) => update({ clientSignIn })}
+            />
+            {draft.clientSignIn === null ? (
+              <p className="text-muted-foreground text-xs">
+                Not set — using the server configuration (
+                {serverClientSignIn ? 'on' : 'off'}).
+              </p>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => update({ clientSignIn: null })}
+              >
+                Use the server configuration
+              </Button>
+            )}
+          </div>
+        )}
+      </FormRow>
       <p className="text-muted-foreground px-4 py-2.5 text-sm">
         This setting decides who may host a Bluesky account. An existing account
         it no longer allows keeps its posts and can be turned off or deleted,

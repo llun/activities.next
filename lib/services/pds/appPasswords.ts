@@ -124,6 +124,20 @@ export const createAppPassword = async ({
 }
 
 /**
+ * What `verifyAppPassword` does for an account that does not exist: the same
+ * shape check and, for a well-formed password, one bcrypt compare against the
+ * dummy hash, so a sign-in for an unknown account costs one bcrypt, as a wrong
+ * password normally does (the database work differs). Always null.
+ */
+export const verifyAppPasswordForNoAccount = async (
+  password: string
+): Promise<null> => {
+  const normalized = normalizeAppPassword(password)
+  if (normalized) await comparePassword(normalized, DUMMY_PASSWORD_HASH)
+  return null
+}
+
+/**
  * The app password row `password` belongs to for `did`, or null. Input that is
  * not an app password's shape is refused before any hashing. Otherwise the
  * account's rows with the same 4-character prefix are compared with bcrypt

@@ -85,6 +85,8 @@ interface Props {
   scope: DomainPageScope
   /** The domain's PDS hostname when ACTIVITIES_BLUESKY_PDS enables one. */
   pdsHostname: string | null
+  /** ACTIVITIES_BLUESKY_PDS's `clientSignIn` for the domain. */
+  pdsClientSignIn?: boolean
 }
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -859,7 +861,8 @@ export const DomainSettings: FC<Props> = ({
   primaryDomain,
   server,
   scope,
-  pdsHostname
+  pdsHostname,
+  pdsClientSignIn = false
 }) => {
   const [domain, setDomain] = useState(initial)
   const checkBadge = getDomainCheckBadge(domain)
@@ -960,7 +963,8 @@ export const DomainSettings: FC<Props> = ({
           description={
             <>
               Who can host a Bluesky account on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>.
+              <span className="wrap-anywhere">{domain.domain}</span>, and
+              whether they can sign in from Bluesky apps.
             </>
           }
         >
@@ -968,6 +972,7 @@ export const DomainSettings: FC<Props> = ({
             key={`bluesky-hosting-${domain.domain}`}
             domain={domain}
             pdsHostname={pdsHostname}
+            serverClientSignIn={pdsClientSignIn}
             onSaved={setDomain}
           />
         </Section>

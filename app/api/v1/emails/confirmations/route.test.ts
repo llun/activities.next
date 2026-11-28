@@ -567,6 +567,7 @@ describe('POST /api/v1/emails/confirmations', () => {
         blueskyHostingAllowEmails: null,
         blueskyHostingAllowActors: null,
         blueskyBareHandleActorId: null,
+        blueskyClientSignIn: null,
         lastCheckedAt: null,
         lastCheckStatus: null,
         lastCheckResult: null,

@@ -1,3 +1,5 @@
+import type { Database } from '@/lib/database/types'
+
 import {
   PDS_XRPC_DISPATCH,
   PDS_XRPC_PROXY_NSID_PREFIXES,
@@ -22,15 +24,19 @@ const PUBLIC_READ_NSIDS = [
   'com.atproto.sync.getBlob'
 ]
 
+const SESSION_METHODS: Array<[PdsXrpcHttpMethod, string]> = [
+  ['POST', 'com.atproto.server.createSession'],
+  ['POST', 'com.atproto.server.refreshSession'],
+  ['GET', 'com.atproto.server.getSession'],
+  ['POST', 'com.atproto.server.deleteSession'],
+  ['GET', 'com.atproto.server.listAppPasswords'],
+  ['POST', 'com.atproto.server.revokeAppPassword'],
+  ['POST', 'com.atproto.server.createAppPassword']
+]
+
 const PENDING_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
-  ['POST', 'com.atproto.server.createSession', 'session'],
-  ['POST', 'com.atproto.server.refreshSession', 'session'],
-  ['GET', 'com.atproto.server.getSession', 'session'],
-  ['POST', 'com.atproto.server.deleteSession', 'session'],
   ['GET', 'com.atproto.server.getServiceAuth', 'session'],
   ['GET', 'com.atproto.server.checkAccountStatus', 'session'],
-  ['GET', 'com.atproto.server.listAppPasswords', 'session'],
-  ['POST', 'com.atproto.server.revokeAppPassword', 'session'],
   ['GET', 'com.atproto.identity.resolveHandle', 'authed-read'],
   ['GET', 'app.bsky.actor.getPreferences', 'authed-read'],
   ['POST', 'com.atproto.repo.createRecord', 'write'],
@@ -46,6 +52,14 @@ describe('PDS XRPC dispatch table', () => {
     for (const nsid of PUBLIC_READ_NSIDS) {
       const entry = getPdsXrpcDispatchEntry('GET', nsid)
       expect(entry?.category).toBe('public-read')
+      expect(entry?.handler).not.toBeNull()
+    }
+  })
+
+  it('resolves every sign-in method to session with a handler', () => {
+    for (const [method, nsid] of SESSION_METHODS) {
+      const entry = getPdsXrpcDispatchEntry(method, nsid)
+      expect(entry?.category).toBe('session')
       expect(entry?.handler).not.toBeNull()
     }
   })
@@ -115,7 +129,7 @@ describe('PDS XRPC dispatch table', () => {
     ).toBe('write')
   })
 
-  it('enables public reads always and other categories only with clientSignIn', () => {
+  it('enables public reads always and other categories only while the domain switch is on', async () => {
     const publicRead = getPdsXrpcDispatchEntry(
       'GET',
       'com.atproto.server.describeServer'
@@ -124,18 +138,40 @@ describe('PDS XRPC dispatch table', () => {
       'POST',
       'com.atproto.server.createSession'
     )!
-
-    expect(isPdsXrpcCategoryEnabled(publicRead, { clientSignIn: false })).toBe(
-      true
-    )
-    expect(isPdsXrpcCategoryEnabled(publicRead, { clientSignIn: true })).toBe(
-      true
-    )
-    expect(isPdsXrpcCategoryEnabled(session, { clientSignIn: false })).toBe(
-      false
-    )
-    expect(isPdsXrpcCategoryEnabled(session, { clientSignIn: true })).toBe(true)
+    const original = process.env.ACTIVITIES_BLUESKY_PDS
+    process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+      'run.example': {
+        enabled: true,
+        hostname: 'pds.run.example',
+        clientSignIn: false
+      }
+    })
+    const rowSays = (blueskyClientSignIn: boolean | null) =>
+      ({
+        getServedDomain: vi
+          .fn()
+          .mockResolvedValue({ status: 'on', blueskyClientSignIn })
+      }) as unknown as Database
+    const pdsDomain = { domain: 'run.example' }
+    try {
+      expect(
+        await isPdsXrpcCategoryEnabled(publicRead, pdsDomain, () => null)
+      ).toBe(true)
+      expect(
+        await isPdsXrpcCategoryEnabled(session, pdsDomain, () => null)
+      ).toBe(false)
+      expect(
+        await isPdsXrpcCategoryEnabled(session, pdsDomain, () => rowSays(null))
+      ).toBe(false)
+      expect(
+        await isPdsXrpcCategoryEnabled(session, pdsDomain, () => rowSays(true))
+      ).toBe(true)
+    } finally {
+      if (original === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+      else process.env.ACTIVITIES_BLUESKY_PDS = original
+    }
   })
+
   it('answers null for a malformed NSID, even under a proxy prefix', () => {
     expect(getPdsXrpcDispatchEntry('GET', 'app.bsky.')).toBeNull()
     expect(getPdsXrpcDispatchEntry('POST', 'chat.bsky')).toBeNull()
