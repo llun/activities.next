@@ -141,7 +141,8 @@ export type AdminAccountIp = { ip: string; usedAt: number }
 
 export type GetAdminAccountsParams = {
   limit?: number
-  // Locality: local = account-backed on this instance; remote = foreign actor.
+  // Locality: local = a profile this server hosts (isLocalActor); remote =
+  // everything else, account-owned Bluesky actors included.
   local?: boolean
   remote?: boolean
   // Status filters (v1 booleans; v2 `status`/`origin` map onto these).

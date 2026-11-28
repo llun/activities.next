@@ -302,6 +302,7 @@ describe('AdminApiGuard', () => {
         inboxUrl: `${usableActorId}/inbox`,
         sharedInboxUrl: `${usableActorId}/inbox`,
         publicKey: 'usable-public-key',
+        privateKey: 'usable-private-key',
         createdAt: Date.now()
       })
       await db

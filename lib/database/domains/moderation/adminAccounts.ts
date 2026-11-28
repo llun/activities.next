@@ -14,6 +14,7 @@ import type {
 import type { Db } from '@/lib/database/kysely'
 import type { EpochMs } from '@/lib/database/kysely/db'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import type { SQLAccount, SQLActor } from '@/lib/types/database/rows'
 
 const getConfiguredHost = (): string => {
@@ -99,8 +100,8 @@ export const getAdminAccounts = async (
       )
     )
 
-  if (local) query = query.where('actors.accountId', 'is not', null)
-  if (remote) query = query.where('actors.accountId', 'is', null)
+  if (local) query = query.where(isLocalActor)
+  if (remote) query = query.where((eb) => eb.not(isLocalActor(eb)))
   if (active) {
     query = query
       .where('actors.suspendedAt', 'is', null)
@@ -112,9 +113,7 @@ export const getAdminAccounts = async (
   // left join would make `accounts.approvedAt IS NULL` true for every remote
   // actor (they have no account row), wrongly listing them all as pending.
   if (pending) {
-    query = query
-      .where('actors.accountId', 'is not', null)
-      .where('accounts.approvedAt', 'is', null)
+    query = query.where(isLocalActor).where('accounts.approvedAt', 'is', null)
   }
   if (disabled) query = query.where('accounts.disabledAt', 'is not', null)
   if (silenced) query = query.where('actors.silencedAt', 'is not', null)

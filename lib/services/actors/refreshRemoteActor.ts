@@ -2,6 +2,7 @@ import { recordActorIfNeeded } from '@/lib/actions/utils'
 import { Database } from '@/lib/database/types'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 
 // A failed refresh suppresses further attempts for the same actor for this
@@ -119,7 +120,7 @@ export const refreshKnownRemoteActor = async ({
   actor: Actor
   signingActor?: Actor
 }): Promise<Actor> => {
-  if (actor.account || actor.privateKey) return actor
+  if (actor.privateKey || isLocalAccountActor(actor)) return actor
 
   const failedAt = failedRefreshesAt.get(actor.id)
   if (failedAt && Date.now() - failedAt < FAILURE_COOLDOWN_MS) return actor

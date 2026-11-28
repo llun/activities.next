@@ -6,6 +6,7 @@ import {
   toCsvRow
 } from '@/lib/services/exports/csv'
 import type { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { isValidRemoteUsername } from '@/lib/utils/username'
 
@@ -32,7 +33,7 @@ export const DEFAULT_PAGE_SIZE = 500
 // never hold it, so it is left out of the export rather than escaped. Local
 // actors are never filtered.
 const getExportAcct = (actor: Actor): string | null => {
-  const isLocal = Boolean(actor.privateKey || actor.account)
+  const isLocal = Boolean(actor.privateKey) || isLocalAccountActor(actor)
   if (!isLocal && !isValidRemoteUsername(actor.username)) {
     logger.warn({
       message: 'Omitted remote actor with an invalid username from an export',

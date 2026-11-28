@@ -56,10 +56,15 @@ export const deleteActorData = async (
 
     const persistedActor = await trx
       .selectFrom('actors')
-      .select('accountId')
+      .select(['accountId', 'privateKey'])
       .where('id', '=', actorId)
       .limit(1)
       .executeTakeFirst()
+    // The user and post counters count local profiles only. An account-backed
+    // Bluesky row has no signing key and was never counted (see isLocalActor).
+    const isLocalProfile = Boolean(
+      persistedActor?.accountId && persistedActor.privateKey
+    )
 
     const actorStatuses = await trx
       .selectFrom('statuses')
@@ -126,7 +131,7 @@ export const deleteActorData = async (
       )
     }
 
-    if (persistedActor?.accountId) {
+    if (isLocalProfile) {
       await decreaseCounterValue(
         trx,
         CounterKey.serviceTotalActors(),
@@ -755,7 +760,7 @@ export const deleteActorData = async (
     await deleteCounterValue(trx, CounterKey.totalBlockedBy(actorId))
     await deleteCounterValue(trx, CounterKey.remoteCountsSyncedAt(actorId))
 
-    if (persistedActor?.accountId) {
+    if (isLocalProfile) {
       await decreaseCounterValue(
         trx,
         CounterKey.nodeinfoTotalUsers(),

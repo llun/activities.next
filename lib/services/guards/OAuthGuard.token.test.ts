@@ -7,6 +7,7 @@ import {
   OAUTH_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
   OAUTH_ACCESS_TOKEN_SLIDE_INTERVAL_SECONDS
 } from '@/lib/services/auth/constants'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Scope } from '@/lib/types/database/operations'
@@ -445,6 +446,52 @@ describe('OAuthGuard', () => {
         req,
         expect.objectContaining({
           currentActor: expect.objectContaining({ id: earliestActorId })
+        })
+      )
+    })
+
+    test('never acts as an account-owned Bluesky actor when the token has no actor referenceId', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+
+      const accountId = await database.createAccount({
+        domain: 'llun.test',
+        email: 'token-owned-bluesky@llun.test',
+        username: 'tokenowned',
+        passwordHash: 'owned-password-hash',
+        privateKey: 'owned-private-key',
+        publicKey: 'owned-public-key'
+      })
+      const owned = await storeOwnedBlueskyActor(database, db, {
+        key: 'tokenowned',
+        accountId
+      })
+      // Created first, so "the earliest actor" would be the Bluesky row.
+      await db
+        .updateTable('actors')
+        .set({ createdAt: new Date(Date.UTC(2020, 0, 1)) })
+        .where('id', '=', owned.actorId)
+        .execute()
+
+      mockStoredTokens.set(hashToken('owned-bluesky-token'), {
+        referenceId: '',
+        userId: accountId,
+        expiresAt: Date.now() + 3600000,
+        scopes: JSON.stringify(['read'])
+      })
+
+      const guard = OAuthGuard([Scope.enum.read], mockHandler)
+      const req = createRequest({
+        Authorization: 'Bearer owned-bluesky-token'
+      })
+      const response = await guard(req, { params: Promise.resolve({}) })
+
+      expect(response.status).toBe(200)
+      expect(mockHandler).toHaveBeenCalledWith(
+        req,
+        expect.objectContaining({
+          currentActor: expect.objectContaining({
+            id: 'https://llun.test/users/tokenowned'
+          })
         })
       )
     })

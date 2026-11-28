@@ -438,13 +438,16 @@ describe('getNodeInfoStats', () => {
 
   it('counts the account-backed actors that posted in the last month and half year, cached for an hour', async () => {
     const monthly = await insertActor(testDb, 'ni-month', {
-      accountId: await insertAccount(testDb)
+      accountId: await insertAccount(testDb),
+      privateKey: 'private-key'
     })
     const halfYearly = await insertActor(testDb, 'ni-half', {
-      accountId: await insertAccount(testDb)
+      accountId: await insertAccount(testDb),
+      privateKey: 'private-key'
     })
     const lapsed = await insertActor(testDb, 'ni-lapsed', {
-      accountId: await insertAccount(testDb)
+      accountId: await insertAccount(testDb),
+      privateKey: 'private-key'
     })
     const remote = await insertActor(testDb, 'ni-remote')
     await insertStatus(monthly, NOW - 10 * DAY)

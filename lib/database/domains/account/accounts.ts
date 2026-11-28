@@ -24,6 +24,7 @@ import {
 } from '@/lib/database/kysely/counter'
 import { incrementBucket } from '@/lib/database/kysely/counterBucket'
 import { findActorRowByUsername } from '@/lib/database/kysely/usernameMatch'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { toDomainAccount } from '@/lib/database/utils/toDomainAccount'
 import type { ActorSettings, SQLAccount } from '@/lib/types/database/rows'
@@ -368,6 +369,10 @@ export const getActorsForAccount = async (
     .selectAll()
     .$narrowType<{ id: string }>()
     .where('accountId', '=', accountId)
+    // A hosted Bluesky identity's actor row carries the owner's accountId but
+    // is not a profile the account can act as (switcher, session and OAuth
+    // actor selection, /api/v1/actors).
+    .where(isLocalActor)
     // Callers pick "the account's first actor" when there is no default, so the
     // order has to be the same on every backend: the first-created actor first,
     // with the id settling actors that share a createdAt. Without it PostgreSQL

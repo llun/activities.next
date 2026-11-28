@@ -7,9 +7,10 @@ import {
   resolveBlueskyProfile
 } from '@/lib/services/bluesky/profiles'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import type { Actor } from '@/lib/types/domain/actor'
 
-import { getProfileData } from './getProfileData'
+import { getProfileData, getProfileIdentity } from './getProfileData'
 
 vi.mock('@/lib/activities/getActorPerson')
 vi.mock('@/lib/activities/getWebfingerSelf')
@@ -29,7 +30,7 @@ const viewer = {
 
 describe('getProfileData for a Bluesky account', () => {
   const testDb = createTestDatabase()
-  const { database } = testDb
+  const { database, db } = testDb
 
   beforeAll(async () => {
     await testDb.prepare()
@@ -150,5 +151,56 @@ describe('getProfileData for a Bluesky account', () => {
     )
     expect(getActorPerson).not.toHaveBeenCalled()
     expect(getWebfingerSelf).not.toHaveBeenCalled()
+  })
+
+  // Owner decision 3 allows signed-out visitors to see hosted Bluesky profiles
+  // later, as a deliberate step; until then an account-owned Bluesky actor is
+  // exactly an unowned one here, never the local-profile branch.
+  describe('owned by a login account', () => {
+    let owned: { actorId: string; username: string }
+
+    beforeAll(async () => {
+      await db
+        .insertInto('accounts')
+        .values({ id: 'acct-owner', email: 'owner@local.test' })
+        .execute()
+      owned = await storeOwnedBlueskyActor(database, db, {
+        key: 'ownedriver',
+        accountId: 'acct-owner'
+      })
+    })
+
+    it('shows a signed-out visitor nothing', async () => {
+      const handle = `@${owned.username}@bsky.app`
+      expect(
+        await getProfileData(database, handle, false, { currentActor: null })
+      ).toBeNull()
+      expect(
+        await getProfileIdentity(database, handle, false, {
+          currentActor: null
+        })
+      ).toBeNull()
+      expect(refreshBlueskyProfile).not.toHaveBeenCalled()
+    })
+
+    it('takes the Bluesky branch for a signed-in viewer', async () => {
+      const profile = await getProfileData(
+        database,
+        `@${owned.username}@bsky.app`,
+        true,
+        { currentActor: viewer }
+      )
+
+      expect(profile).toMatchObject({
+        person: { id: owned.actorId, url: owned.actorId },
+        isInternalAccount: false
+      })
+      expect(refreshBlueskyProfile).toHaveBeenCalledWith(
+        database,
+        viewer,
+        owned.actorId
+      )
+      expect(getActorPerson).not.toHaveBeenCalled()
+    })
   })
 })

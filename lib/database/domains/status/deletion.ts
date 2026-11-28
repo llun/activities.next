@@ -31,6 +31,7 @@ import {
   insertInChunks,
   selectInChunks
 } from '@/lib/database/kysely/inList'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
@@ -162,7 +163,7 @@ const selectLocalActorIds = async (trx: Db, actorIds: string[]) => {
       .selectFrom('actors')
       .select('id')
       .where('id', 'in', chunk)
-      .where('accountId', 'is not', null)
+      .where(isLocalActor)
       .execute()
   )
   return new Set(rows.map((row) => row.id))

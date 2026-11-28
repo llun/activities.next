@@ -105,7 +105,7 @@ export const getStatusThreadStep = async (
       'statuses.id as id',
       'statuses.reply as reply',
       'statuses.actorId as actorId',
-      'actors.accountId as accountId',
+      'actors.privateKey as privateKey',
       jsonText(db, 'actors.settings', 'followersUrl').as('followersUrl')
     ])
     .where('statuses.id', '=', statusId)
@@ -123,7 +123,7 @@ export const getStatusThreadStep = async (
     id: row.id,
     reply: row.reply || null,
     actorId: row.actorId as string,
-    isLocalActor: Boolean(row.accountId),
+    isLocalActor: Boolean(row.privateKey),
     to: recipientsOfType(recipients, 'to'),
     cc: recipientsOfType(recipients, 'cc'),
     followersUrl: getTrustedFollowersUrl(

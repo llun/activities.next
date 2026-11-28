@@ -37,7 +37,7 @@ import {
   StatusPoll,
   StatusType
 } from '@/lib/types/domain/status'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import {
   getTrustedFollowersUrl,
@@ -193,13 +193,14 @@ const updateStatusCounters = async (
   )
   await incrementBucket(trx, 'statuses', 1, currentTime)
 
-  // The author's row carries both the account link the local-post counters
-  // need and the stored followers URL the visibility check needs (see
-  // getVisibility).
+  // The author's row carries both the signing key that makes it a local
+  // author for the local-post counters (see isLocalActor: an account-backed
+  // Bluesky row is not one) and the stored followers URL the visibility check
+  // needs (see getVisibility).
   const actor = await trx
     .selectFrom('actors')
     .select([
-      'accountId',
+      'privateKey',
       jsonText(trx, 'actors.settings', 'followersUrl').as('followersUrl')
     ])
     .where('id', '=', actorId)
@@ -232,7 +233,7 @@ const updateStatusCounters = async (
       .execute()
   }
 
-  if (actor?.accountId) {
+  if (actor?.privateKey) {
     await increaseCounterValue(
       trx,
       CounterKey.nodeinfoLocalPosts(),
@@ -532,7 +533,7 @@ export const createNoteWithResult = async (
     isActorLiked: false,
     isActorBookmarked: false,
     actorAnnounceStatusId: null,
-    isLocalActor: Boolean(actor?.account),
+    isLocalActor: isLocalAccountActor(actor),
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })
@@ -632,7 +633,7 @@ export const createAnnounce = async (
     type: StatusType.enum.Announce,
     originalStatus: originalStatus as StatusNote,
 
-    isLocalActor: Boolean(actor?.account),
+    isLocalActor: isLocalAccountActor(actor),
     createdAt: statusUpdatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })
@@ -802,7 +803,7 @@ export const createPollWithResult = async (
     pollType,
     hideTotals,
     remoteUpdatedAt,
-    isLocalActor: Boolean(actor?.account),
+    isLocalActor: isLocalAccountActor(actor),
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })

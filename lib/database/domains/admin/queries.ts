@@ -31,6 +31,7 @@ import { getBucketStats } from '@/lib/database/kysely/counterBucket'
 import type { Actors, DomainFederationRules } from '@/lib/database/kysely/db'
 import { insertInChunks, selectInChunks } from '@/lib/database/kysely/inList'
 import { toEpochMilliseconds } from '@/lib/database/kysely/normalize'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { toDomainAccount } from '@/lib/database/utils/toDomainAccount'
 import {
@@ -141,6 +142,7 @@ export const getAccountWithActors = async (
     .selectFrom('actors')
     .select(ACTOR_COLUMNS)
     .where('accountId', '=', accountId)
+    .where(isLocalActor)
     .orderBy('createdAt', 'asc')
     .execute()
 

@@ -59,7 +59,7 @@ import {
   ACTIVITY_STREAM_PUBLIC,
   ACTIVITY_STREAM_PUBLIC_COMPACT
 } from '@/lib/utils/activitystream'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import {
   MastodonVisibility,
@@ -1504,7 +1504,7 @@ const notifyStatusRecipients = async ({
             {
               type: NotificationType.enum.reply,
               notificationId: notificationIdByActorId.get(replyStatus.actorId),
-              emailContent: targetActor?.account
+              emailContent: isLocalAccountActor(targetActor)
                 ? {
                     recipientEmail: targetActor.account.email,
                     ...buildReplyEmail({
@@ -1574,7 +1574,7 @@ const buildMentionNotificationEmailContent = async ({
   sourceActor: Actor
   status: StatusNote
 }) => {
-  if (!targetActor?.account) return undefined
+  if (!isLocalAccountActor(targetActor)) return undefined
   return {
     recipientEmail: targetActor.account.email,
     ...buildMentionEmail({

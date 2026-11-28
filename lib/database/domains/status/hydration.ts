@@ -55,6 +55,7 @@ import {
   StatusType
 } from '@/lib/types/domain/status'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 
 // Status hydration: a `statuses` row read into the domain Status, with its
@@ -545,7 +546,7 @@ export const hydrateStatusRow = async (
       cc: cc.map((item) => item.actorId),
       edits: [],
       originalStatus: originalStatus as StatusNote,
-      isLocalActor: Boolean(actor?.account),
+      isLocalActor: isLocalAccountActor(actor),
       ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),
       createdAt: getCompatibleTime(data.createdAt as number),
       updatedAt: getCompatibleTime(data.updatedAt as number)
@@ -773,7 +774,7 @@ export const hydrateStatusRow = async (
       ? { bookmarkFolderId: actorBookmark.folderId }
       : {}),
     actorAnnounceStatusId,
-    isLocalActor: Boolean(actor?.account),
+    isLocalActor: isLocalAccountActor(actor),
     // Set only on a Bluesky post (absent otherwise, like the other optional
     // fields); `statuses.network` is NULL for ActivityPub.
     ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),

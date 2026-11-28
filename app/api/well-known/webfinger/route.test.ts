@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import { GET } from './route'
@@ -313,6 +314,46 @@ describe('GET /api/well-known/webfinger', () => {
           href: actor.id
         })
       )
+    } finally {
+      await realDatabase.destroy()
+    }
+  })
+
+  // A hosted Bluesky identity's row carries its owner's accountId, but it is a
+  // Bluesky actor with no ActivityPub identity here, under any handle or id.
+  it('answers 404 for an account-owned Bluesky actor', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    const { database: realDatabase, db } = testDb
+    await realDatabase.migrate()
+    try {
+      const accountId = await realDatabase.createAccount({
+        email: `webfinger-owned-${crypto.randomUUID()}@${TEST_DOMAIN}`,
+        username: 'webfingerowner',
+        domain: TEST_DOMAIN,
+        passwordHash: TEST_PASSWORD_HASH,
+        privateKey: 'private-key',
+        publicKey: 'public-key'
+      })
+      const owned = await storeOwnedBlueskyActor(realDatabase, db, {
+        key: 'webfingerowned',
+        accountId
+      })
+      mockDatabase = realDatabase
+
+      for (const resource of [
+        `acct:${owned.username}@bsky.app`,
+        `acct:${owned.username}@${TEST_DOMAIN}`,
+        owned.actorId
+      ]) {
+        const response = await GET(
+          new NextRequest(
+            `https://${TEST_DOMAIN}/.well-known/webfinger?resource=${encodeURIComponent(resource)}`
+          ),
+          { params: Promise.resolve({}) }
+        )
+        expect(response.status).toBe(404)
+      }
     } finally {
       await realDatabase.destroy()
     }

@@ -17,6 +17,7 @@ import {
   getResolvedServerSettings,
   getServerSettingsView
 } from '@/lib/services/serverSettings'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import type {
@@ -365,7 +366,7 @@ const resolveBareHandleHolder = async (
     domain: actorDomain
   })
   if (
-    !actor?.account ||
+    !isLocalAccountActor(actor) ||
     actor.account.role !== 'admin' ||
     isActorModerationBlocked(actor)
   ) {

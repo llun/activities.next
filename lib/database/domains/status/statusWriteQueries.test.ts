@@ -466,7 +466,7 @@ const STATEMENTS: [RegExp, (bindings: unknown[]) => string][] = [
   [/^insert into "counters" .* on conflict/, (b) => `count ${b[0]}`],
   [/^update "counters" set "bucketHour" /, (b) => `bucket hour ${b.at(-1)}`],
   [/^update "actors" set "lastStatusAt" /, (b) => `lastStatusAt ${b[1]}`],
-  [/^select "accountId", .* from "actors" /, (b) => `read account ${b[0]}`],
+  [/^select "privateKey", .* from "actors" /, (b) => `read account ${b[0]}`],
   [/^select "id" from "statuses" where "id" = /, (b) => `parent by id ${b[0]}`],
   [
     /^select "id" from "statuses" where "urlHash" = \S+ and "url" = /,
@@ -3795,7 +3795,7 @@ describe('poll votes', () => {
 // expression (json_extract on SQLite, `::jsonb ->>` on PostgreSQL). Drop that
 // expression and the WHERE clause so the plain columns, the table and the
 // limit are what the expectation compares — `select *`, `select "id"` and
-// `select "accountId"` stay distinguishable. A PostgreSQL row lock ends in
+// `select "privateKey"` stay distinguishable. A PostgreSQL row lock ends in
 // ` for update`, after its limit.
 const normalizeSingleRowRead = (text: string) =>
   text
@@ -3813,9 +3813,9 @@ describe('single-row reads', () => {
   it('normalises the PostgreSQL followers URL expression', () => {
     expect(
       normalizeSingleRowRead(
-        `select "accountId", "actors"."settings"::jsonb ->> 'followersUrl' as "followersUrl" from "actors" where "id" = $1 limit $2`
+        `select "privateKey", "actors"."settings"::jsonb ->> 'followersUrl' as "followersUrl" from "actors" where "id" = $1 limit $2`
       )
-    ).toBe('select "accountId" from "actors" limit ?')
+    ).toBe('select "privateKey" from "actors" limit ?')
   })
 
   it('limit every read of one row to one row', async () => {
@@ -3859,7 +3859,7 @@ describe('single-row reads', () => {
     const reads = statements
       .filter(({ sql: text }) =>
         [
-          /^select "accountId", .* from "actors" /,
+          /^select "privateKey", .* from "actors" /,
           /^select "id" from "statuses" where /,
           /^select \* from "statuses" where "id" = /,
           /^select "id" from "poll_voters" /,
@@ -3868,7 +3868,7 @@ describe('single-row reads', () => {
       )
       .map(({ sql: text }) => normalizeSingleRowRead(text))
     expect(reads).toEqual([
-      'select "accountId" from "actors" limit ?',
+      'select "privateKey" from "actors" limit ?',
       'select "id" from "statuses" limit ?',
       'select "id" from "statuses" limit ?',
       'select * from "statuses" limit ?',

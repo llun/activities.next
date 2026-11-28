@@ -1,8 +1,14 @@
 import { NextRequest } from 'next/server'
 
-import { getTestSQLDatabase } from '@/lib/database/testUtils'
+import {
+  getTestSQLDatabase,
+  getTestSQLDatabaseWithInstance
+} from '@/lib/database/testUtils'
 import { resetRefreshRemoteActorStateForTesting } from '@/lib/services/actors/refreshRemoteActor'
-import { storeBlueskyPost } from '@/lib/stub/blueskyPost'
+import {
+  storeBlueskyPost,
+  storeOwnedBlueskyActor
+} from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { actorPublicId } from '@/lib/stub/publicIds'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
@@ -50,7 +56,7 @@ const createRequest = (targetId: string) =>
   })
 
 describe('GET /api/v1/accounts/:id', () => {
-  const database = getTestSQLDatabase()
+  const { database, db } = getTestSQLDatabaseWithInstance()
 
   beforeAll(async () => {
     await database.migrate()
@@ -94,6 +100,31 @@ describe('GET /api/v1/accounts/:id', () => {
       user: { email: seedActor1.email }
     })
     expect((await get()).status).toBe(200)
+  })
+
+  // Owner decision 3 allows signed-out visitors to see hosted Bluesky profiles
+  // later, as a deliberate step; until then an account-owned Bluesky actor
+  // answers exactly as an unowned one does.
+  it('answers an account-owned Bluesky account as any Bluesky account', async () => {
+    const owner = await database.getActorFromEmail({ email: seedActor1.email })
+    const { actorId } = await storeOwnedBlueskyActor(database, db, {
+      key: 'accountowned',
+      accountId: owner!.account!.id
+    })
+    const get = () =>
+      GET(createRequest(actorId), {
+        params: Promise.resolve({ id: urlToId(actorId) })
+      })
+
+    expect((await get()).status).toBe(404)
+    mockGetServerSession.mockResolvedValue({
+      user: { email: seedActor1.email }
+    })
+    const response = await get()
+    expect(response.status).toBe(200)
+    expect((await response.json()).acct).toBe(
+      'accountowned.bsky.social@bsky.app'
+    )
   })
 
   it('returns the same body for a publicId-form id as for the colon-form id', async () => {

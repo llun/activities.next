@@ -23,7 +23,7 @@ import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import { Scope } from '@/lib/types/database/operations'
 import type { Actor } from '@/lib/types/domain/actor'
 import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
   ERROR_400,
@@ -191,7 +191,7 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
     // other endpoint happens to refresh the actor. No-op for recently-synced
     // actors; failures fall back to the stored actor. Internal actors skip
     // even the auth check — nothing to refresh.
-    const isInternal = Boolean(actor.account || actor.privateKey)
+    const isInternal = Boolean(actor.privateKey) || isLocalAccountActor(actor)
     if (!isInternal && (await getRemoteFetchAuth()).authorized) {
       actor = await refreshKnownRemoteActor({ database, actor })
     }

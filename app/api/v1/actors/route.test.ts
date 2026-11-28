@@ -5,10 +5,11 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { deleteServerSetting } from '@/lib/database/testing/fixtures'
 import { FEDERATION_SIGNING_ACTOR_USERNAME } from '@/lib/services/federation/instanceActor'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 
-import { POST } from './route'
+import { GET, POST } from './route'
 
 const mockGetServerSession = vi.fn()
 vi.mock('@/lib/services/auth/getSession', async () => ({
@@ -591,5 +592,47 @@ describe('POST /api/v1/actors', () => {
       expect(response.status).toBe(200)
       expect((await response.json()).domain).toBe('club.test')
     })
+  })
+})
+
+describe('GET /api/v1/actors', () => {
+  const { database, db } = createTestDatabase({ backend: 'sqlite' })
+
+  beforeAll(async () => {
+    await database.migrate()
+    await seedDatabase(database)
+    mockDatabase = database
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  // A hosted Bluesky identity's row carries the owner's accountId, but it is
+  // not a profile the account can switch to or act as.
+  it('leaves out an account-owned Bluesky actor', async () => {
+    mockGetConfig.mockReturnValue({ host: 'llun.test', allowEmails: [] })
+    mockGetServerSession.mockResolvedValue({
+      user: { email: seedActor1.email }
+    })
+    const owner = await database.getActorFromEmail({ email: seedActor1.email })
+    const owned = await storeOwnedBlueskyActor(database, db, {
+      key: 'actorsowned',
+      accountId: owner!.account!.id
+    })
+
+    const response = await GET(
+      new NextRequest('https://llun.test/api/v1/actors', {
+        headers: { origin: 'https://llun.test' }
+      }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(response.status).toBe(200)
+    const ids = ((await response.json()) as { id: string }[]).map(
+      (actor) => actor.id
+    )
+    expect(ids).toContain(owner!.id)
+    expect(ids).not.toContain(owned.actorId)
   })
 })

@@ -16,6 +16,7 @@ import {
 import { getGalleryAlbumPublicUrl } from '@/lib/services/gallery/galleryAlbumUrls'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
 import { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { PublicGalleryAlbumView } from './PublicGalleryAlbumView'
@@ -53,7 +54,7 @@ const loadOwner = async (
   if (parts.length !== 2) return null
   const [username, domain] = parts
   const owner = await database.getActorFromUsername({ username, domain })
-  return owner?.account ? owner : null
+  return isLocalAccountActor(owner) ? owner : null
 }
 
 // The link preview is computed for the logged-out audience only, whoever is

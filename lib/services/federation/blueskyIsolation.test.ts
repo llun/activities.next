@@ -56,7 +56,10 @@ import {
   queueMissingParentFetch,
   resetParentBackfillStateForTesting
 } from '@/lib/services/statuses/parentBackfill'
-import { storeBlueskyPost } from '@/lib/stub/blueskyPost'
+import {
+  storeBlueskyPost,
+  storeOwnedBlueskyActor
+} from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { EXTERNAL_ACTOR1 } from '@/lib/stub/seed/external1'
@@ -130,7 +133,7 @@ const containsBlueskyRef = (value: unknown): boolean => {
 }
 
 describe('Bluesky ActivityPub isolation sweep', () => {
-  const { database, prepare, destroy } = createTestDatabase()
+  const { database, db, prepare, destroy } = createTestDatabase()
   let localActor: Actor
   let bskyActorId: string
   let bskyPostId: string
@@ -521,5 +524,58 @@ describe('Bluesky ActivityPub isolation sweep', () => {
       .mocked(request)
       .mock.calls.map(([opts]) => String(opts.url))
     expect(requestUrls.filter((url) => isBlueskyHostUrl(url))).toEqual([])
+  })
+
+  // A hosted Bluesky identity's row carries its owner's accountId. It is still
+  // a Bluesky actor: no send job signs or delivers as it, or to it.
+  it('never signs or delivers for an account-owned Bluesky actor', async () => {
+    const owned = await storeOwnedBlueskyActor(database, db, {
+      key: 'isolationowned',
+      accountId: localActor.account!.id
+    })
+
+    await sendNoteJob(database, {
+      id: 'owned-send-note',
+      name: SEND_NOTE_JOB_NAME,
+      data: { actorId: owned.actorId, statusId: owned.statusId }
+    })
+    await sendUpdateNoteJob(database, {
+      id: 'owned-send-update-note',
+      name: SEND_UPDATE_NOTE_JOB_NAME,
+      data: { actorId: owned.actorId, statusId: owned.statusId }
+    })
+    await sendDeleteNoteJob(database, {
+      id: 'owned-send-delete-note',
+      name: SEND_DELETE_NOTE_JOB_NAME,
+      data: {
+        actorId: owned.actorId,
+        statusId: owned.statusId,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      }
+    })
+    const blockUri = `${localActor.id}#blocks/owned-sweep`
+    await database.createBlock({
+      actorId: localActor.id,
+      targetActorId: owned.actorId,
+      uri: blockUri
+    })
+    await sendBlockJob(database, {
+      id: 'owned-send-block',
+      name: SEND_BLOCK_JOB_NAME,
+      data: {
+        actorId: localActor.id,
+        targetActorId: owned.actorId,
+        uri: blockUri
+      }
+    })
+    await follow('follow-owned-sweep', localActor, owned.actorId)
+
+    expect(
+      publishedJobs.filter((job) => job.name === DELIVER_ACTIVITY_JOB_NAME)
+    ).toEqual([])
+    expect(signedRequestUrls).toEqual([])
+    const fetchUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(fetchUrls.filter((url) => isBlueskyHostUrl(url))).toEqual([])
   })
 })

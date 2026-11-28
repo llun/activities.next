@@ -7,6 +7,7 @@ import {
   isFederationSigningActorIdUsername
 } from '@/lib/services/federation/instanceActor'
 import { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
 import { apiErrorResponse } from '@/lib/utils/response'
 
@@ -56,7 +57,7 @@ export const OnlyLocalUserGuard =
       domain: host
     })
     const isAllowedActor =
-      actor?.account ||
+      isLocalAccountActor(actor) ||
       (options.allowFederationSigningActor && isFederationSigningActor(actor))
     if (!actor || !isAllowedActor) {
       annotateInboxRejection('local_actor_not_found', { username })

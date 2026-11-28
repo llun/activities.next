@@ -21,6 +21,7 @@ import {
 } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import {
   MastodonVisibility,
@@ -213,7 +214,7 @@ export const userAnnounce = async ({
                 {
                   type: NotificationType.enum.reblog,
                   notificationId: reblogNotification?.id,
-                  emailContent: targetActor?.account
+                  emailContent: isLocalAccountActor(targetActor)
                     ? {
                         recipientEmail: targetActor.account.email,
                         ...buildBoostEmail({

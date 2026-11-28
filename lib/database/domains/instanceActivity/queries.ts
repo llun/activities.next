@@ -5,6 +5,7 @@ import type {
 } from '@/lib/database/domains/instanceActivity/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { incrementBucket } from '@/lib/database/kysely/counterBucket'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { parseCounterValue } from '@/lib/database/utils/counter'
 import { formatBucketHour } from '@/lib/database/utils/counterBucket'
 import { logger } from '@/lib/utils/logger'
@@ -197,14 +198,16 @@ export const getInstancePeers = async (
 export const getInstanceAdminActorId = async (
   db: Db
 ): Promise<string | null> => {
-  // Remote actors have a null accountId, so the inner join naturally limits
-  // the lookup to local actors. Earliest-created wins so the contact account
-  // is stable across requests.
+  // The inner join drops remote actors (no account); isLocalActor drops an
+  // account-owned Bluesky actor, which has an account but is not a profile
+  // here. Earliest-created wins so the contact account is stable across
+  // requests.
   const row = await db
     .selectFrom('actors')
     .innerJoin('accounts', 'accounts.id', 'actors.accountId')
     .select('actors.id')
     .where('accounts.role', '=', 'admin')
+    .where(isLocalActor)
     .where('actors.deletionStatus', 'is', null)
     .orderBy('actors.createdAt', 'asc')
     .limit(1)

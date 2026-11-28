@@ -8,7 +8,7 @@ import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotific
 import { shouldCreateNotification } from '@/lib/services/notifications/shouldNotify'
 import { NotificationType } from '@/lib/types/database/operations'
 import { getOriginalStatus } from '@/lib/types/domain/status'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -86,7 +86,7 @@ export const likeRequest = async ({
               {
                 type: NotificationType.enum.like,
                 notificationId: likeNotification?.id,
-                emailContent: targetActor?.account
+                emailContent: isLocalAccountActor(targetActor)
                   ? {
                       recipientEmail: targetActor.account.email,
                       ...buildLikeEmail({
