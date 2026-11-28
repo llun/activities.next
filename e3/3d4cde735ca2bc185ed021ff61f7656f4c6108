@@ -1,0 +1,43 @@
+lib/services/pds/appPasswords.test.ts
+  s_f193227df3df34::t_e95f79cee75240 102-115,133-134,136-140,155-163
+  s_f193227df3df34::t_bd90d252555930 164
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_0b5b61ed69533e 278,286,437-439,441-442
+migrations/20261128160000_add_pds_app_passwords_and_sessions.ts
+  s_f193227df3df34::t_0b5b61ed69533e 4-7,25,41,44
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_040a6856cc982d 1416
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_8abd74de3e28e3 387,389
+lib/services/pds/moveOut.test.ts
+  s_f193227df3df34::t_7e3ec1814a729e 1059,1407
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_7e3ec1814a729e 283
+migrations/schema.sql
+  s_f193227df3df34::t_040a6856cc982d 1303,2646
+  s_f193227df3df34::t_3d354604c38a9a 2647
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_8abd74de3e28e3 1256
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_0b5b61ed69533e 1470,1472-1474,1478-1486,1687
+lib/services/pds/appPasswords.ts
+  s_f193227df3df34::t_0b5b61ed69533e 56-60,107,128-132,145,147,149,153-156
+lib/database/domains/pds/appPasswordsMigration.test.ts
+  s_f193227df3df34::t_e95f79cee75240 32,36-37,41,46,49-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e33d4cde735ca2bc185ed021ff61f7656f4c6108",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
