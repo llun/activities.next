@@ -439,6 +439,18 @@ docker run -p 3000:3000 \
 
 `pds-server.js` passes every normal HTTP request to Next.js unchanged, answers any other WebSocket upgrade with `404`, and accepts WebSocket upgrades on `/xrpc/com.atproto.sync.subscribeRepos` only for enabled PDS hostnames in `ACTIVITIES_BLUESKY_PDS` (all other hosts receive `404`). At start-up it calls `com.atproto.sync.requestCrawl` on each domain's configured `relays` (defaulting to `https://bsky.network`), retrying with backoff for up to an hour; set `"relays": []` on a domain entry to disable crawl requests. See [Embedded Bluesky PDS (preview)](mastodon-api-compatibility.md#embedded-bluesky-pds-preview).
 
+#### Production routing: the PDS gateway
+
+A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
+
+Set the same `ACTIVITIES_PDS_GATEWAY_SECRET` (at least 32 characters, for example `openssl rand -hex 32`; never commit or log it) on the web app, and have the gateway, on each request it forwards:
+
+- set `Host` to the web app's own hostname (for example its Cloud Run URL), which must not be a served domain or a PDS hostname, and `X-Activity-Next-Host` (and `X-Forwarded-Host`, if it sets one) to the PDS hostname;
+- set `X-Activity-Next-Gateway` to the secret;
+- set `X-Activity-Next-Client-IP` to the client's address, one IPv4 or IPv6 literal, replacing any value the client sent.
+
+With the secret set, the web app handles a PDS request only with a valid `X-Activity-Next-Gateway`, whatever its `Host` (the gateway always rewrites `Host` to the web app's own name); without it the XRPC routes, `/.well-known/did.json` and the firehose answer `404`, so calling the web app directly, or through any later domain mapping, gets no PDS handling. The served-domain, comma-list and `X-Forwarded-Host` conflict refusals still apply first. With a valid proof, `X-Activity-Next-Client-IP` is the client address for the PDS rate limits, ahead of the `ACTIVITIES_TRUST_PROXY_IP_HEADER` setting; without one it is ignored, and no other route ever reads either header. A secret that is set but blank or shorter than 32 characters logs a warning (never the value) and refuses every PDS request. A gateway request whose client address is missing or malformed falls back to the proxy address for its rate limits, and logs a warning once. Unset, nothing changes: a single self-hosted process handles the PDS hostname directly.
+
 #### Creating an account
 
 Settings › Other networks › "Host my Bluesky account here" creates a fresh `did:plc` account on the domain's PDS for an allowed, confirmed, approved profile that has no linked outside account. The offered handles are `<username>.<PDS hostname>` and, for an admin's profile that could claim its served domain, the bare domain. Accounts are always created fresh here; moving an existing Bluesky account in is not supported.

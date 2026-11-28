@@ -837,6 +837,72 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
     })
   })
 
+  describe('behind the PDS gateway (ACTIVITIES_PDS_GATEWAY_SECRET set)', () => {
+    const SECRET = 'test-gateway-secret-0123456789abcdef'
+    const RUN_APP_HOST = 'app-abc.a.run.app'
+    const forwarded = {
+      host: RUN_APP_HOST,
+      headers: {
+        'x-activity-next-host': PDS_HOST_A,
+        'x-forwarded-host': PDS_HOST_A
+      }
+    }
+    const withProof = {
+      ...forwarded,
+      headers: { ...forwarded.headers, 'x-activity-next-gateway': SECRET }
+    }
+
+    beforeEach(() => {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = SECRET
+    })
+
+    afterEach(() => {
+      delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    })
+
+    it('handles a forwarded PDS host with a valid proof and answers 404 without one', async () => {
+      const handled = await callGet('com.atproto.server.describeServer', {
+        ...withProof
+      })
+      expect(handled.status).toBe(200)
+      expect((await handled.json()).did).toBe(`did:web:${PDS_HOST_A}`)
+      expect(
+        (await callOptions('com.atproto.server.describeServer', withProof))
+          .status
+      ).toBe(204)
+
+      for (const opts of [
+        forwarded,
+        {
+          ...forwarded,
+          headers: { ...forwarded.headers, 'x-activity-next-gateway': 'nope' }
+        }
+      ]) {
+        const refused = await callGet('com.atproto.server.describeServer', opts)
+        expect(refused.status).toBe(404)
+        expect(
+          (await callPost('com.atproto.server.describeServer', opts)).status
+        ).toBe(404)
+        expect(
+          (await callOptions('com.atproto.server.describeServer', opts)).status
+        ).toBe(404)
+      }
+    })
+
+    it('refuses even a request whose raw Host is the PDS hostname without the proof', async () => {
+      const res = await callGet('com.atproto.server.describeServer')
+      expect(res.status).toBe(404)
+    })
+
+    it('keeps refusing a forwarded PDS host on a served-domain raw Host even with the proof', async () => {
+      const res = await callGet('com.atproto.server.describeServer', {
+        ...withProof,
+        host: DOMAIN_A
+      })
+      expect(res.status).toBe(404)
+    })
+  })
+
   describe('com.atproto.repo.* read endpoints', () => {
     it('describeRepo returns repo description by DID and by handle', async () => {
       const byDid = await callGet('com.atproto.repo.describeRepo', {

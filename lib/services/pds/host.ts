@@ -2,7 +2,8 @@ import {
   type BlueskyPdsConfig,
   type BlueskyPdsDomainConfig,
   getPdsConfig,
-  getPdsDomainForHostname
+  getPdsDomainForHostname,
+  isPdsGatewayConfigured
 } from '@/lib/config/blueskyPds'
 import { ACTIVITIES_HOST, FORWARDED_HOST } from '@/lib/constants'
 import { createLocalDomainMatcher } from '@/lib/services/domains/localDomains'
@@ -20,6 +21,8 @@ import {
   normalizeServedDomainChoice
 } from '@/lib/utils/host'
 import { logger } from '@/lib/utils/logger'
+
+import { hasValidPdsGatewayProof } from './gateway'
 
 const MAX_WARNED_COLLISION_KEYS = 256
 const warnedCollisionKeys = new Set<string>()
@@ -82,7 +85,9 @@ export const getPdsRequestHost = (headers: HostHeaders): string | null => {
  * active `domains` row), `X-Activity-Next-Host` conflicts with a present
  * `X-Forwarded-Host`, or the raw `Host` header is present and cannot be
  * normalised or differs from the resolved PDS hostname while naming a served
- * domain of this instance or another configured PDS hostname.
+ * domain of this instance or another configured PDS hostname. With
+ * `ACTIVITIES_PDS_GATEWAY_SECRET` set, a hostname the raw `Host` does not name
+ * also needs a valid `X-Activity-Next-Gateway` proof.
  */
 export const getPdsDomainForRequest = (
   headers: HostHeaders,
@@ -165,6 +170,15 @@ export const getPdsDomainForRequest = (
     ) {
       return null
     }
+  }
+
+  // Behind the PDS gateway every PDS request comes through it, so without its
+  // proof this is a direct call to the app's own origin, refused as an unknown
+  // host. That holds even for a raw Host naming the PDS host: the gateway
+  // always rewrites Host, so nothing legitimate arrives that way, and a future
+  // domain mapping or load balancer must not quietly open the origin.
+  if (isPdsGatewayConfigured() && !hasValidPdsGatewayProof(headers)) {
+    return null
   }
 
   return matched

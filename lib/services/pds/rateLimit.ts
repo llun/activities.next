@@ -1,3 +1,4 @@
+import { normalizeIP } from '@better-auth/core/utils/ip'
 import { NextRequest } from 'next/server'
 import { createHash } from 'node:crypto'
 
@@ -10,6 +11,7 @@ import { getTrustedClientRateLimitKey } from '@/lib/utils/getTrustedClientIp'
 import { logger } from '@/lib/utils/logger'
 
 import { PdsHostedRateLimitedError } from './errors'
+import { getPdsGatewayClientIp, hasValidPdsGatewayProof } from './gateway'
 
 export const PDS_SYNC_RATE_LIMIT = 60
 export const PDS_SYNC_BLOB_RATE_LIMIT = 120
@@ -37,15 +39,45 @@ const ANONYMOUS_RATE_LIMIT_BY_BUCKET: Record<PdsRateLimitBucket, number> = {
 }
 
 let warnedNoClientKey = false
+let warnedGatewayWithoutClientIp = false
+
+/** Test helper: lets the one-time gateway warning fire again. */
+export const resetPdsGatewayClientIpWarningForTests = (): void => {
+  warnedGatewayWithoutClientIp = false
+}
 
 const digestClientKey = (value: string): string =>
   createHash('sha256').update(value).digest('hex')
 
 /**
+ * The per-client rate-limit key for a PDS request: the client address the PDS
+ * gateway passed (with a valid gateway proof; behind it the rightmost proxy
+ * hop is the gateway itself), else `getTrustedClientRateLimitKey`. Normalised
+ * the same way, so IPv6 collapses to its /64.
+ */
+export const getPdsClientRateLimitKey = (
+  req: NextRequest | Request
+): string | undefined => {
+  const gatewayIp = getPdsGatewayClientIp(req.headers)
+  if (gatewayIp) return normalizeIP(gatewayIp, { ipv6Subnet: 64 })
+  // A gateway request without a usable client IP would share the gateway's own
+  // address with every other caller: say so once.
+  if (hasValidPdsGatewayProof(req.headers) && !warnedGatewayWithoutClientIp) {
+    warnedGatewayWithoutClientIp = true
+    logger.warn({
+      message:
+        'A Bluesky PDS gateway request had no usable X-Activity-Next-Client-IP; its rate limits fall back to the proxy address'
+    })
+  }
+  return getTrustedClientRateLimitKey(req)
+}
+
+/**
  * Database-backed rate limit for PDS `com.atproto.sync.*`,
  * `com.atproto.sync.getBlob`, and `com.atproto.repo.*` read endpoints.
  *
- * Keyed per client on `getTrustedClientRateLimitKey` (requires
+ * Keyed per client on `getPdsClientRateLimitKey`: the gateway's client IP, or
+ * `getTrustedClientRateLimitKey` (requires
  * `ACTIVITIES_TRUST_PROXY_IP_HEADERS=true` — operators should also pin
  * `ACTIVITIES_TRUST_PROXY_IP_HEADER` to their proxy's header so spoofable
  * headers are never trusted). When no trusted client key is available, falls
@@ -57,7 +89,7 @@ export const checkPdsSyncRateLimit = async (
   req: NextRequest | Request,
   bucket: PdsRateLimitBucket
 ): Promise<RateLimitConsumeResult> => {
-  const clientKey = getTrustedClientRateLimitKey(req)
+  const clientKey = getPdsClientRateLimitKey(req)
   if (!clientKey && !warnedNoClientKey) {
     warnedNoClientKey = true
     logger.warn({

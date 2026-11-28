@@ -709,6 +709,130 @@ describe('PDS host routing', () => {
     }
   })
 
+  describe('with ACTIVITIES_PDS_GATEWAY_SECRET set', () => {
+    const SECRET = 'test-gateway-secret-0123456789abcdef'
+    const originalSecret = process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    const servedHosts = {
+      host: 'social.example',
+      trustedHosts: [] as string[],
+      servedDomains: [] as string[]
+    }
+    const resolve = (headers: Record<string, string>) =>
+      getPdsDomainForRequest(new Headers(headers), undefined, servedHosts)
+        ?.hostname ?? null
+
+    beforeEach(() => {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = SECRET
+    })
+
+    afterAll(() => {
+      if (originalSecret === undefined) {
+        delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+      } else {
+        process.env.ACTIVITIES_PDS_GATEWAY_SECRET = originalSecret
+      }
+    })
+
+    it('handles a forwarded PDS host only with a valid gateway proof', () => {
+      const forwarded = {
+        host: 'app-abc.a.run.app',
+        'x-activity-next-host': 'pds.social.example',
+        'x-forwarded-host': 'pds.social.example'
+      }
+      expect(resolve(forwarded)).toBeNull()
+      expect(
+        resolve({ ...forwarded, 'x-activity-next-gateway': 'wrong' })
+      ).toBeNull()
+      expect(resolve({ ...forwarded, 'x-activity-next-gateway': SECRET })).toBe(
+        'pds.social.example'
+      )
+
+      // A PDS host from X-Forwarded-Host alone needs the proof too.
+      const viaForwardedHost = {
+        host: 'app-abc.a.run.app',
+        'x-forwarded-host': 'pds.social.example'
+      }
+      expect(resolve(viaForwardedHost)).toBeNull()
+      expect(
+        resolve({ ...viaForwardedHost, 'x-activity-next-gateway': SECRET })
+      ).toBe('pds.social.example')
+    })
+
+    it('refuses even a raw Host that is itself the PDS hostname, or no Host at all, without a proof', () => {
+      expect(resolve({ host: 'pds.social.example' })).toBeNull()
+      expect(resolve({ host: 'pds.port.example:8443' })).toBeNull()
+      expect(
+        resolve({ 'x-activity-next-host': 'pds.social.example' })
+      ).toBeNull()
+      expect(
+        resolve({
+          host: 'pds.social.example',
+          'x-activity-next-gateway': SECRET
+        })
+      ).toBe('pds.social.example')
+    })
+
+    it('refuses forwarded hosts when the secret is set but invalid', () => {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = 'too-short'
+      expect(
+        resolve({
+          host: 'app-abc.a.run.app',
+          'x-activity-next-host': 'pds.social.example',
+          'x-activity-next-gateway': 'too-short'
+        })
+      ).toBeNull()
+      expect(resolve({ host: 'pds.social.example' })).toBeNull()
+    })
+
+    it('keeps the collision, comma-list and X-Forwarded-Host conflict refusals with a valid proof', () => {
+      const proof = { 'x-activity-next-gateway': SECRET }
+      // Raw Host is a served domain of this instance.
+      expect(
+        resolve({
+          ...proof,
+          host: 'social.example',
+          'x-activity-next-host': 'pds.social.example'
+        })
+      ).toBeNull()
+      // The PDS hostname itself collides with a served domain.
+      expect(
+        getPdsDomainForRequest(
+          new Headers({
+            ...proof,
+            host: 'app-abc.a.run.app',
+            'x-activity-next-host': 'pds.social.example'
+          }),
+          undefined,
+          { ...servedHosts, servedDomains: ['pds.social.example'] }
+        )
+      ).toBeNull()
+      // Comma lists.
+      expect(
+        resolve({
+          ...proof,
+          host: 'app-abc.a.run.app',
+          'x-forwarded-host': 'pds.social.example, social.example'
+        })
+      ).toBeNull()
+      expect(
+        resolve({
+          ...proof,
+          host: 'app-abc.a.run.app',
+          'x-activity-next-host': 'pds.social.example, social.example'
+        })
+      ).toBeNull()
+      // X-Forwarded-Host names a third host.
+      expect(
+        resolve({
+          ...proof,
+          host: 'app-abc.a.run.app',
+          'x-activity-next-host': 'pds.social.example',
+          'x-forwarded-host': 'other.example'
+        })
+      ).toBeNull()
+    })
+  })
+
   describe('getPdsSubdomainHandle', () => {
     const servedHosts = {
       host: 'social.example',
