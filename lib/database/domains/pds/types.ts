@@ -88,6 +88,15 @@ export type UpdatePdsRepoIdentityParams = {
   plcOperation?: string | null
 }
 
+export type PdsRepoContentCounts = {
+  blocks: number
+  records: number
+  /** Distinct blobs the repo's records reference. */
+  expectedBlobs: number
+  /** Blobs stored for the repo. */
+  importedBlobs: number
+}
+
 /** A per-DID JSON array of preferences for the app features on a hosted account. */
 export type PdsPreferences = unknown[]
 
@@ -448,6 +457,7 @@ export interface PdsDatabase {
     did: string
     blobCid: string
   }): Promise<number>
+  countPdsRepoContents(params: { did: string }): Promise<PdsRepoContentCounts>
 
   initializePdsRepo(
     params: InitializePdsRepoParams

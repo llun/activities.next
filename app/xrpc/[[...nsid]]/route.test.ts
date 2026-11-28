@@ -1752,7 +1752,10 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       'app.bsky.actor.getPreferences',
       'app.bsky.actor.putPreferences',
       'app.bsky.feed.getTimeline',
+      'chat.bsky.convo.listConvos',
+      'com.atproto.moderation.createReport',
       'com.atproto.server.createAccount',
+      'com.atproto.identity.updateHandle',
       'com.example.unknownMethod'
     ])(
       'answers 501 MethodNotImplemented for %s on enabled PDS host',
@@ -1783,7 +1786,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect((await res.json()).error).toBe('InvalidRequest')
     })
 
-    it('serves the sign-in methods and keeps the rest at 501 when clientSignIn is on', async () => {
+    it('serves the sign-in, account and proxy methods and keeps repo writes at 501 when clientSignIn is on', async () => {
       const original = process.env.ACTIVITIES_BLUESKY_PDS
       const parsed = JSON.parse(PDS_ENV) as Record<string, object>
       process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
@@ -1793,8 +1796,8 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
 
       try {
         for (const res of [
-          await callGet('com.atproto.server.getServiceAuth'),
-          await callGet('app.bsky.feed.getTimeline')
+          await callPost('com.atproto.repo.createRecord'),
+          await callPost('com.atproto.repo.uploadBlob')
         ]) {
           expect(res.status).toBe(501)
           expect(await res.json()).toEqual({
@@ -1802,10 +1805,21 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
             message: 'Method Not Implemented'
           })
         }
-        // Answered by its handler: no token, so authentication is required.
-        const session = await callGet('com.atproto.server.getSession')
-        expect(session.status).toBe(401)
-        expect((await session.json()).error).toBe('AuthenticationRequired')
+        // Answered by their handlers: no token, so authentication is required.
+        for (const res of [
+          await callGet('com.atproto.server.getSession'),
+          await callGet('com.atproto.server.getServiceAuth'),
+          await callGet('app.bsky.actor.getPreferences'),
+          await callGet('app.bsky.feed.getTimeline'),
+          await callPost('chat.bsky.convo.sendMessage')
+        ]) {
+          expect(res.status).toBe(401)
+          expect((await res.json()).error).toBe('AuthenticationRequired')
+        }
+        // Account administration points to the website, signed in or not.
+        const createAccount = await callPost('com.atproto.server.createAccount')
+        expect(createAccount.status).toBe(403)
+        expect((await createAccount.json()).error).toBe('Forbidden')
       } finally {
         process.env.ACTIVITIES_BLUESKY_PDS = original
       }

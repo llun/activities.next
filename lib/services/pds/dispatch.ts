@@ -4,8 +4,17 @@ import type { NextRequest } from 'next/server'
 import type { BlueskyPdsDomainConfig } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 
+import {
+  handleAccountManagement,
+  handleCheckAccountStatus,
+  handleGetPreferences,
+  handleGetServiceAuth,
+  handlePutPreferences,
+  handleResolveHandle
+} from './accountXrpc'
 import { isPdsClientSignInEnabled } from './hostingPolicy'
 import { handlePublicReadXrpc } from './publicRead'
+import { handleRepoReadXrpc, handleServiceProxy } from './serviceProxy'
 import {
   handleCreateSession,
   handleDeleteSession,
@@ -19,9 +28,11 @@ import {
  *
  * - `public-read`: anonymous reads a relay, AppView or client makes today.
  * - `session`: sign-in and session management (`com.atproto.server.*`).
- * - `authed-read`: reads that need a session (`identity.resolveHandle`,
- *   `app.bsky.actor.getPreferences`).
- * - `proxy`: `app.bsky.*` and `chat.bsky.*` calls forwarded to the AppView.
+ * - `authed-read`: session-only methods served locally
+ *   (`identity.resolveHandle`, `app.bsky.actor.getPreferences` and
+ *   `putPreferences`).
+ * - `proxy`: calls forwarded to a configured service: `app.bsky.*` to the
+ *   AppView, `chat.bsky.*` to the chat service, `createReport` to moderation.
  * - `write`: repo and blob writes (`com.atproto.repo.*`).
  */
 export type PdsXrpcCategory =
@@ -48,11 +59,14 @@ export type PdsXrpcDispatchEntry = {
   handler: PdsXrpcHandler | null
 }
 
-const publicRead = (nsid: string): PdsXrpcDispatchEntry => ({
+const publicRead = (
+  nsid: string,
+  handler: PdsXrpcHandler = handlePublicReadXrpc
+): PdsXrpcDispatchEntry => ({
   method: 'GET',
   nsid,
   category: 'public-read',
-  handler: handlePublicReadXrpc
+  handler
 })
 
 const session = (
@@ -67,15 +81,37 @@ const pending = (
   category: Exclude<PdsXrpcCategory, 'public-read'>
 ): PdsXrpcDispatchEntry => ({ method, nsid, category, handler: null })
 
+// Account administration an app may ask for; each answers 403 pointing to the
+// website's Settings.
+const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
+  ['POST', 'com.atproto.server.createAccount'],
+  ['POST', 'com.atproto.server.deleteAccount'],
+  ['POST', 'com.atproto.server.requestAccountDelete'],
+  ['POST', 'com.atproto.server.updateEmail'],
+  ['POST', 'com.atproto.server.requestEmailUpdate'],
+  ['POST', 'com.atproto.server.requestEmailConfirmation'],
+  ['POST', 'com.atproto.server.confirmEmail'],
+  ['POST', 'com.atproto.server.requestPasswordReset'],
+  ['POST', 'com.atproto.server.resetPassword'],
+  ['POST', 'com.atproto.server.deactivateAccount'],
+  ['POST', 'com.atproto.server.activateAccount'],
+  ['POST', 'com.atproto.identity.updateHandle'],
+  ['POST', 'com.atproto.identity.requestPlcOperationSignature'],
+  ['POST', 'com.atproto.identity.signPlcOperation'],
+  ['POST', 'com.atproto.identity.submitPlcOperation'],
+  ['GET', 'com.atproto.identity.getRecommendedDidCredentials']
+]
+
 /**
- * Every XRPC method the PDS answers, by HTTP method and NSID. Public reads and
- * the sign-in methods are served today; the rest are listed so later work
- * fills their handlers here and the route never changes again.
+ * Every XRPC method the PDS answers, by HTTP method and NSID. Repo writes and
+ * blobs are listed with no handler yet (501), so later work fills them here
+ * and the route never changes again.
  */
 export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   publicRead('com.atproto.server.describeServer'),
   publicRead('com.atproto.repo.describeRepo'),
-  publicRead('com.atproto.repo.getRecord'),
+  // A signed-in app's read of another server's record goes to the AppView.
+  publicRead('com.atproto.repo.getRecord', handleRepoReadXrpc),
   publicRead('com.atproto.repo.listRecords'),
   publicRead('com.atproto.sync.getRepo'),
   publicRead('com.atproto.sync.getRecord'),
@@ -105,23 +141,51 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
     'com.atproto.server.createAppPassword',
     handleManageAppPasswords
   ),
-  pending('GET', 'com.atproto.server.getServiceAuth', 'session'),
-  pending('GET', 'com.atproto.server.checkAccountStatus', 'session'),
+  session('GET', 'com.atproto.server.getServiceAuth', handleGetServiceAuth),
+  session(
+    'GET',
+    'com.atproto.server.checkAccountStatus',
+    handleCheckAccountStatus
+  ),
+  ...ACCOUNT_MANAGEMENT_METHODS.map(([method, nsid]) =>
+    session(method, nsid, handleAccountManagement)
+  ),
 
-  pending('GET', 'com.atproto.identity.resolveHandle', 'authed-read'),
-  pending('GET', 'app.bsky.actor.getPreferences', 'authed-read'),
+  {
+    method: 'GET',
+    nsid: 'com.atproto.identity.resolveHandle',
+    category: 'authed-read',
+    handler: handleResolveHandle
+  },
+  {
+    method: 'GET',
+    nsid: 'app.bsky.actor.getPreferences',
+    category: 'authed-read',
+    handler: handleGetPreferences
+  },
+  {
+    method: 'POST',
+    nsid: 'app.bsky.actor.putPreferences',
+    category: 'authed-read',
+    handler: handlePutPreferences
+  },
+  {
+    method: 'POST',
+    nsid: 'com.atproto.moderation.createReport',
+    category: 'proxy',
+    handler: handleServiceProxy
+  },
 
   pending('POST', 'com.atproto.repo.createRecord', 'write'),
   pending('POST', 'com.atproto.repo.putRecord', 'write'),
   pending('POST', 'com.atproto.repo.deleteRecord', 'write'),
   pending('POST', 'com.atproto.repo.applyWrites', 'write'),
-  pending('POST', 'com.atproto.repo.uploadBlob', 'write'),
-  pending('POST', 'app.bsky.actor.putPreferences', 'write')
+  pending('POST', 'com.atproto.repo.uploadBlob', 'write')
 ]
 
 /**
- * `app.bsky.*` and `chat.bsky.*` proxy to the AppView; one entry covers the
- * whole namespace, filled in when the proxy handler lands.
+ * `app.bsky.*` (to the AppView) and `chat.bsky.*` (to the chat service): one
+ * entry covers each whole namespace.
  */
 export const PDS_XRPC_PROXY_NSID_PREFIXES = ['app.bsky.', 'chat.bsky.'] as const
 
@@ -145,7 +209,7 @@ export const getPdsXrpcDispatchEntry = (
   if (exact) return exact
   if (dispatchNsids.has(nsid)) return null
   if (PDS_XRPC_PROXY_NSID_PREFIXES.some((prefix) => nsid.startsWith(prefix))) {
-    return { method, nsid, category: 'proxy', handler: null }
+    return { method, nsid, category: 'proxy', handler: handleServiceProxy }
   }
   return null
 }

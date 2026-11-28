@@ -412,6 +412,8 @@ The member then:
 
 The app password is shown once. Revoking it signs out every app it signed in. The site password is never accepted by the PDS, and an app password cannot list, create or revoke app passwords.
 
+Signed in, the app can browse: timelines, profiles, notifications, search, settings and, for an app password with **Allow direct messages**, chats. The PDS forwards those calls only to the services configured below, never to a service an app or a DID document names. Posting, liking, following and uploading media from the app are not available yet (those methods answer `501`), and account settings (email, handle, password, deleting or moving the account) stay in **Settings › Other networks** on the website.
+
 #### Rotation key
 
 `ACTIVITIES_BLUESKY_PDS_ROTATION_KEY` is the instance-wide secp256k1 private key (64 hex characters) that signs the `did:plc` operations for every hosted account. Generate one and keep it backed up:
@@ -422,10 +424,15 @@ openssl rand -hex 32
 
 Losing it means this server can no longer update the DIDs it hosts; the owner's recovery key is the way back. Creating a hosted account is refused while the key is unset or invalid. Never commit it or log it.
 
-#### PLC directory and AppView
+#### PLC directory, AppView and other Bluesky services
 
 - `ACTIVITIES_BLUESKY_PLC_DIRECTORY_URL` is the PLC directory the PDS submits `did:plc` operations to (an https origin with no path, query, fragment or credentials; default `https://plc.directory`).
 - `ACTIVITIES_BLUESKY_APPVIEW_URL` and `ACTIVITIES_BLUESKY_APPVIEW_DID` are the AppView a hosted account's `app.bsky.*` calls go to (default `https://api.bsky.app` and `did:web:api.bsky.app#bsky_appview`). Set both together: another AppView refuses tokens addressed to Bluesky's.
+- `ACTIVITIES_BLUESKY_CHAT_URL` and `ACTIVITIES_BLUESKY_CHAT_DID` are the chat service a signed-in app's direct messages go to (default `https://api.bsky.chat` and `did:web:api.bsky.chat#bsky_chat`).
+- `ACTIVITIES_BLUESKY_MODERATION_URL` and `ACTIVITIES_BLUESKY_MODERATION_DID` are the moderation service an app's reports go to (default `https://mod.bsky.app` and `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler`).
+- `ACTIVITIES_BLUESKY_VIDEO_DID` is the video service an app may get an upload token for (default `did:web:video.bsky.app`).
+
+These are the only services apps reach through the PDS. Each URL is an https origin with no path, query, fragment or credentials; an invalid value warns once and uses the default. Set each URL together with its DID (an overridden URL without its DID warns once), or leave both unset to use Bluesky's.
 
 #### DNS
 

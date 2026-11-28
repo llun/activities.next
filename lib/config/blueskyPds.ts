@@ -481,22 +481,58 @@ const warnAppViewOnce = (name: string, message: string) => {
   logger.warn({ message })
 }
 
+// An https origin from `name`: unset uses `fallback`; an invalid value (not an
+// https origin with no path, query, fragment or credentials) warns once and
+// uses `fallback`.
+const readServiceOrigin = (name: string, fallback: string): string => {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const normalized = normalizeHttpsOrigin(raw)
+  if (normalized) return normalized
+  warnAppViewOnce(
+    name,
+    `${name} must be an https origin with no path, query, fragment or credentials; using ${fallback}`
+  )
+  return fallback
+}
+
+// A service DID with an optional `#service` fragment from `name`: unset uses
+// `fallback` (warning once when its URL `urlName` is overridden, since that
+// service would refuse tokens addressed to the default); an invalid value
+// warns once and uses `fallback`.
+const readServiceDid = (
+  name: string,
+  fallback: string,
+  urlName?: string
+): string => {
+  const raw = process.env[name]?.trim()
+  if (!raw) {
+    if (urlName && process.env[urlName]?.trim()) {
+      warnAppViewOnce(
+        `${name} unset`,
+        `${urlName} is set but ${name} is not; service-auth tokens are addressed to ${fallback}. Set both together.`
+      )
+    }
+    return fallback
+  }
+  if (raw.length <= 2048 && SERVICE_DID_PATTERN.test(raw)) return raw
+  warnAppViewOnce(
+    name,
+    `${name} must be a DID with an optional #service fragment; using ${fallback}`
+  )
+  return fallback
+}
+
 /**
  * The AppView a hosted account's `app.bsky.*` calls go to. An unset value uses
  * `DEFAULT_BLUESKY_APPVIEW_URL`; an invalid one (not an https origin with no
  * path, query, fragment or credentials) warns once and uses the default.
  */
-export const getBlueskyAppViewUrl = (): string => {
-  const raw = process.env.ACTIVITIES_BLUESKY_APPVIEW_URL?.trim()
-  if (!raw) return DEFAULT_BLUESKY_APPVIEW_URL
-  const normalized = normalizeHttpsOrigin(raw)
-  if (normalized) return normalized
-  warnAppViewOnce(
+export const getBlueskyAppViewUrl = (): string =>
+  readServiceOrigin(
     'ACTIVITIES_BLUESKY_APPVIEW_URL',
-    `ACTIVITIES_BLUESKY_APPVIEW_URL must be an https origin with no path, query, fragment or credentials; using ${DEFAULT_BLUESKY_APPVIEW_URL}`
+    DEFAULT_BLUESKY_APPVIEW_URL
   )
-  return DEFAULT_BLUESKY_APPVIEW_URL
-}
 
 /**
  * The AppView's service DID, as `<did>#<service id>`, that service-auth
@@ -504,25 +540,54 @@ export const getBlueskyAppViewUrl = (): string => {
  * `DEFAULT_BLUESKY_APPVIEW_DID`; an invalid one warns once and uses the
  * default.
  */
-export const getBlueskyAppViewDid = (): string => {
-  const raw = process.env.ACTIVITIES_BLUESKY_APPVIEW_DID?.trim()
-  if (!raw) {
-    // Tokens for another AppView addressed to Bluesky's would be refused.
-    if (process.env.ACTIVITIES_BLUESKY_APPVIEW_URL?.trim()) {
-      warnAppViewOnce(
-        'ACTIVITIES_BLUESKY_APPVIEW_DID unset',
-        `ACTIVITIES_BLUESKY_APPVIEW_URL is set but ACTIVITIES_BLUESKY_APPVIEW_DID is not; service-auth tokens are addressed to ${DEFAULT_BLUESKY_APPVIEW_DID}. Set both together.`
-      )
-    }
-    return DEFAULT_BLUESKY_APPVIEW_DID
-  }
-  if (raw.length <= 2048 && SERVICE_DID_PATTERN.test(raw)) return raw
-  warnAppViewOnce(
+export const getBlueskyAppViewDid = (): string =>
+  readServiceDid(
     'ACTIVITIES_BLUESKY_APPVIEW_DID',
-    `ACTIVITIES_BLUESKY_APPVIEW_DID must be a DID with an optional #service fragment; using ${DEFAULT_BLUESKY_APPVIEW_DID}`
+    DEFAULT_BLUESKY_APPVIEW_DID,
+    'ACTIVITIES_BLUESKY_APPVIEW_URL'
   )
-  return DEFAULT_BLUESKY_APPVIEW_DID
-}
+
+/** Bluesky's chat service, which direct messages (`chat.bsky.*`) go to. */
+export const DEFAULT_BLUESKY_CHAT_URL = 'https://api.bsky.chat'
+export const DEFAULT_BLUESKY_CHAT_DID = 'did:web:api.bsky.chat#bsky_chat'
+/** Bluesky's moderation service, which `createReport` goes to. */
+export const DEFAULT_BLUESKY_MODERATION_URL = 'https://mod.bsky.app'
+export const DEFAULT_BLUESKY_MODERATION_DID =
+  'did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler'
+/** Bluesky's video service, which apps upload videos to with service auth. */
+export const DEFAULT_BLUESKY_VIDEO_DID = 'did:web:video.bsky.app'
+
+/** The chat service origin Bluesky apps' `chat.bsky.*` calls are proxied to. */
+export const getBlueskyChatUrl = (): string =>
+  readServiceOrigin('ACTIVITIES_BLUESKY_CHAT_URL', DEFAULT_BLUESKY_CHAT_URL)
+
+/** The chat service's DID, `<did>#<service id>`. */
+export const getBlueskyChatDid = (): string =>
+  readServiceDid(
+    'ACTIVITIES_BLUESKY_CHAT_DID',
+    DEFAULT_BLUESKY_CHAT_DID,
+    'ACTIVITIES_BLUESKY_CHAT_URL'
+  )
+
+/** The moderation service origin `com.atproto.moderation.createReport` goes to. */
+export const getBlueskyModerationUrl = (): string =>
+  readServiceOrigin(
+    'ACTIVITIES_BLUESKY_MODERATION_URL',
+    DEFAULT_BLUESKY_MODERATION_URL
+  )
+
+/** The moderation service's DID, `<did>#<service id>`. */
+export const getBlueskyModerationDid = (): string =>
+  readServiceDid(
+    'ACTIVITIES_BLUESKY_MODERATION_DID',
+    DEFAULT_BLUESKY_MODERATION_DID,
+    'ACTIVITIES_BLUESKY_MODERATION_URL'
+  )
+
+/** The video service's DID, an allowed `aud` of `getServiceAuth`. */
+export const getBlueskyVideoDid = (): string =>
+  // Never fetched, so it has no URL to pair with.
+  readServiceDid('ACTIVITIES_BLUESKY_VIDEO_DID', DEFAULT_BLUESKY_VIDEO_DID)
 
 export type PdsSessionKeys = {
   /** Signs new session tokens. */

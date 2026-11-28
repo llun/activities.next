@@ -19,7 +19,6 @@ import {
   readXrpcError
 } from '@/lib/services/bluesky/agent'
 import type { Actor } from '@/lib/types/domain/actor'
-import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import { uploadPdsBlob } from './blobs'
 import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
@@ -43,7 +42,7 @@ import {
   deletePdsRecord,
   putPdsRecord
 } from './repo'
-import { createServiceAuthToken } from './serviceAuth'
+import { fetchAtprotoService } from './serviceAuth'
 
 // The Bluesky client of a hosted account (D2.3b): the BlueskyAgent the app's
 // Bluesky features use, answered in process. Repo writes, blobs, reads of the
@@ -223,29 +222,28 @@ export const createHostedBlueskyAgent = async (
     const encrypted = await database.getPdsRepoSigningKey({ did })
     if (!encrypted) throw new BlueskyHostedAccountInactiveError('gone')
     const keypair = await loadPdsSigningKey({ did, signingKey: encrypted })
-    const token = await createServiceAuthToken({
-      keypair,
-      iss: did,
-      // The DID the AppView answers as; the `#bsky_appview` fragment names
-      // its service entry, not part of the audience.
-      aud: getBlueskyAppViewDid().split('#')[0],
-      lxm: nsid
-    })
     const body =
       request.method === 'POST' ? JSON.stringify(request.body ?? {}) : undefined
-    const result = await safeRemoteFetch({
-      url: new URL(
-        buildPath(nsid, request.method === 'GET' ? request.params : undefined),
-        getBlueskyAppViewUrl()
-      ).href,
+    const result = await fetchAtprotoService({
+      origin: getBlueskyAppViewUrl(),
+      path: buildPath(
+        nsid,
+        request.method === 'GET' ? request.params : undefined
+      ),
       method: request.method,
       headers: {
         Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
       },
       ...(body !== undefined ? { body } : {}),
-      maxRedirects: 0,
+      auth: {
+        keypair,
+        iss: did,
+        // The DID the AppView answers as; the `#bsky_appview` fragment names
+        // its service entry, not part of the audience.
+        aud: getBlueskyAppViewDid().split('#')[0],
+        lxm: nsid
+      },
       maxBodyBytes: APPVIEW_MAX_BODY_BYTES,
       timeoutInMilliseconds: APPVIEW_TIMEOUT_MS
     })

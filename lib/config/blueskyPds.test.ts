@@ -572,6 +572,85 @@ describe('Bluesky PDS config', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 
+  it('defaults the chat, moderation and video services to Bluesky’s and accepts overrides', async () => {
+    for (const name of [
+      'ACTIVITIES_BLUESKY_CHAT_URL',
+      'ACTIVITIES_BLUESKY_CHAT_DID',
+      'ACTIVITIES_BLUESKY_MODERATION_URL',
+      'ACTIVITIES_BLUESKY_MODERATION_DID',
+      'ACTIVITIES_BLUESKY_VIDEO_DID'
+    ]) {
+      delete process.env[name]
+    }
+    const { logger } = await import('@/lib/utils/logger')
+    const config = await import('./blueskyPds')
+    expect(config.getBlueskyChatUrl()).toBe('https://api.bsky.chat')
+    expect(config.getBlueskyChatDid()).toBe('did:web:api.bsky.chat#bsky_chat')
+    expect(config.getBlueskyModerationUrl()).toBe('https://mod.bsky.app')
+    expect(config.getBlueskyModerationDid()).toBe(
+      'did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler'
+    )
+    expect(config.getBlueskyVideoDid()).toBe('did:web:video.bsky.app')
+
+    process.env.ACTIVITIES_BLUESKY_CHAT_URL = 'https://Chat.Example/'
+    process.env.ACTIVITIES_BLUESKY_CHAT_DID = 'did:web:chat.example#bsky_chat'
+    process.env.ACTIVITIES_BLUESKY_MODERATION_URL = 'https://mod.example'
+    process.env.ACTIVITIES_BLUESKY_MODERATION_DID =
+      'did:plc:moderation#atproto_labeler'
+    process.env.ACTIVITIES_BLUESKY_VIDEO_DID = 'did:web:video.example'
+    expect(config.getBlueskyChatUrl()).toBe('https://chat.example')
+    expect(config.getBlueskyChatDid()).toBe('did:web:chat.example#bsky_chat')
+    expect(config.getBlueskyModerationUrl()).toBe('https://mod.example')
+    expect(config.getBlueskyModerationDid()).toBe(
+      'did:plc:moderation#atproto_labeler'
+    )
+    expect(config.getBlueskyVideoDid()).toBe('did:web:video.example')
+    expect(logger.warn).not.toHaveBeenCalled()
+
+    // Invalid values warn once each and fall back.
+    process.env.ACTIVITIES_BLUESKY_CHAT_URL = 'http://chat.example'
+    process.env.ACTIVITIES_BLUESKY_MODERATION_URL = 'https://mod.example/path'
+    process.env.ACTIVITIES_BLUESKY_VIDEO_DID = 'video.example'
+    for (let i = 0; i < 2; i += 1) {
+      expect(config.getBlueskyChatUrl()).toBe(config.DEFAULT_BLUESKY_CHAT_URL)
+      expect(config.getBlueskyModerationUrl()).toBe(
+        config.DEFAULT_BLUESKY_MODERATION_URL
+      )
+      expect(config.getBlueskyVideoDid()).toBe(config.DEFAULT_BLUESKY_VIDEO_DID)
+    }
+    expect(logger.warn).toHaveBeenCalledTimes(3)
+  })
+
+  it('warns once when the chat or moderation URL is overridden without its DID', async () => {
+    const { logger } = await import('@/lib/utils/logger')
+    const config = await import('./blueskyPds')
+    for (const [url, did, get] of [
+      [
+        'ACTIVITIES_BLUESKY_CHAT_URL',
+        'ACTIVITIES_BLUESKY_CHAT_DID',
+        () => config.getBlueskyChatDid()
+      ],
+      [
+        'ACTIVITIES_BLUESKY_MODERATION_URL',
+        'ACTIVITIES_BLUESKY_MODERATION_DID',
+        () => config.getBlueskyModerationDid()
+      ]
+    ] as const) {
+      vi.mocked(logger.warn).mockClear()
+      delete process.env[did]
+      process.env[url] = 'https://service.example'
+      get()
+      get()
+      expect(logger.warn).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(logger.warn).mock.calls[0][0]).toMatchObject({
+        message: expect.stringContaining(`${url} is set but ${did} is not`)
+      })
+      expect(vi.mocked(logger.warn).mock.calls[0][0]).toMatchObject({
+        message: expect.stringContaining('Set both together')
+      })
+    }
+  })
+
   it('warns once and uses the defaults for an invalid AppView URL or DID', async () => {
     const { logger } = await import('@/lib/utils/logger')
     const config = await import('./blueskyPds')

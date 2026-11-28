@@ -11,7 +11,7 @@ export const XRPC_CORS_ALLOW_METHODS = 'GET, POST, HEAD, OPTIONS'
 export const XRPC_CORS_ALLOW_HEADERS =
   'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
 export const XRPC_CORS_EXPOSE_HEADERS =
-  'content-type, content-length, content-disposition, retry-after'
+  'content-type, content-length, content-disposition, retry-after, atproto-content-labelers'
 
 export const XRPC_CAR_CONTENT_TYPE = 'application/vnd.ipld.car'
 export const XRPC_BLOB_CSP = "default-src 'none'; sandbox"
@@ -139,6 +139,33 @@ export const xrpcJsonResponse = (
   }
   return new Response(body, { status, headers })
 }
+
+/** `200` with no body: a procedure with no output (`putPreferences`). */
+export const xrpcEmptyResponse = (): Response =>
+  new Response(null, { status: 200, headers: baseCorsHeaders() })
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304])
+
+/**
+ * A body another service answered, passed back as is: `status`, the body, and
+ * the response headers the caller chose (they override the CORS defaults).
+ */
+export const xrpcPassThroughResponse = ({
+  status,
+  body,
+  headers,
+  isHead = false
+}: {
+  status: number
+  body: string
+  headers: HeadersInit
+  isHead?: boolean
+}): Response =>
+  new Response(
+    // A 204, 205 or 304 may not carry a body; `new Response` throws if given one.
+    isHead || body === '' || NULL_BODY_STATUSES.has(status) ? null : body,
+    { status, headers: mergeHeaders(baseCorsHeaders(), headers) }
+  )
 
 export const xrpcErrorResponse = ({
   error,

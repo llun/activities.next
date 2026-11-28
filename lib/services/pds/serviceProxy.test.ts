@@ -1,0 +1,746 @@
+import { Secp256k1Keypair, verifySignature } from '@atproto/crypto'
+import { NextRequest } from 'next/server'
+import crypto from 'node:crypto'
+
+import { getPdsConfig } from '@/lib/config/blueskyPds'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import type { Database } from '@/lib/database/types'
+import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import {
+  type SafeRemoteFetchOptions,
+  type SafeRemoteFetchResult,
+  safeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
+
+import { createAppPassword } from './appPasswords'
+import { type PdsXrpcHandler, getPdsXrpcDispatchEntry } from './dispatch'
+import {
+  PDS_PROXY_RATE_LIMIT,
+  PDS_PROXY_RATE_LIMIT_WINDOW_MS
+} from './rateLimit'
+import { createPdsRepo } from './repo'
+import { PDS_PROXY_MAX_REQUEST_BYTES, handleServiceProxy } from './serviceProxy'
+import { handleCreateSession } from './sessionXrpc'
+
+const holder = vi.hoisted(() => ({ db: null as Database | null }))
+vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
+vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/services/auth/passwordHash')>()
+  const bcrypt = (await import('bcrypt')).default
+  return {
+    ...actual,
+    hashPassword: (password: string) => bcrypt.hash(password, 4)
+  }
+})
+
+const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
+const OTHER_DOMAIN = 'other.test'
+const APPVIEW = 'https://api.bsky.app'
+const CHAT = 'https://api.bsky.chat'
+const MODERATION = 'https://mod.bsky.app'
+
+const answer = (
+  body: unknown,
+  {
+    statusCode = 200,
+    headers = { 'content-type': 'application/json; charset=utf-8' }
+  }: {
+    statusCode?: number
+    headers?: SafeRemoteFetchResult['headers']
+  } = {}
+): SafeRemoteFetchResult => ({
+  body: typeof body === 'string' ? body : JSON.stringify(body),
+  bodyTruncated: false,
+  headers,
+  statusCode,
+  url: ''
+})
+
+const decodeJwt = (token: string) => {
+  const [header, payload, signature] = token.split('.')
+  return {
+    header: JSON.parse(Buffer.from(header, 'base64url').toString('utf8')),
+    payload: JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')),
+    signingInput: Buffer.from(`${header}.${payload}`, 'utf8'),
+    signature: Buffer.from(signature, 'base64url')
+  }
+}
+
+const fetchCalls = (): SafeRemoteFetchOptions[] =>
+  vi.mocked(safeRemoteFetch).mock.calls.map(([options]) => options)
+
+describe('PDS service proxy', () => {
+  const testDb = createTestDatabase()
+  const { database } = testDb
+  const saved = {
+    pds: process.env.ACTIVITIES_BLUESKY_PDS,
+    keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+  }
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    holder.db = database
+    process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+      [TEST_DOMAIN]: { enabled: true, hostname: PDS_HOSTNAME },
+      [OTHER_DOMAIN]: { enabled: true, hostname: `pds.${OTHER_DOMAIN}` }
+    })
+    process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS = JSON.stringify([
+      { kid: 'k1', secret: crypto.randomBytes(32).toString('base64') }
+    ])
+    for (const domain of [TEST_DOMAIN, OTHER_DOMAIN]) {
+      await database.createServedDomain({
+        domain,
+        status: 'on',
+        blueskyHostingPolicy: 'everyone',
+        blueskyClientSignIn: true
+      })
+    }
+  })
+
+  beforeEach(() => {
+    vi.mocked(safeRemoteFetch).mockReset()
+    vi.mocked(safeRemoteFetch).mockResolvedValue(answer({ ok: true }))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  afterAll(async () => {
+    for (const [name, value] of [
+      ['ACTIVITIES_BLUESKY_PDS', saved.pds],
+      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', saved.keys]
+    ] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    await testDb.destroy()
+  })
+
+  // A hosted account on `domain` with a real signing key.
+  const hosted = async (username: string, domain = TEST_DOMAIN) => {
+    await database.createAccount({
+      email: `${username}@${domain}`,
+      username,
+      passwordHash: TEST_PASSWORD_HASH,
+      domain,
+      privateKey: `priv-${username}`,
+      publicKey: `pub-${username}`
+    })
+    const actor = (await database.getActorFromUsername({ username, domain }))!
+    const did = `did:plc:${username
+      .replace(/[^a-z]/g, '')
+      .padEnd(24, 'a')
+      .slice(0, 24)}`
+    const handle = `${username}.pds.${domain}`
+    const keypair = await Secp256k1Keypair.create({ exportable: true })
+    await createPdsRepo(database, {
+      did,
+      actorId: actor.id,
+      domain,
+      handle,
+      signingKey: keypair
+    })
+    return { did, handle, keypair }
+  }
+
+  // A hosted account here, signed in with an app password.
+  const signIn = async (username: string, { privileged = false } = {}) => {
+    const { did, handle, keypair } = await hosted(username)
+    const { password } = await createAppPassword({
+      database,
+      did,
+      name: 'Phone',
+      privileged
+    })
+    const res = await handleCreateSession({
+      req: new NextRequest(
+        `https://${PDS_HOSTNAME}/xrpc/com.atproto.server.createSession`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ identifier: handle, password })
+        }
+      ),
+      pdsDomain: getPdsConfig()![TEST_DOMAIN],
+      nsid: 'com.atproto.server.createSession',
+      isHead: false
+    })
+    const { accessJwt } = (await res.json()) as { accessJwt: string }
+    return { did, handle, keypair, token: accessJwt }
+  }
+
+  const call = (
+    handler: PdsXrpcHandler,
+    nsid: string,
+    {
+      method = 'GET',
+      token,
+      query = '',
+      body,
+      headers = {}
+    }: {
+      method?: 'GET' | 'POST'
+      token?: string
+      query?: string
+      body?: string
+      headers?: Record<string, string>
+    } = {}
+  ) =>
+    handler({
+      req: new NextRequest(`https://${PDS_HOSTNAME}/xrpc/${nsid}${query}`, {
+        method,
+        headers: {
+          ...headers,
+          ...(token ? { authorization: `Bearer ${token}` } : {})
+        },
+        ...(body !== undefined ? { body } : {})
+      }),
+      pdsDomain: getPdsConfig()![TEST_DOMAIN],
+      nsid,
+      isHead: false
+    })
+
+  const proxy = (nsid: string, options: Parameters<typeof call>[2]) =>
+    call(handleServiceProxy, nsid, options)
+
+  it('forwards app.bsky, chat.bsky and createReport to their configured service with a 60-second token for the method', async () => {
+    const plain = await signIn('proxy-targets')
+    const privileged = await signIn('proxy-targets-dm', { privileged: true })
+
+    const profile = await proxy('app.bsky.actor.getProfile', {
+      token: plain.token,
+      query: '?actor=alice.bsky.social'
+    })
+    expect(profile.status).toBe(200)
+    expect(await profile.json()).toEqual({ ok: true })
+
+    const convos = await proxy('chat.bsky.convo.listConvos', {
+      token: privileged.token,
+      query: '?limit=10'
+    })
+    expect(convos.status).toBe(200)
+
+    const report = await proxy('com.atproto.moderation.createReport', {
+      method: 'POST',
+      token: plain.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reasonType: 'spam' })
+    })
+    expect(report.status).toBe(200)
+
+    const [profileCall, convosCall, reportCall] = fetchCalls()
+    expect(profileCall).toMatchObject({
+      url: `${APPVIEW}/xrpc/app.bsky.actor.getProfile?actor=alice.bsky.social`,
+      method: 'GET',
+      maxRedirects: 0,
+      allowCrossHostRedirects: false,
+      maxBodyBytes: 5 * 1024 * 1024,
+      timeoutInMilliseconds: 15_000
+    })
+    expect(profileCall.bodyBytes).toBeUndefined()
+    expect(convosCall.url).toBe(
+      `${CHAT}/xrpc/chat.bsky.convo.listConvos?limit=10`
+    )
+    expect(reportCall).toMatchObject({
+      url: `${MODERATION}/xrpc/com.atproto.moderation.createReport`,
+      method: 'POST'
+    })
+    expect(Buffer.from(reportCall.bodyBytes!).toString('utf8')).toBe(
+      JSON.stringify({ reasonType: 'spam' })
+    )
+
+    for (const [options, account, aud, lxm] of [
+      [profileCall, plain, 'did:web:api.bsky.app', 'app.bsky.actor.getProfile'],
+      [
+        convosCall,
+        privileged,
+        'did:web:api.bsky.chat',
+        'chat.bsky.convo.listConvos'
+      ],
+      [
+        reportCall,
+        plain,
+        'did:plc:ar7c4by46qjdydhdevvrndac',
+        'com.atproto.moderation.createReport'
+      ]
+    ] as const) {
+      const authorization = (options.headers as Record<string, string>)
+        .Authorization
+      const jwt = decodeJwt(authorization.replace(/^Bearer /, ''))
+      expect(jwt.header).toEqual({ typ: 'JWT', alg: 'ES256K' })
+      expect(jwt.payload).toMatchObject({ iss: account.did, aud, lxm })
+      expect(jwt.payload.exp - jwt.payload.iat).toBe(60)
+      expect(
+        await verifySignature(
+          account.keypair.did(),
+          jwt.signingInput,
+          jwt.signature
+        )
+      ).toBe(true)
+    }
+  })
+
+  it('keeps a procedure’s query string', async () => {
+    const { token } = await signIn('proxy-procedure-query')
+    const res = await proxy('com.atproto.moderation.createReport', {
+      method: 'POST',
+      token,
+      query: '?did=did%3Aplc%3Aabc&name=clip.mp4',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    })
+    expect(res.status).toBe(200)
+    expect(fetchCalls()[0].url).toBe(
+      `${MODERATION}/xrpc/com.atproto.moderation.createReport?did=did%3Aplc%3Aabc&name=clip.mp4`
+    )
+  })
+
+  it('accepts an atproto-proxy header only when it names the target’s configured service', async () => {
+    const { token } = await signIn('proxy-header')
+    const ok = await proxy('app.bsky.feed.getTimeline', {
+      token,
+      headers: { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' }
+    })
+    expect(ok.status).toBe(200)
+
+    for (const value of [
+      'did:web:evil.example#bsky_appview',
+      'did:web:api.bsky.app#bsky_fg',
+      'did:web:api.bsky.app',
+      'did:web:api.bsky.chat#bsky_chat',
+      'did:web:api.bsky.app#bsky_appview, did:web:evil.example#bsky_appview'
+    ]) {
+      const res = await proxy('app.bsky.feed.getTimeline', {
+        token,
+        headers: { 'atproto-proxy': value }
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('InvalidRequest')
+    }
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses chat to an app password without direct messages, whatever the header says', async () => {
+    const { token } = await signIn('proxy-chat-off')
+    for (const headers of [
+      {} as Record<string, string>,
+      { 'atproto-proxy': 'did:web:api.bsky.chat#bsky_chat' }
+    ]) {
+      const res = await proxy('chat.bsky.convo.getLog', { token, headers })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('InvalidToken')
+    }
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it('forwards only the listed request headers and passes back only the listed response headers', async () => {
+    const { token } = await signIn('proxy-headers')
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+      answer(
+        { error: 'NotFound', message: 'no such actor' },
+        {
+          statusCode: 404,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'content-language': 'en',
+            'atproto-content-labelers': 'did:plc:labeler',
+            'atproto-repo-rev': '3abc',
+            'set-cookie': 'session=upstream',
+            'access-control-allow-origin': 'https://evil.example'
+          }
+        }
+      )
+    )
+    const res = await proxy('app.bsky.notification.updateSeen', {
+      method: 'POST',
+      token,
+      body: '{"seenAt":"2026-11-28T00:00:00.000Z"}',
+      headers: {
+        accept: 'application/json',
+        'accept-language': 'th, en;q=0.5',
+        'content-type': 'application/json',
+        'atproto-accept-labelers': 'did:plc:labeler',
+        'atproto-proxy': 'did:web:api.bsky.app#bsky_appview',
+        cookie: 'site=secret',
+        'x-forwarded-for': '203.0.113.9',
+        'x-forwarded-host': 'evil.example',
+        'x-activity-next-host': 'internal.example'
+      }
+    })
+
+    const headers = fetchCalls()[0].headers as Record<string, string>
+    expect(Object.keys(headers).sort()).toEqual([
+      'Authorization',
+      'accept',
+      'accept-language',
+      'atproto-accept-labelers',
+      'content-type'
+    ])
+    expect(headers).toMatchObject({
+      accept: 'application/json',
+      'accept-language': 'th, en;q=0.5',
+      'content-type': 'application/json',
+      'atproto-accept-labelers': 'did:plc:labeler'
+    })
+    expect(headers.Authorization).not.toContain(token)
+
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({
+      error: 'NotFound',
+      message: 'no such actor'
+    })
+    expect(res.headers.get('content-type')).toBe(
+      'application/json; charset=utf-8'
+    )
+    expect(res.headers.get('content-language')).toBe('en')
+    expect(res.headers.get('atproto-content-labelers')).toBe('did:plc:labeler')
+    expect(res.headers.get('atproto-repo-rev')).toBe('3abc')
+    expect(res.headers.get('set-cookie')).toBeNull()
+    expect(res.headers.get('access-control-allow-origin')).toBe('*')
+    expect(res.headers.get('access-control-expose-headers')).toContain(
+      'atproto-content-labelers'
+    )
+  })
+
+  it('never forwards the gateway’s headers, the app’s credentials or any header outside the allowlist', async () => {
+    const { token } = await signIn('proxy-gateway-headers')
+    // What the production gateway adds to every request it passes on.
+    const gateway = {
+      'x-activity-next-gateway': 'gateway-secret-value',
+      'x-activity-next-host': 'pds.llun.social',
+      'x-activity-next-client-ip': '198.51.100.7',
+      cookie: 'site=secret',
+      'x-forwarded-proto': 'forwarded-proto-value',
+      'x-real-ip': '198.51.100.7',
+      'user-agent': 'Bluesky/1.0',
+      dpop: 'dpop-proof-value'
+    }
+    for (const [nsid, method, body] of [
+      ['app.bsky.actor.getProfile', 'GET', undefined],
+      ['app.bsky.notification.updateSeen', 'POST', '{}'],
+      ['com.atproto.moderation.createReport', 'POST', '{}']
+    ] as const) {
+      vi.mocked(safeRemoteFetch).mockClear()
+      const res = await proxy(nsid, {
+        method,
+        token,
+        headers: { ...gateway, accept: 'application/json' },
+        ...(body !== undefined ? { body } : {})
+      })
+      expect(res.status).toBe(200)
+      const [options] = vi.mocked(safeRemoteFetch).mock.calls[0]
+      const sent = options.headers as Record<string, string>
+      expect(
+        Object.keys(sent).every((name) =>
+          [
+            'accept',
+            'accept-language',
+            'content-type',
+            'atproto-accept-labelers',
+            'Authorization'
+          ].includes(name)
+        )
+      ).toBe(true)
+      expect(sent.accept).toBe('application/json')
+      // The only Authorization is this server's service-auth token.
+      expect(sent.Authorization).not.toContain(token)
+      expect(
+        decodeJwt(sent.Authorization.replace(/^Bearer /, '')).payload.lxm
+      ).toBe(nsid)
+      const serialized = JSON.stringify(options)
+      for (const value of Object.values(gateway)) {
+        expect(serialized).not.toContain(value)
+      }
+      expect(serialized).not.toContain(token)
+    }
+  })
+
+  it('answers a non-JSON upstream body as an inert download', async () => {
+    const { token } = await signIn('proxy-non-json')
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+      answer('<script>alert(1)</script>', {
+        headers: { 'content-type': 'text/html' }
+      })
+    )
+    const res = await proxy('app.bsky.feed.getFeed', { token })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('application/octet-stream')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('content-security-policy')).toContain(
+      "default-src 'none'"
+    )
+  })
+
+  it('refuses a body over 2 MiB with 413 before any upstream call', async () => {
+    const { token } = await signIn('proxy-too-large')
+    const res = await proxy('app.bsky.feed.sendInteractions', {
+      method: 'POST',
+      token,
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(PDS_PROXY_MAX_REQUEST_BYTES + 1)
+    })
+    expect(res.status).toBe(413)
+    expect((await res.json()).error).toBe('PayloadTooLarge')
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+
+    const atLimit = await proxy('app.bsky.feed.sendInteractions', {
+      method: 'POST',
+      token,
+      body: 'x'.repeat(PDS_PROXY_MAX_REQUEST_BYTES)
+    })
+    expect(atLimit.status).toBe(200)
+  })
+
+  it('answers 502 UpstreamFailure when the service cannot be reached', async () => {
+    const { token } = await signIn('proxy-upstream-down')
+    vi.mocked(safeRemoteFetch).mockRejectedValueOnce(
+      Object.assign(new Error('connect ECONNREFUSED'), {
+        code: 'ECONNREFUSED'
+      })
+    )
+    const res = await proxy('app.bsky.actor.getProfile', {
+      token,
+      query: '?actor=bob.test'
+    })
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({
+      error: 'UpstreamFailure',
+      message: 'The upstream service could not be reached'
+    })
+  })
+
+  it('registers push only with the configured AppView', async () => {
+    const { token } = await signIn('proxy-push')
+    for (const nsid of [
+      'app.bsky.notification.registerPush',
+      'app.bsky.notification.unregisterPush'
+    ]) {
+      for (const body of [
+        JSON.stringify({ serviceDid: 'did:web:evil.example', token: 't' }),
+        JSON.stringify({ token: 't' }),
+        'not json'
+      ]) {
+        const refused = await proxy(nsid, { method: 'POST', token, body })
+        expect(refused.status).toBe(400)
+        expect((await refused.json()).error).toBe('InvalidRequest')
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+      const ok = await proxy(nsid, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          serviceDid: 'did:web:api.bsky.app',
+          token: 't',
+          platform: 'ios',
+          appId: 'xyz.blueskyweb.app'
+        })
+      })
+      expect(ok.status).toBe(200)
+      vi.mocked(safeRemoteFetch).mockClear()
+    }
+  })
+
+  it('needs a live access token', async () => {
+    const missing = await proxy('app.bsky.actor.getProfile', {})
+    expect(missing.status).toBe(401)
+    expect((await missing.json()).error).toBe('AuthenticationRequired')
+    const garbage = await proxy('app.bsky.actor.getProfile', {
+      token: 'not-a-token'
+    })
+    expect(garbage.status).toBe(400)
+    expect((await garbage.json()).error).toBe('InvalidToken')
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it('rate limits per account before any upstream call', async () => {
+    const { did, token } = await signIn('proxy-rate-limit')
+    const consume = vi
+      .spyOn(database, 'consumeRateLimit')
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 42 })
+    const res = await proxy('app.bsky.actor.getProfile', { token })
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('42')
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+    expect(consume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: expect.stringContaining('pds-proxy:'),
+        limit: PDS_PROXY_RATE_LIMIT,
+        windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
+      })
+    )
+    // The key is a digest, never the DID itself.
+    expect(consume.mock.calls[0][0].key).not.toContain(did)
+  })
+
+  it('spends the account’s budget before reading the body', async () => {
+    const { token } = await signIn('proxy-limit-first')
+    vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSeconds: 9
+    })
+    const res = await proxy('app.bsky.feed.sendInteractions', {
+      method: 'POST',
+      token,
+      body: 'x'.repeat(PDS_PROXY_MAX_REQUEST_BYTES + 1)
+    })
+    expect(res.status).toBe(429)
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it('passes back a 204 or 304 without a body, and answers 502 for a status a response cannot carry', async () => {
+    const { token } = await signIn('proxy-null-body')
+    for (const statusCode of [204, 205, 304]) {
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer('unexpected body', { statusCode })
+      )
+      const res = await proxy('app.bsky.notification.updateSeen', {
+        method: 'POST',
+        token,
+        body: '{}'
+      })
+      expect(res.status).toBe(statusCode)
+      expect(await res.text()).toBe('')
+    }
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+      answer('', { statusCode: 199 })
+    )
+    const odd = await proxy('app.bsky.actor.getProfile', { token })
+    expect(odd.status).toBe(502)
+    expect((await odd.json()).error).toBe('UpstreamFailure')
+  })
+
+  describe('getRecord, listRecords and describeRepo', () => {
+    const foreign = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz'
+    const read = (nsid: string, query: string, token?: string) =>
+      call(getPdsXrpcDispatchEntry('GET', nsid)!.handler!, nsid, {
+        query,
+        ...(token ? { token } : {})
+      })
+
+    it('sends a signed-in getRecord of another server’s repo to the AppView', async () => {
+      const { token } = await signIn('proxy-repo-read')
+      const res = await read(
+        'com.atproto.repo.getRecord',
+        `?repo=${foreign}&collection=app.bsky.feed.post&rkey=3k2a`,
+        token
+      )
+      expect(res.status).toBe(200)
+      expect(fetchCalls().map((options) => options.url)).toEqual([
+        `${APPVIEW}/xrpc/com.atproto.repo.getRecord?repo=${foreign}&collection=app.bsky.feed.post&rkey=3k2a`
+      ])
+    })
+
+    it('answers listRecords and describeRepo of another server’s repo locally', async () => {
+      const { token } = await signIn('proxy-repo-list')
+      for (const [nsid, query] of [
+        [
+          'com.atproto.repo.listRecords',
+          `?repo=${foreign}&collection=app.bsky.graph.list`
+        ],
+        ['com.atproto.repo.describeRepo', `?repo=${foreign}`]
+      ]) {
+        const res = await read(nsid, query, token)
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('RepoNotFound')
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('keeps getRecord local for a repo hosted here, on this or another of the server’s domains', async () => {
+      const { did, handle, token } = await signIn('proxy-repo-local')
+      const other = await hosted('proxy-repo-elsewhere', OTHER_DOMAIN)
+      for (const repo of [did, handle]) {
+        const res = await read(
+          'com.atproto.repo.getRecord',
+          `?repo=${repo}&collection=app.bsky.actor.profile&rkey=self`,
+          token
+        )
+        expect(res.status).not.toBe(502)
+        expect((await res.json()).error).toBe('RecordNotFound')
+      }
+      for (const repo of [other.did, other.handle]) {
+        const res = await read(
+          'com.atproto.repo.getRecord',
+          `?repo=${repo}&collection=app.bsky.actor.profile&rkey=self`,
+          token
+        )
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('RepoNotFound')
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('keeps the public local read without a token or while app sign-in is off', async () => {
+      const { token } = await signIn('proxy-repo-switch')
+      const query = `?repo=${foreign}&collection=app.bsky.feed.post&rkey=3k2a`
+      const anonymous = await read('com.atproto.repo.getRecord', query)
+      expect(anonymous.status).toBe(400)
+      expect((await anonymous.json()).error).toBe('RepoNotFound')
+
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyClientSignIn: false
+      })
+      try {
+        const res = await read('com.atproto.repo.getRecord', query, token)
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('RepoNotFound')
+      } finally {
+        await database.updateServedDomain({
+          domain: TEST_DOMAIN,
+          blueskyClientSignIn: true
+        })
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('checks the token before looking the repo up, with one answer for any refused token', async () => {
+      const local = await hosted('proxy-repo-oracle')
+      const lookups = vi.spyOn(database, 'getPdsRepo')
+      const byHandle = vi.spyOn(database, 'getPdsRepoByHandle')
+      const answers = []
+      for (const repo of [local.did, foreign, local.handle, 'bob.example']) {
+        for (const token of ['not-a-token', 'eyJhbGciOiJIUzI1NiJ9.e30.x']) {
+          const res = await read(
+            'com.atproto.repo.getRecord',
+            `?repo=${repo}&collection=app.bsky.feed.post&rkey=3k2a`,
+            token
+          )
+          answers.push({ status: res.status, body: await res.json() })
+        }
+      }
+      expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1)
+      expect(answers[0]).toEqual({
+        status: 401,
+        body: {
+          error: 'AuthenticationRequired',
+          message: 'Invalid or expired access token'
+        }
+      })
+      expect(lookups).not.toHaveBeenCalled()
+      expect(byHandle).not.toHaveBeenCalled()
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('spends the account’s budget before looking the repo up', async () => {
+      const { token } = await signIn('proxy-repo-limit')
+      vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({
+        allowed: false,
+        retryAfterSeconds: 5
+      })
+      const lookups = vi.spyOn(database, 'getPdsRepo')
+      const res = await read(
+        'com.atproto.repo.getRecord',
+        `?repo=${foreign}&collection=app.bsky.feed.post&rkey=3k2a`,
+        token
+      )
+      expect(res.status).toBe(429)
+      expect(lookups).not.toHaveBeenCalledWith({ did: foreign })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+  })
+})

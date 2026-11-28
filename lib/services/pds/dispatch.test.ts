@@ -8,6 +8,7 @@ import {
   getPdsXrpcDispatchEntry,
   isPdsXrpcCategoryEnabled
 } from './dispatch'
+import { handleServiceProxy } from './serviceProxy'
 
 const PUBLIC_READ_NSIDS = [
   'com.atproto.server.describeServer',
@@ -34,17 +35,25 @@ const SESSION_METHODS: Array<[PdsXrpcHttpMethod, string]> = [
   ['POST', 'com.atproto.server.createAppPassword']
 ]
 
-const PENDING_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
+const SERVED_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
   ['GET', 'com.atproto.server.getServiceAuth', 'session'],
   ['GET', 'com.atproto.server.checkAccountStatus', 'session'],
+  ['POST', 'com.atproto.server.createAccount', 'session'],
+  ['POST', 'com.atproto.server.deactivateAccount', 'session'],
+  ['POST', 'com.atproto.identity.updateHandle', 'session'],
+  ['GET', 'com.atproto.identity.getRecommendedDidCredentials', 'session'],
   ['GET', 'com.atproto.identity.resolveHandle', 'authed-read'],
   ['GET', 'app.bsky.actor.getPreferences', 'authed-read'],
+  ['POST', 'app.bsky.actor.putPreferences', 'authed-read'],
+  ['POST', 'com.atproto.moderation.createReport', 'proxy']
+]
+
+const PENDING_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
   ['POST', 'com.atproto.repo.createRecord', 'write'],
   ['POST', 'com.atproto.repo.putRecord', 'write'],
   ['POST', 'com.atproto.repo.deleteRecord', 'write'],
   ['POST', 'com.atproto.repo.applyWrites', 'write'],
-  ['POST', 'com.atproto.repo.uploadBlob', 'write'],
-  ['POST', 'app.bsky.actor.putPreferences', 'write']
+  ['POST', 'com.atproto.repo.uploadBlob', 'write']
 ]
 
 describe('PDS XRPC dispatch table', () => {
@@ -60,6 +69,15 @@ describe('PDS XRPC dispatch table', () => {
     for (const [method, nsid] of SESSION_METHODS) {
       const entry = getPdsXrpcDispatchEntry(method, nsid)
       expect(entry?.category).toBe('session')
+      expect(entry?.handler).not.toBeNull()
+    }
+  })
+
+  it('resolves the account, preference and report methods to their category with a handler', () => {
+    for (const [method, nsid, category] of SERVED_METHODS) {
+      const entry = getPdsXrpcDispatchEntry(method, nsid)
+      expect(entry?.method).toBe(method)
+      expect(entry?.category).toBe(category)
       expect(entry?.handler).not.toBeNull()
     }
   })
@@ -107,7 +125,7 @@ describe('PDS XRPC dispatch table', () => {
     ).toBeNull()
   })
 
-  it('routes app.bsky.* and chat.bsky.* to the generic proxy entry', () => {
+  it('routes app.bsky.* and chat.bsky.* to the proxy handler', () => {
     for (const prefix of PDS_XRPC_PROXY_NSID_PREFIXES) {
       for (const method of ['GET', 'POST'] as const) {
         const entry = getPdsXrpcDispatchEntry(
@@ -115,7 +133,7 @@ describe('PDS XRPC dispatch table', () => {
           `${prefix}feed.getTimeline`
         )
         expect(entry?.category).toBe('proxy')
-        expect(entry?.handler).toBeNull()
+        expect(entry?.handler).toBe(handleServiceProxy)
       }
     }
   })
@@ -126,7 +144,7 @@ describe('PDS XRPC dispatch table', () => {
     ).toBe('authed-read')
     expect(
       getPdsXrpcDispatchEntry('POST', 'app.bsky.actor.putPreferences')?.category
-    ).toBe('write')
+    ).toBe('authed-read')
   })
 
   it('enables public reads always and other categories only while the domain switch is on', async () => {
