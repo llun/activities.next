@@ -109,6 +109,102 @@ describe('an account-owned Bluesky actor is not a local profile', () => {
     expect(await ids({ remote: true })).not.toContain(LOCAL_ID)
   })
 
+  // Decision: the Bluesky actor stays out of Admin › Accounts for now. Every
+  // filter that reads the account must leave it out, whatever its account's
+  // state, and its admin record shows no account.
+  describe('Admin › Accounts account filters', () => {
+    const adminIds = async (
+      params: Parameters<typeof database.getAdminAccounts>[0]
+    ) =>
+      (await database.getAdminAccounts(params)).map((record) => record.actor.id)
+    let activeOwnedId: string
+    let disabledOwnedId: string
+
+    beforeAll(async () => {
+      await db
+        .insertInto('accounts')
+        .values([
+          {
+            id: 'acct-active',
+            email: 'active@llun.test',
+            approvedAt: new Date(1_000_000)
+          },
+          {
+            id: 'acct-disabled',
+            email: 'disabled@llun.test',
+            approvedAt: new Date(1_000_000),
+            disabledAt: new Date(1_500_000)
+          }
+        ])
+        .execute()
+      activeOwnedId = (
+        await storeOwnedBlueskyActor(database, db, {
+          key: 'adminactive',
+          accountId: 'acct-active'
+        })
+      ).actorId
+      disabledOwnedId = (
+        await storeOwnedBlueskyActor(database, db, {
+          key: 'admindisabled',
+          accountId: 'acct-disabled'
+        })
+      ).actorId
+      await db
+        .insertInto('sessions')
+        .values({
+          id: 'session-maya',
+          accountId: ACCOUNT_ID,
+          actorId: LOCAL_ID,
+          token: 'session-maya-token',
+          ipAddress: '192.0.2.10'
+        })
+        .execute()
+    })
+
+    it('active', async () => {
+      expect(await adminIds({ active: true })).not.toContain(activeOwnedId)
+    })
+
+    it('disabled', async () => {
+      expect(await adminIds({ disabled: true })).not.toContain(disabledOwnedId)
+    })
+
+    it('staff', async () => {
+      const ids = await adminIds({ staff: true })
+      expect(ids).toContain(LOCAL_ID)
+      expect(ids).not.toContain(blueskyActorId)
+    })
+
+    it('email', async () => {
+      const ids = await adminIds({ email: 'maya@llun' })
+      expect(ids).toContain(LOCAL_ID)
+      expect(ids).not.toContain(blueskyActorId)
+    })
+
+    it('ip', async () => {
+      const ids = await adminIds({ ip: '192.0.2.10' })
+      expect(ids).toContain(LOCAL_ID)
+      expect(ids).not.toContain(blueskyActorId)
+    })
+
+    it('its admin record shows no account', async () => {
+      expect(
+        (await database.getAdminAccount({ actorId: blueskyActorId }))?.account
+      ).toBeNull()
+      const records = await database.getAdminAccountRecords({
+        actorIds: [blueskyActorId, LOCAL_ID]
+      })
+      const accountOf = (id: string) =>
+        records.find((record) => record.actor.id === id)?.account?.id ?? null
+      expect(accountOf(blueskyActorId)).toBeNull()
+      expect(accountOf(LOCAL_ID)).toBe(ACCOUNT_ID)
+      const remote = await database.getAdminAccounts({ remote: true })
+      expect(
+        remote.find((record) => record.actor.id === blueskyActorId)?.account
+      ).toBeNull()
+    })
+  })
+
   it('is never the instance contact account', async () => {
     expect(await database.getInstanceAdminActorId()).toBe(LOCAL_ID)
   })
