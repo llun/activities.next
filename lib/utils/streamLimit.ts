@@ -131,7 +131,8 @@ export const readUnknownBodyToBufferWithLimit = async (
 }
 
 export const readResponseArrayBufferWithLimit = async (
-  response: Response,
+  // A Request's body reads the same way (an inbound upload).
+  response: Pick<Response, 'headers' | 'body' | 'arrayBuffer'>,
   maxBytes = SAFE_DOWNLOAD_MAX_BYTES,
   label = 'Response body'
 ): Promise<ArrayBuffer> => {

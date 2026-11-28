@@ -278,3 +278,21 @@ export const recordPdsLoginFailure = async (
     })
   }
 }
+
+// Signed-in Bluesky app calls a PDS forwards to another service (AppView,
+// chat, moderation): per account, so one session cannot spend the server's
+// outbound budget, and checked before any upstream request.
+export const PDS_PROXY_RATE_LIMIT = 3000
+export const PDS_PROXY_RATE_LIMIT_WINDOW_MS = 5 * 60_000
+
+/** Consumes one proxied call for the signed-in account `did`. */
+export const consumePdsProxyRateLimit = (
+  database: Database,
+  did: string
+): Promise<RateLimitConsumeResult> =>
+  database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-proxy:${digestClientKey(did)}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_PROXY_RATE_LIMIT,
+    windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
+  })

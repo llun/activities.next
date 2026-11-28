@@ -31,6 +31,7 @@ import type {
   PdsPreferences,
   PdsRecord,
   PdsRepo,
+  PdsRepoContentCounts,
   PdsRepoStatus,
   PdsSession,
   PutPdsBlocksParams,
@@ -1201,6 +1202,37 @@ export const countPdsBlobReferences = async (
 }
 
 /**
+ * How much of `did`'s repo this server holds: its blocks, indexed records,
+ * the distinct blobs its records reference, and the blobs stored.
+ */
+export const countPdsRepoContents = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<PdsRepoContentCounts> => {
+  const count = async (
+    table: 'pds_blocks' | 'pds_records' | 'pds_blobs'
+  ): Promise<number> => {
+    const row = await db
+      .selectFrom(table)
+      .select(sql<number>`count(*)`.as('count'))
+      .where('did', '=', did)
+      .executeTakeFirst()
+    return Number(row?.count ?? 0)
+  }
+  const expected = await db
+    .selectFrom('pds_record_blobs')
+    .select(sql<number>`count(distinct ${sql.ref('blobCid')})`.as('count'))
+    .where('did', '=', did)
+    .executeTakeFirst()
+  return {
+    blocks: await count('pds_blocks'),
+    records: await count('pds_records'),
+    expectedBlobs: Number(expected?.count ?? 0),
+    importedBlobs: await count('pds_blobs')
+  }
+}
+
+/**
  * Atomically initializes a new PDS repo: inserts `pds_repos` with its initial
  * head, writes the initial commit + MST blocks, and appends the initial events
  * (`identity`, `account`, `commit`) in order.
@@ -1797,6 +1829,7 @@ export const pdsQueries = {
   deletePdsRecordBlobs,
   getPdsRecordBlobs,
   countPdsBlobReferences,
+  countPdsRepoContents,
   initializePdsRepo,
   commitPdsRepoWrite,
   deletePdsRepoData,

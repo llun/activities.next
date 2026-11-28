@@ -1,0 +1,479 @@
+import type { Keypair } from '@atproto/crypto'
+import { isValidDid, isValidHandle } from '@atproto/syntax'
+
+import {
+  getBlueskyAppViewDid,
+  getBlueskyAppViewUrl,
+  getBlueskyChatDid,
+  getBlueskyChatUrl,
+  getBlueskyModerationDid,
+  getBlueskyModerationUrl
+} from '@/lib/config/blueskyPds'
+import { getDatabase } from '@/lib/database'
+import type { Database } from '@/lib/database/types'
+import { logger } from '@/lib/utils/logger'
+import {
+  StreamByteLimitError,
+  readResponseArrayBufferWithLimit
+} from '@/lib/utils/streamLimit'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
+
+import {
+  getPdsBearerToken,
+  pdsAuthErrorResponse,
+  requirePdsAccessAuth
+} from './bearerAuth'
+import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
+import {
+  PdsExpiredTokenError,
+  PdsInvalidTokenError,
+  PdsRepoNotFoundError,
+  PdsSessionKeysMissingError
+} from './errors'
+import { isPdsClientSignInEnabled } from './hostingPolicy'
+import { loadPdsSigningKey } from './keys'
+import { handlePublicReadXrpc } from './publicRead'
+import { consumePdsProxyRateLimit } from './rateLimit'
+import { resolvePdsRepoDidForDomain } from './reads'
+import { fetchAtprotoService } from './serviceAuth'
+import {
+  XRPC_BLOB_CSP,
+  xrpcErrorFromThrown,
+  xrpcErrorResponse,
+  xrpcMethodNotImplementedResponse,
+  xrpcPassThroughResponse,
+  xrpcRateLimitExceededResponse
+} from './xrpc'
+
+// The services a signed-in Bluesky app reaches through its PDS. An allowlist:
+// each NSID maps to one configured service (DID and https origin from
+// configuration, never a DID document), and an `atproto-proxy` header may
+// only name that same service.
+
+export const PDS_PROXY_MAX_REQUEST_BYTES = 2 * 1024 * 1024
+export const PDS_PROXY_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+export const PDS_PROXY_TIMEOUT_MS = 15_000
+
+// The only request headers forwarded, built from this list and never by
+// copying the request's: not the client's Authorization, Cookie, Host,
+// X-Forwarded-*, nor the production gateway's X-Activity-Next-Gateway (a
+// secret), X-Activity-Next-Host or X-Activity-Next-Client-IP.
+export const PDS_PROXY_FORWARDED_REQUEST_HEADERS = [
+  'accept',
+  'accept-language',
+  'content-type',
+  'atproto-accept-labelers'
+] as const
+
+// The upstream response headers passed back besides `Content-Type`.
+export const PDS_PROXY_RETURNED_RESPONSE_HEADERS = [
+  'content-language',
+  'atproto-content-labelers',
+  'atproto-repo-rev'
+] as const
+
+// The one repo read a signed-in app makes of another server's repo through
+// its PDS (quote posts, lists, starter packs); listRecords and describeRepo
+// stay local.
+const FOREIGN_REPO_READ_NSID = 'com.atproto.repo.getRecord'
+
+const PUSH_NSIDS = new Set([
+  'app.bsky.notification.registerPush',
+  'app.bsky.notification.unregisterPush'
+])
+
+export type PdsProxyService = {
+  /** `<did>#<service id>`, the only `atproto-proxy` value accepted. */
+  ref: string
+  /** The DID part: service-auth tokens' `aud`. */
+  did: string
+  origin: string
+  /** Only a privileged app password's session may call it. */
+  privileged: boolean
+}
+
+const service = (
+  configuredDid: string,
+  serviceId: string,
+  origin: string,
+  privileged = false
+): PdsProxyService => {
+  const ref = configuredDid.includes('#')
+    ? configuredDid
+    : `${configuredDid}#${serviceId}`
+  return { ref, did: ref.split('#')[0], origin, privileged }
+}
+
+export const getPdsAppViewService = (): PdsProxyService =>
+  service(getBlueskyAppViewDid(), 'bsky_appview', getBlueskyAppViewUrl())
+
+export const getPdsChatService = (): PdsProxyService =>
+  service(getBlueskyChatDid(), 'bsky_chat', getBlueskyChatUrl(), true)
+
+export const getPdsModerationService = (): PdsProxyService =>
+  service(
+    getBlueskyModerationDid(),
+    'atproto_labeler',
+    getBlueskyModerationUrl()
+  )
+
+/** The service `nsid` is forwarded to, or null when it is not proxied. */
+export const getPdsProxyService = (nsid: string): PdsProxyService | null => {
+  if (nsid.startsWith('chat.bsky.')) return getPdsChatService()
+  if (nsid === 'com.atproto.moderation.createReport') {
+    return getPdsModerationService()
+  }
+  if (nsid.startsWith('app.bsky.') || nsid === FOREIGN_REPO_READ_NSID) {
+    return getPdsAppViewService()
+  }
+  return null
+}
+
+export const xrpcInternalErrorResponse = (isHead = false): Response =>
+  xrpcErrorResponse({
+    error: 'InternalServerError',
+    message: 'Internal Server Error',
+    status: 500,
+    isHead
+  })
+
+const invalidRequest = (message: string, isHead = false) =>
+  xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400, isHead })
+
+/** The repo's signing key, which signs its service-auth tokens. */
+export const loadPdsRepoKeypair = async (
+  database: Database,
+  did: string
+): Promise<Keypair> => {
+  const signingKey = await database.getPdsRepoSigningKey({ did })
+  if (!signingKey) throw new PdsInvalidTokenError()
+  return loadPdsSigningKey({ did, signingKey })
+}
+
+const headerValue = (
+  headers: Record<string, string | string[] | undefined>,
+  name: string
+): string | undefined => {
+  const value = headers[name]
+  return Array.isArray(value) ? value.join(', ') : value
+}
+
+// What goes back with an upstream body: JSON keeps its type, anything else is
+// an inert download.
+const passBackHeaders = (
+  upstream: Record<string, string | string[] | undefined>,
+  hasBody: boolean
+): Headers => {
+  const headers = new Headers()
+  const contentType = headerValue(upstream, 'content-type')
+    ?.replace(/[\r\n]+/g, '')
+    .trim()
+  if (
+    contentType &&
+    contentType.split(';')[0].trim().toLowerCase() === 'application/json'
+  ) {
+    headers.set('Content-Type', contentType)
+  } else if (hasBody) {
+    headers.set('Content-Type', 'application/octet-stream')
+    headers.set('Content-Security-Policy', XRPC_BLOB_CSP)
+  }
+  for (const name of PDS_PROXY_RETURNED_RESPONSE_HEADERS) {
+    const value = headerValue(upstream, name)?.replace(/[\r\n]+/g, '')
+    if (value) headers.set(name, value)
+  }
+  return headers
+}
+
+const upstreamFailure = (isHead: boolean) =>
+  xrpcErrorResponse({
+    error: 'UpstreamFailure',
+    message: 'The upstream service could not be reached',
+    status: 502,
+    isHead
+  })
+
+/**
+ * Forwards the XRPC call `nsid` to `origin` and answers with what it answered:
+ * its status, body and the allowed headers. `auth` adds a service-auth token
+ * for the method; a transport or SSRF refusal answers 502 `UpstreamFailure`.
+ */
+export const forwardPdsXrpc = async ({
+  req,
+  origin,
+  nsid,
+  method,
+  search,
+  bodyBytes,
+  auth,
+  isHead
+}: {
+  req: Request
+  origin: string
+  nsid: string
+  method: 'GET' | 'POST'
+  /** The query string, `?…` or empty. */
+  search: string
+  bodyBytes?: Uint8Array
+  auth?: {
+    keypair: Pick<Keypair, 'sign'>
+    iss: string
+    aud: string
+    lxm: string
+  }
+  isHead: boolean
+}): Promise<Response> => {
+  const headers: Record<string, string> = {}
+  for (const name of PDS_PROXY_FORWARDED_REQUEST_HEADERS) {
+    const value = req.headers.get(name)
+    if (value !== null) headers[name] = value
+  }
+  // shortcut: the body comes back as UTF-8 text, so a binary (non-JSON)
+  // answer is altered; no proxied method answers one yet. Stream it raw when
+  // one does.
+  let result
+  try {
+    result = await fetchAtprotoService({
+      origin,
+      path: `/xrpc/${nsid}${search}`,
+      method,
+      headers,
+      ...(bodyBytes !== undefined ? { bodyBytes } : {}),
+      ...(auth ? { auth } : {}),
+      maxBodyBytes: PDS_PROXY_MAX_RESPONSE_BYTES,
+      timeoutInMilliseconds: PDS_PROXY_TIMEOUT_MS
+    })
+  } catch (error) {
+    logger.warn({
+      message: 'Bluesky app call to an upstream service failed',
+      nsid,
+      origin,
+      err: toLoggableError(error)
+    })
+    return upstreamFailure(isHead)
+  }
+  // A Response carries 200-599 only; anything else from upstream is a failure.
+  if (result.statusCode < 200 || result.statusCode > 599) {
+    return upstreamFailure(isHead)
+  }
+  return xrpcPassThroughResponse({
+    status: result.statusCode,
+    body: result.body,
+    headers: passBackHeaders(result.headers, result.body !== ''),
+    isHead
+  })
+}
+
+/**
+ * A POST body of at most `PDS_PROXY_MAX_REQUEST_BYTES`, or null when it is
+ * larger.
+ */
+export const readPdsRequestBody = async (
+  req: Request,
+  maxBytes = PDS_PROXY_MAX_REQUEST_BYTES
+): Promise<Uint8Array | null> => {
+  try {
+    return new Uint8Array(
+      await readResponseArrayBufferWithLimit(req, maxBytes, 'Request body')
+    )
+  } catch (error) {
+    if (error instanceof StreamByteLimitError) return null
+    throw error
+  }
+}
+
+// registerPush and unregisterPush name the push service in their body; only
+// the configured AppView's may be told about this account's devices.
+const namesAppViewPushService = (bodyBytes: Uint8Array): boolean => {
+  try {
+    const body = JSON.parse(Buffer.from(bodyBytes).toString('utf8')) as unknown
+    return (
+      typeof body === 'object' &&
+      body !== null &&
+      (body as { serviceDid?: unknown }).serviceDid ===
+        getPdsAppViewService().did
+    )
+  } catch {
+    return false
+  }
+}
+
+type PdsSession = Awaited<ReturnType<typeof requirePdsAccessAuth>>
+
+// The request's live session, or the response that refuses it.
+const authenticate = async (
+  database: Database,
+  { req, pdsDomain, isHead }: PdsXrpcHandlerContext
+): Promise<PdsSession | Response> => {
+  try {
+    return await requirePdsAccessAuth(database, req, pdsDomain)
+  } catch (error) {
+    return pdsAuthErrorResponse(error, isHead)
+  }
+}
+
+// Spends one call of the account's budget, or answers 429.
+const consumeLimit = async (
+  database: Database,
+  did: string,
+  isHead: boolean
+): Promise<Response | null> => {
+  const limit = await consumePdsProxyRateLimit(database, did)
+  return limit.allowed
+    ? null
+    : xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+}
+
+// The proxy for a session whose budget is already spent for this call.
+const proxyForSession = async (
+  { req, pdsDomain, nsid, isHead }: PdsXrpcHandlerContext,
+  database: Database,
+  session: PdsSession
+): Promise<Response> => {
+  const target = getPdsProxyService(nsid)
+  if (!target) return xrpcMethodNotImplementedResponse(isHead)
+
+  const proxyHeader = req.headers.get('atproto-proxy')
+  if (proxyHeader !== null && proxyHeader.trim() !== target.ref) {
+    return invalidRequest(
+      `${nsid} can only be sent to ${target.ref} through this server`,
+      isHead
+    )
+  }
+  // The live app password's setting, never the token's scope claim.
+  if (target.privileged && !session.privileged) {
+    return xrpcErrorResponse({
+      error: 'InvalidToken',
+      message: `Bad token method: this app password can't use direct messages. Create one with "Allow direct messages" in Settings › Other networks on ${pdsDomain.domain}.`,
+      status: 400,
+      isHead
+    })
+  }
+
+  const method = req.method === 'POST' ? 'POST' : 'GET'
+  let bodyBytes: Uint8Array | undefined
+  if (method === 'POST') {
+    const body = await readPdsRequestBody(req)
+    if (!body) {
+      return xrpcErrorResponse({
+        error: 'PayloadTooLarge',
+        message: `Request body is larger than ${PDS_PROXY_MAX_REQUEST_BYTES} bytes`,
+        status: 413
+      })
+    }
+    if (PUSH_NSIDS.has(nsid) && !namesAppViewPushService(body)) {
+      return invalidRequest(`serviceDid must be ${getPdsAppViewService().did}`)
+    }
+    bodyBytes = body
+  }
+
+  const url = req.nextUrl ?? new URL(req.url)
+  return forwardPdsXrpc({
+    req,
+    origin: target.origin,
+    nsid,
+    method,
+    // Procedures can take parameters too (app.bsky.video.uploadVideo does).
+    search: url.search,
+    ...(bodyBytes !== undefined ? { bodyBytes } : {}),
+    auth: {
+      keypair: await loadPdsRepoKeypair(database, session.did),
+      iss: session.did,
+      aud: target.did,
+      lxm: nsid
+    },
+    isHead
+  })
+}
+
+/**
+ * The `proxy` category: `app.bsky.*` to the AppView, `chat.bsky.*` to the chat
+ * service (privileged app passwords only), `createReport` to the moderation
+ * service, each with a 60-second service-auth token for the method. The
+ * account's budget is spent before the body is read or anything is checked.
+ */
+export const handleServiceProxy: PdsXrpcHandler = async (context) => {
+  const { isHead } = context
+  const database = getDatabase()
+  if (!database) return xrpcInternalErrorResponse(isHead)
+  const session = await authenticate(database, context)
+  if (session instanceof Response) return session
+  try {
+    return (
+      (await consumeLimit(database, session.did, isHead)) ??
+      (await proxyForSession(context, database, session))
+    )
+  } catch (error) {
+    return xrpcErrorFromThrown(error, isHead)
+  }
+}
+
+// Whether `repo` (a DID or handle) names a repo this server hosts, on any
+// domain and in any state: those keep the local answer and are never sent to
+// the AppView (which would only ask this server back).
+const isHostedRepo = async (
+  database: Database,
+  repo: string,
+  domain: string
+): Promise<boolean> => {
+  if (isValidDid(repo))
+    return (await database.getPdsRepo({ did: repo })) !== null
+  // An invalid identifier gets the local read's InvalidRequest.
+  if (!isValidHandle(repo)) return true
+  if (await database.getPdsRepoByHandle({ handle: repo })) return true
+  try {
+    await resolvePdsRepoDidForDomain(database, { repo, domain })
+    return true
+  } catch (error) {
+    if (error instanceof PdsRepoNotFoundError) return false
+    throw error
+  }
+}
+
+// Any refused token on a repo read is one answer, so the read says nothing
+// about which repos are hosted here. An expired token keeps ExpiredToken,
+// which apps refresh on, and missing session keys stay the server's 500.
+const repoReadAuthFailure = (error: unknown, isHead: boolean): Response =>
+  error instanceof PdsExpiredTokenError ||
+  error instanceof PdsSessionKeysMissingError
+    ? pdsAuthErrorResponse(error, isHead)
+    : xrpcErrorResponse({
+        error: 'AuthenticationRequired',
+        message: 'Invalid or expired access token',
+        status: 401,
+        isHead
+      })
+
+/**
+ * `com.atproto.repo.getRecord`: the public local read for a repo hosted here,
+ * and for anyone without a bearer token; a signed-in app asking about another
+ * server's repo goes to the AppView, as the reference PDS does. With a bearer
+ * token the session is checked (and its budget spent) before any lookup of
+ * the repo.
+ */
+export const handleRepoReadXrpc: PdsXrpcHandler = async (context) => {
+  const { req, pdsDomain, isHead } = context
+  const repo = (req.nextUrl ?? new URL(req.url)).searchParams.get('repo')
+  if (!repo || !getPdsBearerToken(req)) return handlePublicReadXrpc(context)
+  const database = getDatabase()
+  if (!database) return xrpcInternalErrorResponse(isHead)
+  try {
+    // The domain's switch, the same for every repo: off keeps S1's read.
+    if (!(await isPdsClientSignInEnabled(database, pdsDomain.domain))) {
+      return handlePublicReadXrpc(context)
+    }
+    let session: PdsSession
+    try {
+      session = await requirePdsAccessAuth(database, req, pdsDomain)
+    } catch (error) {
+      return repoReadAuthFailure(error, isHead)
+    }
+    const limited = await consumeLimit(database, session.did, isHead)
+    if (limited) return limited
+    if (await isHostedRepo(database, repo, pdsDomain.domain)) {
+      return handlePublicReadXrpc(context)
+    }
+    return await proxyForSession(context, database, session)
+  } catch (error) {
+    return xrpcErrorFromThrown(error, isHead)
+  }
+}
