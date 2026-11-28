@@ -1,4 +1,4 @@
-import { type Config, getConfig } from '@/lib/config'
+import { getConfig } from '@/lib/config'
 import type {
   DomainCheckResult,
   LocalActorOnDomain,
@@ -15,10 +15,7 @@ import {
   getResolvedServerSettings,
   getServerSettingsView
 } from '@/lib/services/serverSettings'
-import {
-  getServedAuthority,
-  normalizeServedDomainChoice
-} from '@/lib/utils/host'
+import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import type {
   AddDomainError,
@@ -30,50 +27,11 @@ import type {
 } from './adminDomainTypes'
 import { checkDomainReachability } from './domainCheck'
 import { invalidateDomainIdentityCache } from './domainIdentityCache'
+import { type EnvDomains, getEnvDomainKind, getEnvDomains } from './envDomains'
 import { refreshServedDomainsAfterWrite } from './servedDomainSnapshot'
 
-type EnvDomainConfig = Pick<Config, 'host' | 'trustedHosts'>
-
-export type EnvDomains = {
-  // ACTIVITIES_HOST, normalised as a trusted host is; null when it names none.
-  primary: string | null
-  // The concrete ACTIVITIES_TRUSTED_HOSTS entries, normalised, primary excluded.
-  trusted: string[]
-  // The wildcard ACTIVITIES_TRUSTED_HOSTS entries, as written.
-  wildcards: string[]
-}
-
-/** The domains the environment configures, split the way the admin page shows them. */
-export const getEnvDomains = (
-  config: EnvDomainConfig = getConfig()
-): EnvDomains => {
-  const primary = normalizeServedDomainChoice(getServedAuthority(config.host))
-  const trusted: string[] = []
-  const wildcards: string[] = []
-  for (const raw of config.trustedHosts ?? []) {
-    const rule = raw.trim()
-    if (!rule) continue
-    if (rule.includes('*')) {
-      wildcards.push(rule)
-      continue
-    }
-    const domain = normalizeServedDomainChoice(getServedAuthority(rule))
-    if (domain && domain !== primary && !trusted.includes(domain)) {
-      trusted.push(domain)
-    }
-  }
-  return { primary, trusted, wildcards }
-}
-
-/** Whether a normalised domain is the primary, a concrete trusted host, or neither (null). */
-export const getEnvDomainKind = (
-  domain: string,
-  env: EnvDomains = getEnvDomains()
-): 'primary' | 'env' | null => {
-  if (env.primary === domain) return 'primary'
-  if (env.trusted.includes(domain)) return 'env'
-  return null
-}
+export { getEnvDomainKind, getEnvDomains }
+export type { EnvDomains }
 
 const toAdminDomain = (
   row: ServedDomainData,
@@ -105,6 +63,9 @@ const emptyRow = (domain: string): ServedDomainData => ({
   signupsOpen: false,
   allowedEmails: [],
   allowExistingUsers: false,
+  blueskyHostingPolicy: null,
+  blueskyHostingAllowEmails: null,
+  blueskyHostingAllowActors: null,
   lastCheckedAt: null,
   lastCheckStatus: null,
   lastCheckResult: null,
@@ -169,7 +130,8 @@ export const getAdminDomainList = async (
  * One domain's page, with its own identity and policies; null when the domain
  * is neither in the env nor a row. On the primary, description, contact email
  * and policies are null (it uses the server's, Admin › Server settings); its name
- * mirrors the server's name.
+ * mirrors the server's name. Its Bluesky hosting setting is its own, so it
+ * comes from the row like any other domain's.
  */
 export const getAdminDomain = async (
   database: Database,
@@ -180,19 +142,26 @@ export const getAdminDomain = async (
   const { domains } = await getAdminDomainList(database)
   const item = domains.find((entry) => entry.domain === normalized)
   if (!item) return null
-  const row =
-    item.source === 'primary'
-      ? null
-      : await database.getServedDomainWithPolicies({ domain: normalized })
+  const row = await database.getServedDomainWithPolicies({
+    domain: normalized
+  })
+  const isPrimary = item.source === 'primary'
   return {
     ...item,
-    description: row?.description ?? null,
-    contactEmail: row?.contactEmail ?? null,
-    termsOfService: row?.termsOfService ?? null,
-    privacyPolicy: row?.privacyPolicy ?? null,
-    termsOfServiceUpdatedAt: row?.termsOfServiceUpdatedAt ?? null,
-    privacyPolicyUpdatedAt: row?.privacyPolicyUpdatedAt ?? null,
-    disabledFeatures: row?.disabledFeatures ?? []
+    description: isPrimary ? null : (row?.description ?? null),
+    contactEmail: isPrimary ? null : (row?.contactEmail ?? null),
+    termsOfService: isPrimary ? null : (row?.termsOfService ?? null),
+    privacyPolicy: isPrimary ? null : (row?.privacyPolicy ?? null),
+    termsOfServiceUpdatedAt: isPrimary
+      ? null
+      : (row?.termsOfServiceUpdatedAt ?? null),
+    privacyPolicyUpdatedAt: isPrimary
+      ? null
+      : (row?.privacyPolicyUpdatedAt ?? null),
+    disabledFeatures: isPrimary ? [] : (row?.disabledFeatures ?? []),
+    blueskyHostingPolicy: row?.blueskyHostingPolicy ?? null,
+    blueskyHostingAllowEmails: row?.blueskyHostingAllowEmails ?? null,
+    blueskyHostingAllowActors: row?.blueskyHostingAllowActors ?? null
   }
 }
 
@@ -365,12 +334,31 @@ const policyValues = (
     : { privacyPolicy: next, privacyPolicyUpdatedAt: updatedAt }
 }
 
+const HOSTING_KEYS = [
+  'blueskyHostingPolicy',
+  'blueskyHostingAllowEmails',
+  'blueskyHostingAllowActors'
+] as const
+
+const hasHostingFields = (patch: AdminDomainSettingsPatch) =>
+  HOSTING_KEYS.some((key) => patch[key] !== undefined)
+
+// The primary's sign-ups, identity and policies are Admin › Server settings,
+// but its Bluesky hosting setting is its own: a patch carrying only that is
+// saved on its row like any other domain's.
+const isHostingOnlyPatch = (patch: AdminDomainSettingsPatch) =>
+  hasHostingFields(patch) &&
+  !Object.entries(patch).some(
+    ([key, value]) =>
+      value !== undefined && !(HOSTING_KEYS as readonly string[]).includes(key)
+  )
+
 /**
- * Saves a domain's Registrations, Identity or Policies box: whatever `patch`
- * carries, the rest stays. Null on an identity or policy field means "Same as
- * server". A concrete env domain gets a row the first time (stored off: its
- * trust comes from the env, never from the row). The primary's settings are
- * Admin › Server settings.
+ * Saves a domain's Registrations, Identity, Policies or Bluesky hosting box:
+ * whatever `patch` carries, the rest stays. Null on an identity or policy
+ * field means "Same as server". A concrete env domain gets a row the first
+ * time (stored off: its trust comes from the env, never from the row). The
+ * primary's other settings are Admin › Server settings.
  */
 export const updateDomainSettings = async (
   database: Database,
@@ -378,9 +366,11 @@ export const updateDomainSettings = async (
   patch: AdminDomainSettingsPatch
 ): Promise<UpdateDomainSettingsResult> => {
   const kind = getEnvDomainKind(domain)
-  if (kind === 'primary') return { type: 'primary' }
+  if (kind === 'primary' && !isHostingOnlyPatch(patch)) {
+    return { type: 'primary' }
+  }
   const existing = await database.getServedDomainWithPolicies({ domain })
-  if (!existing && kind !== 'env') return { type: 'not-found' }
+  if (!existing && kind === null) return { type: 'not-found' }
 
   const now = Date.now()
   const values = {
@@ -403,6 +393,15 @@ export const updateDomainSettings = async (
       : null),
     ...(patch.disabledFeatures !== undefined
       ? { disabledFeatures: patch.disabledFeatures }
+      : null),
+    ...(patch.blueskyHostingPolicy !== undefined
+      ? { blueskyHostingPolicy: patch.blueskyHostingPolicy }
+      : null),
+    ...(patch.blueskyHostingAllowEmails !== undefined
+      ? { blueskyHostingAllowEmails: patch.blueskyHostingAllowEmails }
+      : null),
+    ...(patch.blueskyHostingAllowActors !== undefined
+      ? { blueskyHostingAllowActors: patch.blueskyHostingAllowActors }
       : null),
     ...policyValues(
       'termsOfService',
@@ -427,7 +426,8 @@ export const updateDomainSettings = async (
       await database.updateServedDomain({ domain, ...values })
     }
   }
-  // Identity writes change no trust, so the snapshot needs no refresh.
+  // Identity and hosting writes change no trust, so the snapshot needs no
+  // refresh: the hosted-account checks read the domain's row directly.
   invalidateDomainIdentityCache(database)
   const updated = await getAdminDomain(database, domain)
   return updated ? { type: 'updated', domain: updated } : { type: 'not-found' }
