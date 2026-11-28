@@ -1,0 +1,19 @@
+lib/services/pds/sessions.ts
+  s_23ddbfcccb564f::t_a26a36c6d092c4 255-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "989ee1dff3ed605eb2fb7bc1906f0cdad452359b",
+  "prompts": {},
+  "sessions": {
+    "s_23ddbfcccb564f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a328740c451c97d31",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
