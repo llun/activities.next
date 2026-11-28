@@ -1,0 +1,26 @@
+lib/services/pds/appPasswords.ts
+  s_f193227df3df34::t_1f07cddb2178fe 136-139,151-157
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_d91b2bd4fed629 1527-1529,1539-1559,1561-1563,1565-1569
+  s_f193227df3df34::t_84b1dfa05a0ae4 1560,1564
+lib/services/pds/appPasswords.test.ts
+  s_f193227df3df34::t_8eee15fc14e0e5 1,243-289
+  s_f193227df3df34::t_1f07cddb2178fe 105,133-135,139
+  s_f193227df3df34::t_77c7267540fd4d 290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0adfeaaa6fc6e8cada93fe443763107290b456d3",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
