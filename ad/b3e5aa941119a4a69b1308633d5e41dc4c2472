@@ -1,0 +1,123 @@
+lib/database/domains/account/ownedBlueskyActorIsNotLocal.test.ts
+  s_f193227df3df34::t_76f62df076310f 1-193
+  s_f193227df3df34::t_f669ba1e5ad93b 194-195
+lib/actions/ownedBlueskyActorAlerts.test.ts
+  s_f193227df3df34::t_c3263d608a326f 1-77,83-87,99,106,108,111
+  s_f193227df3df34::t_b244e5f276023a 78-82,88-98,100-105,107,109-110,112-136
+app/(timeline)/[actor]/albums/[id]/page.tsx
+  s_f193227df3df34::t_291610c823d3ec 19,57
+app/(timeline)/[actor]/getProfileData.bluesky.test.ts
+  s_f193227df3df34::t_cf14b0f8fd9c12 10,13,33,155-205
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_af05550d89680f 51,154,638-639
+app/api/users/[username]/ownedBlueskyActor.test.ts
+  s_f193227df3df34::t_fa33e6fcc37dab 1-101
+app/api/v1/accounts/[id]/route.test.ts
+  s_f193227df3df34::t_616e624312d703 3-6,8-11,59,105-129
+app/api/v1/accounts/[id]/statuses/route.test.ts
+  s_f193227df3df34::t_f12fde8a54738e 8,77,1277-1305
+app/api/v1/accounts/[id]/statuses/route.ts
+  s_f193227df3df34::t_42692aafa25e33 27,292
+app/api/v1/accounts/lookup/route.ts
+  s_f193227df3df34::t_ecca4ffce4c7c6 26,194
+app/api/v1/actors/route.test.ts
+  s_f193227df3df34::t_91205a62b9db6b 8,12,597-638
+app/api/well-known/webfinger/route.test.ts
+  s_f193227df3df34::t_dc89e914e7b586 5,321-360
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_852795f4ed2b9e 2798
+lib/actions/acceptFollowRequest.ts
+  s_f193227df3df34::t_838b30b95ad680 14,88-93,123
+lib/actions/announce.ts
+  s_f193227df3df34::t_4d802058832a4d 24,217
+lib/actions/createNote.testUtils.ts
+  s_f193227df3df34::t_752f612348e013 21,80
+lib/actions/createNote.ts
+  s_f193227df3df34::t_840a930b2f7ff2 62,1507,1577
+lib/actions/like.ts
+  s_f193227df3df34::t_253ea43764f0a8 11,89
+lib/database/domains/account/accounts.ts
+  s_f193227df3df34::t_8db437886157a8 27,372-375
+lib/database/domains/accountExport/queries.ts
+  s_f193227df3df34::t_1ce5e1e62c53d9 15,83
+lib/database/domains/actor/actorDeletionQueries.test.ts
+  s_f193227df3df34::t_bfd45894ba28b3 1296
+lib/database/domains/actor/actorMastodonQueries.test.ts
+  s_f193227df3df34::t_12405d45f717b8 441-442,445-446,449-450
+lib/database/domains/actor/counters.ts
+  s_f193227df3df34::t_889ed287e768ba 19,120-121,150
+lib/database/domains/actor/deletion.ts
+  s_f193227df3df34::t_89444ea1559a8d 59,63-67,134,763
+lib/database/domains/admin/queries.ts
+  s_f193227df3df34::t_b30d1926bc32d3 34,145
+lib/database/domains/instanceActivity/instanceActivityDatabase.test.ts
+  s_f193227df3df34::t_bdfc5714126acc 357,363,374,381,387
+lib/database/domains/instanceActivity/queries.ts
+  s_f193227df3df34::t_1db8f7c2d912d3 8,201-204,210
+lib/database/domains/moderation/adminAccounts.ts
+  s_f193227df3df34::t_4f96c90bcf7806 17,103-104,116
+lib/database/domains/moderation/types.ts
+  s_f193227df3df34::t_e21c0139385e38 144-145
+lib/database/domains/status/deletion.ts
+  s_f193227df3df34::t_d50c180852288c 34,166
+lib/database/domains/status/hydration.ts
+  s_f193227df3df34::t_8991b94a90ba3f 58,549,777
+lib/database/domains/status/lookups.ts
+  s_f193227df3df34::t_3c2387423fa9f1 108,126
+lib/database/domains/status/statusDeletionQueries.test.ts
+  s_f193227df3df34::t_68df96e9c0ba5e 1447
+lib/database/domains/status/statusWriteQueries.test.ts
+  s_f193227df3df34::t_7af2ac28883409 469,3798,3816,3818,3862,3871
+lib/database/domains/status/writes.ts
+  s_f193227df3df34::t_096c2380db6307 40,196-199,203,236,536,636,806
+lib/services/actors/refreshRemoteActor.test.ts
+  s_f193227df3df34::t_7e1762969c9127 41-58
+lib/services/actors/refreshRemoteActor.ts
+  s_f193227df3df34::t_e5265d6e4c5dcb 5,123
+lib/services/auth/consentReferenceId.test.ts
+  s_f193227df3df34::t_ba14644eb432e1 1,3,140-193
+lib/services/bluesky/notifications.ts
+  s_f193227df3df34::t_25e53ddae296a5 29,332
+lib/services/domains/adminDomains.ts
+  s_f193227df3df34::t_6efab1bbaa5074 20,369
+lib/services/exports/accountExports.ts
+  s_f193227df3df34::t_1fbd75555f81db 9,36
+lib/services/federation/blueskyIsolation.test.ts
+  s_f193227df3df34::t_a38f1a4b59aac8 59-62,136,528-580
+lib/services/gallery/resolveGalleryAccount.test.ts
+  s_f193227df3df34::t_3fddce476a1867 1-45
+lib/services/gallery/resolveGalleryAccount.ts
+  s_f193227df3df34::t_ddc24d2d64b030 9,56
+lib/services/guards/AdminApiGuard.test.ts
+  s_f193227df3df34::t_89d8d5d2dcbd74 305
+lib/services/guards/OAuthGuard.token.test.ts
+  s_f193227df3df34::t_52b2db2f2c0722 10,453-498
+lib/services/guards/OnlyLocalUserGuard.test.ts
+  s_f193227df3df34::t_36413cdc8c23e5 6,29-31,489-511
+lib/services/guards/OnlyLocalUserGuard.ts
+  s_f193227df3df34::t_e99d89966f3c38 10,60
+lib/services/notifications/notifyLocalFollow.ts
+  s_f193227df3df34::t_76be85cbd5277f 10,54
+lib/stub/blueskyPost.ts
+  s_f193227df3df34::t_fda25d57b35d9a 1,29-46
+lib/utils/blueskyId.test.ts
+  s_f193227df3df34::t_6d659dde11242c 5-6,59-82
+lib/utils/blueskyId.ts
+  s_f193227df3df34::t_c38f3b42bc43e0 19-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adb3e5aa941119a4a69b1308633d5e41dc4c2472",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
