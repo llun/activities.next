@@ -458,9 +458,17 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
           name: 'a profile that is not an admin’s',
           handle: 'plain@club.example'
         },
-        { name: 'a profile that does not exist', handle: 'nobody@club.example' }
+        {
+          name: 'a profile that does not exist',
+          handle: 'nobody@club.example'
+        },
+        {
+          name: 'an admin’s profile on a domain this server does not serve',
+          handle: 'stray@gone.example'
+        }
       ])('refuses $name with 422', async ({ handle }) => {
         await createProfile('plain', 'club.example', null)
+        await createProfile('stray', 'gone.example', 'admin')
         const response = await patch('run.example', {
           blueskyBareHandleHolder: handle
         })

@@ -29,6 +29,7 @@ import type {
 import { checkDomainReachability } from './domainCheck'
 import { invalidateDomainIdentityCache } from './domainIdentityCache'
 import { type EnvDomains, getEnvDomainKind, getEnvDomains } from './envDomains'
+import { getLocalDomainMatcher } from './localDomains'
 import { refreshServedDomainsAfterWrite } from './servedDomainSnapshot'
 
 export { getEnvDomainKind, getEnvDomains }
@@ -342,8 +343,8 @@ const policyValues = (
     : { privacyPolicy: next, privacyPolicyUpdatedAt: updatedAt }
 }
 
-// The holder the bare-handle box names: an admin's profile on this server,
-// neither suspended nor disabled. Undefined when `handle` names none; the
+// The holder the bare-handle box names: an admin's profile on a domain this
+// server serves, neither suspended nor disabled. Undefined when `handle` names none; the
 // read-time rule (eligibleClaimHolderIds) checks the same again on every use.
 const resolveBareHandleHolder = async (
   database: Database,
@@ -353,6 +354,9 @@ const resolveBareHandleHolder = async (
   const username = handle.slice(0, at)
   const actorDomain = normalizeServedDomainChoice(handle.slice(at + 1))
   if (at <= 0 || !actorDomain) return undefined
+  // A profile on a domain this server no longer serves cannot be named.
+  const isServedDomain = await getLocalDomainMatcher(database)
+  if (!isServedDomain(actorDomain)) return undefined
   const actor = await database.getActorFromUsername({
     username,
     domain: actorDomain
