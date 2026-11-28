@@ -1,0 +1,55 @@
+app/(timeline)/account/security/page.test.tsx
+  s_f193227df3df34::t_115d9d96c1c143 91,94,96
+lib/client/adminDomains.ts
+  s_f193227df3df34::t_16794946e4549b 134-136
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_c16624d67f8e90 739,756-770
+  s_f193227df3df34::t_7c5e6ef691a189 1195,1206-1208
+lib/components/admin/domains/DomainBlueskyHostingBox.test.tsx
+  s_f193227df3df34::t_c16624d67f8e90 110
+app/api/v1/accounts/route.test.ts
+  s_f193227df3df34::t_c96e71de22df3c 568,571,575
+lib/services/domains/servedDomainSnapshot.ts
+  s_f193227df3df34::t_115d9d96c1c143 48,91,93,228
+lib/database/domains/servedDomain/queries.ts
+  s_f193227df3df34::t_c4ae718a6918e9 53,56-59
+lib/services/domains/servedDomainSnapshot.test.ts
+  s_f193227df3df34::t_115d9d96c1c143 26-27,30-31,78-79,81,105,107,109,117,119,122,126,132,135-136,138,143,147,155,158,160,165,171,175,180,186-187,191,195,198,204,206,210,215,242,247,250,282,284,286-287
+app/api/oauth/authorize/route.test.ts
+  s_f193227df3df34::t_115d9d96c1c143 117,120,122
+lib/utils/traceApiRoute.test.ts
+  s_f193227df3df34::t_115d9d96c1c143 163,166,168
+lib/components/admin/domains/DomainBlueskyHostingBox.tsx
+  s_f193227df3df34::t_36cec37401cced 201-204
+  s_f193227df3df34::t_7958155157567f 91,94-99
+docs/setup.md
+  s_f193227df3df34::t_36cec37401cced 398
+lib/services/pds/host.test.ts
+  s_f193227df3df34::t_115d9d96c1c143 660,665,688
+lib/database/domains/servedDomain/blueskyHostingPolicyMigration.test.ts
+  s_f193227df3df34::t_a3c3d5e07c547e 83-93
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_4550d8e77dd3d8 678-680,703,709,717,719,735,749-750,752,775
+app/api/well-known/did.json/route.test.ts
+  s_f193227df3df34::t_115d9d96c1c143 226-227,229,238,266-268,278,285
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_a50721db9454ea 149-154,157,162,656,701,794
+lib/services/pds/hostingPolicy.test.ts
+  s_f193227df3df34::t_2504b2ada43470 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c0349f342b8e146409103d4d0018088c7f63f3c",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
