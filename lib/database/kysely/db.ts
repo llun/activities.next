@@ -530,6 +530,7 @@ export interface DomainFederationRules {
 export interface Domains {
   allowExistingUsers: WithDefault<boolean>
   allowedEmails: WithDefault<string>
+  blueskyBareHandleActorId: Nullable<string>
   blueskyHostingAllowActors: Nullable<string>
   blueskyHostingAllowEmails: Nullable<string>
   blueskyHostingPolicy: Nullable<string>

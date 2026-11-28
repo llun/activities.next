@@ -53,19 +53,36 @@ export const getBlueskyAccountByDid = async (
   return row ? toAccount(row) : null
 }
 
-// Actors who may hold the claim on `host` now: on that domain (an actor can
-// move to another), with an admin account, neither disabled nor suspended. A
-// claim whose holder lost any of that answers nothing and can be taken.
-const eligibleClaimHolderIds = (db: Db, host: string) =>
-  db
+// Actors who may hold the claim on `host` now, with an admin account, neither
+// disabled nor suspended: the one profile the domain names as its bare-handle
+// holder (Admin › Served domains, on any served domain), or, when it names
+// none, a profile on that domain (an actor can move to another). A claim whose
+// holder lost any of that answers nothing and can be taken.
+const eligibleClaimHolderIds = (db: Db, host: string) => {
+  const named = db
+    .selectFrom('domains')
+    .select('blueskyBareHandleActorId')
+    .where('domain', '=', host)
+    .where('blueskyBareHandleActorId', 'is not', null)
+  return db
     .selectFrom('actors')
     .innerJoin('accounts', 'accounts.id', 'actors.accountId')
     .select('actors.id')
-    // Rows written before domains were normalized may keep their spelling.
-    .where(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+    .where((eb) =>
+      eb.or([
+        eb('actors.id', 'in', named),
+        eb.and([
+          eb.not(eb.exists(named)),
+          // Rows written before domains were normalized may keep their
+          // spelling.
+          eb(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+        ])
+      ])
+    )
     .where('accounts.role', '=', 'admin')
     .where('accounts.disabledAt', 'is', null)
     .where('actors.suspendedAt', 'is', null)
+}
 
 // Whether `actorId` is an eligible holder of `host` now (above). A hosted
 // Bluesky account on the bare domain answers for it only while this holds,

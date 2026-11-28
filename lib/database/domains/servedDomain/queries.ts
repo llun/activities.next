@@ -88,6 +88,7 @@ const SERVED_DOMAIN_COLUMNS = [
   'blueskyHostingPolicy',
   'blueskyHostingAllowEmails',
   'blueskyHostingAllowActors',
+  'blueskyBareHandleActorId',
   'lastCheckedAt',
   'lastCheckStatus',
   'lastCheckResult',
@@ -122,6 +123,7 @@ const toServedDomain = (row: ServedDomainRow): ServedDomainData => {
     blueskyHostingPolicy: parseHostingPolicy(row.blueskyHostingPolicy),
     blueskyHostingAllowEmails: parseHostingList(row.blueskyHostingAllowEmails),
     blueskyHostingAllowActors: parseHostingList(row.blueskyHostingAllowActors),
+    blueskyBareHandleActorId: row.blueskyBareHandleActorId ?? null,
     lastCheckedAt: row.lastCheckedAt ?? null,
     lastCheckStatus:
       row.lastCheckStatus === 'passed' || row.lastCheckStatus === 'failed'
@@ -173,8 +175,12 @@ const identityValues = ({
 const hostingValues = ({
   blueskyHostingPolicy,
   blueskyHostingAllowEmails,
-  blueskyHostingAllowActors
+  blueskyHostingAllowActors,
+  blueskyBareHandleActorId
 }: CreateServedDomainParams | UpdateServedDomainParams) => ({
+  ...(blueskyBareHandleActorId !== undefined
+    ? { blueskyBareHandleActorId }
+    : null),
   ...(blueskyHostingPolicy !== undefined ? { blueskyHostingPolicy } : null),
   ...(blueskyHostingAllowEmails !== undefined
     ? {
@@ -422,6 +428,19 @@ export const countLocalActorsByDomain = async (
   return counts
 }
 
+export const getBareHandleDomainsForActor = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('domains')
+    .select('domain')
+    .where('blueskyBareHandleActorId', '=', actorId)
+    .orderBy('domain', 'asc')
+    .execute()
+  return rows.map((row) => row.domain)
+}
+
 export const servedDomainQueries = {
   createServedDomain,
   updateServedDomain,
@@ -429,6 +448,7 @@ export const servedDomainQueries = {
   getServedDomainWithPolicies,
   getServedDomains,
   getActiveServedDomains,
+  getBareHandleDomainsForActor,
   deleteServedDomain,
   deleteServedDomainWithScopes,
   countLocalActorsByDomain,

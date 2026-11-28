@@ -53,6 +53,10 @@ export type ServedDomainData = {
   // reads as an empty list, which allows nobody.
   blueskyHostingAllowEmails: string[] | null
   blueskyHostingAllowActors: string[] | null
+  // The actor id that alone may hold this domain's bare handle as its
+  // Bluesky handle (an admin's profile on any served domain); null means an
+  // admin's profile on this domain.
+  blueskyBareHandleActorId: string | null
   lastCheckedAt: number | null
   lastCheckStatus: 'passed' | 'failed' | null
   lastCheckResult: DomainCheckResult | null
@@ -95,6 +99,7 @@ type ServedDomainHostingParams = {
   blueskyHostingPolicy?: BlueskyHostingPolicy | null
   blueskyHostingAllowEmails?: string[] | null
   blueskyHostingAllowActors?: string[] | null
+  blueskyBareHandleActorId?: string | null
 }
 
 export type CreateServedDomainParams = ServedDomainIdentityParams &
@@ -153,6 +158,9 @@ export interface ServedDomainDatabase {
   getServedDomains(): Promise<ServedDomainData[]>
   // Rows whose status is `on`, ordered by domain, without the policy texts.
   getActiveServedDomains(): Promise<ServedDomainData[]>
+  // The domains whose bare handle `actorId` alone may hold (their
+  // `blueskyBareHandleActorId`), ordered by domain.
+  getBareHandleDomainsForActor(params: { actorId: string }): Promise<string[]>
   // True when a row was removed.
   deleteServedDomain(params: DeleteServedDomainParams): Promise<boolean>
   // Removes the domain with its rules and announcements, in one transaction.

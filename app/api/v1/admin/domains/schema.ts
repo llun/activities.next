@@ -76,6 +76,9 @@ export const UpdateDomainRequest = z
       .max(1000)
       .nullable()
       .optional(),
+    // The profile that alone may hold this domain's bare handle; null clears
+    // it back to an admin's profile on this domain.
+    blueskyBareHandleHolder: hostingActor.nullable().optional(),
     name: override(ADMIN_DOMAIN_FIELD_LIMITS.name),
     description: override(ADMIN_DOMAIN_FIELD_LIMITS.description),
     contactEmail: z
@@ -101,6 +104,7 @@ export const UpdateDomainRequest = z
         value.blueskyHostingPolicy === undefined &&
         value.blueskyHostingAllowEmails === undefined &&
         value.blueskyHostingAllowActors === undefined &&
+        value.blueskyBareHandleHolder === undefined &&
         IDENTITY_AND_POLICY_KEYS.every((key) => value[key] === undefined)),
     { message: 'Send status on its own' }
   )

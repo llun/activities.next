@@ -74,7 +74,8 @@ const FIELD_LABELS: Record<string, string> = {
   disabledFeatures: 'Features',
   blueskyHostingPolicy: 'Bluesky hosting',
   blueskyHostingAllowEmails: 'Bluesky hosting emails',
-  blueskyHostingAllowActors: 'Bluesky hosting profiles'
+  blueskyHostingAllowActors: 'Bluesky hosting profiles',
+  blueskyBareHandleHolder: 'Bare handle holder'
 }
 
 // The first problem of a refused body, as a sentence the page can show. The
@@ -216,6 +217,14 @@ export const PATCH = traceApiRoute(
             : hasIdentityOrPolicyFields(parsed.data)
               ? PRIMARY_DOMAIN_IDENTITY_ERROR
               : 'The primary domain’s sign-ups are set in Admin › Server settings.'
+        )
+      case 'invalid-holder':
+        return failure(
+          req,
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          'invalid',
+          'The bare handle holder must be an admin’s profile on this server.',
+          { field: 'blueskyBareHandleHolder' }
         )
       case 'updated':
         return apiResponse({

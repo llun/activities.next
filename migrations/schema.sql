@@ -569,7 +569,8 @@ CREATE TABLE public.domains (
     "disabledFeatures" text,
     "blueskyHostingPolicy" character varying(16),
     "blueskyHostingAllowEmails" text,
-    "blueskyHostingAllowActors" text
+    "blueskyHostingAllowActors" text,
+    "blueskyBareHandleActorId" character varying(255)
 );
 
 CREATE TABLE public.endorsements (

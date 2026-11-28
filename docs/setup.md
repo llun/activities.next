@@ -421,7 +421,7 @@ Point the PDS hostname at this server, and add a wildcard record for the handles
 | A/AAAA | `pds.social.example`   | this server |
 | A/AAAA | `*.pds.social.example` | this server |
 
-A hosted account's handle is `<username>.<PDS hostname>` (for example `alex.pds.social.example`), so the wildcard record is what makes those handles resolve. An admin's profile may also claim the bare served domain as its handle, which needs no extra record.
+A hosted account's handle is `<username>.<PDS hostname>` (for example `alex.pds.social.example`), so the wildcard record is what makes those handles resolve. An admin's profile may also claim the bare served domain as its handle, which needs no extra record. By default that is an admin's profile on the domain itself; Admin › Served domains › Bluesky handle can name one admin's profile, on any served domain, as the only holder instead.
 
 #### TLS and the proxy
 
@@ -441,7 +441,7 @@ docker run -p 3000:3000 \
 
 #### Creating an account
 
-Settings › Other networks › "Host my Bluesky account here" creates a fresh `did:plc` account on the domain's PDS for an allowed, confirmed, approved profile that has no linked outside account. The offered handles are `<username>.<PDS hostname>` and, for an admin's profile that could claim its served domain, the bare domain. Accounts are always created fresh here; moving an existing Bluesky account in is not supported.
+Settings › Other networks › "Host my Bluesky account here" creates a fresh `did:plc` account on the domain's PDS for an allowed, confirmed, approved profile that has no linked outside account. The offered handles are `<username>.<PDS hostname>` and, for an admin's profile that could claim its served domain (or that a served domain names as its bare-handle holder), the bare domain. Accounts are always created fresh here; moving an existing Bluesky account in is not supported.
 
 The account's `app.bsky.actor.profile` record is written when it is created and kept in step with the profile: the display name, the bio as plain text with a link back to the fediverse profile, and the avatar and banner as blobs. A profile edit queues the update, and opening Settings › Other networks repairs an account whose record is missing.
 

@@ -55,6 +55,10 @@ export type AdminDomainDetail = AdminDomain & {
   blueskyHostingPolicy: BlueskyHostingPolicy | null
   blueskyHostingAllowEmails: string[] | null
   blueskyHostingAllowActors: string[] | null
+  // The one profile (`username@domain`, on any served domain) that may hold
+  // this domain's bare handle as its Bluesky handle; null means an admin's
+  // profile on this domain.
+  blueskyBareHandleHolder: string | null
 }
 
 /**
@@ -106,6 +110,8 @@ export type AdminDomainHostingPatch = {
   blueskyHostingPolicy?: BlueskyHostingPolicy | null
   blueskyHostingAllowEmails?: string[] | null
   blueskyHostingAllowActors?: string[] | null
+  // An admin's profile as `username@domain`; null clears it.
+  blueskyBareHandleHolder?: string | null
 }
 
 export type AdminDomainSettingsPatch = AdminDomainRegistrationsPatch &

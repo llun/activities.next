@@ -7,6 +7,7 @@ import type {
 } from '@/lib/database/domains/servedDomain/types'
 import { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
+import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
 import {
   getInstanceContactAccount,
   getInstanceContactEmail
@@ -66,6 +67,7 @@ const emptyRow = (domain: string): ServedDomainData => ({
   blueskyHostingPolicy: null,
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
+  blueskyBareHandleActorId: null,
   lastCheckedAt: null,
   lastCheckStatus: null,
   lastCheckResult: null,
@@ -161,7 +163,11 @@ export const getAdminDomain = async (
     disabledFeatures: isPrimary ? [] : (row?.disabledFeatures ?? []),
     blueskyHostingPolicy: row?.blueskyHostingPolicy ?? null,
     blueskyHostingAllowEmails: row?.blueskyHostingAllowEmails ?? null,
-    blueskyHostingAllowActors: row?.blueskyHostingAllowActors ?? null
+    blueskyHostingAllowActors: row?.blueskyHostingAllowActors ?? null,
+    blueskyBareHandleHolder: await describeBareHandleHolder(
+      database,
+      row?.blueskyBareHandleActorId ?? null
+    )
   }
 }
 
@@ -310,6 +316,7 @@ export type UpdateDomainSettingsResult =
   | { type: 'updated'; domain: AdminDomainDetail }
   | { type: 'not-found' }
   | { type: 'primary' }
+  | { type: 'invalid-holder' }
 
 type PolicyValues = Pick<
   UpdateServedDomainParams,
@@ -334,10 +341,47 @@ const policyValues = (
     : { privacyPolicy: next, privacyPolicyUpdatedAt: updatedAt }
 }
 
+// The holder the bare-handle box names: an admin's profile on this server,
+// neither suspended nor disabled. Undefined when `handle` names none; the
+// read-time rule (eligibleClaimHolderIds) checks the same again on every use.
+const resolveBareHandleHolder = async (
+  database: Database,
+  handle: string
+): Promise<string | undefined> => {
+  const at = handle.lastIndexOf('@')
+  const username = handle.slice(0, at)
+  const actorDomain = normalizeServedDomainChoice(handle.slice(at + 1))
+  if (at <= 0 || !actorDomain) return undefined
+  const actor = await database.getActorFromUsername({
+    username,
+    domain: actorDomain
+  })
+  if (
+    !actor?.account ||
+    actor.account.role !== 'admin' ||
+    isActorModerationBlocked(actor)
+  ) {
+    return undefined
+  }
+  return actor.id
+}
+
+// `username@domain` of the stored holder, or null when there is none (or it
+// is gone).
+const describeBareHandleHolder = async (
+  database: Database,
+  actorId: string | null
+): Promise<string | null> => {
+  if (!actorId) return null
+  const actor = await database.getActorFromId({ id: actorId })
+  return actor ? `${actor.username}@${actor.domain}` : null
+}
+
 const HOSTING_KEYS = [
   'blueskyHostingPolicy',
   'blueskyHostingAllowEmails',
-  'blueskyHostingAllowActors'
+  'blueskyHostingAllowActors',
+  'blueskyBareHandleHolder'
 ] as const
 
 const hasHostingFields = (patch: AdminDomainSettingsPatch) =>
@@ -372,6 +416,16 @@ export const updateDomainSettings = async (
   const existing = await database.getServedDomainWithPolicies({ domain })
   if (!existing && kind === null) return { type: 'not-found' }
 
+  let blueskyBareHandleActorId: string | null | undefined
+  if (patch.blueskyBareHandleHolder !== undefined) {
+    blueskyBareHandleActorId = patch.blueskyBareHandleHolder
+      ? await resolveBareHandleHolder(database, patch.blueskyBareHandleHolder)
+      : null
+    if (blueskyBareHandleActorId === undefined) {
+      return { type: 'invalid-holder' }
+    }
+  }
+
   const now = Date.now()
   const values = {
     ...(patch.signupsOpen !== undefined
@@ -402,6 +456,9 @@ export const updateDomainSettings = async (
       : null),
     ...(patch.blueskyHostingAllowActors !== undefined
       ? { blueskyHostingAllowActors: patch.blueskyHostingAllowActors }
+      : null),
+    ...(blueskyBareHandleActorId !== undefined
+      ? { blueskyBareHandleActorId }
       : null),
     ...policyValues(
       'termsOfService',

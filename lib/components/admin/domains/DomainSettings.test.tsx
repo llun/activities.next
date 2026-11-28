@@ -91,6 +91,7 @@ const RUN: AdminDomainDetail = {
   blueskyHostingPolicy: null,
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
+  blueskyBareHandleHolder: null,
   lastCheckedAt: Date.UTC(2026, 9, 18),
   lastCheck: {
     passed: true,
@@ -381,13 +382,14 @@ describe('DomainSettings', () => {
       expect(screen.getByText('@llun@social.example')).toBeInTheDocument()
       expect(screen.getByText('Same for every domain.')).toBeInTheDocument()
       expect(
-        // Identity, Terms and privacy, Rules and Features each say it.
+        // Identity, Terms and privacy, Rules, Features and
+        // Bluesky handle each say it.
         screen.getAllByText(
           (_, el) =>
             el?.tagName === 'P' &&
             el.textContent === 'Changes apply to run.example only.'
         )
-      ).toHaveLength(4)
+      ).toHaveLength(5)
       expect(
         screen.getByRole('button', { name: 'Save identity' })
       ).toBeDisabled()

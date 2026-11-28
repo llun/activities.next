@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server'
 
-import { getTestSQLDatabase } from '@/lib/database/testUtils'
+import {
+  getTestSQLDatabase,
+  getTestSQLDatabaseWithInstance
+} from '@/lib/database/testUtils'
 import { Database } from '@/lib/database/types'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
@@ -354,6 +357,87 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
       await expect(response.json()).resolves.toMatchObject({
         code: 'invalid',
         field
+      })
+    })
+
+    describe('bare handle holder', () => {
+      // A database whose raw handle can set an account's role.
+      let raw: ReturnType<typeof getTestSQLDatabaseWithInstance>
+      beforeEach(async () => {
+        await holder.db?.destroy()
+        raw = getTestSQLDatabaseWithInstance()
+        holder.db = raw.database
+        await holder.db.migrate()
+        await holder.db.createServedDomain({
+          domain: 'run.example',
+          status: 'on'
+        })
+      })
+
+      const createProfile = async (
+        username: string,
+        domain: string,
+        role: 'admin' | null
+      ) => {
+        const accountId = await holder.db!.createAccount({
+          email: `${username}-${crypto.randomUUID()}@mail.example`,
+          username,
+          passwordHash: 'hash',
+          domain,
+          privateKey: `private-${username}`,
+          publicKey: `public-${username}`
+        })
+        if (role) {
+          await raw.db
+            .updateTable('accounts')
+            .set({ role })
+            .where('id', '=', accountId)
+            .execute()
+        }
+        return (await holder.db!.getActorsForAccount({ accountId }))[0].id
+      }
+
+      it('names an admin’s profile on another domain, shows it, and clears it with null', async () => {
+        const actorId = await createProfile('holder', 'club.example', 'admin')
+
+        const response = await patch('social.example', {
+          blueskyBareHandleHolder: '@Holder@Club.Example'
+        })
+        expect(response.status).toBe(200)
+        await expect(response.json()).resolves.toMatchObject({
+          domain: 'social.example',
+          blueskyBareHandleHolder: 'holder@club.example'
+        })
+        expect(
+          (await holder.db!.getServedDomain({ domain: 'social.example' }))
+            ?.blueskyBareHandleActorId
+        ).toBe(actorId)
+
+        const cleared = await patch('social.example', {
+          blueskyBareHandleHolder: null
+        })
+        expect(cleared.status).toBe(200)
+        await expect(cleared.json()).resolves.toMatchObject({
+          blueskyBareHandleHolder: null
+        })
+      })
+
+      it.each([
+        {
+          name: 'a profile that is not an admin’s',
+          handle: 'plain@club.example'
+        },
+        { name: 'a profile that does not exist', handle: 'nobody@club.example' }
+      ])('refuses $name with 422', async ({ handle }) => {
+        await createProfile('plain', 'club.example', null)
+        const response = await patch('run.example', {
+          blueskyBareHandleHolder: handle
+        })
+        expect(response.status).toBe(422)
+        await expect(response.json()).resolves.toMatchObject({
+          code: 'invalid',
+          field: 'blueskyBareHandleHolder'
+        })
       })
     })
 
