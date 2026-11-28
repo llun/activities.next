@@ -1491,9 +1491,11 @@ export const finishMoveOut = async ({
           // bare-domain handle for a relinked account.
           handle: null
         })
+        // The account lives on the destination now: no app may sign in here.
         await database.updatePdsRepoStatus({
           did: repo.did,
-          status: 'deactivated'
+          status: 'deactivated',
+          revokeCredentials: 'all'
         })
         return true
       })

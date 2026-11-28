@@ -1,5 +1,7 @@
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { sql } from 'kysely'
 import { NextRequest } from 'next/server'
+import { createHash } from 'node:crypto'
 
 import { GET as getAtprotoDid } from '@/app/api/well-known/atproto-did/route'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
@@ -174,7 +176,8 @@ const ALLOWED_USERNAMES = [
   'hosted-policy-stale',
   'hosted-policy-off',
   'hosted-domain-mismatch',
-  'hosted-custom-served'
+  'hosted-custom-served',
+  'hosted-off-atomic'
 ]
 
 const ENABLED_PDS_ENV = JSON.stringify({
@@ -285,6 +288,34 @@ describe('hosted Bluesky accounts', () => {
   }
 
   const pdsHandle = (username: string) => `${username}.${PDS_HOSTNAME}`
+
+  // One app password and one app session for `did`, written directly.
+  // Row ids fit varchar(36) on PostgreSQL: a short digest of the DID.
+  const credentialId = (prefix: string, did: string) =>
+    `${prefix}-${createHash('sha256').update(did).digest('hex').slice(0, 32)}`
+  const seedPdsCredentials = async (did: string) => {
+    const appPassword = await database.createPdsAppPassword({
+      id: credentialId('ap', did),
+      did,
+      name: 'Phone',
+      prefix: 'abcd',
+      passwordHash: 'hash',
+      privileged: false
+    })
+    await database.createPdsSession({
+      id: credentialId('s', did),
+      did,
+      appPasswordId: appPassword.id,
+      currentRefreshJti: `jti-${did}`.slice(0, 64),
+      expiresAt: Date.now() + 60_000
+    })
+  }
+  const countPdsCredentials = async (did: string) => ({
+    appPasswords: (await database.listPdsAppPasswords({ did })).length,
+    session: Boolean(
+      await database.getPdsSession({ id: credentialId('s', did) })
+    )
+  })
 
   it('creates a did:plc account with a genesis op, repo row and events', async () => {
     const actor = await createActor('hosted-create')
@@ -439,11 +470,17 @@ describe('hosted Bluesky accounts', () => {
       handle: pdsHandle('hosted-toggle')
     })
     const repo = await database.getPdsRepo({ actorId: actor.id })
+    await seedPdsCredentials(repo!.did)
 
     await deactivateHostedBlueskyAccount({ database, actor })
     expect((await database.getPdsRepo({ actorId: actor.id }))?.status).toBe(
       'deactivated'
     )
+    // Apps are signed out; app passwords stay for turning back on.
+    expect(await countPdsCredentials(repo!.did)).toEqual({
+      appPasswords: 1,
+      session: false
+    })
 
     const afterDeactivate = await database.listPdsEvents({
       did: repo!.did,
@@ -477,6 +514,33 @@ describe('hosted Bluesky accounts', () => {
     expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
       actorId: actor.id
     })
+  })
+
+  it('keeps the account on when its app sessions cannot be removed', async () => {
+    const actor = await createActor('hosted-off-atomic')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-off-atomic')
+    })
+    const repo = await database.getPdsRepo({ actorId: actor.id })
+
+    // The session delete fails, so the status change must roll back with it.
+    await sql`ALTER TABLE pds_sessions RENAME TO pds_sessions_hidden`.execute(
+      testDb.db
+    )
+    try {
+      await expect(
+        deactivateHostedBlueskyAccount({ database, actor })
+      ).rejects.toThrow()
+    } finally {
+      await sql`ALTER TABLE pds_sessions_hidden RENAME TO pds_sessions`.execute(
+        testDb.db
+      )
+    }
+    expect((await database.getPdsRepo({ did: repo!.did }))?.status).toBe(
+      'active'
+    )
   })
 
   it('changes the handle with a chained PLC update and #identity', async () => {
@@ -608,11 +672,16 @@ describe('hosted Bluesky accounts', () => {
         confirmHandle: 'wrong.example.com'
       })
     ).rejects.toMatchObject({ code: 'ConfirmHandleMismatch' })
+    await seedPdsCredentials(repo!.did)
 
     await deleteHostedBlueskyAccount({
       database,
       actor,
       confirmHandle: handle
+    })
+    expect(await countPdsCredentials(repo!.did)).toEqual({
+      appPasswords: 0,
+      session: false
     })
 
     // The tombstone keeps its DID but gives up the actor's slot.
@@ -664,6 +733,7 @@ describe('hosted Bluesky accounts', () => {
       handle: pdsHandle('hosted-moderation')
     })
     const repo = await database.getPdsRepo({ actorId: actor.id })
+    await seedPdsCredentials(repo!.did)
 
     await database.applyModerationAction({
       targetActorId: actor.id,
@@ -676,6 +746,11 @@ describe('hosted Bluesky accounts', () => {
       type: 'account',
       active: false,
       status: 'takendown'
+    })
+    // Suspending ends the app sessions; app passwords stay.
+    expect(await countPdsCredentials(repo!.did)).toEqual({
+      appPasswords: 1,
+      session: false
     })
 
     await database.applyModerationAction({
@@ -949,8 +1024,13 @@ describe('hosted Bluesky accounts', () => {
       handle: pdsHandle('hosted-actordelete')
     })
     const repo = await database.getPdsRepo({ actorId: actor.id })
+    await seedPdsCredentials(repo!.did)
 
     await database.deleteActorData({ actorId: actor.id })
+    expect(await countPdsCredentials(repo!.did)).toEqual({
+      appPasswords: 0,
+      session: false
+    })
 
     const tombstone = await database.getPdsRepo({ did: repo!.did })
     expect(tombstone?.status).toBe('deleted')
@@ -1361,12 +1441,19 @@ describe('hosted Bluesky accounts', () => {
       }))!
       const firstDid = await hosted(first)
       const secondDid = await hosted(second)
+      await seedPdsCredentials(firstDid)
+      await seedPdsCredentials(secondDid)
 
       await moderate(first, 'disable')
       for (const did of [firstDid, secondDid]) {
         expect((await accountEvents(did)).at(-1)).toMatchObject({
           active: false,
           status: 'takendown'
+        })
+        // Every profile's app sessions end; app passwords stay.
+        expect(await countPdsCredentials(did)).toEqual({
+          appPasswords: 1,
+          session: false
         })
       }
 

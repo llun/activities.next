@@ -594,4 +594,67 @@ describe('Bluesky PDS config', () => {
     }
     expect(logger.warn).toHaveBeenCalledTimes(2)
   })
+
+  describe('getPdsSessionKeys', () => {
+    const secret = (byte: number, length = 32) =>
+      Buffer.alloc(length, byte).toString('base64')
+
+    beforeEach(() => {
+      delete process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+    })
+
+    it('returns null without warning when unset or blank', async () => {
+      const { logger } = await import('@/lib/utils/logger')
+      const { getPdsSessionKeys } = await import('./blueskyPds')
+      expect(getPdsSessionKeys()).toBeNull()
+      process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS = '  '
+      expect(getPdsSessionKeys()).toBeNull()
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    it('returns the first key as current and keeps the rest for verification', async () => {
+      process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS = JSON.stringify([
+        { kid: 'k2', secret: secret(2) },
+        { kid: 'k1_old-A', secret: secret(1, 48) }
+      ])
+      const { logger } = await import('@/lib/utils/logger')
+      const { getPdsSessionKeys } = await import('./blueskyPds')
+      const keys = getPdsSessionKeys()
+      expect(keys?.current.kid).toBe('k2')
+      expect(keys?.current.key).toEqual(Buffer.alloc(32, 2))
+      expect([...(keys?.all.keys() ?? [])]).toEqual(['k2', 'k1_old-A'])
+      expect(keys?.all.get('k1_old-A')).toEqual(Buffer.alloc(48, 1))
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    it('warns once naming only the variable and returns null for invalid values', async () => {
+      const leaked = secret(9, 31)
+      const invalidValues = [
+        'not json',
+        JSON.stringify({ kid: 'k1', secret: secret(1) }),
+        JSON.stringify([]),
+        JSON.stringify([{ kid: 'k1', secret: leaked }]),
+        JSON.stringify([{ kid: 'bad kid', secret: secret(1) }]),
+        JSON.stringify([{ kid: 'k'.repeat(33), secret: secret(1) }]),
+        JSON.stringify([{ kid: 'k1', secret: 'not base64!' }]),
+        JSON.stringify([
+          { kid: 'k1', secret: secret(1) },
+          { kid: 'k1', secret: secret(2) }
+        ])
+      ]
+      for (const value of invalidValues) {
+        vi.resetModules()
+        vi.clearAllMocks()
+        process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS = value
+        const { logger } = await import('@/lib/utils/logger')
+        const { getPdsSessionKeys } = await import('./blueskyPds')
+        expect(getPdsSessionKeys()).toBeNull()
+        expect(getPdsSessionKeys()).toBeNull()
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        const logged = JSON.stringify(vi.mocked(logger.warn).mock.calls)
+        expect(logged).toContain('ACTIVITIES_BLUESKY_PDS_SESSION_KEYS')
+        expect(logged).not.toContain(leaked)
+      }
+    })
+  })
 })

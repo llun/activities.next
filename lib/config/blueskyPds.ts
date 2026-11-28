@@ -523,3 +523,73 @@ export const getBlueskyAppViewDid = (): string => {
   )
   return DEFAULT_BLUESKY_APPVIEW_DID
 }
+
+export type PdsSessionKeys = {
+  /** Signs new session tokens. */
+  current: { kid: string; key: Buffer }
+  /** Every key a session token may be verified with, by `kid`, current included. */
+  all: Map<string, Buffer>
+}
+
+const PdsSessionKeysSchema = z
+  .array(
+    z.object({
+      kid: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/),
+      secret: z
+        .string()
+        .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+        .transform((value) => Buffer.from(value, 'base64'))
+        .refine((key) => key.length >= 32)
+    })
+  )
+  .min(1)
+  .refine((keys) => new Set(keys.map((key) => key.kid)).size === keys.length)
+
+let cachedSessionKeysRaw: string | undefined
+let hasCachedSessionKeys = false
+let cachedSessionKeys: PdsSessionKeys | null = null
+let didWarnAboutSessionKeys = false
+
+/**
+ * The HMAC keys that sign hosted accounts' app session tokens, from
+ * `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`: a JSON array of `{ kid, secret }`
+ * with a base64 secret of at least 32 bytes. The first entry signs; the rest
+ * still verify, so keys rotate without signing everyone out. `null` when unset
+ * or invalid, and app sign-in is then unavailable. The secrets are never
+ * logged; the warning for an invalid value names the variable only.
+ */
+export const getPdsSessionKeys = (): PdsSessionKeys | null => {
+  const raw = process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS?.trim()
+  if (hasCachedSessionKeys && raw === cachedSessionKeysRaw) {
+    return cachedSessionKeys
+  }
+  cachedSessionKeysRaw = raw
+  hasCachedSessionKeys = true
+  cachedSessionKeys = null
+  if (!raw) return null
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    parsed = undefined
+  }
+  const result = PdsSessionKeysSchema.safeParse(parsed)
+  if (!result.success) {
+    if (!didWarnAboutSessionKeys) {
+      didWarnAboutSessionKeys = true
+      logger.warn({
+        message:
+          'ACTIVITIES_BLUESKY_PDS_SESSION_KEYS must be a JSON array of { kid, secret } with a base64 secret of at least 32 bytes; Bluesky app sign-in is unavailable'
+      })
+    }
+    return null
+  }
+
+  const [first] = result.data
+  cachedSessionKeys = {
+    current: { kid: first.kid, key: first.secret },
+    all: new Map(result.data.map(({ kid, secret }) => [kid, secret]))
+  }
+  return cachedSessionKeys
+}
