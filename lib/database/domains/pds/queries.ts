@@ -5,6 +5,7 @@ import type {
   CommitPdsRepoWriteParams,
   CommitPdsRepoWriteResult,
   CreatePdsBlobParams,
+  CreatePdsPendingAccountResult,
   CreatePdsRepoParams,
   GetPdsPreferencesParams,
   GetPdsRepoByHandleParams,
@@ -22,6 +23,7 @@ import type {
   PdsEvent,
   PdsEventSeqBounds,
   PdsEventType,
+  PdsPendingAccount,
   PdsPreferences,
   PdsRecord,
   PdsRepo,
@@ -54,6 +56,7 @@ import {
 } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
+import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import {
   PDS_EVENTS_APPEND_LOCK_KEY,
   PDS_EVENTS_NOTIFY_CHANNEL
@@ -208,6 +211,114 @@ export const getPdsRepoSigningKey = async (
     .where('did', '=', did)
     .executeTakeFirst()
   return row?.signingKey ?? null
+}
+
+const PDS_PENDING_ACCOUNT_COLUMNS = [
+  'pds_pending_accounts.actorId',
+  'pds_pending_accounts.did',
+  'pds_pending_accounts.domain',
+  'pds_pending_accounts.handle',
+  'pds_pending_accounts.signingKey',
+  'pds_pending_accounts.plcOperation',
+  'pds_pending_accounts.createdAt'
+] as const
+
+const toPendingAccount = (row: {
+  actorId: string
+  did: string
+  domain: string
+  handle: string
+  signingKey: string
+  plcOperation: string
+  createdAt: unknown
+}): PdsPendingAccount => ({
+  actorId: row.actorId,
+  did: row.did,
+  domain: row.domain,
+  handle: row.handle,
+  signingKey: row.signingKey,
+  plcOperation: row.plcOperation,
+  createdAt: getCompatibleTime(row.createdAt as Date)
+})
+
+export const getPdsPendingAccount = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<PdsPendingAccount | null> => {
+  const row = await db
+    .selectFrom('pds_pending_accounts')
+    .select(PDS_PENDING_ACCOUNT_COLUMNS)
+    .where('actorId', '=', actorId)
+    .executeTakeFirst()
+  return row ? toPendingAccount(row) : null
+}
+
+export const getPdsPendingAccountByHandle = async (
+  db: Db,
+  { handle }: { handle: string }
+): Promise<PdsPendingAccount | null> => {
+  const normalized = handle.trim().toLowerCase()
+  if (!normalized) return null
+  // A pending account whose actor is gone reserves nothing.
+  const row = await db
+    .selectFrom('pds_pending_accounts')
+    .innerJoin('actors', 'actors.id', 'pds_pending_accounts.actorId')
+    .select(PDS_PENDING_ACCOUNT_COLUMNS)
+    .where('pds_pending_accounts.handle', '=', normalized)
+    .executeTakeFirst()
+  return row ? toPendingAccount(row) : null
+}
+
+export const createPdsPendingAccount = async (
+  db: Db,
+  params: Omit<PdsPendingAccount, 'createdAt'>
+): Promise<CreatePdsPendingAccountResult> => {
+  const handle = params.handle.trim().toLowerCase()
+  try {
+    return await inTransaction(db, async (trx) => {
+      const live = await trx
+        .selectFrom('pds_repos')
+        .select('did')
+        .where('handle', '=', handle)
+        .where('status', '!=', 'deleted')
+        .executeTakeFirst()
+      if (live) return 'handle_taken' as const
+      // A row left by an actor that is gone frees its handle.
+      await trx
+        .deleteFrom('pds_pending_accounts')
+        .where('handle', '=', handle)
+        .where('actorId', 'not in', trx.selectFrom('actors').select('id'))
+        .execute()
+      if (
+        await trx
+          .selectFrom('pds_pending_accounts')
+          .select('actorId')
+          .where('actorId', '=', params.actorId)
+          .executeTakeFirst()
+      ) {
+        return 'actor_pending' as const
+      }
+      await trx
+        .insertInto('pds_pending_accounts')
+        .values({ ...params, handle, createdAt: new Date() })
+        .execute()
+      return 'created' as const
+    })
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return 'handle_taken'
+    throw error
+  }
+}
+
+export const deletePdsPendingAccount = async (
+  db: Db,
+  { actorId, did }: { actorId: string; did: string }
+): Promise<void> => {
+  await db
+    .deleteFrom('pds_pending_accounts')
+    .where('actorId', '=', actorId)
+    .where('did', '=', did)
+    .execute()
 }
 
 export const getPdsRepoByHandle = async (
@@ -1350,6 +1461,10 @@ export const pdsQueries = {
   createPdsRepo,
   getPdsRepo,
   getPdsRepoByHandle,
+  getPdsPendingAccount,
+  getPdsPendingAccountByHandle,
+  createPdsPendingAccount,
+  deletePdsPendingAccount,
   getPdsRepoSigningKey,
   listPdsRepos,
   listDeletedPdsReposBefore,

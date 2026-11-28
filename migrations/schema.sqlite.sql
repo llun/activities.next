@@ -384,3 +384,4 @@ CREATE TABLE IF NOT EXISTS "pds_record_blobs" ("did" varchar(255) not null, "rec
 CREATE INDEX "pds_record_blobs_did_blob_cid_idx" on "pds_record_blobs" ("did", "blobCid");
 CREATE UNIQUE INDEX "pds_repos_handle_live_unique" on "pds_repos" ("handle") where "status" <> 'deleted' and "handle" is not null;
 CREATE TABLE IF NOT EXISTS "pds_preferences" ("did" varchar(255) primary key, "preferences" text not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE TABLE IF NOT EXISTS "pds_pending_accounts" ("actorId" varchar(255) primary key, "did" varchar(255) not null unique, "domain" varchar(255) not null, "handle" varchar(253) not null unique, "signingKey" text not null, "plcOperation" text not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);

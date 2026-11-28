@@ -91,6 +91,26 @@ export type UpdatePdsRepoIdentityParams = {
 /** A per-DID JSON array of preferences for the app features on a hosted account. */
 export type PdsPreferences = unknown[]
 
+// A hosted account signed but not created here yet (see the
+// add_pds_pending_accounts migration): the DID, handle, encrypted signing key
+// and signed genesis operation a create resumes with.
+export type PdsPendingAccount = {
+  actorId: string
+  did: string
+  domain: string
+  handle: string
+  signingKey: string
+  plcOperation: string
+  createdAt: number
+}
+
+export type CreatePdsPendingAccountResult =
+  | 'created'
+  // Another pending account, or a live repo, has the handle.
+  | 'handle_taken'
+  // This actor already has a pending account.
+  | 'actor_pending'
+
 export type GetPdsPreferencesParams = {
   did: string
 }
@@ -268,6 +288,23 @@ export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
   getPdsRepo(params: GetPdsRepoParams): Promise<PdsRepo | null>
   getPdsRepoByHandle(params: GetPdsRepoByHandleParams): Promise<PdsRepo | null>
+  getPdsPendingAccount(params: {
+    actorId: string
+  }): Promise<PdsPendingAccount | null>
+  // The pending account holding `handle`, while its actor still exists.
+  getPdsPendingAccountByHandle(params: {
+    handle: string
+  }): Promise<PdsPendingAccount | null>
+  // Inserts the pending account unless a live repo or another pending account
+  // holds its handle (checked in the same transaction; the unique index on
+  // the handle settles a race).
+  createPdsPendingAccount(
+    params: Omit<PdsPendingAccount, 'createdAt'>
+  ): Promise<CreatePdsPendingAccountResult>
+  deletePdsPendingAccount(params: {
+    actorId: string
+    did: string
+  }): Promise<void>
   getPdsRepoSigningKey(params: { did: string }): Promise<string | null>
   listPdsRepos(
     params?: ListPdsReposParams

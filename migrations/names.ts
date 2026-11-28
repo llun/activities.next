@@ -36,7 +36,8 @@ export const MIGRATION_NAMES = [
   '20261125105453_add_bluesky_pds_accounts',
   '20261128081836_add_bluesky_crosspost_did',
   '20261128101143_add_bluesky_hosting_policy',
-  '20261128133000_add_bluesky_bare_handle_actor'
+  '20261128133000_add_bluesky_bare_handle_actor',
+  '20261128150000_add_pds_pending_accounts'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]
