@@ -174,7 +174,8 @@ const pdsLoginKey = (
 
 /**
  * The first sign-in limit, counted before the request body is read: one per
- * trusted client IP (or, without one, a shared bucket per domain). Answers it
+ * client IP from `getPdsClientRateLimitKey` (or, without one, a shared bucket
+ * per domain). Answers it
  * with the client key the account limits are scoped to.
  */
 export const consumePdsLoginClientLimit = async (
@@ -182,7 +183,7 @@ export const consumePdsLoginClientLimit = async (
   req: NextRequest | Request,
   domain: string
 ): Promise<RateLimitConsumeResult & { clientKey: string | null }> => {
-  const clientKey = getTrustedClientRateLimitKey(req) ?? null
+  const clientKey = getPdsClientRateLimitKey(req) ?? null
   if (!clientKey && !warnedNoLoginClientKey) {
     warnedNoLoginClientKey = true
     logger.warn({
@@ -383,16 +384,11 @@ export const consumePdsServiceAuthJti = async (
 }
 
 // Service-auth uploads are checked against a repo key, so a flood of forged
-// tokens costs signature checks: limited per trusted client IP before any,
+// tokens costs signature checks: limited per client IP (`getPdsClientRateLimitKey`) before any,
 // with a shared circuit breaker per domain when there is no trusted address.
 export const PDS_SERVICE_AUTH_CLIENT_LIMIT = 300
 export const PDS_SERVICE_AUTH_ANONYMOUS_LIMIT = 30_000
 export const PDS_SERVICE_AUTH_WINDOW_MS = 5 * 60_000
-
-// The client a service-auth upload is counted against: the same key the
-// sign-in limiter uses, so a gateway-provided client IP applies to both.
-const getPdsServiceAuthClientKey = (req: NextRequest | Request) =>
-  getTrustedClientRateLimitKey(req)
 
 let warnedNoServiceAuthClientKey = false
 
@@ -402,7 +398,7 @@ export const consumePdsServiceAuthClientLimit = (
   req: NextRequest | Request,
   domain: string
 ): Promise<RateLimitConsumeResult> => {
-  const clientKey = getPdsServiceAuthClientKey(req)
+  const clientKey = getPdsClientRateLimitKey(req)
   if (!clientKey && !warnedNoServiceAuthClientKey) {
     warnedNoServiceAuthClientKey = true
     logger.warn({

@@ -12,6 +12,7 @@ import {
   PDS_SYNC_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT_WINDOW_MS,
   checkPdsSyncRateLimit,
+  consumePdsLoginClientLimit,
   consumePdsServiceAuthClientLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
@@ -315,5 +316,53 @@ describe('consumePdsServiceAuthClientLimit', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('sign-in and service-token limits behind the PDS gateway', () => {
+  const SECRET = 'test-gateway-secret-0123456789abcdef'
+  const originalSecret = process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+
+  beforeEach(() => {
+    process.env.ACTIVITIES_PDS_GATEWAY_SECRET = SECRET
+    delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+    delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADER
+    resetTrustProxyIpHeadersConfigCacheForTests()
+  })
+
+  afterAll(() => {
+    if (originalSecret === undefined) {
+      delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    } else {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = originalSecret
+    }
+  })
+
+  it('keys both on the client IP the gateway passes, without trusted proxy headers', async () => {
+    const consumeRateLimit = vi
+      .fn()
+      .mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
+    const database = { consumeRateLimit } as unknown as Database
+    const keysFor = async (ip: string) => {
+      consumeRateLimit.mockClear()
+      const req = new NextRequest(
+        'https://app-abc.a.run.app/xrpc/com.atproto.server.createSession',
+        {
+          headers: {
+            'x-activity-next-gateway': SECRET,
+            'x-activity-next-client-ip': ip
+          }
+        }
+      )
+      await consumePdsLoginClientLimit(database, req, 'example.test')
+      await consumePdsServiceAuthClientLimit(database, req, 'example.test')
+      return consumeRateLimit.mock.calls.map(([{ key }]) => key as string)
+    }
+
+    const first = await keysFor('203.0.113.70')
+    const second = await keysFor('203.0.113.71')
+    expect(first).toHaveLength(2)
+    for (const key of first) expect(key).not.toContain('anonymous')
+    expect(second).not.toEqual(first)
   })
 })
