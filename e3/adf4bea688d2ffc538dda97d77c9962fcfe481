@@ -1,0 +1,43 @@
+lib/database/domains/servedDomain/queries.ts
+  s_f193227df3df34::t_cc3e4d429fd25d 240-250,255-264,302-311
+app/(timeline)/settings/networks/page.tsx
+  s_f193227df3df34::t_f3053eb25516f7 42-43
+lib/database/domains/servedDomain/types.ts
+  s_f193227df3df34::t_cc3e4d429fd25d 102-105
+lib/services/domains/adminDomains.ts
+  s_f193227df3df34::t_f965f9af5b75c7 2,367-381
+  s_f193227df3df34::t_5d26bf715a212b 428-430
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_f193227df3df34::t_f3053eb25516f7 786-788,792
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.tsx
+  s_f193227df3df34::t_a409819c86b7f8 84-85,89-90,95-96,201-205,250-253,255-259,262-266,268-306
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.test.tsx
+  s_f193227df3df34::t_c1df0a39e2d00b 87-109
+app/api/v1/admin/domains/[domain]/route.test.ts
+  s_f193227df3df34::t_5d26bf715a212b 307-389
+app/(timeline)/settings/networks/HostedBlueskyForm.test.tsx
+  s_f193227df3df34::t_c1df0a39e2d00b 983,986-1001
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_fe54e5dffbb927 1416
+docs/setup.md
+  s_f193227df3df34::t_fe54e5dffbb927 402
+app/(timeline)/settings/networks/page.test.tsx
+  s_f193227df3df34::t_84ea528b4b7e9a 79
+  s_f193227df3df34::t_c1df0a39e2d00b 192,209-213,219-220,231-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3adf4bea688d2ffc538dda97d77c9962fcfe481",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
