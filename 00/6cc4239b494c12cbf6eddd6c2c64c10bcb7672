@@ -22,6 +22,7 @@ lib/services/pds/accounts.ts
   s_f193227df3df34::t_1cccda14556a77 527-532,753
 migrations/names.ts
   s_f193227df3df34::t_652918ebe01098 38,40
+  s_f193227df3df34::t_dc3a56a27d2f41 39
 migrations/schema.sqlite.sql
   s_f193227df3df34::t_fdf939cb2ccbae 387
 lib/database/domains/pds/types.ts
@@ -37,8 +38,11 @@ migrations/20261128150000_add_pds_pending_accounts.ts
   s_f193227df3df34::t_652918ebe01098 1-37
 migrations/index.ts
   s_f193227df3df34::t_652918ebe01098 39,85,87
+  s_f193227df3df34::t_dc3a56a27d2f41 86
 lib/database/domains/blueskyAccount/blueskyAccount.test.ts
   s_f193227df3df34::t_b37b0494f06498 551-586
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_3b3120445d8c0d 1415
 ---
 {
   "schema_version": "authorship/3.0.0",
