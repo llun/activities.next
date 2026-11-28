@@ -1,0 +1,32 @@
+lib/services/pds/sessionXrpc.ts
+  s_f193227df3df34::t_a65003ea4aceec 7,20,105-112,114-122
+  s_f193227df3df34::t_1227179373935b 173,181
+  s_f193227df3df34::t_2e68e79c5b9926 102-104,113
+  s_f193227df3df34::t_e2a84d590c5ab4 25
+lib/services/pds/hostedAppPasswords.test.ts
+  s_f193227df3df34::t_1a54d9723cb344 46-51,141,154-180,184-195
+  s_f193227df3df34::t_878ae1b35b5a1f 196
+lib/services/pds/hostedAppPasswords.ts
+  s_f193227df3df34::t_a65003ea4aceec 9,58-59,76-78
+lib/services/pds/sessionXrpc.test.ts
+  s_f193227df3df34::t_2e68e79c5b9926 152,155,158,162-165,353-360
+  s_f193227df3df34::t_9a911d30904084 118-125,361-385
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_a65003ea4aceec 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ace239a77f742e177abf5e5a72f1922cca25215d",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
