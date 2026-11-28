@@ -104,6 +104,14 @@ export const UpdateDomainRequest = z
         IDENTITY_AND_POLICY_KEYS.every((key) => value[key] === undefined)),
     { message: 'Send status on its own' }
   )
+  // 'listed' names its lists, so a save never re-arms lists left from before.
+  .refine(
+    (value) =>
+      value.blueskyHostingPolicy !== 'listed' ||
+      (value.blueskyHostingAllowEmails != null &&
+        value.blueskyHostingAllowActors != null),
+    { message: 'Send the email and profile lists with "listed"' }
+  )
 
 /** Whether a parsed body changes any identity or policy field. */
 export const hasIdentityOrPolicyFields = (

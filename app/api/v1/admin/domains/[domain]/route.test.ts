@@ -288,6 +288,13 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
       })
     })
 
+    it('refuses "listed" without both lists, so old lists never come back unseen', async () => {
+      const response = await patch('run.example', {
+        blueskyHostingPolicy: 'listed'
+      })
+      expect(response.status).toBe(422)
+    })
+
     it('saves "everyone" and clears back to the server configuration with null', async () => {
       await patch('run.example', { blueskyHostingPolicy: 'everyone' })
       await expect((await get('run.example')).json()).resolves.toMatchObject({
