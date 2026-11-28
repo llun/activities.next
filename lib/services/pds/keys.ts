@@ -48,7 +48,13 @@ export const encryptPdsSigningKey = async (
  */
 export const loadPdsSigningKey = async (
   repoRow: { did: string; signingKey: string },
-  options: PdsSigningKeySecretOptions = {}
+  // `exportable` lets the key be encrypted again, as a resumed create does.
+  {
+    exportable = false,
+    ...options
+  }: PdsSigningKeySecretOptions & {
+    exportable?: boolean
+  } = {}
 ): Promise<Secp256k1Keypair> => {
   if (!repoRow.did) {
     throw new Error('DID is required to decrypt a PDS signing key')
@@ -59,5 +65,5 @@ export const loadPdsSigningKey = async (
     ...options
   })
   const rawPrivateKey = Buffer.from(base64PrivateKey, 'base64')
-  return Secp256k1Keypair.import(rawPrivateKey)
+  return Secp256k1Keypair.import(rawPrivateKey, { exportable })
 }

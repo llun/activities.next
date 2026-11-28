@@ -1331,6 +1331,16 @@ CREATE SEQUENCE public.pds_events_seq_seq
 
 ALTER SEQUENCE public.pds_events_seq_seq OWNED BY public.pds_events.seq;
 
+CREATE TABLE public.pds_pending_accounts (
+    "actorId" character varying(255) NOT NULL,
+    did character varying(255) NOT NULL,
+    domain character varying(255) NOT NULL,
+    handle character varying(253) NOT NULL,
+    "signingKey" text NOT NULL,
+    "plcOperation" text NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.pds_preferences (
     did character varying(255) NOT NULL,
     preferences text NOT NULL,
@@ -2227,6 +2237,15 @@ ALTER TABLE ONLY public.pds_blocks
 
 ALTER TABLE ONLY public.pds_events
     ADD CONSTRAINT pds_events_pkey PRIMARY KEY (seq);
+
+ALTER TABLE ONLY public.pds_pending_accounts
+    ADD CONSTRAINT pds_pending_accounts_did_key UNIQUE (did);
+
+ALTER TABLE ONLY public.pds_pending_accounts
+    ADD CONSTRAINT pds_pending_accounts_handle_key UNIQUE (handle);
+
+ALTER TABLE ONLY public.pds_pending_accounts
+    ADD CONSTRAINT pds_pending_accounts_pkey PRIMARY KEY ("actorId");
 
 ALTER TABLE ONLY public.pds_preferences
     ADD CONSTRAINT pds_preferences_pkey PRIMARY KEY (did);

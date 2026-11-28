@@ -1272,6 +1272,16 @@ export interface PdsEvents {
   type: string
 }
 
+export interface PdsPendingAccounts {
+  actorId: string
+  createdAt: WithDefault<Timestamp>
+  did: string
+  domain: string
+  handle: string
+  plcOperation: string
+  signingKey: string
+}
+
 export interface PdsPreferences {
   did: string
   preferences: string
@@ -1779,6 +1789,7 @@ export interface DB {
   pds_blobs: PdsBlobs
   pds_blocks: PdsBlocks
   pds_events: PdsEvents
+  pds_pending_accounts: PdsPendingAccounts
   pds_preferences: PdsPreferences
   pds_record_blobs: PdsRecordBlobs
   pds_records: PdsRecords

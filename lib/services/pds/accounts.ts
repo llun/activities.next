@@ -7,7 +7,10 @@ import {
   getPdsConfig,
   getPdsRotationKeyHex
 } from '@/lib/config/blueskyPds'
-import type { PdsRepo } from '@/lib/database/domains/pds/types'
+import type {
+  PdsPendingAccount,
+  PdsRepo
+} from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import { getClaimableHost } from '@/lib/services/bluesky/claimableHost'
@@ -53,7 +56,11 @@ import {
 import { formatPdsAccountEvent, formatPdsIdentityEvent } from './events'
 import { getHostedPdsUrl, isReservedPdsSubdomainHandle } from './host'
 import { isHostingAllowed } from './hostingPolicy'
-import { createPdsSigningKey } from './keys'
+import {
+  createPdsSigningKey,
+  encryptPdsSigningKey,
+  loadPdsSigningKey
+} from './keys'
 import { withPdsRepoLock } from './lock'
 import {
   MOVE_LOCK_MS,
@@ -65,6 +72,7 @@ import {
 import { getMovedToHost } from './moved'
 import {
   PLC_DIRECTORY_TIMEOUT_MS,
+  PlcDirectoryError,
   type PlcOperationChanges,
   type PlcSignedOperation,
   cidForOperation,
@@ -207,7 +215,19 @@ const getHandleChoices = async (
       continue
     }
     const holder = await database.getPdsRepoByHandle({ handle: host })
-    if (!holder || holder.actorId === actor.id) {
+    const pending = await database.getPdsPendingAccountByHandle({
+      handle: host
+    })
+    // Another's account being created with it holds it only while its
+    // creator may still hold the domain, the rule a live holder follows.
+    const pendingHolds =
+      pending !== null &&
+      pending.actorId !== actor.id &&
+      (await database.isEligibleInstanceHandleHolder({
+        actorId: pending.actorId,
+        host
+      }))
+    if ((!holder || holder.actorId === actor.id) && !pendingHolds) {
       choices.push({ handle: host, kind: 'instance' })
     }
   }
@@ -221,6 +241,21 @@ const getHandleChoices = async (
     choices.push({ handle: pdsHandle, kind: 'pds' })
   }
   return choices
+}
+
+// The card's choices: while an account is being created, only its handle
+// (still on offer), so Create resumes it.
+const getStateHandleChoices = async (
+  database: Database,
+  actor: Actor,
+  context: Pick<HostedAccountContext, 'entry' | 'config'>
+): Promise<HostedBlueskyHandleChoice[]> => {
+  const choices = await getHandleChoices(database, actor, context)
+  const pending = await database.getPdsPendingAccount({ actorId: actor.id })
+  const resumed = pending
+    ? choices.filter((choice) => choice.handle === pending.handle)
+    : []
+  return resumed.length > 0 ? resumed : choices
 }
 
 export const requireHostedRepo = async (
@@ -287,16 +322,35 @@ export const createChainedUpdate = async (
   })
 }
 
-// A live repo on any domain holding the handle, other than `ownDid`'s,
-// refuses it, before any PLC operation: the unique index on live handles is
-// global. The index still backs this up against a race.
+// A live repo on any domain holding the handle, other than `ownDid`'s, or
+// another actor's account still being created with it, refuses it before any
+// PLC operation. The unique indexes on live and pending handles back this up
+// against a race.
 const assertHandleFree = async (
   database: Database,
   handle: string,
-  ownDid: string | null
+  ownDid: string | null,
+  ownActorId: string
 ): Promise<void> => {
   const holder = await database.getPdsRepoByHandle({ handle })
   if (holder && holder.did !== ownDid) throw new PdsHandleTakenError()
+  // Another actor's account being created holds it too, except a bare served
+  // domain whose creator may no longer hold it: that one is dropped so the
+  // name is free, the rule a live holder follows.
+  const pending = await database.getPdsPendingAccountByHandle({ handle })
+  if (!pending || pending.actorId === ownActorId) return
+  const isServedDomain = await getLocalDomainMatcher(database)
+  if (
+    isServedDomain(handle) &&
+    !(await database.isEligibleInstanceHandleHolder({
+      actorId: pending.actorId,
+      host: handle
+    }))
+  ) {
+    await dropPendingAccount(database, pending, 'creator no longer eligible')
+    return
+  }
+  throw new PdsHandleTakenError()
 }
 
 const isHandleTakenError = (error: unknown): boolean =>
@@ -480,7 +534,7 @@ export const getHostedBlueskyAccountState = async ({
     pdsHostname: context.entry.hostname,
     rotationKeyConfigured,
     repo: summarizeRepo(repo, actor),
-    handleChoices: await getHandleChoices(database, actor, context),
+    handleChoices: await getStateHandleChoices(database, actor, context),
     customHandleAllowed: Boolean(liveRepo && !movedTo),
     movedTo,
     moveOut
@@ -493,10 +547,13 @@ export const getHostedBlueskyAccountState = async ({
  * submitted to the PLC directory, then the local repo with `#identity` and
  * `#account` active.
  *
- * The PLC submit happens before any local write, so a directory failure leaves
- * nothing behind. If the local create fails after the submit, the DID is
- * already registered at PLC and a retry derives a new one from a new genesis
- * operation, orphaning the first; the error is logged with the DID.
+ * Before the submit, the handle, DID, encrypted signing key and signed
+ * operation are kept as a pending account (`pds_pending_accounts`), which also
+ * reserves the handle. A directory timeout, or a local create that fails after
+ * the directory accepted the operation, leaves it in place, and the next
+ * create with that handle resumes it: it resubmits the same operation only if
+ * the directory does not have the DID, so no second DID is registered. A
+ * refusal the directory will repeat (a 4xx) drops it.
  */
 export const createHostedBlueskyAccount = async ({
   database,
@@ -541,8 +598,66 @@ export const createHostedBlueskyAccount = async ({
   return getHostedBlueskyAccountState({ database, actor })
 }
 
-// Covers the PLC submit's timeout and the local create after it.
-const CREATE_LOCK_MS = PLC_DIRECTORY_TIMEOUT_MS + 30_000
+// Covers a resume's directory read and the submit's timeout, and the local
+// create after them.
+const CREATE_LOCK_MS = 2 * PLC_DIRECTORY_TIMEOUT_MS + 30_000
+
+// A refusal the directory will repeat for the same operation (a 4xx): the
+// pending account can never be registered, so it is dropped. A timeout, a
+// network failure or a 5xx may have been accepted, or may be next time.
+const isDefinitePlcRefusal = (error: unknown): boolean =>
+  error instanceof PlcDirectoryError &&
+  error.statusCode >= 400 &&
+  error.statusCode < 500
+
+// Whether the directory already holds `did` with exactly `operation` (its
+// genesis): true when it does, false when it answers 404. Anything else, a
+// failure or a different operation under the DID, is thrown and keeps the
+// pending account; only this server's rotation key can sign for the DID, so
+// an honest directory never answers with another operation here.
+const isRegistered = async (
+  did: string,
+  operation: PlcSignedOperation
+): Promise<boolean> => {
+  let last: PlcSignedOperation
+  try {
+    last = await getLastPlcOperation(did)
+  } catch (error) {
+    if (error instanceof PlcDirectoryError && error.statusCode === 404) {
+      return false
+    }
+    throw error
+  }
+  if (
+    (await cidForOperation(last)).toString() !==
+    (await cidForOperation(operation)).toString()
+  ) {
+    throw new PlcDirectoryError(
+      `PLC directory holds a different operation for ${did}`,
+      0
+    )
+  }
+  return true
+}
+
+// Drops a pending account the actor can no longer finish. Its DID may
+// already be registered at the directory; it is then left there unused.
+const dropPendingAccount = async (
+  database: Database,
+  pending: PdsPendingAccount,
+  reason: string
+): Promise<void> => {
+  await database.deletePdsPendingAccount({
+    actorId: pending.actorId,
+    did: pending.did
+  })
+  logger.info({
+    message: 'Dropped a pending hosted Bluesky account',
+    actorId: pending.actorId,
+    did: pending.did,
+    reason
+  })
+}
 
 const createHostedRepoLocked = async ({
   database,
@@ -570,25 +685,90 @@ const createHostedRepoLocked = async ({
 
   const normalizedHandle = normalizeHandleInput(handle)
   const choices = await getHandleChoices(database, actor, context)
-  if (!choices.some((choice) => choice.handle === normalizedHandle)) {
+  const isOffered = (value: string) =>
+    choices.some((choice) => choice.handle === value)
+
+  let pending = await database.getPdsPendingAccount({ actorId: actor.id })
+  // One started on a domain the actor has left, or with a handle no longer
+  // on offer, can never be finished: drop it and start over.
+  if (pending && pending.domain !== context.domain) {
+    await dropPendingAccount(database, pending, 'domain changed')
+    pending = null
+  } else if (pending && !isOffered(pending.handle)) {
+    await dropPendingAccount(database, pending, 'handle no longer offered')
+    pending = null
+  }
+  // A started account finishes with the handle it was signed with.
+  if (pending && pending.handle !== normalizedHandle) {
+    throw new PdsHandleNotAllowedError(
+      `Finish creating the account started as @${pending.handle} first.`
+    )
+  }
+  if (!isOffered(normalizedHandle)) {
     throw new PdsHandleNotAllowedError(
       'Choose one of the offered handles for a new account.'
     )
   }
-  await assertHandleFree(database, normalizedHandle, null)
+  await assertHandleFree(database, normalizedHandle, null, actor.id)
 
-  await consumeHostedBlueskyRateLimit(database, actor.id, 'create')
-  const signingKey = await createPdsSigningKey()
-  const { did, operation } = await createGenesisOperation({
-    rotationKeys: [rotationKeypair.did()],
-    signingKeyDid: signingKey.did(),
-    handle: normalizedHandle,
-    pdsEndpoint: `https://${context.entry.hostname}`,
-    rotationKeypair
-  })
+  let resumed: {
+    did: string
+    operation: PlcSignedOperation
+    signingKey: Secp256k1Keypair
+  } | null = null
+  if (pending) {
+    const operation = JSON.parse(pending.plcOperation) as PlcSignedOperation
+    const signingKey = await loadPdsSigningKey(pending, { exportable: true })
+    // The directory may have taken the operation before a timeout or a failed
+    // local write: then only the local create is left.
+    if (await isRegistered(pending.did, operation)) {
+      resumed = { did: pending.did, operation, signingKey }
+    } else if (
+      !operation.rotationKeys.includes(rotationKeypair.did()) ||
+      operation.services.atproto_pds?.endpoint !==
+        `https://${context.entry.hostname}`
+    ) {
+      // Signed with a rotation key or PDS hostname the server no longer
+      // uses, and never registered: start over with a fresh operation.
+      await dropPendingAccount(database, pending, 'configuration changed')
+    } else {
+      await submitPendingOperation(database, actor.id, pending.did, operation)
+      resumed = { did: pending.did, operation, signingKey }
+    }
+  }
 
-  await submitPlcOperation(did, operation)
+  let did: string
+  let operation: PlcSignedOperation
+  let signingKey: Secp256k1Keypair
+  if (resumed) {
+    ;({ did, operation, signingKey } = resumed)
+  } else {
+    await consumeHostedBlueskyRateLimit(database, actor.id, 'create')
+    signingKey = await createPdsSigningKey()
+    const genesis = await createGenesisOperation({
+      rotationKeys: [rotationKeypair.did()],
+      signingKeyDid: signingKey.did(),
+      handle: normalizedHandle,
+      pdsEndpoint: `https://${context.entry.hostname}`,
+      rotationKeypair
+    })
+    did = genesis.did
+    operation = genesis.operation
+    // Reserve the handle and keep what a resume needs before the directory
+    // sees the operation.
+    const reserved = await database.createPdsPendingAccount({
+      actorId: actor.id,
+      did,
+      domain: context.domain,
+      handle: normalizedHandle,
+      signingKey: await encryptPdsSigningKey(signingKey, did),
+      plcOperation: JSON.stringify(operation)
+    })
+    if (reserved !== 'created') throw new PdsHandleTakenError()
+    await submitPendingOperation(database, actor.id, did, operation)
+  }
 
+  // `initializePdsRepo` removes the pending account in the same transaction.
   try {
     await createPdsRepo(database, {
       did,
@@ -601,12 +781,39 @@ const createHostedRepoLocked = async ({
   } catch (error) {
     logger.error({
       message:
-        'Hosted Bluesky account repo creation failed after the PLC submit; a retry derives a new DID',
+        'Hosted Bluesky account repo creation failed after the PLC submit; a retry resumes the same DID',
       actorId: actor.id,
       did,
       err: toLoggableError(error)
     })
     throw isHandleTakenError(error) ? new PdsHandleTakenError() : error
+  }
+}
+
+// Submits a pending account's genesis operation. A refusal the directory
+// will repeat drops the pending account (and frees its handle), unless the
+// directory turns out to hold the DID after all (an earlier submit it took
+// after timing out); any other failure keeps it for the next attempt.
+const submitPendingOperation = async (
+  database: Database,
+  actorId: string,
+  did: string,
+  operation: PlcSignedOperation
+): Promise<void> => {
+  try {
+    await submitPlcOperation(did, operation)
+  } catch (error) {
+    if (!isDefinitePlcRefusal(error)) throw error
+    let registered: boolean
+    try {
+      registered = await isRegistered(did, operation)
+    } catch {
+      // Unknown either way: keep the pending account for the next attempt.
+      throw error
+    }
+    if (registered) return
+    await database.deletePdsPendingAccount({ actorId, did })
+    throw error
   }
 }
 
@@ -710,7 +917,7 @@ export const changeHostedBlueskyHandle = async ({
   const context = await requireRepoDomainContext(database, actor, repo)
 
   const normalizedHandle = normalizeHandleInput(handle)
-  await assertHandleFree(database, normalizedHandle, repo.did)
+  await assertHandleFree(database, normalizedHandle, repo.did, actor.id)
   const choices = await getHandleChoices(database, actor, context)
   const selfAnswered = choices.some(
     (choice) => choice.handle === normalizedHandle

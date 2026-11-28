@@ -548,6 +548,40 @@ describe('BlueskyAccount', () => {
     }
   })
 
+  it('refuses a claim on a host another account is being created with', async () => {
+    const claimant = await createAdmin('bsky-pending-claimant')
+    const creator = await createAdmin('bsky-pending-creator')
+    await link(claimant.actorId, 'did:plc:pendingclaimant')
+    await database.createPdsPendingAccount({
+      actorId: creator.actorId,
+      did: 'did:plc:pendingcreator',
+      domain: TEST_DOMAIN,
+      handle: TEST_DOMAIN,
+      signingKey: 'v1:encrypted',
+      plcOperation: '{}'
+    })
+
+    expect(
+      await database.setBlueskyInstanceHandle({
+        actorId: claimant.actorId,
+        host: TEST_DOMAIN
+      })
+    ).toBe(false)
+
+    // A creator who may no longer hold the domain reserves nothing.
+    await setRole(creator.accountId, null)
+    expect(
+      await database.setBlueskyInstanceHandle({
+        actorId: claimant.actorId,
+        host: TEST_DOMAIN
+      })
+    ).toBe(true)
+    await database.setBlueskyInstanceHandle({
+      actorId: claimant.actorId,
+      host: null
+    })
+  })
+
   it('unlinks the account, its session, its follows and its interactions', async () => {
     await link('actor-7', 'did:plc:seven')
     await database.setBlueskySession({ did: 'did:plc:seven', session: 's' })

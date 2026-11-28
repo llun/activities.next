@@ -807,6 +807,13 @@ export const deleteActorData = async (
       .where('replacedAt', 'is', null)
       .execute()
 
+    // A hosted account still being created goes with its actor (its
+    // encrypted signing key included).
+    await trx
+      .deleteFrom('pds_pending_accounts')
+      .where('actorId', '=', actorId)
+      .execute()
+
     // Finally delete the actor
     await trx.deleteFrom('actors').where('id', '=', actorId).execute()
     // Called through searchQueries, so a test can stand in for it.

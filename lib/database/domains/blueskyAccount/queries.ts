@@ -260,6 +260,16 @@ export const setBlueskyInstanceHandle = async (
           .where('actorId', 'in', eligibleClaimHolderIds(trx, instanceHandle))
           .executeTakeFirst()
         if (hosted) return false
+        // So does a hosted account still being created with it, by the same
+        // rule: only while its creator may still hold the domain.
+        const pending = await trx
+          .selectFrom('pds_pending_accounts')
+          .select('did')
+          .where('handle', '=', instanceHandle)
+          .where('actorId', '!=', actorId)
+          .where('actorId', 'in', eligibleClaimHolderIds(trx, instanceHandle))
+          .executeTakeFirst()
+        if (pending) return false
         // Free a claim its holder can no longer make.
         await trx
           .updateTable('bluesky_accounts')

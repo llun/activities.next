@@ -2049,4 +2049,71 @@ describe('PDS database domain', () => {
     await database.deletePdsRepoData({ did })
     expect(await database.getPdsRepo({ did })).toBeNull()
   })
+
+  it('reserves a pending account’s handle against live repos, other pending accounts and gone actors', async () => {
+    const owner = await createLocalActor('pending-owner')
+    const rival = await createLocalActor('pending-rival')
+    const pending = (actorId: string, did: string, handle: string) => ({
+      actorId,
+      did,
+      domain: TEST_DOMAIN,
+      handle,
+      signingKey: 'v1:encrypted',
+      plcOperation: '{}'
+    })
+
+    expect(
+      await database.createPdsPendingAccount(
+        pending(owner, 'did:plc:pendingowner', 'Owner.PDS.Example')
+      )
+    ).toBe('created')
+    expect(
+      await database.getPdsPendingAccountByHandle({
+        handle: 'owner.pds.example'
+      })
+    ).toMatchObject({ actorId: owner, did: 'did:plc:pendingowner' })
+    // One per actor, one per handle.
+    expect(
+      await database.createPdsPendingAccount(
+        pending(owner, 'did:plc:pendingowner2', 'other.pds.example')
+      )
+    ).toBe('actor_pending')
+    expect(
+      await database.createPdsPendingAccount(
+        pending(rival, 'did:plc:pendingrival', 'owner.pds.example')
+      )
+    ).toBe('handle_taken')
+
+    // A live repo holds its handle too.
+    await database.createPdsRepo({
+      did: 'did:web:live.pds.example',
+      actorId: 'https://a.example/users/live',
+      domain: 'a.example',
+      signingKey: 'v1:encrypted-live',
+      signingKeyDid: 'did:key:zQ3shLive',
+      handle: 'live.pds.example'
+    })
+    expect(
+      await database.createPdsPendingAccount(
+        pending(rival, 'did:plc:pendingrival', 'live.pds.example')
+      )
+    ).toBe('handle_taken')
+
+    // A pending account whose actor is gone reserves nothing.
+    await testDb.db.deleteFrom('actors').where('id', '=', owner).execute()
+    expect(
+      await database.getPdsPendingAccountByHandle({
+        handle: 'owner.pds.example'
+      })
+    ).toBeNull()
+    expect(
+      await database.createPdsPendingAccount(
+        pending(rival, 'did:plc:pendingrival', 'owner.pds.example')
+      )
+    ).toBe('created')
+
+    // Deleting the actor removes its pending account, signing key included.
+    await database.deleteActorData({ actorId: rival })
+    expect(await database.getPdsPendingAccount({ actorId: rival })).toBeNull()
+  })
 })
