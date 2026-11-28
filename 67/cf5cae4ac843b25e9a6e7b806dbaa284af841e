@@ -1,0 +1,139 @@
+lib/database/domains/servedDomain/queries.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 92,128-130,183-184,190,246-256,261-270,308-317
+lib/database/domains/servedDomain/types.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 60-62,106-110
+app/api/v1/bluesky/hosted/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 89-90
+lib/services/pds/sessions.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 55,159
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 534
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-265
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1750,1786,1796,1805-1808,1814-1856
+  s_f193227df3df34::t_1cf5932dd8de22 1857-1859
+app/(timeline)/settings/networks/page.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 11,39,41-45,84-85
+docs/environment-variables.md
+  s_f193227df3df34::t_0ca75a38ee1dc7 518-527
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_0ca75a38ee1dc7 1410,1416
+app/(timeline)/settings/networks/page.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 8,29-31,33-34,52-68,79,100-101,147-148,179-180,192-237
+  s_f193227df3df34::t_31b851d1bc5044 238-239
+app/api/v1/bluesky/hosted/move/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 93-94
+docs/setup.md
+  s_f193227df3df34::t_0ca75a38ee1dc7 386,400-413
+  s_f193227df3df34::t_eae1126b0f5243 414
+lib/services/pds/sessionXrpc.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-790
+app/api/v1/admin/domains/[domain]/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 274-412
+app/api/v1/bluesky/hosted/app-passwords/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-249
+lib/database/domains/servedDomain/blueskyClientSignInMigration.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-57
+lib/utils/blueskyHosted.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 50-72
+lib/components/admin/domains/DomainSettings.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 95
+lib/services/pds/hostedAppPasswords.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-124
+app/(timeline)/settings/networks/HostedBlueskyAppPasswords.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-309
+lib/components/admin/domains/DomainBlueskyHostingBox.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 37,44-47,52,100-101,117-118,130-176
+  s_f193227df3df34::t_cc8393dbef59ce 177
+lib/components/admin/domains/DomainBlueskyHostingBox.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 14,46-47,53-54,61-62,74,86,102,209-241
+lib/services/pds/dispatch.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 5,7,9-15,58-63,71-73,89-107,155-156,158,160-170
+app/(timeline)/admin/domains/[domain]/page.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 129
+lib/services/pds/bearerAuth.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-72
+lib/client/blueskyHosted.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 4-5,136-173
+lib/services/domains/adminDomains.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 2,73,173-174,392-393,416-430,499-504
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 98,1066-1099
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 161,502-506,532-533,546-547
+  s_f193227df3df34::t_d7655361a0104d 58
+lib/services/domains/adminDomainTypes.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 62-64,118
+lib/services/pds/hostingPolicy.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 7-11,23-24,29,39,58,328-394
+  s_f193227df3df34::t_e7329c4dd8921c 395
+app/api/v1/admin/domains/schema.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 82-84,111
+lib/components/admin/domains/DomainSettings.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 88-89,864-865,966-967,975
+migrations/index.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 41,91-92
+migrations/names.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 41-42
+app/api/v1/admin/domains/[domain]/route.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 78-79
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 35-40,101-103,107-110,786-794
+migrations/schema.sql
+  s_f193227df3df34::t_0ca75a38ee1dc7 573-574
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_0ca75a38ee1dc7 320
+app/(timeline)/settings/networks/HostedBlueskyForm.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 40-42,46-62,85,960-1032
+  s_f193227df3df34::t_4d8e546f4fece0 1033
+lib/services/pds/sessionXrpc.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-305
+lib/services/pds/hostedAppPasswords.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-243
+app/api/v1/emails/confirmations/route.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 570
+migrations/20261128200000_add_bluesky_client_sign_in.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-28
+lib/services/pds/reads.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 38,654-692,737
+lib/services/pds/dispatch.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-2,27-36,59-66,132,141-172,174
+app/api/v1/bluesky/hosted/app-passwords/route.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 1-121
+lib/services/pds/appPasswords.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 127-139
+  s_f193227df3df34::t_e46b2587e28247 126
+lib/client/blueskyHosted.test.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 6,8,10,104-160
+  s_f193227df3df34::t_f0813278162640 161
+app/xrpc/[[...nsid]]/route.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 5,48-52,129-132
+lib/services/pds/errors.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 397-403
+lib/components/admin/domains/DomainBareHandleBox.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 37
+lib/services/pds/hostingPolicy.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 47-51,119,132-151
+  s_f193227df3df34::t_08619a184d34f2 152
+lib/components/admin/domains/DomainFeaturesBox.test.tsx
+  s_f193227df3df34::t_0ca75a38ee1dc7 38
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_0ca75a38ee1dc7 147-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67cf5cae4ac843b25e9a6e7b806dbaa284af841e",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
