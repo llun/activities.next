@@ -8,7 +8,8 @@ import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import {
   pruneDeletedPdsRepos,
   pruneExpiredPdsEvents,
-  pruneExpiredPdsSessions
+  pruneExpiredPdsSessions,
+  pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
 import { getQueue } from '@/lib/services/queue'
 import { logger } from '@/lib/utils/logger'
@@ -263,6 +264,20 @@ export const startActorDeletionSweep = (
       } catch (error) {
         logger.error({
           message: 'Expired PDS tombstone sweep failed',
+          err: toLoggableError(error)
+        })
+      }
+      try {
+        const prunedPdsBlobs = await pruneStagedPdsBlobs(database)
+        if (prunedPdsBlobs > 0) {
+          logger.info({
+            message: 'Pruned unused PDS blob uploads',
+            count: prunedPdsBlobs
+          })
+        }
+      } catch (error) {
+        logger.error({
+          message: 'Unused PDS blob upload sweep failed',
           err: toLoggableError(error)
         })
       }

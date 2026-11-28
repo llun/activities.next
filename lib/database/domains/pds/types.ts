@@ -438,7 +438,24 @@ export interface PdsDatabase {
     did: string
     cid: string
     storageKey?: string
+    /** Delete only while no record references the blob. */
+    onlyUnreferenced?: boolean
+    /** Delete only a row created before this time. */
+    createdBefore?: Date | number
   }): Promise<boolean>
+  refreshPdsBlobCreatedAt(params: {
+    did: string
+    cid: string
+    createdAt?: Date | number
+  }): Promise<void>
+  getPdsBlobUsage(params: {
+    did: string
+  }): Promise<{ totalBytes: number; stagedBytes: number }>
+  listStalePdsBlobs(params: {
+    before: Date | number
+    limit: number
+    excludeDids?: string[]
+  }): Promise<Array<{ did: string; cid: string; storageKey: string }>>
 
   putPdsRecordBlobs(params: {
     did: string

@@ -22,6 +22,13 @@ import {
   handleManageAppPasswords,
   handleRefreshSession
 } from './sessionXrpc'
+import {
+  handleApplyWrites,
+  handleCreateRecord,
+  handleDeleteRecord,
+  handlePutRecord,
+  handleUploadBlob
+} from './writeXrpc'
 
 /**
  * What a dispatched method may do, and therefore what gates it:
@@ -55,7 +62,7 @@ export type PdsXrpcDispatchEntry = {
   method: PdsXrpcHttpMethod
   nsid: string
   category: PdsXrpcCategory
-  /** `null` until the category's handler lands; the route answers 501. */
+  /** `null` answers 501. */
   handler: PdsXrpcHandler | null
 }
 
@@ -75,11 +82,15 @@ const session = (
   handler: PdsXrpcHandler
 ): PdsXrpcDispatchEntry => ({ method, nsid, category: 'session', handler })
 
-const pending = (
-  method: PdsXrpcHttpMethod,
+const write = (
   nsid: string,
-  category: Exclude<PdsXrpcCategory, 'public-read'>
-): PdsXrpcDispatchEntry => ({ method, nsid, category, handler: null })
+  handler: PdsXrpcHandler
+): PdsXrpcDispatchEntry => ({
+  method: 'POST',
+  nsid,
+  category: 'write',
+  handler
+})
 
 // Account administration an app may ask for; each answers 403 pointing to the
 // website's Settings.
@@ -102,11 +113,7 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
   ['GET', 'com.atproto.identity.getRecommendedDidCredentials']
 ]
 
-/**
- * Every XRPC method the PDS answers, by HTTP method and NSID. Repo writes and
- * blobs are listed with no handler yet (501), so later work fills them here
- * and the route never changes again.
- */
+/** Every XRPC method the PDS answers, by HTTP method and NSID. */
 export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   publicRead('com.atproto.server.describeServer'),
   publicRead('com.atproto.repo.describeRepo'),
@@ -176,11 +183,11 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
     handler: handleServiceProxy
   },
 
-  pending('POST', 'com.atproto.repo.createRecord', 'write'),
-  pending('POST', 'com.atproto.repo.putRecord', 'write'),
-  pending('POST', 'com.atproto.repo.deleteRecord', 'write'),
-  pending('POST', 'com.atproto.repo.applyWrites', 'write'),
-  pending('POST', 'com.atproto.repo.uploadBlob', 'write')
+  write('com.atproto.repo.createRecord', handleCreateRecord),
+  write('com.atproto.repo.putRecord', handlePutRecord),
+  write('com.atproto.repo.deleteRecord', handleDeleteRecord),
+  write('com.atproto.repo.applyWrites', handleApplyWrites),
+  write('com.atproto.repo.uploadBlob', handleUploadBlob)
 ]
 
 /**

@@ -363,6 +363,14 @@ describe('PDS repository service', () => {
     const fakeBlobCid = await cidForRawBytes(
       new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])
     )
+    // A record may only name a blob the repo stored.
+    await database.createPdsBlob({
+      did,
+      cid: fakeBlobCid.toString(),
+      mimeType: 'image/png',
+      size: 8,
+      storageKey: `pds-blobs/test/${fakeBlobCid.toString()}`
+    })
     const batchWrites = Array.from({ length: 12 }, (_, idx) => ({
       action: 'create' as const,
       collection,

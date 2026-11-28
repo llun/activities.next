@@ -41,6 +41,16 @@ const DISPLAY_NAME_MAX_BYTES = 640
 const DESCRIPTION_MAX_GRAPHEMES = 256
 const DESCRIPTION_MAX_BYTES = 2560
 
+// The profile fields the fediverse profile owns; every other field of the
+// record belongs to whoever wrote it (the Bluesky app).
+const PROFILE_SYNC_OWNED_FIELDS = new Set([
+  '$type',
+  'displayName',
+  'description',
+  'avatar',
+  'banner'
+])
+
 // A settings card load re-enqueues the backfill at most once an hour, so a
 // reload does not pile up jobs while a failed one still retries later.
 const BACKFILL_DEDUPE_WINDOW_MS = 60 * 60 * 1000
@@ -182,8 +192,11 @@ const resolveProfileImage = async (
  * unchanged. `putPdsRecordLocked` compares the record's CID, so an unchanged
  * profile commits nothing.
  *
- * The record is rebuilt from a fresh actor read under the repo lock, so two
- * overlapping syncs cannot leave the older profile as the last write. The
+ * The owned fields (display name, bio, avatar, banner) are rebuilt from a
+ * fresh actor read under the repo lock and merged into the current record,
+ * keeping every field the Bluesky app wrote; the write swaps against the CID
+ * read, so two overlapping syncs cannot leave the older profile as the last
+ * write. The
  * images are uploaded before the lock because `uploadPdsBlob` takes it; an
  * image edit mid-sync is applied by the sync its edit queues.
  */
@@ -240,16 +253,33 @@ export const syncHostedBlueskyProfile = async (
     if (!isPdsDomainEnabled(currentRepo.domain)) return
     if (resolveEffectivePdsRepoStatus(currentRepo, latest) !== 'active') return
 
+    // Start from the record as it is now, so fields the Bluesky app wrote
+    // (pinnedPost, labels, joinedViaStarterPack, ...) stay; only the fields
+    // this sync owns are replaced, or removed when the actor has none.
+    const stored = await getPdsRecordValue(database, {
+      did: currentRepo.did,
+      collection: HOSTED_PROFILE_COLLECTION,
+      rkey: HOSTED_PROFILE_RKEY
+    })
+    const kept = Object.fromEntries(
+      Object.entries(stored?.value ?? {}).filter(
+        ([key]) => !PROFILE_SYNC_OWNED_FIELDS.has(key)
+      )
+    )
     await putPdsRecordLocked(database, {
       did: currentRepo.did,
       collection: HOSTED_PROFILE_COLLECTION,
       rkey: HOSTED_PROFILE_RKEY,
-      record: buildHostedBlueskyProfileRecord({
-        actor: latest,
-        profileUrl: getActorProfileUrl(latest),
-        avatar,
-        banner
-      })
+      record: {
+        ...kept,
+        ...buildHostedBlueskyProfileRecord({
+          actor: latest,
+          profileUrl: getActorProfileUrl(latest),
+          avatar,
+          banner
+        })
+      },
+      swapRecord: stored?.cid ?? null
     })
   })
 }

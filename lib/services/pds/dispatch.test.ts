@@ -45,10 +45,7 @@ const SERVED_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
   ['GET', 'com.atproto.identity.resolveHandle', 'authed-read'],
   ['GET', 'app.bsky.actor.getPreferences', 'authed-read'],
   ['POST', 'app.bsky.actor.putPreferences', 'authed-read'],
-  ['POST', 'com.atproto.moderation.createReport', 'proxy']
-]
-
-const PENDING_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
+  ['POST', 'com.atproto.moderation.createReport', 'proxy'],
   ['POST', 'com.atproto.repo.createRecord', 'write'],
   ['POST', 'com.atproto.repo.putRecord', 'write'],
   ['POST', 'com.atproto.repo.deleteRecord', 'write'],
@@ -73,7 +70,7 @@ describe('PDS XRPC dispatch table', () => {
     }
   })
 
-  it('resolves the account, preference and report methods to their category with a handler', () => {
+  it('resolves the account, preference, report and write methods to their category with a handler', () => {
     for (const [method, nsid, category] of SERVED_METHODS) {
       const entry = getPdsXrpcDispatchEntry(method, nsid)
       expect(entry?.method).toBe(method)
@@ -82,13 +79,8 @@ describe('PDS XRPC dispatch table', () => {
     }
   })
 
-  it('resolves every listed non-public method to its category without a handler', () => {
-    for (const [method, nsid, category] of PENDING_METHODS) {
-      const entry = getPdsXrpcDispatchEntry(method, nsid)
-      expect(entry?.method).toBe(method)
-      expect(entry?.category).toBe(category)
-      expect(entry?.handler).toBeNull()
-    }
+  it('has a handler for every entry', () => {
+    expect(PDS_XRPC_DISPATCH.filter((entry) => !entry.handler)).toEqual([])
   })
 
   it('has no duplicate method and NSID entries', () => {

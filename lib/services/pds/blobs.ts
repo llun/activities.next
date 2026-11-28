@@ -11,8 +11,13 @@ import {
   getPdsBlobStorageKey,
   resolvePdsBlobObjectStore
 } from './blobStorage'
-import { MAX_PDS_BLOB_SIZE_BYTES, MAX_PDS_DID_LENGTH } from './constants'
-import { PdsBlobTooLargeError, PdsValidationError } from './errors'
+import {
+  MAX_PDS_BLOB_SIZE_BYTES,
+  MAX_PDS_BLOB_TOTAL_BYTES,
+  MAX_PDS_DID_LENGTH,
+  MAX_PDS_STAGED_BLOB_BYTES
+} from './constants'
+import { PdsBlobTooLargeError, PdsError, PdsValidationError } from './errors'
 import { withPdsRepoLock } from './lock'
 import { assertPdsRepoAvailable } from './reads'
 
@@ -105,7 +110,24 @@ export const uploadPdsBlob = async (
         cid: cidStr,
         includeUnreferenced: true
       })
-      if (existing) return toUploadResult(existing, cid)
+      if (existing) {
+        // A re-upload of a blob no record uses yet starts its 24 hours again.
+        await database.refreshPdsBlobCreatedAt({ did, cid: cidStr })
+        return toUploadResult(existing, cid)
+      }
+
+      // Under the repo lock, so two uploads cannot both pass the check.
+      const usage = await database.getPdsBlobUsage({ did })
+      if (
+        usage.totalBytes + buffer.byteLength > MAX_PDS_BLOB_TOTAL_BYTES ||
+        usage.stagedBytes + buffer.byteLength > MAX_PDS_STAGED_BLOB_BYTES
+      ) {
+        throw new PdsError(
+          'This account has used its media storage. Remove posts with media or wait for unused uploads to expire.',
+          'BlobQuotaExceeded',
+          400
+        )
+      }
 
       const storageKey = getPdsBlobStorageKey(did, cidStr)
       await store.put(storageKey, buffer, normalizedMime)

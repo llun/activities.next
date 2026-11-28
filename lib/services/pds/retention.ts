@@ -1,7 +1,13 @@
 import type { Database } from '@/lib/database/types'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
-import { deletePdsBlobFilesBestEffort } from './blobStorage'
-import { PDS_EVENT_RETENTION_MS } from './constants'
+import {
+  PDS_BLOB_REPO_LOCK_TTL_MS,
+  deletePdsBlobFilesBestEffort
+} from './blobStorage'
+import { PDS_EVENT_RETENTION_MS, PDS_STAGED_BLOB_TTL_MS } from './constants'
+import { withPdsRepoLock } from './lock'
 
 // Kept separate from `events.ts` so CommonJS callers (e.g. `actorDeletion.ts`
 // loaded via `scripts/run.cjs` or CJS tests) can import it without pulling in
@@ -55,4 +61,86 @@ export const pruneDeletedPdsRepos = async (
     })
   }
   return dids.length
+}
+
+/**
+ * Deletes uploaded blobs no record references once they are older than a day
+ * (an app uploads, then posts within minutes), with their stored files, in
+ * batches. Each account's deletes run under its repo lock, the one commits
+ * take, and the delete re-checks that nothing references the row, so a blob a
+ * commit just started using is never removed.
+ */
+export const pruneStagedPdsBlobs = async (
+  database: Database,
+  {
+    now = new Date(),
+    maxAgeMs = PDS_STAGED_BLOB_TTL_MS,
+    batchSize = 100,
+    maxBatches = 10
+  }: {
+    now?: Date | number
+    maxAgeMs?: number
+    batchSize?: number
+    maxBatches?: number
+  } = {}
+): Promise<number> => {
+  const nowMs = now instanceof Date ? now.getTime() : now
+  const before = new Date(nowMs - maxAgeMs)
+  let deleted = 0
+  // Accounts whose clean-up failed in this run, left out of later listings so
+  // one stuck account cannot hide every other one behind its rows.
+  const failedDids: string[] = []
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const stale = await database.listStalePdsBlobs({
+      before,
+      limit: batchSize,
+      excludeDids: failedDids
+    })
+    const byDid = new Map<string, typeof stale>()
+    for (const blob of stale) {
+      byDid.set(blob.did, [...(byDid.get(blob.did) ?? []), blob])
+    }
+    for (const [did, blobs] of byDid) {
+      try {
+        const storageKeys = await withPdsRepoLock(
+          database,
+          did,
+          async () => {
+            const keys: string[] = []
+            for (const { cid, storageKey } of blobs) {
+              // Re-checked in the delete: a commit may have referenced the
+              // blob, or a re-upload restarted its clock, since the listing.
+              if (
+                await database.deletePdsBlob({
+                  did,
+                  cid,
+                  storageKey,
+                  onlyUnreferenced: true,
+                  createdBefore: before
+                })
+              ) {
+                keys.push(storageKey)
+              }
+            }
+            return keys
+          },
+          { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
+        )
+        deleted += storageKeys.length
+        await deletePdsBlobFilesBestEffort(storageKeys, {
+          context: { did, reason: 'expired_staged_pds_blob' }
+        })
+      } catch (error) {
+        // One account's failure (a held lock) must not stop the others'.
+        failedDids.push(did)
+        logger.error({
+          message: 'Could not delete unused PDS blob uploads',
+          did,
+          err: toLoggableError(error)
+        })
+      }
+    }
+    if (stale.length < batchSize) break
+  }
+  return deleted
 }

@@ -271,6 +271,8 @@ export const readPdsRequestBody = async (
   req: Request,
   maxBytes = PDS_PROXY_MAX_REQUEST_BYTES
 ): Promise<Uint8Array | null> => {
+  // No body and no declared length: an empty body, not an unreadable one.
+  if (!req.body && !req.headers.get('content-length')) return new Uint8Array(0)
   try {
     return new Uint8Array(
       await readResponseArrayBufferWithLimit(req, maxBytes, 'Request body')

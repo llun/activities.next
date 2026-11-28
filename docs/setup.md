@@ -401,7 +401,7 @@ The setting only decides who. An existing hosted account it no longer allows kee
 
 A member with an active hosted account can sign in to the official Bluesky app (and other apps that sign in with app passwords) once the domain's **Sign in from Bluesky apps** switch is on. It is off by default; an admin sets it per domain in **Admin › Served domains › Bluesky hosting**, and while the domain has no saved setting `clientSignIn` decides. The switch is read on every request, so turning it off, or turning the domain off in Admin, stops new sign-ins and every app call at once (the methods answer `501`); an Admin save that turns the switch off also ends every app session on the domain (app passwords stay, and members can still revoke them in Settings). Turning the account off, suspending or deleting it ends its app sessions too.
 
-Turn the switch on only behind a proxy you trust with `ACTIVITIES_TRUST_PROXY_IP_HEADERS=true` and `ACTIVITIES_TRUST_PROXY_IP_HEADER` pinned to the header it overwrites: sign-in is limited per client IP, and without a trusted address every client shares one bucket per domain (a one-time warning says so), which one caller can fill for everyone.
+Turn the switch on only behind a proxy you trust with `ACTIVITIES_TRUST_PROXY_IP_HEADERS=true` and `ACTIVITIES_TRUST_PROXY_IP_HEADER` pinned to the header it overwrites: sign-in, and the upload tokens the video service calls back with, are limited per client IP, and without a trusted address every client shares one bucket per domain (a one-time warning says so), which one caller can fill for everyone.
 
 The server needs `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`, the HMAC keys that sign app session tokens (see [Environment Variables](environment-variables.md)). Generate a secret with `openssl rand -base64 32`, keep it in your secret store, and put a new key first when rotating. Without it app sign-in is refused.
 
@@ -412,7 +412,18 @@ The member then:
 
 The app password is shown once. Revoking it signs out every app it signed in. The site password is never accepted by the PDS, and an app password cannot list, create or revoke app passwords.
 
-Signed in, the app can browse: timelines, profiles, notifications, search, settings and, for an app password with **Allow direct messages**, chats. The PDS forwards those calls only to the services configured below, never to a service an app or a DID document names. Posting, liking, following and uploading media from the app are not available yet (those methods answer `501`), and account settings (email, handle, password, deleting or moving the account) stay in **Settings › Other networks** on the website.
+Signed in, the app can browse: timelines, profiles, notifications, search, settings and, for an app password with **Allow direct messages**, chats. The PDS forwards those calls only to the services configured below, never to a service an app or a DID document names. The app can also post, reply, quote, like, repost, follow, block, manage lists and starter packs, edit the profile and upload images and video; those records go into the hosted repo and out on the firehose, but they do not show in activities.next itself yet. Account settings (email, handle, password, deleting or moving the account) stay in **Settings › Other networks** on the website.
+
+Limits per account (media storage and the 24-hour clean-up apply to the website's own uploads too):
+
+- Writes cost points (a create 3, an update 2, a delete 1): 5,000 points an hour and 35,000 a day. Uploads: 100 an hour and 500 a day. Record writes also share the 3,000 calls per 5 minutes the app's other calls use. Over a limit the app gets `429` with `Retry-After`.
+- One upload is at most 50 MiB; one request body of records at most 2 MiB. Uploads running at once may declare 200 MiB together (one without a `Content-Length` counts as 50 MiB); past that the app gets `429`.
+- Media storage: 10 GiB of blobs in all, of which at most 1 GiB may be uploads no post uses yet. An upload past either is refused.
+- An upload no record uses is private (never served) and is deleted with its file after 24 hours by the retention sweep that also prunes old firehose events.
+- No writes are accepted while a move out is under way or after it.
+- An upload token the app got for the video service (`getServiceAuth`) keeps working until it expires, at most 30 minutes, even if the app password that asked for it is revoked first, as on Bluesky's own PDS.
+
+The profile's display name, bio, avatar and banner still follow the fediverse profile: a profile edit on the website replaces those four fields of the Bluesky profile and keeps everything else the app set (pinned post, pronouns, website, labels).
 
 #### Rotation key
 
@@ -477,7 +488,7 @@ With the secret set, the web app handles a PDS request only with a valid `X-Acti
 
 Settings › Other networks › "Host my Bluesky account here" creates a fresh `did:plc` account on the domain's PDS for an allowed, confirmed, approved profile that has no linked outside account. The offered handles are `<username>.<PDS hostname>` and, for an admin's profile that could claim its served domain (or that a served domain names as its bare-handle holder), the bare domain. Accounts are always created fresh here; moving an existing Bluesky account in is not supported.
 
-The account's `app.bsky.actor.profile` record is written when it is created and kept in step with the profile: the display name, the bio as plain text with a link back to the fediverse profile, and the avatar and banner as blobs. A profile edit queues the update, and opening Settings › Other networks repairs an account whose record is missing.
+The account's `app.bsky.actor.profile` record is written when it is created and kept in step with the profile: the display name, the bio as plain text with a link back to the fediverse profile, and the avatar and banner as blobs. A profile edit queues the update, which replaces only those fields and keeps the rest of the record a Bluesky app wrote, and opening Settings › Other networks repairs an account whose record is missing.
 
 #### Moving an account out
 

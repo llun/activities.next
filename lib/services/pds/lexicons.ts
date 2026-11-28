@@ -1,0 +1,367 @@
+import { parseCid } from '@atproto/lex-data'
+import {
+  isValidAtUri,
+  isValidDatetime,
+  isValidDid,
+  isValidLanguage,
+  isValidUri
+} from '@atproto/syntax'
+import { z } from 'zod'
+
+import {
+  countBlueskyGraphemes,
+  countBlueskyUtf8Bytes
+} from '@/lib/utils/blueskyText'
+
+import { PdsValidationError } from './errors'
+
+// Pinned schemas of the records the official Bluesky app writes, from the
+// published lexicons: required fields, types and limits are strict, unknown
+// fields pass (`looseObject`), and an open union accepts a `$type` it does not
+// know, as lexicon validation does. String `maxLength`/`minLength` are UTF-8
+// bytes, `maxGraphemes` graphemes, as the lexicon spec counts them.
+
+type TextLimits = {
+  minLength?: number
+  maxLength?: number
+  maxGraphemes?: number
+}
+
+const text = ({ minLength, maxLength, maxGraphemes }: TextLimits = {}) =>
+  z.string().superRefine((value, ctx) => {
+    const bytes = countBlueskyUtf8Bytes(value)
+    if (minLength !== undefined && bytes < minLength) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `must not be shorter than ${minLength} characters`
+      })
+    }
+    if (maxLength !== undefined && bytes > maxLength) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `must not be longer than ${maxLength} characters`
+      })
+    }
+    if (
+      maxGraphemes !== undefined &&
+      countBlueskyGraphemes(value) > maxGraphemes
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `must not be longer than ${maxGraphemes} graphemes`
+      })
+    }
+  })
+
+const formatted = (check: (value: string) => boolean, format: string) =>
+  z.string().refine(check, `must be a valid ${format}`)
+
+const isCidString = (value: string) => {
+  try {
+    parseCid(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const datetime = formatted(isValidDatetime, 'datetime')
+const atUri = formatted(isValidAtUri, 'at-uri')
+const did = formatted(isValidDid, 'did')
+const uri = formatted(isValidUri, 'uri')
+const language = formatted(isValidLanguage, 'language')
+const cid = formatted(isCidString, 'cid')
+
+const strongRef = z.looseObject({ uri: atUri, cid })
+
+const acceptsMime = (accept: string[], mimeType: string) =>
+  accept.some((pattern) =>
+    pattern.endsWith('/*')
+      ? mimeType.startsWith(pattern.slice(0, -1))
+      : mimeType === pattern
+  )
+
+// Exactly the four keys of a typed blob ref: one with any other key is not a
+// blob ref to the repo, so it would skip the stored-blob check.
+const blob = (accept: string[], maxSize: number) =>
+  z
+    .strictObject({
+      $type: z.literal('blob'),
+      ref: z.strictObject({ $link: cid }),
+      mimeType: z.string(),
+      size: z.number().int().min(0)
+    })
+    .superRefine((value, ctx) => {
+      if (!acceptsMime(accept, value.mimeType)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `mimeType must be ${accept.join(', ')}`
+        })
+      }
+      if (value.size > maxSize) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `size must be at most ${maxSize} bytes`
+        })
+      }
+    })
+
+const PNG_OR_JPEG = ['image/png', 'image/jpeg']
+
+// An open union: a known `$type` must match its schema; any other `$type`
+// passes, as lexicon unions are open unless marked closed. `nsid#main` names
+// the same member as `nsid`.
+const openUnion = (members: Record<string, z.ZodType>) =>
+  z.looseObject({ $type: z.string() }).superRefine((value, ctx) => {
+    const type = value.$type.replace(/#main$/, '')
+    if (!Object.hasOwn(members, type)) return
+    const schema = members[type]
+    const result = schema.safeParse(value)
+    if (result.success) return
+    for (const issue of result.error.issues) {
+      ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path })
+    }
+  })
+
+const selfLabels = openUnion({
+  'com.atproto.label.defs#selfLabels': z.looseObject({
+    values: z.array(z.looseObject({ val: text({ maxLength: 128 }) })).max(10)
+  })
+})
+
+const facet = z.looseObject({
+  index: z.looseObject({
+    byteStart: z.number().int().min(0),
+    byteEnd: z.number().int().min(0)
+  }),
+  features: z.array(
+    openUnion({
+      'app.bsky.richtext.facet#mention': z.looseObject({ did }),
+      'app.bsky.richtext.facet#link': z.looseObject({ uri }),
+      'app.bsky.richtext.facet#tag': z.looseObject({
+        tag: text({ maxLength: 640, maxGraphemes: 64 })
+      })
+    })
+  )
+})
+
+const aspectRatio = z.looseObject({
+  width: z.number().int().min(1),
+  height: z.number().int().min(1)
+})
+
+const embedImages = z.looseObject({
+  images: z
+    .array(
+      z.looseObject({
+        image: blob(['image/*'], 1_000_000),
+        alt: z.string(),
+        aspectRatio: aspectRatio.optional()
+      })
+    )
+    .max(4)
+})
+
+const embedVideo = z.looseObject({
+  video: blob(['video/mp4'], 100_000_000),
+  captions: z
+    .array(z.looseObject({ lang: language, file: blob(['text/vtt'], 20_000) }))
+    .max(20)
+    .optional(),
+  alt: text({ maxLength: 10_000, maxGraphemes: 1000 }).optional(),
+  aspectRatio: aspectRatio.optional()
+})
+
+const embedExternal = z.looseObject({
+  external: z.looseObject({
+    uri,
+    title: z.string(),
+    description: z.string(),
+    thumb: blob(['image/*'], 1_000_000).optional()
+  })
+})
+
+const embedRecord = z.looseObject({ record: strongRef })
+
+const media = {
+  'app.bsky.embed.images': embedImages,
+  'app.bsky.embed.video': embedVideo,
+  'app.bsky.embed.external': embedExternal
+}
+
+const description = text({ maxLength: 3000, maxGraphemes: 300 })
+
+const RECORD_SCHEMAS: Record<string, z.ZodType> = {
+  'app.bsky.feed.post': z.looseObject({
+    text: text({ maxLength: 3000, maxGraphemes: 300 }),
+    facets: z.array(facet).optional(),
+    reply: z.looseObject({ root: strongRef, parent: strongRef }).optional(),
+    embed: openUnion({
+      ...media,
+      'app.bsky.embed.record': embedRecord,
+      'app.bsky.embed.recordWithMedia': z.looseObject({
+        record: embedRecord,
+        media: openUnion(media)
+      })
+    }).optional(),
+    langs: z.array(language).max(3).optional(),
+    labels: selfLabels.optional(),
+    tags: z
+      .array(text({ maxLength: 640, maxGraphemes: 64 }))
+      .max(8)
+      .optional(),
+    createdAt: datetime
+  }),
+  'app.bsky.feed.like': z.looseObject({
+    subject: strongRef,
+    createdAt: datetime,
+    via: strongRef.optional()
+  }),
+  'app.bsky.feed.repost': z.looseObject({
+    subject: strongRef,
+    createdAt: datetime,
+    via: strongRef.optional()
+  }),
+  'app.bsky.feed.threadgate': z.looseObject({
+    post: atUri,
+    allow: z
+      .array(
+        openUnion({
+          'app.bsky.feed.threadgate#listRule': z.looseObject({ list: atUri })
+        })
+      )
+      .max(5)
+      .optional(),
+    createdAt: datetime,
+    hiddenReplies: z.array(atUri).max(300).optional()
+  }),
+  'app.bsky.feed.postgate': z.looseObject({
+    createdAt: datetime,
+    post: atUri,
+    detachedEmbeddingUris: z.array(atUri).max(50).optional(),
+    embeddingRules: z
+      .array(z.looseObject({ $type: z.string() }))
+      .max(5)
+      .optional()
+  }),
+  'app.bsky.feed.generator': z.looseObject({
+    did,
+    displayName: text({ maxLength: 240, maxGraphemes: 24 }),
+    description: description.optional(),
+    descriptionFacets: z.array(facet).optional(),
+    avatar: blob(PNG_OR_JPEG, 1_000_000).optional(),
+    acceptsInteractions: z.boolean().optional(),
+    labels: selfLabels.optional(),
+    contentMode: z.string().optional(),
+    createdAt: datetime
+  }),
+  'app.bsky.graph.follow': z.looseObject({
+    subject: did,
+    createdAt: datetime,
+    via: strongRef.optional()
+  }),
+  'app.bsky.graph.block': z.looseObject({ subject: did, createdAt: datetime }),
+  'app.bsky.graph.list': z.looseObject({
+    purpose: z.string(),
+    name: text({ minLength: 1, maxLength: 64 }),
+    description: description.optional(),
+    descriptionFacets: z.array(facet).optional(),
+    avatar: blob(PNG_OR_JPEG, 1_000_000).optional(),
+    labels: selfLabels.optional(),
+    createdAt: datetime
+  }),
+  'app.bsky.graph.listitem': z.looseObject({
+    subject: did,
+    list: atUri,
+    createdAt: datetime
+  }),
+  'app.bsky.graph.listblock': z.looseObject({
+    subject: atUri,
+    createdAt: datetime
+  }),
+  'app.bsky.graph.starterpack': z.looseObject({
+    name: text({ minLength: 1, maxLength: 500, maxGraphemes: 50 }),
+    description: description.optional(),
+    descriptionFacets: z.array(facet).optional(),
+    list: atUri,
+    feeds: z
+      .array(z.looseObject({ uri: atUri }))
+      .max(3)
+      .optional(),
+    createdAt: datetime
+  }),
+  'app.bsky.actor.profile': z.looseObject({
+    displayName: text({ maxLength: 640, maxGraphemes: 64 }).optional(),
+    description: text({ maxLength: 2560, maxGraphemes: 256 }).optional(),
+    pronouns: text({ maxLength: 200, maxGraphemes: 20 }).optional(),
+    website: uri.optional(),
+    avatar: blob(PNG_OR_JPEG, 1_000_000).optional(),
+    banner: blob(PNG_OR_JPEG, 1_000_000).optional(),
+    labels: selfLabels.optional(),
+    joinedViaStarterPack: strongRef.optional(),
+    pinnedPost: strongRef.optional(),
+    createdAt: datetime.optional()
+  }),
+  'chat.bsky.actor.declaration': z.looseObject({ allowIncoming: z.string() })
+}
+
+// Collections whose lexicon key is `literal:self`.
+const SELF_KEY_COLLECTIONS = new Set([
+  'app.bsky.actor.profile',
+  'chat.bsky.actor.declaration'
+])
+
+export type PdsValidationStatus = 'valid' | 'unknown'
+
+/**
+ * Checks a record an app writes before it reaches the repo: its `$type` is the
+ * collection, a `literal:self` collection uses rkey `self`, and, unless
+ * `validate` is false, a known collection matches its lexicon (else
+ * `InvalidRecord`). An unknown collection passes as `unknown`, except with
+ * `validate: true`, which refuses it.
+ */
+export const validatePdsRecord = ({
+  collection,
+  rkey,
+  record,
+  validate
+}: {
+  collection: string
+  rkey?: string
+  record: Record<string, unknown>
+  validate?: boolean
+}): PdsValidationStatus => {
+  if (record.$type !== collection) {
+    throw new PdsValidationError(
+      `Invalid record $type: expected ${collection}, got ${typeof record.$type === 'string' ? record.$type : typeof record.$type}`
+    )
+  }
+  if (SELF_KEY_COLLECTIONS.has(collection) && rkey !== 'self') {
+    throw new PdsValidationError(
+      `${collection} records must use the record key self`
+    )
+  }
+  if (validate === false) return 'unknown'
+  const schema = Object.hasOwn(RECORD_SCHEMAS, collection)
+    ? RECORD_SCHEMAS[collection]
+    : undefined
+  if (!schema) {
+    if (validate === true) {
+      throw new PdsValidationError(
+        `Lexicon not found: lex:${collection}`,
+        'InvalidRequest'
+      )
+    }
+    return 'unknown'
+  }
+  const result = schema.safeParse(record)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    const path = ['Record', ...issue.path.map(String)].join('/')
+    throw new PdsValidationError(
+      `Invalid ${collection} record: ${path} ${issue.message}`,
+      'InvalidRecord'
+    )
+  }
+  return 'valid'
+}

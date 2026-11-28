@@ -9,7 +9,8 @@ import {
   enumBlobRefs,
   isCid,
   isLegacyBlobRef,
-  isPlainObject
+  isPlainObject,
+  isTypedBlobRef
 } from '@atproto/lex-data'
 import { jsonToLex } from '@atproto/lex-json'
 import {
@@ -26,7 +27,7 @@ import {
   isValidRecordKey
 } from '@atproto/syntax'
 
-import { MAX_PDS_RECORD_SIZE_BYTES } from './constants'
+import { MAX_PDS_NSID_LENGTH, MAX_PDS_RECORD_SIZE_BYTES } from './constants'
 import { PdsValidationError } from './errors'
 
 export type PdsCreateWriteInput = {
@@ -89,7 +90,11 @@ export type PreparedPdsWrite =
  * either already-Lex values (`Cid`, `Uint8Array`) or JSON-encoded `$link` /
  * `$bytes` objects while rejecting floats, non-plain objects, and invalid links.
  */
-export const normalizeRecordToLex = (value: unknown): LexValue => {
+// Deeper records are refused before recursion (here, in DAG-CBOR encoding or
+// in blob enumeration) can exhaust the stack.
+const MAX_RECORD_DEPTH = 64
+
+export const normalizeRecordToLex = (value: unknown, depth = 0): LexValue => {
   if (value === null) return null
   if (typeof value === 'boolean' || typeof value === 'string') return value
   if (typeof value === 'number') {
@@ -106,6 +111,11 @@ export const normalizeRecordToLex = (value: unknown): LexValue => {
     )
   }
 
+  if (depth > MAX_RECORD_DEPTH) {
+    throw new PdsValidationError(
+      `Record nesting is deeper than ${MAX_RECORD_DEPTH} levels`
+    )
+  }
   if (isCid(value)) {
     return value
   }
@@ -113,7 +123,7 @@ export const normalizeRecordToLex = (value: unknown): LexValue => {
     return value
   }
   if (Array.isArray(value)) {
-    return value.map((item) => normalizeRecordToLex(item))
+    return value.map((item) => normalizeRecordToLex(item, depth + 1))
   }
   if (!isPlainObject(value)) {
     throw new PdsValidationError('Record values must be plain objects')
@@ -142,9 +152,38 @@ export const normalizeRecordToLex = (value: unknown): LexValue => {
       throw new PdsValidationError('Invalid record property: __proto__')
     }
     if (entry === undefined) continue
-    result[key] = normalizeRecordToLex(entry)
+    result[key] = normalizeRecordToLex(entry, depth + 1)
+  }
+  // A map that says it is a blob must be a well-formed blob ref, or a record
+  // could carry one the stored-blob check never sees.
+  if (
+    result.$type === 'blob' &&
+    !(isTypedBlobRef(result, { strict: false }) && (result.size as number) >= 0)
+  ) {
+    throw new PdsValidationError(
+      'Invalid blob ref: expected $type, ref, mimeType and size only'
+    )
   }
   return result
+}
+
+// A record too large or deep for a library's stack or spread is the
+// sender's mistake (400), not a server error.
+const withRangeErrorAsInvalid = <T>(run: () => T): T => {
+  try {
+    return run()
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new PdsValidationError(
+        'Record is too large or too deeply nested',
+        'InvalidRequest',
+        {
+          cause: error
+        }
+      )
+    }
+    throw error
+  }
 }
 
 const prepareRecordPayload = async ({
@@ -168,7 +207,7 @@ const prepareRecordPayload = async ({
     throw new PdsValidationError('Record must be a plain object')
   }
 
-  const normalized = normalizeRecordToLex(record)
+  const normalized = withRangeErrorAsInvalid(() => normalizeRecordToLex(record))
   if (!isPlainObject(normalized)) {
     throw new PdsValidationError('Record must be a plain object')
   }
@@ -180,7 +219,8 @@ const prepareRecordPayload = async ({
     )
   }
 
-  // Record body lexicon validation beyond $type is out of scope for D2.1 (only the app writes).
+  // Lexicon validation of record bodies runs where apps write
+  // (`validatePdsRecord` in writeXrpc.ts); the website's own records skip it.
 
   let encoded: Uint8Array
   try {
@@ -201,16 +241,23 @@ const prepareRecordPayload = async ({
     )
   }
 
-  const blobs: TypedBlobRef[] = []
-  for (const blob of enumBlobRefs(lexRecord, {
-    strict: false,
-    allowLegacy: true
-  })) {
-    if (isLegacyBlobRef(blob)) {
-      throw new PdsValidationError(`Legacy blobs are not allowed (${blob.cid})`)
+  // A legacy ref may name any CID, so it is matched without the strict CID
+  // check; enumerating a huge array can throw RangeError (a spread push).
+  const blobs: TypedBlobRef[] = withRangeErrorAsInvalid(() => {
+    const found: TypedBlobRef[] = []
+    for (const blob of enumBlobRefs(lexRecord, {
+      strict: false,
+      allowLegacy: true
+    })) {
+      if (isLegacyBlobRef(blob, { strict: false })) {
+        throw new PdsValidationError(
+          `Legacy blobs are not allowed (${blob.cid})`
+        )
+      }
+      found.push(blob)
     }
-    blobs.push(blob)
-  }
+    return found
+  })
 
   const blobCids = Array.from(new Set(blobs.map((blob) => blob.ref.toString())))
   const cid = await cidForCbor(encoded)
@@ -226,7 +273,10 @@ export const preparePdsWrite = async ({
   did: string
   write: PdsWriteInput
 }): Promise<PreparedPdsWrite> => {
-  if (!isValidNsid(write.collection)) {
+  if (
+    write.collection.length > MAX_PDS_NSID_LENGTH ||
+    !isValidNsid(write.collection)
+  ) {
     throw new PdsValidationError(`Invalid collection NSID: ${write.collection}`)
   }
   const collection = write.collection as NsidString
