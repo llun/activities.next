@@ -1,0 +1,23 @@
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_24df123f6af656 2798
+lib/database/domains/account/ownedBlueskyActorIsNotLocal.test.ts
+  s_f193227df3df34::t_6f4b0660266f48 112-207
+lib/database/domains/moderation/adminAccounts.ts
+  s_f193227df3df34::t_eba80c2291dbe2 30-36,38,46,59-65,97-100,103-105,160,258-259,263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f406ec319b28c563e27eed42794bc001ad211427",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
