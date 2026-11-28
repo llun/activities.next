@@ -1,0 +1,33 @@
+lib/database/domains/pds/pds.test.ts
+  s_f193227df3df34::t_62f1a305df7588 2115-2116
+lib/database/domains/actor/deletion.ts
+  s_f193227df3df34::t_bc67291cbe5292 810-816
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_6527fd42c9510f 10-13,211-220,328-330,332-344
+  s_f193227df3df34::t_7e0047984e25c6 604-613,615,618,622-650,679-692,694-695,698,705-712,715-724,727,729-735,762,785-787,797
+  s_f193227df3df34::t_d5544db14911a3 726,798-803,805-806
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_bc67291cbe5292 1197-1202
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_bc67291cbe5292 244-245,248-251
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_5307201364184d 45,51,165-169,812-923
+lib/database/domains/blueskyAccount/blueskyAccount.test.ts
+  s_f193227df3df34::t_5fc0914b0ed8d3 515-516
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dcbf9b3952ba518b9a71bc0949f53668f9b55462",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
