@@ -1,0 +1,84 @@
+lib/services/pds/lexicons.ts
+  s_f193227df3df34::t_68457780e190a2 1-163,165-204,209-325,327-361
+  s_f193227df3df34::t_039da2ee21a1f3 164,205-208
+  s_f193227df3df34::t_941b4c415012a2 326
+lib/database/domains/rateLimit/types.ts
+  s_f193227df3df34::t_23e4a5ca585bf4 21-23
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_a3226a920a8964 267-337
+lib/services/pds/profile.ts
+  s_f193227df3df34::t_1bf0305bc37193 44-53,195-199,256-268,273-282
+lib/services/pds/serviceAuth.ts
+  s_f193227df3df34::t_a7c3f6099bd74c 1-2,10-11,60-162
+  s_f193227df3df34::t_cea1933ff9b27a 163
+lib/services/pds/profile.test.ts
+  s_f193227df3df34::t_2f7d1219259186 148,150-160,162-164,166
+  s_f193227df3df34::t_3b3460e6218408 8-12,130,240-272
+  s_f193227df3df34::t_26f2976a54b0cc 273-274
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_4c3c8bdfa16db3 1015-1023,1026-1036,1045-1047,1052-1090,1773-1774
+  s_f193227df3df34::t_686c09cde9aa27 1-6
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_686c09cde9aa27 404-405,407-413
+lib/services/pds/constants.ts
+  s_f193227df3df34::t_4d7a8c54828828 36-44
+lib/services/pds/blobs.ts
+  s_f193227df3df34::t_4d7a8c54828828 14-19,115-126
+  s_f193227df3df34::t_039da2ee21a1f3 20
+  s_f193227df3df34::t_e88919822a53bb 127
+lib/services/pds/repo.ts
+  s_f193227df3df34::t_a66d1ce0cb2350 684
+  s_f193227df3df34::t_f4dc96f1cf0d8d 124-145,294-314,580-581,588,601,619,658,677-678,703,716
+lib/database/domains/rateLimit/queries.ts
+  s_f193227df3df34::t_23e4a5ca585bf4 41-44,47,52,56-57
+lib/services/pds/writeXrpc.ts
+  s_f193227df3df34::t_b17c5e05c5c80e 1-8,10-20,22-153,159-290,296-355,361-413
+  s_f193227df3df34::t_039da2ee21a1f3 9,21,154-158,291-295,356-360
+lib/services/pds/dispatch.test.ts
+  s_f193227df3df34::t_9134f5fef83c6d 48,73,82-83
+lib/services/pds/retention.ts
+  s_f193227df3df34::t_0061f07b77ed3c 3-8,63-126
+  s_f193227df3df34::t_d46acf94a73ed3 127
+lib/services/pds/accountXrpc.ts
+  s_f193227df3df34::t_a66d1ce0cb2350 59
+lib/services/pds/writeXrpc.test.ts
+  s_f193227df3df34::t_11083eff832e97 565,581
+  s_f193227df3df34::t_06c7e9c66db1b5 83-86,231,258,265,777-780
+  s_f193227df3df34::t_7e47da2fa5c420 1-82,87-230,232-257,259-264,266-564,566-580,582-776,781-1039
+docs/setup.md
+  s_f193227df3df34::t_66c917b4840901 415-425,478
+lib/services/pds/lexicons.test.ts
+  s_f193227df3df34::t_3f4808070ba792 1-6,11-30,34-139
+  s_f193227df3df34::t_46dc182a4c2809 7-10,31-33
+lib/services/actors/actorDeletion.ts
+  s_f193227df3df34::t_0061f07b77ed3c 11-12,270-280
+  s_f193227df3df34::t_474cecab68546c 281-283
+lib/services/pds/dispatch.ts
+  s_f193227df3df34::t_d9aeca8574e26f 89-93,116,186-190
+  s_f193227df3df34::t_039da2ee21a1f3 25-31,85,87-88
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_9134f5fef83c6d 1723,1734-1735
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_d97da6c459eb63 1420
+  s_f193227df3df34::t_66c917b4840901 1410,1417-1419
+lib/services/pds/repo.test.ts
+  s_f193227df3df34::t_2f7d1219259186 366-373
+lib/database/domains/rateLimit/rateLimit.test.ts
+  s_f193227df3df34::t_3f4808070ba792 53-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0260248f72081cd0e7a0cca1baad0d872527016b",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
