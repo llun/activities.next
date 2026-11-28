@@ -156,4 +156,33 @@ describe('getTrustedClientIp', () => {
       ).toBeUndefined()
     })
   })
+
+  it('never reads the PDS gateway headers, even with a valid gateway proof', () => {
+    const originalSecret = process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    const secret = 'test-gateway-secret-0123456789abcdef'
+    process.env.ACTIVITIES_PDS_GATEWAY_SECRET = secret
+    try {
+      const gatewayHeaders = {
+        'x-activity-next-gateway': secret,
+        'x-activity-next-client-ip': '203.0.113.70'
+      }
+      expect(getTrustedClientIp(request(gatewayHeaders))).toBeUndefined()
+      expect(
+        getTrustedClientRateLimitKey(request(gatewayHeaders))
+      ).toBeUndefined()
+
+      mockTrust.mockReturnValue(true)
+      expect(
+        getTrustedClientIp(
+          request({ ...gatewayHeaders, 'x-forwarded-for': '198.51.100.11' })
+        )
+      ).toBe('198.51.100.11')
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+      } else {
+        process.env.ACTIVITIES_PDS_GATEWAY_SECRET = originalSecret
+      }
+    }
+  })
 })

@@ -434,6 +434,53 @@ describe('Bluesky PDS config', () => {
     }
   })
 
+  it('leaves the PDS gateway unconfigured when ACTIVITIES_PDS_GATEWAY_SECRET is unset or blank', async () => {
+    const { logger } = await import('@/lib/utils/logger')
+    const { getPdsGatewaySecret, isPdsGatewayConfigured } =
+      await import('./blueskyPds')
+
+    delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    expect(getPdsGatewaySecret()).toBeNull()
+    expect(isPdsGatewayConfigured()).toBe(false)
+
+    process.env.ACTIVITIES_PDS_GATEWAY_SECRET = '   '
+    expect(getPdsGatewaySecret()).toBeNull()
+    expect(isPdsGatewayConfigured()).toBe(false)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('returns a gateway secret of at least 32 characters, trimmed, without warning', async () => {
+    const secret = 'g'.repeat(32)
+    process.env.ACTIVITIES_PDS_GATEWAY_SECRET = `  ${secret}  `
+
+    const { logger } = await import('@/lib/utils/logger')
+    const { getPdsGatewaySecret, isPdsGatewayConfigured } =
+      await import('./blueskyPds')
+
+    expect(getPdsGatewaySecret()).toBe(secret)
+    expect(isPdsGatewayConfigured()).toBe(true)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('warns once, naming only the variable, for a gateway secret shorter than 32 characters and keeps the gateway configured', async () => {
+    const value = 'short-secret-must-not-leak'
+    expect(value.length).toBeLessThan(32)
+    process.env.ACTIVITIES_PDS_GATEWAY_SECRET = value
+
+    const { logger } = await import('@/lib/utils/logger')
+    const { getPdsGatewaySecret, isPdsGatewayConfigured } =
+      await import('./blueskyPds')
+
+    expect(getPdsGatewaySecret()).toBeNull()
+    expect(getPdsGatewaySecret()).toBeNull()
+    // Set but invalid still counts as configured: forwarded hosts are refused.
+    expect(isPdsGatewayConfigured()).toBe(true)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    const logged = JSON.stringify(vi.mocked(logger.warn).mock.calls)
+    expect(logged).toContain('ACTIVITIES_PDS_GATEWAY_SECRET')
+    expect(logged).not.toContain(value)
+  })
+
   it('defaults the PLC directory URL and normalizes a valid https origin', async () => {
     const { logger } = await import('@/lib/utils/logger')
     const { DEFAULT_PLC_DIRECTORY_URL, getPlcDirectoryUrl } =

@@ -284,4 +284,57 @@ describe('GET /.well-known/did.json', () => {
     expect(refreshedOpt.status).toBe(404)
     expect(getActiveServedDomains).toHaveBeenCalledTimes(2)
   })
+
+  describe('behind the PDS gateway (ACTIVITIES_PDS_GATEWAY_SECRET set)', () => {
+    const SECRET = 'test-gateway-secret-0123456789abcdef'
+    const forwarded = {
+      host: 'app-abc.a.run.app',
+      'x-activity-next-host': 'pds.social.example',
+      'x-forwarded-host': 'pds.social.example'
+    }
+
+    beforeEach(() => {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = SECRET
+    })
+
+    afterEach(() => {
+      delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    })
+
+    it('serves a forwarded PDS host with a valid proof and answers 404 without one', async () => {
+      const handled = await GET(
+        makeRequest({ ...forwarded, 'x-activity-next-gateway': SECRET }),
+        { params: Promise.resolve({}) }
+      )
+      expect(handled.status).toBe(200)
+      expect((await handled.json()).id).toBe('did:web:pds.social.example')
+
+      for (const headers of [
+        forwarded,
+        { ...forwarded, 'x-activity-next-gateway': 'wrong' }
+      ]) {
+        expect(
+          (await GET(makeRequest(headers), { params: Promise.resolve({}) }))
+            .status
+        ).toBe(404)
+        expect(
+          (
+            await HEAD(makeRequest(headers, 'HEAD'), {
+              params: Promise.resolve({})
+            })
+          ).status
+        ).toBe(404)
+        expect((await OPTIONS(makeRequest(headers, 'OPTIONS'))).status).toBe(
+          404
+        )
+      }
+    })
+
+    it('keeps serving a raw Host that is the PDS hostname without a proof', async () => {
+      const res = await GET(makeRequest({ host: 'pds.social.example' }), {
+        params: Promise.resolve({})
+      })
+      expect(res.status).toBe(200)
+    })
+  })
 })

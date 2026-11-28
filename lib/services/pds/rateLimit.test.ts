@@ -9,7 +9,8 @@ import {
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT_WINDOW_MS,
-  checkPdsSyncRateLimit
+  checkPdsSyncRateLimit,
+  getPdsClientRateLimitKey
 } from '@/lib/services/pds/rateLimit'
 
 describe('PDS sync/repo rate limiting', () => {
@@ -124,5 +125,132 @@ describe('PDS sync/repo rate limiting', () => {
     } finally {
       consumeSpy.mockRestore()
     }
+  })
+
+  describe('behind the PDS gateway', () => {
+    const SECRET = 'test-gateway-secret-0123456789abcdef'
+    const originalSecret = process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+    const gatewayRequest = (headers: Record<string, string>) =>
+      new NextRequest(
+        'https://app-abc.a.run.app/xrpc/com.atproto.sync.getRepo',
+        { headers }
+      )
+
+    beforeEach(() => {
+      process.env.ACTIVITIES_PDS_GATEWAY_SECRET = SECRET
+    })
+
+    afterAll(() => {
+      if (originalSecret === undefined) {
+        delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+      } else {
+        process.env.ACTIVITIES_PDS_GATEWAY_SECRET = originalSecret
+      }
+    })
+
+    it('keys on X-Activity-Next-Client-IP with a valid proof, ahead of the trusted proxy headers', async () => {
+      process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      const proven = {
+        'x-activity-next-gateway': SECRET,
+        'x-forwarded-for': '198.51.100.9'
+      }
+
+      expect(
+        getPdsClientRateLimitKey(
+          gatewayRequest({
+            ...proven,
+            'x-activity-next-client-ip': '203.0.113.60'
+          })
+        )
+      ).toBe('203.0.113.60')
+      // IPv6 collapses to its /64 like getTrustedClientRateLimitKey.
+      expect(
+        getPdsClientRateLimitKey(
+          gatewayRequest({
+            ...proven,
+            'x-activity-next-client-ip': '2001:db8:1:2:3:4:5:6'
+          })
+        )
+      ).toBe(
+        getPdsClientRateLimitKey(
+          gatewayRequest({
+            ...proven,
+            'x-activity-next-client-ip': '2001:db8:1:2:ffff::1'
+          })
+        )
+      )
+
+      const consumeSpy = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        const keyFor = async (ip: string) => {
+          await checkPdsSyncRateLimit(
+            database,
+            gatewayRequest({ ...proven, 'x-activity-next-client-ip': ip }),
+            'sync'
+          )
+          return consumeSpy.mock.lastCall?.[0]
+        }
+        const first = await keyFor('203.0.113.61')
+        const second = await keyFor('203.0.113.62')
+        expect(first).toMatchObject({ limit: PDS_SYNC_RATE_LIMIT })
+        expect(first?.key).toMatch(
+          new RegExp(`^${APP_RATE_LIMIT_KEY_PREFIX}pds-sync:[0-9a-f]{64}$`)
+        )
+        expect(second?.key).not.toBe(first?.key)
+      } finally {
+        consumeSpy.mockRestore()
+      }
+    })
+
+    it('keys per client without ACTIVITIES_TRUST_PROXY_IP_HEADERS when the gateway passes the IP', () => {
+      expect(
+        getPdsClientRateLimitKey(
+          gatewayRequest({
+            'x-activity-next-gateway': SECRET,
+            'x-activity-next-client-ip': '203.0.113.63'
+          })
+        )
+      ).toBe('203.0.113.63')
+    })
+
+    it('falls back to the trusted proxy headers with a missing or wrong proof, or a malformed IP', () => {
+      process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      const cases: Record<string, string>[] = [
+        { 'x-activity-next-client-ip': '203.0.113.64' },
+        {
+          'x-activity-next-gateway': 'wrong',
+          'x-activity-next-client-ip': '203.0.113.64'
+        },
+        {
+          'x-activity-next-gateway': SECRET,
+          'x-activity-next-client-ip': '203.0.113.64, 203.0.113.65'
+        },
+        {
+          'x-activity-next-gateway': SECRET,
+          'x-activity-next-client-ip': 'not-an-ip'
+        }
+      ]
+      for (const headers of cases) {
+        expect(
+          getPdsClientRateLimitKey(
+            gatewayRequest({ ...headers, 'x-forwarded-for': '198.51.100.10' })
+          )
+        ).toBe('198.51.100.10')
+      }
+    })
+
+    it('ignores the gateway headers entirely while the secret is unset', () => {
+      delete process.env.ACTIVITIES_PDS_GATEWAY_SECRET
+      expect(
+        getPdsClientRateLimitKey(
+          gatewayRequest({
+            'x-activity-next-gateway': SECRET,
+            'x-activity-next-client-ip': '203.0.113.66'
+          })
+        )
+      ).toBeUndefined()
+    })
   })
 })

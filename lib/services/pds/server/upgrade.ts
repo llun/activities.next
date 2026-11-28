@@ -18,8 +18,10 @@ import {
   createPdsFirehoseSubscriber
 } from '@/lib/services/pds/firehose/subscriber'
 import { getPdsDomainForRequest } from '@/lib/services/pds/host'
-import { checkPdsSyncRateLimit } from '@/lib/services/pds/rateLimit'
-import { getTrustedClientRateLimitKey } from '@/lib/utils/getTrustedClientIp'
+import {
+  checkPdsSyncRateLimit,
+  getPdsClientRateLimitKey
+} from '@/lib/services/pds/rateLimit'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -139,7 +141,7 @@ export const rejectUpgrade = (
 }
 
 const defaultGetClientRateLimitKey = (headers: Headers): string | undefined =>
-  getTrustedClientRateLimitKey({ headers } as Request)
+  getPdsClientRateLimitKey({ headers } as Request)
 
 export const createPdsFirehoseUpgradeHandler = ({
   getDatabase,

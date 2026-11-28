@@ -344,6 +344,58 @@ export const getPdsRotationKeyHex = (): string | null => {
   return cachedRotationKey
 }
 
+const PDS_GATEWAY_SECRET_MIN_LENGTH = 32
+
+let cachedGatewaySecretRaw: string | undefined
+let hasCachedGatewaySecret = false
+let cachedGatewaySecret: string | null = null
+let didWarnAboutGatewaySecret = false
+
+/**
+ * Whether `ACTIVITIES_PDS_GATEWAY_SECRET` is set at all, valid or not. Set, a
+ * PDS host the raw `Host` header does not name is handled only with a valid
+ * gateway proof, so an invalid value refuses those requests rather than
+ * reopening the direct-origin path. Unset, PDS requests are handled as they
+ * arrive (self-hosted, single process).
+ */
+export const isPdsGatewayConfigured = (): boolean =>
+  Boolean(process.env.ACTIVITIES_PDS_GATEWAY_SECRET?.trim())
+
+/**
+ * The secret the PDS gateway (the PDS process's reverse proxy) sends in
+ * `X-Activity-Next-Gateway` when it forwards a PDS request to this app, or
+ * `null` when it is unset or shorter than 32 characters. The value is a
+ * secret: it is never logged, and the warning for an invalid value names the
+ * variable only.
+ */
+export const getPdsGatewaySecret = (): string | null => {
+  const raw = process.env.ACTIVITIES_PDS_GATEWAY_SECRET?.trim()
+  if (hasCachedGatewaySecret && raw === cachedGatewaySecretRaw) {
+    return cachedGatewaySecret
+  }
+  cachedGatewaySecretRaw = raw
+  hasCachedGatewaySecret = true
+
+  if (!raw) {
+    cachedGatewaySecret = null
+    return null
+  }
+
+  if (raw.length < PDS_GATEWAY_SECRET_MIN_LENGTH) {
+    if (!didWarnAboutGatewaySecret) {
+      didWarnAboutGatewaySecret = true
+      logger.warn({
+        message: `ACTIVITIES_PDS_GATEWAY_SECRET must be at least ${PDS_GATEWAY_SECRET_MIN_LENGTH} characters; forwarded Bluesky PDS requests will be refused`
+      })
+    }
+    cachedGatewaySecret = null
+    return null
+  }
+
+  cachedGatewaySecret = raw
+  return cachedGatewaySecret
+}
+
 const normalizeHttpsOrigin = (value: string): string | null => {
   const trimmed = value.trim()
   if (!trimmed) return null
