@@ -1,0 +1,28 @@
+lib/services/guards/OAuthGuard.ts
+  s_f193227df3df34::t_db73ab143de49c 16,169-176,472-477,691-692
+  s_f193227df3df34::t_d603e16f8c710d 693
+lib/services/auth/consentReferenceId.test.ts
+  s_f193227df3df34::t_6e6b525c4d1934 141-172
+lib/services/guards/AdminApiGuard.test.ts
+  s_f193227df3df34::t_cd46a8a730b3fb 795
+lib/services/guards/OAuthGuard.token.test.ts
+  s_f193227df3df34::t_db98884a51ebaf 453-501
+lib/services/auth/consentReferenceId.ts
+  s_f193227df3df34::t_6e6b525c4d1934 2,42-48,56,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3299d4d9e11769b40cd42b7eb75eaf8f195e4d1f",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
