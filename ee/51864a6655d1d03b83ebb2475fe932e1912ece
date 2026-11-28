@@ -1,0 +1,71 @@
+migrations/names.ts
+  s_f193227df3df34::t_420c732437a8ba 39-40
+lib/database/domains/servedDomain/queries.ts
+  s_f193227df3df34::t_36bcc7824a557a 91,126-128,180-181,184
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_99d859b05c4c84 320
+lib/components/admin/domains/DomainBlueskyHostingBox.tsx
+  s_f193227df3df34::t_620d068ba5703e 14,46-47,53-54,61-62,74,86,102,209-239
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_f8aa632c641a6c 533
+lib/components/admin/domains/DomainSettings.test.tsx
+  s_f193227df3df34::t_a12c2ec96507a6 94
+app/api/v1/admin/domains/[domain]/route.test.ts
+  s_f193227df3df34::t_316646c1c90142 281-283
+  s_f193227df3df34::t_8249b7ddbfc56c 271-280,284-326
+migrations/index.ts
+  s_f193227df3df34::t_420c732437a8ba 39,87-88
+lib/components/admin/domains/DomainSettings.tsx
+  s_f193227df3df34::t_337386a611675f 965-966
+  s_f193227df3df34::t_dc9598290a6712 87-88,863-864,974
+lib/services/domains/adminDomains.ts
+  s_f193227df3df34::t_36bcc7824a557a 69,165-166,342-343,409-410
+  s_f193227df3df34::t_519f0a15b5bc55 411
+app/api/v1/emails/confirmations/route.test.ts
+  s_f193227df3df34::t_a12c2ec96507a6 569
+lib/services/pds/hostingPolicy.ts
+  s_f193227df3df34::t_65035a3e4a7fde 127-144
+app/api/v1/admin/domains/schema.ts
+  s_f193227df3df34::t_f10c876bf2de1a 79-81,107
+migrations/schema.sql
+  s_f193227df3df34::t_f8aa632c641a6c 572-573
+lib/components/admin/domains/DomainFeaturesBox.test.tsx
+  s_f193227df3df34::t_a12c2ec96507a6 37
+lib/database/domains/servedDomain/blueskyClientSignInMigration.test.ts
+  s_f193227df3df34::t_89440219b149ab 1-57
+app/api/v1/admin/domains/[domain]/route.ts
+  s_f193227df3df34::t_f10c876bf2de1a 77-78
+lib/services/pds/hostingPolicy.test.ts
+  s_f193227df3df34::t_b6f1d6ad4a9af8 7-11,23-24,29,39,327-373
+  s_f193227df3df34::t_a12c2ec96507a6 57
+  s_f193227df3df34::t_a85a680716bb0b 374
+lib/services/domains/adminDomainTypes.ts
+  s_f193227df3df34::t_36bcc7824a557a 58-60,112
+lib/database/domains/servedDomain/types.ts
+  s_f193227df3df34::t_36bcc7824a557a 56-58,101
+migrations/20261128200000_add_bluesky_client_sign_in.ts
+  s_f193227df3df34::t_83e38ab3803553 1-28
+app/(timeline)/admin/domains/[domain]/page.tsx
+  s_f193227df3df34::t_dc9598290a6712 129
+lib/components/admin/domains/DomainBlueskyHostingBox.test.tsx
+  s_f193227df3df34::t_89a9766a4ef5e7 51,99-100,116-117,129-137,141-175
+  s_f193227df3df34::t_316646c1c90142 43-46,138-140
+  s_f193227df3df34::t_a12c2ec96507a6 36
+  s_f193227df3df34::t_bb7357bf6a934e 176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee51864a6655d1d03b83ebb2475fe932e1912ece",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
