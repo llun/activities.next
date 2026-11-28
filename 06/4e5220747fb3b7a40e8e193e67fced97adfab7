@@ -1,0 +1,61 @@
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 91-99,460
+lib/services/pds/accountXrpc.test.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 1-805
+docs/architecture.md
+  s_f193227df3df34::t_0ad2a735dc46ce 1499
+lib/services/pds/dispatch.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 7-14,17,31-35,62-65,69,84-104,106-108,113-114,144-152,154-177,183,187-188,212
+lib/services/pds/accountXrpc.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 1-386
+lib/services/pds/hostedAgent.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 45,227-232,239-246
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_0ad2a735dc46ce 1410,1417
+lib/services/pds/rateLimit.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 281-298
+lib/services/pds/serviceProxy.test.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 1-746
+lib/services/pds/xrpc.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 14,143-168
+  s_f193227df3df34::t_f5d86a54baa69c 169
+docs/environment-variables.md
+  s_f193227df3df34::t_0ad2a735dc46ce 528-532
+lib/config/blueskyPds.test.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 575-653
+lib/services/pds/dispatch.test.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 11,38,41-44,47-51,56,76-84,128,136,147
+lib/services/pds/serviceAuth.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 4-8,22-24,32,39,48,56-101
+  s_f193227df3df34::t_53845fb971369d 102
+lib/services/pds/serviceProxy.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 1-479
+lib/config/blueskyPds.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 484-525,531-532,534,543-544,546-547,549-590
+docs/setup.md
+  s_f193227df3df34::t_0ad2a735dc46ce 415-416,427,431-435
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 34,1204-1234,1832
+lib/utils/streamLimit.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 134-135
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f193227df3df34::t_0ad2a735dc46ce 1755-1756,1758,1789,1799-1800,1808-1822
+.env.example
+  s_f193227df3df34::t_089af08a911418 292-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "064e5220747fb3b7a40e8e193e67fced97adfab7",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
