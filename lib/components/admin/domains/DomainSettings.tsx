@@ -46,6 +46,7 @@ import type { AdminRule } from '@/lib/services/rules/adminRule'
 import { cn } from '@/lib/utils'
 
 import { DomainAnnouncementsBox } from './DomainAnnouncementsBox'
+import { DomainBareHandleBox } from './DomainBareHandleBox'
 import { DomainBlueskyHostingBox } from './DomainBlueskyHostingBox'
 import { DomainCheckItems } from './DomainCheckItems'
 import { DomainFeaturesBox } from './DomainFeaturesBox'
@@ -971,6 +972,22 @@ export const DomainSettings: FC<Props> = ({
           />
         </Section>
       ) : null}
+
+      <Section
+        title="Bluesky handle"
+        description={
+          <>
+            Who may use <span className="wrap-anywhere">{domain.domain}</span>{' '}
+            itself as a Bluesky handle.
+          </>
+        }
+      >
+        <DomainBareHandleBox
+          key={`bare-handle-${domain.domain}`}
+          domain={domain}
+          onSaved={setDomain}
+        />
+      </Section>
 
       <Section
         title="Identity"

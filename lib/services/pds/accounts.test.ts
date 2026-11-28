@@ -152,6 +152,7 @@ const ALLOWED_USERNAMES = [
   'hosted-policy-nobody',
   'hosted-policy-everyone',
   'hosted-policy-blocked',
+  'hosted-named-owner',
   'hosted-policy-existing',
   'hosted-policy-stale',
   'hosted-policy-off',
@@ -2328,6 +2329,101 @@ describe('hosted Bluesky accounts', () => {
       await expect(
         deleteHostedBlueskyAccount({ database, actor, confirmHandle: handle })
       ).rejects.toBeInstanceOf(PdsMoveOutPendingError)
+    })
+  })
+
+  describe('a bare handle the domain names its holder for', () => {
+    const atprotoDidOn = (host: string) =>
+      getAtprotoDid(
+        new NextRequest(`https://${host}/.well-known/atproto-did`, {
+          headers: { host }
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+    beforeAll(() => {
+      routeDatabase.current = database
+      setServedDomainsForTests([TEST_DOMAIN_2])
+    })
+
+    afterAll(async () => {
+      routeDatabase.current = null
+      resetServedDomainsForTests()
+      await database.deleteServedDomain({ domain: TEST_DOMAIN_2 })
+    })
+
+    it('offers another served domain to the admin it names, creates on it, and answers on that host', async () => {
+      const owner = await createActor('hosted-named-owner')
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', owner.account!.id)
+        .execute()
+      const admin = (await database.getActorFromId({ id: owner.id }))!
+      const offered = async () =>
+        (
+          await getHostedBlueskyAccountState({ database, actor: admin })
+        ).handleChoices.map((choice) => choice.handle)
+
+      expect(await offered()).not.toContain(TEST_DOMAIN_2)
+      await database.createServedDomain({
+        domain: TEST_DOMAIN_2,
+        status: 'on',
+        blueskyBareHandleActorId: admin.id
+      })
+      expect(await offered()).toContain(TEST_DOMAIN_2)
+
+      // While another profile is named, that domain's own admin is not offered
+      // the claim and cannot make it, even with no hosted account holding it.
+      await database.createAccount({
+        email: `hosted-named-local@${TEST_DOMAIN_2}`,
+        username: 'hosted-named-local',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN_2,
+        privateKey: 'ap-priv-hosted-named-local',
+        publicKey: 'ap-pub-hosted-named-local'
+      })
+      const localActor = (await database.getActorFromUsername({
+        username: 'hosted-named-local',
+        domain: TEST_DOMAIN_2
+      }))!
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', localActor.account!.id)
+        .execute()
+      const local = (await database.getActorFromId({ id: localActor.id }))!
+      await database.saveBlueskyAccount({
+        actorId: local.id,
+        did: 'did:plc:namedlocalclaim',
+        handle: 'namedlocal.bsky.social',
+        pdsUrl: 'https://bsky.social',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      expect(
+        (await getBlueskyAccountState(database, local)).instanceHandle
+      ).toEqual({ host: TEST_DOMAIN_2, status: 'taken' })
+      await expect(
+        setBlueskyInstanceHandle(database, local, true)
+      ).rejects.toMatchObject({ status: 409 })
+
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor: admin,
+        handle: TEST_DOMAIN_2
+      })
+      expect(state.repo?.handle).toBe(TEST_DOMAIN_2)
+      const response = await atprotoDidOn(TEST_DOMAIN_2)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe(state.repo!.did)
+
+      // Naming nobody returns the host to that domain's own admins.
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN_2,
+        blueskyBareHandleActorId: null
+      })
+      expect((await atprotoDidOn(TEST_DOMAIN_2)).status).toBe(404)
     })
   })
 })

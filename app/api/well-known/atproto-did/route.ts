@@ -42,9 +42,10 @@ const notFound = () =>
 // served-domain snapshot is not fresh and the subdomain is not parsed.
 //
 // A served domain is decided by the live hosted repo holding it as its handle
-// when that repo's actor may still hold the domain (an active admin's actor on
-// it, the rule a linked account's claim follows): its DID while it is
-// effectively active, 404 otherwise. A holder that lost eligibility is passed
+// when that repo's actor may still hold the domain (an active admin's profile:
+// the one the domain names as its bare-handle holder, or one on the domain
+// when it names none; the rule a linked account's claim follows): its DID
+// while it is effectively active, 404 otherwise. A holder that lost eligibility is passed
 // over. While the snapshot is not fresh, so is every hosted repo for a request
 // whose own host is not the one served (an untrusted Host falls back to the
 // primary host). Then the linked account that claimed the domain in

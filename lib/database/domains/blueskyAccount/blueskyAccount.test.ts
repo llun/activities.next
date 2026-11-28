@@ -1,5 +1,9 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
-import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import {
+  TEST_DOMAIN,
+  TEST_DOMAIN_2,
+  TEST_PASSWORD_HASH
+} from '@/lib/stub/const'
 
 describe('BlueskyAccount', () => {
   const testDb = createTestDatabase()
@@ -490,6 +494,58 @@ describe('BlueskyAccount', () => {
       actorId: ten.actorId,
       host: null
     })
+  })
+
+  it('lets only the profile a domain names hold its bare handle, from any domain', async () => {
+    const owner = await createAdmin('bsky-named-owner')
+    const local = await createAdmin('bsky-named-local')
+    // The named holder lives on another served domain.
+    await testDb.db
+      .updateTable('actors')
+      .set({ domain: TEST_DOMAIN_2 })
+      .where('id', '=', owner.actorId)
+      .execute()
+    const eligible = (actorId: string) =>
+      database.isEligibleInstanceHandleHolder({ actorId, host: TEST_DOMAIN })
+
+    expect(await eligible(local.actorId)).toBe(true)
+    expect(await eligible(owner.actorId)).toBe(false)
+
+    await database.createServedDomain({
+      domain: TEST_DOMAIN,
+      status: 'on',
+      blueskyBareHandleActorId: owner.actorId
+    })
+    try {
+      expect(await eligible(owner.actorId)).toBe(true)
+      // The domain's own admins give way while it names someone else.
+      expect(await eligible(local.actorId)).toBe(false)
+      expect(
+        await database.getBareHandleDomainsForActor({ actorId: owner.actorId })
+      ).toEqual([TEST_DOMAIN])
+
+      // The named profile must still be an admin's.
+      await setRole(owner.accountId, null)
+      expect(await eligible(owner.actorId)).toBe(false)
+      expect(await eligible(local.actorId)).toBe(false)
+      await setRole(owner.accountId, 'admin')
+
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyBareHandleActorId: null
+      })
+      expect(await eligible(owner.actorId)).toBe(false)
+      expect(await eligible(local.actorId)).toBe(true)
+
+      // A named profile that no longer exists names nobody.
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyBareHandleActorId: `https://${TEST_DOMAIN_2}/users/gone`
+      })
+      expect(await eligible(local.actorId)).toBe(true)
+    } finally {
+      await database.deleteServedDomain({ domain: TEST_DOMAIN })
+    }
   })
 
   it('unlinks the account, its session, its follows and its interactions', async () => {

@@ -140,6 +140,17 @@ export const updateAdminDomainHosting = async (
     'Failed to save changes. Please try again.'
   )
 
+// The bare-handle holder: an admin's profile as `username@domain`, or null
+// for an admin's profile on this domain.
+export const updateAdminDomainBareHandle = async (
+  domain: string,
+  blueskyBareHandleHolder: string | null
+): Promise<AdminDomainDetail> =>
+  readResponse(
+    await send(domainPath(domain), 'PATCH', { blueskyBareHandleHolder }),
+    'Failed to save changes. Please try again.'
+  )
+
 // Features: the whole list of features this domain turns off ([] = none).
 export const updateAdminDomainFeatures = async (
   domain: string,
