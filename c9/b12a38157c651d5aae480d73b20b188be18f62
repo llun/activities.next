@@ -1,0 +1,32 @@
+migrations/20261128160000_add_pds_app_passwords_and_sessions.ts
+  s_f193227df3df34::t_60036a92eed983 1-83
+lib/database/kysely/db.ts
+  s_f193227df3df34::t_e1593b9ca76b50 1249-1259,1322-1333,1801,1809
+migrations/names.ts
+  s_f193227df3df34::t_5e9ccfe7176ffa 38-39
+migrations/schema.sqlite.sql
+  s_f193227df3df34::t_10cdd8d933901f 387-392
+migrations/index.ts
+  s_f193227df3df34::t_5e9ccfe7176ffa 38,84-86
+lib/database/domains/pds/appPasswordsMigration.test.ts
+  s_f193227df3df34::t_5b0d63f97ee8bd 1-55
+migrations/schema.sql
+  s_f193227df3df34::t_e1593b9ca76b50 1299-1309,1381-1392,2244-2249,2274-2279,2647-2650,2665-2667
+  s_f193227df3df34::t_1d5cde3a9ba9d1 2668
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c9b12a38157c651d5aae480d73b20b188be18f62",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
