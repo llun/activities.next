@@ -1,0 +1,22 @@
+lib/jobs/deleteActorJob.test.ts
+  s_f193227df3df34::t_c6487ff68187d0 22,97,355-406
+  s_f193227df3df34::t_005740b0b4ab1f 407-409
+lib/jobs/deleteActorJob.ts
+  s_f193227df3df34::t_c6487ff68187d0 24,270-273,283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7fbf5671b03942c357ccd973ca01abc3e99d8cb1",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
