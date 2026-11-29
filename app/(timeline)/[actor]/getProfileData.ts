@@ -36,6 +36,7 @@ import {
   dropMergedProfileCopies,
   getBlueskyRepliesTabStatusIds,
   getMergedBlueskyActor,
+  readProfileAttachments,
   readProfileStatuses,
   toMergedBluesky
 } from '@/lib/services/profiles/mergedProfile'
@@ -538,32 +539,40 @@ const getLocalProfileData = async (
 
   // The tab-content queries run beside the statuses, scoped by the same
   // audience; see `getProfileTabContentData`.
-  const [scopedStatuses, scopedPinnedStatuses, tabContent] = await Promise.all([
-    readProfileStatuses(
-      database,
-      [
-        { actorId: persistedActor.id, audience },
-        ...(mergedWith && mergedAudience
-          ? [{ actorId: mergedWith.id, audience: mergedAudience }]
-          : [])
-      ],
-      { currentActorId: currentActor?.id, limit: PER_PAGE_LIMIT }
-    ),
-    database.getActorStatuses({
-      actorId: persistedActor.id,
-      currentActorId: currentActor?.id,
-      limit: MAX_PINNED_STATUSES,
-      pinned: true,
-      ...visibilityScope
-    }),
-    getProfileTabContentData(database, {
-      actorId: persistedActor.id,
-      audience,
-      tabVisibility
-    })
-  ])
-  const { attachments, hasFitnessData, hasGalleryMedia, hasGalleryAlbums } =
-    tabContent
+  // A merged profile's All view reads both actors, each with its own
+  // audience: its posts, and its Media tab (`readProfileAttachments`).
+  const sources = [
+    { actorId: persistedActor.id, audience },
+    ...(mergedWith && mergedAudience
+      ? [{ actorId: mergedWith.id, audience: mergedAudience }]
+      : [])
+  ]
+  const [scopedStatuses, scopedPinnedStatuses, tabContent, mergedAttachments] =
+    await Promise.all([
+      readProfileStatuses(database, sources, {
+        currentActorId: currentActor?.id,
+        limit: PER_PAGE_LIMIT
+      }),
+      database.getActorStatuses({
+        actorId: persistedActor.id,
+        currentActorId: currentActor?.id,
+        limit: MAX_PINNED_STATUSES,
+        pinned: true,
+        ...visibilityScope
+      }),
+      getProfileTabContentData(database, {
+        actorId: persistedActor.id,
+        audience,
+        tabVisibility: mergedWith
+          ? { ...tabVisibility, media: false }
+          : tabVisibility
+      }),
+      mergedWith && tabVisibility.media
+        ? readProfileAttachments(database, sources, { limit: 25 })
+        : null
+    ])
+  const { hasFitnessData, hasGalleryMedia, hasGalleryAlbums } = tabContent
+  const attachments = mergedAttachments ?? tabContent.attachments
 
   const gallerySubviews: GallerySubview[] = []
   if (hasGalleryMedia) {

@@ -107,6 +107,32 @@ describe('getProfileData for a merged profile', () => {
     })
   })
 
+  it("lists both accounts' media under All, the copy once", async () => {
+    const add = (actorId: string, statusId: string, name: string) =>
+      database.createAttachment({
+        actorId,
+        statusId,
+        mediaType: 'image/jpeg',
+        url: `https://cdn.example.com/${name}.jpg`,
+        width: 10,
+        height: 10,
+        createdAt: START
+      })
+    await add(maya.actorId, ids.P, 'post')
+    await add(maya.blueskyActorId, ids.Q, 'copy')
+    await add(maya.blueskyActorId, ids.bluesky, 'bluesky')
+    const all = await read('all')
+    expect(all?.attachments.map((item) => item.url).sort()).toEqual([
+      'https://cdn.example.com/bluesky.jpg',
+      'https://cdn.example.com/post.jpg'
+    ])
+    const fediverse = await read('activitypub')
+    expect(fediverse?.attachments.map((item) => item.url)).toEqual([
+      'https://cdn.example.com/post.jpg'
+    ])
+    await db.deleteFrom('attachments').execute()
+  })
+
   it('serves Fediverse as the profile was before the merge', async () => {
     const profile = await read('activitypub')
     expect(profile?.statuses.map((status) => status.id)).toEqual([

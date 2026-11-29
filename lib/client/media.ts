@@ -2,6 +2,7 @@ import type {
   MediaStorageSaveFileOutput,
   PresignedUrlOutput
 } from '@/lib/services/medias/types'
+import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import {
   EXPECTED_ACTOR_HEADER,
   EXPECTED_ACTOR_MISMATCH_ERROR
@@ -358,12 +359,15 @@ export interface GetActorMediaParams {
   actorId: string
   maxCreatedAt?: number
   limit?: number
+  // A merged profile's network (All pages both accounts' media).
+  network?: ProfileNetwork
 }
 
 export const getActorMedia = async ({
   actorId,
   maxCreatedAt,
-  limit = 25
+  limit = 25,
+  network
 }: GetActorMediaParams): Promise<Attachment[]> => {
   const encodedId = toIdPathSegment(actorId)
   const url = new URL(`${window.origin}/api/v1/accounts/${encodedId}/media`)
@@ -373,6 +377,7 @@ export const getActorMedia = async ({
   if (limit) {
     url.searchParams.append('limit', `${limit}`)
   }
+  if (network) url.searchParams.append('network', network)
   const response = await fetch(url.toString(), {
     method: 'GET',
     headers: {

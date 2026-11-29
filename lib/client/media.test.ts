@@ -710,6 +710,22 @@ describe('client media module', () => {
       Reflect.deleteProperty(globalThis, 'window')
     })
 
+    it('asks for a merged profile network when given one', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify([]), { status: 200 })
+      await getActorMedia({
+        actorId: 'https://llun.test/users/test',
+        maxCreatedAt: 12345678,
+        limit: 25,
+        network: 'all'
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining(
+          '/media?max_created_at=12345678&limit=25&network=all'
+        ),
+        expect.anything()
+      )
+    })
+
     it('fetches actor media with query parameters', async () => {
       fetchMock.mockResponseOnce(
         JSON.stringify([{ id: 'media-1', type: 'image' }]),

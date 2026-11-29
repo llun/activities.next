@@ -820,6 +820,7 @@ export const ActorTimelines: FC<Props> = ({
         <LazyChunkBoundary>
           <ActorMediaGallery
             actorId={mediaActorId ?? actorId}
+            network={network === 'all' ? network : undefined}
             initialAttachments={mediaAttachments}
             statuses={currentStatuses}
             isPixelfed={false}

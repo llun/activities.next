@@ -12,6 +12,7 @@ import {
 } from '@/lib/services/statusAccess'
 import { dropGroupedBlueskyCopies } from '@/lib/services/timelines/blueskyPairGrouping'
 import type { Actor } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import { type Status, StatusType } from '@/lib/types/domain/status'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 
@@ -160,3 +161,61 @@ export const getBlueskyRepliesTabStatusIds = (
         !status.reply.startsWith(`${blueskyActorId}/post/`)
     )
     .map((status) => status.id)
+
+const MAX_ATTACHMENT_SCAN_BATCHES = 10
+
+/**
+ * A merged profile's media, newest first: each source's attachments past
+ * `maxCreatedAt` (the media tab's cursor, which pages both sources) read with
+ * its own audience and merged by (createdAt, id). The media of a Bluesky copy
+ * is left out, since its post's own media is listed; the scan goes on until a
+ * page is full or both sources end, so a short page means the end. A page
+ * may run past `limit` to finish a run of media dated alike.
+ */
+export const readProfileAttachments = async (
+  database: Database,
+  sources: ProfileStatusSource[],
+  { limit, maxCreatedAt }: { limit: number; maxCreatedAt?: number }
+): Promise<Attachment[]> => {
+  const read = (cursor?: number) =>
+    Promise.all(
+      sources.map(({ actorId, audience }) =>
+        database.getAttachmentsForActor({
+          actorId,
+          limit,
+          maxCreatedAt: cursor,
+          publicOnly: audience.publicOnly,
+          visibleToActorId: audience.visibleToActorId,
+          includeFollowersOnly: audience.includeFollowersOnly,
+          followersAudience: audience.followersAudience
+        })
+      )
+    )
+  if (sources.length === 1) return (await read(maxCreatedAt))[0]
+  const kept: Attachment[] = []
+  let cursor = maxCreatedAt
+  for (let batch = 0; batch < MAX_ATTACHMENT_SCAN_BATCHES; batch += 1) {
+    const merged = (await read(cursor))
+      .flat()
+      .sort(
+        (a, b) =>
+          b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+      )
+    if (merged.length === 0) break
+    // The cursor is a time, so a page never ends inside a tie: a post's
+    // media and its copy's are dated alike.
+    const boundary = merged[Math.min(limit, merged.length) - 1].createdAt
+    const scanned = merged.filter((item) => item.createdAt >= boundary)
+    const copies = new Set(
+      (
+        await database.getBlueskyPostPairs({
+          statusIds: [...new Set(scanned.map((item) => item.statusId))]
+        })
+      ).flatMap((pair) => (pair.blueskyStatusId ? [pair.blueskyStatusId] : []))
+    )
+    kept.push(...scanned.filter((item) => !copies.has(item.statusId)))
+    if (kept.length >= limit || merged.length < limit) break
+    cursor = boundary
+  }
+  return kept
+}

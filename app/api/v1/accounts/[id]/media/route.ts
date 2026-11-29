@@ -6,6 +6,11 @@ import {
 } from '@/lib/services/guards/OAuthGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
+import {
+  type ProfileStatusSource,
+  getMergedBlueskyActor,
+  readProfileAttachments
+} from '@/lib/services/profiles/mergedProfile'
 import { resolveActorStatusesAudience } from '@/lib/services/statusAccess'
 import { Scope } from '@/lib/types/database/operations'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -30,7 +35,10 @@ interface Params {
 
 const MediaQueryParams = z.object({
   max_created_at: z.coerce.number().optional(),
-  limit: clampedLimit(50, 25)
+  limit: clampedLimit(50, 25),
+  // A merged profile's network switch (the web profile's Media tab); any
+  // other profile ignores it.
+  network: z.enum(['all', 'activitypub', 'bluesky']).optional()
 })
 
 export const GET = traceApiRoute(
@@ -78,7 +86,11 @@ export const GET = traceApiRoute(
         })
       }
 
-      const { limit, max_created_at: maxCreatedAt } = parsedParams.data
+      const {
+        limit,
+        max_created_at: maxCreatedAt,
+        network = 'activitypub'
+      } = parsedParams.data
 
       // An attachment is exactly as readable as the status carrying it, so the
       // gallery is scoped by the same audience the account's timeline is.
@@ -88,14 +100,32 @@ export const GET = traceApiRoute(
         currentActor
       })
 
-      const attachments = await database.getAttachmentsForActor({
-        actorId: id,
+      // All pages the profile's media and its merged Bluesky account's
+      // together (Bluesky alone pages that account's own id).
+      const blueskyActor =
+        network === 'activitypub'
+          ? null
+          : await getMergedBlueskyActor(database, id, currentActor)
+      const sources: ProfileStatusSource[] = [
+        ...(network === 'bluesky' && blueskyActor
+          ? []
+          : [{ actorId: id, audience }]),
+        ...(blueskyActor
+          ? [
+              {
+                actorId: blueskyActor.id,
+                audience: await resolveActorStatusesAudience({
+                  database,
+                  targetActor: blueskyActor,
+                  currentActor
+                })
+              }
+            ]
+          : [])
+      ]
+      const attachments = await readProfileAttachments(database, sources, {
         limit,
-        maxCreatedAt,
-        publicOnly: audience.publicOnly,
-        visibleToActorId: audience.visibleToActorId,
-        includeFollowersOnly: audience.includeFollowersOnly,
-        followersAudience: audience.followersAudience
+        maxCreatedAt
       })
 
       const host = headerHost(req.headers)
@@ -106,7 +136,7 @@ export const GET = traceApiRoute(
 
       const nextLink =
         attachments.length > 0
-          ? `<https://${host}${pathBase}?limit=${limit}&max_created_at=${attachments[attachments.length - 1].createdAt}>; rel="next"`
+          ? `<https://${host}${pathBase}?limit=${limit}${blueskyActor ? `&network=${network}` : ''}&max_created_at=${attachments[attachments.length - 1].createdAt}>; rel="next"`
           : null
 
       return apiResponse({
