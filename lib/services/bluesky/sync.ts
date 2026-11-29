@@ -280,9 +280,8 @@ const runSync = async (database: Database, actor: Actor) => {
       return
     }
     const syncError = syncErrorMessage(error)
-    const log =
-      error instanceof BlueskySessionEndedError ? logger.info : logger.warn
-    log({
+    // Called on the logger: a detached pino method loses `this` and throws.
+    logger[error instanceof BlueskySessionEndedError ? 'info' : 'warn']({
       message: 'Bluesky Home sync failed',
       actorId: actor.id,
       error: syncError,
