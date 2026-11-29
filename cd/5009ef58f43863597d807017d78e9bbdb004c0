@@ -1,0 +1,66 @@
+lib/database/domains/blueskyAccount/ownership.ts
+  s_f193227df3df34::t_950f41477b805e 1-142
+  s_f193227df3df34::t_97bd4edfdf6f53 143-152
+lib/database/migrate/migrateHostedBlueskyOwnership.test.ts
+  s_f193227df3df34::t_51fbcb330d0808 1-520
+  s_f193227df3df34::t_b60a5886097968 521-573
+lib/database/domains/blueskyAccount/ownership.test.ts
+  s_f193227df3df34::t_e562e34bf8a5eb 1-247
+  s_f193227df3df34::t_edbeb3de62b80d 248-262
+scripts/maintenance/hostedBlueskyIdentitySnapshot.ts
+  s_f193227df3df34::t_6915dfe5690be2 1-46
+migrations/20261129020255_migrate_hosted_bluesky_ownership.ts
+  s_f193227df3df34::t_6f2e0ef243028a 1-287
+  s_f193227df3df34::t_56032445c4395e 288-294
+lib/database/domains/blueskyAccount/identitySnapshot.ts
+  s_f193227df3df34::t_84b6a6fd4ec0b0 1-271,274
+  s_f193227df3df34::t_a43d86b9a9c647 272-273,275-277
+lib/stub/hostedBlueskyOwnership.ts
+  s_f193227df3df34::t_b22c13f61b5f47 4-13,15-19,21,25,28,31-37,43-64
+lib/database/domains/actor/actorDeletionQueries.test.ts
+  s_f193227df3df34::t_bc6c01b825db57 1439,1448
+lib/database/domains/actor/deletion.ts
+  s_f193227df3df34::t_cd46c7e1649782 5,25,595-604,614,619,624,632,643,646-648,650,657-666
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_69371fad96713f 8,178-191,444-446,460-480,482-486
+lib/database/domains/blueskyAccount/types.ts
+  s_f193227df3df34::t_f94df8d039b262 94,149-150
+lib/database/domains/pds/pds.test.ts
+  s_f193227df3df34::t_ce6577859861f1 1660-1668,1777-1785
+lib/database/domains/pds/queries.ts
+  s_f193227df3df34::t_baf2a00c671a8f 9,1412-1418,1421
+lib/database/domains/pds/types.ts
+  s_f193227df3df34::t_fec70f410f6f17 271-272
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_82e0e95daadb66 29-32,329-352,389-396,730-735,1064-1075,1087-1091,1094-1100,1114-1127,1865-1866
+lib/services/pds/hostedAgent.test.ts
+  s_f193227df3df34::t_5070be5637a24c 21-24,173-174
+lib/services/pds/hostedOwnerShapes.test.ts
+  s_f193227df3df34::t_4923eaf7793f9c 15-18,115
+lib/services/pds/moveOut.test.ts
+  s_f193227df3df34::t_a544bc38cf41d5 1798-1808,1811-1822
+lib/services/pds/repo.test.ts
+  s_f193227df3df34::t_abbae46033cf6f 1183-1191
+lib/services/pds/repo.ts
+  s_f193227df3df34::t_7740508bd3743c 172-174
+migrations/index.ts
+  s_f193227df3df34::t_8948bea8a9c245 43,95-97
+migrations/names.ts
+  s_f193227df3df34::t_d653a8898ce553 43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd5009ef58f43863597d807017d78e9bbdb004c0",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
