@@ -1,0 +1,51 @@
+lib/database/domains/blueskyAccount/types.ts
+  s_f193227df3df34::t_409d3713a85801 82-86
+lib/database/getSQLDatabase.ts
+  s_f193227df3df34::t_409d3713a85801 18,151
+migrations/20261129020255_migrate_hosted_bluesky_ownership.ts
+  s_f193227df3df34::t_9cdfaf06d9b915 77,83,252,259-260
+  s_f193227df3df34::t_0ee13d8c0a80bf 13-30
+  s_f193227df3df34::t_2cd754a5fd977f 36-37
+  s_f193227df3df34::t_44a153ff6bb726 261-262
+lib/database/domains/actor/deletion.ts
+  s_f193227df3df34::t_19ce6763c58afd 656-660,664-665
+lib/database/domains/blueskyAccount/ownership.ts
+  s_f193227df3df34::t_5a8a2fc7193053 6,19,44-53,97,124-126,132-142,147-152,162-163,180,187-193,197,199-239
+  s_f193227df3df34::t_7214aa0f13203b 143-146
+  s_f193227df3df34::t_19ce6763c58afd 153-161
+lib/services/pds/accounts.ts
+  s_f193227df3df34::t_402ab1ff030a4c 431-432,453-455
+lib/services/pds/accounts.test.ts
+  s_f193227df3df34::t_ceb1101a68ba4b 1112
+  s_f193227df3df34::t_2edc19423713f6 103-104
+  s_f193227df3df34::t_68ef4afa20332a 1080-1111,1113-1130
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_19ce6763c58afd 8-11,182-184,191-196,494-497
+lib/database/migrate/migrateHostedBlueskyOwnership.test.ts
+  s_f193227df3df34::t_2edc19423713f6 395,520-523
+  s_f193227df3df34::t_e4dbe9110198e3 1-2,289-290,294
+  s_f193227df3df34::t_c30260ecc38f53 33-35,545-560,564-599
+  s_f193227df3df34::t_ceb1101a68ba4b 561-563
+  s_f193227df3df34::t_95a4da2493c3f1 387-388,402-403,518-519
+  s_f193227df3df34::t_57b20f750e2efd 600
+lib/database/domains/blueskyAccount/ownership.test.ts
+  s_f193227df3df34::t_ceb1101a68ba4b 230,252-256,286-288,299-302,330-332,337-340
+  s_f193227df3df34::t_e0ef342068acca 194-201,214,223-226,231-251,257-285,289-298,303-329,333-336,341-345
+  s_f193227df3df34::t_e2fad4eafe98f2 346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88fab8d2d79ed4cdaff2564e02818a8c7318cf29",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
