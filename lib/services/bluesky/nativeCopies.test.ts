@@ -382,6 +382,11 @@ describe('own Bluesky posts as native copies', () => {
       return uri
     }
 
+    const copyText = async (statusId: string) => {
+      const status = await database.getStatus({ statusId })
+      return status && 'text' in status ? status.text : null
+    }
+
     const storedCopy = async (did: string, handle: string, rkey: string) => {
       await addRepoPost(did, rkey)
       const uri = `at://${did}/${POST}/${rkey}`
@@ -399,9 +404,7 @@ describe('own Bluesky posts as native copies', () => {
 
       await applyRepoWritesToNativeCopies(database, did, [uri])
 
-      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
-        'Edited'
-      )
+      expect(await copyText(copyId)).toContain('Edited')
       expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
         'cid-3kedit-Edited'
       )
@@ -420,16 +423,12 @@ describe('own Bluesky posts as native copies', () => {
 
       await applyRepoWritesToNativeCopies(database, did, [uri])
 
-      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
-        'A post'
-      )
+      expect(await copyText(copyId)).toContain('A post')
 
       await rewrite(did, handle, '3klate', 'Later')
       await reconcileOwnBlueskyPosts(database, actor)
 
-      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
-        'Later'
-      )
+      expect(await copyText(copyId)).toContain('Later')
     })
 
     it('keeps a post an app deleted and wrote again live when the delete is handled last', async () => {
@@ -443,9 +442,7 @@ describe('own Bluesky posts as native copies', () => {
       await applyRepoWritesToNativeCopies(database, did, [uri])
 
       expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
-      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
-        'Again'
-      )
+      expect(await copyText(copyId)).toContain('Again')
     })
 
     it('removes and tombstones the copy of a post no longer in the repo, whatever the write', async () => {
