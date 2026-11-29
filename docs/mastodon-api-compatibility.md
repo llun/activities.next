@@ -294,9 +294,10 @@ product or security decision, not a gap to be closed.
   `buildStatusHydrationContext` (an unbatched read looks up its one status). The web shows them as a grey
   "Also on Bluesky" chip after the time, and an "Also on the fediverse" chip
   after the copy's "Bluesky" badge and original-post icon, each opening the
-  other half: its page here when it has a `path`, otherwise in a new tab
-  outside this app (the copy on bsky.app when it is not stored here or the
-  viewer is signed out, the fediverse post's own `url`). Mastodon apps get
+  other half: its page here when it has a `path`, and when it has no
+  page here (no `path`: not stored here, no public id, or a signed-out
+  viewer) in a new tab outside this app (the copy on bsky.app, the fediverse
+  post's own `url`). Mastodon apps get
   neither field. A split or an unlink shows the two apart again on the next
   read. Suspending the profile removes both halves from Home, for a hosted
   account and an outside link alike (see Who a hosted account belongs to).
