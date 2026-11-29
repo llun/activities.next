@@ -1180,7 +1180,15 @@ describe('PDS repository service', () => {
       domain: TEST_DOMAIN,
       signingKey: fixedKey
     })
-    expect(createdByEmail.repo.actorId).toBe(emailAllowedActorId)
+    // The Bluesky actor of the DID owns the repo, merged with the profile.
+    expect(createdByEmail.repo.actorId).toBe(
+      'https://bsky.app/profile/did:web:email-allowed.pds.test'
+    )
+    expect(
+      await database.getBlueskyHostingProfileId({
+        actorId: createdByEmail.repo.actorId
+      })
+    ).toBe(emailAllowedActorId)
 
     // Unknown actorId -> PdsValidationError.
     await expect(

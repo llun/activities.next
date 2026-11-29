@@ -5,6 +5,10 @@ import {
   blueskyOwnerIdOf,
   getBlueskyOwnerActorId
 } from '@/lib/database/domains/blueskyAccount/owner'
+import {
+  clearStaleHostedOwnership,
+  endHostedOwnership
+} from '@/lib/database/domains/blueskyAccount/ownership'
 import type {
   BlueskyAccount,
   BlueskyAuthType,
@@ -174,6 +178,27 @@ export const saveBlueskyAccount = async (
 ): Promise<'saved' | 'did_taken'> => {
   try {
     return await inTransaction(db, async (trx) => {
+      // A profile merged with a hosted Bluesky identity holds that one only;
+      // the service guards refuse a link first, this catches one bypassed. A
+      // merge an interrupted delete left behind (no live repo, no hosted row)
+      // is ended instead.
+      if (params.authType !== 'hosted') {
+        const merged = await trx
+          .selectFrom('bluesky_profile_merges')
+          .select('blueskyActorId')
+          .where('apActorId', '=', params.actorId)
+          .executeTakeFirst()
+        if (
+          merged &&
+          !(await clearStaleHostedOwnership(trx, {
+            apActorId: params.actorId
+          }))
+        ) {
+          throw new Error(
+            `${params.actorId} is merged with a hosted Bluesky account and cannot link another`
+          )
+        }
+      }
       const actorId = await getBlueskyOwnerActorId(trx, {
         actorId: params.actorId
       })
@@ -426,6 +451,9 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
   return rows.map((row) => row.viewerId)
 }
 
+// With `hostedDid`, removes only that hosted account's row and ends the DID's
+// ownership (ownership.ts) even when the row is already gone: a hosted
+// account is being deleted, moved out or cleaned up as an orphan.
 export const deleteBlueskyAccount = async (
   db: Db,
   { actorId: actingActorId, hostedDid }: { actorId: string; hostedDid?: string }
@@ -439,30 +467,36 @@ export const deleteBlueskyAccount = async (
       .select(['did', 'authType'])
       .where('actorId', '=', actorId)
       .executeTakeFirst()
-    if (!row) return false
-    if (
-      hostedDid !== undefined &&
-      (row.authType !== 'hosted' || row.did !== hostedDid)
-    ) {
-      return false
+    const matches =
+      row !== undefined &&
+      (hostedDid === undefined ||
+        (row.authType === 'hosted' && row.did === hostedDid))
+    if (matches) {
+      await trx
+        .deleteFrom('bluesky_sessions')
+        .where('did', '=', row.did)
+        .execute()
+      await trx
+        .deleteFrom('bluesky_follows')
+        .where('actorId', '=', actorId)
+        .execute()
+      await trx
+        .deleteFrom('bluesky_interactions')
+        .where('actorId', '=', actorId)
+        .execute()
+      await trx
+        .deleteFrom('bluesky_accounts')
+        .where('actorId', '=', actorId)
+        .execute()
     }
-    await trx
-      .deleteFrom('bluesky_sessions')
-      .where('did', '=', row.did)
-      .execute()
-    await trx
-      .deleteFrom('bluesky_follows')
-      .where('actorId', '=', actorId)
-      .execute()
-    await trx
-      .deleteFrom('bluesky_interactions')
-      .where('actorId', '=', actorId)
-      .execute()
-    await trx
-      .deleteFrom('bluesky_accounts')
-      .where('actorId', '=', actorId)
-      .execute()
-    return true
+    // After the rows above: the owner was resolved through the merge row.
+    if (hostedDid !== undefined) {
+      await endHostedOwnership(trx, {
+        did: hostedDid,
+        apActorId: actingActorId
+      })
+    }
+    return matches
   })
 
 export const getBlueskySession = async (

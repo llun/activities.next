@@ -465,6 +465,23 @@ run that finds it held, so queues that ignore job ids (Cloud Tasks) and several
 instances never sync one actor twice at once. A process that never runs
 `instrumentation.ts` does not sync Bluesky Homes except right after linking.
 
+**Who owns a hosted Bluesky account.** A hosted repo's owner is the Bluesky
+actor row of its DID (`https://bsky.app/profile/<did>`), which carries the
+account of the fediverse profile that hosts it; `pds_repos.actorId`, the hosted
+`bluesky_accounts.actorId` and its `bluesky_follows` and `bluesky_interactions`
+rows name that owner. The fediverse profile stays the hosting profile (its
+domain, username, e-mail and role decide the hosting policy, app sign-in and
+the bare-domain handle) and the viewer (its Home rows, notifications,
+cross-posts and pending account stay keyed by it), joined to the owner by a
+`bluesky_profile_merges` row. Code passes the acting profile; the database
+layer resolves the owner and the hosting profile
+(`lib/database/domains/blueskyAccount/owner.ts`) and writes and ends the
+ownership (`ownership.ts`). Deleting the profile deletes the hosted account
+with it (the repo becomes a tombstone), and suspending it takes the account
+down; the owner row never appears among the account's profiles or in Admin ›
+Accounts. See
+[Embedded Bluesky PDS](mastodon-api-compatibility.md#embedded-bluesky-pds-preview).
+
 #### Status Deletion & Transactional Outbox Semantics
 
 Status deletion (`deleteStatusFromUserInput`) adapts its federation queue dispatching to the configured queue backend:

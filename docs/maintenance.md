@@ -499,6 +499,32 @@ Batch sizing can be controlled with the `SEARCH_REINDEX_BATCH_SIZE` environment 
 SEARCH_REINDEX_BATCH_SIZE=1000 yarn search:reindex
 ```
 
+## Hosted Bluesky Identity Snapshot
+
+`scripts/maintenance/hostedBlueskyIdentitySnapshot.ts` prints, as sorted JSON, every `pds_repos` row (keyed by DID), every outside Bluesky link, and two lists of leftovers. It only reads: everything runs in one transaction that is `REPEATABLE READ, READ ONLY` on PostgreSQL (one consistent view) and `PRAGMA query_only` on SQLite (the connection's previous setting is put back), so a write would fail rather than land; it refuses to run inside a transaction that is already open, and works as a database role that may only `SELECT`.
+
+```bash
+node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json
+```
+
+Per repo it reports:
+
+- `ownership`, one of:
+  - `bluesky`: the whole invariant holds. `pds_repos.actorId` is `https://bsky.app/profile/<did>`; that actor row is a Bluesky actor with no signing key and the profile's (non-null) `accountId`; a `bluesky_profile_merges` row joins it to a local profile (an account and a signing key); and the hosted `bluesky_accounts` row is on it.
+  - `bluesky-no-account-row`: all of that except the hosted account row, which was never written (the Settings card writes it).
+  - `broken: …`: the repo is on its Bluesky actor but the checks that failed are listed (`no merge row`, `owner is not a keyless Bluesky actor`, `owner has no account`, `merged profile is not a local profile`, `owner and profile are on different accounts`, `hosted account row not on the owner`, `no hosted account row`), or a live repo is keyed by a `deleted:` id or another DID's Bluesky actor.
+  - `profile`: the profile owns it (a row the migration leaves alone: the copy a finished move-out leaves, a repo whose profile has no account or no signing key, or an outside link of the same DID).
+  - `tombstone` for a deleted repo keyed `deleted:<did>`, and `tombstone keyed <id>` for one that is not.
+- `profileId` and `profilePublicId`: the hosting profile and its `publicId`; `blueskyActorPublicId`: the `publicId` of the Bluesky actor row of the DID, or `null` when there is none.
+- `repo`: domain, handle, status, `rootCid`, `rev`, `signingKeyDid`, `recoveryKeyDid`, and SHA-256 digests of the stored signing key and PLC operation.
+- `pds`: the row count in each `pds_*` table and the highest event `seq`.
+- `account`: the account row's handle, PDS URL, auth type and settings (`domainHandle`, `instanceHandle`, `crosspostByDefault`, `notificationsSeenAt`, `lastSyncedAt`, `syncError`).
+- Counts and digests of the follows, likes and reposts the DID made, and of the profile's cross-posts, Home rows and notifications (with read state).
+
+Per outside link it reports the actor, the account row and the follow and interaction digests. `orphanMerges` lists merge rows whose Bluesky actor has no live repo, and `ownedBlueskyActorsWithoutRepo` the Bluesky actors with an account and no live repo; both are empty when every hosted account is whole.
+
+Run it before and after the `migrate_hosted_bluesky_ownership` migration and `diff` the two files; see [Upgrading hosted Bluesky accounts to account-owned identities](setup.md#upgrading-hosted-bluesky-accounts-to-account-owned-identities) for the changes to expect. The migration's upgrade test compares the same snapshot.
+
 ## Semantic search (optional)
 
 Semantic search adds vector similarity to post search on PostgreSQL so relevance queries can match posts by meaning alongside exact keywords. Instances running SQLite, PostgreSQL without `pgvector`, or no embeddings provider configuration search exactly as before: no extra tables, and without a provider configured no extra queries (with one configured but the database not ready, the app logs one info line at startup and re-checks availability every five minutes).

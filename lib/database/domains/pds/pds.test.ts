@@ -1657,6 +1657,15 @@ describe('PDS database domain', () => {
         }
       }
 
+      // The hosting profile the new repo's Bluesky actor is merged with.
+      await database.createAccount({
+        email: 'alice@pg-notify.example',
+        username: 'alice',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: 'pg-notify.example',
+        privateKey: 'priv-alice',
+        publicKey: 'pub-alice'
+      })
       const initQueries = await captureWithConnection(async () => {
         await database.initializePdsRepo({
           did,
@@ -1765,6 +1774,15 @@ describe('PDS database domain', () => {
         }
       }
 
+      // The hosting profile the new repo's Bluesky actor is merged with.
+      await database.createAccount({
+        email: 'alice@pg-lock.example',
+        username: 'alice',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: 'pg-lock.example',
+        privateKey: 'priv-alice',
+        publicKey: 'pub-alice'
+      })
       const initQueries = await captureWithConnection(async () => {
         await database.initializePdsRepo({
           did,

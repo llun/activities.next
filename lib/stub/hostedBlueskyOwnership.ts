@@ -1,58 +1,65 @@
-import { randomUUID } from 'node:crypto'
-
 import type { Db } from '@/lib/database/kysely'
 import type { Database } from '@/lib/database/types'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
+import {
+  moveHostedRepoToBlueskyOwner,
+  moveHostedRepoToProfile
+} from '@/migrations/20261129020255_migrate_hosted_bluesky_ownership'
 
-// Moves a hosted account seeded in the old shape (repo, account row, follows
-// and interactions on the fediverse profile) to the new one: the Bluesky
-// actor of the DID owns them, carries the profile's accountId, and a merge
-// row joins the two. Step 3's ownership migration does this to real data;
-// tests use it to prove a reader is right on both shapes. Returns the
-// Bluesky actor's id.
+// Hosted accounts are created in the new shape (the Bluesky actor of the DID
+// owns the repo, account row, follows and interactions, carries the profile's
+// accountId, and a merge row joins the two). These put one account in either
+// shape with the ownership migration's own per-repo steps, so a test proves a
+// reader is right on both, and on migrated data.
+
+/**
+ * The new shape. An account seeded in the old shape is moved the way the
+ * migration moves it; one already in the new shape is left alone. Returns
+ * the Bluesky actor's id.
+ */
 export const mergeHostedBlueskyOwnership = async (
-  database: Database,
+  _database: Database,
   db: Db,
   { apActorId, did }: { apActorId: string; did: string }
 ): Promise<string> => {
+  const owner = blueskyActorId(did)
   const repo = await db
     .selectFrom('pds_repos')
-    .select('handle')
+    .select(['handle', 'actorId'])
     .where('did', '=', did)
     .executeTakeFirstOrThrow()
-  const owner = blueskyActorId(did)
-  await database.upsertBlueskyActor({ did, handle: repo.handle ?? did })
+  if (repo.actorId === owner) return owner
+  const row = await db
+    .selectFrom('bluesky_accounts')
+    .select('handle')
+    .where('actorId', '=', apActorId)
+    .where('did', '=', did)
+    .executeTakeFirst()
   const { accountId } = await db
     .selectFrom('actors')
     .select('accountId')
     .where('id', '=', apActorId)
     .executeTakeFirstOrThrow()
-  await db
-    .updateTable('actors')
-    .set({ accountId })
-    .where('id', '=', owner)
-    .execute()
-  await db
-    .updateTable('pds_repos')
-    .set({ actorId: owner })
-    .where('did', '=', did)
-    .execute()
-  await db
-    .updateTable('bluesky_accounts')
-    .set({ actorId: owner })
-    .where('actorId', '=', apActorId)
-    .where('did', '=', did)
-    .execute()
-  for (const table of ['bluesky_follows', 'bluesky_interactions'] as const) {
-    await db
-      .updateTable(table)
-      .set({ actorId: owner })
-      .where('actorId', '=', apActorId)
-      .execute()
-  }
-  await db
-    .insertInto('bluesky_profile_merges')
-    .values({ apActorId, blueskyActorId: owner, generation: randomUUID() })
-    .execute()
-  return owner
+  return moveHostedRepoToBlueskyOwner(db, {
+    did,
+    apActorId,
+    accountId: accountId as string,
+    handle: row?.handle ?? repo.handle ?? did
+  })
+}
+
+/**
+ * The old shape: the profile owns the repo, account row, follows and
+ * interactions, and no merge row exists (the migration's `down` for one
+ * account). Returns the profile's id.
+ */
+export const splitHostedBlueskyOwnership = async (
+  db: Db,
+  { apActorId, did }: { apActorId: string; did: string }
+): Promise<string> => {
+  await moveHostedRepoToProfile(db, {
+    apActorId,
+    blueskyActorId: blueskyActorId(did)
+  })
+  return apActorId
 }

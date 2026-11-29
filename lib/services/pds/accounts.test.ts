@@ -26,7 +26,10 @@ import {
   TEST_DOMAIN_2,
   TEST_PASSWORD_HASH
 } from '@/lib/stub/const'
-import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
+import {
+  mergeHostedBlueskyOwnership,
+  splitHostedBlueskyOwnership
+} from '@/lib/stub/hostedBlueskyOwnership'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
@@ -97,6 +100,9 @@ const ROTATION_KEY_HEX =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
 const ALLOWED_USERNAMES = [
+  'hosted-purge-moved',
+  'hosted-stale-merge',
+  'hosted-purge-session',
   'hosted-client-sign-in',
   'hosted-create',
   'hosted-nokey',
@@ -323,6 +329,30 @@ describe('hosted Bluesky accounts', () => {
     )
   })
 
+  // Who owns a hosted DID: the repo's actor, the Bluesky actor's account,
+  // the merge row naming it and the actor holding its account row.
+  const ownershipOf = async (did: string) => {
+    const owner = `https://bsky.app/profile/${did}`
+    const repo = await database.getPdsRepo({ did })
+    const ownerRow = await testDb.db
+      .selectFrom('actors')
+      .select('accountId')
+      .where('id', '=', owner)
+      .executeTakeFirst()
+    const merge = await testDb.db
+      .selectFrom('bluesky_profile_merges')
+      .select('apActorId')
+      .where('blueskyActorId', '=', owner)
+      .executeTakeFirst()
+    const row = await database.getBlueskyAccountByDid({ did })
+    return {
+      repoActorId: repo?.actorId ?? null,
+      ownerAccountId: ownerRow?.accountId ?? null,
+      mergedWith: merge?.apActorId ?? null,
+      accountRowActorId: row?.actorId ?? null
+    }
+  }
+
   it('creates a did:plc account with a genesis op, repo row and events', async () => {
     const actor = await createActor('hosted-create')
     const handle = pdsHandle('hosted-create')
@@ -359,6 +389,14 @@ describe('hosted Bluesky accounts', () => {
     expect(repo?.did).toBe(state.repo?.did)
     expect(repo?.handle).toBe(handle)
     expect(repo?.plcOperation).toBe(JSON.stringify(operation))
+    // The Bluesky actor of the DID owns the repo and the account row, carries
+    // the profile's account and is merged with it.
+    expect(await ownershipOf(repo!.did)).toEqual({
+      repoActorId: `https://bsky.app/profile/${repo!.did}`,
+      ownerAccountId: actor.account!.id,
+      mergedWith: actor.id,
+      accountRowActorId: `https://bsky.app/profile/${repo!.did}`
+    })
 
     const events = await database.listPdsEvents({ did: repo!.did })
     expect(events.map((event) => event.type)).toEqual([
@@ -692,6 +730,12 @@ describe('hosted Bluesky accounts', () => {
 
     // The tombstone keeps its DID but gives up the actor's slot.
     expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
+    expect(await ownershipOf(repo!.did)).toEqual({
+      repoActorId: `deleted:${repo!.did}`,
+      ownerAccountId: null,
+      mergedWith: null,
+      accountRowActorId: null
+    })
     const tombstone = await database.getPdsRepo({ did: repo!.did })
     expect(tombstone?.status).toBe('deleted')
     expect(
@@ -1020,6 +1064,104 @@ describe('hosted Bluesky accounts', () => {
     expect((await database.getPdsRepo({ did: first!.did }))?.status).toBe(
       'deleted'
     )
+    // The deleted account's ownership ended; the new one has its own.
+    expect(await ownershipOf(first!.did)).toEqual({
+      repoActorId: `deleted:${first!.did}`,
+      ownerAccountId: null,
+      mergedWith: null,
+      accountRowActorId: null
+    })
+    expect(await ownershipOf(second!.did)).toMatchObject({
+      repoActorId: `https://bsky.app/profile/${second!.did}`,
+      ownerAccountId: actor.account!.id,
+      mergedWith: actor.id
+    })
+  })
+
+  it('clears a merge an interrupted delete left behind, so an outside account can be linked', async () => {
+    const actor = await createActor('hosted-stale-merge')
+    const handle = pdsHandle('hosted-stale-merge')
+    await createHostedBlueskyAccount({ database, actor, handle })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // The repo became a tombstone and its row went, but the ownership stayed.
+    await database.updatePdsRepoStatus({ did, status: 'deleted' })
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    expect((await ownershipOf(did)).mergedWith).toBe(actor.id)
+
+    await getHostedBlueskyAccountState({ database, actor })
+    expect(await ownershipOf(did)).toEqual({
+      repoActorId: `deleted:${did}`,
+      ownerAccountId: null,
+      mergedWith: null,
+      accountRowActorId: null
+    })
+    expect(
+      await database.saveBlueskyAccount({
+        actorId: actor.id,
+        did: 'did:plc:stalemergeoutsidezzzzzz',
+        handle: 'stale-merge.example',
+        pdsUrl: 'https://outside.example',
+        authType: 'oauth',
+        domainHandle: false
+      })
+    ).toBe('saved')
+  })
+
+  it("removes the move-out session of a purged profile's repo", async () => {
+    const actor = await createActor('hosted-purge-session')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-purge-session')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // A row-less account (its row write failed) still has the DID's session.
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    await database.setBlueskySession({ did, session: 'move-out' })
+
+    await database.deleteActorData({ actorId: actor.id })
+    expect(await database.getBlueskySession({ did })).toBeNull()
+  })
+
+  it("keeps the session of another profile's link of a purged profile's moved DID", async () => {
+    const actor = await createActor('hosted-purge-moved')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-purge-moved')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // The account moved away and another profile linked the moved DID.
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    const other = await createActor('hosted-purge-moved-link')
+    expect(
+      await database.saveBlueskyAccount({
+        actorId: other.id,
+        did,
+        handle: 'moved.elsewhere.example',
+        pdsUrl: 'https://elsewhere.example',
+        authType: 'oauth',
+        domainHandle: false
+      })
+    ).toBe('saved')
+    await database.setBlueskySession({ did, session: 'linked' })
+
+    await database.deleteActorData({ actorId: actor.id })
+    expect(await database.getBlueskySession({ did })).toBe('linked')
+    expect(
+      await database.getBlueskyAccount({ actorId: other.id })
+    ).toMatchObject({
+      did
+    })
   })
 
   it('leaves a tombstone and an account-deleted event on actor deletion', async () => {
@@ -1031,8 +1173,20 @@ describe('hosted Bluesky accounts', () => {
     })
     const repo = await database.getPdsRepo({ actorId: actor.id })
     await seedPdsCredentials(repo!.did)
+    await database.createBlueskyFollow({
+      actorId: actor.id,
+      targetActorId: 'https://bsky.app/profile/did:plc:actordeletetargetzzzzz',
+      uri: `at://${repo!.did}/app.bsky.graph.follow/1`
+    })
 
     await database.deleteActorData({ actorId: actor.id })
+    expect(
+      await testDb.db
+        .selectFrom('bluesky_follows')
+        .select('uri')
+        .where('actorId', '=', `https://bsky.app/profile/${repo!.did}`)
+        .execute()
+    ).toEqual([])
     expect(await countPdsCredentials(repo!.did)).toEqual({
       appPasswords: 0,
       session: false
@@ -1045,6 +1199,20 @@ describe('hosted Bluesky accounts', () => {
       type: 'account',
       active: false,
       status: 'deleted'
+    })
+    // Announced once, and the Bluesky actor is left unowned with no rows.
+    expect(
+      events
+        .map(decodePdsEvent)
+        .filter(
+          (event) => event.type === 'account' && event.status === 'deleted'
+        )
+    ).toHaveLength(1)
+    expect(await ownershipOf(repo!.did)).toEqual({
+      repoActorId: `deleted:${repo!.did}`,
+      ownerAccountId: null,
+      mergedWith: null,
+      accountRowActorId: null
     })
     // The actor row is gone, but the firehose still carries the account event.
     const firehose = await database.listPdsEvents({
@@ -1783,6 +1951,8 @@ describe('hosted Bluesky accounts', () => {
       handle: pdsHandle('hosted-merge-race')
     })
     const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // Back to the old shape, so the merge below moves it mid-repair.
+    await splitHostedBlueskyOwnership(testDb.db, { apActorId: actor.id, did })
     await testDb.db
       .updateTable('bluesky_accounts')
       .set({ handle: 'stale.example' })

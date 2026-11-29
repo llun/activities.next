@@ -79,6 +79,11 @@ export interface BlueskyAccountDatabase {
   getPdsRepoStatusActors(params: {
     dids: string[]
   }): Promise<Map<string, PdsRepoStatusActor | null>>
+  /**
+   * Ends a merge an interrupted delete left behind (its Bluesky identity has
+   * no live repo and no hosted account row); answers whether it did.
+   */
+  clearStaleHostedOwnership(params: { apActorId: string }): Promise<boolean>
   getBlueskyAccount(params: { actorId: string }): Promise<BlueskyAccount | null>
   getBlueskyAccountByDid(params: {
     did: string
@@ -91,6 +96,7 @@ export interface BlueskyAccountDatabase {
    * Links the DID to the actor, replacing the actor's earlier link (and that
    * link's session, follows and interactions when it was another DID). Returns
    * `did_taken` without writing when another actor already holds the DID.
+   * Throws for an outside link of a profile merged with a hosted identity.
    */
   saveBlueskyAccount(
     params: SaveBlueskyAccountParams
@@ -145,7 +151,8 @@ export interface BlueskyAccountDatabase {
    * Removes the link, its stored session, its follows and its interactions.
    * With `hostedDid`, only while the row is still the hosted account of that
    * DID, read in the same transaction: a row written meanwhile (a link, or a
-   * new hosted account) stays. Answers whether a row was removed.
+   * new hosted account) stays; the DID's ownership ends either way
+   * (`endHostedOwnership`). Answers whether a row was removed.
    */
   deleteBlueskyAccount(params: {
     actorId: string

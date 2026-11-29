@@ -474,7 +474,7 @@ docker run -p 3000:3000 \
 
 #### Production routing: the PDS gateway
 
-A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
+A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. Give that role `SELECT` on every table the public reads and the firehose read, `bluesky_profile_merges` included: a repo's status is read through it (the hosted account's owner and its merged profile), and a missing grant fails those reads. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
 
 Set the same `ACTIVITIES_PDS_GATEWAY_SECRET` (at least 32 characters, for example `openssl rand -hex 32`; never commit or log it) on the web app, and have the gateway, on each request it forwards:
 
@@ -493,6 +493,32 @@ The account's `app.bsky.actor.profile` record is written when it is created and 
 #### Moving an account out
 
 The owner can move a hosted account to another PDS from the same card. They enter the new server's https address, the handle and email to create there, and a password for the new account (sent once to that server's `createAccount` and never stored or logged), plus an invite code if the server asks for one, and confirm with the profile's current password. The page then copies the repo, the blobs and the preferences in resumable batches, and the switch asks for the profile's current password again before chaining a PLC operation that takes the directory's last operation's rotation keys except this server's, then the new server's recommended keys, takes the new server's signing key and PDS endpoint, and drops this server's rotation key. The new server must identify itself with the `did:web` of the address the owner typed. After the switch the copy left here is switched off, its local handle is cleared, it cannot be turned back on, and it can be deleted; the moved account can be linked again under "Your Bluesky account". Cancelling before the switch removes the stored move and leaves the account here working. Starting a move is limited to 3 a day.
+
+#### Upgrading hosted Bluesky accounts to account-owned identities
+
+The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification.
+
+The release that ships it runs safely on data that is not migrated yet: its readers fall back to the profile when no merge row exists, and `up` skips a repo already on a Bluesky actor, so accounts created after the deploy are left as they are. The release before it is not safe on migrated data: its profile deletion and hosted-account delete look the account up under the profile, so on migrated data its deletion would leave the Bluesky actor's live repo behind for good and its delete would leave a stale merge row. Upgrade only from the release that adds `bluesky_profile_merges`, and only once that release runs on every runner (the web app, the queue workers and any standalone `pds-server.js`).
+
+Before deploying, take a database backup, and you can already save and review a first snapshot by running the snapshot script from the new release's checkout against the live database (it only reads).
+
+On a platform that deploys the new release before migrations run, and with hosted accounts on the instance:
+
+1. Deploy the new release.
+2. Confirm that no instance of the previous release serves or runs jobs anywhere, a standalone `pds-server.js` included.
+3. Quiesce background work: pause the job queue so Home and notification syncs, cross-posts and actor deletions do not run, keep Bluesky apps from signing in or writing to the hosted accounts, and keep hosted-account owners out of Settings › Other networks until step 8 (opening it repairs the account row, which can race the migration on PostgreSQL).
+4. Take a database backup.
+5. Check that no cross-post is in flight: `select count(*) from bluesky_crossposts where state in ('pending', 'posting')` answers `0`.
+6. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
+7. Run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
+8. Save the snapshot again as `after.json` and `diff before.json after.json`. Only these may change: `ownership` (`profile` → `bluesky`, or `bluesky-no-account-row` for an account whose row was never written, which the Settings card writes later; `tombstone keyed <profile id>` → `tombstone` for a deleted repo still keyed by its profile) and, for a Bluesky actor row the migration created, `blueskyActorPublicId` (`null` → an id). Anything that still ran between the two snapshots shows up as well: `lastSyncedAt` and `notificationsSeenAt`, the `home` and `notifications` digests, the `pds_*` counts, `maxEventSeq`, `rootCid` and `rev`.
+   If the diff shows a `broken: …` ownership state, do not resume: restore the backup, or roll back as below, and find the cause first.
+9. Resume the job queue.
+10. Run `yarn search:reindex`: the migration writes no search document for the Bluesky actor rows it creates, nor for a row that gave up its handle to one of them.
+
+On a platform that runs migrations before the new release starts (`yarn migrate` while the previous release is stopped): take a backup, stop the previous release on every runner (web app, queue workers, any standalone `pds-server.js`), check that no cross-post is in flight as in step 5, save and review the snapshot from the new release's checkout, run `yarn migrate`, save the snapshot again and diff as in step 8, then start the new release and run `yarn search:reindex`. Do not let the previous release run on the migrated data.
+
+To roll back, run `yarn migrate:down` while only the new release serves, then roll the release back. `down` moves every merged account back to its profile, including accounts created since; the Bluesky actor rows it created stay, without an account, and a row that gave up its handle keeps its DID as username until a sync stores its profile again. To go back past the release that added `bluesky_profile_merges`, run `yarn migrate:down` a second time to drop the empty table.
 
 ### Public Endpoint Protection
 

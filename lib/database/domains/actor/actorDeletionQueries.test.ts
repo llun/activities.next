@@ -1436,6 +1436,7 @@ describe('statements', () => {
       'delete bookmarks by actorId',
       'delete bookmark_folders by actorId',
       'delete markers by actorId',
+      'select bluesky_profile_merges by apActorId',
       'delete bluesky_sessions by did',
       'delete bluesky_accounts by actorId',
       'delete bluesky_follows by actorId',
@@ -1444,6 +1445,7 @@ describe('statements', () => {
       'delete bluesky_crossposts by actorId',
       // PDS rows are purged only when the actor owns a PDS repo.
       'select pds_repos by actorId',
+      'delete bluesky_profile_merges by blueskyActorId',
       'delete idempotency_keys by actorId',
       'select poll_answers by actorId',
       'select poll_choices by statusId',
