@@ -357,8 +357,7 @@ export const startBlueskyOAuth = async (
     // an auth method or scope we can't use, a PAR refusal or outage). Only a
     // failure to find them is routine; the rest needs a look, but the user's
     // way forward is the same: an app password.
-    const log = error instanceof OAuthResolverError ? logger.info : logger.warn
-    log({
+    logger[error instanceof OAuthResolverError ? 'info' : 'warn']({
       message: 'Bluesky OAuth could not start',
       actorId: actor.id,
       err: toLoggableError(error)
@@ -447,8 +446,7 @@ export const completeBlueskyOAuth = async (
   } catch (error) {
     // `error=` in the redirect is the user (or their server) declining;
     // anything else is a failure on our side or theirs that needs a look.
-    const log = params.has('error') ? logger.info : logger.warn
-    log({
+    logger[params.has('error') ? 'info' : 'warn']({
       message: 'Bluesky OAuth callback failed',
       actorId: actor.id,
       err: toLoggableError(error)
