@@ -1,0 +1,23 @@
+lib/database/domains/blueskyAccount/queries.ts
+  s_f193227df3df34::t_8531e5db19663f 372-373,389
+lib/database/domains/blueskyAccount/types.ts
+  s_f193227df3df34::t_c0796e72c51034 138-141
+lib/services/pds/hostedOwnerShapes.test.ts
+  s_f193227df3df34::t_85321afceea5b7 267,273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "666a9be0762c3720c67bbf427b08ea8d77fd198e",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
