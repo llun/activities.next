@@ -1,0 +1,29 @@
+lib/database/domains/blueskyAccount/owner.ts
+  s_f193227df3df34::t_cd14817faae746 33
+lib/database/domains/moderation/hostedOwnerShapes.test.ts
+  s_f193227df3df34::t_55146b00760cf3 333-380
+lib/database/domains/moderation/queries.ts
+  s_f193227df3df34::t_fd175e77f31b97 300
+  s_f193227df3df34::t_cd14817faae746 34,37
+  s_f193227df3df34::t_8caad7e8a3f68f 5-6,289-299,301-303,305,307-320,322-325,327-329,331
+lib/services/timelines/blueskyPairGrouping.test.ts
+  s_f193227df3df34::t_e4db74a6fd9260 42-43,52-53,64-65,70-71,421-433
+  s_f193227df3df34::t_fd175e77f31b97 54-63
+  s_f193227df3df34::t_daa85046f53dc3 434-436
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f6d0e45ceb5c5722758b180118efdfef404620c",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
