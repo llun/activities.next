@@ -1,0 +1,89 @@
+lib/services/bluesky/graph.test.ts
+  s_f193227df3df34::t_012bc5201a54a0 1-177
+  s_f193227df3df34::t_f588faa6ac9449 178-181
+app/(timeline)/[actor]/(profile)/page.network.test.tsx
+  s_f193227df3df34::t_65732b92119d44 1-249
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_f193227df3df34::t_7663d0135b4e24 1-220
+  s_f193227df3df34::t_a7cc61090aaf37 221-227
+lib/services/profiles/mergedProfile.ts
+  s_f193227df3df34::t_5f745e667aabd3 1-162
+lib/stub/mergedBlueskyProfile.ts
+  s_f193227df3df34::t_b892d1c9d7f68d 1-141
+  s_f193227df3df34::t_a7dfcc4dfe180b 142-163
+app/(timeline)/[actor]/getProfileData.merged.test.ts
+  s_f193227df3df34::t_f5ab69e1ff1ec5 1-180
+app/api/v1/accounts/[id]/followers/bluesky.test.ts
+  s_f193227df3df34::t_52d5a4c64940c8 1-244
+  s_f193227df3df34::t_ce20c7984d968d 245
+lib/services/bluesky/graph.ts
+  s_f193227df3df34::t_6bf546e22f46be 1-152
+app/api/v1/accounts/[id]/statuses/mergedProfile.test.ts
+  s_f193227df3df34::t_73f815eab20e08 1-316
+app/(timeline)/[actor]/(profile)/page.tsx
+  s_f193227df3df34::t_4761891bd54ab9 21,42,45-48,56,119,150-153,199-200,202-204,207-214,220,223-230,361-365,375,383,486-498,513-516,519-520,554-557,559-560,563-564
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_f193227df3df34::t_94967dd148d66b 46,162-165,215-217,500-501,822
+app/(timeline)/[actor]/FollowList.loadMore.test.tsx
+  s_f193227df3df34::t_c917d5effa07a0 1-108
+app/(timeline)/[actor]/FollowList.tsx
+  s_f193227df3df34::t_27030ce5c5fb44 5,7,13,27-35,39,43-44,46-57,59-60,63-86,95,146-159
+app/(timeline)/[actor]/FollowListPage.test.tsx
+  s_f193227df3df34::t_88f45a07bc370c 23-25
+app/(timeline)/[actor]/FollowListPage.tsx
+  s_f193227df3df34::t_707b8c844c89a0 4-5,9,20-22,25-30,32-36,39,48-50,83,124,146-167,197-236,251-252,256-261,263,266,268-340,342-346
+app/(timeline)/[actor]/ProfileNetworkSwitch.tsx
+  s_f193227df3df34::t_80ebf7165c529d 1-45
+app/(timeline)/[actor]/ProfileRelationshipActions.tsx
+  s_f193227df3df34::t_ff66663ff0628f 21-25,41-59,68-69,107-109
+app/(timeline)/[actor]/followers/page.test.tsx
+  s_f193227df3df34::t_48fbca53ce0deb 26-28
+app/(timeline)/[actor]/followers/page.tsx
+  s_f193227df3df34::t_04079c99c5b154 10
+app/(timeline)/[actor]/following/page.test.tsx
+  s_f193227df3df34::t_93e18903d04bf2 26-28
+app/(timeline)/[actor]/following/page.tsx
+  s_f193227df3df34::t_a1a23f36f1b8ab 10
+app/(timeline)/[actor]/getProfileData.test.ts
+  s_f193227df3df34::t_307c73824e90ef 67-68
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_8ede1367678aad 1-2,34-42,120-124,147-148,183-190,201-288,308-321,327,330,489-491,499-521,542-551,603,610-613,620-629,652,654-668,674
+app/(timeline)/[actor]/profileFollowLookup.test.ts
+  s_f193227df3df34::t_a926c0d75099c0 82-83
+app/api/v1/accounts/[id]/followCollectionHandler.ts
+  s_f193227df3df34::t_adc5a87503de17 5,7-14,23-24,64-72,80-81,153-159,174-192,338-443
+app/api/v1/accounts/[id]/statuses/route.ts
+  s_f193227df3df34::t_19fb08662387c1 13-20,189-224,236,296-299,308-319,409-415,428
+lib/client/accounts.ts
+  s_f193227df3df34::t_ebd80c304cac35 1-2,616-617,640-641,647,701-743
+lib/components/surface/SegmentedControl.tsx
+  s_f193227df3df34::t_010bb1db55304a 30-34,94,131
+lib/database/domains/actor/mastodon.ts
+  s_f193227df3df34::t_77c0a8b2853d6d 16,18,22-59,114-119,147,152-155
+lib/services/bluesky/appview.ts
+  s_f193227df3df34::t_78fe609618ea2b 114-144
+lib/services/bluesky/sync.test.ts
+  s_f193227df3df34::t_c22e51d9b7dbd5 11-14,32-35,953-994
+lib/services/bluesky/sync.ts
+  s_f193227df3df34::t_e2097b07162de1 28,31,135-152,285
+lib/services/mastodon/blueskyClientContract.test.ts
+  s_f193227df3df34::t_5dc122bad4241f 29,31-36,687-834
+lib/services/profiles/profileNetwork.ts
+  s_f193227df3df34::t_883637d0726838 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "002aa0cf503b44603581bdd46b1851698b9efa3a",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
