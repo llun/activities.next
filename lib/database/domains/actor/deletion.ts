@@ -6,6 +6,7 @@ import {
   deleteBlueskyNativeCopiesByUris,
   deleteBlueskyNativeCopiesOfDid
 } from '@/lib/database/domains/bluesky/nativeCopies'
+import { blueskyHostingProfileIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import {
   deletePdsRepoContent,
@@ -23,6 +24,7 @@ import {
   deleteCounterValues
 } from '@/lib/database/kysely/counter'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
@@ -665,34 +667,44 @@ export const deleteActorData = async (
       .executeTakeFirst()
     const blueskyOwnerIds = merge ? [actorId, merge.blueskyActorId] : [actorId]
 
-    // While linked, the Bluesky actor of an outside account's DID answers with
-    // this profile's suspension and silence (getModerationStatesForActors).
-    // Unlinking here would lift them, so a suspended or silenced profile
-    // leaves them on that Bluesky actor, where it has none of its own.
-    const outsideLink = await trx
-      .selectFrom('bluesky_accounts')
-      .innerJoin('actors', 'actors.id', 'bluesky_accounts.actorId')
-      .select([
-        'bluesky_accounts.did',
-        'actors.suspendedAt',
-        'actors.silencedAt'
-      ])
-      .where('bluesky_accounts.actorId', '=', actorId)
-      .where('bluesky_accounts.authType', '!=', 'hosted')
+    // While this profile exists, the Bluesky actor of every DID it holds (an
+    // outside link, a hosted account it still owns, or the Bluesky owner a
+    // valid merge row joins to it) answers with its suspension and silence
+    // (getModerationStatesForActors, resolved the same way here). Purging the
+    // rows below would lift them, so a suspended or silenced profile leaves
+    // them on each such Bluesky actor, where it has none of its own.
+    const profileModeration = await trx
+      .selectFrom('actors')
+      .select(['suspendedAt', 'silencedAt'])
+      .where('id', '=', actorId)
+      .where('accountId', 'is not', null)
+      .where((eb) => isLocalActorAt(eb, 'actors'))
       .executeTakeFirst()
-    if (outsideLink) {
-      for (const field of ['suspendedAt', 'silencedAt'] as const) {
-        const value = outsideLink[field]
-        if (value === null || value === undefined) continue
-        await trx
-          .updateTable('actors')
-          // Read back as epoch ms on PostgreSQL, which a timestamp column
-          // will not take as a number.
-          .set({ [field]: new Date(getCompatibleTime(value)) })
-          .where('id', '=', `${BLUESKY_PROFILE_PREFIX}${outsideLink.did}`)
-          .where('network', '=', 'bluesky')
-          .where(field, 'is', null)
-          .execute()
+    if (profileModeration?.suspendedAt || profileModeration?.silencedAt) {
+      const heldDids = await trx
+        .selectFrom('bluesky_accounts')
+        .select('did')
+        .where(
+          (eb) =>
+            blueskyHostingProfileIdOf(trx, eb.ref('bluesky_accounts.actorId')),
+          '=',
+          actorId
+        )
+        .execute()
+      for (const { did } of heldDids) {
+        for (const field of ['suspendedAt', 'silencedAt'] as const) {
+          const value = profileModeration[field]
+          if (value === null || value === undefined) continue
+          await trx
+            .updateTable('actors')
+            // Read back as epoch ms on PostgreSQL, which a timestamp column
+            // will not take as a number.
+            .set({ [field]: new Date(getCompatibleTime(value)) })
+            .where('id', '=', `${BLUESKY_PROFILE_PREFIX}${did}`)
+            .where('network', '=', 'bluesky')
+            .where(field, 'is', null)
+            .execute()
+        }
       }
     }
 

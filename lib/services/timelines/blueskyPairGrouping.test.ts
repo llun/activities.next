@@ -40,8 +40,13 @@ describe('Home groups a post and its Bluesky copy', () => {
   }
 
   // Maya (A) with a hosted Bluesky account (B, merged with A), and Noor.
-  // With `linked`, Maya links an outside Bluesky account instead.
-  const seed = async ({ linked = false }: { linked?: boolean } = {}) => {
+  // With `linked`, Maya links an outside Bluesky account instead; with
+  // `ownRepo`, her hosted account is still on the profile (the shape before
+  // the ownership migration, no merge row).
+  const seed = async ({
+    linked = false,
+    ownRepo = false
+  }: { linked?: boolean; ownRepo?: boolean } = {}) => {
     sequence += 1
     const name = `maya${sequence}`
     const maya = await createProfile(name)
@@ -50,7 +55,17 @@ describe('Home groups a post and its Bluesky copy', () => {
       .replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)])
       .padEnd(24, 'q')}`
     const handle = `${name}.pds.${TEST_DOMAIN}`
-    if (!linked) {
+    if (ownRepo) {
+      await database.createPdsRepo({
+        did,
+        actorId: maya,
+        domain: TEST_DOMAIN,
+        handle,
+        signingKey: `v1:key-${name}`,
+        signingKeyDid: `did:key:zQ3sh${name}`,
+        status: 'active'
+      })
+    } else if (!linked) {
       await database.initializePdsRepo({
         did,
         actorId: maya,
@@ -538,6 +553,28 @@ describe('Home groups a post and its Bluesky copy', () => {
     })
     expect(ids((await readHome(plain.noor)).statuses)).toEqual([shown])
   })
+
+  it.each([
+    ['merged hosted', {}],
+    ['profile-owned hosted', { ownRepo: true }]
+  ])(
+    'keeps a purged suspended profile’s %s Bluesky actor suspended and out of Home',
+    async (_shape, options) => {
+      const s = await seed(options)
+      const post = await s.blueskyPost('3khostedpurge', 'B', BASE + 1000)
+      await s.addToHome(s.noor, post, BASE + 1000)
+      await database.setActorSuspended({ actorId: s.maya, suspended: true })
+      expect(ids((await readHome(s.noor)).statuses)).toEqual([])
+
+      await database.deleteActorData({ actorId: s.maya })
+      expect(await database.getBlueskyAccountByDid({ did: s.did })).toBeNull()
+      const states = await database.getModerationStatesForActors({
+        actorIds: [s.bluesky]
+      })
+      expect(states.get(s.bluesky)?.suspendedAt).toEqual(expect.any(Number))
+      expect(ids((await readHome(s.noor)).statuses)).toEqual([])
+    }
+  )
 
   it('shows the two halves apart after a split, and as one again after a merge', async () => {
     const s = await seed()
