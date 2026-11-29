@@ -653,10 +653,21 @@ export const deleteActorData = async (
       })
       await updatePdsRepoStatus(trx, { did: pdsRepo.did, status: 'deleted' })
       await deletePdsRepoContent(trx, { did: pdsRepo.did })
-      // A move-out's stored session is keyed by the repo's DID.
+      // A move-out's stored session is keyed by the repo's DID; one another
+      // profile's link of the moved DID still uses is that link's session.
       await trx
         .deleteFrom('bluesky_sessions')
         .where('did', '=', pdsRepo.did)
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('bluesky_accounts')
+                .select('bluesky_accounts.did')
+                .where('bluesky_accounts.did', '=', pdsRepo.did)
+            )
+          )
+        )
         .execute()
     }
     if (merge) {

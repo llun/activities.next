@@ -100,6 +100,7 @@ const ROTATION_KEY_HEX =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
 const ALLOWED_USERNAMES = [
+  'hosted-purge-moved',
   'hosted-stale-merge',
   'hosted-purge-session',
   'hosted-client-sign-in',
@@ -1126,6 +1127,41 @@ describe('hosted Bluesky accounts', () => {
 
     await database.deleteActorData({ actorId: actor.id })
     expect(await database.getBlueskySession({ did })).toBeNull()
+  })
+
+  it("keeps the session of another profile's link of a purged profile's moved DID", async () => {
+    const actor = await createActor('hosted-purge-moved')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-purge-moved')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // The account moved away and another profile linked the moved DID.
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    const other = await createActor('hosted-purge-moved-link')
+    expect(
+      await database.saveBlueskyAccount({
+        actorId: other.id,
+        did,
+        handle: 'moved.elsewhere.example',
+        pdsUrl: 'https://elsewhere.example',
+        authType: 'oauth',
+        domainHandle: false
+      })
+    ).toBe('saved')
+    await database.setBlueskySession({ did, session: 'linked' })
+
+    await database.deleteActorData({ actorId: actor.id })
+    expect(await database.getBlueskySession({ did })).toBe('linked')
+    expect(
+      await database.getBlueskyAccount({ actorId: other.id })
+    ).toMatchObject({
+      did
+    })
   })
 
   it('leaves a tombstone and an account-deleted event on actor deletion', async () => {
