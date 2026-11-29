@@ -300,6 +300,11 @@ CREATE TABLE public.bluesky_profile_merges (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public.bluesky_record_tombstones (
+    uri character varying(512) NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.bluesky_records (
     "statusId" character varying(255) NOT NULL,
     uri character varying(512) NOT NULL,
@@ -1959,6 +1964,9 @@ ALTER TABLE ONLY public.bluesky_profile_merges
 
 ALTER TABLE ONLY public.bluesky_profile_merges
     ADD CONSTRAINT bluesky_profile_merges_pkey PRIMARY KEY ("apActorId");
+
+ALTER TABLE ONLY public.bluesky_record_tombstones
+    ADD CONSTRAINT bluesky_record_tombstones_pkey PRIMARY KEY (uri);
 
 ALTER TABLE ONLY public.bluesky_records
     ADD CONSTRAINT bluesky_records_pkey PRIMARY KEY ("statusId");

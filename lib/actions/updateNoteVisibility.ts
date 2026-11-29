@@ -10,6 +10,7 @@ import {
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { BLUESKY_CROSSPOST_COLLISION_MESSAGE } from '@/lib/services/bluesky/crosspost'
+import { deleteOwnBlueskyNativeCopies } from '@/lib/services/bluesky/nativeCopies'
 import { deterministicTid } from '@/lib/services/bluesky/tid'
 import { getCommunityForNewReply } from '@/lib/services/federation/replyCommunity'
 import { getQueue } from '@/lib/services/queue'
@@ -47,6 +48,8 @@ interface UpdateNoteVisibilityFromUserInput {
 //   tolerates RecordNotFound, and skips a DID the actor no longer has linked;
 // - on the database queue: delete the row and insert the queue job in one
 //   transaction so a queue write failure rolls back and keeps the row;
+// - the local copy of a posted row goes too, while the actor still holds its
+//   DID (deleteOwnBlueskyNativeCopies); the job removes it again later;
 // - on other queues: pending/posting rows are deleted first so an in-flight
 //   worker's markBlueskyCrosspostPosted returns false and cleans up its record;
 //   posted and failed rows stay intact until queue.publish succeeds so a
@@ -93,7 +96,7 @@ const removeBlueskyCrosspost = async (
     if (isDatabaseQueue) {
       const maxRetries =
         config.queue?.type === 'database' ? (config.queue.maxRetries ?? 16) : 16
-      await database.deleteBlueskyCrosspostWithQueueJob({
+      const deleted = await database.deleteBlueskyCrosspostWithQueueJob({
         statusId,
         buildQueueJob: (crosspost) => {
           const message = buildDeleteMessage(crosspost)
@@ -109,6 +112,12 @@ const removeBlueskyCrosspost = async (
           }
         }
       })
+      if (deleted) {
+        await deleteOwnBlueskyNativeCopies(database, {
+          actorId,
+          crossposts: [deleted]
+        })
+      }
       return
     }
 
@@ -116,6 +125,11 @@ const removeBlueskyCrosspost = async (
       statusId
     })
     if (!result) return
+    // Before publishing, as deleteStatus does: the copy leaves here at once.
+    await deleteOwnBlueskyNativeCopies(database, {
+      actorId,
+      crossposts: [result.crosspost]
+    })
 
     const message = buildDeleteMessage(result.crosspost)
     if (!message) {

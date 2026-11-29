@@ -6,6 +6,7 @@ import {
   SEND_DELETE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { BLUESKY_CROSSPOST_COLLISION_MESSAGE } from '@/lib/services/bluesky/crosspost'
+import { deleteOwnBlueskyNativeCopies } from '@/lib/services/bluesky/nativeCopies'
 import { deterministicTid } from '@/lib/services/bluesky/tid'
 import { getQueue } from '@/lib/services/queue'
 import { DatabaseQueue } from '@/lib/services/queue/database'
@@ -128,12 +129,14 @@ export const deleteStatusFromUserInput = async ({
         status: 'pending'
       }
 
+      let deletedCrossposts: DeletedBlueskyCrosspost[] = []
       await database.deleteStatusWithQueueJob({
         actorId: currentActor.id,
         statusId,
         queueJob,
-        buildAdditionalQueueJobs: ({ blueskyCrossposts }) =>
-          blueskyCrossposts.flatMap((crosspost) => {
+        buildAdditionalQueueJobs: ({ blueskyCrossposts }) => {
+          deletedCrossposts = blueskyCrossposts
+          return blueskyCrossposts.flatMap((crosspost) => {
             const message = buildBlueskyCrosspostDeleteJobMessage(
               crosspost,
               linkedDid
@@ -151,6 +154,11 @@ export const deleteStatusFromUserInput = async ({
               }
             ]
           })
+        }
+      })
+      await deleteOwnBlueskyNativeCopies(database, {
+        actorId: currentActor.id,
+        crossposts: deletedCrossposts
       })
       return
     }
@@ -166,6 +174,10 @@ export const deleteStatusFromUserInput = async ({
       actorId: currentActor.id
     })
     if (!deleted) return
+    await deleteOwnBlueskyNativeCopies(database, {
+      actorId: currentActor.id,
+      crossposts: blueskyCrossposts
+    })
 
     try {
       await queue.publish({

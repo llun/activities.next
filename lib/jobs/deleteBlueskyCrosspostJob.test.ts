@@ -32,7 +32,8 @@ describe('deleteBlueskyCrosspostJob', () => {
   const database = {
     getBlueskyAccount: vi.fn(),
     getActorFromId: vi.fn(),
-    getBlueskyCrosspostByUri: vi.fn()
+    getBlueskyCrosspostByUri: vi.fn(),
+    deleteBlueskyNativeCopy: vi.fn()
   }
 
   const run = (uri: string, extra?: Record<string, unknown>) =>
@@ -48,6 +49,7 @@ describe('deleteBlueskyCrosspostJob', () => {
     database.getBlueskyAccount.mockReset().mockResolvedValue({ did: OWN_DID })
     database.getActorFromId.mockReset().mockResolvedValue({ id: ACTOR_ID })
     database.getBlueskyCrosspostByUri.mockReset().mockResolvedValue(null)
+    database.deleteBlueskyNativeCopy.mockReset().mockResolvedValue(true)
     vi.mocked(isBlueskyAllowed).mockReset().mockResolvedValue(true)
     vi.mocked(getBlueskyAgent)
       .mockReset()
@@ -64,6 +66,23 @@ describe('deleteBlueskyCrosspostJob', () => {
       collection: 'app.bsky.feed.post',
       rkey: '3kpost'
     })
+    // Then the local copy, which heals a removal the action missed.
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalledWith({
+      uri: `at://${OWN_DID}/app.bsky.feed.post/3kpost`
+    })
+    expect(
+      database.deleteBlueskyNativeCopy.mock.invocationCallOrder[0]
+    ).toBeGreaterThan(post.mock.invocationCallOrder[0])
+  })
+
+  it('keeps the local copy when the remote delete fails, so the retry removes both', async () => {
+    post.mockRejectedValueOnce(
+      new BlueskyRequestError('com.atproto.repo.deleteRecord', 503)
+    )
+    await expect(
+      run(`at://${OWN_DID}/app.bsky.feed.post/3kretry`)
+    ).rejects.toBeInstanceOf(BlueskyRequestError)
+    expect(database.deleteBlueskyNativeCopy).not.toHaveBeenCalled()
   })
 
   it('verifies via getRecord before deleting when expectedCreatedAt is present', async () => {
@@ -126,7 +145,11 @@ describe('deleteBlueskyCrosspostJob', () => {
     get.mockResolvedValueOnce({ uri, cid: 'bafycid' })
     await run(uri, { expectedCreatedAt })
 
-    // RecordNotFound -> done without deleting.
+    // The three above leave a record that is not ours: no local delete.
+    expect(database.deleteBlueskyNativeCopy).not.toHaveBeenCalled()
+
+    // RecordNotFound -> done without deleting, but the local copy goes (a
+    // retry after a run that deleted the record and failed here).
     get.mockRejectedValueOnce(
       new BlueskyRequestError(
         'com.atproto.repo.getRecord',
@@ -135,6 +158,7 @@ describe('deleteBlueskyCrosspostJob', () => {
       )
     )
     await expect(run(uri, { expectedCreatedAt })).resolves.toBeUndefined()
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalledWith({ uri })
 
     // 404 -> done without deleting.
     get.mockRejectedValueOnce(
@@ -217,6 +241,8 @@ describe('deleteBlueskyCrosspostJob', () => {
       await run(`at://${OWN_DID}/app.bsky.feed.post/3krefused`)
 
       expect(post).not.toHaveBeenCalled()
+      // A copy on a DID the actor no longer holds is a separate post now.
+      expect(database.deleteBlueskyNativeCopy).not.toHaveBeenCalled()
     } finally {
       warn.mockRestore()
     }

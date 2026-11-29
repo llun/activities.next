@@ -488,7 +488,7 @@ describe('getMastodonNotification', () => {
         name: 'Alice on Bluesky',
         iconUrl: 'https://cdn.bsky.app/alice.jpg'
       })) as string
-      const { statusId: bskyStatusId } = await database.upsertBlueskyPost({
+      const { statusId: bskyStatusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/3k1`,
         cid: 'cid-3k1',
         did,
@@ -497,7 +497,7 @@ describe('getMastodonNotification', () => {
         text: '<p>Hello from Bluesky</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
 
       const notification = await database.createNotification({
         actorId: actor1Id,

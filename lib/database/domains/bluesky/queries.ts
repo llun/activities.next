@@ -1,4 +1,5 @@
 import { type Selectable, sql } from 'kysely'
+import crypto from 'node:crypto'
 
 import {
   getActorCounters,
@@ -17,9 +18,11 @@ import type {
 } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { createAttachment } from '@/lib/database/domains/media/writes'
+import { getPdsRecord } from '@/lib/database/domains/pds/queries'
 import { createQueueJob } from '@/lib/database/domains/queueJob/queries'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
 import { indexActorSearchDocument } from '@/lib/database/domains/search/accounts'
+import { indexStatusSearchDocument } from '@/lib/database/domains/search/statuses'
 import type { StatusHydration } from '@/lib/database/domains/status/types'
 import { createNoteWithResult } from '@/lib/database/domains/status/writes'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
@@ -29,13 +32,21 @@ import type {
   BlueskyInteractions,
   BlueskyRecords
 } from '@/lib/database/kysely/db'
-import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
+import {
+  acquirePostgresAdvisoryXactLock,
+  forUpdate,
+  timestampValue
+} from '@/lib/database/kysely/dialect'
 import { selectInChunks } from '@/lib/database/kysely/inList'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
-import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import {
+  blueskyActorId,
+  blueskyPostId,
+  parseAtUri
+} from '@/lib/services/bluesky/records'
 import { Timeline } from '@/lib/services/timelines/types'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -254,6 +265,104 @@ const NO_DUPLICATE_RECOVERY: StatusHydration = {
   hydrateStatusRow: async () => null
 }
 
+// Serializes storing and removing one URI on PostgreSQL, where under read
+// committed a store that checked for a tombstone could otherwise insert the
+// copy just after a removal deleted it. Both take this transaction-scoped
+// advisory lock on the URI first; SQLite runs one writer at a time already.
+export const lockBlueskyRecord = (trx: Db, uri: string) =>
+  acquirePostgresAdvisoryXactLock(
+    trx,
+    crypto
+      .createHash('sha256')
+      .update(`bluesky-record:${uri}`)
+      .digest()
+      .readBigInt64BE()
+  )
+
+// Rewrites a stored post in place from a newer version of its record (an app
+// rewrote it): its text, media, content warning and cid. Under the URI's lock
+// it writes only a version that is the record a repo hosted here holds now
+// (an older view must not overwrite a newer one), and nothing when the copy
+// was removed meanwhile, so it never stores one.
+// shortcut: the reply and createdAt stay as first stored, add them if an app
+// ever rewrites those.
+const refreshBlueskyPost = async (
+  db: Db,
+  {
+    uri,
+    cid,
+    text,
+    attachments,
+    sensitive
+  }: Pick<
+    UpsertBlueskyPostParams,
+    'uri' | 'cid' | 'text' | 'attachments' | 'sensitive'
+  >
+) => {
+  const searchStatus = await inTransaction(db, async (trx) => {
+    await lockBlueskyRecord(trx, uri)
+    if (await isBlueskyRecordTombstoned(trx, { uri })) return null
+    const at = parseAtUri(uri)
+    const record = at ? await getPdsRecord(trx, at) : null
+    if (record?.cid !== cid) return null
+    const row = await trx
+      .selectFrom('bluesky_records')
+      .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+      .select([
+        'statuses.id',
+        'statuses.actorId',
+        'statuses.type',
+        'statuses.content',
+        'statuses.createdAt'
+      ])
+      .where('bluesky_records.uri', '=', uri)
+      .executeTakeFirst()
+    // A row with no author is not a stored copy this server wrote.
+    if (!row?.actorId) return null
+    const { id, actorId } = row
+    const createdAt = row.createdAt ?? Date.now()
+    const content = JSON.stringify({
+      ...getCompatibleJSON<Record<string, unknown>>(row.content ?? {}),
+      text,
+      sensitive
+    })
+    await trx
+      .updateTable('statuses')
+      .set({ content, updatedAt: new Date() })
+      .where('id', '=', id)
+      .execute()
+    await trx
+      .updateTable('bluesky_records')
+      .set({ cid })
+      .where('uri', '=', uri)
+      .execute()
+    await trx.deleteFrom('attachments').where('statusId', '=', id).execute()
+    for (const [index, attachment] of attachments.entries()) {
+      await createAttachment(trx, {
+        actorId,
+        statusId: id,
+        mediaType: attachment.mediaType,
+        url: attachment.url,
+        thumbnailUrl: attachment.thumbnailUrl ?? null,
+        width: attachment.width,
+        height: attachment.height,
+        name: attachment.description,
+        createdAt: createdAt + index
+      })
+    }
+    return {
+      id,
+      actorId,
+      type: row.type ?? StatusType.enum.Note,
+      content,
+      createdAt
+    }
+  })
+  if (searchStatus) {
+    await indexStatusSearchDocument(db, { status: searchStatus })
+  }
+}
+
 export const upsertBlueskyPost = async (
   db: Db,
   {
@@ -266,9 +375,13 @@ export const upsertBlueskyPost = async (
     createdAt,
     replyToStatusId,
     attachments,
-    sensitive = false
+    sensitive = false,
+    refresh = false
   }: UpsertBlueskyPostParams
-): Promise<{ statusId: string; created: boolean }> => {
+): Promise<{ statusId: string; created: boolean } | null> => {
+  // The copy was removed with its fediverse post or by its owner here: a
+  // stale AppView answer must not bring it back (nativeCopies.ts).
+  if (await isBlueskyRecordTombstoned(db, { uri })) return null
   const stored = await getBlueskyRecordByUri(db, { uri })
   if (stored) {
     const status = await db
@@ -276,7 +389,12 @@ export const upsertBlueskyPost = async (
       .select('id')
       .where('id', '=', stored.statusId)
       .executeTakeFirst()
-    if (status) return { statusId: stored.statusId, created: false }
+    if (status) {
+      if (refresh && stored.cid !== cid) {
+        await refreshBlueskyPost(db, { uri, cid, text, attachments, sensitive })
+      }
+      return { statusId: stored.statusId, created: false }
+    }
     // The status was deleted and its record left behind: store it again.
     await db
       .deleteFrom('bluesky_records')
@@ -286,7 +404,11 @@ export const upsertBlueskyPost = async (
 
   const statusId = blueskyPostId(did, rkey)
   try {
-    await inTransaction(db, async (trx) => {
+    const written = await inTransaction(db, async (trx) => {
+      // Again inside the write, under the URI's lock: the
+      // copy may have been removed since the check above.
+      await lockBlueskyRecord(trx, uri)
+      if (await isBlueskyRecordTombstoned(trx, { uri })) return false
       // The note writer keeps the counters, recipients and search index the
       // same as for any other status.
       await createNoteWithResult(trx, NO_DUPLICATE_RECOVERY, {
@@ -324,8 +446,9 @@ export const upsertBlueskyPost = async (
           createdAt: createdAt + index
         })
       }
+      return true
     })
-    return { statusId, created: true }
+    return written ? { statusId, created: true } : null
   } catch (error) {
     // Inside a caller's transaction the failed statement aborted it on
     // PostgreSQL, so the error is the caller's to handle.
@@ -336,6 +459,18 @@ export const upsertBlueskyPost = async (
     return { statusId: winner.statusId, created: false }
   }
 }
+
+export const isBlueskyRecordTombstoned = async (
+  db: Db,
+  { uri }: { uri: string }
+): Promise<boolean> =>
+  Boolean(
+    await db
+      .selectFrom('bluesky_record_tombstones')
+      .select('uri')
+      .where('uri', '=', uri)
+      .executeTakeFirst()
+  )
 
 const toRecord = (row: Selectable<BlueskyRecords>): BlueskyRecord => ({
   statusId: row.statusId,
@@ -737,23 +872,31 @@ export const markBlueskyCrosspostPosted = async (
     uri,
     cid
   }: { statusId: string; attemptId: string; uri: string; cid: string }
-): Promise<boolean> => {
-  const result = await db
-    .updateTable('bluesky_crossposts')
-    .set({
-      uri,
-      cid,
-      state: 'posted',
-      attemptId: null,
-      error: null,
-      updatedAt: new Date()
-    })
-    .where('statusId', '=', statusId)
-    .where('state', '=', 'posting')
-    .where('attemptId', '=', attemptId)
-    .executeTakeFirst()
-  return Number(result.numUpdatedRows ?? 0) > 0
-}
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const result = await trx
+      .updateTable('bluesky_crossposts')
+      .set({
+        uri,
+        cid,
+        state: 'posted',
+        attemptId: null,
+        error: null,
+        updatedAt: new Date()
+      })
+      .where('statusId', '=', statusId)
+      .where('state', '=', 'posting')
+      .where('attemptId', '=', attemptId)
+      .executeTakeFirst()
+    if (Number(result.numUpdatedRows ?? 0) === 0) return false
+    // Cross-posting a post again (after a narrow, say) writes the same
+    // deterministic rkey: the record is live again, so its copy may be stored.
+    await trx
+      .deleteFrom('bluesky_record_tombstones')
+      .where('uri', '=', uri)
+      .execute()
+    return true
+  })
 
 export const markBlueskyCrosspostFailed = async (
   db: Db,
@@ -917,6 +1060,7 @@ export const blueskyQueries = {
   upsertBlueskyPost,
   getBlueskyRecordByStatusId,
   getBlueskyRecordByUri,
+  isBlueskyRecordTombstoned,
   isBlueskyPostInHome,
   removeBoostsOfStatusFromHome,
   createBlueskyFollow,

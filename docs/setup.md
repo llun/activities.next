@@ -520,6 +520,17 @@ On a platform that runs migrations before the new release starts (`yarn migrate`
 
 To roll back, run `yarn migrate:down` while only the new release serves, then roll the release back. `down` moves every merged account back to its profile, including accounts created since; the Bluesky actor rows it created stay, without an account, and a row that gave up its handle keeps its DID as username until a sync stores its profile again. To go back past the release that added `bluesky_profile_merges`, run `yarn migrate:down` a second time to drop the empty table.
 
+#### Storing the account's own Bluesky posts
+
+Each Home sync stores the newest 50 of the account's own Bluesky posts as Bluesky statuses here: for a hosted account every post record of its repo (written here or in a Bluesky app), for an outside link the copies of its cross-posts posted to the DID it holds now. Older ones are filled once by `scripts/maintenance/reconcileBlueskyNativeCopies.ts`, which reads every such post from the public AppView (25 per call, half a second apart) and stores it the way the Home sync does, for the accounts the Home sync serves (an actor that may act; a hosted repo that is on, or an outside link with a session) and only while the server allows Bluesky. It is a dry run unless given `--apply`, prints one line per post (`would store` or `stored`, `not returned by the AppView`, `not stored`, `already stored`, `tombstoned`, or `AppView error` for a batch whose call failed, after which it goes on) and a total, and a second run changes nothing (an AppView error or a post not returned yet is asked for again):
+
+```sh
+node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts           # dry run
+node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts --apply
+```
+
+Run `yarn migrate` before the release starts (it adds `bluesky_record_tombstones`). A release running before the table exists fails to store new Bluesky posts (the next sync retries), and worse: every cross-post that Bluesky accepts is rolled back and marked failed although it is on Bluesky (recording it also clears the URI's tombstone), and deleting your own Bluesky post here fails after it was already deleted on Bluesky. Take a backup, read the dry run, then apply.
+
 ### Public Endpoint Protection
 
 Public fitness route-data responses are cacheable for 60 seconds when the source status is public or unlisted and the request is anonymous. Self-hosted deployments that expose public fitness route data should put Activity.next behind an upstream cache and rate limiter, such as nginx `limit_req`, Cloudflare, or an equivalent reverse proxy rule for `/api/v1/fitness-files/*/route-data`. The application does not keep process-local anonymous rate-limit buckets for this endpoint because client IP headers are deployment-specific, spoofable unless normalized by a trusted proxy, and not shared across serverless instances.

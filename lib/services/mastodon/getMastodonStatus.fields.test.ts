@@ -1120,7 +1120,7 @@ describe('getMastodonStatus', () => {
         did,
         handle: 'ownbsky.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/txt1`,
         cid: 'cid-txt1',
         did,
@@ -1129,7 +1129,7 @@ describe('getMastodonStatus', () => {
         text: '<p>Line one<br>Read <a href="https://example.com/story" rel="nofollow noopener noreferrer" target="_blank">my story</a></p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       const status = (await database.getStatus({ statusId })) as Status
 
       const mastodonStatus = await getMastodonStatus(

@@ -2,6 +2,10 @@ import { sql } from 'kysely'
 
 import { deleteAccountImportsForActor } from '@/lib/database/domains/accountImport/queries'
 import type { DeleteActorDataParams } from '@/lib/database/domains/actor/types'
+import {
+  deleteBlueskyNativeCopiesByUris,
+  deleteBlueskyNativeCopiesOfDid
+} from '@/lib/database/domains/bluesky/nativeCopies'
 import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import {
   deletePdsRepoContent,
@@ -22,6 +26,7 @@ import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
 import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
+import { getMovedToHost } from '@/lib/services/pds/moved'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -66,6 +71,63 @@ export const deleteActorData = async (
     const isLocalProfile = Boolean(
       persistedActor?.accountId && persistedActor.privateKey
     )
+
+    // The stored Bluesky copies go too, tombstoned so no later sync stores
+    // them again: every post of a hosted DID, and the copy of each cross-post
+    // posted to a DID the actor still holds (bluesky/nativeCopies.ts). First,
+    // while the statuses and the account rows are still there.
+    const copyMerge = await trx
+      .selectFrom('bluesky_profile_merges')
+      .select('blueskyActorId')
+      .where('apActorId', '=', actorId)
+      .executeTakeFirst()
+    const copyOwnerIds = copyMerge
+      ? [actorId, copyMerge.blueskyActorId]
+      : [actorId]
+    const ownedRepos = await trx
+      .selectFrom('pds_repos')
+      .select(['did', 'domain', 'handle', 'plcOperation'])
+      .where((eb) =>
+        eb.or([
+          eb('actorId', 'in', copyOwnerIds),
+          // A hosted delete that stopped after its status flipped: the repo
+          // is re-keyed to `deleted:<did>`, but the hosted account row that
+          // the delete removes later still names it.
+          eb.and([
+            eb('status', '=', 'deleted'),
+            eb(
+              'did',
+              'in',
+              eb
+                .selectFrom('bluesky_accounts')
+                .select('bluesky_accounts.did')
+                .where('bluesky_accounts.actorId', 'in', copyOwnerIds)
+                .where('bluesky_accounts.authType', '=', 'hosted')
+            )
+          ])
+        ])
+      )
+      .execute()
+    for (const repo of ownedRepos) {
+      // A repo that moved out is live elsewhere: its posts stay.
+      if (getMovedToHost(repo) !== null) continue
+      await deleteBlueskyNativeCopiesOfDid(trx, { did: repo.did })
+    }
+    const crosspostCopies = await trx
+      .selectFrom('bluesky_crossposts')
+      .innerJoin(
+        'bluesky_accounts',
+        'bluesky_accounts.did',
+        'bluesky_crossposts.did'
+      )
+      .select('bluesky_crossposts.uri')
+      .where('bluesky_crossposts.actorId', '=', actorId)
+      .where('bluesky_crossposts.state', '=', 'posted')
+      .where('bluesky_accounts.actorId', 'in', copyOwnerIds)
+      .execute()
+    await deleteBlueskyNativeCopiesByUris(trx, {
+      uris: crosspostCopies.flatMap(({ uri }) => (uri ? [uri] : []))
+    })
 
     const actorStatuses = await trx
       .selectFrom('statuses')

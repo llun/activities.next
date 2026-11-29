@@ -29,7 +29,8 @@ export const JobData = z.object({
   expectedCreatedAt: z.iso.datetime().optional()
 })
 
-// Deletes the Bluesky copy of a local post after the local status is gone.
+// Deletes the Bluesky copy of a local post after the local status is gone, then
+// its local Bluesky status (tombstoned, so it is not stored again).
 // Only the record's own account is touched: the uri names the DID the copy was
 // posted to, and a linked account with another DID (the actor relinked since)
 // is skipped and logged rather than deleting through the wrong account. A
@@ -86,6 +87,8 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
           error instanceof BlueskyRequestError &&
           (error.error === 'RecordNotFound' || error.status === 404)
         ) {
+          // Gone already (an earlier run deleted it, then failed here).
+          await database.deleteBlueskyNativeCopy({ uri })
           return
         }
         throw error
@@ -109,5 +112,7 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
         throw error
       }
     }
+    // The action removed the local copy already; this heals a missed removal.
+    await database.deleteBlueskyNativeCopy({ uri })
   }
 )

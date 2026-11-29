@@ -22,6 +22,7 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicPosts } from './appview'
+import { reconcileOwnBlueskyPosts } from './nativeCopies'
 import { syncBlueskyNotifications } from './notifications'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
@@ -107,13 +108,14 @@ const storeHomeItem = async (
   item: HomeItem,
   post: BlueskyPostView
 ) => {
-  // The Bluesky copy of one of THIS actor's local posts: the local post is
-  // already in their Home. Another local user's cross-post is just a post to
-  // this actor, so it still goes in.
-  const crosspost = await database.getBlueskyCrosspostByUri({ uri: post.uri })
-  if (crosspost?.actorId === actor.id) return
   const statusId = await storeBlueskyPostView(database, post)
   if (!statusId) return
+  // The Bluesky copy of one of THIS actor's local posts is stored (it is the
+  // account's own Bluesky post) but kept out of Home: the local post is
+  // already there. Another local user's cross-post is just a post to this
+  // actor, so it goes in.
+  const crosspost = await database.getBlueskyCrosspostByUri({ uri: post.uri })
+  if (crosspost?.actorId === actor.id) return
   const status = await database.getStatus({ statusId })
   if (!status) return
   await database.createTimelineStatus({
@@ -236,6 +238,7 @@ const runSync = async (database: Database, actor: Actor) => {
       )
     }
     const homeSyncedAt = Date.now()
+    let syncError: string | null = null
     try {
       await syncBlueskyNotifications(database, actor, agent)
     } catch (error) {
@@ -249,7 +252,7 @@ const runSync = async (database: Database, actor: Actor) => {
       if (error instanceof BlueskySessionEndedError) {
         throw error
       }
-      const syncError =
+      syncError =
         'Bluesky notifications could not be read. Trying again in a few minutes.'
       logger.warn({
         message: 'Bluesky notification sync failed',
@@ -257,18 +260,14 @@ const runSync = async (database: Database, actor: Actor) => {
         error: syncError,
         err: toLoggableError(error)
       })
-      await database.updateBlueskyAccountSync({
-        actorId: actor.id,
-        lastSyncedAt: homeSyncedAt,
-        syncError
-      })
-      return
     }
     await database.updateBlueskyAccountSync({
       actorId: actor.id,
       lastSyncedAt: homeSyncedAt,
-      syncError: null
+      syncError
     })
+    // Never throws and never becomes the sync error.
+    await reconcileOwnBlueskyPosts(database, actor)
   } catch (error) {
     // Relinked while this run worked: the new link starts clean and its own
     // sync comes on the next sweep, so leave no error on it.

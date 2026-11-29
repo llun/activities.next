@@ -38,6 +38,10 @@ export type UpsertBlueskyPostParams = {
   attachments: BlueskyPostAttachment[]
   // A content-warning label (adult or graphic media): media shown blurred.
   sensitive?: boolean
+  // A post already stored under another cid is rewritten in place from these
+  // values, only when `cid` is the record a repo hosted here holds now. A post
+  // not stored yet is stored as without it.
+  refresh?: boolean
 }
 
 export type BlueskyRecord = {
@@ -81,6 +85,14 @@ export type BlueskyCrosspost = {
   updatedAt: number
 }
 
+// A fediverse post and its Bluesky copy (nativeCopies.ts). `blueskyStatusId`
+// is null while the copy is not stored here yet.
+export type BlueskyPostPair = {
+  apStatusId: string
+  blueskyStatusId: string | null
+  uri: string
+}
+
 export interface BlueskyDatabase {
   /**
    * Creates or refreshes the actor row of a Bluesky account and returns its
@@ -90,11 +102,49 @@ export interface BlueskyDatabase {
   upsertBlueskyActor(params: UpsertBlueskyActorParams): Promise<string | null>
   /**
    * Idempotent on `uri`: `created` is false when the post was stored. A record
-   * whose status is gone is replaced.
+   * whose status is gone is replaced. Null for a tombstoned `uri` (a copy
+   * removed with its fediverse post), which is never stored again.
    */
   upsertBlueskyPost(
     params: UpsertBlueskyPostParams
-  ): Promise<{ statusId: string; created: boolean }>
+  ): Promise<{ statusId: string; created: boolean } | null>
+  isBlueskyRecordTombstoned(params: { uri: string }): Promise<boolean>
+  /**
+   * Every grouped pair either half of which is among `statusIds`: a posted
+   * cross-post whose author still holds the DID it was posted to.
+   */
+  getBlueskyPostPairs(params: {
+    statusIds: string[]
+  }): Promise<BlueskyPostPair[]>
+  /**
+   * Tombstones `uri`, then deletes its stored Bluesky status in a
+   * transaction of its own (so a failed delete keeps the tombstone). Returns
+   * whether a status was deleted; safe to repeat.
+   */
+  deleteBlueskyNativeCopy(params: { uri: string }): Promise<boolean>
+  /** Removes and tombstones the stored copy of every post of a hosted DID. */
+  deleteBlueskyNativeCopiesOfDid(params: { did: string }): Promise<void>
+  /**
+   * Matches the copy of a post in a repo hosted here to the repo now, under
+   * the URI's lock: the record's cid with its tombstone cleared, or null with
+   * its copy removed and tombstoned when the record is gone.
+   */
+  alignBlueskyCopyWithRepo(params: { uri: string }): Promise<string | null>
+  /** The URIs of `posts` stored here under another cid than the given one. */
+  getStaleBlueskyPostUris(params: {
+    posts: { uri: string; cid: string }[]
+  }): Promise<string[]>
+  /** `uris`, in order, less the stored and the tombstoned ones. */
+  getUnstoredBlueskyPostUris(params: { uris: string[] }): Promise<string[]>
+  /**
+   * The URIs of the actor's posted cross-posts to `did`, newest first; none
+   * for a limit below 1.
+   */
+  getPostedBlueskyCrosspostUris(params: {
+    actorId: string
+    did: string
+    limit?: number
+  }): Promise<string[]>
   getBlueskyRecordByStatusId(params: {
     statusId: string
   }): Promise<BlueskyRecord | null>
@@ -213,8 +263,8 @@ export interface BlueskyDatabase {
     attemptId: string
   }): Promise<boolean>
   /**
-   * Records the posted record for the attempt owner's 'posting' row and clears
-   * attemptId. Returns whether a row was updated: false when the post was
+   * Records the posted record for the attempt owner's 'posting' row, clears
+   * attemptId and the URI's tombstone (the record is live again). Returns whether a row was updated: false when the post was
    * deleted or another attempt took over while the record was being created.
    */
   markBlueskyCrosspostPosted(params: {

@@ -1365,6 +1365,10 @@ describe('statements', () => {
     return [
       'begin',
       'select actors by id',
+      // The stored Bluesky copies of its hosted repos and cross-posts (none).
+      'select bluesky_profile_merges by apActorId',
+      'select pds_repos by actorId',
+      'select bluesky_crossposts by bluesky_crossposts',
       'select statuses by actorId',
       'select recipients by statusId',
       'select statuses by id',

@@ -425,6 +425,7 @@ const removeOwnPost = async (
   const record = await database.getBlueskyRecordByStatusId({ statusId })
   const parsed = record ? parseAtUri(record.uri) : null
   if (
+    !record ||
     !parsed ||
     parsed.did !== agent.did ||
     parsed.collection !== POST_COLLECTION
@@ -452,7 +453,16 @@ const removeOwnPost = async (
   if (!link) throw new BlueskyActionError(NOT_LINKED_DELETE)
   if (link.did !== agent.did) throw new BlueskySessionChangedError()
 
-  await database.deleteStatus({ statusId, actorId: ownActorId })
+  // Tombstoned, so a stale AppView answer cannot store it again.
+  await database.deleteBlueskyNativeCopy({ uri: record.uri })
+  // The copy of a fediverse post: that post no longer has a copy, so its
+  // cross-post row must not keep saying "posted" with a dead link.
+  const crosspost = await database.getBlueskyCrosspostByUri({
+    uri: record.uri
+  })
+  if (crosspost?.actorId === actor.id) {
+    await database.deleteBlueskyCrosspost({ statusId: crosspost.statusId })
+  }
 }
 
 /**

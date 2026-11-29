@@ -218,7 +218,7 @@ describe('Bluesky Mastodon client API contract', () => {
       }
     ])
 
-    const postRecord = await database.upsertBlueskyPost({
+    const postRecord = (await database.upsertBlueskyPost({
       uri: `at://${AUTHOR_DID}/app.bsky.feed.post/contract1`,
       cid: 'cid-contract1',
       did: AUTHOR_DID,
@@ -234,10 +234,10 @@ describe('Bluesky Mastodon client API contract', () => {
           description: 'Photo without aspect ratio'
         }
       ]
-    })
+    }))!
     bskyPostId = postRecord.statusId
 
-    const replyRecord = await database.upsertBlueskyPost({
+    const replyRecord = (await database.upsertBlueskyPost({
       uri: `at://${REPLIER_DID}/app.bsky.feed.post/contractreply1`,
       cid: 'cid-contractreply1',
       did: REPLIER_DID,
@@ -247,7 +247,7 @@ describe('Bluesky Mastodon client API contract', () => {
       replyToStatusId: bskyPostId,
       createdAt: baseTime + 3_000,
       attachments: []
-    })
+    }))!
     bskyReplyId = replyRecord.statusId
 
     const boost = await database.createAnnounce({

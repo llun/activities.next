@@ -1669,4 +1669,213 @@ describe('PDS write XRPC handlers', () => {
       )
     })
   })
+
+  describe('native Bluesky copies', () => {
+    // The copy this server stored of a post in the repo, and the fediverse
+    // post it is the copy of.
+    const storeCopy = async (
+      actorId: string,
+      did: string,
+      rkey: string,
+      crosspostActorId = actorId
+    ) => {
+      const uri = `at://${did}/${POST}/${rkey}`
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: `${rkey}.copy.test`
+      })) as string
+      const copy = (await database.upsertBlueskyPost({
+        uri,
+        cid: `cid-${rkey}`,
+        did,
+        rkey,
+        actorId: owner,
+        text: '<p>copy</p>',
+        createdAt: Date.now(),
+        attachments: []
+      }))!
+      const statusId = `${crosspostActorId}/statuses/${rkey}`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: crosspostActorId,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: [],
+        text: 'original'
+      })
+      await database.claimBlueskyCrosspost({
+        statusId,
+        actorId: crosspostActorId,
+        did
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId,
+        attemptId: attemptId!,
+        uri,
+        cid: `cid-${rkey}`
+      })
+      return { uri, copyId: copy.statusId, statusId }
+    }
+
+    it('removes the copy and its cross-post row when an app deletes the post', async () => {
+      const { actor, did, token } = await signIn('copy-delete')
+      const created = await createRecord(token, {
+        repo: did,
+        collection: POST,
+        record: post('from the app')
+      })
+      const rkey = created.body.uri.split('/').pop()
+      const pair = await storeCopy(actor.id, did, rkey)
+
+      expect(
+        (await deleteRecord(token, { repo: did, collection: POST, rkey }))
+          .status
+      ).toBe(200)
+
+      expect(await database.getStatus({ statusId: pair.copyId })).toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: pair.uri })).toBe(
+        true
+      )
+      expect(
+        await database.getBlueskyCrosspost({ statusId: pair.statusId })
+      ).toBeNull()
+      expect(
+        await database.getStatus({ statusId: pair.statusId })
+      ).not.toBeNull()
+    })
+
+    it('does the same through applyWrites, and keeps another profile’s cross-post row', async () => {
+      const { actor, did, token } = await signIn('copy-apply')
+      await hosted('copy-apply-other')
+      const otherId = (await database.getActorFromUsername({
+        username: 'copy-apply-other',
+        domain: TEST_DOMAIN
+      }))!.id
+      const created = await applyWrites(token, {
+        repo: did,
+        writes: [
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: POST,
+            rkey: '3kcopyapplya',
+            value: post('a')
+          },
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: POST,
+            rkey: '3kcopyapplyb',
+            value: post('b')
+          }
+        ]
+      })
+      expect(created.status).toBe(200)
+      const own = await storeCopy(actor.id, did, '3kcopyapplya')
+      const foreign = await storeCopy(actor.id, did, '3kcopyapplyb', otherId)
+
+      const deleted = await applyWrites(token, {
+        repo: did,
+        writes: ['3kcopyapplya', '3kcopyapplyb'].map((rkey) => ({
+          $type: 'com.atproto.repo.applyWrites#delete',
+          collection: POST,
+          rkey
+        }))
+      })
+      expect(deleted.status).toBe(200)
+
+      for (const pair of [own, foreign]) {
+        expect(await database.getStatus({ statusId: pair.copyId })).toBeNull()
+        expect(
+          await database.isBlueskyRecordTombstoned({ uri: pair.uri })
+        ).toBe(true)
+      }
+      expect(
+        await database.getBlueskyCrosspost({ statusId: own.statusId })
+      ).toBeNull()
+      expect(
+        await database.getBlueskyCrosspost({ statusId: foreign.statusId })
+      ).not.toBeNull()
+    })
+
+    it('leaves the stored replies below a post an app deletes', async () => {
+      const { did, token } = await signIn('copy-thread')
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: 'copy-thread.thread.test'
+      })) as string
+      const stored: string[] = []
+      for (const rkey of ['3kthreada', '3kthreadb', '3kthreadc']) {
+        await createRecord(token, {
+          repo: did,
+          collection: POST,
+          rkey,
+          record: post(rkey)
+        })
+        stored.push(
+          (await database.upsertBlueskyPost({
+            uri: `at://${did}/${POST}/${rkey}`,
+            cid: `cid-${rkey}`,
+            did,
+            rkey,
+            actorId: owner,
+            text: `<p>${rkey}</p>`,
+            createdAt: Date.now(),
+            replyToStatusId: stored.at(-1),
+            attachments: []
+          }))!.statusId
+        )
+      }
+
+      await deleteRecord(token, {
+        repo: did,
+        collection: POST,
+        rkey: '3kthreada'
+      })
+
+      expect(await database.getStatus({ statusId: stored[0] })).toBeNull()
+      for (const statusId of stored.slice(1)) {
+        expect(await database.getStatus({ statusId })).not.toBeNull()
+      }
+    })
+
+    it('clears the tombstone when an app writes the post again', async () => {
+      const { did, token } = await signIn('copy-rewrite')
+      const created = `at://${did}/${POST}/3kcopyrewrite`
+      const updated = `at://${did}/${POST}/3kcopyupdate`
+      const applied = `at://${did}/${POST}/3kcopyapplied`
+      for (const uri of [created, updated, applied]) {
+        await database.deleteBlueskyNativeCopy({ uri })
+      }
+
+      await createRecord(token, {
+        repo: did,
+        collection: POST,
+        rkey: '3kcopyrewrite',
+        record: post('again')
+      })
+      await putRecord(token, {
+        repo: did,
+        collection: POST,
+        rkey: '3kcopyupdate',
+        record: post('put')
+      })
+      await applyWrites(token, {
+        repo: did,
+        writes: [
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: POST,
+            rkey: '3kcopyapplied',
+            value: post('applied')
+          }
+        ]
+      })
+
+      for (const uri of [created, updated, applied]) {
+        expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
+      }
+    })
+  })
 })

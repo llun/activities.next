@@ -153,7 +153,7 @@ describe('GET /api/v1/statuses/[id]', () => {
         did,
         handle: 'getstatus.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/one`,
         cid: 'cid-get',
         did,
@@ -162,7 +162,7 @@ describe('GET /api/v1/statuses/[id]', () => {
         text: '<p>Stored Bluesky post</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       const get = () =>
         GET(
           new NextRequest(
@@ -325,7 +325,7 @@ describe('GET /api/v1/statuses/[id]', () => {
         handle
       })) as string
       const uri = `at://${did}/app.bsky.feed.post/${rkey}`
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri,
         cid: `cid-${rkey}`,
         did,
@@ -334,7 +334,7 @@ describe('GET /api/v1/statuses/[id]', () => {
         text: `<p>Bluesky post ${rkey}</p>`,
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       return { statusId, uri }
     }
 

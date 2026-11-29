@@ -519,7 +519,7 @@ describe('Bluesky cross-post', () => {
         did: OTHER_DID,
         handle: 'other.bsky.social'
       })) as string
-      const quoted = await database.upsertBlueskyPost({
+      const quoted = (await database.upsertBlueskyPost({
         uri: postUri('3kquoted', OTHER_DID),
         cid: cid('q'),
         did: OTHER_DID,
@@ -528,7 +528,7 @@ describe('Bluesky cross-post', () => {
         text: '<p>Quoted</p>',
         createdAt: Date.now() - 1000,
         attachments: []
-      })
+      }))!
       const bskyQuote = await createNote({ text: 'Look at this' })
       await database.createStatusQuote({
         statusId: bskyQuote.id,
@@ -615,7 +615,7 @@ describe('Bluesky cross-post', () => {
         did: OTHER_DID,
         handle: 'other.bsky.social'
       })) as string
-      const quoted = await database.upsertBlueskyPost({
+      const quoted = (await database.upsertBlueskyPost({
         uri: postUri('3kcwquoted', OTHER_DID),
         cid: cid('w'),
         did: OTHER_DID,
@@ -624,7 +624,7 @@ describe('Bluesky cross-post', () => {
         text: '<p>Quoted</p>',
         createdAt: Date.now() - 1000,
         attachments: []
-      })
+      }))!
       const status = await createNote({
         text: 'Hidden',
         summary: 'Spoilers',
@@ -1088,6 +1088,12 @@ describe('Bluesky cross-post', () => {
         collection: 'app.bsky.feed.post',
         rkey: expectedRkey
       })
+      // A copy a sync stored meanwhile goes too, and stays gone.
+      expect(
+        await database.isBlueskyRecordTombstoned({
+          uri: postUri(expectedRkey)
+        })
+      ).toBe(true)
     })
 
     it('never retries createRecord and marks failed without deleting when the record cannot be recorded', async () => {
@@ -1233,6 +1239,10 @@ describe('Bluesky cross-post', () => {
         state: 'posted',
         uri: collidingUri
       })
+      // The other post's copy is left alone.
+      expect(
+        await database.isBlueskyRecordTombstoned({ uri: collidingUri })
+      ).toBe(false)
     })
 
     it('deletes the deterministic record best-effort when markBlueskyCrosspostPosted throws after the row is gone', async () => {

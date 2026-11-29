@@ -13,6 +13,7 @@ import { actorMigrationQueries } from '@/lib/database/domains/actorMigration/que
 import { adminQueries } from '@/lib/database/domains/admin/queries'
 import { announcementQueries } from '@/lib/database/domains/announcement/queries'
 import { blockQueries } from '@/lib/database/domains/block/queries'
+import { blueskyNativeCopyQueries } from '@/lib/database/domains/bluesky/nativeCopies'
 import { blueskyQueries } from '@/lib/database/domains/bluesky/queries'
 import { blueskyOwnerQueries } from '@/lib/database/domains/blueskyAccount/owner'
 import { blueskyOwnershipQueries } from '@/lib/database/domains/blueskyAccount/ownership'
@@ -150,6 +151,7 @@ export const getSQLDatabase = (
     ...bindDb(kysely, blueskyOwnerQueries),
     ...bindDb(kysely, blueskyOwnershipQueries),
     ...bindDb(kysely, blueskyQueries),
+    ...bindDb(kysely, blueskyNativeCopyQueries),
     ...bindDb(kysely, pdsQueries),
     ...bindDb(kysely, linkPreviewQueries),
     ...bindDb(kysely, instanceActivityQueries),
