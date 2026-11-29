@@ -152,6 +152,10 @@ export const encodeBlueskyGraphCursor = (value: {
     JSON.stringify([value.did, value.direction, value.cursor])
   ).toString('base64url')}`
 
+/** Whether `value` is a Bluesky list cursor (of any list). */
+export const isBlueskyGraphCursor = (value: string) =>
+  value.startsWith(CURSOR_PREFIX)
+
 /** The AppView cursor in `value`, or null when it was not issued for this list. */
 export const decodeBlueskyGraphCursor = (
   value: string,

@@ -10,7 +10,8 @@ import {
   canReadBlueskyGraph,
   decodeBlueskyGraphCursor,
   encodeBlueskyGraphCursor,
-  getBlueskyGraphPage
+  getBlueskyGraphPage,
+  isBlueskyGraphCursor
 } from '@/lib/services/bluesky/graph'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActorSafe } from '@/lib/services/federation/getFederationSigningActor'
@@ -66,10 +67,13 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 // caller `canReadBlueskyGraph` allows (lib/services/bluesky/graph.ts); anyone
 // else gets the local rows as before. Its `max_id` is an opaque cursor naming
 // the DID and list it was issued for, refused (400) on any other; the `Link`
-// header has `rel="next"` only. A failed read is 503, an exhausted per-viewer
-// budget 429, never an empty list. `format=activities_next` (the web list's
-// Load more) answers `{ accounts, blockedActorIds, nextMaxId }` instead, with
-// the app's own account shape.
+// header has `rel="next"` only. A failed read is 503, an exhausted budget of
+// the viewer's account 429, never an empty list. `format=activities_next` (the
+// web list's Load more) answers `{ accounts, blockedActorIds, nextMaxId }`
+// instead, with the app's own account shape. A request that is paging a live
+// list (a Bluesky cursor, or that format) when the read is no longer allowed
+// (the account was taken down meanwhile) is 503 too, never the local rows
+// read as the list's end.
 
 export const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
 
@@ -188,6 +192,14 @@ export const handleFollowCollectionRequest = async ({
       host,
       path
     })
+  }
+
+  if (
+    isBlueskyId(actor.id) &&
+    (format === TimelineFormat.enum.activities_next ||
+      (maxId !== undefined && isBlueskyGraphCursor(maxId)))
+  ) {
+    return blueskyUnavailable(req)
   }
 
   if (!isLocalActor && !isBlueskyId(actor.id) && currentActor) {
@@ -337,6 +349,14 @@ const serveRemoteCollection = async ({
   }
 }
 
+const blueskyUnavailable = (req: NextRequest) =>
+  apiResponse({
+    req,
+    allowedMethods: CORS_HEADERS,
+    data: { error: "Bluesky isn't answering right now" },
+    responseStatusCode: 503
+  })
+
 const serveBlueskyGraph = async ({
   req,
   database,
@@ -379,17 +399,15 @@ const serveBlueskyGraph = async ({
     cursor,
     limit
   })
-  if (page.status !== 'ok') {
+  if (page.status === 'unavailable') return blueskyUnavailable(req)
+  if (page.status === 'rate-limited') {
     return apiResponse({
       req,
       allowedMethods: CORS_HEADERS,
       data: {
-        error:
-          page.status === 'rate-limited'
-            ? 'Too many Bluesky list reads. Try again in a few minutes.'
-            : "Bluesky isn't answering right now"
+        error: 'Too many Bluesky list reads. Try again in a few minutes.'
       },
-      responseStatusCode: page.status === 'rate-limited' ? 429 : 503
+      responseStatusCode: 429
     })
   }
   const nextMaxId = page.cursor

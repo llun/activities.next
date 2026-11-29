@@ -240,6 +240,44 @@ describe('Bluesky followers and following in the Mastodon API', () => {
     }
   })
 
+  it.each([
+    ['a Bluesky cursor', 'cursor'],
+    ['the web list format', 'format']
+  ] as const)(
+    'answers 503, not the stored rows, to %s once the account is taken down',
+    async (_name, kind) => {
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: new Date() })
+        .where('id', '=', maya.actorId)
+        .execute()
+      try {
+        const query =
+          kind === 'cursor'
+            ? `?max_id=${encodeURIComponent(
+                encodeBlueskyGraphCursor({
+                  did: maya.did,
+                  direction: 'followers',
+                  cursor: 'page-2'
+                })
+              )}`
+            : '?format=activities_next'
+        const response = await request(getFollowers, 'followers', query)
+        expect(response.status).toBe(503)
+        expect(await response.json()).toEqual({
+          error: "Bluesky isn't answering right now"
+        })
+        expect(getPublicGraphPage).not.toHaveBeenCalled()
+      } finally {
+        await db
+          .updateTable('actors')
+          .set({ suspendedAt: null })
+          .where('id', '=', maya.actorId)
+          .execute()
+      }
+    }
+  )
+
   it('makes no AppView call for a signed-out request', async () => {
     mockGetServerSession.mockResolvedValue(null)
     const response = await request(getFollowers, 'followers')
