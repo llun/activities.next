@@ -39,7 +39,8 @@ describe('Home groups a post and its Bluesky copy', () => {
   }
 
   // Maya (A) with a hosted Bluesky account (B, merged with A), and Noor.
-  const seed = async () => {
+  // With `linked`, Maya links an outside Bluesky account instead.
+  const seed = async ({ linked = false }: { linked?: boolean } = {}) => {
     sequence += 1
     const name = `maya${sequence}`
     const maya = await createProfile(name)
@@ -48,24 +49,26 @@ describe('Home groups a post and its Bluesky copy', () => {
       .replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)])
       .padEnd(24, 'q')}`
     const handle = `${name}.pds.${TEST_DOMAIN}`
-    await database.initializePdsRepo({
-      did,
-      actorId: maya,
-      domain: TEST_DOMAIN,
-      signingKey: 'v1:key',
-      signingKeyDid: `did:key:zQ3sh${name}`,
-      rootCid: 'bafy-root',
-      rev: '3k00000000001',
-      handle,
-      blocks: [],
-      events: []
-    })
+    if (!linked) {
+      await database.initializePdsRepo({
+        did,
+        actorId: maya,
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:key',
+        signingKeyDid: `did:key:zQ3sh${name}`,
+        rootCid: 'bafy-root',
+        rev: '3k00000000001',
+        handle,
+        blocks: [],
+        events: []
+      })
+    }
     await database.saveBlueskyAccount({
       actorId: maya,
       did,
       handle,
-      pdsUrl: `https://${TEST_DOMAIN}`,
-      authType: 'hosted',
+      pdsUrl: linked ? 'https://pds.example.net/' : `https://${TEST_DOMAIN}`,
+      authType: linked ? 'app_password' : 'hosted',
       domainHandle: false
     })
     const bluesky = (await database.upsertBlueskyActor({
@@ -413,6 +416,22 @@ describe('Home groups a post and its Bluesky copy', () => {
 
     await database.setActorSilenced({ actorId: s.maya, silenced: true })
     expect(ids((await readHome(s.noor)).statuses)).toEqual([p, blueskyOnly])
+  })
+
+  it('hides both halves when a profile with an outside-linked Bluesky account is suspended', async () => {
+    const s = await seed({ linked: true })
+    const { p, q } = await s.pair('3klinkedmod', 'Linked', BASE + 2000)
+    const blueskyOnly = await s.blueskyPost('3klinkedonly', 'B', BASE + 1000)
+    await s.addToHome(s.noor, p, BASE + 2000)
+    await s.addToHome(s.noor, q, BASE + 2000)
+    await s.addToHome(s.noor, blueskyOnly, BASE + 1000)
+    expect(ids((await readHome(s.noor)).statuses)).toEqual([p, blueskyOnly])
+
+    await database.setActorSuspended({ actorId: s.maya, suspended: true })
+    expect(ids((await readHome(s.noor)).statuses)).toEqual([])
+    expect(
+      ids((await readHome(s.noor, { network: 'bluesky' })).statuses)
+    ).toEqual([])
   })
 
   it('shows the two halves apart after a split, and as one again after a merge', async () => {

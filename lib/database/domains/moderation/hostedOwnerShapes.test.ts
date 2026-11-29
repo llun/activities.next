@@ -330,6 +330,54 @@ describe('moderation of a hosted Bluesky account', () => {
     ).toEqual(new Map())
   })
 
+  it('reports an outside-linked profile’s moderation for the Bluesky actor of its DID, and only while it holds it', async () => {
+    const link = async (username: string, did: string) => {
+      await database.createAccount({
+        email: `${username}@${TEST_DOMAIN}`,
+        username,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN,
+        privateKey: `priv-${username}`,
+        publicKey: `pub-${username}`
+      })
+      const actorId = `https://${TEST_DOMAIN}/users/${username}`
+      await database.saveBlueskyAccount({
+        actorId,
+        did,
+        handle: `${username}.bsky.social`,
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      return actorId
+    }
+    const linkedDid = 'did:plc:modlinkedqqqqqqqqqqqqqqq'
+    const otherDid = 'did:plc:modotherlinkqqqqqqqqqqqq'
+    const strayDid = 'did:plc:modstrayqqqqqqqqqqqqqqqq'
+    const linked = await link('mod-linked', linkedDid)
+    await link('mod-other-linked', otherDid)
+    for (const did of [linkedDid, otherDid, strayDid]) {
+      await database.upsertBlueskyActor({ did, handle: `${did}.test` })
+    }
+    const ids = [linkedDid, otherDid, strayDid].map(blueskyActorId)
+
+    await database.setActorSuspended({ actorId: linked, suspended: true })
+    const states = await database.getModerationStatesForActors({
+      actorIds: ids
+    })
+    // Another profile's DID and a DID nobody here holds inherit nothing.
+    expect([...states.keys()]).toEqual([blueskyActorId(linkedDid)])
+    expect(states.get(blueskyActorId(linkedDid))?.suspendedAt).toEqual(
+      expect.any(Number)
+    )
+
+    // Unlinked, the Bluesky actor answers for itself again.
+    await database.deleteBlueskyAccount({ actorId: linked })
+    expect(
+      await database.getModerationStatesForActors({ actorIds: ids })
+    ).toEqual(new Map())
+  })
+
   it('reads the merges only when a Bluesky actor is asked for', async () => {
     const { actorId } = await seed('mod-fediverse', 'new')
     const statements = await testDb.captureQueries(() =>

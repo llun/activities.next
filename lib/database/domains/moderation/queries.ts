@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { deleteSessionsWithTokenDetach } from '@/lib/database/domains/account/sessions'
 import {
-  blueskyOwnerIdOf,
-  validMerges
+  blueskyHostingProfileIdOf,
+  blueskyOwnerIdOf
 } from '@/lib/database/domains/blueskyAccount/owner'
 import {
   getAdminAccount,
@@ -31,9 +31,10 @@ import { revokeAccountOAuthTokens } from '@/lib/database/domains/oauth/queries'
 import { deletePdsRepoData } from '@/lib/database/domains/pds/queries'
 import { deleteActorSearchDocument } from '@/lib/database/domains/search/accounts'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
 import { deletePdsBlobFilesBestEffort } from '@/lib/services/pds/blobStorage'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 
 export const setActorSuspended = async (
   db: Db,
@@ -285,26 +286,49 @@ export const getModerationStatesForActors = async (
     .$narrowType<{ id: string }>()
     .where('id', 'in', uniqueIds)
     .execute()
-  // An owned Bluesky actor (B) also carries its merged fediverse profile's
-  // (A's) moderation, field by field (B's own first), so suspending the
-  // profile hides both halves whatever milder state B has. Blocks and mutes
-  // stay per network; only moderation reaches B.
-  const blueskyIds = actorRows
-    .filter((row) => row.network === 'bluesky')
-    .map((row) => row.id)
+  // A Bluesky actor whose DID a local profile holds (a hosted account, merged
+  // or not, or an outside link) also carries that profile's moderation, field
+  // by field (the actor's own first), so suspending the profile hides both
+  // halves whatever milder state the actor has. The profile is the DID's
+  // `bluesky_accounts` owner resolved to its hosting profile, the same link
+  // getBlueskyPostPairs groups by. Blocks and mutes stay per network; only
+  // moderation reaches the Bluesky actor.
+  const didOf = new Map(
+    actorRows
+      .filter(
+        (row) =>
+          row.network === 'bluesky' && row.id.startsWith(BLUESKY_PROFILE_PREFIX)
+      )
+      .map((row) => [row.id.slice(BLUESKY_PROFILE_PREFIX.length), row.id])
+  )
   const profileStates = new Map(
-    blueskyIds.length > 0
+    didOf.size > 0
       ? (
-          await validMerges(db)
+          await db
+            .selectFrom('bluesky_accounts')
+            .innerJoin('actors as profile', (join) =>
+              join.on((eb) =>
+                eb(
+                  'profile.id',
+                  '=',
+                  blueskyHostingProfileIdOf(
+                    db,
+                    eb.ref('bluesky_accounts.actorId')
+                  )
+                )
+              )
+            )
             .select([
-              'bluesky_profile_merges.blueskyActorId as id',
-              'mergeProfile.suspendedAt',
-              'mergeProfile.silencedAt',
-              'mergeProfile.sensitizedAt'
+              'bluesky_accounts.did',
+              'profile.suspendedAt',
+              'profile.silencedAt',
+              'profile.sensitizedAt'
             ])
-            .where('bluesky_profile_merges.blueskyActorId', 'in', blueskyIds)
+            .where('bluesky_accounts.did', 'in', [...didOf.keys()])
+            .where('profile.accountId', 'is not', null)
+            .where((eb) => isLocalActorAt(eb, 'profile'))
             .execute()
-        ).map((row) => [row.id, row])
+        ).map((row) => [didOf.get(row.did) as string, row])
       : []
   )
   const rows = actorRows.map((row) => {
