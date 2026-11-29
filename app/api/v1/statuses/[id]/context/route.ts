@@ -1,4 +1,7 @@
-import { loadBlueskyThreadForStatus } from '@/lib/services/bluesky/thread'
+import {
+  type BlueskyCopyLookup,
+  loadBlueskyThreadForStatus
+} from '@/lib/services/bluesky/thread'
 import {
   annotateMastodonStatusesWithFilters,
   getActiveFilters
@@ -39,6 +42,7 @@ export const GET = traceApiRoute(
       const { database, currentActor } = context
 
       let contextStatusId = encodedStatusId
+      let blueskyCopy: BlueskyCopyLookup | undefined
       if (currentActor) {
         const resolvedStatusId = await resolveStatusIdParam(
           database,
@@ -46,7 +50,7 @@ export const GET = traceApiRoute(
         )
         // A Bluesky post's thread, or a grouped pair's copy's (its replies are
         // returned under the fediverse post).
-        await loadBlueskyThreadForStatus(
+        blueskyCopy = await loadBlueskyThreadForStatus(
           database,
           currentActor,
           resolvedStatusId
@@ -71,7 +75,8 @@ export const GET = traceApiRoute(
       } = await getStatusContext({
         database,
         statusId: contextStatusId,
-        currentActor
+        currentActor,
+        blueskyCopy
       })
 
       if (!status) {

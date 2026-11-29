@@ -487,14 +487,16 @@ const Page: FC<Props> = async ({ params }) => {
   } else if (statusId) {
     // A Bluesky post's thread, or a grouped pair's copy's (shown under the
     // fediverse post), comes from the AppView.
-    if (currentActor && isStoredStatus) {
-      await loadBlueskyThreadForStatus(database, currentActor, statusId)
-    }
+    const blueskyCopy =
+      currentActor && isStoredStatus
+        ? await loadBlueskyThreadForStatus(database, currentActor, statusId)
+        : undefined
     const threadContext = await getStatusContext({
       database,
       statusId,
       status,
       currentActor,
+      blueskyCopy,
       // The first step; "Load earlier posts" / "Load more replies" ask the
       // thread route for the next ones.
       ancestorsLimit: THREAD_INITIAL_ANCESTORS_LIMIT,

@@ -211,6 +211,7 @@ describe('Status page Bluesky thread loading', () => {
       start: Date.parse('2026-11-01T08:00:00.000Z')
     })
     vi.mocked(getPublicPostThread).mockResolvedValueOnce({})
+    const pairs = vi.spyOn(database, 'getBlueskyPostPairs')
 
     const element = await Page({
       params: Promise.resolve({
@@ -219,6 +220,10 @@ describe('Status page Bluesky thread loading', () => {
       })
     })
     renderToStaticMarkup(element)
+    // The post's pair once, for the AppView read and the thread together,
+    // then the replies' pairs once.
+    expect(pairs).toHaveBeenCalledTimes(2)
+    pairs.mockRestore()
 
     expect(getPublicPostThread).toHaveBeenCalledWith(
       `at://${did('viewer')}/app.bsky.feed.post/pagepairq`,

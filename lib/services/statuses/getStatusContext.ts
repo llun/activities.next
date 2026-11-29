@@ -44,6 +44,10 @@ export interface GetStatusContextParams {
   currentActor?: Actor | null
   ancestorsLimit?: number
   descendantsLimit?: number
+  // The opened post's grouped Bluesky copy, already looked up for
+  // `blueskyCopy.statusId` (loadBlueskyThreadForStatus); looked up here when
+  // absent or for another status.
+  blueskyCopy?: { statusId: string; copyId: string | null }
 }
 
 export interface StatusContextResult {
@@ -155,7 +159,8 @@ export async function getStatusContext({
   status: initialStatus,
   currentActor,
   ancestorsLimit,
-  descendantsLimit
+  descendantsLimit,
+  blueskyCopy
 }: GetStatusContextParams): Promise<StatusContextResult> {
   let status = initialStatus ?? null
 
@@ -512,11 +517,14 @@ export async function getStatusContext({
   // The stored Bluesky copy of the opened post when the two are a grouped
   // pair. Signed in only: Bluesky posts are not shown signed out.
   const copyId =
-    currentActor && !isBlueskyStatus(status)
-      ? ((await database.getBlueskyPostPairs({ statusIds: [status.id] })).find(
-          (pair) => pair.apStatusId === status.id
-        )?.blueskyStatusId ?? null)
-      : null
+    !currentActor || isBlueskyStatus(status)
+      ? null
+      : blueskyCopy?.statusId === status.id
+        ? blueskyCopy.copyId
+        : ((
+            await database.getBlueskyPostPairs({ statusIds: [status.id] })
+          ).find((pair) => pair.apStatusId === status.id)?.blueskyStatusId ??
+          null)
 
   if (effectiveDescendantsLimit > 0) {
     const [key, otherKey = ''] = replyKeys(status.id, initialStatusUrl)

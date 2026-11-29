@@ -8,9 +8,11 @@ import {
 } from '@/lib/services/bluesky/records'
 import {
   BLUESKY_THREAD_VIEWER_RATE_LIMIT,
-  loadBlueskyThread
+  loadBlueskyThread,
+  loadBlueskyThreadForStatus
 } from '@/lib/services/bluesky/thread'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
+import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 
@@ -329,6 +331,179 @@ describe('loadBlueskyThread', () => {
     expect(getPublicPostThread).toHaveBeenLastCalledWith(secondView.uri, {
       depth: 6,
       parentHeight: 20
+    })
+  })
+
+  // Deny every hit on the rate-limit keys that contain `fragment`.
+  const denyBudget = (fragment: string) => {
+    const consume = database.consumeRateLimit.bind(database)
+    return vi
+      .spyOn(database, 'consumeRateLimit')
+      .mockImplementation(async (params) =>
+        params.key.includes(fragment)
+          ? { allowed: false, retryAfterSeconds: 60 }
+          : consume(params)
+      )
+  }
+
+  describe('loadBlueskyThreadForStatus', () => {
+    let pair: Awaited<ReturnType<typeof storeBlueskyPairThread>>
+    let key = 0
+    let tag = ''
+    const copyUri = (id: string) =>
+      id.replace(
+        /^https:\/\/bsky\.app\/profile\/(.+)\/post\/(.+)$/,
+        'at://$1/app.bsky.feed.post/$2'
+      )
+
+    beforeEach(async () => {
+      vi.mocked(getPublicPostThread).mockResolvedValue({ thread: null })
+      key += 1
+      tag = 'abcdefghij'[key]
+      pair = await storeBlueskyPairThread(database, {
+        ownerId: linkedViewer.id,
+        ownerDid: did('viewer'),
+        replierId: unlinkedViewer.id,
+        key: `forstatus${tag}`,
+        start: Date.parse('2026-11-01T08:00:00.000Z')
+      })
+    })
+
+    it('loads a readable grouped post’s copy thread and returns the copy', async () => {
+      await expect(
+        loadBlueskyThreadForStatus(database, linkedViewer, pair.postId)
+      ).resolves.toEqual({ statusId: pair.postId, copyId: pair.copyId })
+      expect(getPublicPostThread).toHaveBeenCalledWith(copyUri(pair.copyId), {
+        depth: 6,
+        parentHeight: 20
+      })
+    })
+
+    it('looks no pair up for a viewer without a linked account', async () => {
+      const pairs = vi.spyOn(database, 'getBlueskyPostPairs')
+      try {
+        await expect(
+          loadBlueskyThreadForStatus(database, unlinkedViewer, pair.postId)
+        ).resolves.toBeUndefined()
+        expect(pairs).not.toHaveBeenCalled()
+        expect(getPublicPostThread).not.toHaveBeenCalled()
+      } finally {
+        pairs.mockRestore()
+      }
+    })
+
+    it('reads nothing for a post the viewer may not read', async () => {
+      // A grouped pair whose fediverse post is a direct message to someone
+      // else.
+      const ownerId = `https://${TEST_DOMAIN}/users/carol`
+      await database.createAccount({
+        email: `carol${tag}@${TEST_DOMAIN}`,
+        username: `carol${tag}`,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN,
+        privateKey: 'priv-carol',
+        publicKey: 'pub-carol'
+      })
+      const carolId = ownerId.replace(/carol$/, `carol${tag}`)
+      await database.saveBlueskyAccount({
+        actorId: carolId,
+        did: did(`carol${tag}`),
+        handle: 'carol.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      const hidden = await storeBlueskyPairThread(database, {
+        ownerId: carolId,
+        ownerDid: did(`carol${tag}`),
+        replierId: carolId,
+        key: `hidden${tag}`,
+        start: Date.parse('2026-11-01T08:00:00.000Z')
+      })
+      const directId = `${carolId}/statuses/direct${tag}`
+      await database.createNote({
+        id: directId,
+        url: directId,
+        actorId: carolId,
+        to: [`https://${TEST_DOMAIN}/users/someone`],
+        cc: [],
+        text: 'Direct'
+      })
+      // Point the grouped cross-post at the direct message.
+      await testDb.db
+        .updateTable('bluesky_crossposts')
+        .set({ statusId: directId })
+        .where('statusId', '=', hidden.postId)
+        .execute()
+
+      await expect(
+        loadBlueskyThreadForStatus(database, linkedViewer, directId)
+      ).resolves.toBeUndefined()
+      expect(getPublicPostThread).not.toHaveBeenCalled()
+      // The owner may read it, and the same call reads the copy's thread.
+      await loadBlueskyThreadForStatus(
+        database,
+        (await database.getActorFromId({ id: carolId })) as Actor,
+        directId
+      )
+      expect(getPublicPostThread).toHaveBeenCalledTimes(1)
+    })
+
+    it('pays for copy threads from their own per-viewer budget', async () => {
+      const blueskyId = await storeView(postView('alice', `ownbudget${tag}`))
+      const copyDenied = denyBudget('bluesky-copy-thread-viewer:')
+      try {
+        await loadBlueskyThreadForStatus(database, linkedViewer, pair.postId)
+        expect(getPublicPostThread).not.toHaveBeenCalled()
+        // Opening a Bluesky post still has its budget.
+        await loadBlueskyThreadForStatus(database, linkedViewer, blueskyId)
+        expect(getPublicPostThread).toHaveBeenCalledTimes(1)
+      } finally {
+        copyDenied.mockRestore()
+      }
+      const threadDenied = denyBudget('bluesky-thread-viewer:')
+      try {
+        await loadBlueskyThreadForStatus(database, linkedViewer, pair.postId)
+        expect(getPublicPostThread).toHaveBeenCalledTimes(2)
+      } finally {
+        threadDenied.mockRestore()
+      }
+    })
+
+    it('never lets a viewer over budget hold the thread’s refresh for everyone', async () => {
+      await database.createAccount({
+        email: `second${tag}@${TEST_DOMAIN}`,
+        username: `second${tag}`,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN,
+        privateKey: 'priv-second',
+        publicKey: 'pub-second'
+      })
+      const second = (await database.getActorFromId({
+        id: `https://${TEST_DOMAIN}/users/second${tag}`
+      })) as Actor
+      await database.saveBlueskyAccount({
+        actorId: second.id,
+        did: did(`second${tag}`),
+        handle: 'second.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      const blueskyId = await storeView(postView('alice', `shared${tag}`))
+      const digest = (await import('node:crypto'))
+        .createHash('sha256')
+        .update(linkedViewer.id)
+        .digest('hex')
+      const denied = denyBudget(digest)
+      try {
+        await loadBlueskyThread(database, linkedViewer, blueskyId)
+        expect(getPublicPostThread).not.toHaveBeenCalled()
+      } finally {
+        denied.mockRestore()
+      }
+      await loadBlueskyThread(database, second, blueskyId)
+      expect(getPublicPostThread).toHaveBeenCalledTimes(1)
     })
   })
 })
