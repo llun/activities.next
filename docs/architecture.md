@@ -501,7 +501,9 @@ boosts that hang off it (`deleteStatusesWithoutReplies` in
 below it. Removing many copies at once (every post of a deleted hosted
 account's DID, never a repo that moved out, and a purged profile's cross-post
 copies) does the same in bulk, with no per-URI lock
-(`deleteBlueskyNativeCopiesByUris`). A store and a
+(`deleteBlueskyNativeCopiesByUris`): a store racing it is refused only once
+its tombstones commit, which inside the actor purge is when the whole purge
+commits, so a copy stored during the purge can survive it. A store and a
 removal of one URI take the same transaction-scoped advisory lock on
 PostgreSQL (`lockBlueskyRecord`). `upsertBlueskyPost` refuses a tombstoned URI,
 checking again inside its insert transaction, and
