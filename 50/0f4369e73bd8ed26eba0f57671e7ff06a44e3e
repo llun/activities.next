@@ -1,0 +1,63 @@
+lib/services/pds/effectiveStatus.ts
+  s_f193227df3df34::t_8f6511e21e1c60 1,5,66-75
+lib/stub/mergedBlueskyProfile.ts
+  s_f193227df3df34::t_733ff394312427 171,194-206,291-310
+  s_f193227df3df34::t_d3f6754d6f1b01 311
+app/api/v1/accounts/[id]/statuses/mergedProfile.test.ts
+  s_f193227df3df34::t_c5c97b41261f6a 291-311
+  s_f193227df3df34::t_2c17db3d3fbfa2 9,62-68
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_f193227df3df34::t_4e8df330cdd170 16
+  s_f193227df3df34::t_a763557d77600f 105-106,319-325
+lib/database/domains/actor/mastodon.ts
+  s_f193227df3df34::t_8f6511e21e1c60 24-27
+  s_f193227df3df34::t_49541684bd1ab9 85-87,100,112
+app/(timeline)/[actor]/[status]/page.hostedBluesky.test.tsx
+  s_f193227df3df34::t_2c17db3d3fbfa2 10,92-98
+lib/services/bluesky/hostedPublic.ts
+  s_f193227df3df34::t_c2187b9a487a56 14-31,33-40,42-44,46-61,63-64
+  s_f193227df3df34::t_8f6511e21e1c60 7-10
+lib/services/timelines/getTimelineContext.ts
+  s_f193227df3df34::t_c4a4f1ed2d653b 92-93
+  s_f193227df3df34::t_8c0c1856b33da7 187-188
+lib/services/statusRouteAccess.ts
+  s_f193227df3df34::t_4c75d4843c237d 2,93-94,99-100,130-131
+lib/services/federation/hostedBlueskyFederation.test.ts
+  s_f193227df3df34::t_2c17db3d3fbfa2 6,9,23-29
+lib/services/mastodon/blueskyClientContract.test.ts
+  s_f193227df3df34::t_2c17db3d3fbfa2 36,697-703
+app/api/v1/accounts/[id]/statuses/route.ts
+  s_f193227df3df34::t_8c0c1856b33da7 233-234,309-310
+lib/services/statusAccess.test.ts
+  s_f193227df3df34::t_4e8df330cdd170 1
+  s_f193227df3df34::t_a763557d77600f 183,187-189,192-200,235-240,263-281
+  s_f193227df3df34::t_756575c0378f74 282-283
+app/api/v1/accounts/[id]/media/mergedProfile.test.ts
+  s_f193227df3df34::t_2c17db3d3fbfa2 9,55-61
+lib/services/statuses/getStatusContext.ts
+  s_f193227df3df34::t_8c0c1856b33da7 224-225,240-241
+lib/services/statusAccess.ts
+  s_f193227df3df34::t_4c75d4843c237d 2-5,60-62,68,198-199,206-208,211-213
+app/(timeline)/[actor]/getProfileData.merged.test.ts
+  s_f193227df3df34::t_2c17db3d3fbfa2 10,31-37
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_8c0c1856b33da7 617,625
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_28a8003bb4702b 1520,3123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "500f4369e73bd8ed26eba0f57671e7ff06a44e3e",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
