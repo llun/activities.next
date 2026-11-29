@@ -1,0 +1,64 @@
+app/api/v1/endorsements/route.ts
+  s_f193227df3df34::t_3234e8834faba1 67-68
+lib/services/notifications/getMastodonNotification.ts
+  s_f193227df3df34::t_3234e8834faba1 157,159-160,232-234
+lib/services/reactions/getStatusReactionList.ts
+  s_f193227df3df34::t_3234e8834faba1 69-70
+lib/database/domains/list/listQueries.test.ts
+  s_f193227df3df34::t_53c3f4d30a5a18 491-492
+lib/services/mastodon/getMastodonConversation.test.ts
+  s_f193227df3df34::t_53c3f4d30a5a18 173-174
+app/api/v1/accounts/familiar_followers/route.ts
+  s_f193227df3df34::t_1de74e249b212e 89-94
+lib/database/domains/list/queries.ts
+  s_f193227df3df34::t_3234e8834faba1 234-236
+lib/services/mastodon/blueskyClientContract.test.ts
+  s_f193227df3df34::t_1a62aa158bfbe4 8,821-851
+  s_f193227df3df34::t_23f203e13c73f4 852-853
+lib/services/notifications/getMastodonNotificationRequest.ts
+  s_f193227df3df34::t_3234e8834faba1 24-25
+app/api/v1/mutes/route.ts
+  s_f193227df3df34::t_3234e8834faba1 44-47
+app/api/v1/reports/route.ts
+  s_f193227df3df34::t_3234e8834faba1 129-130
+lib/services/mastodon/getMastodonConversation.ts
+  s_f193227df3df34::t_3234e8834faba1 28-30
+lib/services/notifications/getNotificationGroupsEnvelope.ts
+  s_f193227df3df34::t_3234e8834faba1 62-63
+app/(timeline)/messages/page.test.tsx
+  s_f193227df3df34::t_53c3f4d30a5a18 142-143
+lib/services/suggestions/getSuggestionAccounts.ts
+  s_f193227df3df34::t_3234e8834faba1 44-45
+app/api/v1/blocks/route.ts
+  s_f193227df3df34::t_3234e8834faba1 43-46
+app/api/v2/notifications/[group_key]/accounts/route.ts
+  s_f193227df3df34::t_3234e8834faba1 125-128
+app/api/v1/preferences/route.ts
+  s_f193227df3df34::t_3234e8834faba1 19-22
+app/api/v1/statuses/[id]/reblogged_by/route.ts
+  s_f193227df3df34::t_3234e8834faba1 128-129
+app/api/v1/statuses/[id]/favourited_by/route.ts
+  s_f193227df3df34::t_3234e8834faba1 114-115
+app/api/v1/accounts/[id]/endorsements/route.ts
+  s_f193227df3df34::t_3234e8834faba1 88-89
+app/api/v1/follow_requests/route.ts
+  s_f193227df3df34::t_3234e8834faba1 46-49
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_84e8dfa995a1b4 504-513
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e0b69e093cf48546edfd01c8e19f73e57416895e",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
