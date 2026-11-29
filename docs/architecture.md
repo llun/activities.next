@@ -482,6 +482,22 @@ down; the owner row never appears among the account's profiles or in Admin ›
 Accounts. See
 [Embedded Bluesky PDS](mastodon-api-compatibility.md#embedded-bluesky-pds-preview).
 
+**A fediverse post and its Bluesky copy.** A pair is derived, never stored:
+the post's posted `bluesky_crossposts` row names the copy's URI, and the
+`bluesky_records` row of that URI names the copy, an ordinary Bluesky status
+stored from the AppView. `getBlueskyPostPairs`
+(`lib/database/domains/bluesky/nativeCopies.ts`) returns the pairs either half
+of which is in a list of status ids, grouped only while the post's author
+still holds the DID the copy was posted to (the hosted or linked
+`bluesky_accounts` row of the author's owner has that DID), so an unlink, a
+relink or a split ends a pair with no rewrite. The Home sync stores the
+account's own copies (`lib/services/bluesky/nativeCopies.ts`). A copy removed
+with its post, or by its owner here, goes through `deleteBlueskyNativeCopy`,
+which writes a `bluesky_record_tombstones` row and deletes the status in one
+transaction; `upsertBlueskyPost` refuses a tombstoned URI and
+`markBlueskyCrosspostPosted` clears it, because cross-posting the same post
+again writes the same deterministic rkey. Tombstones are never pruned.
+
 #### Status Deletion & Transactional Outbox Semantics
 
 Status deletion (`deleteStatusFromUserInput`) adapts its federation queue dispatching to the configured queue backend:
