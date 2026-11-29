@@ -163,6 +163,38 @@ describe('ProfileRelationshipActions', () => {
     expect(isBlockedRelationship(relationship())).toBe(false)
   })
 
+  describe('Follow on a network the viewer cannot follow on', () => {
+    const reason = 'Link a Bluesky account in Settings to follow here'
+    const renderUnavailable = (following = false) =>
+      render(
+        <ProfileRelationshipActions
+          targetActorId="https://bsky.app/profile/did:plc:mayamayamayamayamayamaya"
+          targetHandle="maya.pds.example.com@bsky.app"
+          isLoggedIn
+          relationship={relationship({ following })}
+          followDisabledReason={reason}
+        />
+      )
+
+    it('disables Follow and names the reason under the whole row', () => {
+      renderUnavailable()
+      const follow = screen.getByRole('button', { name: 'Follow' })
+      expect(follow).toBeDisabled()
+      expect(follow).toHaveAccessibleDescription(reason)
+      expect(screen.queryByTestId('follow-action')).not.toBeInTheDocument()
+      // The line ends where the Follow, Mute and Block row ends.
+      const row = screen.getByText(reason).previousElementSibling
+      expect(row).toContainElement(follow)
+      expect(row).toContainElement(screen.getByTestId('block-action'))
+    })
+
+    it('keeps Unfollow for a viewer who already follows', () => {
+      renderUnavailable(true)
+      expect(screen.getByTestId('follow-action')).toBeInTheDocument()
+      expect(screen.queryByText(reason)).not.toBeInTheDocument()
+    })
+  })
+
   it('turns Follow off for a viewer who does not follow a moved profile', () => {
     render(
       <ProfileRelationshipActions

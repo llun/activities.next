@@ -38,24 +38,7 @@ const FollowTurnedOff: FC = () => (
   </Button>
 )
 
-const FollowUnavailable: FC<{ reason: string }> = ({ reason }) => (
-  <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
-    <Button
-      type="button"
-      disabled
-      aria-describedby="follow-unavailable-reason"
-      className="flex-shrink-0"
-    >
-      Follow
-    </Button>
-    <p
-      id="follow-unavailable-reason"
-      className="max-w-56 text-xs text-muted-foreground sm:text-right"
-    >
-      {reason}
-    </p>
-  </div>
-)
+const FOLLOW_UNAVAILABLE_REASON_ID = 'follow-unavailable-reason'
 
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
@@ -95,18 +78,31 @@ export const ProfileRelationshipActions: FC<
   const followTurnedOff =
     Boolean(targetMoved) &&
     !(relationship?.following || relationship?.requested)
+  const followUnavailable =
+    Boolean(followDisabledReason) &&
+    !isBlockedRelationship(relationship) &&
+    !(relationship?.following || relationship?.requested)
 
-  return (
+  const row = (
     <div
-      className={cn('flex shrink-0 flex-wrap gap-2 sm:flex-nowrap', className)}
+      className={cn(
+        'flex shrink-0 flex-wrap gap-2 sm:flex-nowrap',
+        !followUnavailable && className
+      )}
     >
       {!isBlockedRelationship(relationship) ? (
         <>
           {followTurnedOff ? (
             <FollowTurnedOff />
-          ) : followDisabledReason &&
-            !(relationship?.following || relationship?.requested) ? (
-            <FollowUnavailable reason={followDisabledReason} />
+          ) : followUnavailable ? (
+            <Button
+              type="button"
+              disabled
+              aria-describedby={FOLLOW_UNAVAILABLE_REASON_ID}
+              className="flex-shrink-0"
+            >
+              Follow
+            </Button>
           ) : (
             <FollowAction
               key={`follow-${targetActorId}`}
@@ -129,6 +125,24 @@ export const ProfileRelationshipActions: FC<
         isLoggedIn={isLoggedIn}
         initialRelationship={relationship}
       />
+    </div>
+  )
+  if (!followUnavailable) return row
+  // The reason sits under the whole row, ending where the row ends.
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 flex-col items-start gap-1 sm:items-end',
+        className
+      )}
+    >
+      {row}
+      <p
+        id={FOLLOW_UNAVAILABLE_REASON_ID}
+        className="text-xs text-muted-foreground sm:text-right"
+      >
+        {followDisabledReason}
+      </p>
     </div>
   )
 }
