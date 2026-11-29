@@ -189,6 +189,14 @@ describe('GET /api/v1/apps/verify_credentials', () => {
       statusCount: 0,
       lastStatusAt: null,
       publicKey: 'public-key',
+      // A token's actor is a local profile, so it has an account.
+      account: {
+        id: 'llun-account',
+        email: 'llun-account@llun.test',
+        emailVerified: true,
+        createdAt: 1,
+        updatedAt: 1
+      },
       createdAt: Date.now(),
       updatedAt: Date.now()
     })

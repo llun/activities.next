@@ -88,10 +88,13 @@ describe('GET /api/v2/search resolved remote statuses (real store-first helper)'
     await database.migrate()
     await seedDatabase(database)
     mockDatabase = database
+    // The token's user is the account that owns its actor.
+    const accountId = (await database.getActorFromId({ id: ACTOR1_ID }))!
+      .account!.id
     vi.spyOn(database, 'getOAuthAccessTokenByHash').mockImplementation(() =>
       Promise.resolve({
         clientId: 'test-client',
-        userId: ACTOR1_ID,
+        userId: accountId,
         expiresAt: Date.now() + 60_000,
         referenceId: ACTOR1_ID,
         scopes: 'read:search'

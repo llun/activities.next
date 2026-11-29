@@ -37,7 +37,15 @@ const oauthActor = {
   lastStatusAt: null,
   createdAt: 1,
   publicKey: 'public-key',
-  updatedAt: 1
+  updatedAt: 1,
+  // A token's actor is a local profile of the account it was issued to.
+  account: {
+    id: 'oauth-account',
+    email: 'oauth-account@llun.test',
+    emailVerified: true,
+    createdAt: 1,
+    updatedAt: 1
+  }
 }
 
 vi.mock('@/lib/database', () => ({

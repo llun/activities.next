@@ -196,8 +196,15 @@ describe('getActorFromEmail', () => {
     const email = `email-t-${suffix()}@actorq.test`
     const neighbourAccount = await insertAccount('email-n')
     const accountId = await insertAccount('email-t', email)
-    await insertActor('email-n', { accountId: neighbourAccount })
-    const target = await insertActor('email-t', { accountId })
+    // Local profiles: getActorFromEmail keeps to those (see isLocalActor).
+    await insertActor('email-n', {
+      accountId: neighbourAccount,
+      privateKey: 'private'
+    })
+    const target = await insertActor('email-t', {
+      accountId,
+      privateKey: 'private'
+    })
     // An actor whose id matches nothing joined: no account, no e-mail.
     await insertActor('email-none')
 
