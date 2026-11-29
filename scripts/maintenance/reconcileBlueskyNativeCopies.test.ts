@@ -1,5 +1,6 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { getPublicPosts } from '@/lib/services/bluesky/appview'
+import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import { blueskyPostId } from '@/lib/services/bluesky/records'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -10,10 +11,15 @@ import {
 } from './reconcileBlueskyNativeCopies'
 
 vi.mock('@/lib/services/bluesky/appview', () => ({ getPublicPosts: vi.fn() }))
+vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isBlueskyAllowed: vi.fn()
+}))
 
 const POST = 'app.bsky.feed.post'
 const HOSTED_DID = `did:plc:${'h'.repeat(24)}`
 const LINKED_DID = `did:plc:${'l'.repeat(24)}`
+const SUSPENDED_DID = `did:plc:${'s'.repeat(24)}`
 
 const viewOf = (uri: string) => ({
   uri,
@@ -117,6 +123,64 @@ describe('reconcileBlueskyNativeCopies', () => {
       uriOf(LINKED_DID, '3klinked'),
       viewOf(uriOf(LINKED_DID, '3klinked'))
     )
+    // A linked account has a stored session, or the Home sync skips it.
+    for (const did of [LINKED_DID, SUSPENDED_DID]) {
+      await db
+        .insertInto('bluesky_sessions')
+        .values({ did, session: 'sealed' })
+        .execute()
+    }
+
+    // A suspended profile is not synced, so its posts are not touched.
+    await database.createAccount({
+      email: `scriptsuspended@${TEST_DOMAIN}`,
+      username: 'scriptsuspended',
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: 'priv-scriptsuspended',
+      publicKey: 'pub-scriptsuspended'
+    })
+    const suspendedId = `https://${TEST_DOMAIN}/users/scriptsuspended`
+    await database.saveBlueskyAccount({
+      actorId: suspendedId,
+      did: SUSPENDED_DID,
+      handle: 'scriptsuspended.bsky.social',
+      pdsUrl: 'https://pds.example.net/',
+      authType: 'app_password',
+      domainHandle: false
+    })
+    const suspendedStatus = `${suspendedId}/statuses/3ksuspended`
+    await database.createNote({
+      id: suspendedStatus,
+      url: suspendedStatus,
+      actorId: suspendedId,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      text: 'A post'
+    })
+    await database.claimBlueskyCrosspost({
+      statusId: suspendedStatus,
+      actorId: suspendedId,
+      did: SUSPENDED_DID
+    })
+    const suspendedAttempt = await database.beginBlueskyCrosspostAttempt({
+      statusId: suspendedStatus
+    })
+    await database.markBlueskyCrosspostPosted({
+      statusId: suspendedStatus,
+      attemptId: suspendedAttempt!,
+      uri: uriOf(SUSPENDED_DID, '3ksuspended'),
+      cid: 'cid-3ksuspended'
+    })
+    appView.set(
+      uriOf(SUSPENDED_DID, '3ksuspended'),
+      viewOf(uriOf(SUSPENDED_DID, '3ksuspended'))
+    )
+    await db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', suspendedId)
+      .execute()
   })
 
   afterAll(async () => {
@@ -124,6 +188,7 @@ describe('reconcileBlueskyNativeCopies', () => {
   })
 
   beforeEach(() => {
+    vi.mocked(isBlueskyAllowed).mockReset().mockResolvedValue(true)
     vi.mocked(getPublicPosts)
       .mockReset()
       .mockImplementation(async (uris) => {
@@ -151,11 +216,41 @@ describe('reconcileBlueskyNativeCopies', () => {
     expect(() => parseArgs(['--force'])).toThrow()
   })
 
+  it('does nothing while the server does not allow Bluesky', async () => {
+    vi.mocked(isBlueskyAllowed).mockResolvedValue(false)
+    const summary = await reconcileBlueskyNativeCopies({
+      database,
+      pauseMs: 0,
+      apply: true,
+      log: () => undefined
+    })
+    expect(summary).toEqual({})
+    expect(getPublicPosts).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed AppView call for its batch and goes on, pausing between calls', async () => {
+    vi.mocked(getPublicPosts).mockRejectedValueOnce(new Error('rate limited'))
+    const started = Date.now()
+    const summary = await reconcileBlueskyNativeCopies({
+      database,
+      pauseMs: 40,
+      apply: false,
+      log: () => undefined
+    })
+    // Three calls: the first hosted batch fails, the second and the linked
+    // one answer.
+    expect(getPublicPosts).toHaveBeenCalledTimes(3)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(80)
+    expect(summary['AppView error']).toBe(25)
+    expect(summary['would store']).toBe(5)
+    expect(await statusCount()).toBe(0)
+  })
+
   it('reports without writing, stores with --apply, and changes nothing on a second run', async () => {
     const lines: string[] = []
     const dry = await reconcileBlueskyNativeCopies({
       database,
-      db,
+      pauseMs: 0,
       apply: false,
       log: (line) => lines.push(line)
     })
@@ -172,7 +267,7 @@ describe('reconcileBlueskyNativeCopies', () => {
 
     const applied = await reconcileBlueskyNativeCopies({
       database,
-      db,
+      pauseMs: 0,
       apply: true,
       log: () => undefined
     })
@@ -190,7 +285,7 @@ describe('reconcileBlueskyNativeCopies', () => {
 
     const again = await reconcileBlueskyNativeCopies({
       database,
-      db,
+      pauseMs: 0,
       apply: true,
       log: () => undefined
     })

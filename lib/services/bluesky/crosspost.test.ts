@@ -1088,6 +1088,12 @@ describe('Bluesky cross-post', () => {
         collection: 'app.bsky.feed.post',
         rkey: expectedRkey
       })
+      // A copy a sync stored meanwhile goes too, and stays gone.
+      expect(
+        await database.isBlueskyRecordTombstoned({
+          uri: postUri(expectedRkey)
+        })
+      ).toBe(true)
     })
 
     it('never retries createRecord and marks failed without deleting when the record cannot be recorded', async () => {
@@ -1233,6 +1239,10 @@ describe('Bluesky cross-post', () => {
         state: 'posted',
         uri: collidingUri
       })
+      // The other post's copy is left alone.
+      expect(
+        await database.isBlueskyRecordTombstoned({ uri: collidingUri })
+      ).toBe(false)
     })
 
     it('deletes the deterministic record best-effort when markBlueskyCrosspostPosted throws after the row is gone', async () => {

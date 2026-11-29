@@ -40,12 +40,13 @@ export const listOwnBlueskyPostUris = async (
     limit?: number
   }
 ): Promise<string[]> => {
+  if (limit !== undefined && !(limit >= 1)) return []
   if (account.authType !== 'hosted') {
-    const uris = await database.getPostedBlueskyCrosspostUris({
+    return database.getPostedBlueskyCrosspostUris({
       actorId,
+      did: account.did,
       limit
     })
-    return uris.filter((uri) => parseAtUri(uri)?.did === account.did)
   }
   const uris: string[] = []
   let cursor: string | undefined
@@ -54,15 +55,16 @@ export const listOwnBlueskyPostUris = async (
       did: account.did,
       collection: POST_COLLECTION,
       cursor,
-      limit: limit
-        ? Math.min(limit - uris.length, PDS_PAGE_SIZE)
-        : PDS_PAGE_SIZE
+      limit:
+        limit === undefined
+          ? PDS_PAGE_SIZE
+          : Math.min(limit - uris.length, PDS_PAGE_SIZE)
     })
     for (const record of page.records) {
       uris.push(`at://${account.did}/${POST_COLLECTION}/${record.rkey}`)
     }
     cursor = page.cursor
-  } while (cursor && (!limit || uris.length < limit))
+  } while (cursor && (limit === undefined || uris.length < limit))
   return uris
 }
 
@@ -161,6 +163,51 @@ export const deleteOwnBlueskyNativeCopies = async (
     logger.error({
       message: 'Failed to remove the local Bluesky copy of a post',
       actorId,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+/**
+ * Keeps the stored copies in step with writes a Bluesky app committed to a
+ * repo hosted here: a deleted post loses its copy (tombstoned) and, when it was
+ * the copy of a fediverse post of the hosting profile, that cross-post row; a
+ * post written again is no longer tombstoned. Never throws: the write is
+ * committed already.
+ */
+export const applyRepoWritesToNativeCopies = async (
+  database: Database,
+  did: string,
+  writes: { action: 'create' | 'update' | 'delete'; uri: string }[]
+): Promise<void> => {
+  const posts = writes.filter(
+    (write) => parseAtUri(write.uri)?.collection === POST_COLLECTION
+  )
+  if (posts.length === 0) return
+  try {
+    let hostingProfileId: string | null | undefined
+    for (const { action, uri } of posts) {
+      if (action !== 'delete') {
+        await database.clearBlueskyRecordTombstone({ uri })
+        continue
+      }
+      await database.deleteBlueskyNativeCopy({ uri })
+      const crosspost = await database.getBlueskyCrosspostByUri({ uri })
+      if (!crosspost) continue
+      if (hostingProfileId === undefined) {
+        const repo = await database.getPdsRepo({ did })
+        hostingProfileId = repo
+          ? await database.getBlueskyHostingProfileId({ actorId: repo.actorId })
+          : null
+      }
+      if (crosspost.actorId === hostingProfileId) {
+        await database.deleteBlueskyCrosspost({ statusId: crosspost.statusId })
+      }
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Failed to update the stored Bluesky copies after a repo write',
+      did,
       err: toLoggableError(error)
     })
   }

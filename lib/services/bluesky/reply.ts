@@ -460,7 +460,7 @@ const removeOwnPost = async (
   const crosspost = await database.getBlueskyCrosspostByUri({
     uri: record.uri
   })
-  if (crosspost) {
+  if (crosspost?.actorId === actor.id) {
     await database.deleteBlueskyCrosspost({ statusId: crosspost.statusId })
   }
 }

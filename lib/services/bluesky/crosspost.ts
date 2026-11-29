@@ -554,28 +554,33 @@ const createOrRecoverPostRecord = async (
 }
 
 // Best effort: removes a record this server created but could not keep (the
-// post was deleted while the record was being written).
+// post was deleted while the record was being written). Returns whether the
+// record is gone.
 const deleteCrosspostRecord = async (agent: BlueskyAgent, uri: string) => {
   const parsed = parseAtUri(uri)
-  if (parsed?.did !== agent.did || parsed.collection !== POST_COLLECTION) return
+  if (parsed?.did !== agent.did || parsed.collection !== POST_COLLECTION) {
+    return false
+  }
   try {
     await agent.post('com.atproto.repo.deleteRecord', {
       repo: parsed.did,
       collection: parsed.collection,
       rkey: parsed.rkey
     })
+    return true
   } catch (error) {
     if (
       error instanceof BlueskyRequestError &&
       error.error === 'RecordNotFound'
     ) {
-      return
+      return true
     }
     logger.warn({
       message: 'Could not delete a Bluesky cross-post copy',
       uri,
       err: toLoggableError(error)
     })
+    return false
   }
 }
 
@@ -652,7 +657,18 @@ const deleteUnownedCrosspostRecord = async (
     }
   }
 
-  await deleteCrosspostRecord(agent, uri)
+  if (!(await deleteCrosspostRecord(agent, uri))) return
+  // A sync may have stored the copy meanwhile; its post is gone.
+  try {
+    await database.deleteBlueskyNativeCopy({ uri })
+  } catch (error) {
+    logger.warn({
+      message: 'Could not remove the local copy of an unrecorded cross-post',
+      statusId,
+      uri,
+      err: toLoggableError(error)
+    })
+  }
 }
 
 /**

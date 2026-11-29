@@ -113,15 +113,24 @@ export interface BlueskyDatabase {
     statusIds: string[]
   }): Promise<BlueskyPostPair[]>
   /**
-   * Tombstones `uri` and deletes its stored Bluesky status, in one
-   * transaction. Returns whether a status was deleted; safe to repeat.
+   * Tombstones `uri`, then deletes its stored Bluesky status in a
+   * transaction of its own (so a failed delete keeps the tombstone). Returns
+   * whether a status was deleted; safe to repeat.
    */
   deleteBlueskyNativeCopy(params: { uri: string }): Promise<boolean>
+  /** Removes and tombstones the stored copy of every post of a hosted DID. */
+  deleteBlueskyNativeCopiesOfDid(params: { did: string }): Promise<void>
+  /** The record is live again (written again by its repo). */
+  clearBlueskyRecordTombstone(params: { uri: string }): Promise<void>
   /** `uris`, in order, less the stored and the tombstoned ones. */
   getUnstoredBlueskyPostUris(params: { uris: string[] }): Promise<string[]>
-  /** The URIs of the actor's posted cross-posts, newest first. */
+  /**
+   * The URIs of the actor's posted cross-posts to `did`, newest first; none
+   * for a limit below 1.
+   */
   getPostedBlueskyCrosspostUris(params: {
     actorId: string
+    did: string
     limit?: number
   }): Promise<string[]>
   getBlueskyRecordByStatusId(params: {

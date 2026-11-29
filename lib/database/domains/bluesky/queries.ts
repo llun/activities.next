@@ -289,7 +289,10 @@ export const upsertBlueskyPost = async (
 
   const statusId = blueskyPostId(did, rkey)
   try {
-    await inTransaction(db, async (trx) => {
+    const written = await inTransaction(db, async (trx) => {
+      // Again inside the write: the copy may have been removed since the
+      // check above.
+      if (await isBlueskyRecordTombstoned(trx, { uri })) return false
       // The note writer keeps the counters, recipients and search index the
       // same as for any other status.
       await createNoteWithResult(trx, NO_DUPLICATE_RECOVERY, {
@@ -327,8 +330,9 @@ export const upsertBlueskyPost = async (
           createdAt: createdAt + index
         })
       }
+      return true
     })
-    return { statusId, created: true }
+    return written ? { statusId, created: true } : null
   } catch (error) {
     // Inside a caller's transaction the failed statement aborted it on
     // PostgreSQL, so the error is the caller's to handle.

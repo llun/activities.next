@@ -12,11 +12,14 @@
 // stale AppView answer cannot store it again (`upsertBlueskyPost` refuses a
 // tombstoned URI). Tombstones are never pruned: one small row per removed copy.
 // shortcut: no retention sweep, add the table to one if it ever grows large.
+import { sql } from 'kysely'
+
 import type { BlueskyPostPair } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { deleteStatus } from '@/lib/database/domains/status/deletion'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 
 export const getBlueskyPostPairs = async (
   db: Db,
@@ -86,32 +89,62 @@ export const getBlueskyPostPairs = async (
 export const deleteBlueskyNativeCopy = async (
   db: Db,
   { uri }: { uri: string }
-): Promise<boolean> =>
-  inTransaction(db, async (trx) => {
-    await trx
-      .insertInto('bluesky_record_tombstones')
-      .values({ uri })
-      .onConflict((oc) => oc.column('uri').doNothing())
-      .execute()
+): Promise<boolean> => {
+  // Its own step: a failing status delete below must not take it back, so a
+  // stale AppView answer is refused while the delete is retried.
+  await db
+    .insertInto('bluesky_record_tombstones')
+    .values({ uri })
+    .onConflict((oc) => oc.column('uri').doNothing())
+    .execute()
+  return inTransaction(db, async (trx) => {
     const record = await trx
-      .deleteFrom('bluesky_records')
-      .where('uri', '=', uri)
-      .returning('statusId')
+      .selectFrom('bluesky_records')
+      .leftJoin('statuses', (join) =>
+        join
+          .onRef('statuses.id', '=', 'bluesky_records.statusId')
+          .on('statuses.network', '=', 'bluesky')
+      )
+      .select(['bluesky_records.statusId', 'statuses.actorId'])
+      .where('bluesky_records.uri', '=', uri)
       .executeTakeFirst()
     if (!record) return false
-    const status = await trx
-      .selectFrom('statuses')
-      .select('actorId')
-      .where('id', '=', record.statusId)
-      .where('network', '=', 'bluesky')
-      .executeTakeFirst()
-    if (!status) return false
+    // Without an author, deleteStatus would cascade through the replies of
+    // every actor; such a row is left alone.
+    if (!record.actorId) return false
+    await trx.deleteFrom('bluesky_records').where('uri', '=', uri).execute()
     const { deleted } = await deleteStatus(trx, {
       statusId: record.statusId,
-      actorId: status.actorId ?? undefined
+      actorId: record.actorId
     })
     return deleted
   })
+}
+
+/** Removes the stored copy of every post of a hosted DID, tombstoned. */
+export const deleteBlueskyNativeCopiesOfDid = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<void> => {
+  const rows = await db
+    .selectFrom('bluesky_records')
+    .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+    .select('bluesky_records.uri')
+    .where('statuses.actorId', '=', blueskyActorId(did))
+    .where('statuses.network', '=', 'bluesky')
+    .execute()
+  for (const { uri } of rows) await deleteBlueskyNativeCopy(db, { uri })
+}
+
+export const clearBlueskyRecordTombstone = async (
+  db: Db,
+  { uri }: { uri: string }
+): Promise<void> => {
+  await db
+    .deleteFrom('bluesky_record_tombstones')
+    .where('uri', '=', uri)
+    .execute()
+}
 
 // `uris`, in order, less those whose status is stored or that are tombstoned.
 export const getUnstoredBlueskyPostUris = async (
@@ -137,26 +170,39 @@ export const getUnstoredBlueskyPostUris = async (
   return unique.filter((uri) => !known.has(uri))
 }
 
-// The URIs of an actor's posted cross-posts, newest first.
+// The URIs of an actor's posted cross-posts to `did`, newest first. A limit
+// below 1 reads nothing.
 export const getPostedBlueskyCrosspostUris = async (
   db: Db,
-  { actorId, limit }: { actorId: string; limit?: number }
+  { actorId, did, limit }: { actorId: string; did: string; limit?: number }
 ): Promise<string[]> => {
+  if (limit !== undefined && !(limit >= 1)) return []
+  const prefix = `at://${did}/`
   const query = db
     .selectFrom('bluesky_crossposts')
     .select('uri')
     .where('actorId', '=', actorId)
     .where('state', '=', 'posted')
     .where('uri', 'is not', null)
+    // Exact prefix (a LIKE pattern would read `_` and `%` in a DID).
+    .where(
+      sql<string>`substr(${sql.ref('uri')}, 1, ${prefix.length})`,
+      '=',
+      prefix
+    )
     .orderBy('createdAt', 'desc')
     .orderBy('statusId', 'desc')
-  const rows = await (limit ? query.limit(limit) : query).execute()
+  const rows = await (
+    limit === undefined ? query : query.limit(Math.floor(limit))
+  ).execute()
   return rows.flatMap((row) => (row.uri ? [row.uri] : []))
 }
 
 export const blueskyNativeCopyQueries = {
   getBlueskyPostPairs,
   deleteBlueskyNativeCopy,
+  deleteBlueskyNativeCopiesOfDid,
+  clearBlueskyRecordTombstone,
   getUnstoredBlueskyPostUris,
   getPostedBlueskyCrosspostUris
 }

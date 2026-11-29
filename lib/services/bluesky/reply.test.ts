@@ -843,6 +843,35 @@ describe('Bluesky reply & delete service', () => {
       expect(await database.getStatus({ statusId: localId })).not.toBeNull()
     })
 
+    it("keeps another profile's cross-post row of the same uri", async () => {
+      const otherId = 'https://other.test/users/someone-else'
+      const localId = `${otherId}/statuses/not-mine`
+      await database.claimBlueskyCrosspost({
+        statusId: localId,
+        actorId: otherId,
+        did: OWN_DID
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: localId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: localId,
+        attemptId: attemptId!,
+        uri: REPLY_URI,
+        cid: REPLY_CID
+      })
+      const ownStatusId = await storeOwnPost()
+      post.mockResolvedValue({})
+
+      await deleteOwnBlueskyPost(database, actor, ownStatusId)
+
+      expect(await database.getStatus({ statusId: ownStatusId })).toBeNull()
+      expect(
+        await database.getBlueskyCrosspost({ statusId: localId })
+      ).not.toBeNull()
+      await database.deleteBlueskyCrosspost({ statusId: localId })
+    })
+
     it('tolerates RecordNotFound from the PDS and still deletes the local row', async () => {
       const ownStatusId = await storeOwnPost()
       post.mockRejectedValue(

@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
+import { applyRepoWritesToNativeCopies } from '@/lib/services/bluesky/nativeCopies'
 
 import { withSession } from './accountXrpc'
 import { getPdsBearerToken, pdsAuthErrorResponse } from './bearerAuth'
@@ -243,6 +244,9 @@ export const handleCreateRecord = writeHandler(
       record: body.record,
       swapCommit: body.swapCommit
     })
+    await applyRepoWritesToNativeCopies(database, did, [
+      { action: 'create', uri }
+    ])
     return xrpcJsonResponse({ uri, cid, commit, validationStatus })
   }
 )
@@ -261,6 +265,11 @@ export const handlePutRecord = writeHandler(
       swapCommit: body.swapCommit,
       swapRecord: body.swapRecord
     })
+    if (commit) {
+      await applyRepoWritesToNativeCopies(database, did, [
+        { action: 'update', uri }
+      ])
+    }
     return xrpcJsonResponse({
       uri,
       cid,
@@ -285,6 +294,14 @@ export const handleDeleteRecord = writeHandler(
       swapCommit: body.swapCommit,
       swapRecord: body.swapRecord
     })
+    if (commit) {
+      await applyRepoWritesToNativeCopies(database, did, [
+        {
+          action: 'delete',
+          uri: `at://${did}/${body.collection}/${body.rkey}`
+        }
+      ])
+    }
     return xrpcJsonResponse(commit ? { commit } : {})
   }
 )
@@ -340,6 +357,18 @@ export const handleApplyWrites = writeHandler(
       writes,
       swapCommit: body.swapCommit
     })
+    await applyRepoWritesToNativeCopies(
+      database,
+      did,
+      results.map((result, index) =>
+        result.action === 'delete'
+          ? {
+              action: 'delete',
+              uri: `at://${did}/${writes[index].collection}/${writes[index].rkey}`
+            }
+          : { action: result.action, uri: result.uri }
+      )
+    )
     return xrpcJsonResponse({
       commit,
       results: results.map((result, index) =>

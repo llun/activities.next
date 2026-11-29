@@ -1,4 +1,10 @@
+import type { KyselyPlugin, RootOperationNode } from 'kysely'
+
+import { deleteBlueskyNativeCopy } from '@/lib/database/domains/bluesky/nativeCopies'
+import { upsertBlueskyPost } from '@/lib/database/domains/bluesky/queries'
+import { getCounterValue } from '@/lib/database/kysely/counter'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { CounterKey } from '@/lib/database/utils/counter'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -366,13 +372,201 @@ describe('Bluesky native copies', () => {
       const newer = await crosspost(actorId, did, '3kpostednewer', {
         stored: false
       })
+      // The newest one went to a DID the account no longer holds.
+      await crosspost(actorId, didOf('postedlistold'), '3kpostedforeign', {
+        stored: false
+      })
 
-      expect(await database.getPostedBlueskyCrosspostUris({ actorId })).toEqual(
-        [newer.uri, older.uri]
+      expect(
+        await database.getPostedBlueskyCrosspostUris({ actorId, did })
+      ).toEqual([newer.uri, older.uri])
+      expect(
+        await database.getPostedBlueskyCrosspostUris({ actorId, did, limit: 1 })
+      ).toEqual([newer.uri])
+      // Never an unbounded read for a limit below 1 (SQLite reads LIMIT -1
+      // as no limit).
+      for (const limit of [0, -1]) {
+        expect(
+          await database.getPostedBlueskyCrosspostUris({ actorId, did, limit })
+        ).toEqual([])
+      }
+    })
+  })
+
+  describe('removal', () => {
+    // A plugin that throws on the first statement `matches`, or blanks the
+    // rows of the first one `blanks`, to stand in for a failure or a race.
+    const tamper = ({
+      throws,
+      blanks
+    }: {
+      throws?: (node: RootOperationNode) => boolean
+      blanks?: (node: RootOperationNode) => boolean
+    }): KyselyPlugin => {
+      const blanked = new Set<unknown>()
+      let done = false
+      return {
+        transformQuery: ({ node, queryId }) => {
+          if (!done && throws?.(node)) {
+            done = true
+            throw new Error('statement failed')
+          }
+          if (!done && blanks?.(node)) {
+            done = true
+            blanked.add(queryId)
+          }
+          return node
+        },
+        transformResult: async ({ result, queryId }) =>
+          blanked.has(queryId) ? { ...result, rows: [] } : result
+      }
+    }
+    const touches = (node: RootOperationNode, kind: string, table: string) =>
+      node.kind === kind && JSON.stringify(node).includes(`"${table}"`)
+
+    it('keeps the tombstone when the status delete fails', async () => {
+      const { actorId, did } = await linkedProfile('removalfails')
+      const pair = await crosspost(actorId, did, '3kremovalfails')
+      const failing = db.withPlugin(
+        tamper({
+          throws: (node) => touches(node, 'DeleteQueryNode', 'bluesky_records')
+        })
+      )
+
+      await expect(
+        deleteBlueskyNativeCopy(failing, { uri: pair.uri })
+      ).rejects.toThrow('statement failed')
+
+      expect(await database.isBlueskyRecordTombstoned({ uri: pair.uri })).toBe(
+        true
       )
       expect(
-        await database.getPostedBlueskyCrosspostUris({ actorId, limit: 1 })
-      ).toEqual([newer.uri])
+        await database.getStatus({ statusId: pair.blueskyStatusId! })
+      ).not.toBeNull()
+      expect(await database.deleteBlueskyNativeCopy({ uri: pair.uri })).toBe(
+        true
+      )
+    })
+
+    it('leaves a stored post without an author alone', async () => {
+      const did = didOf('noauthor')
+      const statusId = blueskyPostId(did, '3knoauthor')
+      const uri = `at://${did}/app.bsky.feed.post/3knoauthor`
+      await db
+        .insertInto('statuses')
+        .values({
+          id: statusId,
+          url: statusId,
+          type: 'Note',
+          network: 'bluesky'
+        })
+        .execute()
+      await db
+        .insertInto('bluesky_records')
+        .values({ statusId, uri, cid: 'cid-noauthor' })
+        .execute()
+
+      expect(await database.deleteBlueskyNativeCopy({ uri })).toBe(false)
+      expect(
+        await db
+          .selectFrom('statuses')
+          .select('id')
+          .where('id', '=', statusId)
+          .executeTakeFirst()
+      ).toEqual({ id: statusId })
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(true)
+    })
+
+    it('refuses a copy tombstoned while it was being stored', async () => {
+      const did = didOf('storerace')
+      const uri = `at://${did}/app.bsky.feed.post/3kstorerace`
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: 'storerace.bsky.social'
+      })) as string
+      await database.deleteBlueskyNativeCopy({ uri })
+      // The fast-path check misses the tombstone, as if it landed just after.
+      const racing = db.withPlugin(
+        tamper({
+          blanks: (node) =>
+            touches(node, 'SelectQueryNode', 'bluesky_record_tombstones')
+        })
+      )
+
+      expect(
+        await upsertBlueskyPost(racing, {
+          uri,
+          cid: 'cid-storerace',
+          did,
+          rkey: '3kstorerace',
+          actorId: owner,
+          text: '<p>late</p>',
+          createdAt: Date.now(),
+          attachments: []
+        })
+      ).toBeNull()
+      expect(await database.getBlueskyRecordByUri({ uri })).toBeNull()
+    })
+
+    it('removes the copies of a purged profile: its hosted posts and its cross-posts to a DID it holds', async () => {
+      const hosted = await hostedProfile('purgehosted')
+      const hostedPair = await crosspost(
+        hosted.actorId,
+        hosted.did,
+        '3kpurgehosted'
+      )
+      const linked = await linkedProfile('purgelinked')
+      const linkedPair = await crosspost(
+        linked.actorId,
+        linked.did,
+        '3kpurgelinked'
+      )
+      // A copy on a DID the profile no longer holds is someone else's now.
+      const stale = await crosspost(
+        linked.actorId,
+        didOf('purgelinkedold'),
+        '3kpurgestale'
+      )
+
+      await database.deleteActorData({ actorId: hosted.actorId })
+      await database.deleteActorData({ actorId: linked.actorId })
+
+      for (const pair of [hostedPair, linkedPair]) {
+        expect(
+          await database.getStatus({ statusId: pair.blueskyStatusId! })
+        ).toBeNull()
+        expect(
+          await database.isBlueskyRecordTombstoned({ uri: pair.uri })
+        ).toBe(true)
+      }
+      expect(
+        await database.getStatus({ statusId: stale.blueskyStatusId! })
+      ).not.toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: stale.uri })).toBe(
+        false
+      )
+    })
+
+    it('removes the posts of a purged Bluesky owner, counted once', async () => {
+      const { actorId, did } = await hostedProfile('purgeowner')
+      const pair = await crosspost(actorId, did, '3kpurgeowner')
+      const owner = blueskyActorId(did)
+      const before = await getCounterValue(
+        db,
+        CounterKey.serviceTotalStatuses()
+      )
+
+      await database.deleteActorData({ actorId: owner })
+
+      expect(
+        await database.getStatus({ statusId: pair.blueskyStatusId! })
+      ).toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: pair.uri })).toBe(
+        true
+      )
+      expect(await getCounterValue(db, CounterKey.serviceTotalStatuses())).toBe(
+        before - 1
+      )
     })
   })
 })

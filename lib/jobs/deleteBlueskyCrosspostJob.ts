@@ -87,6 +87,8 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
           error instanceof BlueskyRequestError &&
           (error.error === 'RecordNotFound' || error.status === 404)
         ) {
+          // Gone already (an earlier run deleted it, then failed here).
+          await database.deleteBlueskyNativeCopy({ uri })
           return
         }
         throw error

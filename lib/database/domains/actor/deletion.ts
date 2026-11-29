@@ -2,6 +2,10 @@ import { sql } from 'kysely'
 
 import { deleteAccountImportsForActor } from '@/lib/database/domains/accountImport/queries'
 import type { DeleteActorDataParams } from '@/lib/database/domains/actor/types'
+import {
+  deleteBlueskyNativeCopiesOfDid,
+  deleteBlueskyNativeCopy
+} from '@/lib/database/domains/bluesky/nativeCopies'
 import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import {
   deletePdsRepoContent,
@@ -66,6 +70,42 @@ export const deleteActorData = async (
     const isLocalProfile = Boolean(
       persistedActor?.accountId && persistedActor.privateKey
     )
+
+    // The stored Bluesky copies go too, tombstoned so no later sync stores
+    // them again: every post of a hosted DID, and the copy of each cross-post
+    // posted to a DID the actor still holds (bluesky/nativeCopies.ts). First,
+    // while the statuses and the account rows are still there.
+    const copyMerge = await trx
+      .selectFrom('bluesky_profile_merges')
+      .select('blueskyActorId')
+      .where('apActorId', '=', actorId)
+      .executeTakeFirst()
+    const copyOwnerIds = copyMerge
+      ? [actorId, copyMerge.blueskyActorId]
+      : [actorId]
+    const ownedRepos = await trx
+      .selectFrom('pds_repos')
+      .select('did')
+      .where('actorId', 'in', copyOwnerIds)
+      .execute()
+    for (const { did } of ownedRepos) {
+      await deleteBlueskyNativeCopiesOfDid(trx, { did })
+    }
+    const crosspostCopies = await trx
+      .selectFrom('bluesky_crossposts')
+      .innerJoin(
+        'bluesky_accounts',
+        'bluesky_accounts.did',
+        'bluesky_crossposts.did'
+      )
+      .select('bluesky_crossposts.uri')
+      .where('bluesky_crossposts.actorId', '=', actorId)
+      .where('bluesky_crossposts.state', '=', 'posted')
+      .where('bluesky_accounts.actorId', 'in', copyOwnerIds)
+      .execute()
+    for (const { uri } of crosspostCopies) {
+      if (uri) await deleteBlueskyNativeCopy(trx, { uri })
+    }
 
     const actorStatuses = await trx
       .selectFrom('statuses')

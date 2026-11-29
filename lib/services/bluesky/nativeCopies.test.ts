@@ -10,7 +10,10 @@ import {
   getBlueskyAgent
 } from '@/lib/services/bluesky/agent'
 import { getPublicPosts } from '@/lib/services/bluesky/appview'
-import { reconcileOwnBlueskyPosts } from '@/lib/services/bluesky/nativeCopies'
+import {
+  listOwnBlueskyPostUris,
+  reconcileOwnBlueskyPosts
+} from '@/lib/services/bluesky/nativeCopies'
 import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import {
   blueskyPostId,
@@ -320,6 +323,28 @@ describe('own Bluesky posts as native copies', () => {
       expect(await database.getBlueskyRecordByUri({ uri: extra })).toBeNull()
     })
 
+    it('lists nothing for a limit below 1', async () => {
+      const hosted = await hostedProfile('limithosted')
+      await addRepoPost(hosted.did, '3klimit')
+      const linked = await linkedProfile('limitlinked')
+      await crosspostedPost(linked.actor, linked.did, linked.handle, '3klimitl')
+      for (const { actor, did } of [hosted, linked]) {
+        const account = (await database.getBlueskyAccount({
+          actorId: actor.id
+        }))!
+        expect(account.did).toBe(did)
+        for (const limit of [0, -1]) {
+          expect(
+            await listOwnBlueskyPostUris(database, {
+              actorId: actor.id,
+              account,
+              limit
+            })
+          ).toEqual([])
+        }
+      }
+    })
+
     it('never throws', async () => {
       const { actor, did, handle } = await linkedProfile('reconfails')
       await crosspostedPost(actor, did, handle, '3krecfails')
@@ -457,6 +482,35 @@ describe('own Bluesky posts as native copies', () => {
           await database.isBlueskyRecordTombstoned({ uri: pair.uri })
         ).toBe(true)
       }
+    })
+
+    it('removes the narrowed copy before publishing, so a failed publish still leaves it gone', async () => {
+      const queue = {
+        publish: vi.fn().mockRejectedValue(new Error('queue down'))
+      }
+      vi.mocked(getQueue).mockReturnValue(queue as never)
+      vi.mocked(getConfig).mockReturnValue({ ...getConfig(), queue: undefined })
+      const { actor, did, handle } = await linkedProfile('publishfails')
+      const pair = await crosspostedPost(actor, did, handle, '3kpubfails')
+      await reconcileOwnBlueskyPosts(database, actor)
+
+      await updateNoteVisibilityFromUserInput({
+        statusId: pair.statusId,
+        currentActor: actor,
+        visibility: 'private',
+        database,
+        publish: false
+      })
+
+      expect(queue.publish).toHaveBeenCalled()
+      expect(await database.getStatus({ statusId: pair.copyId })).toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: pair.uri })).toBe(
+        true
+      )
+      // The row stays for a later delete to retry the remote copy.
+      expect(
+        await database.getBlueskyCrosspost({ statusId: pair.statusId })
+      ).not.toBeNull()
     })
 
     it('leaves the copy of an unlinked account alone, and the job deletes nothing', async () => {

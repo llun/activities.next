@@ -115,6 +115,7 @@ const ALLOWED_USERNAMES = [
   'hosted-recovery',
   'hosted-badrecovery',
   'hosted-delete',
+  'hosted-delete-copies',
   'hosted-recreate',
   'hosted-moderation',
   'hosted-actordelete',
@@ -773,6 +774,30 @@ describe('hosted Bluesky accounts', () => {
     ).toBe(1)
     expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
     expect(await database.listPdsEvents({ did: repo!.did })).toEqual([])
+  })
+
+  it('removes and tombstones the stored posts of the deleted account', async () => {
+    const actor = await createActor('hosted-delete-copies')
+    const handle = pdsHandle('hosted-delete-copies')
+    await createHostedBlueskyAccount({ database, actor, handle })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    const owner = `https://bsky.app/profile/${did}`
+    const uri = `at://${did}/app.bsky.feed.post/3kgone`
+    const stored = (await database.upsertBlueskyPost({
+      uri,
+      cid: 'cid-3kgone',
+      did,
+      rkey: '3kgone',
+      actorId: owner,
+      text: '<p>gone</p>',
+      createdAt: Date.now(),
+      attachments: []
+    }))!
+
+    await deleteHostedBlueskyAccount({ database, actor, confirmHandle: handle })
+
+    expect(await database.getStatus({ statusId: stored.statusId })).toBeNull()
+    expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(true)
   })
 
   it('sends #account events for moderation suspend and unsuspend', async () => {

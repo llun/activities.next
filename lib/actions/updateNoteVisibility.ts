@@ -125,6 +125,11 @@ const removeBlueskyCrosspost = async (
       statusId
     })
     if (!result) return
+    // Before publishing, as deleteStatus does: the copy leaves here at once.
+    await deleteOwnBlueskyNativeCopies(database, {
+      actorId,
+      crossposts: [result.crosspost]
+    })
 
     const message = buildDeleteMessage(result.crosspost)
     if (!message) {
@@ -147,10 +152,6 @@ const removeBlueskyCrosspost = async (
     if (!result.deleted) {
       await database.deleteBlueskyCrosspost({ statusId })
     }
-    await deleteOwnBlueskyNativeCopies(database, {
-      actorId,
-      crossposts: [result.crosspost]
-    })
   } catch (error) {
     logger.error(
       { statusId, actorId, err: toLoggableError(error) },

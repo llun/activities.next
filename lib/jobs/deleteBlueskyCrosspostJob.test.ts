@@ -145,7 +145,11 @@ describe('deleteBlueskyCrosspostJob', () => {
     get.mockResolvedValueOnce({ uri, cid: 'bafycid' })
     await run(uri, { expectedCreatedAt })
 
-    // RecordNotFound -> done without deleting.
+    // The three above leave a record that is not ours: no local delete.
+    expect(database.deleteBlueskyNativeCopy).not.toHaveBeenCalled()
+
+    // RecordNotFound -> done without deleting, but the local copy goes (a
+    // retry after a run that deleted the record and failed here).
     get.mockRejectedValueOnce(
       new BlueskyRequestError(
         'com.atproto.repo.getRecord',
@@ -154,6 +158,7 @@ describe('deleteBlueskyCrosspostJob', () => {
       )
     )
     await expect(run(uri, { expectedCreatedAt })).resolves.toBeUndefined()
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalledWith({ uri })
 
     // 404 -> done without deleting.
     get.mockRejectedValueOnce(
