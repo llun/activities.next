@@ -474,7 +474,7 @@ docker run -p 3000:3000 \
 
 #### Production routing: the PDS gateway
 
-A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
+A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. Give that role `SELECT` on every table the public reads and the firehose read, `bluesky_profile_merges` included: a repo's status is read through it (the hosted account's owner and its merged profile), and a missing grant fails those reads. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
 
 Set the same `ACTIVITIES_PDS_GATEWAY_SECRET` (at least 32 characters, for example `openssl rand -hex 32`; never commit or log it) on the web app, and have the gateway, on each request it forwards:
 
@@ -496,20 +496,24 @@ The owner can move a hosted account to another PDS from the same card. They ente
 
 #### Upgrading hosted Bluesky accounts to account-owned identities
 
-The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification. Upgrade from the release that adds `bluesky_profile_merges` (it reads both shapes), never from an older one.
+The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification.
 
-That previous release still writes the old shape: its profile deletion and hosted-account delete look the account up under the profile, so on migrated data its deletion would leave the Bluesky actor's live repo behind for good and its delete would leave a stale merge row, and a write that lands while `yarn migrate` runs can be stranded or make the migration fail. So the previous image must not act on the data while, or after, the migration runs. Run the snapshot script from the new release's code. On an instance with hosted accounts:
+The release that ships it runs safely on data that is not migrated yet: its readers fall back to the profile when no merge row exists, and `up` skips a repo already on a Bluesky actor, so accounts created after the deploy are left as they are. The release before it is not safe on migrated data: its profile deletion and hosted-account delete look the account up under the profile, so on migrated data its deletion would leave the Bluesky actor's live repo behind for good and its delete would leave a stale merge row. Upgrade only from the release that adds `bluesky_profile_merges`, and only once that release runs on every runner (the web app, the queue workers and any standalone `pds-server.js`).
 
-1. Take a database backup.
-2. Stop the previous image, or at least its queue worker and the actor-deletion sweep, together with everything that acts on the hosted accounts: Home and notification syncs, cross-posts, app sign-ins and app writes.
-3. Make sure no Bluesky cross-post is queued (no `bluesky_crossposts` row in state `pending`, and no queued cross-post job).
-4. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
-5. Run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
-6. Save the snapshot again as `after.json` and `diff before.json after.json`. Only `ownership` (`profile` → `bluesky`, or `bluesky-no-account-row` for an account whose row was never written, which the Settings card writes later) and, for a Bluesky actor row the migration created, `blueskyActorPublicId` (`null` → an id) may change. Anything that still ran between the two snapshots shows up as well: `lastSyncedAt` and `notificationsSeenAt`, the `home` and `notifications` digests, the `pds_*` counts, `maxEventSeq`, `rootCid` and `rev`.
-7. Start the new release.
-8. Run `yarn search:reindex`: the migration writes no search document for the Bluesky actor rows it creates, nor for a row that gave up its handle to one of them.
+On a platform that deploys the new release before migrations run, and with hosted accounts on the instance:
 
-To roll back, run `yarn migrate:down` with the new release before starting the previous image. It moves every merged account back to its profile, including accounts created since; the Bluesky actor rows it created stay, without an account, and a row that gave up its handle keeps its DID as username until a sync stores its profile again. To go back past the release that added `bluesky_profile_merges`, run `yarn migrate:down` a second time to drop the empty table.
+1. Deploy the new release.
+2. Confirm that no instance of the previous release serves or runs jobs anywhere, a standalone `pds-server.js` included.
+3. Quiesce background work: pause the job queue so Home and notification syncs, cross-posts and actor deletions do not run, and keep Bluesky apps from signing in or writing to the hosted accounts.
+4. Take a database backup.
+5. Check that no cross-post is in flight: `select count(*) from bluesky_crossposts where state in ('pending', 'posting')` answers `0`.
+6. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
+7. Run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
+8. Save the snapshot again as `after.json` and `diff before.json after.json`. Only these may change: `ownership` (`profile` → `bluesky`, or `bluesky-no-account-row` for an account whose row was never written, which the Settings card writes later; `tombstone keyed <profile id>` → `tombstone` for a deleted repo still keyed by its profile) and, for a Bluesky actor row the migration created, `blueskyActorPublicId` (`null` → an id). Anything that still ran between the two snapshots shows up as well: `lastSyncedAt` and `notificationsSeenAt`, the `home` and `notifications` digests, the `pds_*` counts, `maxEventSeq`, `rootCid` and `rev`.
+9. Resume the job queue.
+10. Run `yarn search:reindex`: the migration writes no search document for the Bluesky actor rows it creates, nor for a row that gave up its handle to one of them.
+
+To roll back, run `yarn migrate:down` while only the new release serves, then roll the release back. `down` moves every merged account back to its profile, including accounts created since; the Bluesky actor rows it created stay, without an account, and a row that gave up its handle keeps its DID as username until a sync stores its profile again. To go back past the release that added `bluesky_profile_merges`, run `yarn migrate:down` a second time to drop the empty table.
 
 ### Public Endpoint Protection
 
