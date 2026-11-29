@@ -5,6 +5,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { getPublicAuthorFeed } from '@/lib/services/bluesky/appview'
 import { blueskyPostId } from '@/lib/services/bluesky/records'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
 import { statusPublicId } from '@/lib/stub/publicIds'
@@ -73,7 +74,7 @@ const createRequest = (
   )
 
 describe('GET /api/v1/accounts/[id]/statuses', () => {
-  const { database, prepare } = createTestDatabase()
+  const { database, db, prepare } = createTestDatabase()
 
   let localActorCounter = 0
   const createLocalActor = async (prefix = 'account') => {
@@ -1271,6 +1272,35 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
       } finally {
         await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
       }
+    })
+
+    // An account-owned Bluesky actor answers exactly as an unowned one: 404
+    // signed out, its stored posts and no live fetch signed in.
+    it('serves an account-owned Bluesky account as any Bluesky account', async () => {
+      const owner = await database.getActorFromId({ id: ACTOR1_ID })
+      const owned = await storeOwnedBlueskyActor(database, db, {
+        key: 'statusesowned',
+        accountId: owner!.account!.id
+      })
+      const get = () =>
+        GET(
+          new NextRequest(
+            `https://llun.test/api/v1/accounts/${urlToId(owned.actorId)}/statuses`
+          ),
+          { params: Promise.resolve({ id: urlToId(owned.actorId) }) }
+        )
+
+      mockGetServerSession.mockResolvedValue(null)
+      expect((await get()).status).toBe(404)
+
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor1.email }
+      })
+      const response = await get()
+      expect(response.status).toBe(200)
+      const data = (await response.json()) as Array<{ uri: string }>
+      expect(data.map((status) => status.uri)).toEqual([owned.statusId])
+      expect(mockGetRemoteActorStatuses).not.toHaveBeenCalled()
     })
 
     it('does not serve a Bluesky account to a signed-out viewer', async () => {

@@ -19,6 +19,7 @@ import {
 } from '@/lib/services/pds/blobStorage'
 import { getQueue } from '@/lib/services/queue'
 import { mockRequests } from '@/lib/stub/activities'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_SHARED_INBOX, seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
 import { FollowStatus } from '@/lib/types/domain/follow'
@@ -93,7 +94,7 @@ const loggedCalls = () =>
   ])
 
 describe('deleteActorJob', () => {
-  const { database, prepare } = createTestDatabase()
+  const { database, db, prepare } = createTestDatabase()
 
   beforeAll(async () => {
     await prepare()
@@ -348,6 +349,61 @@ describe('deleteActorJob', () => {
         actorId: otherActorId
       })
     ).toMatchObject({ id: otherImportId, status: 'queued' })
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  // A hosted Bluesky identity's row carries its owner's accountId, but it is
+  // not one of the account's profiles: deleting it (an admin purging it from
+  // the remote list) e-mails nobody and leaves the account's exports alone,
+  // even when the account has no profile left.
+  it('neither e-mails the owner nor purges exports for an account-owned Bluesky actor', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'delete-owned-'))
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'test.social',
+      email: { serviceFromAddress: 'noreply@test.social' },
+      mediaStorage: { type: MediaStorageType.LocalFile, path: root }
+    } as unknown as ReturnType<typeof getConfig>)
+    const username = `delete-owned-${Date.now()}`
+    const localId = `https://test.social/users/${username}`
+    await database.createAccount({
+      email: `${username}@test.social`,
+      username,
+      domain: 'test.social',
+      passwordHash: 'hash',
+      privateKey: 'privateKey-owned',
+      publicKey: 'publicKey-owned'
+    })
+    const accountId = (await database.getActorFromId({ id: localId }))!.account!
+      .id
+    const archiveId = crypto.randomUUID()
+    await database.createAccountArchive({
+      id: archiveId,
+      accountId,
+      options: { stripExactLocations: false, drafts: false }
+    })
+    const owned = await storeOwnedBlueskyActor(database, db, {
+      key: 'deleteowned',
+      accountId
+    })
+    // The account's only profile is already gone.
+    await db.deleteFrom('actors').where('id', '=', localId).execute()
+
+    await database.scheduleActorDeletion({
+      actorId: owned.actorId,
+      scheduledAt: null
+    })
+    await deleteActorJob(database, {
+      id: `delete-job-owned-${username}`,
+      name: DELETE_ACTOR_JOB_NAME,
+      data: { actorId: owned.actorId }
+    })
+
+    expect(await database.getActorFromId({ id: owned.actorId })).toBeNull()
+    const { sendMail } = await vi.importMock<
+      typeof import('@/lib/services/email')
+    >('@/lib/services/email')
+    expect(sendMail).not.toHaveBeenCalled()
+    expect(await database.getAccountArchive({ id: archiveId })).not.toBeNull()
     await fs.rm(root, { recursive: true, force: true })
   })
 

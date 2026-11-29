@@ -48,7 +48,7 @@ import {
 import { Status, StatusType } from '@/lib/types/domain/status'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 import { getActorProfileFields } from '@/lib/utils/activitypubActor'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 import { getPersonFromActor } from '@/lib/utils/getPersonFromActor'
 import { logger } from '@/lib/utils/logger'
@@ -151,7 +151,7 @@ const findLocalProfileActor = async (
     username,
     domain
   })
-  return persistedActor?.account ? persistedActor : null
+  return isLocalAccountActor(persistedActor) ? persistedActor : null
 }
 
 export const getProfileData = async (
@@ -635,7 +635,8 @@ const getRemoteProfileData = async (
   // instance still lands here, and a local row's key, inboxes, profile and
   // counters are owned by its account, not by whatever a fetch returned.
   // Mirrors recordActorIfNeeded's "Don't update local actor".
-  const isLocalActor = Boolean(storedActor?.privateKey || storedActor?.account)
+  const isLocalActor =
+    Boolean(storedActor?.privateKey) || isLocalAccountActor(storedActor)
   // The WebFinger `self` link is not bound to the handle's domain (split-domain
   // deployments need it unbound), so it can name ANY URL — a same-origin user
   // upload whose JSON claims another actor's id with its own key and inbox.

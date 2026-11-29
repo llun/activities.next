@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { getTestSQLDatabaseWithInstance } from '@/lib/database/testUtils'
 import { FEDERATION_SIGNING_ACTOR_USERNAME } from '@/lib/services/federation/instanceActor'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -25,7 +26,9 @@ vi.mock('@/lib/config', async () => {
     getConfig: () => ({
       host: TEST_DOMAIN,
       allowActorDomains: ['actor.llun.test'],
-      trustedHosts: ['llun.test'],
+      // bsky.app is trusted only so the owned-Bluesky-actor case below can ask
+      // on the one host where its row's domain would match.
+      trustedHosts: ['llun.test', 'bsky.app'],
       secretPhase: MOCK_SECRET_PHASES
     })
   }
@@ -481,6 +484,29 @@ describe('OnlyLocalUserGuard', () => {
       expect(response.status).toBe(404)
       expect(mockHandler).not.toHaveBeenCalled()
     })
+  })
+
+  // A hosted Bluesky identity's row carries its owner's accountId, but it is a
+  // Bluesky actor: it has no ActivityPub surface here on any host.
+  it('returns 404 for an account-owned Bluesky actor on every served host', async () => {
+    const owner = await database.getActorFromUsername({
+      username: seedActor1.username,
+      domain: seedActor1.domain
+    })
+    const owned = await storeOwnedBlueskyActor(database, db, {
+      key: 'guardowned',
+      accountId: owner!.account!.id
+    })
+    const guard = OnlyLocalUserGuard(mockHandler, {
+      allowFederationSigningActor: true
+    })
+    for (const host of [TEST_DOMAIN, 'llun.test', 'bsky.app']) {
+      const response = await guard(createRequest(host), {
+        params: Promise.resolve({ username: owned.username })
+      })
+      expect(response.status).toBe(404)
+    }
+    expect(mockHandler).not.toHaveBeenCalled()
   })
 
   describe('with invalid user', () => {

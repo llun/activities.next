@@ -1293,7 +1293,7 @@ describe('deleteActorData', () => {
       deleteActorData(db(), { actorId: actor.id })
     )
     expect(statements[1].sql).toMatch(
-      /^select "accountId" from "actors" where "id" = (\?|\$1) limit (\?|\$2)$/
+      /^select "accountId", "privateKey" from "actors" where "id" = (\?|\$1) limit (\?|\$2)$/
     )
     expect(statements[1].bindings).toEqual([actor.id, 1])
   })

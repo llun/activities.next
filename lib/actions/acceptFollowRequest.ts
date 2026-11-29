@@ -11,6 +11,7 @@ import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotific
 import { getQueue } from '@/lib/services/queue'
 import { NotificationType } from '@/lib/types/database/operations'
 import { FollowStatus } from '@/lib/types/domain/follow'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -84,7 +85,12 @@ export const acceptFollowRequest = async ({
     database.getActorFromId({ id: follow.targetActorId })
   ])
 
-  if (!silent && !wasAlreadyAccepted && actor && targetActor?.account) {
+  if (
+    !silent &&
+    !wasAlreadyAccepted &&
+    actor &&
+    isLocalAccountActor(targetActor)
+  ) {
     sendNotificationAlerts({
       database,
       actorId: targetActor.id,
@@ -114,7 +120,7 @@ export const acceptFollowRequest = async ({
   // Dedup id is per follow row (#backfill suffix keeps it clear of every
   // other job's id space; an Accept redelivery dedups, and the job is
   // safe against repeated execution anyway).
-  if (actor?.account) {
+  if (isLocalAccountActor(actor)) {
     getQueue()
       .publish({
         id: getHashFromString(`${follow.id}#backfill`),

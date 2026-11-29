@@ -1,3 +1,4 @@
+import type { Db } from '@/lib/database/kysely'
 import type { Database } from '@/lib/database/types'
 
 // Stores a Bluesky account and one of its posts the way the Home sync does,
@@ -24,4 +25,22 @@ export const storeBlueskyPost = async (database: Database, key: string) => {
     attachments: []
   })
   return { actorId, statusId }
+}
+
+// The same Bluesky actor and post, with the actor row owned by `accountId`:
+// the shape a hosted account's Bluesky identity takes, an account-backed row
+// that is still a Bluesky actor and never a local profile (see
+// `isLocalAccountActor`).
+export const storeOwnedBlueskyActor = async (
+  database: Database,
+  db: Db,
+  { key, accountId }: { key: string; accountId: string }
+) => {
+  const stored = await storeBlueskyPost(database, key)
+  await db
+    .updateTable('actors')
+    .set({ accountId })
+    .where('id', '=', stored.actorId)
+    .execute()
+  return { ...stored, username: `${key.toLowerCase()}.bsky.social` }
 }

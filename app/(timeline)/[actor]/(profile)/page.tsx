@@ -42,7 +42,7 @@ import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import { getMastodonFeaturedTag } from '@/lib/services/mastodon/getMastodonFeaturedTag'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cn } from '@/lib/utils'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
 
 interface Props {
@@ -385,12 +385,12 @@ const Page: FC<Props> = async ({ params }) => {
             }
             href={
               movedTarget
-                ? movedTarget.account
+                ? isLocalAccountActor(movedTarget)
                   ? `/@${movedTarget.username}@${movedTarget.domain}`
                   : movedTarget.id
                 : null
             }
-            external={Boolean(movedTarget && !movedTarget.account)}
+            external={Boolean(movedTarget && !isLocalAccountActor(movedTarget))}
             isOwner={isCurrentUser}
             isRedirect={movedKind === 'redirect'}
           />

@@ -6,6 +6,7 @@ import {
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { resolveActorStatusesAudience } from '@/lib/services/statusAccess'
 import { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 
 export interface ResolvedGalleryAccount {
   owner: Actor
@@ -52,7 +53,7 @@ export const resolveGalleryAccount = async ({
 }): Promise<ResolvedGalleryAccount | null> => {
   const id = await resolveActorIdParam(database, encodedAccountId)
   const owner = await database.getActorFromId({ id })
-  if (!owner || !owner.account) return null
+  if (!owner || !isLocalAccountActor(owner)) return null
 
   return {
     owner,

@@ -1,4 +1,6 @@
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { resolveConsentReferenceId } from './consentReferenceId'
@@ -133,5 +135,91 @@ describe('resolveConsentReferenceId', () => {
         session: { userId: ACCOUNT_ID, actorId: SECOND_ACTOR }
       })
     ).toEqual(SECOND_ACTOR)
+  })
+})
+
+describe('resolveConsentReferenceId fallbacks with a Bluesky session actor', () => {
+  const BLUESKY_ACTOR =
+    'https://bsky.app/profile/did:plc:fallbackfallbackfallback'
+
+  it.each([
+    { name: 'without a database', database: null, userId: ACCOUNT_ID },
+    { name: 'without an account', database: databaseWith(), userId: null },
+    {
+      name: 'when the actor lookup fails',
+      database: {
+        getAccountFromId: vi.fn().mockRejectedValue(new Error('down')),
+        getActorsForAccount: vi.fn().mockRejectedValue(new Error('down'))
+      } as unknown as Database,
+      userId: ACCOUNT_ID
+    }
+  ])('never returns it $name', async ({ database, userId }) => {
+    expect(
+      await resolveConsentReferenceId({
+        database,
+        session: { userId, actorId: BLUESKY_ACTOR }
+      })
+    ).toBeUndefined()
+    // A fediverse session actor is still kept on the same path.
+    expect(
+      await resolveConsentReferenceId({
+        database,
+        session: { userId, actorId: FIRST_ACTOR }
+      })
+    ).toBe(FIRST_ACTOR)
+  })
+})
+
+// A hosted Bluesky identity's actor row carries its owner's accountId but is
+// not an actor the account can act as, so a grant never resolves to it. A
+// second login is the case that matters: consent is stored, the screen is
+// skipped, and the session names no actor yet.
+describe('resolveConsentReferenceId with an account-owned Bluesky actor', () => {
+  const testDb = createTestDatabase()
+  const { database, db } = testDb
+  let accountId: string
+  let ownedActorId: string
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    accountId = await database.createAccount({
+      domain: 'llun.test',
+      email: 'consent-owned@llun.test',
+      username: 'consentowned',
+      passwordHash: 'consent-password-hash',
+      privateKey: 'consent-private-key',
+      publicKey: 'consent-public-key'
+    })
+    ownedActorId = (
+      await storeOwnedBlueskyActor(database, db, {
+        key: 'consentowned',
+        accountId
+      })
+    ).actorId
+    // Created first, so "the first actor" would be the Bluesky row.
+    await db
+      .updateTable('actors')
+      .set({ createdAt: new Date(Date.UTC(2020, 0, 1)) })
+      .where('id', '=', ownedActorId)
+      .execute()
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  it.each([
+    { name: 'a second login with no session actor', actorId: null },
+    { name: 'a session that names the Bluesky row', actorId: 'owned' }
+  ])('binds $name to the fediverse profile', async ({ actorId }) => {
+    const referenceId = await resolveConsentReferenceId({
+      database,
+      session: {
+        userId: accountId,
+        actorId: actorId === 'owned' ? ownedActorId : null
+      }
+    })
+    expect(referenceId).toBe('https://llun.test/users/consentowned')
   })
 })

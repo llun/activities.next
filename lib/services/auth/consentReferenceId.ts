@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import {
   isUsableAccountActor,
@@ -18,6 +19,13 @@ interface ResolveConsentReferenceIdParams {
   database: Database | null
   session: ConsentSession | null | undefined
 }
+
+// The session's own actor, as the fallback when the account's actors cannot be
+// read. Never a Bluesky actor: an account-owned one is not a profile the account
+// acts as, so a grant bound to it would hand out a token `OAuthGuard` refuses.
+// Without it the grant falls back to the account's own profile in OAuthGuard.
+const sessionActorFallback = (session: ConsentSession) =>
+  session.actorId && !isBlueskyId(session.actorId) ? session.actorId : undefined
 
 /**
  * Resolves the actor an OAuth grant is bound to.
@@ -45,7 +53,7 @@ export const resolveConsentReferenceId = async ({
   if (!session) return undefined
   // Without a database (or an account to look actors up for) the session's own
   // actor is all there is to go on.
-  if (!database || !session.userId) return session.actorId ?? undefined
+  if (!database || !session.userId) return sessionActorFallback(session)
 
   const accountId = session.userId
   try {
@@ -69,6 +77,6 @@ export const resolveConsentReferenceId = async ({
     // names. Returning undefined here would mint the grant for no actor, and
     // `OAuthGuard` would then fall back to the account's default actor — a
     // different identity than the one the user consented for.
-    return session.actorId ?? undefined
+    return sessionActorFallback(session)
   }
 }

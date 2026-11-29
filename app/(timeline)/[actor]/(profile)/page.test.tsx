@@ -884,6 +884,26 @@ describe('[actor] page moved banner', () => {
     expect(go).not.toHaveAttribute('target')
   })
 
+  // A hosted Bluesky identity's row carries its owner's accountId but is not
+  // a profile on this server: it links out like any other Bluesky actor.
+  it('links out to an account-owned Bluesky target', async () => {
+    const blueskyId =
+      'https://bsky.app/profile/did:plc:movedmovedmovedmovedmove'
+    mockGetProfileData.mockResolvedValue(profile(person(blueskyId)))
+    mockDatabase.getActorFromId.mockResolvedValue({
+      id: blueskyId,
+      username: 'may.bsky.social',
+      domain: 'bsky.app',
+      account: { id: 'acct-2' }
+    })
+
+    await renderPage()
+
+    const go = screen.getByRole('link', { name: /Go to new profile/ })
+    expect(go).toHaveAttribute('href', blueskyId)
+    expect(go).toHaveAttribute('target', '_blank')
+  })
+
   it('gives the owner the Manage link and the redirect wording', async () => {
     mockGetActorFromSession.mockResolvedValue({
       ...viewer,

@@ -7,6 +7,7 @@ import {
   OAUTH_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
   OAUTH_ACCESS_TOKEN_SLIDE_INTERVAL_SECONDS
 } from '@/lib/services/auth/constants'
+import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Scope } from '@/lib/types/database/operations'
@@ -445,6 +446,101 @@ describe('OAuthGuard', () => {
         req,
         expect.objectContaining({
           currentActor: expect.objectContaining({ id: earliestActorId })
+        })
+      )
+    })
+
+    // A token's actor reference must name a local profile of the token's own
+    // account, on the user guard and the app guard alike.
+    test.each([
+      { guard: 'OAuthGuard', reference: 'owned' },
+      { guard: 'OAuthGuard', reference: 'other' },
+      { guard: 'OAuthAppGuard', reference: 'owned' },
+      { guard: 'OAuthAppGuard', reference: 'other' }
+    ])(
+      '$guard refuses a referenceId naming an $reference actor',
+      async ({ guard, reference }) => {
+        mockGetServerSession.mockResolvedValue(null)
+        const suffix = `${guard}-${reference}`.toLowerCase()
+        const accountId = await database.createAccount({
+          domain: 'llun.test',
+          email: `token-ref-${suffix}@llun.test`,
+          username: `tokenref${suffix.replace(/[^a-z]/g, '')}`,
+          passwordHash: 'ref-password-hash',
+          privateKey: 'ref-private-key',
+          publicKey: 'ref-public-key'
+        })
+        const referenceId =
+          reference === 'owned'
+            ? (
+                await storeOwnedBlueskyActor(database, db, {
+                  key: `tokenref${suffix.replace(/[^a-z]/g, '')}`,
+                  accountId
+                })
+              ).actorId
+            : (await database.getActorFromEmail({ email: seedActor1.email }))!
+                .id
+        const token = `token-ref-${suffix}`
+        mockStoredTokens.set(hashToken(token), {
+          referenceId,
+          userId: accountId,
+          expiresAt: Date.now() + 3600000,
+          scopes: JSON.stringify(['read'])
+        })
+
+        const run = guard === 'OAuthGuard' ? OAuthGuard : OAuthAppGuard
+        const response = await run([Scope.enum.read], mockHandler)(
+          createRequest({ Authorization: `Bearer ${token}` }),
+          { params: Promise.resolve({}) }
+        )
+
+        expect(response.status).toBe(401)
+        expect(mockHandler).not.toHaveBeenCalled()
+      }
+    )
+
+    test('never acts as an account-owned Bluesky actor when the token has no actor referenceId', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+
+      const accountId = await database.createAccount({
+        domain: 'llun.test',
+        email: 'token-owned-bluesky@llun.test',
+        username: 'tokenowned',
+        passwordHash: 'owned-password-hash',
+        privateKey: 'owned-private-key',
+        publicKey: 'owned-public-key'
+      })
+      const owned = await storeOwnedBlueskyActor(database, db, {
+        key: 'tokenowned',
+        accountId
+      })
+      // Created first, so "the earliest actor" would be the Bluesky row.
+      await db
+        .updateTable('actors')
+        .set({ createdAt: new Date(Date.UTC(2020, 0, 1)) })
+        .where('id', '=', owned.actorId)
+        .execute()
+
+      mockStoredTokens.set(hashToken('owned-bluesky-token'), {
+        referenceId: '',
+        userId: accountId,
+        expiresAt: Date.now() + 3600000,
+        scopes: JSON.stringify(['read'])
+      })
+
+      const guard = OAuthGuard([Scope.enum.read], mockHandler)
+      const req = createRequest({
+        Authorization: 'Bearer owned-bluesky-token'
+      })
+      const response = await guard(req, { params: Promise.resolve({}) })
+
+      expect(response.status).toBe(200)
+      expect(mockHandler).toHaveBeenCalledWith(
+        req,
+        expect.objectContaining({
+          currentActor: expect.objectContaining({
+            id: 'https://llun.test/users/tokenowned'
+          })
         })
       )
     })

@@ -26,6 +26,7 @@ import {
   getOriginalStatus
 } from '@/lib/types/domain/status'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -328,7 +329,7 @@ const dispatchNotificationAlerts = async (
     if (!sourceActor) return
     const editableStatus = status ? getOriginalStatus(status) : null
     let emailContent: EmailContent | undefined
-    if (targetActor?.account && editableStatus) {
+    if (isLocalAccountActor(targetActor) && editableStatus) {
       const rendered = buildEmailForType(type, {
         recipient: targetActor,
         brand: await resolveActorEmailBrand(database, targetActor),

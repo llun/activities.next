@@ -53,6 +53,7 @@ import { GetMediaByIdsForAccountParams } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
 import { StatusType, hasStatusBeenEdited } from '@/lib/types/domain/status'
 import { getLocalActorOutboxId } from '@/lib/utils/activitypubId'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getPersonFromActor } from '@/lib/utils/getPersonFromActor'
 
 import { printDatabaseBanner } from '../fitness/describeConnection'
@@ -195,7 +196,7 @@ export const resolveActor = async (
   if (!actor) {
     throw new Error('Actor not found.')
   }
-  if (!actor.account) {
+  if (!isLocalAccountActor(actor)) {
     throw new Error('Actor is not a local actor (no linked account).')
   }
   return actor

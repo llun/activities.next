@@ -7,6 +7,7 @@ import { followGroupKey } from '@/lib/services/notifications/followGrouping'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { Notification, NotificationType } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 
 export interface NotifyLocalFollowParams {
   database: Database
@@ -50,7 +51,7 @@ export const notifyLocalFollow = async ({
             ? NotificationType.enum.follow
             : NotificationType.enum.follow_request,
           notificationId: notification.id,
-          emailContent: targetActor.account
+          emailContent: isLocalAccountActor(targetActor)
             ? {
                 recipientEmail: targetActor.account.email,
                 ...(isFollow

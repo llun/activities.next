@@ -1444,7 +1444,7 @@ const STATEMENTS: StatementNames = [
     () => 'read publicly addressed'
   ],
   [
-    /^select "id" from "actors" where "id" in \([^)]*\) and "accountId" is not null$/,
+    /^select "id" from "actors" where "id" in \([^)]*\) and \("actors"\."privateKey" is not null and "actors"\."privateKey" <> (\?|\$\d+)\)$/,
     () => 'read local actors'
   ],
   [/^select "id", "url" from "statuses"/, () => 'read parents'],

@@ -14,6 +14,7 @@ import type {
 import type { Db } from '@/lib/database/kysely'
 import type { EpochMs } from '@/lib/database/kysely/db'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import type { SQLAccount, SQLActor } from '@/lib/types/database/rows'
 
 const getConfiguredHost = (): string => {
@@ -26,8 +27,15 @@ const getConfiguredHost = (): string => {
 const toActorRow = (row: object) => row as SQLActor
 const toAccountRow = (row: object) => row as SQLAccount
 
+// The account an Admin::Account record shows for an actor row: its own only
+// when the row is a local profile (it holds its signing key, as isLocalActor
+// tests in SQL). An account-owned Bluesky actor is shown accountless, as any
+// other Bluesky actor is.
+const localAccountId = (actor: SQLActor) =>
+  actor.privateKey ? actor.accountId : null
+
 // The account rows of `actors`, paired with each actor (null for an actor with
-// no account).
+// no account, or that is not a local profile).
 const hydrateAdminAccountRecords = async (
   db: Db,
   actors: object[]
@@ -35,9 +43,7 @@ const hydrateAdminAccountRecords = async (
   const actorRows = actors.map(toActorRow)
   const accountIds = [
     ...new Set(
-      actorRows
-        .map((actor) => actor.accountId)
-        .filter((id): id is string => Boolean(id))
+      actorRows.map(localAccountId).filter((id): id is string => Boolean(id))
     )
   ]
   const accounts = accountIds.length
@@ -50,10 +56,13 @@ const hydrateAdminAccountRecords = async (
   const accountById = new Map(
     accounts.map((account) => [account.id, toAccountRow(account)])
   )
-  return actorRows.map((actor) => ({
-    actor,
-    account: actor.accountId ? (accountById.get(actor.accountId) ?? null) : null
-  }))
+  return actorRows.map((actor) => {
+    const accountId = localAccountId(actor)
+    return {
+      actor,
+      account: accountId ? (accountById.get(accountId) ?? null) : null
+    }
+  })
 }
 
 export const getAdminAccounts = async (
@@ -85,9 +94,15 @@ export const getAdminAccounts = async (
   // configured host (remote actors — accountId null on a foreign domain —
   // are still listed). Same predicate as getLocalMastodonActors.
   const configuredHost = getConfiguredHost()
+  // The account joins only to a local profile: an account-owned Bluesky actor
+  // reads as accountless here, so no account filter (active, disabled, staff,
+  // email, ip) lists it and it stays out of Admin › Accounts like any other
+  // Bluesky actor, apart from the remote list.
   let query = db
     .selectFrom('actors')
-    .leftJoin('accounts', 'actors.accountId', 'accounts.id')
+    .leftJoin('accounts', (join) =>
+      join.onRef('actors.accountId', '=', 'accounts.id').on(isLocalActor)
+    )
     .selectAll('actors')
     .limit(limit)
     .where((eb) =>
@@ -99,8 +114,17 @@ export const getAdminAccounts = async (
       )
     )
 
-  if (local) query = query.where('actors.accountId', 'is not', null)
-  if (remote) query = query.where('actors.accountId', 'is', null)
+  // Local is a profile this server hosts AND has an account: a keyed but
+  // accountless signer on a domain other than the primary one is neither.
+  if (local) {
+    query = query.where(isLocalActor).where('actors.accountId', 'is not', null)
+  }
+  // Every row without an account, as before, plus an account-owned Bluesky actor.
+  if (remote) {
+    query = query.where((eb) =>
+      eb.or([eb('actors.accountId', 'is', null), eb.not(isLocalActor(eb))])
+    )
+  }
   if (active) {
     query = query
       .where('actors.suspendedAt', 'is', null)
@@ -113,7 +137,10 @@ export const getAdminAccounts = async (
   // actor (they have no account row), wrongly listing them all as pending.
   if (pending) {
     query = query
-      .where('actors.accountId', 'is not', null)
+      .where(isLocalActor)
+      // The account must have joined: an unmatched row reads approvedAt as
+      // NULL too.
+      .where('accounts.id', 'is not', null)
       .where('accounts.approvedAt', 'is', null)
   }
   if (disabled) query = query.where('accounts.disabledAt', 'is not', null)
@@ -144,7 +171,7 @@ export const getAdminAccounts = async (
   }
   if (staff) query = query.where('accounts.role', '=', 'admin')
   if (ip) {
-    query = query.where('actors.accountId', 'in', (eb) =>
+    query = query.where('accounts.id', 'in', (eb) =>
       eb
         .selectFrom('sessions')
         .select('sessions.accountId')
@@ -242,11 +269,12 @@ export const getAdminAccount = async (
     .limit(1)
     .executeTakeFirst()
   if (!actor) return null
-  const account = actor.accountId
+  const accountId = localAccountId(toActorRow(actor))
+  const account = accountId
     ? await db
         .selectFrom('accounts')
         .selectAll()
-        .where('id', '=', actor.accountId)
+        .where('id', '=', accountId)
         .limit(1)
         .executeTakeFirst()
     : undefined

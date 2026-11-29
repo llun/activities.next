@@ -18,7 +18,7 @@ enableFetchMocks()
  */
 export const useCreateNoteFixtures = () => {
   // Honours TEST_DATABASE_TYPE, so the suites run on PostgreSQL in CI.
-  const { database, prepare } = createTestDatabase()
+  const { database, db, prepare } = createTestDatabase()
   const mockSendNotificationAlerts =
     sendNotificationAlerts as jest.MockedFunction<typeof sendNotificationAlerts>
   const actors = {} as { actor1: Actor; actor2: Actor }
@@ -77,6 +77,7 @@ export const useCreateNoteFixtures = () => {
 
   return {
     database,
+    db,
     actors,
     mockSendNotificationAlerts,
     settleNotificationAlerts,

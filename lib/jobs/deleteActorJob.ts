@@ -21,6 +21,7 @@ import { getQueue } from '@/lib/services/queue'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
@@ -266,7 +267,10 @@ export const deleteActorJob = createJobHandle(
       }
 
       // Store email for notification before deletion
-      const accountEmail = actor.account?.email
+      // Only a local profile's account hears about it or loses its exports: an
+      // account-owned Bluesky actor is not one of the account's profiles.
+      const localAccount = isLocalAccountActor(actor) ? actor.account : null
+      const accountEmail = localAccount?.email
       logger.debug({
         message: 'Actor email for notification',
         actorId,
@@ -276,7 +280,7 @@ export const deleteActorJob = createJobHandle(
       // The last actor of an account takes the account's data exports with it.
       // The files go first, and before the actor is marked `deleting`: a failure
       // here is retried from `scheduled`, whereas a `deleting` actor is skipped.
-      const ownerAccountId = actor.account?.id
+      const ownerAccountId = localAccount?.id
       if (ownerAccountId) {
         const siblings = await database.getActorsForAccount({
           accountId: ownerAccountId

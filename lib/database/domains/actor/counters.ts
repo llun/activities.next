@@ -16,6 +16,7 @@ import {
   setCounterValue
 } from '@/lib/database/kysely/counter'
 import { timestampValue } from '@/lib/database/kysely/dialect'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
 
 const ACTIVE_USERS_TTL_SECONDS = 60 * 60
@@ -116,8 +117,8 @@ export const getActorFollowersCount = (
 ): Promise<number> => getCounterValue(db, CounterKey.totalFollowers(actorId))
 
 // Total users and local posts come from their counters. The monthly and
-// half-yearly active users (actors with an account that posted in the last 30
-// or 180 days) are cached in counters for an hour and recomputed when stale.
+// half-yearly active users (local profiles, see isLocalActor, that posted in
+// the last 30 or 180 days) are cached in counters for an hour and recomputed when stale.
 export const getNodeInfoStats = async (db: Db) => {
   const nowSeconds = Math.floor(Date.now() / 1000)
 
@@ -146,7 +147,7 @@ export const getNodeInfoStats = async (db: Db) => {
   const activeCounts = await db
     .selectFrom('statuses')
     .innerJoin('actors', 'statuses.actorId', 'actors.id')
-    .where('actors.accountId', 'is not', null)
+    .where(isLocalActor)
     .where('statuses.createdAt', '>=', timestampValue(sixMonthsAgo))
     .select([
       sql<

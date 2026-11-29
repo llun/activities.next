@@ -354,11 +354,13 @@ describe('instance activity on both backends', () => {
           {
             id: 'https://llun.test/users/user',
             accountId: 'acct-user',
+            privateKey: 'private-key',
             createdAt: new Date(1)
           },
           {
             id: 'https://llun.test/users/mod',
             accountId: 'acct-mod',
+            privateKey: 'private-key',
             createdAt: new Date(2)
           },
           {
@@ -369,17 +371,20 @@ describe('instance activity on both backends', () => {
           {
             id: 'https://llun.test/users/admin-deleted',
             accountId: 'acct-admin',
+            privateKey: 'private-key',
             deletionStatus: 'scheduled',
             createdAt: new Date(4)
           },
           {
             id: 'https://llun.test/users/admin-late',
             accountId: 'acct-admin',
+            privateKey: 'private-key',
             createdAt: new Date(6)
           },
           {
             id: 'https://llun.test/users/admin',
             accountId: 'acct-admin',
+            privateKey: 'private-key',
             createdAt: new Date(5)
           }
         ])

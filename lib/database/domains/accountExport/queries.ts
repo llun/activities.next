@@ -12,6 +12,7 @@ import type {
   OwnsAccountExportMediaPathParams
 } from '@/lib/database/domains/accountExport/types'
 import type { Db } from '@/lib/database/kysely'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 
 // A loosely typed view of the root instance: the table and column names come
 // from the allowlist in ./tables.ts, not from the generated `DB` types.
@@ -79,6 +80,7 @@ export const getAccountExportActors = async (
       'settings'
     ])
     .where('accountId', '=', accountId)
+    .where(isLocalActor)
     .orderBy('createdAt', 'asc')
     .orderBy('id', 'asc')
     .execute()

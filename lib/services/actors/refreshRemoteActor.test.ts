@@ -38,6 +38,24 @@ describe('refreshKnownRemoteActor', () => {
     vi.useRealTimers()
   })
 
+  // A hosted Bluesky identity's row carries its owner's accountId but is a
+  // Bluesky actor: it is refreshed (from the store, never fetched as
+  // ActivityPub) exactly as an unowned one is.
+  it('refreshes an account-owned Bluesky actor like any Bluesky actor', async () => {
+    const ownedActor = {
+      ...remoteActor,
+      id: 'https://bsky.app/profile/did:plc:ownedownedownedownedowned',
+      domain: 'bsky.app',
+      account: { id: 'account-id' }
+    } as unknown as Actor
+    ;(recordActorIfNeeded as jest.Mock).mockResolvedValue(ownedActor)
+
+    await refreshKnownRemoteActor({ database: mockDatabase, actor: ownedActor })
+    expect(recordActorIfNeeded).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: ownedActor.id })
+    )
+  })
+
   it('refreshes a remote actor and returns the refreshed value', async () => {
     const refreshedActor = { ...remoteActor, name: 'Refreshed' }
     ;(recordActorIfNeeded as jest.Mock).mockResolvedValue(refreshedActor)
