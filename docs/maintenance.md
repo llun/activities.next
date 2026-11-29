@@ -499,6 +499,18 @@ Batch sizing can be controlled with the `SEARCH_REINDEX_BATCH_SIZE` environment 
 SEARCH_REINDEX_BATCH_SIZE=1000 yarn search:reindex
 ```
 
+## Hosted Bluesky Identity Snapshot
+
+`scripts/maintenance/hostedBlueskyIdentitySnapshot.ts` prints, as sorted JSON, every hosted Bluesky account on the embedded PDS (keyed by DID) and every outside Bluesky link: who owns it (`ownership`), its hosting profile and that profile's `publicId`, the Bluesky actor's `publicId`, its repo head, handle, status and identity (the signing key and PLC operation as SHA-256 digests), its `pds_*` row counts and highest event `seq`, its account-row settings, and counts and digests of its follows, likes and reposts, cross-posts, Home rows and notifications. It only reads: everything runs in one read-only transaction (`SET TRANSACTION READ ONLY` on PostgreSQL, `PRAGMA query_only` on SQLite), so a write would fail rather than land, and it works as a database role that may only `SELECT`.
+
+```bash
+node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json
+```
+
+Run it before and after the `migrate_hosted_bluesky_ownership` migration and `diff` the two files; only `ownership` (`profile` → `bluesky`) and, where the migration created the Bluesky actor row, `blueskyActorPublicId` (`null` → an id) may differ (see [Upgrading hosted Bluesky accounts to account-owned identities](setup.md#upgrading-hosted-bluesky-accounts-to-account-owned-identities)). The migration's upgrade test compares the same snapshot.
+
+The invariant the snapshot checks: for every live hosted account, `pds_repos.actorId` and `bluesky_accounts.actorId` are `https://bsky.app/profile/<did>`, that actor row carries the hosting profile's `accountId`, and one `bluesky_profile_merges` row joins it to the profile. A tombstone's `pds_repos.actorId` is `deleted:<did>`. Rows the migration leaves alone keep the profile as owner (`ownership: profile`) and are read through the resolver's fallback: the copy a finished move-out leaves (no hosted row and no handle, or an outside link of the moved DID), and a repo whose profile is gone or has no account.
+
 ## Semantic search (optional)
 
 Semantic search adds vector similarity to post search on PostgreSQL so relevance queries can match posts by meaning alongside exact keywords. Instances running SQLite, PostgreSQL without `pgvector`, or no embeddings provider configuration search exactly as before: no extra tables, and without a provider configured no extra queries (with one configured but the database not ready, the app logs one info line at startup and re-checks availability every five minutes).

@@ -494,6 +494,18 @@ The account's `app.bsky.actor.profile` record is written when it is created and 
 
 The owner can move a hosted account to another PDS from the same card. They enter the new server's https address, the handle and email to create there, and a password for the new account (sent once to that server's `createAccount` and never stored or logged), plus an invite code if the server asks for one, and confirm with the profile's current password. The page then copies the repo, the blobs and the preferences in resumable batches, and the switch asks for the profile's current password again before chaining a PLC operation that takes the directory's last operation's rotation keys except this server's, then the new server's recommended keys, takes the new server's signing key and PDS endpoint, and drops this server's rotation key. The new server must identify itself with the `did:web` of the address the owner typed. After the switch the copy left here is switched off, its local handle is cleared, it cannot be turned back on, and it can be deleted; the moved account can be linked again under "Your Bluesky account". Cancelling before the switch removes the stored move and leaves the account here working. Starting a move is limited to 3 a day.
 
+#### Upgrading hosted Bluesky accounts to account-owned identities
+
+The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification. The previous image keeps serving while `yarn migrate` runs, so deploy it only after the release that adds `bluesky_profile_merges` (and reads both shapes) is live on every instance. On an instance with hosted accounts:
+
+1. Take a database backup.
+2. Make sure no Bluesky cross-post is pending (no `bluesky_crossposts` row in state `pending`, and no queued cross-post job).
+3. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
+4. Deploy and run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
+5. Save the snapshot again as `after.json` and `diff before.json after.json`: only `ownership` and, for a Bluesky actor row the migration created, `blueskyActorPublicId` may change.
+
+Rolling the image back to the previous release needs no data change. To go back further, run `yarn migrate:down` twice first: once to move the accounts back to their profiles (created Bluesky actor rows stay, without an account), then to drop the empty `bluesky_profile_merges` table.
+
 ### Public Endpoint Protection
 
 Public fitness route-data responses are cacheable for 60 seconds when the source status is public or unlisted and the request is anonymous. Self-hosted deployments that expose public fitness route data should put Activity.next behind an upstream cache and rate limiter, such as nginx `limit_req`, Cloudflare, or an equivalent reverse proxy rule for `/api/v1/fitness-files/*/route-data`. The application does not keep process-local anonymous rate-limit buckets for this endpoint because client IP headers are deployment-specific, spoofable unless normalized by a trusted proxy, and not shared across serverless instances.
