@@ -495,7 +495,13 @@ account's own copies (`lib/services/bluesky/nativeCopies.ts`). A copy removed
 with its post, or by its owner here, goes through `deleteBlueskyNativeCopy`,
 which writes a `bluesky_record_tombstones` row first, on its own, then deletes
 the status in a transaction (a failed delete keeps the tombstone, and a status
-with no author is left alone); `upsertBlueskyPost` refuses a tombstoned URI,
+with no author is left alone). It removes only that status and the rows and
+boosts that hang off it (`deleteStatusesWithoutReplies` in
+`lib/database/domains/status/deletion.ts`), never the author's stored replies
+below it, and removing every post of a DID (a deleted hosted account or
+profile, never a repo that moved out) does the same in bulk. A store and a
+removal of one URI take the same transaction-scoped advisory lock on
+PostgreSQL (`lockBlueskyRecord`). `upsertBlueskyPost` refuses a tombstoned URI,
 checking again inside its insert transaction, and
 `markBlueskyCrosspostPosted` clears it, because cross-posting the same post
 again writes the same deterministic rkey (a Bluesky app writing a post again
