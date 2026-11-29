@@ -35,18 +35,9 @@ export const metadata: Metadata = {
 
 const HEAD_CELL_CLASS = 'px-3 py-2.5 font-medium'
 
+// The primary's own page holds its Bluesky hosting and bare-handle settings
+// (and links to Server settings for the rest), so it gets Edit like any row.
 const DomainAction = ({ domain }: { domain: AdminDomain }) => {
-  if (domain.source === 'primary') {
-    return (
-      <Link
-        href="/admin/instance"
-        className="text-primary-text text-sm font-medium hover:underline"
-        aria-label={`Open Server settings for ${domain.domain}`}
-      >
-        Server settings
-      </Link>
-    )
-  }
   return (
     <Link
       href={domainSettingsHref(domain.domain)}
