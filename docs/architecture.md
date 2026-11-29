@@ -498,8 +498,10 @@ the status in a transaction (a failed delete keeps the tombstone, and a status
 with no author is left alone). It removes only that status and the rows and
 boosts that hang off it (`deleteStatusesWithoutReplies` in
 `lib/database/domains/status/deletion.ts`), never the author's stored replies
-below it, and removing every post of a DID (a deleted hosted account or
-profile, never a repo that moved out) does the same in bulk. A store and a
+below it. Removing many copies at once (every post of a deleted hosted
+account's DID, never a repo that moved out, and a purged profile's cross-post
+copies) does the same in bulk, with no per-URI lock
+(`deleteBlueskyNativeCopiesByUris`). A store and a
 removal of one URI take the same transaction-scoped advisory lock on
 PostgreSQL (`lockBlueskyRecord`). `upsertBlueskyPost` refuses a tombstoned URI,
 checking again inside its insert transaction, and
