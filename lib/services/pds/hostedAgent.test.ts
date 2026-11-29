@@ -15,8 +15,10 @@ import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { syncBlueskyHome } from '@/lib/services/bluesky/sync'
 import { createPdsRepo } from '@/lib/services/pds'
 import { decodePdsEvent } from '@/lib/services/pds/events'
+import { syncHostedBlueskyProfile } from '@/lib/services/pds/profile'
 import { storeBlueskyPost } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
@@ -40,17 +42,26 @@ vi.mock('@/lib/services/domains/servedDomainSnapshot', async (original) => ({
 }))
 
 const APPVIEW = 'https://api.bsky.app'
-const USERNAMES = [
-  'hosted-agent-local',
-  'hosted-agent-appview',
-  'hosted-agent-off',
+type Shape = 'old' | 'new'
+const SHAPES: Shape[] = ['old', 'new']
+// The flows a profile runs against its hosted account, on the old shape (the
+// profile owns the repo) and the new one (the Bluesky actor of the DID owns
+// it, merged with the profile).
+const SHAPED = [
   'hosted-agent-suspended',
   'hosted-agent-crosspost',
   'hosted-agent-like',
   'hosted-agent-follow',
   'hosted-agent-sync',
+  'hosted-agent-profile'
+]
+const USERNAMES = [
+  'hosted-agent-local',
+  'hosted-agent-appview',
+  'hosted-agent-off',
   'hosted-agent-off-copy',
-  'hosted-agent-unavailable'
+  'hosted-agent-unavailable',
+  ...SHAPED.flatMap((name) => SHAPES.map((shape) => `${name}-${shape}`))
 ]
 
 const json = (body: unknown, statusCode = 200) => ({
@@ -116,7 +127,7 @@ describe('hosted Bluesky client', () => {
   })
 
   // A local actor with a hosted repo and its `hosted` bluesky_accounts row.
-  const createHosted = async (username: string) => {
+  const createHosted = async (username: string, shape: Shape = 'old') => {
     await database.createAccount({
       email: `${username}@${TEST_DOMAIN}`,
       username,
@@ -151,6 +162,12 @@ describe('hosted Bluesky client', () => {
       domainHandle: false,
       crosspostByDefault: false
     })
+    if (shape === 'new') {
+      await mergeHostedBlueskyOwnership(database, testDb.db, {
+        apActorId: actor.id,
+        did
+      })
+    }
     const agent = await getBlueskyAgent(database, actor)
     if (!agent) throw new Error('No hosted agent')
     return { actor, did, handle, signingKey, agent }
@@ -545,133 +562,197 @@ describe('hosted Bluesky client', () => {
     expect(safeRemoteFetch).not.toHaveBeenCalled()
   })
 
-  it('ends the session while the profile is suspended', async () => {
-    const { actor, did, agent } = await createHosted('hosted-agent-suspended')
-    await database.applyModerationAction({
-      targetActorId: actor.id,
-      accountId: actor.account!.id,
-      action: 'suspend',
-      moderatorAccountId: 'moderator'
-    })
-    await expect(agent.get('app.bsky.feed.getTimeline')).rejects.toThrow(
-      'Your Bluesky account on this server is suspended.'
-    )
-    await expect(
-      agent.post('com.atproto.repo.createRecord', {
+  it.each(SHAPES)(
+    'ends the session while the profile is suspended on the %s shape',
+    async (shape) => {
+      const { actor, did, agent } = await createHosted(
+        `hosted-agent-suspended-${shape}`,
+        shape
+      )
+      await database.applyModerationAction({
+        targetActorId: actor.id,
+        accountId: actor.account!.id,
+        action: 'suspend',
+        moderatorAccountId: 'moderator'
+      })
+      await expect(agent.get('app.bsky.feed.getTimeline')).rejects.toThrow(
+        'Your Bluesky account on this server is suspended.'
+      )
+      await expect(
+        agent.post('com.atproto.repo.createRecord', {
+          repo: did,
+          collection: 'app.bsky.feed.post',
+          record: { $type: 'app.bsky.feed.post', text: 'x', createdAt: '' }
+        })
+      ).rejects.toBeInstanceOf(BlueskySessionEndedError)
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(SHAPES)(
+    'cross-posts a local post into the hosted repo, which emits a commit on the %s shape',
+    async (shape) => {
+      const { actor, did } = await createHosted(
+        `hosted-agent-crosspost-${shape}`,
+        shape
+      )
+      const statusId = `${actor.id}/statuses/hosted-crosspost-${shape}`
+      await database.createNote({
+        id: statusId,
+        url: `https://${TEST_DOMAIN}/@${actor.username}/hosted-crosspost-${shape}`,
+        actorId: actor.id,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Hello from the hosted PDS'
+      })
+      await database.claimBlueskyCrosspost({ statusId, actorId: actor.id })
+
+      await crosspostStatus(database, statusId)
+
+      const crosspost = await database.getBlueskyCrosspost({ statusId })
+      expect(crosspost?.state).toBe('posted')
+      expect(crosspost?.uri).toMatch(
+        new RegExp(`^at://${did}/app\\.bsky\\.feed\\.post/`)
+      )
+      const rkey = crosspost!.uri!.split('/').at(-1)!
+      expect(
+        await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.post',
+          rkey
+        })
+      ).toMatchObject({ cid: crosspost?.cid })
+      const last = (await database.listPdsEvents({ did })).at(-1)!
+      expect(decodePdsEvent(last)).toMatchObject({
+        type: 'commit',
         repo: did,
-        collection: 'app.bsky.feed.post',
-        record: { $type: 'app.bsky.feed.post', text: 'x', createdAt: '' }
+        ops: [{ action: 'create', path: `app.bsky.feed.post/${rkey}` }]
       })
-    ).rejects.toBeInstanceOf(BlueskySessionEndedError)
-    expect(safeRemoteFetch).not.toHaveBeenCalled()
-  })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    }
+  )
 
-  it('cross-posts a local post into the hosted repo, which emits a commit', async () => {
-    const { actor, did } = await createHosted('hosted-agent-crosspost')
-    const statusId = `${actor.id}/statuses/hosted-crosspost`
-    await database.createNote({
-      id: statusId,
-      url: `https://${TEST_DOMAIN}/@${actor.username}/hosted-crosspost`,
-      actorId: actor.id,
-      to: [ACTIVITY_STREAM_PUBLIC],
-      cc: [],
-      text: 'Hello from the hosted PDS'
-    })
-    await database.claimBlueskyCrosspost({ statusId, actorId: actor.id })
+  it.each(SHAPES)(
+    'likes a Bluesky post with a like record in the hosted repo on the %s shape',
+    async (shape) => {
+      const { actor, did } = await createHosted(
+        `hosted-agent-like-${shape}`,
+        shape
+      )
+      const { statusId } = await storeBlueskyPost(
+        database,
+        `hostedlike${shape}`
+      )
+      appView['app.bsky.feed.getPosts'] = () => ({ posts: [{ viewer: {} }] })
 
-    await crosspostStatus(database, statusId)
+      const like = await likeBlueskyPost(database, actor, statusId)
 
-    const crosspost = await database.getBlueskyCrosspost({ statusId })
-    expect(crosspost?.state).toBe('posted')
-    expect(crosspost?.uri).toMatch(
-      new RegExp(`^at://${did}/app\\.bsky\\.feed\\.post/`)
-    )
-    const rkey = crosspost!.uri!.split('/').at(-1)!
-    expect(
-      await database.getPdsRecord({
-        did,
-        collection: 'app.bsky.feed.post',
-        rkey
+      expect(like.uri).toMatch(
+        new RegExp(`^at://${did}/app\\.bsky\\.feed\\.like/`)
+      )
+      const rkey = like.uri.split('/').at(-1)!
+      expect(
+        await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey
+        })
+      ).not.toBeNull()
+      expect(
+        await database.getBlueskyInteraction({
+          actorId: actor.id,
+          statusId,
+          kind: 'like'
+        })
+      ).toMatchObject({ uri: like.uri })
+      expect(appViewCalls().map((call) => new URL(call.url).pathname)).toEqual([
+        '/xrpc/app.bsky.feed.getPosts'
+      ])
+    }
+  )
+
+  it.each(SHAPES)(
+    'follows a Bluesky account with a follow record in the hosted repo on the %s shape',
+    async (shape) => {
+      const { actor, did } = await createHosted(
+        `hosted-agent-follow-${shape}`,
+        shape
+      )
+      const targetDid = `did:plc:hostedfollowtarget${shape}aaa`
+      await database.upsertBlueskyActor({
+        did: targetDid,
+        handle: `target${shape}.bsky.social`
       })
-    ).toMatchObject({ cid: crosspost?.cid })
-    const last = (await database.listPdsEvents({ did })).at(-1)!
-    expect(decodePdsEvent(last)).toMatchObject({
-      type: 'commit',
-      repo: did,
-      ops: [{ action: 'create', path: `app.bsky.feed.post/${rkey}` }]
-    })
-    expect(safeRemoteFetch).not.toHaveBeenCalled()
-  })
+      appView['app.bsky.actor.getProfile'] = () => ({ viewer: {} })
 
-  it('likes a Bluesky post with a like record in the hosted repo', async () => {
-    const { actor, did } = await createHosted('hosted-agent-like')
-    const { statusId } = await storeBlueskyPost(database, 'hostedlike')
-    appView['app.bsky.feed.getPosts'] = () => ({ posts: [{ viewer: {} }] })
+      const follow = await followBlueskyActor(
+        database,
+        actor,
+        blueskyActorId(targetDid)
+      )
 
-    const like = await likeBlueskyPost(database, actor, statusId)
+      const rkey = follow.uri.split('/').at(-1)!
+      expect(follow.uri).toBe(`at://${did}/app.bsky.graph.follow/${rkey}`)
+      expect(
+        await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.graph.follow',
+          rkey
+        })
+      ).not.toBeNull()
+      expect(
+        await database.getBlueskyFollow({
+          actorId: actor.id,
+          targetActorId: blueskyActorId(targetDid)
+        })
+      ).toMatchObject({ uri: follow.uri })
+    }
+  )
 
-    expect(like.uri).toMatch(
-      new RegExp(`^at://${did}/app\\.bsky\\.feed\\.like/`)
-    )
-    const rkey = like.uri.split('/').at(-1)!
-    expect(
-      await database.getPdsRecord({
-        did,
-        collection: 'app.bsky.feed.like',
-        rkey
+  it.each(SHAPES)(
+    'syncs Home from the AppView getTimeline with service auth on the %s shape',
+    async (shape) => {
+      const { actor, did } = await createHosted(
+        `hosted-agent-sync-${shape}`,
+        shape
+      )
+      appView['app.bsky.feed.getTimeline'] = () => ({ feed: [] })
+      appView['app.bsky.notification.listNotifications'] = () => ({
+        notifications: []
       })
-    ).not.toBeNull()
-    expect(appViewCalls().map((call) => new URL(call.url).pathname)).toEqual([
-      '/xrpc/app.bsky.feed.getPosts'
-    ])
-  })
 
-  it('follows a Bluesky account with a follow record in the hosted repo', async () => {
-    const { actor, did } = await createHosted('hosted-agent-follow')
-    const targetDid = 'did:plc:hostedfollowtargetaaaaaa'
-    await database.upsertBlueskyActor({
-      did: targetDid,
-      handle: 'target.bsky.social'
-    })
-    appView['app.bsky.actor.getProfile'] = () => ({ viewer: {} })
+      await syncBlueskyHome(database, actor)
 
-    const follow = await followBlueskyActor(
-      database,
-      actor,
-      blueskyActorId(targetDid)
-    )
+      const timeline = appViewCalls().find((call) =>
+        call.url.includes('app.bsky.feed.getTimeline')
+      )
+      expect(timeline).toBeDefined()
+      const authorization = (timeline!.headers as Record<string, string>)
+        .Authorization
+      expect(
+        decodeJwt(authorization.slice('Bearer '.length)).payload
+      ).toMatchObject({ iss: did, lxm: 'app.bsky.feed.getTimeline' })
+      const account = await database.getBlueskyAccount({ actorId: actor.id })
+      expect(account?.syncError).toBeNull()
+      expect(account?.lastSyncedAt).not.toBeNull()
+    }
+  )
 
-    const rkey = follow.uri.split('/').at(-1)!
-    expect(follow.uri).toBe(`at://${did}/app.bsky.graph.follow/${rkey}`)
-    expect(
-      await database.getPdsRecord({
-        did,
-        collection: 'app.bsky.graph.follow',
-        rkey
-      })
-    ).not.toBeNull()
-  })
-
-  it('syncs Home from the AppView getTimeline with service auth', async () => {
-    const { actor, did } = await createHosted('hosted-agent-sync')
-    appView['app.bsky.feed.getTimeline'] = () => ({ feed: [] })
-    appView['app.bsky.notification.listNotifications'] = () => ({
-      notifications: []
-    })
-
-    await syncBlueskyHome(database, actor)
-
-    const timeline = appViewCalls().find((call) =>
-      call.url.includes('app.bsky.feed.getTimeline')
-    )
-    expect(timeline).toBeDefined()
-    const authorization = (timeline!.headers as Record<string, string>)
-      .Authorization
-    expect(
-      decodeJwt(authorization.slice('Bearer '.length)).payload
-    ).toMatchObject({ iss: did, lxm: 'app.bsky.feed.getTimeline' })
-    const account = await database.getBlueskyAccount({ actorId: actor.id })
-    expect(account?.syncError).toBeNull()
-    expect(account?.lastSyncedAt).not.toBeNull()
-  })
+  it.each(SHAPES)(
+    'copies the profile into the hosted repo on the %s shape',
+    async (shape) => {
+      const { actor, did } = await createHosted(
+        `hosted-agent-profile-${shape}`,
+        shape
+      )
+      await syncHostedBlueskyProfile(database, actor.id)
+      expect(
+        await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.actor.profile',
+          rkey: 'self'
+        })
+      ).not.toBeNull()
+    }
+  )
 })

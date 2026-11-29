@@ -28,7 +28,7 @@ import {
 } from './accounts'
 import type { PdsBlobObjectStore } from './blobStorage'
 import { readPdsBlob } from './blobs'
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import {
   PdsAccountMovedError,
   PdsDisabledError,
@@ -794,7 +794,7 @@ export const startMoveOut = async ({
       assertPdsDomainEnabled(repo.domain)
       const movedTo = getMovedToHost(repo)
       if (movedTo) throw new PdsAccountMovedError(movedTo)
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before moving it.'
         )
@@ -963,7 +963,7 @@ export const sendMoveOutRepo = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying its repository.'
         )
@@ -1140,7 +1140,7 @@ export const copyMoveOutBlobs = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying media.'
         )
@@ -1195,7 +1195,7 @@ export const copyMoveOutPreferences = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying preferences.'
         )
@@ -1383,7 +1383,7 @@ export const finishMoveOut = async ({
       if (!alreadySwitched) {
         // The switch would leave the destination with an empty repo.
         if (move.importedRev === null) throw new PdsMoveOutNotCopiedError()
-        if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+        if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
           throw new PdsHostedAccountInactiveError(
             'Turn the Bluesky account on before finishing the move.'
           )

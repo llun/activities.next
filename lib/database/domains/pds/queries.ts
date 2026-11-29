@@ -5,6 +5,7 @@ import {
   sql
 } from 'kysely'
 
+import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import type {
   AppendPdsEventParams,
   CommitPdsRepoWriteParams,
@@ -210,7 +211,9 @@ export const getPdsRepo = async (
   const row = await (
     'did' in params && params.did !== undefined
       ? query.where('did', '=', params.did)
-      : query.where('actorId', '=', params.actorId)
+      : // The repo of the actor's owner: the profile's own on the old shape,
+        // the merged Bluesky actor's on the new one (blueskyAccount/owner.ts).
+        query.where('actorId', '=', blueskyOwnerIdOf(db, params.actorId))
   ).executeTakeFirst()
   return row ? toRepo(row) : null
 }
@@ -876,9 +879,21 @@ export const listPdsEvents = async (
               .where('pds_repos.domain', '=', domain)
           : query.leftJoin('pds_repos', 'pds_repos.did', 'pds_events.did')
 
+      // The owner's state, and the merged fediverse profile's while merged
+      // (`getPdsRepoStatusActors` in blueskyAccount/owner.ts, as SQL).
       return withRepo
         .leftJoin('actors', 'actors.id', 'pds_repos.actorId')
         .leftJoin('accounts', 'accounts.id', 'actors.accountId')
+        .leftJoin(
+          'bluesky_profile_merges',
+          'bluesky_profile_merges.blueskyActorId',
+          'pds_repos.actorId'
+        )
+        .leftJoin(
+          'actors as profile',
+          'profile.id',
+          'bluesky_profile_merges.apActorId'
+        )
         .where((eb) =>
           eb.or([
             eb('pds_events.type', '=', 'account'),
@@ -897,6 +912,17 @@ export const listPdsEvents = async (
               eb.or([
                 eb('actors.deletionStatus', 'is', null),
                 eb('actors.deletionStatus', '=', '')
+              ]),
+              eb.or([
+                eb('bluesky_profile_merges.apActorId', 'is', null),
+                eb.and([
+                  eb('profile.accountId', '=', eb.ref('actors.accountId')),
+                  eb('profile.suspendedAt', 'is', null),
+                  eb.or([
+                    eb('profile.deletionStatus', 'is', null),
+                    eb('profile.deletionStatus', '=', '')
+                  ])
+                ])
               ]),
               eb('accounts.id', 'is not', null),
               eb('accounts.disabledAt', 'is', null),

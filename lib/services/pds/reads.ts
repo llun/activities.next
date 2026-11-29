@@ -25,7 +25,10 @@ import type { Database } from '@/lib/database/types'
 import type { Actor } from '@/lib/types/domain/actor'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import {
+  getEffectivePdsRepoStatus,
+  resolveEffectivePdsRepoStatus
+} from './effectiveStatus'
 import {
   PdsBlocksNotFoundError,
   PdsDisabledError,
@@ -84,8 +87,12 @@ const getAvailableRepoWithActor = async (
   if (requireEnabled) {
     assertPdsDomainEnabled(repo.domain)
   }
-  const actor = await database.getActorFromId({ id: repo.actorId })
-  const effectiveStatus = resolveEffectivePdsRepoStatus(repo, actor)
+  // The hosting profile (blueskyAccount/owner.ts): its username names a
+  // handle-less repo. The status comes from the owner and the merged profile.
+  const actor = await database.getActorFromId({
+    id: await database.getBlueskyHostingProfileId({ actorId: repo.actorId })
+  })
+  const effectiveStatus = await getEffectivePdsRepoStatus(database, repo)
   if (!allowUnavailable && effectiveStatus !== 'active') {
     throw new PdsRepoUnavailableError(did, effectiveStatus)
   }
@@ -623,18 +630,17 @@ export const listPdsRepos = async (
   params: { domain?: string; cursor?: string; limit?: number } = {}
 ): Promise<{ repos: PdsRepoListItem[]; cursor?: string }> => {
   const page = await database.listPdsRepos(params)
-  const actors =
+  const statusActors =
     page.repos.length > 0
-      ? await database.getActorsFromIds({
-          ids: page.repos.map((repo) => repo.actorId)
+      ? await database.getPdsRepoStatusActors({
+          dids: page.repos.map((repo) => repo.did)
         })
-      : []
-  const actorById = new Map(actors.map((actor) => [actor.id, actor]))
+      : new Map()
   return {
     repos: page.repos.map((repo) => {
       const effectiveStatus = resolveEffectivePdsRepoStatus(
         repo,
-        actorById.get(repo.actorId) ?? null
+        statusActors.get(repo.did) ?? null
       )
       const active = effectiveStatus === 'active'
       return {

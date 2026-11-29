@@ -8,6 +8,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { comparePassword } from '@/lib/services/auth/passwordHash'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import { logger } from '@/lib/utils/logger'
 
 import { createAppPassword } from './appPasswords'
@@ -633,6 +634,65 @@ describe('PDS session XRPC handlers', () => {
           blueskyHostingPolicy: 'everyone'
         })
       }
+    })
+  })
+
+  // The new ownership shape: the Bluesky actor of the DID owns the repo (its
+  // domain is bsky.app), so the merged profile is the one the hosting checks
+  // read.
+  describe('createSession for a merged account', () => {
+    const merged = async (username: string) => {
+      const account = await hosted(username)
+      await mergeHostedBlueskyOwnership(database, testDb.db, {
+        apActorId: account.actor.id,
+        did: account.did
+      })
+      return account
+    }
+
+    it('signs in while the profile may host on the repo’s domain', async () => {
+      const { did, handle, password } = await merged('xrpc-merged-ok')
+      const res = await createSession({ identifier: handle, password })
+      expect(res.status).toBe(200)
+      expect(res.body.did).toBe(did)
+    })
+
+    it('refuses once the profile is renamed off the repo’s domain', async () => {
+      const { actor, handle, password } = await merged('xrpc-merged-renamed')
+      await testDb.db
+        .updateTable('actors')
+        .set({ domain: 'elsewhere.test' })
+        .where('id', '=', actor.id)
+        .execute()
+      const res = await createSession({ identifier: handle, password })
+      expect(res.status).toBe(401)
+      expect(res.body.error).toBe('AccountDeactivated')
+    })
+
+    it('refuses once the hosting policy no longer allows the profile', async () => {
+      const { handle, password } = await merged('xrpc-merged-policy')
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyHostingPolicy: 'nobody'
+      })
+      try {
+        const res = await createSession({ identifier: handle, password })
+        expect(res.status).toBe(401)
+        expect(res.body.error).toBe('AccountDeactivated')
+      } finally {
+        await database.updateServedDomain({
+          domain: TEST_DOMAIN,
+          blueskyHostingPolicy: 'everyone'
+        })
+      }
+    })
+
+    it('refuses once the profile is suspended', async () => {
+      const { actor, handle, password } = await merged('xrpc-merged-suspended')
+      await database.setActorSuspended({ actorId: actor.id, suspended: true })
+      const res = await createSession({ identifier: handle, password })
+      expect(res.status).toBe(401)
+      expect(res.body.error).toBe('AccountTakedown')
     })
   })
 

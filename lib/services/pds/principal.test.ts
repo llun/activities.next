@@ -76,7 +76,7 @@ const makeDatabase = ({
 } = {}): Database =>
   ({
     getPdsRepo: vi.fn().mockResolvedValue(repo),
-    getActorFromId: vi.fn().mockResolvedValue(actor)
+    getPdsRepoStatusActor: vi.fn().mockResolvedValue(actor)
   }) as unknown as Database
 
 const expectCode = async (
@@ -94,14 +94,14 @@ describe('requireActiveHostedPrincipal', () => {
     setPdsConfig()
   })
 
-  it('returns the repo and actor for an active hosted account', async () => {
+  it('returns the repo for an active hosted account', async () => {
     const repo = makeRepo()
-    const actor = makeActor()
-    const database = makeDatabase({ repo, actor })
+    const database = makeDatabase({ repo })
 
     await expect(
       requireActiveHostedPrincipal(database, { did: DID, domain: DOMAIN })
-    ).resolves.toEqual({ repo, actor })
+    ).resolves.toEqual({ repo })
+    expect(database.getPdsRepoStatusActor).toHaveBeenCalledWith({ did: DID })
   })
 
   it('throws AccountNotFound when the domain PDS is disabled', async () => {
@@ -150,14 +150,16 @@ describe('requireActiveHostedPrincipal', () => {
     )
   })
 
-  it('throws AccountNotFound when the actor does not exist', async () => {
+  // The status loader answers null for a missing owner (or a merged profile
+  // that is gone or on another account): fail closed.
+  it('throws AccountDeactivated when the owner cannot be read', async () => {
     await expectCode(
       requireActiveHostedPrincipal(makeDatabase({ actor: null }), {
         did: DID,
         domain: DOMAIN
       }),
-      'AccountNotFound',
-      PdsAccountNotFoundError
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
     )
   })
 

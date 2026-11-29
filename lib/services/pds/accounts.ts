@@ -34,7 +34,7 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { deletePdsBlobFilesBestEffort } from './blobStorage'
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import {
   PdsAccountMovedError,
   PdsConfirmHandleMismatchError,
@@ -172,15 +172,15 @@ export const requireRepoDomainContext = async (
 
 // The card shows the effective status, so a suspended or disabled profile's
 // account reads as suspended and a deleting or unapproved one's as off.
-const summarizeRepo = (
-  repo: PdsRepo | null,
-  actor: Actor
-): HostedBlueskyRepoSummary | null =>
+const summarizeRepo = async (
+  database: Database,
+  repo: PdsRepo | null
+): Promise<HostedBlueskyRepoSummary | null> =>
   repo && repo.status !== 'deleted'
     ? {
         did: repo.did,
         handle: repo.handle,
-        status: resolveEffectivePdsRepoStatus(repo, actor),
+        status: await getEffectivePdsRepoStatus(database, repo),
         recoveryKeyDid: repo.recoveryKeyDid
       }
     : null
@@ -227,7 +227,13 @@ const getHandleChoices = async (
         actorId: pending.actorId,
         host
       }))
-    if ((!holder || holder.actorId === actor.id) && !pendingHolds) {
+    // The actor's own repo, whichever of its actors owns it.
+    if (
+      (!holder ||
+        holder.actorId ===
+          (await database.getBlueskyOwnerActorId({ actorId: actor.id }))) &&
+      !pendingHolds
+    ) {
       choices.push({ handle: host, kind: 'instance' })
     }
   }
@@ -450,7 +456,8 @@ const reconcileHostedAccountRow = async (
     if (
       !current ||
       current.status === 'deleted' ||
-      current.actorId !== actor.id ||
+      // Still the actor's repo: `repo` came from its owner (owner.ts).
+      current.actorId !== repo.actorId ||
       !current.handle ||
       getMovedToHost(current) !== null
     ) {
@@ -525,7 +532,7 @@ export const getHostedBlueskyAccountState = async ({
       pdsEnabled: false,
       pdsHostname: null,
       rotationKeyConfigured,
-      repo: summarizeRepo(repo, actor),
+      repo: await summarizeRepo(database, repo),
       handleChoices: [],
       customHandleAllowed: false,
       movedTo,
@@ -539,7 +546,7 @@ export const getHostedBlueskyAccountState = async ({
     pdsEnabled: context.pdsEnabled,
     pdsHostname: context.entry.hostname,
     rotationKeyConfigured,
-    repo: summarizeRepo(repo, actor),
+    repo: await summarizeRepo(database, repo),
     handleChoices: await getStateHandleChoices(database, actor, context),
     customHandleAllowed: Boolean(liveRepo && !movedTo),
     movedTo,

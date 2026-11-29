@@ -5,6 +5,7 @@ import {
   sql
 } from 'kysely'
 
+import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import {
   type SearchDocumentRow,
   deleteSearchDocument,
@@ -111,6 +112,7 @@ const isSearchableAccount = (eb: ExpressionBuilder<DB, 'actors'>) =>
 // themselves — the one member the list accounts route accepts without a
 // follow.
 const isFollowedBy = (
+  db: Db,
   eb: ExpressionBuilder<DB, 'actors'>,
   followingActorId: string
 ) =>
@@ -128,7 +130,12 @@ const isFollowedBy = (
       eb
         .selectFrom('bluesky_follows')
         .select(sql.lit(1).as('one'))
-        .where('bluesky_follows.actorId', '=', followingActorId)
+        // Made by the searcher's Bluesky owner (blueskyAccount/owner.ts).
+        .where(
+          'bluesky_follows.actorId',
+          '=',
+          blueskyOwnerIdOf(db, followingActorId)
+        )
         .whereRef('bluesky_follows.targetActorId', '=', 'actors.id')
     )
   ])
@@ -195,7 +202,7 @@ const getExactAccountIds = async ({
     .where('actors.id', 'in', normalizedExactActorIds)
     .where(isSearchableAccount)
   if (followingActorId) {
-    query = query.where((eb) => isFollowedBy(eb, followingActorId))
+    query = query.where((eb) => isFollowedBy(db, eb, followingActorId))
   }
   if (excludeBluesky) query = query.where('actors.network', 'is', null)
 
@@ -335,7 +342,7 @@ export const searchAccountIds = async (
   }
   if (excludeBluesky) query = query.where('actors.network', 'is', null)
   if (followingActorId) {
-    query = query.where((eb) => isFollowedBy(eb, followingActorId))
+    query = query.where((eb) => isFollowedBy(db, eb, followingActorId))
   } else {
     query = query.where('search_documents.discoverable', '=', true)
   }

@@ -453,8 +453,12 @@ export const updateDomainSettings = async (
     // would block the holder (one live repo per handle): it moves off first.
     if (blueskyBareHandleActorId) {
       const repo = await database.getPdsRepoByHandle({ handle: domain })
-      if (repo && repo.actorId !== blueskyBareHandleActorId) {
-        const user = await database.getActorFromId({ id: repo.actorId })
+      // The repo's hosting profile (blueskyAccount/owner.ts) is the one named.
+      const profileId = repo
+        ? await database.getBlueskyHostingProfileId({ actorId: repo.actorId })
+        : null
+      if (profileId && profileId !== blueskyBareHandleActorId) {
+        const user = await database.getActorFromId({ id: profileId })
         return {
           type: 'holder-blocked',
           acct: user ? `${user.username}@${user.domain}` : null
