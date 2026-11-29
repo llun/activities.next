@@ -1441,6 +1441,10 @@ describe('statements', () => {
       'delete bookmark_folders by actorId',
       'delete markers by actorId',
       'select bluesky_profile_merges by apActorId',
+      // A moderated profile's suspension and silence are carried over to the
+      // Bluesky actors of the DIDs it holds; the seeded target is not
+      // moderated, so nothing more is read or written.
+      'select actors by id',
       'delete bluesky_sessions by did',
       'delete bluesky_accounts by actorId',
       'delete bluesky_follows by actorId',

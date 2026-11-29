@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import { deleteSessionsWithTokenDetach } from '@/lib/database/domains/account/sessions'
-import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
+import {
+  blueskyHostingProfileIdOf,
+  blueskyOwnerIdOf
+} from '@/lib/database/domains/blueskyAccount/owner'
 import {
   getAdminAccount,
   getAdminAccountRecords,
@@ -28,9 +31,10 @@ import { revokeAccountOAuthTokens } from '@/lib/database/domains/oauth/queries'
 import { deletePdsRepoData } from '@/lib/database/domains/pds/queries'
 import { deleteActorSearchDocument } from '@/lib/database/domains/search/accounts'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
 import { deletePdsBlobFilesBestEffort } from '@/lib/services/pds/blobStorage'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 
 export const setActorSuspended = async (
   db: Db,
@@ -276,12 +280,72 @@ export const getModerationStatesForActors = async (
   const uniqueIds = [...new Set(actorIds)]
   if (uniqueIds.length === 0) return states
 
-  const rows = await db
+  const actorRows = await db
     .selectFrom('actors')
-    .select(['id', 'suspendedAt', 'silencedAt', 'sensitizedAt'])
+    .select(['id', 'network', 'suspendedAt', 'silencedAt', 'sensitizedAt'])
     .$narrowType<{ id: string }>()
     .where('id', 'in', uniqueIds)
     .execute()
+  // A Bluesky actor whose DID a local profile holds also carries that
+  // profile's suspension and silence, field by field (the actor's own
+  // first), so suspending the profile hides both halves whatever milder state
+  // the actor has. The profile is the DID's `bluesky_accounts` owner resolved
+  // to its hosting profile (blueskyAccount/owner.ts), the link
+  // getBlueskyPostPairs groups by: an outside link's profile, a hosted
+  // account still owned by its profile, or the profile a valid merge row
+  // joins to the Bluesky owner. An owner with no valid merge resolves to
+  // itself, not a local profile, and inherits nothing (a split ends it). A
+  // purged profile leaves its suspension and silence on the actor
+  // (actor/deletion.ts). The sensitive flag is not inherited: nothing reads
+  // it for a Bluesky post. Blocks and mutes stay per network.
+  const didOf = new Map(
+    actorRows
+      .filter(
+        (row) =>
+          row.network === 'bluesky' && row.id.startsWith(BLUESKY_PROFILE_PREFIX)
+      )
+      .map((row) => [row.id.slice(BLUESKY_PROFILE_PREFIX.length), row.id])
+  )
+  const profileStates = new Map(
+    didOf.size > 0
+      ? (
+          await db
+            .selectFrom('bluesky_accounts')
+            .innerJoin('actors as profile', (join) =>
+              join.on((eb) =>
+                eb(
+                  'profile.id',
+                  '=',
+                  blueskyHostingProfileIdOf(
+                    db,
+                    eb.ref('bluesky_accounts.actorId')
+                  )
+                )
+              )
+            )
+            .select([
+              'bluesky_accounts.did',
+              'profile.suspendedAt',
+              'profile.silencedAt'
+            ])
+            .where('bluesky_accounts.did', 'in', [...didOf.keys()])
+            .where('profile.accountId', 'is not', null)
+            .where((eb) => isLocalActorAt(eb, 'profile'))
+            .execute()
+        ).map((row) => [didOf.get(row.did) as string, row])
+      : []
+  )
+  const rows = actorRows.map((row) => {
+    const profile = profileStates.get(row.id)
+    return profile
+      ? {
+          id: row.id,
+          suspendedAt: row.suspendedAt ?? profile.suspendedAt,
+          silencedAt: row.silencedAt ?? profile.silencedAt,
+          sensitizedAt: row.sensitizedAt
+        }
+      : row
+  })
 
   for (const row of rows) {
     const suspendedAt = row.suspendedAt ?? null

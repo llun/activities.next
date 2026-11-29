@@ -110,12 +110,9 @@ const storeHomeItem = async (
 ) => {
   const statusId = await storeBlueskyPostView(database, post)
   if (!statusId) return
-  // The Bluesky copy of one of THIS actor's local posts is stored (it is the
-  // account's own Bluesky post) but kept out of Home: the local post is
-  // already there. Another local user's cross-post is just a post to this
-  // actor, so it goes in.
-  const crosspost = await database.getBlueskyCrosspostByUri({ uri: post.uri })
-  if (crosspost?.actorId === actor.id) return
+  // The Bluesky copy of this actor's own local post goes in like any post:
+  // the Bluesky view of Home shows it, and the mixed Home groups it with the
+  // local post (dropGroupedBlueskyCopies).
   const status = await database.getStatus({ statusId })
   if (!status) return
   await database.createTimelineStatus({

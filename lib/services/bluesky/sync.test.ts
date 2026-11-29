@@ -437,7 +437,7 @@ describe('syncBlueskyHome', () => {
     ).toBeNull()
   })
 
-  it("stores the user's own cross-post but leaves it out of Home, and keeps a reply to it under the copy", async () => {
+  it("stores the user's own cross-post in Home like any post, and keeps a reply to it under the copy", async () => {
     const localId = `${actor.id}/statuses/crossposted-home`
     await database.createNote({
       id: localId,
@@ -469,16 +469,14 @@ describe('syncBlueskyHome', () => {
 
     await syncBlueskyHome(database, actor)
 
-    // The copy is the account's own Bluesky post: stored, but the local post
-    // is already in Home.
+    // The copy is the account's own Bluesky post: stored and in Home (the
+    // Bluesky view shows it; the mixed Home groups it with the local post).
     expect(
       await database.getBlueskyRecordByUri({ uri: copy.uri })
     ).toMatchObject({ statusId: blueskyPostId(did('copy'), 'c1') })
     const replyId = blueskyPostId(did('gina'), 'g1')
     expect(await homeStatusIds()).toContain(replyId)
-    expect(await homeStatusIds()).not.toContain(
-      blueskyPostId(did('copy'), 'c1')
-    )
+    expect(await homeStatusIds()).toContain(blueskyPostId(did('copy'), 'c1'))
     expect(await database.getStatus({ statusId: replyId })).toMatchObject({
       reply: blueskyPostId(did('copy'), 'c1')
     })
@@ -592,8 +590,7 @@ describe('syncBlueskyHome', () => {
 
     await syncBlueskyHome(database, actor)
 
-    // The reader follows the Bluesky author, so the copy is a post to them;
-    // only the reader's own cross-posts are already in their Home.
+    // The reader follows the Bluesky author, so the copy is a post to them.
     expect(await homeStatusIds()).toContain(
       blueskyPostId(did('othercopy'), 'o1')
     )

@@ -11,6 +11,7 @@ import { FilterContext } from '@/lib/types/domain/filter'
 import { Status } from '@/lib/types/domain/status'
 
 import { filterBlockedStatuses } from './blockFilter'
+import { dropGroupedBlueskyCopies } from './blueskyPairGrouping'
 import { filterDomainBlockedStatuses } from './domainBlockFilter'
 import { filterModeratedStatuses } from './moderationFilter'
 import { filterMutedStatuses } from './muteFilter'
@@ -58,6 +59,10 @@ interface GetFilteredStatusPageParams {
   // pass 'public' to additionally hide silenced authors.
   surface?: TimelineSurface
   fetchBatch: (params: FetchFilteredStatusBatchParams) => Promise<Status[]>
+  // Which of the given ids this feed holds for the viewer. When set, a
+  // fediverse post and its Bluesky copy show once (dropGroupedBlueskyCopies),
+  // after the filters below. Only a feed holding both networks passes it.
+  feedMemberIds?: (statusIds: string[]) => Promise<Set<string>>
 }
 
 export const getFilteredStatusPage = async ({
@@ -68,7 +73,8 @@ export const getFilteredStatusPage = async ({
   limit = PER_PAGE_LIMIT,
   filterContext,
   surface = 'following',
-  fetchBatch
+  fetchBatch,
+  feedMemberIds
 }: GetFilteredStatusPageParams): Promise<FilteredTimelinePage> => {
   const pageLimit = normalizeTimelineLimit(limit)
   const includeSilenced = surface !== 'public'
@@ -97,18 +103,7 @@ export const getFilteredStatusPage = async ({
       : []
   )
 
-  while (statuses.length < pageLimit && iterations < MAX_BACKFILL_ITERATIONS) {
-    iterations++
-    const batch = await fetchBatch({
-      maxStatusId: ascending ? null : cursor,
-      minStatusId: ascending ? cursor : null,
-      limit: pageLimit
-    })
-    if (batch.length === 0) {
-      exhausted = true
-      break
-    }
-
+  const filterBatch = async (batch: Status[]) => {
     const domainFilteredBatch = filterDomainBlockedStatuses(
       blockedDomains,
       batch
@@ -128,11 +123,39 @@ export const getFilteredStatusPage = async ({
       muteFilteredBatch,
       includeSilenced
     )
-    const filteredBatch =
-      filterRecords.length > 0
-        ? dropHideMatchesFromStatuses(moderationFilteredBatch, filterRecords)
-        : moderationFilteredBatch
-    statuses.push(...filteredBatch)
+    return filterRecords.length > 0
+      ? dropHideMatchesFromStatuses(moderationFilteredBatch, filterRecords)
+      : moderationFilteredBatch
+  }
+
+  while (statuses.length < pageLimit && iterations < MAX_BACKFILL_ITERATIONS) {
+    iterations++
+    const batch = await fetchBatch({
+      maxStatusId: ascending ? null : cursor,
+      minStatusId: ascending ? cursor : null,
+      limit: pageLimit
+    })
+    if (batch.length === 0) {
+      exhausted = true
+      break
+    }
+
+    const filteredBatch = await filterBatch(batch)
+    // Grouping runs after the filters, never before: a copy whose fediverse
+    // post was filtered out for this viewer stays. A dropped copy can still
+    // be the last scanned row, which is a valid cursor.
+    statuses.push(
+      ...(feedMemberIds
+        ? await dropGroupedBlueskyCopies({
+            database,
+            actorId,
+            statuses: filteredBatch,
+            scannedStatusIds: new Set(batch.map((status) => status.id)),
+            feedMemberIds,
+            filterStatuses: filterBatch
+          })
+        : filteredBatch)
+    )
     cursor = batch[batch.length - 1].id
     lastScannedStatusId = cursor
 
@@ -210,7 +233,8 @@ interface GetFilteredTimelinePageParams {
   // Defaults to 'following'. The federated-public feed served through this
   // wrapper passes 'public' so silenced authors are hidden there too.
   surface?: TimelineSurface
-  // The web Home's network switch; absent reads every network.
+  // The web Home's network switch; absent reads every network (and groups a
+  // post with its Bluesky copy).
   network?: TimelineNetwork
 }
 
@@ -234,6 +258,14 @@ export const getFilteredTimelinePage = async ({
     limit,
     filterContext,
     surface,
+    // Only the one mixed Home groups pairs: a network view shows its own copy.
+    feedMemberIds:
+      (timeline === Timeline.MAIN || timeline === Timeline.HOME) && !network
+        ? async (statusIds) =>
+            new Set(
+              await database.getHomeTimelineStatusIds({ actorId, statusIds })
+            )
+        : undefined,
     fetchBatch: async ({
       maxStatusId: descCursor,
       minStatusId: ascCursor,

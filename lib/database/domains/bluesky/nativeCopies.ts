@@ -23,9 +23,16 @@ import { type Db, inTransaction } from '@/lib/database/kysely'
 import {
   chunkArray,
   getWhereInBatchSize,
-  insertInChunks
+  insertInChunks,
+  selectInChunks
 } from '@/lib/database/kysely/inList'
-import { blueskyActorId, parseAtUri } from '@/lib/services/bluesky/records'
+import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
+import {
+  blueskyActorId,
+  blueskyPostWebUrl,
+  parseAtUri
+} from '@/lib/services/bluesky/records'
+import { getActorMentionPathSegment } from '@/lib/utils/getActorMentionPathSegment'
 
 export const getBlueskyPostPairs = async (
   db: Db,
@@ -103,6 +110,117 @@ const insertTombstones = (db: Db, uris: string[]) =>
         .onConflict((oc) => oc.column('uri').doNothing())
         .execute()
   )
+
+export type BlueskyPairLink =
+  | {
+      blueskyCopy: { url: string; statusId: string | null; path: string | null }
+    }
+  | { fediverseCopy: { statusId: string; url: string; path: string | null } }
+
+/**
+ * The other half of every grouped pair among `statusIds`, keyed by the given
+ * id: the fediverse post gets its Bluesky copy, the copy its fediverse post.
+ * `path` is the other half's page here (`/@user@domain/<publicId>`), null
+ * while it has no public id or (for the copy) is not stored yet.
+ *
+ * Without a viewer only the copy's bsky.app `url` is given: a signed-out
+ * visitor cannot open Bluesky posts here, so neither the copy's id nor its
+ * page is shown, and no copy needs a link back. The link back is given only
+ * while the fediverse post is still stored and public (only a public post is
+ * cross-posted, and narrowing it removes the copy).
+ */
+export const getBlueskyPairLinks = async (
+  db: Db,
+  statusIds: string[],
+  { signedIn }: { signedIn: boolean }
+): Promise<Map<string, BlueskyPairLink>> => {
+  const links = new Map<string, BlueskyPairLink>()
+  if (statusIds.length === 0) return links
+  const asked = new Set(statusIds)
+  const pairs = await getBlueskyPostPairs(db, { statusIds })
+  if (pairs.length === 0) return links
+  if (!signedIn) {
+    for (const pair of pairs) {
+      const url = blueskyPostWebUrl(pair.uri)
+      if (asked.has(pair.apStatusId) && url) {
+        links.set(pair.apStatusId, {
+          blueskyCopy: { url, statusId: null, path: null }
+        })
+      }
+    }
+    return links
+  }
+  const otherIds = pairs.flatMap((pair) => [
+    pair.apStatusId,
+    ...(pair.blueskyStatusId ? [pair.blueskyStatusId] : [])
+  ])
+  const [pageRows, publicRows] = await Promise.all([
+    selectInChunks(db, otherIds, (chunk) =>
+      db
+        .selectFrom('statuses')
+        .innerJoin('actors', 'actors.id', 'statuses.actorId')
+        .select([
+          'statuses.id',
+          'statuses.publicId',
+          'statuses.url',
+          'actors.username',
+          'actors.domain'
+        ])
+        .where('statuses.id', 'in', chunk)
+        .execute()
+    ),
+    selectInChunks(
+      db,
+      pairs.map((pair) => pair.apStatusId),
+      (chunk) =>
+        db
+          .selectFrom('recipients')
+          .select('statusId')
+          .where('statusId', 'in', chunk)
+          .where('type', '=', 'to')
+          .where('actorId', 'in', PUBLIC_ACTIVITY_RECIPIENTS)
+          .execute(),
+      PUBLIC_ACTIVITY_RECIPIENTS.length + 1
+    )
+  ])
+  const pages = new Map(pageRows.map((row) => [row.id, row]))
+  const publicIds = new Set(publicRows.map((row) => row.statusId))
+  const pathOf = (statusId: string | null) => {
+    const row = statusId ? pages.get(statusId) : undefined
+    return row?.publicId && row.username && row.domain
+      ? `/${getActorMentionPathSegment({ username: row.username, domain: row.domain })}/${row.publicId}`
+      : null
+  }
+  for (const pair of pairs) {
+    const url = blueskyPostWebUrl(pair.uri)
+    if (asked.has(pair.apStatusId) && url) {
+      links.set(pair.apStatusId, {
+        blueskyCopy: {
+          url,
+          statusId: pair.blueskyStatusId,
+          path: pathOf(pair.blueskyStatusId)
+        }
+      })
+    }
+    const post = pages.get(pair.apStatusId)
+    if (
+      pair.blueskyStatusId &&
+      asked.has(pair.blueskyStatusId) &&
+      post &&
+      publicIds.has(pair.apStatusId)
+    ) {
+      links.set(pair.blueskyStatusId, {
+        fediverseCopy: {
+          statusId: pair.apStatusId,
+          // The post's own id is its URL when the row has no separate one.
+          url: post.url ?? pair.apStatusId,
+          path: pathOf(pair.apStatusId)
+        }
+      })
+    }
+  }
+  return links
+}
 
 export const deleteBlueskyNativeCopy = async (
   db: Db,

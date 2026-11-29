@@ -1,5 +1,9 @@
 import { getActorFromId } from '@/lib/database/domains/actor/lookups'
 import {
+  type BlueskyPairLink,
+  getBlueskyPairLinks
+} from '@/lib/database/domains/bluesky/nativeCopies'
+import {
   STALE_CROSSPOST_ERROR,
   STALE_CROSSPOST_MS,
   getBlueskyCrosspostsByStatusIds
@@ -94,6 +98,10 @@ export type StatusHydrationContext = {
   // Pre-batched cross-post rows, keyed by statusId. Viewer-RELATIVE: read
   // only for a signed-in page, and shown only on the viewer's own statuses.
   blueskyCrossposts?: Map<string, BlueskyCrosspost>
+  // Pre-batched other halves of grouped pairs (a post and its Bluesky copy),
+  // keyed by statusId. Viewer-independent; an absent map falls back to a
+  // single lookup, an absent entry means the status is not half of a pair.
+  blueskyPairLinks?: Map<string, BlueskyPairLink>
 }
 
 // `toStatusLinkPreview` lives in `@/lib/database/domains/linkPreview/queries`.
@@ -354,6 +362,7 @@ export const buildStatusHydrationContext = async (
     linkPreviews,
     reactionRollups,
     blueskyCrossposts,
+    blueskyPairLinks,
     viewerHydration
   ] = await Promise.all([
     hasHydrationStatusIds
@@ -381,6 +390,14 @@ export const buildStatusHydrationContext = async (
           actorId: currentActorId
         })
       : Promise.resolve(new Map<string, BlueskyCrosspost>()),
+    // Unlike the owner-only cross-post state above, the pair is shown to
+    // every viewer, so this reads bluesky_crossposts for every page: one
+    // primary-key (and unique-uri) `IN` lookup per page. An unbatched
+    // getStatus runs the same lookup for its one status. A signed-out page
+    // gets only the copy's bsky.app url (getBlueskyPairLinks).
+    getBlueskyPairLinks(db, [...hydrationStatusIds], {
+      signedIn: Boolean(currentActorId)
+    }),
     buildViewerHydration(db, [...hydrationStatusIds], currentActorId)
   ])
   return {
@@ -389,6 +406,7 @@ export const buildStatusHydrationContext = async (
     linkPreviews,
     reactionRollups,
     blueskyCrossposts,
+    blueskyPairLinks,
     ...(viewerHydration ?? {})
   }
 }
@@ -570,7 +588,8 @@ export const hydrateStatusRow = async (
     quoteEdge,
     linkPreview,
     reactions,
-    blueskyCrosspost
+    blueskyCrosspost,
+    blueskyPairLink
   ] = await Promise.all([
     getAttachments(db, { statusId: data.id }),
     getTags(db, { statusId: data.id }),
@@ -661,7 +680,12 @@ export const hydrateStatusRow = async (
             statusIds: [data.id],
             actorId: currentActorId
           }).then((crossposts) => crossposts.get(data.id) ?? null)
-      : null
+      : null,
+    hydrationContext?.blueskyPairLinks
+      ? hydrationContext.blueskyPairLinks.get(data.id)
+      : getBlueskyPairLinks(db, [data.id], {
+          signedIn: Boolean(currentActorId)
+        }).then((links) => links.get(data.id))
   ])
 
   const repliesNote = (
@@ -778,6 +802,9 @@ export const hydrateStatusRow = async (
     // Set only on a Bluesky post (absent otherwise, like the other optional
     // fields); `statuses.network` is NULL for ActivityPub.
     ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),
+    // `blueskyCopy` on a grouped pair's fediverse post, `fediverseCopy` on
+    // its Bluesky copy.
+    ...blueskyPairLink,
     attachments: orderedAttachments,
     tags,
     ...(fitnessFile
