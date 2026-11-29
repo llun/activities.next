@@ -110,10 +110,11 @@ interface GetMastodonStatusOptions {
 const getMastodonAccount = (
   database: Database,
   actorId: string,
+  signedIn: boolean,
   options?: GetMastodonStatusOptions
 ): Promise<Mastodon.Account | null> => {
   if (!options?.accountCache) {
-    return database.getMastodonActorFromId({ id: actorId })
+    return database.getMastodonActorFromId({ id: actorId, signedIn })
   }
 
   const cachedAccount = options.accountCache.get(actorId)
@@ -121,7 +122,7 @@ const getMastodonAccount = (
     return cachedAccount
   }
 
-  const account = database.getMastodonActorFromId({ id: actorId })
+  const account = database.getMastodonActorFromId({ id: actorId, signedIn })
   options.accountCache.set(actorId, account)
   return account
 }
@@ -561,7 +562,12 @@ export const getMastodonStatus = async (
   currentActorId?: string,
   options?: GetMastodonStatusOptions
 ): Promise<Mastodon.Status | null> => {
-  const account = await getMastodonAccount(database, status.actorId, options)
+  const account = await getMastodonAccount(
+    database,
+    status.actorId,
+    Boolean(currentActorId),
+    options
+  )
   if (!account) {
     return null
   }
@@ -952,7 +958,8 @@ export const getMastodonStatuses = async (
     reactionRollups
   ] = await Promise.all([
     database.getMastodonActorsFromIds({
-      ids: requestedActorIds
+      ids: requestedActorIds,
+      ...(currentActorId ? { signedIn: true } : {})
     }),
     database.getStatusReblogsCounts({
       statusIds: requestedMetricStatusIds

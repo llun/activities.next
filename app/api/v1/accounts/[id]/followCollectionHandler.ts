@@ -227,7 +227,8 @@ export const handleFollowCollectionRequest = async ({
   const accountsById = new Map(
     (
       await database.getMastodonActorsFromIds({
-        ids: orderedFollows.map((follow) => follow.accountId)
+        ids: orderedFollows.map((follow) => follow.accountId),
+        signedIn: Boolean(currentActor)
       })
     ).map((account) => [account.url, account])
   )
@@ -422,9 +423,12 @@ const serveBlueskyGraph = async ({
   }
 
   const accountsById = new Map(
-    (await database.getMastodonActorsFromIds({ ids: page.actorIds })).map(
-      (account) => [account.url, account]
-    )
+    (
+      await database.getMastodonActorsFromIds({
+        ids: page.actorIds,
+        signedIn: true
+      })
+    ).map((account) => [account.url, account])
   )
   return apiResponse({
     req,

@@ -215,7 +215,9 @@ export const GET = traceApiRoute(
         exactActorRefresh
       ])
       const results = await database.getMastodonActorsFromIds({
-        ids: indexedIds
+        ids: indexedIds,
+        // The route needs a signed-in viewer.
+        signedIn: true
       })
 
       return apiResponse({

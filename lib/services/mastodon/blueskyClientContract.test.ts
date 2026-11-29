@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 
 import { GET as getAccount } from '@/app/api/v1/accounts/[id]/route'
 import { GET as getAccountStatuses } from '@/app/api/v1/accounts/[id]/statuses/route'
+import { GET as lookupAccount } from '@/app/api/v1/accounts/lookup/route'
 import { GET as getStatusContext } from '@/app/api/v1/statuses/[id]/context/route'
 import { GET as getStatus } from '@/app/api/v1/statuses/[id]/route'
 import { GET as getStatusSource } from '@/app/api/v1/statuses/[id]/source/route'
@@ -782,6 +783,76 @@ describe('a merged profile in the Mastodon client API contract', () => {
       expect.objectContaining({ name: 'Bluesky' })
     )
     expect((await accountOf(maya.blueskyActorId)).fields).toEqual([])
+  })
+
+  const hasBlueskyField = (account: Mastodon.Account) =>
+    account.fields.some((field) => field.name === 'Bluesky')
+  const lookup = async () =>
+    (await (
+      await lookupAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/lookup?acct=contractmaya@${TEST_DOMAIN}`
+        )
+      )
+    ).json()) as Mastodon.Account
+  const publicStatusAccount = async () =>
+    (
+      (await (
+        await getStatus(
+          new NextRequest(
+            `https://llun.test/api/v1/statuses/${urlToId(`${maya.actorId}/statuses/fediverse-only`)}`
+          ),
+          {
+            params: Promise.resolve({
+              id: urlToId(`${maya.actorId}/statuses/fediverse-only`)
+            })
+          }
+        )
+      ).json()) as Mastodon.Status
+    ).account
+
+  it('shows the field to a signed-in viewer on lookup and on a status account', async () => {
+    expect(hasBlueskyField(await lookup())).toBe(true)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(true)
+  })
+
+  it('never shows the field to a signed-out caller', async () => {
+    mockGetServerSession.mockResolvedValue(null)
+    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(false)
+    expect(hasBlueskyField(await lookup())).toBe(false)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(false)
+  })
+
+  it('leaves the field off while the profile is suspended', async () => {
+    await db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', maya.actorId)
+      .execute()
+    try {
+      const response = await getAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/${urlToId(maya.actorId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(maya.actorId) }) }
+      )
+      if (response.status === 200) {
+        expect(
+          hasBlueskyField((await response.json()) as Mastodon.Account)
+        ).toBe(false)
+      }
+      const [account] = await database.getMastodonActorsFromIds({
+        ids: [maya.actorId],
+        signedIn: true
+      })
+      expect(hasBlueskyField(account)).toBe(false)
+    } finally {
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: null })
+        .where('id', '=', maya.actorId)
+        .execute()
+    }
   })
 
   it('serves the fediverse statuses byte for byte as before the merge, apart from that field', async () => {

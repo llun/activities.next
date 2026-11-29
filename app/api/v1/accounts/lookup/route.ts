@@ -251,7 +251,15 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
       responseStatusCode: 404
     })
 
-  const mastodonActor = await database.getMastodonActorFromId({ id: actor.id })
+  // A merged profile's server-added Bluesky field is for a signed-in viewer
+  // only. Other local actors keep skipping the session lookup.
+  const isMerged =
+    isLocalAccountActor(actor) &&
+    (await database.getBlueskyOwnerActorId({ actorId: actor.id })) !== actor.id
+  const mastodonActor = await database.getMastodonActorFromId({
+    id: actor.id,
+    signedIn: isMerged && (await getRemoteFetchAuth()).authorized
+  })
   if (!mastodonActor)
     return apiResponse({
       req,

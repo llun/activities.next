@@ -19,7 +19,10 @@ export const getProfileHandler = (corsHeaders: HttpMethod[]) =>
     async (req, context) => {
       const { currentActor, database } = context
       const [account, settings] = await Promise.all([
-        database.getMastodonActorFromId({ id: currentActor.id }),
+        database.getMastodonActorFromId({
+          id: currentActor.id,
+          signedIn: true
+        }),
         database.getActorSettings({ actorId: currentActor.id })
       ])
       if (!account) {

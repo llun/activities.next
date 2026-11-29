@@ -139,6 +139,7 @@ describe('GET /api/v1/accounts/search', () => {
       followingActorId: oauthActor.id
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: ['https://remote.test/users/alice', 'https://remote.test/users/bob']
     })
   })
@@ -177,6 +178,7 @@ describe('GET /api/v1/accounts/search', () => {
       exactActorIds: [resolvedActor.id]
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [resolvedActor.id, 'https://remote.test/users/alice']
     })
   })
@@ -307,6 +309,7 @@ describe('GET /api/v1/accounts/search', () => {
       followingActorId: oauthActor.id
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [localActor.id]
     })
   })
@@ -332,6 +335,7 @@ describe('GET /api/v1/accounts/search', () => {
       exactActorIds: []
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: ['https://remote.test/users/alice']
     })
   })
@@ -433,6 +437,7 @@ describe('GET /api/v1/accounts/search', () => {
       exactActorIds: [storedActor.id]
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [storedActor.id]
     })
   })
@@ -510,6 +515,7 @@ describe('GET /api/v1/accounts/search', () => {
       exactActorIds: []
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: ['https://remote.test/users/alice', 'https://remote.test/users/bob']
     })
   })
@@ -556,7 +562,8 @@ describe('GET /api/v1/accounts/search', () => {
       exactActorIds: [resolvedActor.id]
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenLastCalledWith({
-      ids: [resolvedActor.id, 'https://llun.test/users/charlie-brown']
+      ids: [resolvedActor.id, 'https://llun.test/users/charlie-brown'],
+      signedIn: true
     })
   })
 
@@ -684,6 +691,7 @@ describe('GET /api/v1/accounts/search', () => {
           expect.objectContaining({ q, exactActorIds: [bridgedActor.id] })
         )
         expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+          signedIn: true,
           ids: [
             'https://remote.test/users/alice',
             'https://remote.test/users/bob'
@@ -729,6 +737,7 @@ describe('GET /api/v1/accounts/search', () => {
         })
       )
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [localActor.id]
       })
     })

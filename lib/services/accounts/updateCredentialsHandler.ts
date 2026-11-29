@@ -460,7 +460,10 @@ export const updateCredentialsHandler = (
       }
 
       const [account, followRequestsCount] = await Promise.all([
-        database.getMastodonActorFromId({ id: currentActor.id }),
+        database.getMastodonActorFromId({
+          id: currentActor.id,
+          signedIn: true
+        }),
         database.getFollowRequestsCount({ targetActorId: currentActor.id })
       ])
       if (!account) {

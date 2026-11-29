@@ -1192,6 +1192,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [
         'https://remote.test/users/resolved',
         'https://remote.test/users/indexed'
@@ -1411,6 +1412,7 @@ describe('GET /api/v2/search', () => {
       signingActor: mockInstanceActor
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [canonicalActorId]
     })
   })
@@ -1432,7 +1434,10 @@ describe('GET /api/v2/search', () => {
     const data = await response.json()
 
     expect(response.status).toBe(200)
-    expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({ ids: [] })
+    expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
+      ids: []
+    })
     expect(data.accounts).toEqual([])
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1470,7 +1475,10 @@ describe('GET /api/v2/search', () => {
       currentActorId: oauthActor.id,
       followingActorId: 'https://remote.test/users/resolved'
     })
-    expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({ ids: [] })
+    expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
+      ids: []
+    })
     expect(data.accounts).toEqual([])
   })
 
@@ -1525,6 +1533,7 @@ describe('GET /api/v2/search', () => {
       signingActor: mockInstanceActor
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: ['https://remote.test/users/charlie']
     })
   })
@@ -1557,6 +1566,7 @@ describe('GET /api/v2/search', () => {
       signingActor: mockInstanceActor
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [storedActor.id]
     })
   })
@@ -1593,6 +1603,7 @@ describe('GET /api/v2/search', () => {
       signingActor: mockInstanceActor
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [actorId]
     })
   })
@@ -1618,6 +1629,7 @@ describe('GET /api/v2/search', () => {
     expect(mockRecordActorIfNeeded).not.toHaveBeenCalled()
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [localActor.id]
     })
   })
@@ -1656,6 +1668,7 @@ describe('GET /api/v2/search', () => {
       localDomain: 'alias.llun.test'
     })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: [localActor.id]
     })
   })
@@ -1723,6 +1736,7 @@ describe('GET /api/v2/search', () => {
     expect(mockGetActorFromId).toHaveBeenCalledTimes(1)
     expect(mockGetActorFromId).toHaveBeenCalledWith({ id: oauthActor.id })
     expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+      signedIn: true,
       ids: ['https://remote.test/users/alice']
     })
   })
@@ -2020,6 +2034,7 @@ describe('GET /api/v2/search', () => {
           signingActor: mockInstanceActor
         })
         expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+          signedIn: true,
           ids: [bridgedActorId, 'https://remote.test/users/alice']
         })
       }
@@ -2040,6 +2055,7 @@ describe('GET /api/v2/search', () => {
       })
       expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [bridgedActorId, 'https://remote.test/users/alice']
       })
     })
@@ -2064,6 +2080,7 @@ describe('GET /api/v2/search', () => {
         })
         expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
         expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+          signedIn: true,
           ids: [localActor.id]
         })
       }
@@ -2080,6 +2097,7 @@ describe('GET /api/v2/search', () => {
       })
       expect(mockRecordActorIfNeeded).not.toHaveBeenCalled()
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: ['https://remote.test/users/alice']
       })
     })
@@ -2099,6 +2117,7 @@ describe('GET /api/v2/search', () => {
       expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
       expect(mockGetActorPerson).not.toHaveBeenCalled()
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: ['https://remote.test/users/alice']
       })
     })
@@ -2357,6 +2376,7 @@ describe('GET /api/v2/search', () => {
         targetActorId: blueskyId
       })
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [blueskyId]
       })
     })
@@ -2375,7 +2395,10 @@ describe('GET /api/v2/search', () => {
       )
 
       expect(response.status).toBe(200)
-      expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({ ids: [] })
+      expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
+        ids: []
+      })
     })
 
     it.each([
@@ -2394,6 +2417,7 @@ describe('GET /api/v2/search', () => {
       expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
       expect(mockRecordActorIfNeeded).not.toHaveBeenCalled()
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [blueskyId, 'https://remote.test/users/alice']
       })
     })
@@ -2408,6 +2432,7 @@ describe('GET /api/v2/search', () => {
 
       expect(mockResolveBlueskyProfile).not.toHaveBeenCalled()
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [localActor.id, 'https://remote.test/users/alice']
       })
     })
@@ -2440,6 +2465,7 @@ describe('GET /api/v2/search', () => {
         account: 'river.bsky.social@bsky.brid.gy'
       })
       expect(mockGetMastodonActorsFromIds).toHaveBeenCalledWith({
+        signedIn: true,
         ids: [bridgedActorId, 'https://remote.test/users/alice']
       })
     })

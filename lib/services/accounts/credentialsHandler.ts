@@ -21,7 +21,10 @@ export const getCredentialAccountHandler = (corsHeaders: HttpMethod[]) =>
     async (req, context) => {
       const { currentActor, database, grantedScopes } = context
       const [account, followRequestsCount] = await Promise.all([
-        database.getMastodonActorFromId({ id: currentActor.id }),
+        database.getMastodonActorFromId({
+          id: currentActor.id,
+          signedIn: true
+        }),
         database.getFollowRequestsCount({ targetActorId: currentActor.id })
       ])
       if (!account) {

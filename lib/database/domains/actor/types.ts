@@ -49,6 +49,11 @@ export type GetActorFromEmailParams = { email: string }
 export type GetActorFromUsernameParams = { username: string; domain: string }
 export type GetActorFromIdParams = { id: string }
 export type GetActorsFromIdsParams = { ids: string[] }
+export type MastodonAccountOptions = {
+  // The caller serves a signed-in viewer: a merged profile's Account then
+  // carries its server-added "Bluesky" field. Off by default (fail-closed).
+  signedIn?: boolean
+}
 export interface GetActorIdByPublicIdParams {
   publicId: string
 }
@@ -261,10 +266,10 @@ export interface ActorDatabase {
   ): Promise<Actor | null>
   getFederationSigningActor(): Promise<Actor | null>
   getMastodonActorFromId(
-    params: GetActorFromIdParams
+    params: GetActorFromIdParams & MastodonAccountOptions
   ): Promise<Mastodon.Account | null>
   getMastodonActorsFromIds(
-    params: GetActorsFromIdsParams
+    params: GetActorsFromIdsParams & MastodonAccountOptions
   ): Promise<Mastodon.Account[]>
   getLocalMastodonActors(
     params: GetLocalActorsParams
@@ -342,6 +347,12 @@ export interface ActorDatabase {
 // lookups through lib/database/domains/actor/mastodon.ts; only the actor
 // query tests read them off the facade, through this type.
 export interface SQLActorDatabase extends ActorDatabase {
-  getMastodonActor: (actorId: string) => Promise<Mastodon.Account | null>
-  getMastodonActors: (actorIds: string[]) => Promise<Mastodon.Account[]>
+  getMastodonActor: (
+    actorId: string,
+    options?: MastodonAccountOptions
+  ) => Promise<Mastodon.Account | null>
+  getMastodonActors: (
+    actorIds: string[],
+    options?: MastodonAccountOptions
+  ) => Promise<Mastodon.Account[]>
 }
