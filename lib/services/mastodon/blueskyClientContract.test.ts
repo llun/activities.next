@@ -966,16 +966,108 @@ describe('a merged profile in the Mastodon client API contract', () => {
           ),
           { params: Promise.resolve({ id: urlToId(maya.actorId) }) }
         )
-        if (account.status === 200) {
-          expect(
-            hasBlueskyField((await account.json()) as Mastodon.Account)
-          ).toBe(false)
-        }
+        // The profile itself is served in every state; only the field goes.
+        expect(account.status).toBe(200)
+        expect(
+          hasBlueskyField((await account.json()) as Mastodon.Account)
+        ).toBe(false)
         expect(await blueskyAccountStatus()).toBe(404)
         expect((await blueskyLookup()).status).toBe(404)
       })
     }
   )
+
+  describe('a hosted post and its thread, signed out', () => {
+    let kai: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
+    const thread = {} as Record<string, string>
+
+    beforeAll(async () => {
+      // Another hosted account, whose post maya's Bluesky account replies to.
+      kai = await seedMergedBlueskyProfile(database, db, {
+        username: 'contractkai'
+      })
+      const start = Date.now() - 30 * 60_000
+      thread.parent = await storeMergedBlueskyPost(database, {
+        ...kai,
+        rkey: 'kaiparent',
+        createdAt: start
+      })
+      thread.reply = await storeMergedBlueskyPost(database, {
+        ...maya,
+        rkey: 'mayareply',
+        createdAt: start + 60_000,
+        replyToStatusId: thread.parent
+      })
+    })
+
+    afterAll(async () => {
+      await db
+        .deleteFrom('statuses')
+        .where('id', 'in', [thread.reply, thread.parent])
+        .execute()
+    })
+
+    const statusOf = async (statusId: string) =>
+      getStatus(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    const contextOf = async (statusId: string) =>
+      getStatusContext(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/context`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    const uris = (statuses: unknown) =>
+      (statuses as Mastodon.Status[]).map((status) => status.uri)
+
+    it("serves an active hosted account's post and its hosted parent", async () => {
+      mockGetServerSession.mockResolvedValue(null)
+      const status = await statusOf(thread.reply)
+      expect(status.status).toBe(200)
+      expect(((await status.json()) as Mastodon.Status).uri).toBe(thread.reply)
+      const context = await contextOf(thread.reply)
+      expect(context.status).toBe(200)
+      const body = (await context.json()) as {
+        ancestors: unknown
+        descendants: unknown
+      }
+      expect(uris(body.ancestors)).toEqual([thread.parent])
+      // Bluesky replies are never shown signed out, hosted or not.
+      expect(
+        uris((await (await contextOf(thread.parent)).json()).descendants)
+      ).toEqual([])
+    })
+
+    it.each(HOSTED_BLUESKY_OFF_STATES)(
+      'serves neither the post nor its context while %s',
+      async (state) => {
+        mockGetServerSession.mockResolvedValue(null)
+        await withHostedBlueskyState(db, maya, state, async () => {
+          expect((await statusOf(thread.reply)).status).toBe(404)
+          expect((await contextOf(thread.reply)).status).toBe(404)
+        })
+      }
+    )
+
+    // Both accounts share a domain, so its PDS being off takes the reply too
+    // (the case above).
+    it.each(
+      HOSTED_BLUESKY_OFF_STATES.filter(
+        (state) => state !== 'on a domain whose PDS is off'
+      )
+    )('leaves out a hosted parent whose account is %s', async (state) => {
+      mockGetServerSession.mockResolvedValue(null)
+      await withHostedBlueskyState(db, kai, state, async () => {
+        const context = await contextOf(thread.reply)
+        expect(context.status).toBe(200)
+        expect(uris((await context.json()).ancestors)).toEqual([])
+      })
+    })
+  })
 
   it('leaves the field off while the profile is suspended', async () => {
     await db
