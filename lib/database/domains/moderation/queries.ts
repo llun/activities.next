@@ -285,37 +285,39 @@ export const getModerationStatesForActors = async (
     .$narrowType<{ id: string }>()
     .where('id', 'in', uniqueIds)
     .execute()
-  // An owned Bluesky actor (B) with no moderation of its own answers with its
-  // merged fediverse profile's (A's): suspending the profile hides both
-  // halves. Blocks and mutes stay per network; only moderation reaches B.
-  const unmoderatedBlueskyIds = actorRows
-    .filter(
-      (row) =>
-        row.network === 'bluesky' &&
-        !row.suspendedAt &&
-        !row.silencedAt &&
-        !row.sensitizedAt
-    )
+  // An owned Bluesky actor (B) also carries its merged fediverse profile's
+  // (A's) moderation, field by field (B's own first), so suspending the
+  // profile hides both halves whatever milder state B has. Blocks and mutes
+  // stay per network; only moderation reaches B.
+  const blueskyIds = actorRows
+    .filter((row) => row.network === 'bluesky')
     .map((row) => row.id)
-  const rows =
-    unmoderatedBlueskyIds.length > 0
-      ? [
-          ...actorRows,
-          ...(await validMerges(db)
+  const profileStates = new Map(
+    blueskyIds.length > 0
+      ? (
+          await validMerges(db)
             .select([
               'bluesky_profile_merges.blueskyActorId as id',
               'mergeProfile.suspendedAt',
               'mergeProfile.silencedAt',
               'mergeProfile.sensitizedAt'
             ])
-            .where(
-              'bluesky_profile_merges.blueskyActorId',
-              'in',
-              unmoderatedBlueskyIds
-            )
-            .execute())
-        ]
-      : actorRows
+            .where('bluesky_profile_merges.blueskyActorId', 'in', blueskyIds)
+            .execute()
+        ).map((row) => [row.id, row])
+      : []
+  )
+  const rows = actorRows.map((row) => {
+    const profile = profileStates.get(row.id)
+    return profile
+      ? {
+          id: row.id,
+          suspendedAt: row.suspendedAt ?? profile.suspendedAt,
+          silencedAt: row.silencedAt ?? profile.silencedAt,
+          sensitizedAt: row.sensitizedAt ?? profile.sensitizedAt
+        }
+      : row
+  })
 
   for (const row of rows) {
     const suspendedAt = row.suspendedAt ?? null

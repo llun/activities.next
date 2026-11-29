@@ -260,7 +260,7 @@ describe('moderation of a hosted Bluesky account', () => {
 
   // Blocks and mutes stay per network; an admin's moderation of the profile
   // reaches its merged Bluesky actor, which has none of its own.
-  it('reports the merged profile’s moderation for its Bluesky actor, and only when the actor has none', async () => {
+  it('reports the merged profile’s moderation for its Bluesky actor, field by field', async () => {
     const { actorId, owner } = await seed('mod-states', 'new')
     const stranger = blueskyActorId('did:plc:moderationstrangerzzzzz')
     await database.upsertBlueskyActor({
@@ -280,8 +280,28 @@ describe('moderation of a hosted Bluesky account', () => {
     expect([...suspended.keys()]).toEqual([owner])
     expect(suspended.get(owner)?.suspendedAt).toEqual(expect.any(Number))
 
-    // The Bluesky actor's own state wins over the profile's.
+    // Field by field: a milder state of the Bluesky actor's own never masks
+    // the profile's suspension.
+    await database.setActorSilenced({ actorId: owner, silenced: true })
+    expect(
+      await database.getModerationStatesForActors({ actorIds: [owner] })
+    ).toEqual(
+      new Map([
+        [
+          owner,
+          {
+            suspendedAt: expect.any(Number),
+            silencedAt: expect.any(Number),
+            sensitizedAt: null
+          }
+        ]
+      ])
+    )
     await database.setActorSuspended({ actorId, suspended: false })
+    await database.setActorSilenced({ actorId: owner, silenced: false })
+
+    // The Bluesky actor's own value of a field is kept beside the profile's
+    // other fields.
     await database.setActorSilenced({ actorId, silenced: true })
     await database.setActorSensitized({ actorId: owner, sensitized: true })
     expect(
@@ -292,7 +312,7 @@ describe('moderation of a hosted Bluesky account', () => {
           owner,
           {
             suspendedAt: null,
-            silencedAt: null,
+            silencedAt: expect.any(Number),
             sensitizedAt: expect.any(Number)
           }
         ]
