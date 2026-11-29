@@ -968,4 +968,100 @@ describe('Bluesky native copies', () => {
       expect(Number(tombstones.count)).toBe(999)
     })
   })
+  describe('refreshing a stored copy (upsertBlueskyPost with refresh)', () => {
+    // A copy stored at cid C1 of a post in a hosted repo whose record is now
+    // at `repoCid`.
+    const storedAt = async (username: string, repoCid: string) => {
+      const { did } = await hostedProfile(username)
+      const rkey = `3k${username}`
+      const uri = `at://${did}/app.bsky.feed.post/${rkey}`
+      await db
+        .insertInto('pds_records')
+        .values({
+          did,
+          collection: 'app.bsky.feed.post',
+          rkey,
+          cid: repoCid,
+          repoRev: '1'
+        })
+        .execute()
+      const actorId = (await database.upsertBlueskyActor({
+        did,
+        handle: `${username}.bsky.social`
+      })) as string
+      const post = {
+        uri,
+        did,
+        rkey,
+        actorId,
+        createdAt: Date.now() - 1000
+      }
+      const { statusId } = (await upsertBlueskyPost(db, {
+        ...post,
+        cid: 'cid-c1',
+        text: '<p>first words</p>',
+        attachments: [
+          { url: 'https://cdn.example/old.jpg', mediaType: 'image/jpeg' }
+        ]
+      }))!
+      return { post, statusId, uri }
+    }
+
+    const refreshed = {
+      text: '<p>second words</p>',
+      attachments: [
+        {
+          url: 'https://cdn.example/new.jpg',
+          mediaType: 'image/jpeg',
+          description: 'new'
+        }
+      ],
+      sensitive: true,
+      refresh: true
+    }
+
+    it('rewrites the text, media, content warning, cid and search document from the repo version', async () => {
+      const { post, statusId, uri } = await storedAt('refreshok', 'cid-c2')
+
+      await upsertBlueskyPost(db, { ...post, ...refreshed, cid: 'cid-c2' })
+
+      const status = await database.getStatus({ statusId })
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>second words</p>'
+      )
+      expect(status && 'sensitive' in status ? status.sensitive : null).toBe(
+        true
+      )
+      expect(
+        status && 'attachments' in status
+          ? status.attachments.map((attachment) => attachment.url)
+          : null
+      ).toEqual(['https://cdn.example/new.jpg'])
+      expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
+        'cid-c2'
+      )
+      const document = await db
+        .selectFrom('search_documents')
+        .select('documentText')
+        .where('entityType', '=', 'status')
+        .where('entityId', '=', statusId)
+        .executeTakeFirst()
+      expect(document?.documentText).toContain('second words')
+      expect(document?.documentText).not.toContain('first words')
+    })
+
+    it('leaves the copy when the view is not the record the repo holds now', async () => {
+      const { post, statusId, uri } = await storedAt('refreshold', 'cid-c3')
+
+      await upsertBlueskyPost(db, { ...post, ...refreshed, cid: 'cid-c2' })
+
+      const status = await database.getStatus({ statusId })
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>first words</p>'
+      )
+      expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
+        'cid-c1'
+      )
+    })
+  })
 })
