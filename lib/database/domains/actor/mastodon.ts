@@ -24,7 +24,8 @@ import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 
 // A local profile merged with a hosted Bluesky account shows that account to
 // a signed-in viewer's Mastodon app as one more profile field, added here
-// while the merge lasts and neither half is suspended: it is not one of the
+// while the merge lasts, neither half is suspended and the account is not
+// disabled (the rule getMergedBlueskyActor follows): it is not one of the
 // owner's fields and not in `source.fields`. Signed out, the merge is not
 // shown (as on the web), so the field is opt-in and off by default.
 const getMergedBlueskyFields = async (
@@ -48,8 +49,11 @@ const getMergedBlueskyFields = async (
           'bluesky_profile_merges.apActorId as profileId',
           'mergeOwner.username as handle'
         ])
+        .innerJoin('accounts', 'accounts.id', 'mergeProfile.accountId')
         .where('bluesky_profile_merges.apActorId', 'in', chunk)
+        .where('mergeProfile.suspendedAt', 'is', null)
         .where('mergeOwner.suspendedAt', 'is', null)
+        .where('accounts.disabledAt', 'is', null)
         .execute(),
     // validMerges binds a few literals of its own.
     5

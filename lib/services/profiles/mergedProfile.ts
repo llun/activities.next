@@ -26,7 +26,10 @@ export interface MergedBluesky {
  * The Bluesky actor the profile `profileId` is merged with, or null (only a
  * valid merge row of a local profile counts, see `validMerges`). Null for a
  * signed-out visitor too: until hosted Bluesky accounts are shown to visitors,
- * a merged profile looks to them exactly as it did before the merge.
+ * a merged profile looks to them exactly as it did before the merge. Null as
+ * well while the profile or the Bluesky actor is suspended or the account is
+ * disabled (`getPdsRepoStatusActor`), so nothing shows the merge of an
+ * account an admin took down.
  */
 export const getMergedBlueskyActor = async (
   database: Database,
@@ -38,6 +41,16 @@ export const getMergedBlueskyActor = async (
     actorId: profileId
   })
   if (ownerId === profileId || !isBlueskyId(ownerId)) return null
+  const state = await database.getPdsRepoStatusActor({
+    did: ownerId.slice(BLUESKY_PROFILE_PREFIX.length)
+  })
+  if (
+    !state ||
+    state.suspendedAt != null ||
+    state.account?.disabledAt != null
+  ) {
+    return null
+  }
   return database.getActorFromId({ id: ownerId })
 }
 
@@ -204,7 +217,8 @@ export const readProfileAttachments = async (
     if (merged.length === 0) break
     // The cursor is a time, so a page never ends inside a tie: a post's
     // media and its copy's are dated alike.
-    const boundary = merged[Math.min(limit, merged.length) - 1].createdAt
+    const boundary =
+      merged[Math.min(limit - kept.length, merged.length) - 1].createdAt
     const scanned = merged.filter((item) => item.createdAt >= boundary)
     const copies = new Set(
       (

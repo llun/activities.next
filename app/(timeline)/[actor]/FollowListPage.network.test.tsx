@@ -52,6 +52,10 @@ const mockDatabase = {
   getActorFromId: vi.fn(),
   getActorFromUsername: vi.fn(),
   getBlueskyOwnerActorId: vi.fn(),
+  // The hosted account is up: nobody suspended, the account enabled.
+  getPdsRepoStatusActor: vi
+    .fn()
+    .mockResolvedValue({ suspendedAt: null, account: { disabledAt: null } }),
   getBlueskyHostingProfileId: vi.fn(),
   getBlockRelations: vi.fn().mockResolvedValue([])
 }
