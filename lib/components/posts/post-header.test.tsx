@@ -16,6 +16,18 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() })
 }))
 
+// next/link swallows `prefetch` instead of reflecting it in the DOM.
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    prefetch,
+    ...rest
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
+    href: string
+    prefetch?: boolean | 'auto' | null
+  }) => <a href={href} data-prefetch={String(prefetch)} {...rest} />
+}))
+
 const HOUR = 60 * 60 * 1000
 const MINUTE = 60 * 1000
 
@@ -81,5 +93,73 @@ describe('PostHeader', () => {
     render(<PostHeader status={note(0)} currentTime={BASE_TIME + HOUR} />)
 
     expect(screen.queryByText('Bluesky')).not.toBeInTheDocument()
+  })
+
+  it('labels a post that is also on Bluesky, opening the copy here without prefetching', () => {
+    render(
+      <PostHeader
+        status={createMockNote({
+          ...note(0),
+          blueskyCopy: {
+            url: 'https://bsky.app/profile/did:plc:abc/post/3kxyz',
+            statusId: 'https://bsky.app/profile/did:plc:abc/post/3kxyz',
+            path: '/@maya.pds.example.com@bsky.app/copy1'
+          }
+        })}
+        currentTime={BASE_TIME + HOUR}
+      />
+    )
+
+    const chip = screen.getByRole('link', { name: 'Also on Bluesky' })
+    expect(chip).toHaveAttribute(
+      'href',
+      '/@maya.pds.example.com@bsky.app/copy1'
+    )
+    expect(chip).toHaveAttribute('data-prefetch', 'false')
+  })
+
+  it('opens a copy that is not stored here on bsky.app', () => {
+    const url = 'https://bsky.app/profile/did:plc:abc/post/3kxyz'
+    render(
+      <PostHeader
+        status={createMockNote({
+          ...note(0),
+          blueskyCopy: { url, statusId: null, path: null }
+        })}
+        currentTime={BASE_TIME + HOUR}
+      />
+    )
+
+    const chip = screen.getByRole('link', { name: 'Also on Bluesky' })
+    expect(chip).toHaveAttribute('href', url)
+    expect(chip).toHaveAttribute('target', '_blank')
+  })
+
+  it('keeps the Bluesky badge on the copy and links back to the fediverse post', () => {
+    const id = 'https://bsky.app/profile/did:plc:abc/post/3kxyz'
+    render(
+      <PostHeader
+        status={createMockNote({
+          id,
+          url: id,
+          isLocalActor: false,
+          network: 'bluesky',
+          fediverseCopy: {
+            statusId: 'https://activities.local/users/maya/statuses/1',
+            url: 'https://activities.local/users/maya/statuses/1',
+            path: '/@maya@activities.local/post1'
+          }
+        })}
+        currentTime={BASE_TIME + HOUR}
+      />
+    )
+
+    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Also on the fediverse' })
+    ).toHaveAttribute('href', '/@maya@activities.local/post1')
+    expect(
+      screen.queryByRole('link', { name: 'Also on Bluesky' })
+    ).not.toBeInTheDocument()
   })
 })

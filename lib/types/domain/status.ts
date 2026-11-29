@@ -123,6 +123,24 @@ const StatusBase = z.object({
   // 'bluesky' for a post synced from Bluesky (`statuses.network`); absent or
   // null for ActivityPub. Optional so existing status literals stay valid.
   network: z.literal('bluesky').nullable().optional(),
+  // The two halves of a grouped pair (getBlueskyPostPairs), for every viewer.
+  // On the fediverse post: its Bluesky copy (`url` on bsky.app; `path` the
+  // copy's page here once it is stored). On the Bluesky copy: its fediverse
+  // post. Optional so existing status literals stay valid.
+  blueskyCopy: z
+    .object({
+      url: z.string(),
+      statusId: z.string().nullable(),
+      path: z.string().nullable()
+    })
+    .optional(),
+  fediverseCopy: z
+    .object({
+      statusId: z.string(),
+      url: z.string(),
+      path: z.string().nullable()
+    })
+    .optional(),
 
   createdAt: z.number(),
   updatedAt: z.number()

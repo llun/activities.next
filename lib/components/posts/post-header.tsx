@@ -1,10 +1,11 @@
 'use client'
 
 import { formatDistance } from 'date-fns/formatDistance'
-import { ExternalLink } from 'lucide-react'
+import { ArrowUpRight, ExternalLink } from 'lucide-react'
+import Link from 'next/link'
 import { FC } from 'react'
 
-import { Badge } from '@/lib/components/ui/badge'
+import { Badge, badgeVariants } from '@/lib/components/ui/badge'
 import { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { getActualStatus } from '@/lib/utils/text/processStatusText'
@@ -32,6 +33,48 @@ interface PostHeaderProps {
 }
 
 const timestampClassName = 'text-muted-foreground text-xs whitespace-nowrap'
+
+/**
+ * The grey chip that opens the other half of a post and its Bluesky copy: the
+ * page here when it has one, otherwise the post where it lives. It repeats per
+ * feed row, so the link does not prefetch.
+ */
+const PairChip: FC<{ label: string; path: string | null; url: string }> = ({
+  label,
+  path,
+  url
+}) => {
+  const className = badgeVariants({
+    className:
+      'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'
+  })
+  const content = (
+    <>
+      {label}
+      <ArrowUpRight aria-hidden="true" className="size-3" />
+    </>
+  )
+  return path ? (
+    <Link
+      href={path}
+      prefetch={false}
+      className={className}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {content}
+    </Link>
+  ) : (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {content}
+    </a>
+  )
+}
 
 /** The author, time and "open original" link line above a post's content. */
 export const PostHeader: FC<PostHeaderProps> = ({
@@ -120,6 +163,20 @@ export const PostHeader: FC<PostHeaderProps> = ({
         </span>
       )}
       {actualStatus.network === 'bluesky' && <Badge>Bluesky</Badge>}
+      {actualStatus.blueskyCopy && (
+        <PairChip
+          label="Also on Bluesky"
+          path={actualStatus.blueskyCopy.path}
+          url={actualStatus.blueskyCopy.url}
+        />
+      )}
+      {actualStatus.fediverseCopy && (
+        <PairChip
+          label="Also on the fediverse"
+          path={actualStatus.fediverseCopy.path}
+          url={actualStatus.fediverseCopy.url}
+        />
+      )}
       {showExternalLink && (
         <a
           href={externalStatusUrl}

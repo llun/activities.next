@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import { deleteSessionsWithTokenDetach } from '@/lib/database/domains/account/sessions'
-import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
+import {
+  blueskyOwnerIdOf,
+  validMerges
+} from '@/lib/database/domains/blueskyAccount/owner'
 import {
   getAdminAccount,
   getAdminAccountRecords,
@@ -276,12 +279,43 @@ export const getModerationStatesForActors = async (
   const uniqueIds = [...new Set(actorIds)]
   if (uniqueIds.length === 0) return states
 
-  const rows = await db
+  const actorRows = await db
     .selectFrom('actors')
-    .select(['id', 'suspendedAt', 'silencedAt', 'sensitizedAt'])
+    .select(['id', 'network', 'suspendedAt', 'silencedAt', 'sensitizedAt'])
     .$narrowType<{ id: string }>()
     .where('id', 'in', uniqueIds)
     .execute()
+  // An owned Bluesky actor (B) with no moderation of its own answers with its
+  // merged fediverse profile's (A's): suspending the profile hides both
+  // halves. Blocks and mutes stay per network; only moderation reaches B.
+  const unmoderatedBlueskyIds = actorRows
+    .filter(
+      (row) =>
+        row.network === 'bluesky' &&
+        !row.suspendedAt &&
+        !row.silencedAt &&
+        !row.sensitizedAt
+    )
+    .map((row) => row.id)
+  const rows =
+    unmoderatedBlueskyIds.length > 0
+      ? [
+          ...actorRows,
+          ...(await validMerges(db)
+            .select([
+              'bluesky_profile_merges.blueskyActorId as id',
+              'mergeProfile.suspendedAt',
+              'mergeProfile.silencedAt',
+              'mergeProfile.sensitizedAt'
+            ])
+            .where(
+              'bluesky_profile_merges.blueskyActorId',
+              'in',
+              unmoderatedBlueskyIds
+            )
+            .execute())
+        ]
+      : actorRows
 
   for (const row of rows) {
     const suspendedAt = row.suspendedAt ?? null

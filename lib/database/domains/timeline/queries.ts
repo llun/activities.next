@@ -8,6 +8,7 @@ import {
 import type {
   AddStatusToFederatedTimelineParams,
   CreateTimelineStatusParams,
+  GetHomeTimelineStatusIdsParams,
   GetTimelineParams
 } from '@/lib/database/domains/timeline/types'
 import type { Db } from '@/lib/database/kysely'
@@ -451,6 +452,26 @@ export const addStatusToFederatedTimeline = async (
 }
 
 /**
+ * Which of `statusIds` the home feed of `actorId` holds: the rows getTimeline
+ * reads for MAIN/HOME, exclusive lists included, whatever the page window.
+ */
+export const getHomeTimelineStatusIds = async (
+  db: Db,
+  { actorId, statusIds }: GetHomeTimelineStatusIdsParams
+): Promise<string[]> => {
+  if (statusIds.length === 0) return []
+  const rows = await db
+    .selectFrom('timelines')
+    .select('statusId')
+    .where('actorId', '=', actorId)
+    .where('timeline', '=', Timeline.MAIN)
+    .where('statusId', 'in', statusIds)
+    .where((eb) => notFromExclusiveListMember(eb, actorId))
+    .execute()
+  return rows.map((row) => row.statusId as string)
+}
+
+/**
  * The timeline facade methods as `(db, params)` queries. getTimeline hydrates
  * its statuses through `getStatusesByIds` (the status facade's, injected),
  * after this domain's queries and outside any transaction.
@@ -461,6 +482,7 @@ export const createTimelineQueries = (
   getTimeline: (db: Db, params: GetTimelineParams) =>
     getTimeline(db, getStatusesByIds, params),
   getLocalPublicStatusesCount,
+  getHomeTimelineStatusIds,
   createTimelineStatus,
   addStatusToFederatedTimeline
 })

@@ -257,4 +257,64 @@ describe('moderation of a hosted Bluesky account', () => {
     expect(await sessions(did)).toBe(0)
     expect(await accountEvents(did)).toBe(1)
   })
+
+  // Blocks and mutes stay per network; an admin's moderation of the profile
+  // reaches its merged Bluesky actor, which has none of its own.
+  it('reports the merged profile’s moderation for its Bluesky actor, and only when the actor has none', async () => {
+    const { actorId, owner } = await seed('mod-states', 'new')
+    const stranger = blueskyActorId('did:plc:moderationstrangerzzzzz')
+    await database.upsertBlueskyActor({
+      did: 'did:plc:moderationstrangerzzzzz',
+      handle: 'stranger.bsky.social'
+    })
+    expect(
+      await database.getModerationStatesForActors({
+        actorIds: [actorId, owner, stranger]
+      })
+    ).toEqual(new Map())
+
+    await database.setActorSuspended({ actorId, suspended: true })
+    const suspended = await database.getModerationStatesForActors({
+      actorIds: [owner, stranger]
+    })
+    expect([...suspended.keys()]).toEqual([owner])
+    expect(suspended.get(owner)?.suspendedAt).toEqual(expect.any(Number))
+
+    // The Bluesky actor's own state wins over the profile's.
+    await database.setActorSuspended({ actorId, suspended: false })
+    await database.setActorSilenced({ actorId, silenced: true })
+    await database.setActorSensitized({ actorId: owner, sensitized: true })
+    expect(
+      await database.getModerationStatesForActors({ actorIds: [owner] })
+    ).toEqual(
+      new Map([
+        [
+          owner,
+          {
+            suspendedAt: null,
+            silencedAt: null,
+            sensitizedAt: expect.any(Number)
+          }
+        ]
+      ])
+    )
+
+    // A split ends it.
+    await database.setActorSensitized({ actorId: owner, sensitized: false })
+    await db
+      .deleteFrom('bluesky_profile_merges')
+      .where('apActorId', '=', actorId)
+      .execute()
+    expect(
+      await database.getModerationStatesForActors({ actorIds: [owner] })
+    ).toEqual(new Map())
+  })
+
+  it('reads the merges only when a Bluesky actor is asked for', async () => {
+    const { actorId } = await seed('mod-fediverse', 'new')
+    const statements = await testDb.captureQueries(() =>
+      database.getModerationStatesForActors({ actorIds: [actorId] })
+    )
+    expect(statements).toHaveLength(1)
+  })
 })

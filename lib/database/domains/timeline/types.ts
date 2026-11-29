@@ -26,6 +26,10 @@ export type CreateTimelineStatusParams = {
   // Bluesky repost is dated at the repost).
   createdAt?: number
 }
+export type GetHomeTimelineStatusIdsParams = {
+  actorId: string
+  statusIds: string[]
+}
 export type AddStatusToFederatedTimelineParams = {
   statusId: string
   statusActorId: string
@@ -40,6 +44,13 @@ export interface TimelineDatabase {
     limit
   }: GetTimelineParams): Promise<Status[]>
   createTimelineStatus(params: CreateTimelineStatusParams): Promise<void>
+  /**
+   * Which of `statusIds` the actor's home feed holds (exclusive lists
+   * applied, as getTimeline reads it), regardless of any page window.
+   */
+  getHomeTimelineStatusIds(
+    params: GetHomeTimelineStatusIdsParams
+  ): Promise<string[]>
   /**
    * Appends a remote, relay-ingested status to the materialized
    * `federated_timeline` (the Federated / "whole known network" feed). Idempotent

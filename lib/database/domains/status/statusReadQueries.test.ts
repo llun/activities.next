@@ -3322,6 +3322,7 @@ describe('hydration context', () => {
       linkPreviews: new Map([[seed.noteId, expect.any(Object)]]),
       reactionRollups: new Map([[seed.noteId, expect.any(Array)]]),
       blueskyCrossposts: new Map(),
+      blueskyPairLinks: new Map(),
       likedStatusIds: new Set([seed.noteId]),
       bookmarkFolderIds: new Map([[seed.noteId, null]]),
       announcedStatusIds: new Map([
@@ -3374,16 +3375,21 @@ describe('hydration context', () => {
     const anonymous = await buildStatusHydrationContext(db, rows)
     expect(anonymous.blueskyCrossposts).toEqual(new Map())
 
-    // Without a context, a non-owner's row never queries the table at all.
+    // Without a context, a non-owner's row reads the table only for the pair
+    // lookup (every viewer's, joined to the linked account), never for the
+    // owner-only state.
     const otherRow = rows.find((row) => row.id === otherId) as StatusRow
-    const { statements } = await capture(() =>
+    const { result, statements } = await capture(() =>
       hydrateStatusRow(db, otherRow, viewer)
     )
+    expect(result).not.toHaveProperty('blueskyCrosspost')
     expect(
-      statements.some((statement) =>
-        statement.sql.includes('bluesky_crossposts')
+      statements.filter(
+        (statement) =>
+          statement.sql.includes('bluesky_crossposts') &&
+          !statement.sql.includes('bluesky_accounts')
       )
-    ).toBe(false)
+    ).toEqual([])
   })
 
   it('shows the owner’s cross-post on their own post through their boost of it', async () => {
