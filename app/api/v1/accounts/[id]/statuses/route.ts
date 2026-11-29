@@ -17,7 +17,6 @@ import {
   getMergedBlueskyActor,
   readProfileStatuses
 } from '@/lib/services/profiles/mergedProfile'
-import { parseProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import {
   canActorReadStatus,
   resolveActorStatusesAudience
@@ -81,7 +80,9 @@ const StatusQueryParams = z.object({
   // `/api/v1/timelines/:timeline?format=activities_next`: same Mastodon
   // cursor semantics, but the body carries the app's own status shape and the
   // next `max_id` instead of a Link header.
-  format: TimelineFormat.optional()
+  format: TimelineFormat.optional(),
+  // A merged profile's network switch; read only with format=activities_next.
+  network: z.enum(['all', 'activitypub', 'bluesky']).optional()
 })
 
 export const GET = traceApiRoute(
@@ -190,10 +191,9 @@ export const GET = traceApiRoute(
       // the timelines route): Mastodon apps keep the profile and its Bluesky
       // account as two accounts. Without the parameter, or on any other
       // profile, the page is this actor's own statuses as before.
-      const requestedNetwork = url.searchParams.get('network')
       const network =
-        isActivitiesNextFormat && requestedNetwork
-          ? parseProfileNetwork(requestedNetwork)
+        isActivitiesNextFormat && parsedParams.network
+          ? parsedParams.network
           : 'activitypub'
       const blueskyActor =
         network === 'activitypub'

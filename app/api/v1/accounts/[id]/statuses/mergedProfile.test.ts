@@ -287,6 +287,14 @@ describe('GET /api/v1/accounts/:id/statuses on a merged profile', () => {
     expect(uris).not.toContain(ids.blueskyOnly)
   })
 
+  it.each(['?network=everything', '?format=activities_next&network=fediverse'])(
+    'refuses an unknown network with 400, like its other parameters (%s)',
+    async (query) => {
+      signIn(noorEmail)
+      expect((await get(maya.actorId, query)).status).toBe(400)
+    }
+  )
+
   it('ignores network on a profile without a merge row', async () => {
     signIn(noorEmail)
     const noorId = `https://${TEST_DOMAIN}/users/noor`
