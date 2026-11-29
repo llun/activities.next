@@ -81,6 +81,32 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('keeps Load more under the empty state when a page held no account but more follow', async () => {
+    vi.mocked(getBlueskyFollowListPage).mockResolvedValue({
+      accounts: [profile('noor')],
+      blockedActorIds: [],
+      nextMaxId: null
+    })
+    render(
+      <FollowList
+        users={[]}
+        isLoggedIn
+        emptyMessage="No followers yet"
+        loadMore={{
+          accountId: BLUESKY_ID,
+          direction: 'followers',
+          nextMaxId: 'cursor-2'
+        }}
+      />
+    )
+    expect(screen.getByText('No followers yet')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(
+      await screen.findByText('@noor.bsky.social@bsky.app')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
+  })
+
   it('says a failed page failed above the button, which retries', async () => {
     vi.mocked(getBlueskyFollowListPage)
       .mockRejectedValueOnce(new Error("Bluesky isn't answering right now"))

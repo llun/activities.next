@@ -84,65 +84,64 @@ export const FollowList: FC<Props> = ({
     }
   }
 
-  if (users.length === 0) {
-    return (
+  // A live page can hold no account this server can show while more pages
+  // follow, so the empty state keeps Load more under it.
+  const list =
+    users.length === 0 ? (
       <EmptyState icon={Users} titleAs="h2" title={emptyMessage}>
         {emptyHint}
       </EmptyState>
-    )
-  }
+    ) : (
+      <FramedList>
+        {users.map((user) => {
+          const displayName = user.name || user.username
+          const cleanName = displayName.replaceAll(/:[^\s:]{1,64}:/g, '').trim()
+          const initials = (cleanName || displayName)
+            .split(/\s+/)
+            .map((n) => n[0])
+            .filter(Boolean)
+            .join('')
+            .toUpperCase()
+          const summary = htmlToPlainText(user.summary)
 
-  const list = (
-    <FramedList>
-      {users.map((user) => {
-        const displayName = user.name || user.username
-        const cleanName = displayName.replaceAll(/:[^\s:]{1,64}:/g, '').trim()
-        const initials = (cleanName || displayName)
-          .split(/\s+/)
-          .map((n) => n[0])
-          .filter(Boolean)
-          .join('')
-          .toUpperCase()
-        const summary = htmlToPlainText(user.summary)
-
-        return (
-          <FramedListItem
-            key={user.id}
-            className="flex items-center gap-3 py-4"
-          >
-            <Link href={`/@${user.username}@${user.domain}`} prefetch={false}>
-              <Avatar className="h-12 w-12">
-                <AvatarImage src={user.iconUrl} />
-                <AvatarFallback>{initials}</AvatarFallback>
-              </Avatar>
-            </Link>
-
-            <div className="min-w-0 flex-1">
-              <Link
-                href={`/@${user.username}@${user.domain}`}
-                prefetch={false}
-                className="block truncate font-semibold hover:underline"
-              >
-                <ActorDisplayName name={displayName} tags={user.tags} />
+          return (
+            <FramedListItem
+              key={user.id}
+              className="flex items-center gap-3 py-4"
+            >
+              <Link href={`/@${user.username}@${user.domain}`} prefetch={false}>
+                <Avatar className="h-12 w-12">
+                  <AvatarImage src={user.iconUrl} />
+                  <AvatarFallback>{initials}</AvatarFallback>
+                </Avatar>
               </Link>
-              <div className="truncate text-sm text-muted-foreground">
-                @{user.username}@{user.domain}
-              </div>
-              {summary ? (
-                <div className="mt-1 line-clamp-1 text-sm text-muted-foreground">
-                  <CustomEmojiText text={summary} tags={user.tags} />
-                </div>
-              ) : null}
-            </div>
 
-            {!blockedActorIdSet.has(user.id) ? (
-              <FollowAction targetActorId={user.id} isLoggedIn={isLoggedIn} />
-            ) : null}
-          </FramedListItem>
-        )
-      })}
-    </FramedList>
-  )
+              <div className="min-w-0 flex-1">
+                <Link
+                  href={`/@${user.username}@${user.domain}`}
+                  prefetch={false}
+                  className="block truncate font-semibold hover:underline"
+                >
+                  <ActorDisplayName name={displayName} tags={user.tags} />
+                </Link>
+                <div className="truncate text-sm text-muted-foreground">
+                  @{user.username}@{user.domain}
+                </div>
+                {summary ? (
+                  <div className="mt-1 line-clamp-1 text-sm text-muted-foreground">
+                    <CustomEmojiText text={summary} tags={user.tags} />
+                  </div>
+                ) : null}
+              </div>
+
+              {!blockedActorIdSet.has(user.id) ? (
+                <FollowAction targetActorId={user.id} isLoggedIn={isLoggedIn} />
+              ) : null}
+            </FramedListItem>
+          )
+        })}
+      </FramedList>
+    )
 
   if (!loadMore || !nextMaxId) return list
   return (
