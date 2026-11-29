@@ -87,12 +87,29 @@ export const deleteActorData = async (
     const ownedRepos = await trx
       .selectFrom('pds_repos')
       .select(['did', 'domain', 'handle', 'plcOperation'])
-      .where('actorId', 'in', copyOwnerIds)
+      .where((eb) =>
+        eb.or([
+          eb('actorId', 'in', copyOwnerIds),
+          // A hosted delete that stopped after its status flipped: the repo
+          // is re-keyed to `deleted:<did>`, but the hosted account row that
+          // the delete removes later still names it.
+          eb.and([
+            eb('status', '=', 'deleted'),
+            eb(
+              'did',
+              'in',
+              eb
+                .selectFrom('bluesky_accounts')
+                .select('bluesky_accounts.did')
+                .where('bluesky_accounts.actorId', 'in', copyOwnerIds)
+                .where('bluesky_accounts.authType', '=', 'hosted')
+            )
+          ])
+        ])
+      )
       .execute()
     for (const repo of ownedRepos) {
-      // A repo that moved out is live elsewhere: its posts stay. A deleted
-      // one is cleaned up here too (a hosted delete that failed after its
-      // status flipped).
+      // A repo that moved out is live elsewhere: its posts stay.
       if (getMovedToHost(repo) !== null) continue
       await deleteBlueskyNativeCopiesOfDid(trx, { did: repo.did })
     }

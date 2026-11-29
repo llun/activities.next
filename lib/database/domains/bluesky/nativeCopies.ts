@@ -141,9 +141,11 @@ export const deleteBlueskyNativeCopy = async (
  * first, then the record rows and the statuses set-based (only each copy's own
  * status, as in deleteBlueskyNativeCopy; one with no author is left).
  * shortcut: no per-URI lock here (one per post would overrun PostgreSQL's
- * lock table, and a purge holding row locks could deadlock with a sync); a
- * store racing it is refused by its in-transaction tombstone check unless it
- * passed that check before the tombstones committed.
+ * lock table, and a purge holding row locks could deadlock with a sync). A
+ * store racing it is refused by its in-transaction tombstone check only once
+ * the tombstones are committed: called alone, that is right after their own
+ * step; inside a caller's transaction (the actor purge), only when that whole
+ * transaction commits, so until then a racing store can still keep its copy.
  */
 export const deleteBlueskyNativeCopiesByUris = async (
   db: Db,
@@ -154,7 +156,8 @@ export const deleteBlueskyNativeCopiesByUris = async (
   await insertTombstones(db, unique)
   await inTransaction(db, async (trx) => {
     const statusIds: string[] = []
-    for (const chunk of chunkArray(unique, getWhereInBatchSize(trx))) {
+    // Each chunk binds `'bluesky'` beside its uris.
+    for (const chunk of chunkArray(unique, getWhereInBatchSize(trx, 1))) {
       const rows = await trx
         .selectFrom('bluesky_records')
         .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')

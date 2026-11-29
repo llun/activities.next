@@ -1,12 +1,17 @@
 import type { KyselyPlugin, RootOperationNode } from 'kysely'
 
 import { deleteActorData } from '@/lib/database/domains/actor/deletion'
-import { deleteBlueskyNativeCopy } from '@/lib/database/domains/bluesky/nativeCopies'
+import {
+  deleteBlueskyNativeCopiesByUris,
+  deleteBlueskyNativeCopy
+} from '@/lib/database/domains/bluesky/nativeCopies'
 import {
   lockBlueskyRecord,
   upsertBlueskyPost
 } from '@/lib/database/domains/bluesky/queries'
 import { getCounterValue } from '@/lib/database/kysely/counter'
+import { getDialectName } from '@/lib/database/kysely/dialect'
+import { SQLITE_MAX_BINDINGS } from '@/lib/database/kysely/inList'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
@@ -829,12 +834,22 @@ describe('Bluesky native copies', () => {
 
     it('cleans up the posts of a hosted repo whose delete stopped after its status flipped', async () => {
       const { actorId, did } = await hostedProfile('halfdeleted')
-      await db
-        .updateTable('pds_repos')
-        .set({ status: 'deleted' })
-        .where('did', '=', did)
-        .execute()
       const [left] = await storeThread(did, 'halfd', 1)
+      // What deleteHostedBlueskyAccount does before its copy removal: the
+      // status flip, which re-keys the repo to `deleted:<did>`. It stopped
+      // there, so the hosted account row is left.
+      expect(
+        await database.updatePdsRepoStatus({ did, status: 'deleted' })
+      ).toBe(true)
+      expect(
+        (
+          await db
+            .selectFrom('pds_repos')
+            .select('actorId')
+            .where('did', '=', did)
+            .executeTakeFirst()
+        )?.actorId
+      ).toBe(`deleted:${did}`)
 
       await database.deleteActorData({ actorId })
 
@@ -867,6 +882,41 @@ describe('Bluesky native copies', () => {
       expect(await getCounterValue(db, CounterKey.totalStatus(boosterId))).toBe(
         before - 1
       )
+    })
+
+    it('removes a full chunk of URIs within the SQLite binding limit', async () => {
+      const did = didOf('fullchunk')
+      // 999 URIs: SQLite's whole binding budget, before the `'bluesky'` the
+      // same statement binds.
+      const uris = Array.from(
+        { length: 999 },
+        (_, index) => `at://${did}/app.bsky.feed.post/3kfull${index}`
+      )
+
+      // The most values any one statement binds (SQLite's driver here allows
+      // more than 999, so the bound is checked rather than hit).
+      let mostBound = 0
+      const counting: KyselyPlugin = {
+        transformQuery: ({ node, queryId }) => {
+          const { parameters } = db.getExecutor().compileQuery(node, queryId)
+          mostBound = Math.max(mostBound, parameters.length)
+          return node
+        },
+        transformResult: async ({ result }) => result
+      }
+
+      await deleteBlueskyNativeCopiesByUris(db.withPlugin(counting), { uris })
+
+      // PostgreSQL has no such bound (its chunks are 1000 values).
+      if (getDialectName(db) === 'sqlite') {
+        expect(mostBound).toBeLessThanOrEqual(SQLITE_MAX_BINDINGS)
+      }
+      const tombstones = await db
+        .selectFrom('bluesky_record_tombstones')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .where('uri', 'like', `at://${did}/%`)
+        .executeTakeFirstOrThrow()
+      expect(Number(tombstones.count)).toBe(999)
     })
   })
 })
