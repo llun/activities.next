@@ -21,7 +21,10 @@ import {
 import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Db } from '@/lib/database/kysely'
 import { selectInChunks } from '@/lib/database/kysely/inList'
-import { resolveEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import {
+  isHostedPdsDomainEnabled,
+  resolveEffectivePdsRepoStatus
+} from '@/lib/services/pds/effectiveStatus'
 import type { Mastodon } from '@/lib/types/activitypub'
 import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
@@ -79,8 +82,9 @@ const getMergedBlueskyFields = async (
   )
 }
 
-// The merges whose hosted repo is effectively active and belongs to the
-// merge's Bluesky actor: isHostedBlueskyActorPublic, in bulk.
+// The merges whose hosted repo is effectively active, on a domain whose PDS
+// is on, and belongs to the merge's Bluesky actor: isHostedBlueskyActorPublic,
+// in bulk.
 const activeHostedMerges = async <T extends { blueskyActorId: string }>(
   db: Db,
   merges: T[]
@@ -93,7 +97,7 @@ const activeHostedMerges = async <T extends { blueskyActorId: string }>(
     selectInChunks(db, dids, (chunk) =>
       db
         .selectFrom('pds_repos')
-        .select(['did', 'actorId', 'status'])
+        .select(['did', 'actorId', 'status', 'domain'])
         .$narrowType<{ status: PdsRepoStatus }>()
         .where('did', 'in', chunk)
         .execute()
@@ -105,6 +109,7 @@ const activeHostedMerges = async <T extends { blueskyActorId: string }>(
     const repo = repoByDid.get(dids[index])
     return (
       repo?.actorId === blueskyActorId &&
+      isHostedPdsDomainEnabled(repo.domain) &&
       resolveEffectivePdsRepoStatus(repo, states.get(dids[index]) ?? null) ===
         'active'
     )

@@ -230,6 +230,8 @@ export const GET = traceApiRoute(
       }
 
       const readableStatuses: Status[] = []
+      // Signed out, each hosted Bluesky author is checked once per request.
+      const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
       let nextMaxId = maxId
       let scannedBatches = 0
       let isExhausted = false
@@ -304,7 +306,8 @@ export const GET = traceApiRoute(
                   status.actorId === blueskySource?.actorId
                     ? blueskySource.audience.isFollower
                     : isFollower,
-                followerStateByActorId
+                followerStateByActorId,
+                hostedBlueskyMemo
               }))
                 ? status
                 : null

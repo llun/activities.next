@@ -6,6 +6,7 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
   HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
   withHostedBlueskyState
@@ -58,6 +59,13 @@ const START = Date.UTC(2026, 10, 1, 9)
 // GET /api/v1/accounts/:id/statuses for a merged profile (Maya, with her
 // hosted Bluesky account) per network, as the web profile pages it.
 describe('GET /api/v1/accounts/:id/statuses on a merged profile', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   const ids = {} as Record<string, string>
@@ -278,6 +286,27 @@ describe('GET /api/v1/accounts/:id/statuses on a merged profile', () => {
     expect(
       ((await own.json()) as { uri: string }[]).map((status) => status.uri)
     ).toEqual([ids.lateQ, ids.blueskyOnly, ids.tiedQ])
+  })
+
+  it('checks the hosted account once per signed-out request, not once per post', async () => {
+    signIn(null)
+    const repoReads = vi.spyOn(database, 'getPdsRepo')
+    try {
+      const own = await get(maya.blueskyActorId, '?limit=40')
+      expect(((await own.json()) as unknown[]).length).toBe(3)
+      // The route's gate, then one check for all three posts.
+      expect(repoReads).toHaveBeenCalledTimes(2)
+      repoReads.mockClear()
+      const all = await get(
+        maya.actorId,
+        '?format=activities_next&network=all&limit=40'
+      )
+      expect(all.status).toBe(200)
+      // The merge, then one check for the page's Bluesky posts.
+      expect(repoReads).toHaveBeenCalledTimes(2)
+    } finally {
+      repoReads.mockRestore()
+    }
   })
 
   it('previews no remote Bluesky parent for a signed-out visitor', async () => {

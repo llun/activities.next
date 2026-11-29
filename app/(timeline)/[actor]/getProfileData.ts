@@ -614,6 +614,7 @@ const getLocalProfileData = async (
   // where this renders one page. Bounded by page size and issued
   // concurrently. Later pages come from `GET /api/v1/accounts/:id/statuses`,
   // which runs the same checks.
+  const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
   const readableStatuses = (
     await Promise.all(
       scopedStatuses.map(async (status) =>
@@ -621,6 +622,7 @@ const getLocalProfileData = async (
           database,
           status,
           currentActor,
+          hostedBlueskyMemo,
           isFollower:
             mergedAudience && status.actorId === mergedWith?.id
               ? mergedAudience.isFollower

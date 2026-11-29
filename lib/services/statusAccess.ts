@@ -1,5 +1,8 @@
 import { Database } from '@/lib/database/types'
-import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
+import {
+  type HostedBlueskyMemo,
+  isHostedBlueskyActorPublicIn
+} from '@/lib/services/bluesky/hostedPublic'
 import { Actor } from '@/lib/types/domain/actor'
 import { Follow, FollowStatus } from '@/lib/types/domain/follow'
 import { Status, StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
@@ -54,13 +57,15 @@ export const isStatusPubliclyReadable = (status: Status): boolean => {
 // public rule rather than inside it (see isStatusPubliclyReadable).
 export const isHostedBlueskyStatusPublic = async (
   database: Database,
-  status: Status
+  status: Status,
+  // One request's answers per author; see HostedBlueskyMemo.
+  hostedBlueskyMemo?: HostedBlueskyMemo
 ): Promise<boolean> =>
   status.type !== StatusType.enum.Announce &&
   status.network === 'bluesky' &&
   status.blueskyHosted === true &&
   isPublicOrUnlisted(status) &&
-  isHostedBlueskyActorPublic(database, status.actorId)
+  isHostedBlueskyActorPublicIn(hostedBlueskyMemo, database, status.actorId)
 
 // "Does this follow row make the viewer a follower?" — the one rule both halves
 // of this module need, and which each had its own copy of. A Requested follow is
@@ -190,16 +195,22 @@ export const canActorReadStatus = async ({
   status,
   currentActor,
   isFollower,
-  followerStateByActorId
+  followerStateByActorId,
+  hostedBlueskyMemo
 }: {
   database: Database
   status: Status
   currentActor: Actor | null
   isFollower?: boolean
   followerStateByActorId?: ReadonlyMap<string, boolean>
+  // Signed out, a loop over many statuses passes one map so each hosted
+  // author is checked once (route handlers have no React request cache).
+  hostedBlueskyMemo?: HostedBlueskyMemo
 }): Promise<boolean> => {
   if (isStatusPubliclyReadable(status)) return true
-  if (!currentActor) return isHostedBlueskyStatusPublic(database, status)
+  if (!currentActor) {
+    return isHostedBlueskyStatusPublic(database, status, hostedBlueskyMemo)
+  }
 
   if (status.type === StatusType.enum.Announce) {
     const canReadAnnounce = await canActorReadSingleStatus({

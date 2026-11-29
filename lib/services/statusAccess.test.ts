@@ -1,3 +1,4 @@
+import { setHostedBlueskyPds } from '@/lib/stub/mergedBlueskyProfile'
 import { Actor } from '@/lib/types/domain/actor'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { Status, StatusType } from '@/lib/types/domain/status'
@@ -179,13 +180,24 @@ describe('status access helpers', () => {
       account: { approvedAt: 1, disabledAt: null, verificationCode: null }
     }
     const hostedDatabase = (
-      repo: { actorId: string; status: string } | null,
+      repo: { actorId: string; status: string; domain?: string } | null,
       state: unknown = activeState
     ) => ({
       getAcceptedOrRequestedFollow: vi.fn(),
-      getPdsRepo: vi.fn().mockResolvedValue(repo),
+      getPdsRepo: vi
+        .fn()
+        .mockResolvedValue(repo && { domain: 'example.com', ...repo }),
       getPdsRepoStatusActor: vi.fn().mockResolvedValue(state)
     })
+    // example.com's embedded PDS is on; off.example.com's is off.
+    let restorePds: () => void = () => undefined
+    beforeAll(() => {
+      restorePds = setHostedBlueskyPds({
+        'example.com': true,
+        'off.example.com': false
+      })
+    })
+    afterAll(() => restorePds())
     const read = (database: unknown, status: Status) =>
       canActorReadStatus({
         database: database as never,
@@ -220,7 +232,12 @@ describe('status access helpers', () => {
           account: { ...activeState.account, approvedAt: null }
         }
       ],
-      ['the merge row is gone', { actorId: HOSTED_ID, status: 'active' }, null]
+      ['the merge row is gone', { actorId: HOSTED_ID, status: 'active' }, null],
+      [
+        "the domain's PDS is off",
+        { actorId: HOSTED_ID, status: 'active', domain: 'off.example.com' },
+        activeState
+      ]
     ])('is not readable when %s', async (_name, repo, state) => {
       await expect(read(hostedDatabase(repo, state), hostedPost)).resolves.toBe(
         false
@@ -241,6 +258,27 @@ describe('status access helpers', () => {
       await expect(read(database, boost)).resolves.toBe(false)
       await expect(read(database, remote)).resolves.toBe(false)
       expect(database.getPdsRepo).not.toHaveBeenCalled()
+    })
+
+    it('checks each hosted author once per request map', async () => {
+      const database = hostedDatabase({ actorId: HOSTED_ID, status: 'active' })
+      const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
+      const posts = ['one', 'two', 'three'].map(
+        (rkey) => ({ ...hostedPost, id: `${HOSTED_ID}/post/${rkey}` }) as Status
+      )
+      const answers = await Promise.all(
+        posts.map((status) =>
+          canActorReadStatus({
+            database: database as never,
+            status,
+            currentActor: null,
+            hostedBlueskyMemo
+          })
+        )
+      )
+      expect(answers).toEqual([true, true, true])
+      expect(database.getPdsRepo).toHaveBeenCalledTimes(1)
+      expect(database.getPdsRepoStatusActor).toHaveBeenCalledTimes(1)
     })
 
     it('is not readable when it is not addressed to the public', async () => {

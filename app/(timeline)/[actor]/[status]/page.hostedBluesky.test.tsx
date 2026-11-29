@@ -7,6 +7,7 @@ import { TEST_DOMAIN } from '@/lib/stub/const'
 import {
   HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
   withHostedBlueskyState
@@ -88,6 +89,13 @@ vi.mock('./PagedStatusThread', () => ({
 // signed-out visitor; nothing remote from Bluesky does, and no AppView read
 // happens. Every other state answers as before: the redirect to bsky.app.
 describe('Status page for a hosted Bluesky post, signed out', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const testDb = createTestDatabase()
   const { database, db } = testDb
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>

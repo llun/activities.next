@@ -7,6 +7,7 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
   HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
   withHostedBlueskyState,
@@ -27,6 +28,13 @@ const MINUTE = 60_000
 const START = Date.UTC(2026, 10, 2, 9)
 
 describe('getProfileData for a merged profile', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const testDb = createTestDatabase()
   const { database, db } = testDb
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>

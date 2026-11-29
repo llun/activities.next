@@ -221,6 +221,8 @@ export async function getStatusContext({
   }
 
   const viewer = currentActor ?? null
+  // Signed out, each hosted Bluesky author is checked once for the whole walk.
+  const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
   // User-level domain blocks, read once for both directions (as the timelines
   // do in getFilteredTimelinePage).
   const blockedDomains = new Set(
@@ -235,7 +237,8 @@ export async function getStatusContext({
     let visible = await filterReadableStatuses({
       database,
       statuses,
-      currentActor: viewer
+      currentActor: viewer,
+      hostedBlueskyMemo
     })
     if (currentActor) {
       visible = filterDomainBlockedStatuses(blockedDomains, visible)

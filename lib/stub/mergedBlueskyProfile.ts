@@ -168,6 +168,7 @@ export const withoutBlueskyMerge = async <T>(
  */
 export const HOSTED_BLUESKY_OFF_STATES = [
   'turned off',
+  'on a domain whose PDS is off',
   'suspended',
   'disabled',
   'unapproved',
@@ -190,6 +191,19 @@ export const withHostedBlueskyState = async <T>(
   read: () => Promise<T>
 ): Promise<T> => {
   if (state === 'merge row gone') return withoutBlueskyMerge(db, actorId, read)
+  if (state === 'on a domain whose PDS is off') {
+    const { domain } = await db
+      .selectFrom('pds_repos')
+      .select('domain')
+      .where('did', '=', did)
+      .executeTakeFirstOrThrow()
+    const restore = setHostedBlueskyPds({ [domain]: false })
+    try {
+      return await read()
+    } finally {
+      restore()
+    }
+  }
   const [repo, account, profile] = await Promise.all([
     db
       .selectFrom('pds_repos')
@@ -272,5 +286,26 @@ export const withHostedBlueskyState = async <T>(
       })
       .where('id', '=', actorId)
       .execute()
+  }
+}
+
+/**
+ * Sets the embedded PDS config (`ACTIVITIES_BLUESKY_PDS`) to these domains, on
+ * or off, and returns the function that puts the previous value back. A hosted
+ * account is shown to a signed-out visitor only on a domain whose PDS is on.
+ */
+export const setHostedBlueskyPds = (domains: Record<string, boolean>) => {
+  const previous = process.env.ACTIVITIES_BLUESKY_PDS
+  process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(domains).map(([domain, enabled]) => [
+        domain,
+        { enabled, hostname: `pds.${domain}` }
+      ])
+    )
+  )
+  return () => {
+    if (previous === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+    else process.env.ACTIVITIES_BLUESKY_PDS = previous
   }
 }

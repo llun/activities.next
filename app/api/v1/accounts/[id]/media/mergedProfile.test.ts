@@ -6,6 +6,7 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
   HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
   withHostedBlueskyState
@@ -51,6 +52,13 @@ const START = Date.UTC(2026, 10, 3, 9)
 // GET /api/v1/accounts/:id/media for a merged profile: the Media tab's Load
 // more, which under All pages both accounts' media.
 describe('GET /api/v1/accounts/:id/media on a merged profile', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   const urls = {} as Record<string, string>

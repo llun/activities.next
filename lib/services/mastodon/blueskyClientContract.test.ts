@@ -33,6 +33,7 @@ import { seedDatabase } from '@/lib/stub/database'
 import {
   HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
   withHostedBlueskyState,
@@ -693,6 +694,13 @@ describe('Bluesky Mastodon client API contract', () => {
 // client: two accounts as before the merge, the fediverse one with a
 // server-added "Bluesky" field while the merge lasts.
 describe('a merged profile in the Mastodon client API contract', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   let copyId: string

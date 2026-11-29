@@ -13,6 +13,7 @@ import {
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
 import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
+import { setHostedBlueskyPds } from '@/lib/stub/mergedBlueskyProfile'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { FollowListPage } from './FollowListPage'
@@ -101,7 +102,8 @@ vi.mock('@/lib/services/bluesky/graph', async (importOriginal) => ({
 const activeRepo = {
   did: 'did:plc:mayamayamayamayamayamaya',
   actorId: BLUESKY_ID,
-  status: 'active'
+  status: 'active',
+  domain: 'example.com'
 }
 const activeState = {
   suspendedAt: null,
@@ -314,6 +316,13 @@ describe('FollowListPage on a merged profile', () => {
   )
 
   describe('signed out', () => {
+    // example.com's embedded PDS is on.
+    let restorePds: () => void = () => undefined
+    beforeAll(() => {
+      restorePds = setHostedBlueskyPds({ 'example.com': true })
+    })
+    afterAll(() => restorePds())
+
     beforeEach(() => {
       vi.mocked(getServerAuthSession).mockResolvedValue(null)
       vi.mocked(getActorFromSession).mockResolvedValue(null)

@@ -89,6 +89,8 @@ export async function getTimelineContext({
 
   const MAX_ROUNDS = 3
   const MAX_TOTAL_STATUSES = 80
+  // Signed out, each hosted Bluesky author is checked once across the rounds.
+  const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (allResolvedStatuses.size >= MAX_TOTAL_STATUSES) {
@@ -182,7 +184,8 @@ export async function getTimelineContext({
     let readableStatuses = await filterReadableStatuses({
       database,
       currentActor,
-      statuses: newFoundStatuses
+      statuses: newFoundStatuses,
+      hostedBlueskyMemo
     })
 
     if (currentActor) {

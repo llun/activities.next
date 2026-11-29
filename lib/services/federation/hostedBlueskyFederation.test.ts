@@ -3,8 +3,10 @@ import {
   canActorReadStatus,
   isStatusPubliclyReadable
 } from '@/lib/services/statusAccess'
+import { TEST_DOMAIN } from '@/lib/stub/const'
 import {
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair
 } from '@/lib/stub/mergedBlueskyProfile'
@@ -18,6 +20,13 @@ import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 // count, `replies` and its totalItems, boost addressing, oEmbed), and neither
 // admits a Bluesky row, hosted or not.
 describe('federation surfaces for a hosted account Bluesky post', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   const ids = {} as Record<string, string>
