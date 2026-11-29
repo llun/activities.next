@@ -12,6 +12,7 @@ import {
   canReadBlueskyGraph,
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
+import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { FollowListPage } from './FollowListPage'
@@ -249,22 +250,52 @@ describe('FollowListPage on a merged profile', () => {
     expect(redirect).not.toHaveBeenCalled()
   })
 
-  it('sends the merged Bluesky address to the profile Bluesky list', async () => {
+  const visitBlueskyAddress = () => {
     mockDatabase.getActorFromUsername.mockResolvedValue(blueskyActor)
     mockDatabase.getBlueskyHostingProfileId.mockResolvedValue(MAYA_ID)
-    mockDatabase.getActorFromId.mockResolvedValue({
-      id: MAYA_ID,
-      username: 'maya',
-      domain: 'example.com',
-      account: { id: 'account-maya' }
-    })
-    await expect(renderPage('@maya.pds.example.com@bsky.app')).rejects.toThrow(
-      'NEXT_REDIRECT'
+    mockDatabase.getActorFromId.mockImplementation(
+      async ({ id }: { id: string }) =>
+        id === MAYA_ID
+          ? {
+              id: MAYA_ID,
+              username: 'maya',
+              domain: 'example.com',
+              account: { id: 'account-maya' }
+            }
+          : blueskyActor
     )
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    return renderPage('@maya.pds.example.com@bsky.app')
+  }
+
+  it('sends the merged Bluesky address to the profile Bluesky list', async () => {
+    await expect(visitBlueskyAddress()).rejects.toThrow('NEXT_REDIRECT')
     expect(redirect).toHaveBeenCalledWith(
       '/@maya@example.com/followers?network=bluesky'
     )
   })
+
+  it.each([
+    [
+      'the Bluesky actor is suspended',
+      { suspendedAt: Date.now(), account: { disabledAt: null } }
+    ],
+    [
+      'the account is disabled',
+      { suspendedAt: null, account: { disabledAt: Date.now() } }
+    ]
+  ])(
+    'keeps the bsky.app card, revealing no merge, when %s',
+    async (_name, state) => {
+      mockDatabase.getPdsRepoStatusActor.mockResolvedValueOnce(state)
+      vi.mocked(isLocalFederationDomain).mockResolvedValueOnce(false)
+      await visitBlueskyAddress()
+      expect(redirect).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole('link', { name: /continue to bsky\.app/i })
+      ).toBeInTheDocument()
+    }
+  )
 
   it('never reads Bluesky for a signed-out visitor', async () => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)

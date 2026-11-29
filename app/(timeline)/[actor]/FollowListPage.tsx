@@ -29,18 +29,17 @@ import {
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
-import { getMergedBlueskyActor } from '@/lib/services/profiles/mergedProfile'
+import {
+  getMergedBlueskyActor,
+  getMergedProfileOfBlueskyActor
+} from '@/lib/services/profiles/mergedProfile'
 import {
   parseFollowListNetwork,
   profileNetworkQuery
 } from '@/lib/services/profiles/profileNetwork'
 import { Actor, ActorProfile } from '@/lib/types/domain/actor'
 import { Follow } from '@/lib/types/domain/follow'
-import {
-  BLUESKY_PROFILE_PREFIX,
-  isBlueskyId,
-  isLocalAccountActor
-} from '@/lib/utils/blueskyId'
+import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 
 export type FollowListDirection = 'followers' | 'following'
 
@@ -154,15 +153,12 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
       username: actorUsername,
       domain: 'bsky.app'
     })
-    const profileId =
-      known && isBlueskyId(known.id)
-        ? await database.getBlueskyHostingProfileId({ actorId: known.id })
-        : null
+    // A taken-down account's merge is not shown: it keeps the card below.
     const profile =
-      known && profileId && profileId !== known.id
-        ? await database.getActorFromId({ id: profileId })
+      known && isBlueskyId(known.id)
+        ? await getMergedProfileOfBlueskyActor(database, known.id, currentActor)
         : null
-    if (profile && isLocalAccountActor(profile)) {
+    if (profile) {
       redirect(
         `/@${profile.username}@${profile.domain}${config.subpath}?network=bluesky`
       )

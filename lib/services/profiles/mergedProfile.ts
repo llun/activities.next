@@ -14,7 +14,11 @@ import { dropGroupedBlueskyCopies } from '@/lib/services/timelines/blueskyPairGr
 import type { Actor } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { type Status, StatusType } from '@/lib/types/domain/status'
-import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
+import {
+  BLUESKY_PROFILE_PREFIX,
+  isBlueskyId,
+  isLocalAccountActor
+} from '@/lib/utils/blueskyId'
 
 export interface MergedBluesky {
   actorId: string
@@ -52,6 +56,27 @@ export const getMergedBlueskyActor = async (
     return null
   }
   return database.getActorFromId({ id: ownerId })
+}
+
+/**
+ * The local profile a Bluesky actor is the merged half of, under the same
+ * rule as getMergedBlueskyActor (a signed-in viewer, nothing taken down), or
+ * null. Its Bluesky address then redirects to the profile's Bluesky view.
+ */
+export const getMergedProfileOfBlueskyActor = async (
+  database: Database,
+  blueskyActorId: string,
+  viewer: Actor | null
+): Promise<Actor | null> => {
+  if (!viewer || !isBlueskyId(blueskyActorId)) return null
+  const profileId = await database.getBlueskyHostingProfileId({
+    actorId: blueskyActorId
+  })
+  if (profileId === blueskyActorId) return null
+  const merged = await getMergedBlueskyActor(database, profileId, viewer)
+  if (merged?.id !== blueskyActorId) return null
+  const profile = await database.getActorFromId({ id: profileId })
+  return isLocalAccountActor(profile) ? profile : null
 }
 
 export const toMergedBluesky = (actor: Actor): MergedBluesky => ({

@@ -186,6 +186,39 @@ describe('getProfileData for a merged profile', () => {
     expect(getPublicAuthorFeed).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['the Bluesky actor is suspended', 'actor'],
+    ['the account is disabled', 'account']
+  ] as const)(
+    'does not send the Bluesky address to the profile when %s',
+    async (_name, what) => {
+      const down = (value: Date | null) =>
+        what === 'actor'
+          ? db
+              .updateTable('actors')
+              .set({ suspendedAt: value })
+              .where('id', '=', maya.blueskyActorId)
+              .execute()
+          : db
+              .updateTable('accounts')
+              .set({ disabledAt: value })
+              .where('id', '=', maya.accountId)
+              .execute()
+      await down(new Date())
+      try {
+        const profile = await getProfileData(
+          database,
+          `@${maya.handle}@bsky.app`,
+          true,
+          { currentActor: viewer }
+        )
+        expect(profile?.person.id).toBe(maya.blueskyActorId)
+      } finally {
+        await down(null)
+      }
+    }
+  )
+
   it('stops grouping and redirecting once the merge row is gone', async () => {
     await withoutBlueskyMerge(db, maya.actorId, async () => {
       const profile = await read('bluesky')

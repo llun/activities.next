@@ -36,6 +36,7 @@ import {
   dropMergedProfileCopies,
   getBlueskyRepliesTabStatusIds,
   getMergedBlueskyActor,
+  getMergedProfileOfBlueskyActor,
   readProfileAttachments,
   readProfileStatuses,
   toMergedBluesky
@@ -307,18 +308,16 @@ const getBlueskyProfileData = async (
     domain: 'bsky.app'
   })
   // A Bluesky account merged with a profile here is that profile's Bluesky
-  // view: one page, one address. Decided from stored rows, before any read.
-  if (known && isBlueskyId(known.id)) {
-    const profileId = await database.getBlueskyHostingProfileId({
-      actorId: known.id
-    })
-    const profile =
-      profileId !== known.id
-        ? await database.getActorFromId({ id: profileId })
-        : null
-    if (profile && isLocalAccountActor(profile)) {
-      redirect(`/@${profile.username}@${profile.domain}?network=bluesky`)
-    }
+  // view: one page, one address. Decided from stored rows, before any read;
+  // a taken-down account's merge is not shown, so it gets the page it had.
+  const mergedProfile =
+    known && isBlueskyId(known.id)
+      ? await getMergedProfileOfBlueskyActor(database, known.id, viewer)
+      : null
+  if (mergedProfile) {
+    redirect(
+      `/@${mergedProfile.username}@${mergedProfile.domain}?network=bluesky`
+    )
   }
   const actorId =
     known && isBlueskyId(known.id)
