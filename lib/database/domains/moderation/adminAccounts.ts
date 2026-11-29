@@ -119,7 +119,12 @@ export const getAdminAccounts = async (
   if (local) {
     query = query.where(isLocalActor).where('actors.accountId', 'is not', null)
   }
-  if (remote) query = query.where((eb) => eb.not(isLocalActor(eb)))
+  // Every row without an account, as before, plus an account-owned Bluesky actor.
+  if (remote) {
+    query = query.where((eb) =>
+      eb.or([eb('actors.accountId', 'is', null), eb.not(isLocalActor(eb))])
+    )
+  }
   if (active) {
     query = query
       .where('actors.suspendedAt', 'is', null)

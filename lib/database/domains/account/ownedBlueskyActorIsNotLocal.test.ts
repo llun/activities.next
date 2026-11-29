@@ -244,7 +244,7 @@ describe('an account-owned Bluesky actor is not a local profile', () => {
     })
   })
 
-  it('keeps a keyed accountless signer on another domain out of the local and pending lists', async () => {
+  it('keeps a keyed accountless signer on another domain in the remote list, not the local and pending lists', async () => {
     const signerId = 'https://second.llun.test/users/__instance__'
     await db
       .insertInto('actors')
@@ -272,6 +272,10 @@ describe('an account-owned Bluesky actor is not a local profile', () => {
         expect(ids).toContain(LOCAL_ID)
         expect(ids).not.toContain(signerId)
       }
+      const remoteIds = (await database.getAdminAccounts({ remote: true })).map(
+        (record) => record.actor.id
+      )
+      expect(remoteIds).toContain(signerId)
     } finally {
       await db.deleteFrom('actors').where('id', '=', signerId).execute()
     }
