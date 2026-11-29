@@ -1,0 +1,24 @@
+lib/utils/loggerMethodBinding.test.ts
+  s_f193227df3df34::t_b3db8e2dbc3645 1-29,31-41,47-54
+  s_f193227df3df34::t_ce37d02faa3ce5 30,42-46
+lib/services/bluesky/account.ts
+  s_f193227df3df34::t_b3db8e2dbc3645 360,449
+lib/services/bluesky/sync.ts
+  s_f193227df3df34::t_b3db8e2dbc3645 283-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1e8bf9d665eff58d197919fccf604e64dba75342",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
