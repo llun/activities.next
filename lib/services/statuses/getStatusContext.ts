@@ -525,8 +525,15 @@ export async function getStatusContext({
     // same budget, after the post's own.
     if (copyId) {
       visitedDescendantIds.add(copyId)
+      const ownCount = collected.length
       const [copyKey] = replyKeys(copyId, '')
       if (copyKey) await walk(copyKey, '', 0)
+      // Only Bluesky posts answer a Bluesky post: anything else naming the
+      // copy as its parent (an ActivityPub note claiming it) stays out.
+      for (const item of collected.splice(ownCount)) {
+        if (isBlueskyStatus(item)) collected.push(item)
+        else collectedIds.delete(item.id)
+      }
     }
   }
 

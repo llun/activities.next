@@ -4,6 +4,7 @@ import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { StatusType } from '@/lib/types/domain/status'
+import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 // The post page and the Mastodon context of a fediverse post that has a
 // grouped Bluesky copy: one thread with both networks' replies.
@@ -108,6 +109,80 @@ describe('getStatusContext for a grouped Bluesky pair', () => {
     ])
     expect(context.hasMoreDescendants).toBe(true)
   })
+
+  it('leaves out a non-Bluesky status that names the copy as its parent', async () => {
+    const crafted = await storeBlueskyPairThread(database, {
+      ownerId: maya.id,
+      ownerDid: MAYA_DID,
+      replierId: noor.id,
+      key: 'crafted',
+      start: Date.parse('2026-11-02T08:00:00.000Z')
+    })
+    // An ActivityPub note claiming the copy's bsky.app id as its inReplyTo.
+    const claimId = `${noor.id}/statuses/crafted-claim`
+    await database.createNote({
+      id: claimId,
+      url: claimId,
+      actorId: noor.id,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      text: '<p>Not a Bluesky reply</p>',
+      reply: crafted.copyId,
+      createdAt: Date.parse('2026-11-02T08:01:30.000Z')
+    })
+    const context = await getStatusContext({
+      database,
+      statusId: crafted.postId,
+      currentActor: maya
+    })
+    const ids = context.descendants.map((item) => item.id)
+    expect(ids).not.toContain(claimId)
+    expect(ids).toContain(crafted.firstBlueskyReplyId)
+  })
+
+  it.each([
+    [
+      'muted',
+      () =>
+        database.createMute({
+          actorId: noor.id,
+          targetActorId: thread.samId,
+          notifications: true,
+          endsAt: null
+        }),
+      () =>
+        database.deleteMute({ actorId: noor.id, targetActorId: thread.samId })
+    ],
+    [
+      'blocked',
+      () =>
+        database.createBlock({
+          actorId: noor.id,
+          targetActorId: thread.samId,
+          uri: `${noor.id}#blocks/sam`
+        }),
+      () =>
+        database.deleteBlock({ actorId: noor.id, targetActorId: thread.samId })
+    ]
+  ])(
+    'leaves out the replies of a %s Bluesky account',
+    async (_name, hide, unhide) => {
+      await hide()
+      try {
+        const context = await getStatusContext({
+          database,
+          statusId: thread.postId,
+          currentActor: noor
+        })
+        expect(shape(context.descendants)).toEqual([
+          [thread.fediverseReplyId, thread.postId],
+          [thread.selfReplyId, thread.postId]
+        ])
+      } finally {
+        await unhide()
+      }
+    }
+  )
 
   it('shows only the Bluesky thread when the copy is opened', async () => {
     const context = await getStatusContext({
