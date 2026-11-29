@@ -177,6 +177,9 @@ export const generateMetadata = async ({
     ? undefined
     : pageUrl
   let shouldNoIndex = isRemoteActorHandle
+  // A Bluesky post page offers no oEmbed discovery link: /api/oembed never
+  // embeds one, and a copy must not be unfurled as if it were the original.
+  let offersOEmbed = true
   const database = getDatabase()
   let shouldNotFound = false
   if (database) {
@@ -207,6 +210,7 @@ export const generateMetadata = async ({
         // anyone (decision 3), a copy must not compete with its original.
         canonicalUrl = undefined
         shouldNoIndex = true
+        offersOEmbed = false
       } else if (resolved?.status && isStatusStrictlyPublic(resolved.status)) {
         const actualStatus = getOriginalStatus(resolved.status)
         if (actualStatus) {
@@ -240,12 +244,17 @@ export const generateMetadata = async ({
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {
       ...(canonicalUrl ? { canonical: canonicalUrl } : {}),
-      types: {
-        // oEmbed discovery link (https://oembed.com/#section4): consumers read
-        // <link rel="alternate" type="application/json+oembed"> from the
-        // public status page to find GET /api/oembed.
-        'application/json+oembed': `${baseUrl}/api/oembed?url=${encodeURIComponent(pageUrl)}`
-      }
+      ...(offersOEmbed
+        ? {
+            types: {
+              // oEmbed discovery link (https://oembed.com/#section4):
+              // consumers read <link rel="alternate"
+              // type="application/json+oembed"> from the public status page
+              // to find GET /api/oembed.
+              'application/json+oembed': `${baseUrl}/api/oembed?url=${encodeURIComponent(pageUrl)}`
+            }
+          }
+        : {})
     }
   }
 }

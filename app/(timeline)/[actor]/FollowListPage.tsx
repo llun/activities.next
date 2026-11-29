@@ -89,6 +89,7 @@ export interface FollowListPageProps {
 
 export const generateFollowListMetadata = async ({
   params,
+  searchParams,
   direction
 }: FollowListPageProps): Promise<Metadata> => {
   const config = DIRECTION_CONFIGS[direction]
@@ -118,7 +119,12 @@ export const generateFollowListMetadata = async ({
   }
 
   return {
-    title: `${decodedActorHandle} ${config.label}`
+    title: `${decodedActorHandle} ${config.label}`,
+    // A merged profile's Bluesky list is the Bluesky account's, which must not
+    // compete with the original (as the profile's Bluesky view).
+    ...(parseFollowListNetwork((await searchParams)?.network) === 'bluesky'
+      ? { robots: { index: false, follow: false } }
+      : {})
   }
 }
 

@@ -232,5 +232,17 @@ describe('Status page for a hosted Bluesky post, signed out', () => {
     })
     expect(metadata.robots).toEqual({ index: false, follow: false })
     expect(metadata.description).not.toContain('On both networks')
+    // No oEmbed discovery link: a copy is never unfurled.
+    expect(metadata.alternates?.types).toBeUndefined()
+    // A fediverse post's page keeps it.
+    const fediverse = await generateMetadata({
+      params: Promise.resolve({
+        actor: `@maya@${TEST_DOMAIN}`,
+        status: encodeURIComponent(ids.P)
+      })
+    })
+    expect(fediverse.alternates?.types).toEqual({
+      'application/json+oembed': expect.stringContaining('/api/oembed?url=')
+    })
   })
 })
