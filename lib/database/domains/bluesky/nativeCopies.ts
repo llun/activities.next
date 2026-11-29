@@ -137,12 +137,48 @@ export const deleteBlueskyNativeCopy = async (
 }
 
 /**
- * Removes the stored copy of every post of a hosted DID, tombstoned, in bulk:
- * the tombstones first, then the record rows and the statuses set-based.
+ * Removes the stored copies of `uris`, tombstoned, in bulk: the tombstones
+ * first, then the record rows and the statuses set-based (only each copy's own
+ * status, as in deleteBlueskyNativeCopy; one with no author is left).
  * shortcut: no per-URI lock here (one per post would overrun PostgreSQL's
- * lock table); a store racing it is refused by its in-transaction tombstone
- * check unless it passed that check before the tombstones committed.
+ * lock table, and a purge holding row locks could deadlock with a sync); a
+ * store racing it is refused by its in-transaction tombstone check unless it
+ * passed that check before the tombstones committed.
  */
+export const deleteBlueskyNativeCopiesByUris = async (
+  db: Db,
+  { uris }: { uris: string[] }
+): Promise<void> => {
+  const unique = [...new Set(uris)]
+  if (unique.length === 0) return
+  await insertTombstones(db, unique)
+  await inTransaction(db, async (trx) => {
+    const statusIds: string[] = []
+    for (const chunk of chunkArray(unique, getWhereInBatchSize(trx))) {
+      const rows = await trx
+        .selectFrom('bluesky_records')
+        .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+        .select(['bluesky_records.uri', 'bluesky_records.statusId'])
+        .where('bluesky_records.uri', 'in', chunk)
+        .where('statuses.network', '=', 'bluesky')
+        .where('statuses.actorId', 'is not', null)
+        .execute()
+      if (rows.length === 0) continue
+      await trx
+        .deleteFrom('bluesky_records')
+        .where(
+          'uri',
+          'in',
+          rows.map((row) => row.uri)
+        )
+        .execute()
+      statusIds.push(...rows.map((row) => row.statusId))
+    }
+    await deleteStatusesWithoutReplies(trx, { statusIds })
+  })
+}
+
+/** Removes the stored copy of every post of a hosted DID, in bulk. */
 export const deleteBlueskyNativeCopiesOfDid = async (
   db: Db,
   { did }: { did: string }
@@ -150,23 +186,12 @@ export const deleteBlueskyNativeCopiesOfDid = async (
   const rows = await db
     .selectFrom('bluesky_records')
     .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
-    .select(['bluesky_records.uri', 'bluesky_records.statusId'])
+    .select('bluesky_records.uri')
     .where('statuses.actorId', '=', blueskyActorId(did))
     .where('statuses.network', '=', 'bluesky')
     .execute()
-  if (rows.length === 0) return
-  const uris = rows.map((row) => row.uri)
-  await insertTombstones(db, uris)
-  await inTransaction(db, async (trx) => {
-    for (const chunk of chunkArray(uris, getWhereInBatchSize(trx))) {
-      await trx
-        .deleteFrom('bluesky_records')
-        .where('uri', 'in', chunk)
-        .execute()
-    }
-    await deleteStatusesWithoutReplies(trx, {
-      statusIds: rows.map((row) => row.statusId)
-    })
+  await deleteBlueskyNativeCopiesByUris(db, {
+    uris: rows.map((row) => row.uri)
   })
 }
 

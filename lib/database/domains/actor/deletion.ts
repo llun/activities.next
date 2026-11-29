@@ -3,8 +3,8 @@ import { sql } from 'kysely'
 import { deleteAccountImportsForActor } from '@/lib/database/domains/accountImport/queries'
 import type { DeleteActorDataParams } from '@/lib/database/domains/actor/types'
 import {
-  deleteBlueskyNativeCopiesOfDid,
-  deleteBlueskyNativeCopy
+  deleteBlueskyNativeCopiesByUris,
+  deleteBlueskyNativeCopiesOfDid
 } from '@/lib/database/domains/bluesky/nativeCopies'
 import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import {
@@ -86,12 +86,14 @@ export const deleteActorData = async (
       : [actorId]
     const ownedRepos = await trx
       .selectFrom('pds_repos')
-      .select(['did', 'domain', 'handle', 'plcOperation', 'status'])
+      .select(['did', 'domain', 'handle', 'plcOperation'])
       .where('actorId', 'in', copyOwnerIds)
       .execute()
     for (const repo of ownedRepos) {
-      // A repo that moved out (or is gone) is live elsewhere: its posts stay.
-      if (repo.status === 'deleted' || getMovedToHost(repo) !== null) continue
+      // A repo that moved out is live elsewhere: its posts stay. A deleted
+      // one is cleaned up here too (a hosted delete that failed after its
+      // status flipped).
+      if (getMovedToHost(repo) !== null) continue
       await deleteBlueskyNativeCopiesOfDid(trx, { did: repo.did })
     }
     const crosspostCopies = await trx
@@ -106,9 +108,9 @@ export const deleteActorData = async (
       .where('bluesky_crossposts.state', '=', 'posted')
       .where('bluesky_accounts.actorId', 'in', copyOwnerIds)
       .execute()
-    for (const { uri } of crosspostCopies) {
-      if (uri) await deleteBlueskyNativeCopy(trx, { uri })
-    }
+    await deleteBlueskyNativeCopiesByUris(trx, {
+      uris: crosspostCopies.flatMap(({ uri }) => (uri ? [uri] : []))
+    })
 
     const actorStatuses = await trx
       .selectFrom('statuses')

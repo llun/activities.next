@@ -1,5 +1,6 @@
 import type { KyselyPlugin, RootOperationNode } from 'kysely'
 
+import { deleteActorData } from '@/lib/database/domains/actor/deletion'
 import { deleteBlueskyNativeCopy } from '@/lib/database/domains/bluesky/nativeCopies'
 import {
   lockBlueskyRecord,
@@ -573,7 +574,7 @@ describe('Bluesky native copies', () => {
     })
   })
 
-  describe('round 2', () => {
+  describe('removing only the copy, in bulk and under a lock', () => {
     // A stored self-thread of `count` posts by the DID's Bluesky actor, each
     // a reply to the one before.
     const storeThread = async (did: string, prefix: string, count: number) => {
@@ -768,6 +769,104 @@ describe('Bluesky native copies', () => {
 
       expect(await removal).toBe(true)
       expect(await database.getBlueskyRecordByUri({ uri })).toBeNull()
+    })
+
+    it('purges many cross-post copies in one bulk pass, with no per-URI lock', async () => {
+      const { actorId, did } = await linkedProfile('manycopies')
+      const pairs = []
+      for (let index = 0; index < 120; index++) {
+        pairs.push(
+          await crosspost(
+            actorId,
+            did,
+            `3kmany${String(index).padStart(3, '0')}`
+          )
+        )
+      }
+      let recordDeletes = 0
+      let advisoryLocks = 0
+      const counting: KyselyPlugin = {
+        transformQuery: ({ node }) => {
+          if (
+            node.kind === 'DeleteQueryNode' &&
+            JSON.stringify(node).includes('"bluesky_records"')
+          ) {
+            recordDeletes += 1
+          }
+          if (JSON.stringify(node).includes('pg_advisory_xact_lock')) {
+            advisoryLocks += 1
+          }
+          return node
+        },
+        transformResult: async ({ result }) => result
+      }
+
+      await deleteActorData(db.withPlugin(counting), { actorId })
+
+      expect(recordDeletes).toBe(1)
+      expect(advisoryLocks).toBe(0)
+      const left = await db
+        .selectFrom('statuses')
+        .select('id')
+        .where(
+          'id',
+          'in',
+          pairs.map((pair) => pair.blueskyStatusId!)
+        )
+        .execute()
+      expect(left).toEqual([])
+      const tombstones = await db
+        .selectFrom('bluesky_record_tombstones')
+        .select('uri')
+        .where(
+          'uri',
+          'in',
+          pairs.map((pair) => pair.uri)
+        )
+        .execute()
+      expect(tombstones).toHaveLength(120)
+    })
+
+    it('cleans up the posts of a hosted repo whose delete stopped after its status flipped', async () => {
+      const { actorId, did } = await hostedProfile('halfdeleted')
+      await db
+        .updateTable('pds_repos')
+        .set({ status: 'deleted' })
+        .where('did', '=', did)
+        .execute()
+      const [left] = await storeThread(did, 'halfd', 1)
+
+      await database.deleteActorData({ actorId })
+
+      expect(await database.getStatus({ statusId: left.statusId })).toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: left.uri })).toBe(
+        true
+      )
+    })
+
+    it("removes another actor's boost of a removed copy, and the booster's count", async () => {
+      const did = didOf('boostedcopy')
+      const [copy] = await storeThread(did, 'boostc', 1)
+      const boosterId = await createProfile('copybooster')
+      const boostId = `${boosterId}/statuses/boost-of-copy`
+      await database.createAnnounce({
+        id: boostId,
+        actorId: boosterId,
+        originalStatusId: copy.statusId,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: []
+      })
+      const before = await getCounterValue(
+        db,
+        CounterKey.totalStatus(boosterId)
+      )
+
+      await database.deleteBlueskyNativeCopy({ uri: copy.uri })
+
+      expect(await database.getStatus({ statusId: boostId })).toBeNull()
+      expect(await getCounterValue(db, CounterKey.totalStatus(boosterId))).toBe(
+        before - 1
+      )
     })
   })
 })
