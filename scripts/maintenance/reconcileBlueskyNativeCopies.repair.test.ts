@@ -218,7 +218,7 @@ describe('reconcileBlueskyNativeCopies repair', () => {
         )
       ).id,
       // Recorded on the copy already (a sync after the change, before the
-      // repair): the old row is left, never a second like on the copy.
+      // repair): the old row is a duplicate and is removed.
       twinLike: (
         await notify(
           NotificationType.enum.like,
@@ -290,6 +290,9 @@ describe('reconcileBlueskyNativeCopies repair', () => {
     expect(dry.lines).toContain(
       `left reply parent (the copy is not stored): ${ids.missingReply}`
     )
+    expect(dry.lines).toContain(
+      `would remove duplicate like notification (already on the copy): ${ids.twinLike}`
+    )
 
     const applied = await run(true)
     expect(applied.summary).toMatchObject({
@@ -301,11 +304,11 @@ describe('reconcileBlueskyNativeCopies repair', () => {
       'repaired reply notification': 1,
       'left like notification (the cross-post has no DID)': 1,
       'left like notification (the copy is not stored)': 1,
-      'left like notification (already on the copy)': 1,
+      'removed duplicate like notification (already on the copy)': 1,
       'left like notification (not for the cross-post’s author)': 1
     })
     expect(applied.lines).toContain(
-      `left like notification (already on the copy): ${ids.twinLike}`
+      `removed duplicate like notification (already on the copy): ${ids.twinLike}`
     )
     expect(applied.lines).toContain(
       `left like notification (not for the cross-post’s author): ${ids.otherRecipientLike}`
@@ -331,12 +334,18 @@ describe('reconcileBlueskyNativeCopies repair', () => {
       statusId: ids.provenReply,
       groupKey: `reply:${proven.copyId}`
     })
+    // One like from Lee is left, the one on the copy.
+    expect(changed('notifications', ids.twinLike)).toBeUndefined()
+    expect(changed('notifications', ids.twinOnCopy)).toMatchObject({
+      statusId: proven.copyId
+    })
     // Every other row, every counter and every timestamp is as it was.
     const repairedIds = new Set([
       ids.provenReply,
       ids.like,
       ids.reblog,
-      ids.reply
+      ids.reply,
+      ids.twinLike
     ])
     expect(after.statuses.filter((row) => !repairedIds.has(row.id))).toEqual(
       before.statuses.filter((row) => !repairedIds.has(row.id))
@@ -349,13 +358,17 @@ describe('reconcileBlueskyNativeCopies repair', () => {
       before.statuses.map((row) => [row.id, row.updatedAt])
     )
     expect(after.notifications.map((row) => [row.id, row.updatedAt])).toEqual(
-      before.notifications.map((row) => [row.id, row.updatedAt])
+      before.notifications
+        .filter((row) => row.id !== ids.twinLike)
+        .map((row) => [row.id, row.updatedAt])
     )
 
     const again = await run(true)
     expect(await snapshot()).toEqual(after)
     expect(
-      Object.keys(again.summary).filter((key) => key.startsWith('repaired'))
+      Object.keys(again.summary).filter((key) =>
+        /^(repaired|removed)/.test(key)
+      )
     ).toEqual([])
   })
 

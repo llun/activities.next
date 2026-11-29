@@ -23,8 +23,9 @@
  *     post (for its author) is now on the copy, in the copy's group;
  *   - a reply or quote notification from a Bluesky account grouped under the
  *     fediverse post is now grouped under the copy.
- * Prints `repaired …` (`would repair …` in a dry run) or `left … (<why>)` for
- * each. Counters and timestamps are not touched, and a repaired row no longer
+ * A like or repost on the post that is also recorded on the copy is removed
+ * as a duplicate. Prints `repaired …` / `removed duplicate …` (`would …` in a
+ * dry run) or `left … (<why>)` for each. Counters and timestamps are not touched, and a repaired row no longer
  * matches, so a second run changes nothing.
  *
  * Usage:
@@ -299,7 +300,8 @@ export const repairBlueskyNativeTargets = async ({
     const groupKey = `${row.type}:${pair.copyId}`
     const onPost = row.type === 'like' || row.type === 'reblog'
     if (onPost) {
-      // The same like already recorded on the copy: leave the older row.
+      // The same like already recorded on the copy (a sync after the change,
+      // before the repair): the row on the post is a duplicate of it.
       const twin = await db
         .selectFrom('notifications')
         .select('id')
@@ -309,7 +311,16 @@ export const repairBlueskyNativeTargets = async ({
         .where('statusId', '=', pair.copyId)
         .executeTakeFirst()
       if (twin) {
-        report(row.id, `left ${row.type} notification (already on the copy)`)
+        if (apply) {
+          await db
+            .deleteFrom('notifications')
+            .where('id', '=', row.id)
+            .execute()
+        }
+        report(
+          row.id,
+          `${apply ? 'removed' : 'would remove'} duplicate ${row.type} notification (already on the copy)`
+        )
         continue
       }
     }
