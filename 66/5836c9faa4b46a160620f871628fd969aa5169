@@ -1,0 +1,21 @@
+app/(timeline)/notifications/NotificationItem.tsx
+  s_f193227df3df34::t_d7ad0936c7f85d 106,109
+app/(timeline)/notifications/NotificationItem.test.tsx
+  s_f193227df3df34::t_80587a56a71d48 741-745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "665836c9faa4b46a160620f871628fd969aa5169",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

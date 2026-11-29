@@ -1,0 +1,26 @@
+docs/architecture.md
+  s_f193227df3df34::t_3e511b9fa9c49d 517-521
+docs/maintenance.md
+  s_f193227df3df34::t_823baaeb096e51 528-531
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_35df3e7ddc634d 1407
+  s_f193227df3df34::t_105fd9ee6c9147 1408
+docs/setup.md
+  s_f193227df3df34::t_5526979647b721 532-533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e23751e8baffc1a4c7d042a9c4435087e741ac5d",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
