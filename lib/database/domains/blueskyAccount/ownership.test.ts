@@ -191,7 +191,14 @@ describe('hosted Bluesky ownership writers', () => {
     const { actorId } = await createProfile('own-end')
     const moved = didOf('ownendmoved')
     await initialize(moved, actorId, `own-end.pds.${TEST_DOMAIN}`)
-    await endHostedOwnership(db, { did: moved })
+    // Another profile cannot end it.
+    const { actorId: strangerId } = await createProfile('own-end-stranger')
+    await endHostedOwnership(db, { did: moved, apActorId: strangerId })
+    expect(await stateOf(moved)).toMatchObject({
+      repoActorId: blueskyActorId(moved),
+      merges: [{ apActorId: actorId }]
+    })
+    await endHostedOwnership(db, { did: moved, apActorId: actorId })
     // A copy left after a move-out: back on the profile, which still finds it.
     expect(await stateOf(moved)).toMatchObject({
       repoActorId: actorId,
@@ -204,7 +211,7 @@ describe('hosted Bluesky ownership writers', () => {
     const deleted = didOf('ownenddeleted')
     await initialize(deleted, deletedId, `own-end-deleted.pds.${TEST_DOMAIN}`)
     await database.updatePdsRepoStatus({ did: deleted, status: 'deleted' })
-    await endHostedOwnership(db, { did: deleted })
+    await endHostedOwnership(db, { did: deleted, apActorId: deletedId })
     expect(await stateOf(deleted)).toMatchObject({
       repoActorId: `deleted:${deleted}`,
       ownerAccountId: null,
@@ -213,8 +220,128 @@ describe('hosted Bluesky ownership writers', () => {
 
     // The old shape has nothing to end.
     await expect(
-      endHostedOwnership(db, { did: didOf('ownendnothing') })
+      endHostedOwnership(db, {
+        did: didOf('ownendnothing'),
+        apActorId: actorId
+      })
     ).resolves.toBeUndefined()
+  })
+
+  it("takes the owner's rows with it: the hosted row goes, an outside link goes back to the profile", async () => {
+    const { actorId } = await createProfile('own-rows')
+    const did = didOf('ownrows')
+    const handle = `own-rows.pds.${TEST_DOMAIN}`
+    await initialize(did, actorId, handle)
+    const owner = blueskyActorId(did)
+    await database.saveBlueskyAccount({
+      actorId,
+      did,
+      handle,
+      pdsUrl: `https://pds.${TEST_DOMAIN}`,
+      authType: 'hosted',
+      domainHandle: false
+    })
+    await database.setBlueskySession({ did, session: 'move-out' })
+    await database.createBlueskyFollow({
+      actorId,
+      targetActorId: blueskyActorId(didOf('ownrowstarget')),
+      uri: `at://${did}/app.bsky.graph.follow/1`
+    })
+    const rowsOf = async (table: 'bluesky_accounts' | 'bluesky_follows') =>
+      (
+        await db
+          .selectFrom(table)
+          .select('actorId')
+          .where('actorId', 'in', [owner, actorId])
+          .execute()
+      ).map((row) => row.actorId)
+
+    await endHostedOwnership(db, { did, apActorId: actorId })
+    expect(await rowsOf('bluesky_accounts')).toEqual([])
+    expect(await rowsOf('bluesky_follows')).toEqual([])
+    expect(await database.getBlueskySession({ did })).toBeNull()
+
+    // An outside link an older image wrote through the merge goes back to
+    // the profile, with its follows and its session.
+    const { actorId: linkedId } = await createProfile('own-rows-link')
+    const linkedDid = didOf('ownrowslink')
+    await initialize(linkedDid, linkedId, `own-rows-link.pds.${TEST_DOMAIN}`)
+    const outside = 'did:plc:ownrowsoutsidezzzzzzzzz'
+    await db
+      .insertInto('bluesky_accounts')
+      .values({
+        actorId: blueskyActorId(linkedDid),
+        did: outside,
+        handle: 'outside.example',
+        pdsUrl: 'https://outside.example',
+        authType: 'oauth',
+        domainHandle: false,
+        crosspostByDefault: false,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      })
+      .execute()
+    await database.setBlueskySession({ did: outside, session: 'oauth' })
+    await endHostedOwnership(db, { did: linkedDid, apActorId: linkedId })
+    expect(
+      await database.getBlueskyAccount({ actorId: linkedId })
+    ).toMatchObject({
+      actorId: linkedId,
+      did: outside,
+      authType: 'oauth'
+    })
+    expect(await database.getBlueskySession({ did: outside })).toBe('oauth')
+  })
+
+  it('refuses to own a Bluesky id row that holds a signing key', async () => {
+    const { actorId } = await createProfile('own-keyed')
+    const did = didOf('ownkeyed')
+    await database.upsertBlueskyActor({
+      did,
+      handle: `own-keyed.${TEST_DOMAIN}`
+    })
+    await db
+      .updateTable('actors')
+      .set({ privateKey: 'priv-keyed' })
+      .where('id', '=', blueskyActorId(did))
+      .execute()
+    await expect(
+      establishHostedOwnership(db, { did, apActorId: actorId, handle: null })
+    ).rejects.toThrow(/signing key/)
+  })
+
+  it('ends a merge an interrupted delete left behind, so a link goes through', async () => {
+    const { actorId } = await createProfile('own-stale-link')
+    const did = didOf('ownstalelink')
+    const handle = `own-stale-link.pds.${TEST_DOMAIN}`
+    await initialize(did, actorId, handle)
+    const link = {
+      actorId,
+      did: 'did:plc:ownstalelinkoutsidezzzz',
+      handle: 'stale-link.example',
+      pdsUrl: 'https://outside.example',
+      authType: 'oauth' as const,
+      domainHandle: false
+    }
+    // Still hosted here: refused.
+    await expect(database.saveBlueskyAccount(link)).rejects.toThrow(
+      /merged with a hosted Bluesky account/
+    )
+    expect(
+      await database.clearStaleHostedOwnership({ apActorId: actorId })
+    ).toBe(false)
+
+    // A delete that tombstoned the repo but never ended the ownership.
+    await database.updatePdsRepoStatus({ did, status: 'deleted' })
+    expect(await database.saveBlueskyAccount(link)).toBe('saved')
+    expect(await stateOf(did)).toMatchObject({
+      ownerAccountId: null,
+      merges: []
+    })
+    expect(await database.getBlueskyAccount({ actorId })).toMatchObject({
+      actorId,
+      authType: 'oauth'
+    })
   })
 
   it('ends ownership on a hosted delete even when the account row is gone', async () => {

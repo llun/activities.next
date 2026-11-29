@@ -5,7 +5,10 @@ import {
   blueskyOwnerIdOf,
   getBlueskyOwnerActorId
 } from '@/lib/database/domains/blueskyAccount/owner'
-import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
+import {
+  clearStaleHostedOwnership,
+  endHostedOwnership
+} from '@/lib/database/domains/blueskyAccount/ownership'
 import type {
   BlueskyAccount,
   BlueskyAuthType,
@@ -176,14 +179,21 @@ export const saveBlueskyAccount = async (
   try {
     return await inTransaction(db, async (trx) => {
       // A profile merged with a hosted Bluesky identity holds that one only;
-      // the service guards refuse a link first, this catches one bypassed.
+      // the service guards refuse a link first, this catches one bypassed. A
+      // merge an interrupted delete left behind (no live repo, no hosted row)
+      // is ended instead.
       if (params.authType !== 'hosted') {
         const merged = await trx
           .selectFrom('bluesky_profile_merges')
           .select('blueskyActorId')
           .where('apActorId', '=', params.actorId)
           .executeTakeFirst()
-        if (merged) {
+        if (
+          merged &&
+          !(await clearStaleHostedOwnership(trx, {
+            apActorId: params.actorId
+          }))
+        ) {
           throw new Error(
             `${params.actorId} is merged with a hosted Bluesky account and cannot link another`
           )
@@ -481,7 +491,10 @@ export const deleteBlueskyAccount = async (
     }
     // After the rows above: the owner was resolved through the merge row.
     if (hostedDid !== undefined) {
-      await endHostedOwnership(trx, { did: hostedDid })
+      await endHostedOwnership(trx, {
+        did: hostedDid,
+        apActorId: actingActorId
+      })
     }
     return matches
   })

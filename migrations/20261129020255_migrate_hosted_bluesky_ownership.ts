@@ -10,22 +10,31 @@ import { generatePublicId } from '@/lib/utils/publicId'
 // `bluesky_profile_merges` row joins the two. Data only.
 //
 // A repo moves when it is not a tombstone, is not already on a Bluesky actor,
-// its actor has an account, and that actor has the hosted `bluesky_accounts`
-// row of the same DID, or no row at all and a handle (a create whose row write
-// failed). Per repo, in one transaction with every other: B is created (with
-// the column values createActor writes for a Bluesky actor, copied here so a
-// later schema change cannot break it) or checked, gets A's account, and the
-// repo, the hosted account row, its follows and its interactions move from A
-// to B; then the merge row. Follow and interaction counts are checked after
-// the move. Left as they are, and served by the readers' fallback: a repo
-// whose actor has an outside link, a repo with no hosted row and no handle (a
-// finished move-out), a repo whose actor is gone or has no account.
+// its actor is a local profile (an account and a signing key), and that actor
+// has the hosted `bluesky_accounts` row of the same DID, or no row at all and
+// a handle (a create whose row write failed). Per repo, in one transaction
+// with every other: B is created (with the column values createActor writes
+// for a Bluesky actor, copied here so a later schema change cannot break it)
+// or checked, gets A's account, and the repo, the hosted account row, its
+// follows and its interactions move from A to B; then the merge row. Follow
+// and interaction counts are checked after the move. A Bluesky actor row that
+// holds a signing key, or that another account owns, stops the migration.
+// Left as they are, and served by the readers' fallback: a repo whose actor
+// has an outside link, a repo with no hosted row and no handle (a finished
+// move-out), a repo whose actor is gone, has no account or has no signing
+// key.
+//
+// No search document is written for a created B, nor rewritten for a row
+// that gave up its handle: the search writers read the current schema, which
+// a migration must not depend on. `yarn search:reindex` after the upgrade
+// adds them (docs/setup.md).
 // Tombstones keep their `deleted:<did>` key; one still on a profile gets it.
 //
 // Nothing touches the repo's blocks, records, events, signing key, PLC
 // identity, publicIds, statuses, Home rows or notifications. `up` finds no
 // candidates a second time; `down` moves every merged account back to its
-// profile and leaves created B rows and tombstone keys in place.
+// profile and leaves created B rows, tombstone keys and the usernames of rows
+// that gave up a handle as they are.
 
 const PROFILE_PREFIX = 'https://bsky.app/profile/'
 const TAG = '[migrate_hosted_bluesky_ownership]'
@@ -65,12 +74,13 @@ export const moveHostedRepoToBlueskyOwner = async (
 
   const existing = await db
     .selectFrom('actors')
-    .select(['network', 'accountId'])
+    .select(['network', 'accountId', 'privateKey'])
     .where('id', '=', owner)
     .executeTakeFirst()
   if (existing) {
     if (
       existing.network !== 'bluesky' ||
+      existing.privateKey ||
       (existing.accountId && existing.accountId !== accountId)
     ) {
       throw new Error(
@@ -239,11 +249,15 @@ export const up = async (db: Db): Promise<void> => {
     }
     const actor = await db
       .selectFrom('actors')
-      .select('accountId')
+      .select(['accountId', 'privateKey'])
       .where('id', '=', actorId)
       .executeTakeFirst()
     if (!actor?.accountId) {
       console.log(`${TAG} ${did}: skipped, its actor is gone or has no account`)
+      continue
+    }
+    if (!actor.privateKey) {
+      console.log(`${TAG} ${did}: skipped, its actor is not a local profile`)
       continue
     }
     const row = await db

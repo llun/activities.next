@@ -79,6 +79,11 @@ export interface BlueskyAccountDatabase {
   getPdsRepoStatusActors(params: {
     dids: string[]
   }): Promise<Map<string, PdsRepoStatusActor | null>>
+  /**
+   * Ends a merge an interrupted delete left behind (its Bluesky identity has
+   * no live repo and no hosted account row); answers whether it did.
+   */
+  clearStaleHostedOwnership(params: { apActorId: string }): Promise<boolean>
   getBlueskyAccount(params: { actorId: string }): Promise<BlueskyAccount | null>
   getBlueskyAccountByDid(params: {
     did: string

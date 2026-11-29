@@ -1,3 +1,5 @@
+import type { MockInstance } from 'vitest'
+
 import {
   type HostedBlueskyIdentitySnapshot,
   readHostedBlueskyIdentitySnapshot
@@ -28,7 +30,9 @@ const DIDS = {
   legacyTomb: didOf('legacytomb'), // tombstone still on its profile
   foxtrot: didOf('foxtrot'), // outside link, no repo
   holder: didOf('holder'), // unrelated Bluesky actor holding bravo's handle
-  golf: didOf('golf') // its Bluesky actor belongs to another account
+  golf: didOf('golf'), // its Bluesky actor belongs to another account
+  hotel: didOf('hotel'), // its profile has no signing key
+  india: didOf('india') // its Bluesky id row holds a signing key
 }
 const MIGRATED = ['alpha', 'bravo', 'charlie', 'delta'] as const
 
@@ -282,10 +286,12 @@ const ownershipOf = (snapshot: HostedBlueskyIdentitySnapshot) =>
 const run = (migration: typeof up) => inTransaction(db, (trx) => migration(trx))
 
 describe('20261129020255_migrate_hosted_bluesky_ownership', () => {
+  // The migration's per-DID lines.
+  let log: MockInstance<(...args: unknown[]) => void>
   beforeAll(async () => {
     await testDb.prepare()
     await database.migrate()
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
 
     for (const name of [
       'alpha',
@@ -378,20 +384,23 @@ describe('20261129020255_migrate_hosted_bluesky_ownership', () => {
     const after = await readHostedBlueskyIdentitySnapshot(db)
     expect(stable(after)).toEqual(stable(before))
     expect(after.outsideLinks).toEqual(before.outsideLinks)
+    expect(after.orphanMerges).toEqual([])
+    expect(after.ownedBlueskyActorsWithoutRepo).toEqual([])
     expect(ownershipOf(before)).toEqual({
       [DIDS.alpha]: 'profile',
       [DIDS.bravo]: 'profile',
       [DIDS.charlie]: 'profile',
       [DIDS.delta]: 'profile',
       [DIDS.echo]: 'profile',
-      [DIDS.legacyTomb]: 'tombstone',
+      [DIDS.legacyTomb]: `tombstone keyed ${actorIdOf('legacytomb')}`,
       [DIDS.tomb]: 'tombstone'
     })
     expect(ownershipOf(after)).toEqual({
       [DIDS.alpha]: 'bluesky',
       [DIDS.bravo]: 'bluesky',
       [DIDS.charlie]: 'bluesky',
-      [DIDS.delta]: 'bluesky',
+      // Its row is written by the Settings card's repair, as before.
+      [DIDS.delta]: 'bluesky-no-account-row',
       [DIDS.echo]: 'profile',
       [DIDS.legacyTomb]: 'tombstone',
       [DIDS.tomb]: 'tombstone'
@@ -506,7 +515,12 @@ describe('20261129020255_migrate_hosted_bluesky_ownership', () => {
     }
     const afterDown = await readHostedBlueskyIdentitySnapshot(db)
     expect(stable(afterDown)).toEqual(stable(before))
-    expect(ownershipOf(afterDown)).toEqual(ownershipOf(before))
+    expect(afterDown.orphanMerges).toEqual([])
+    expect(afterDown.ownedBlueskyActorsWithoutRepo).toEqual([])
+    expect(ownershipOf(afterDown)).toEqual({
+      ...ownershipOf(before),
+      [DIDS.legacyTomb]: 'tombstone'
+    })
 
     // And up again moves them once more, with new generations.
     await run(up)
@@ -526,6 +540,62 @@ describe('20261129020255_migrate_hosted_bluesky_ownership', () => {
     expect(stable(await readHostedBlueskyIdentitySnapshot(db))).toEqual(
       stable(before)
     )
+  })
+
+  it('skips a profile without a signing key, saying why', async () => {
+    await createProfile('hotel')
+    await db
+      .updateTable('actors')
+      .set({ privateKey: null })
+      .where('id', '=', actorIdOf('hotel'))
+      .execute()
+    await seedRepo('hotel')
+    await seedAccountRow('hotel')
+    log.mockClear()
+
+    await run(up)
+    expect((await database.getPdsRepo({ did: DIDS.hotel }))?.actorId).toBe(
+      actorIdOf('hotel')
+    )
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `${DIDS.hotel}: skipped, its actor is not a local profile`
+      )
+    )
+  })
+
+  it('refuses to own a Bluesky id row that holds a signing key, and rolls back', async () => {
+    await createProfile('india')
+    await seedRepo('india')
+    await seedAccountRow('india')
+    await database.upsertBlueskyActor({
+      did: DIDS.india,
+      handle: `india.pds.${DOMAIN}`
+    })
+    await db
+      .updateTable('actors')
+      .set({ privateKey: 'priv-india-bluesky' })
+      .where('id', '=', blueskyActorId(DIDS.india))
+      .execute()
+    const before = await ownershipRows()
+
+    await expect(run(up)).rejects.toThrow(/not a Bluesky actor this account/)
+    expect(await ownershipRows()).toEqual(before)
+    // Out of the way of the cases below.
+    await db.deleteFrom('pds_repos').where('did', '=', DIDS.india).execute()
+  })
+
+  // Created Bluesky actor rows get their search documents from the
+  // documented reindex, not from the migration (search writers read the
+  // current schema, which a migration must not depend on).
+  it('documents the search reindex after the upgrade', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const setup = await readFile(`${process.cwd()}/docs/setup.md`, 'utf8')
+    const section = setup.slice(
+      setup.indexOf('#### Upgrading hosted Bluesky accounts'),
+      setup.indexOf('### Public Endpoint Protection')
+    )
+    expect(section).toContain('yarn search:reindex')
   })
 
   it('refuses to move a repo whose Bluesky actor another account owns, and rolls back', async () => {

@@ -100,6 +100,8 @@ const ROTATION_KEY_HEX =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
 const ALLOWED_USERNAMES = [
+  'hosted-stale-merge',
+  'hosted-purge-session',
   'hosted-client-sign-in',
   'hosted-create',
   'hosted-nokey',
@@ -1073,6 +1075,57 @@ describe('hosted Bluesky accounts', () => {
       ownerAccountId: actor.account!.id,
       mergedWith: actor.id
     })
+  })
+
+  it('clears a merge an interrupted delete left behind, so an outside account can be linked', async () => {
+    const actor = await createActor('hosted-stale-merge')
+    const handle = pdsHandle('hosted-stale-merge')
+    await createHostedBlueskyAccount({ database, actor, handle })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // The repo became a tombstone and its row went, but the ownership stayed.
+    await database.updatePdsRepoStatus({ did, status: 'deleted' })
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    expect((await ownershipOf(did)).mergedWith).toBe(actor.id)
+
+    await getHostedBlueskyAccountState({ database, actor })
+    expect(await ownershipOf(did)).toEqual({
+      repoActorId: `deleted:${did}`,
+      ownerAccountId: null,
+      mergedWith: null,
+      accountRowActorId: null
+    })
+    expect(
+      await database.saveBlueskyAccount({
+        actorId: actor.id,
+        did: 'did:plc:stalemergeoutsidezzzzzz',
+        handle: 'stale-merge.example',
+        pdsUrl: 'https://outside.example',
+        authType: 'oauth',
+        domainHandle: false
+      })
+    ).toBe('saved')
+  })
+
+  it("removes the move-out session of a purged profile's repo", async () => {
+    const actor = await createActor('hosted-purge-session')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-purge-session')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    // A row-less account (its row write failed) still has the DID's session.
+    await testDb.db
+      .deleteFrom('bluesky_accounts')
+      .where('did', '=', did)
+      .execute()
+    await database.setBlueskySession({ did, session: 'move-out' })
+
+    await database.deleteActorData({ actorId: actor.id })
+    expect(await database.getBlueskySession({ did })).toBeNull()
   })
 
   it('leaves a tombstone and an account-deleted event on actor deletion', async () => {

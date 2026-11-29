@@ -428,7 +428,8 @@ const resolveHandleDid = async (handle: string): Promise<string | null> => {
  * holds the app's Bluesky state for it (sync status, cross-post default), in
  * step with its repo: writes it when missing (an account created before
  * D2.3b, or a create whose row write failed), copies a changed handle, and
- * removes a hosted row left with no live repo. A row for an outside account
+ * removes a hosted row left with no live repo (or, with no row, a merge left
+ * behind with no live repo). A row for an outside account
  * is left alone; the guards keep the two apart.
  */
 const reconcileHostedAccountRow = async (
@@ -449,6 +450,9 @@ const reconcileHostedAccountRow = async (
         actorId: actor.id,
         hostedDid: row.did
       })
+    } else {
+      // A merge an interrupted delete left behind would refuse every link.
+      await database.clearStaleHostedOwnership({ apActorId: actor.id })
     }
     return
   }

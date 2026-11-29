@@ -653,10 +653,16 @@ export const deleteActorData = async (
       })
       await updatePdsRepoStatus(trx, { did: pdsRepo.did, status: 'deleted' })
       await deletePdsRepoContent(trx, { did: pdsRepo.did })
+      // A move-out's stored session is keyed by the repo's DID.
+      await trx
+        .deleteFrom('bluesky_sessions')
+        .where('did', '=', pdsRepo.did)
+        .execute()
     }
     if (merge) {
       await endHostedOwnership(trx, {
-        did: merge.blueskyActorId.slice(BLUESKY_PROFILE_PREFIX.length)
+        did: merge.blueskyActorId.slice(BLUESKY_PROFILE_PREFIX.length),
+        apActorId: actorId
       })
     }
     // Purging a Bluesky owner itself leaves no merge row naming it.
