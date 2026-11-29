@@ -286,13 +286,18 @@ export const getModerationStatesForActors = async (
     .$narrowType<{ id: string }>()
     .where('id', 'in', uniqueIds)
     .execute()
-  // A Bluesky actor whose DID a local profile holds (a hosted account, merged
-  // or not, or an outside link) also carries that profile's moderation, field
-  // by field (the actor's own first), so suspending the profile hides both
-  // halves whatever milder state the actor has. The profile is the DID's
-  // `bluesky_accounts` owner resolved to its hosting profile, the same link
-  // getBlueskyPostPairs groups by. Blocks and mutes stay per network; only
-  // moderation reaches the Bluesky actor.
+  // A Bluesky actor whose DID a local profile holds also carries that
+  // profile's suspension and silence, field by field (the actor's own
+  // first), so suspending the profile hides both halves whatever milder state
+  // the actor has. The profile is the DID's `bluesky_accounts` owner resolved
+  // to its hosting profile (blueskyAccount/owner.ts), the link
+  // getBlueskyPostPairs groups by: an outside link's profile, a hosted
+  // account still owned by its profile, or the profile a valid merge row
+  // joins to the Bluesky owner. An owner with no valid merge resolves to
+  // itself, not a local profile, and inherits nothing (a split ends it). A
+  // purged profile leaves its suspension and silence on the actor
+  // (actor/deletion.ts). The sensitive flag is not inherited: nothing reads
+  // it for a Bluesky post. Blocks and mutes stay per network.
   const didOf = new Map(
     actorRows
       .filter(
@@ -321,8 +326,7 @@ export const getModerationStatesForActors = async (
             .select([
               'bluesky_accounts.did',
               'profile.suspendedAt',
-              'profile.silencedAt',
-              'profile.sensitizedAt'
+              'profile.silencedAt'
             ])
             .where('bluesky_accounts.did', 'in', [...didOf.keys()])
             .where('profile.accountId', 'is not', null)
@@ -338,7 +342,7 @@ export const getModerationStatesForActors = async (
           id: row.id,
           suspendedAt: row.suspendedAt ?? profile.suspendedAt,
           silencedAt: row.silencedAt ?? profile.silencedAt,
-          sensitizedAt: row.sensitizedAt ?? profile.sensitizedAt
+          sensitizedAt: row.sensitizedAt
         }
       : row
   })

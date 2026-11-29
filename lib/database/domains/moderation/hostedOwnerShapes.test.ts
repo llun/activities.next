@@ -319,6 +319,18 @@ describe('moderation of a hosted Bluesky account', () => {
       ])
     )
 
+    // The sensitive flag is not inherited: nothing reads it for a Bluesky
+    // post.
+    await database.setActorSensitized({ actorId: owner, sensitized: false })
+    await database.setActorSensitized({ actorId, sensitized: true })
+    expect(
+      (await database.getModerationStatesForActors({ actorIds: [owner] })).get(
+        owner
+      )?.sensitizedAt
+    ).toBeNull()
+    await database.setActorSensitized({ actorId, sensitized: false })
+    await database.setActorSensitized({ actorId: owner, sensitized: true })
+
     // A split ends it.
     await database.setActorSensitized({ actorId: owner, sensitized: false })
     await db
