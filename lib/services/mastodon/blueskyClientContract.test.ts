@@ -792,7 +792,8 @@ describe('a merged profile in the Mastodon client API contract', () => {
       await lookupAccount(
         new NextRequest(
           `https://llun.test/api/v1/accounts/lookup?acct=contractmaya@${TEST_DOMAIN}`
-        )
+        ),
+        { params: Promise.resolve({}) }
       )
     ).json()) as Mastodon.Account
   const publicStatusAccount = async () =>
