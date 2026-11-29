@@ -135,9 +135,10 @@ export interface BlueskyAccountDatabase {
     host: string | null
   }): Promise<boolean>
   /**
-   * Actors whose linked account still has a stored session, or is hosted on
-   * this server, leaving out ones that are suspended, being deleted, disabled
-   * or unconfirmed.
+   * Profiles whose linked account still has a stored session, or is hosted on
+   * this server, leaving out ones that are suspended, being deleted, disabled,
+   * unapproved or unconfirmed. A merged Bluesky owner is listed as its
+   * profile.
    */
   listBlueskyAccountsToSync(): Promise<string[]>
   /**

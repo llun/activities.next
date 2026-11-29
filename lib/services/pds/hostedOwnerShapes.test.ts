@@ -209,7 +209,6 @@ describe('hosted Bluesky owner shapes', () => {
     name: string
     slug: string
     endsSessions: boolean
-    keepsSync?: boolean
     apply: (hosted: Hosted) => Promise<unknown>
   }[] = [
     {
@@ -240,7 +239,6 @@ describe('hosted Bluesky owner shapes', () => {
       name: 'the account is unapproved',
       slug: 'unapproved',
       endsSessions: false,
-      keepsSync: true,
       apply: ({ actor }) => setAccount(actor, { approvedAt: null })
     },
     {
@@ -266,16 +264,13 @@ describe('hosted Bluesky owner shapes', () => {
   describe.each(SHAPES)('on the %s shape', (shape) => {
     it.each(STATES)(
       'turns the repo off for every reader when $name',
-      async ({ slug, endsSessions, keepsSync, apply }) => {
+      async ({ slug, endsSessions, apply }) => {
         const hosted = await seed(`shape-${shape}-${slug}`, shape)
         expect(await readers(hosted)).toEqual(ALL_ACTIVE)
 
         await apply(hosted)
 
-        expect(await readers(hosted)).toEqual({
-          ...ALL_INACTIVE,
-          syncList: Boolean(keepsSync)
-        })
+        expect(await readers(hosted)).toEqual(ALL_INACTIVE)
         if (endsSessions) expect(await sessionCount(hosted.did)).toBe(0)
       }
     )

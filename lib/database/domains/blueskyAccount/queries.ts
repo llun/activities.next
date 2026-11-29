@@ -369,7 +369,8 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
       ])
     )
     // An actor that may not act (isActorModerationBlocked,
-    // isActorConfirmationPending) or is being deleted is not synced.
+    // isActorConfirmationPending, an unapproved account) or is being deleted
+    // is not synced.
     .where('actors.suspendedAt', 'is', null)
     .where('actors.deletionStatus', 'is', null)
     // Nor is a merged owner whose profile is gone, suspended, being deleted
@@ -385,6 +386,7 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
       ])
     )
     .where('accounts.disabledAt', 'is', null)
+    .where('accounts.approvedAt', 'is not', null)
     .where((eb) =>
       eb.or([
         eb('accounts.verificationCode', 'is', null),
