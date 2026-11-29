@@ -17,6 +17,7 @@ import {
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import { syncBlueskyHome } from '@/lib/services/bluesky/sync'
+import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { FollowStatus } from '@/lib/types/domain/follow'
@@ -540,6 +541,25 @@ describe('syncBlueskyHome', () => {
       await database.getStatus({ statusId: blueskyPostId(did('gina'), 'gp1') })
     ).toMatchObject({ reply: copyId })
     expect(await homeStatusIds()).not.toContain(copyId)
+  })
+
+  it('neither counts nor uncounts a Bluesky reply stored under the local post', async () => {
+    // The shape before replies named the copy: `reply` is the local post.
+    const thread = await storeBlueskyPairThread(database, {
+      ownerId: actor.id,
+      ownerDid: did('reader'),
+      replierId: actor.id,
+      key: 'count',
+      start: Date.parse('2026-11-01T08:00:00.000Z')
+    })
+    // The fediverse reply and the self-reply only.
+    expect(
+      await database.getStatusRepliesCount({ statusId: thread.postId })
+    ).toBe(2)
+    await database.deleteStatus({ statusId: thread.unrepairedReplyId })
+    expect(
+      await database.getStatusRepliesCount({ statusId: thread.postId })
+    ).toBe(2)
   })
 
   it("keeps another local user's cross-post in Home", async () => {
