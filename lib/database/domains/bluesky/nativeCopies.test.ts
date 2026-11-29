@@ -2,6 +2,7 @@ import type { KyselyPlugin, RootOperationNode } from 'kysely'
 
 import { deleteActorData } from '@/lib/database/domains/actor/deletion'
 import {
+  alignBlueskyCopyWithRepo,
   deleteBlueskyNativeCopiesByUris,
   deleteBlueskyNativeCopy
 } from '@/lib/database/domains/bluesky/nativeCopies'
@@ -774,6 +775,54 @@ describe('Bluesky native copies', () => {
 
       expect(await removal).toBe(true)
       expect(await database.getBlueskyRecordByUri({ uri })).toBeNull()
+    })
+
+    it('makes an align of a URI wait for another holding its lock, then read the repo after it', async () => {
+      const { did } = await hostedProfile('lockalign')
+      const uri = `at://${did}/app.bsky.feed.post/3klockalign`
+      let locked!: () => void
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve
+      })
+      let release!: () => void
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      // A delete's align: locked, it read no record, and tombstones it.
+      const deleting = db.transaction().execute(async (trx) => {
+        await lockBlueskyRecord(trx, uri)
+        locked()
+        await released
+        await trx
+          .insertInto('bluesky_record_tombstones')
+          .values({ uri })
+          .execute()
+      })
+      await isLocked
+      // The post written again, then that write's align.
+      const written = db
+        .insertInto('pds_records')
+        .values({
+          did,
+          collection: 'app.bsky.feed.post',
+          rkey: '3klockalign',
+          cid: 'cid-lockalign',
+          repoRev: '1'
+        })
+        .execute()
+      let settled = false
+      const align = written
+        .then(() => alignBlueskyCopyWithRepo(db, { uri }))
+        .finally(() => {
+          settled = true
+        })
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(settled).toBe(false)
+      release()
+      await deleting
+
+      expect(await align).toBe('cid-lockalign')
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
     })
 
     it('purges many cross-post copies in one bulk pass, with no per-URI lock', async () => {

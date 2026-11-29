@@ -244,9 +244,7 @@ export const handleCreateRecord = writeHandler(
       record: body.record,
       swapCommit: body.swapCommit
     })
-    await applyRepoWritesToNativeCopies(database, did, [
-      { action: 'create', uri }
-    ])
+    await applyRepoWritesToNativeCopies(database, did, [uri])
     return xrpcJsonResponse({ uri, cid, commit, validationStatus })
   }
 )
@@ -266,9 +264,7 @@ export const handlePutRecord = writeHandler(
       swapRecord: body.swapRecord
     })
     if (commit) {
-      await applyRepoWritesToNativeCopies(database, did, [
-        { action: 'update', uri }
-      ])
+      await applyRepoWritesToNativeCopies(database, did, [uri])
     }
     return xrpcJsonResponse({
       uri,
@@ -296,10 +292,7 @@ export const handleDeleteRecord = writeHandler(
     })
     if (commit) {
       await applyRepoWritesToNativeCopies(database, did, [
-        {
-          action: 'delete',
-          uri: `at://${did}/${body.collection}/${body.rkey}`
-        }
+        `at://${did}/${body.collection}/${body.rkey}`
       ])
     }
     return xrpcJsonResponse(commit ? { commit } : {})
@@ -362,11 +355,8 @@ export const handleApplyWrites = writeHandler(
       did,
       results.map((result, index) =>
         result.action === 'delete'
-          ? {
-              action: 'delete',
-              uri: `at://${did}/${writes[index].collection}/${writes[index].rkey}`
-            }
-          : { action: result.action, uri: result.uri }
+          ? `at://${did}/${writes[index].collection}/${writes[index].rkey}`
+          : result.uri
       )
     )
     return xrpcJsonResponse({

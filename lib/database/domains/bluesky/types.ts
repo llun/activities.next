@@ -38,6 +38,9 @@ export type UpsertBlueskyPostParams = {
   attachments: BlueskyPostAttachment[]
   // A content-warning label (adult or graphic media): media shown blurred.
   sensitive?: boolean
+  // A stored post under another cid is rewritten in place from these values
+  // (never stored when it is not stored already).
+  refresh?: boolean
 }
 
 export type BlueskyRecord = {
@@ -120,8 +123,16 @@ export interface BlueskyDatabase {
   deleteBlueskyNativeCopy(params: { uri: string }): Promise<boolean>
   /** Removes and tombstones the stored copy of every post of a hosted DID. */
   deleteBlueskyNativeCopiesOfDid(params: { did: string }): Promise<void>
-  /** The record is live again (written again by its repo). */
-  clearBlueskyRecordTombstone(params: { uri: string }): Promise<void>
+  /**
+   * Matches the copy of a post in a repo hosted here to the repo now, under
+   * the URI's lock: the record's cid with its tombstone cleared, or null with
+   * its copy removed and tombstoned when the record is gone.
+   */
+  alignBlueskyCopyWithRepo(params: { uri: string }): Promise<string | null>
+  /** The URIs of `posts` stored here under another cid than the given one. */
+  getStaleBlueskyPostUris(params: {
+    posts: { uri: string; cid: string }[]
+  }): Promise<string[]>
   /** `uris`, in order, less the stored and the tombstoned ones. */
   getUnstoredBlueskyPostUris(params: { uris: string[] }): Promise<string[]>
   /**

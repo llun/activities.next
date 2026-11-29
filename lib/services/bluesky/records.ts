@@ -410,10 +410,12 @@ export type BlueskyPostView = NonNullable<
  * when the author or post cannot be stored (an id too long for its column, or
  * a copy tombstoned when its fediverse post was deleted or narrowed). A
  * reply links to its parent's status id whether or not the parent is stored.
+ * `refresh` rewrites a post stored under another cid from this view.
  */
 export const storeBlueskyPostView = async (
   database: Database,
-  post: BlueskyPostView
+  post: BlueskyPostView,
+  { refresh = false }: { refresh?: boolean } = {}
 ): Promise<string | null> => {
   const { record } = post
   const parentUri =
@@ -463,7 +465,8 @@ export const storeBlueskyPostView = async (
     createdAt: Math.min(createdAt, now),
     replyToStatusId,
     attachments: blueskyImagesFromEmbed(post.view.embed),
-    sensitive: isBlueskyPostSensitive(post.view)
+    sensitive: isBlueskyPostSensitive(post.view),
+    refresh
   })
   // A tombstoned copy (removed with its fediverse post) is never stored again.
   if (!stored) return null

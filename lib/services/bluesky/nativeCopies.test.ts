@@ -11,6 +11,7 @@ import {
 } from '@/lib/services/bluesky/agent'
 import { getPublicPosts } from '@/lib/services/bluesky/appview'
 import {
+  applyRepoWritesToNativeCopies,
   listOwnBlueskyPostUris,
   reconcileOwnBlueskyPosts
 } from '@/lib/services/bluesky/nativeCopies'
@@ -353,6 +354,128 @@ describe('own Bluesky posts as native copies', () => {
       await expect(
         reconcileOwnBlueskyPosts(database, actor)
       ).resolves.toBeUndefined()
+    })
+  })
+
+  describe('applyRepoWritesToNativeCopies', () => {
+    // The repo's record of `rkey` rewritten by an app: a new cid, and the
+    // AppView's view of it when `indexed`.
+    const rewrite = async (
+      did: string,
+      handle: string,
+      rkey: string,
+      text: string,
+      { indexed = true } = {}
+    ) => {
+      const uri = `at://${did}/${POST}/${rkey}`
+      const cid = `cid-${rkey}-${text}`
+      await db
+        .updateTable('pds_records')
+        .set({ cid })
+        .where('did', '=', did)
+        .where('rkey', '=', rkey)
+        .execute()
+      if (indexed) {
+        const view = viewOf(uri, handle)
+        appView.set(uri, { ...view, cid, record: { ...view.record, text } })
+      }
+      return uri
+    }
+
+    const storedCopy = async (did: string, handle: string, rkey: string) => {
+      await addRepoPost(did, rkey)
+      const uri = `at://${did}/${POST}/${rkey}`
+      await storeBlueskyPostView(
+        database,
+        parseBlueskyPostView(viewOf(uri, handle))!
+      )
+      return { uri, copyId: blueskyPostId(did, rkey) }
+    }
+
+    it('rewrites the stored copy of a post an app updated', async () => {
+      const { did, handle } = await hostedProfile('copyedit')
+      const { copyId } = await storedCopy(did, handle, '3kedit')
+      const uri = await rewrite(did, handle, '3kedit', 'Edited')
+
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+
+      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
+        'Edited'
+      )
+      expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
+        'cid-3kedit-Edited'
+      )
+    })
+
+    it('leaves the copy until the AppView has the new version, and the next Home sync rewrites it', async () => {
+      const { actor, did, handle } = await hostedProfile('copylate')
+      const { copyId } = await storedCopy(did, handle, '3klate')
+      appView.set(
+        `at://${did}/${POST}/3klate`,
+        viewOf(`at://${did}/${POST}/3klate`, handle)
+      )
+      const uri = await rewrite(did, handle, '3klate', 'Later', {
+        indexed: false
+      })
+
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+
+      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
+        'A post'
+      )
+
+      await rewrite(did, handle, '3klate', 'Later')
+      await reconcileOwnBlueskyPosts(database, actor)
+
+      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
+        'Later'
+      )
+    })
+
+    it('keeps a post an app deleted and wrote again live when the delete is handled last', async () => {
+      const { did, handle } = await hostedProfile('copyagain')
+      const { copyId } = await storedCopy(did, handle, '3kagain')
+      // Deleted, then written again under the same key: the repo has it.
+      const uri = await rewrite(did, handle, '3kagain', 'Again')
+
+      // The create's follow-up, then the delete's.
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
+      expect((await database.getStatus({ statusId: copyId }))?.text).toContain(
+        'Again'
+      )
+    })
+
+    it('removes and tombstones the copy of a post no longer in the repo, whatever the write', async () => {
+      const { did, handle } = await hostedProfile('copygone')
+      const { uri, copyId } = await storedCopy(did, handle, '3kgone')
+      await db
+        .deleteFrom('pds_records')
+        .where('did', '=', did)
+        .where('rkey', '=', '3kgone')
+        .execute()
+
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+
+      expect(await database.getStatus({ statusId: copyId })).toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(true)
+    })
+
+    it("ignores another repo's post", async () => {
+      const { did, handle } = await hostedProfile('copyowner')
+      const { uri, copyId } = await storedCopy(did, handle, '3kowner')
+      await db
+        .deleteFrom('pds_records')
+        .where('did', '=', did)
+        .where('rkey', '=', '3kowner')
+        .execute()
+
+      await applyRepoWritesToNativeCopies(database, didOf('copyother'), [uri])
+
+      expect(await database.getStatus({ statusId: copyId })).not.toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
     })
   })
 

@@ -508,9 +508,12 @@ removal of one URI take the same transaction-scoped advisory lock on
 PostgreSQL (`lockBlueskyRecord`). `upsertBlueskyPost` refuses a tombstoned URI,
 checking again inside its insert transaction, and
 `markBlueskyCrosspostPosted` clears it, because cross-posting the same post
-again writes the same deterministic rkey (a Bluesky app writing a post again
-clears it too, `applyRepoWritesToNativeCopies` in
-`lib/services/bluesky/nativeCopies.ts`). Tombstones are never pruned.
+again writes the same deterministic rkey (after a Bluesky app's write,
+`applyRepoWritesToNativeCopies` in `lib/services/bluesky/nativeCopies.ts`
+reads the repo's record under the URI's lock, `alignBlueskyCopyWithRepo`, and
+clears it when the record is there or removes the copy when it is gone, so a
+delete handled after the post was written again cannot tombstone it).
+Tombstones are never pruned.
 
 #### Status Deletion & Transactional Outbox Semantics
 

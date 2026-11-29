@@ -21,6 +21,7 @@ import { createAttachment } from '@/lib/database/domains/media/writes'
 import { createQueueJob } from '@/lib/database/domains/queueJob/queries'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
 import { indexActorSearchDocument } from '@/lib/database/domains/search/accounts'
+import { indexStatusSearchDocument } from '@/lib/database/domains/search/statuses'
 import type { StatusHydration } from '@/lib/database/domains/status/types'
 import { createNoteWithResult } from '@/lib/database/domains/status/writes'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
@@ -273,6 +274,85 @@ export const lockBlueskyRecord = (trx: Db, uri: string) =>
       .readBigInt64BE()
   )
 
+// Rewrites a stored post in place from a newer version of its record (an app
+// rewrote it): its text, media, content warning and cid. Under the URI's lock
+// it does nothing when the copy was removed meanwhile, so it never stores one.
+// shortcut: the reply and createdAt stay as first stored, add them if an app
+// ever rewrites those.
+const refreshBlueskyPost = async (
+  db: Db,
+  {
+    uri,
+    cid,
+    text,
+    attachments,
+    sensitive
+  }: Pick<
+    UpsertBlueskyPostParams,
+    'uri' | 'cid' | 'text' | 'attachments' | 'sensitive'
+  >
+) => {
+  const searchStatus = await inTransaction(db, async (trx) => {
+    await lockBlueskyRecord(trx, uri)
+    if (await isBlueskyRecordTombstoned(trx, { uri })) return null
+    const row = await trx
+      .selectFrom('bluesky_records')
+      .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+      .select([
+        'statuses.id',
+        'statuses.actorId',
+        'statuses.type',
+        'statuses.content',
+        'statuses.createdAt'
+      ])
+      .where('bluesky_records.uri', '=', uri)
+      .executeTakeFirst()
+    // A row with no author is not a stored copy this server wrote.
+    if (!row?.actorId) return null
+    const { id, actorId } = row
+    const createdAt = row.createdAt ?? Date.now()
+    const content = JSON.stringify({
+      ...getCompatibleJSON<Record<string, unknown>>(row.content ?? {}),
+      text,
+      sensitive
+    })
+    await trx
+      .updateTable('statuses')
+      .set({ content, updatedAt: new Date() })
+      .where('id', '=', id)
+      .execute()
+    await trx
+      .updateTable('bluesky_records')
+      .set({ cid })
+      .where('uri', '=', uri)
+      .execute()
+    await trx.deleteFrom('attachments').where('statusId', '=', id).execute()
+    for (const [index, attachment] of attachments.entries()) {
+      await createAttachment(trx, {
+        actorId,
+        statusId: id,
+        mediaType: attachment.mediaType,
+        url: attachment.url,
+        thumbnailUrl: attachment.thumbnailUrl ?? null,
+        width: attachment.width,
+        height: attachment.height,
+        name: attachment.description,
+        createdAt: createdAt + index
+      })
+    }
+    return {
+      id,
+      actorId,
+      type: row.type ?? StatusType.enum.Note,
+      content,
+      createdAt
+    }
+  })
+  if (searchStatus) {
+    await indexStatusSearchDocument(db, { status: searchStatus })
+  }
+}
+
 export const upsertBlueskyPost = async (
   db: Db,
   {
@@ -285,7 +365,8 @@ export const upsertBlueskyPost = async (
     createdAt,
     replyToStatusId,
     attachments,
-    sensitive = false
+    sensitive = false,
+    refresh = false
   }: UpsertBlueskyPostParams
 ): Promise<{ statusId: string; created: boolean } | null> => {
   // The copy was removed with its fediverse post or by its owner here: a
@@ -298,7 +379,12 @@ export const upsertBlueskyPost = async (
       .select('id')
       .where('id', '=', stored.statusId)
       .executeTakeFirst()
-    if (status) return { statusId: stored.statusId, created: false }
+    if (status) {
+      if (refresh && stored.cid !== cid) {
+        await refreshBlueskyPost(db, { uri, cid, text, attachments, sensitive })
+      }
+      return { statusId: stored.statusId, created: false }
+    }
     // The status was deleted and its record left behind: store it again.
     await db
       .deleteFrom('bluesky_records')

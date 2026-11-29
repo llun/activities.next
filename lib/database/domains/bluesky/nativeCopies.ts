@@ -17,6 +17,7 @@ import { sql } from 'kysely'
 import { lockBlueskyRecord } from '@/lib/database/domains/bluesky/queries'
 import type { BlueskyPostPair } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
+import { getPdsRecord } from '@/lib/database/domains/pds/queries'
 import { deleteStatusesWithoutReplies } from '@/lib/database/domains/status/deletion'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import {
@@ -24,7 +25,7 @@ import {
   getWhereInBatchSize,
   insertInChunks
 } from '@/lib/database/kysely/inList'
-import { blueskyActorId } from '@/lib/services/bluesky/records'
+import { blueskyActorId, parseAtUri } from '@/lib/services/bluesky/records'
 
 export const getBlueskyPostPairs = async (
   db: Db,
@@ -198,14 +199,58 @@ export const deleteBlueskyNativeCopiesOfDid = async (
   })
 }
 
-export const clearBlueskyRecordTombstone = async (
+/**
+ * Brings the stored copy of a post in a repo hosted here in line with the repo
+ * as it is now, whatever write asked: a record still there is no longer
+ * tombstoned and its cid is returned; a record gone loses its copy, tombstoned,
+ * and null is returned. Read and change run under the URI's lock, so of two
+ * racing calls the later one reads the later repo state and wins. Unlike
+ * deleteBlueskyNativeCopy alone, a failed delete takes its tombstone back too.
+ */
+export const alignBlueskyCopyWithRepo = async (
   db: Db,
   { uri }: { uri: string }
-): Promise<void> => {
-  await db
-    .deleteFrom('bluesky_record_tombstones')
-    .where('uri', '=', uri)
-    .execute()
+): Promise<string | null> => {
+  const at = parseAtUri(uri)
+  if (!at) return null
+  return inTransaction(db, async (trx) => {
+    await lockBlueskyRecord(trx, uri)
+    const record = await getPdsRecord(trx, at)
+    if (!record) {
+      await deleteBlueskyNativeCopy(trx, { uri })
+      return null
+    }
+    await trx
+      .deleteFrom('bluesky_record_tombstones')
+      .where('uri', '=', uri)
+      .execute()
+    return record.cid
+  })
+}
+
+// The URIs of `posts` whose copy is stored under another cid than the given
+// one: the record was rewritten after its copy was stored.
+export const getStaleBlueskyPostUris = async (
+  db: Db,
+  { posts }: { posts: { uri: string; cid: string }[] }
+): Promise<string[]> => {
+  const current = new Map(posts.map((post) => [post.uri, post.cid]))
+  const stale: string[] = []
+  for (const chunk of chunkArray(
+    [...current.keys()],
+    getWhereInBatchSize(db)
+  )) {
+    const rows = await db
+      .selectFrom('bluesky_records')
+      .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+      .select(['bluesky_records.uri', 'bluesky_records.cid'])
+      .where('bluesky_records.uri', 'in', chunk)
+      .execute()
+    for (const row of rows) {
+      if (row.cid !== current.get(row.uri)) stale.push(row.uri)
+    }
+  }
+  return stale
 }
 
 // `uris`, in order, less those whose status is stored or that are tombstoned.
@@ -264,7 +309,8 @@ export const blueskyNativeCopyQueries = {
   getBlueskyPostPairs,
   deleteBlueskyNativeCopy,
   deleteBlueskyNativeCopiesOfDid,
-  clearBlueskyRecordTombstone,
+  alignBlueskyCopyWithRepo,
+  getStaleBlueskyPostUris,
   getUnstoredBlueskyPostUris,
   getPostedBlueskyCrosspostUris
 }
