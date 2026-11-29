@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
+import { getReadableStatus } from '@/lib/services/statusRouteAccess'
 import type { Actor } from '@/lib/types/domain/actor'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
@@ -15,7 +16,11 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import { getPublicPostThread } from './appview'
-import { claimAppViewRead, hasLinkedAccount } from './profiles'
+import {
+  checkAppViewRead,
+  claimAppViewRead,
+  hasLinkedAccount
+} from './profiles'
 import {
   type BlueskyPostView,
   parseAtUri,
@@ -49,7 +54,11 @@ const isThreadViewPost = (value: unknown): value is Record<string, unknown> =>
 export const loadBlueskyThread = async (
   database: Database,
   viewer: Actor,
-  statusId: string
+  statusId: string,
+  // Which per-viewer budget pays for the read: opening a Bluesky post, or
+  // opening a fediverse post whose copy it is (its own, so cross-posted
+  // posts cannot use up the budget for Bluesky posts).
+  budget: 'thread' | 'copy-thread' = 'thread'
 ): Promise<void> => {
   if (!isBlueskyId(statusId)) return
   try {
@@ -58,17 +67,21 @@ export const loadBlueskyThread = async (
     const at = parseAtUri(record.uri)
     if (!at || at.collection !== POST_COLLECTION) return
     if (!(await hasLinkedAccount(database, viewer))) return
-    if (!(await claimAppViewRead(database, 'thread', statusId))) return
+    // A thread read within the refresh interval is not read again and costs
+    // the viewer nothing; the viewer's budget is spent before the shared
+    // claim, so a viewer over budget never holds the claim for everyone.
+    if (!(await checkAppViewRead(database, 'thread', statusId))) return
     const viewerDigest = crypto
       .createHash('sha256')
       .update(viewer.id)
       .digest('hex')
     const viewerBudget = await database.consumeRateLimit({
-      key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-thread-viewer:${viewerDigest}`,
+      key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-${budget}-viewer:${viewerDigest}`,
       keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
       ...BLUESKY_THREAD_VIEWER_RATE_LIMIT
     })
     if (!viewerBudget.allowed) return
+    if (!(await claimAppViewRead(database, 'thread', statusId))) return
 
     const response = await getPublicPostThread(record.uri, {
       depth: THREAD_DEPTH,
@@ -132,5 +145,54 @@ export const loadBlueskyThread = async (
       statusId,
       err: toLoggableError(error)
     })
+  }
+}
+
+// The grouped Bluesky copy of a fediverse post, as looked up for `statusId`
+// (`copyId` null when it has none), for getStatusContext to reuse.
+export type BlueskyCopyLookup = { statusId: string; copyId: string | null }
+
+/**
+ * `loadBlueskyThread` for a Bluesky post, or, for a fediverse post the viewer
+ * may read, for its stored Bluesky copy when the two are a grouped pair (the
+ * post page shows the copy's replies under the post), on the copy budget.
+ * Returns the copy it looked up, if it looked one up. Never throws.
+ */
+export const loadBlueskyThreadForStatus = async (
+  database: Database,
+  viewer: Actor,
+  statusId: string
+): Promise<BlueskyCopyLookup | undefined> => {
+  if (isBlueskyId(statusId)) {
+    await loadBlueskyThread(database, viewer, statusId)
+    return undefined
+  }
+  try {
+    if (!(await hasLinkedAccount(database, viewer))) return undefined
+    if (
+      !(await getReadableStatus({
+        database,
+        statusId,
+        currentActor: viewer,
+        withReplies: false
+      }))
+    ) {
+      return undefined
+    }
+    const pairs = await database.getBlueskyPostPairs({ statusIds: [statusId] })
+    const copyId =
+      pairs.find((pair) => pair.apStatusId === statusId)?.blueskyStatusId ??
+      null
+    if (copyId) {
+      await loadBlueskyThread(database, viewer, copyId, 'copy-thread')
+    }
+    return { statusId, copyId }
+  } catch (error) {
+    logger.warn({
+      message: 'Failed to load the Bluesky thread of a post copy',
+      statusId,
+      err: toLoggableError(error)
+    })
+    return undefined
   }
 }

@@ -1,4 +1,7 @@
-import { loadBlueskyThread } from '@/lib/services/bluesky/thread'
+import {
+  type BlueskyCopyLookup,
+  loadBlueskyThreadForStatus
+} from '@/lib/services/bluesky/thread'
 import {
   annotateMastodonStatusesWithFilters,
   getActiveFilters
@@ -9,7 +12,6 @@ import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { queueThreadGapBackfill } from '@/lib/services/statuses/parentBackfill'
 import { Scope } from '@/lib/types/database/operations'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { isPublicId } from '@/lib/utils/publicId'
 import {
@@ -40,14 +42,19 @@ export const GET = traceApiRoute(
       const { database, currentActor } = context
 
       let contextStatusId = encodedStatusId
+      let blueskyCopy: BlueskyCopyLookup | undefined
       if (currentActor) {
         const resolvedStatusId = await resolveStatusIdParam(
           database,
           encodedStatusId
         )
-        if (isBlueskyId(resolvedStatusId)) {
-          await loadBlueskyThread(database, currentActor, resolvedStatusId)
-        }
+        // A Bluesky post's thread, or a grouped pair's copy's (its replies are
+        // returned under the fediverse post).
+        blueskyCopy = await loadBlueskyThreadForStatus(
+          database,
+          currentActor,
+          resolvedStatusId
+        )
         // Reuse the resolved canonical URI when a publicId resolved, so
         // getStatusContext does not repeat the publicId lookup for fediverse
         // or Bluesky statuses. Keep the original param otherwise so legacy
@@ -68,7 +75,8 @@ export const GET = traceApiRoute(
       } = await getStatusContext({
         database,
         statusId: contextStatusId,
-        currentActor
+        currentActor,
+        blueskyCopy
       })
 
       if (!status) {

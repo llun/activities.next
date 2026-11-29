@@ -11,6 +11,7 @@ import {
   hasStatusActor
 } from '@/app/(timeline)/notifications/types'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { Badge } from '@/lib/components/ui/badge'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
@@ -97,8 +98,18 @@ export const NotificationItem = ({
         notification.type === 'emoji_reaction' && notification.reactionName
           ? `reacted with ${notification.reactionName} to your post`
           : cfg.verb
-      line1 = <span className="text-muted-foreground">{verb}</span>
       const withStatus = hasStatusActor(withAccount) ? withAccount : null
+      // A notification about a Bluesky post (a like or repost of the copy of
+      // a post, a reply from Bluesky) came from Bluesky; it shows and opens
+      // that post, so it carries the same badge the post does.
+      line1 = (
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground">
+          {verb}
+          {withStatus?.status.network === 'bluesky' && (
+            <Badge className="py-0">Bluesky</Badge>
+          )}
+        </span>
+      )
       if (withStatus) {
         statusPath = getNotificationStatusPath(withStatus.status)
         overlayAccessible = true

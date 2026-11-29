@@ -139,7 +139,7 @@ export const claimAppViewRead = async (
 // Whether `claimAppViewRead` would succeed, without taking the claim: a caller
 // with its own budget to spend can peek first and only spend it when the
 // shared read would actually happen.
-const checkAppViewRead = async (
+export const checkAppViewRead = async (
   database: Database,
   kind: 'feed' | 'profile' | 'thread',
   targetId: string

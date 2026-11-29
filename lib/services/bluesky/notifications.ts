@@ -519,28 +519,19 @@ export const syncBlueskyNotifications = async (
           const sourceActorId = await storeBlueskyAuthor(database, profile, {
             full: true
           })
-          // The Bluesky copy of a local post stands for that local post: a
-          // like or repost of it is on the local post, and a reply or quote
-          // of it groups under the local post.
-          const subject = subjectUri(candidate, post)
-          const crosspost = subject
-            ? await database.getBlueskyCrosspostByUri({ uri: subject })
+          // Always the Bluesky post, also when it is the copy of a local post:
+          // a like or repost of the copy is on the copy (shown with a Bluesky
+          // badge, its own group beside the fediverse likes), and a reply or
+          // quote of it groups under the copy.
+          const statusId = sourceActorId
+            ? await storeBlueskyPostView(database, post)
             : null
-          const localStatusId =
-            crosspost?.actorId === actor.id ? crosspost.statusId : null
-          const onOwnPost =
-            candidate.reason === 'like' || candidate.reason === 'repost'
-          const statusId = !sourceActorId
-            ? null
-            : onOwnPost && localStatusId
-              ? localStatusId
-              : await storeBlueskyPostView(database, post)
 
           if (sourceActorId && statusId) {
             const { type, groupKey } = notificationSpec(
               candidate.reason,
               statusId,
-              localStatusId ?? postStatusId(subject)
+              postStatusId(subjectUri(candidate, post))
             )
             const duplicate = await hasExistingNotification(database, {
               actorId: actor.id,

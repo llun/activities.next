@@ -104,6 +104,8 @@ vi.mock('@/lib/database', async () => ({
     getStatusReplies: mockGetStatusReplies,
     getStatusReplyRefs: mockGetStatusReplyRefs,
     getActorDomainBlocks: mockGetActorDomainBlocks,
+    // No grouped Bluesky pair: the thread is the post's own.
+    getBlueskyPostPairs: vi.fn(async () => []),
     getFederationSigningActor: mockGetFederationSigningActor,
     getActorFromId: mockGetActorFromId,
     getActorFromUsername: vi.fn(async () => ({

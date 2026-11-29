@@ -16,7 +16,7 @@ import { getBaseURL, getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
-import { loadBlueskyThread } from '@/lib/services/bluesky/thread'
+import { loadBlueskyThreadForStatus } from '@/lib/services/bluesky/thread'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
@@ -485,14 +485,18 @@ const Page: FC<Props> = async ({ params }) => {
       replies = replies.filter(isStatusPubliclyReadable)
     }
   } else if (statusId) {
-    if (currentActor && isStoredStatus && isBlueskyStatus(status)) {
-      await loadBlueskyThread(database, currentActor, statusId)
-    }
+    // A Bluesky post's thread, or a grouped pair's copy's (shown under the
+    // fediverse post), comes from the AppView.
+    const blueskyCopy =
+      currentActor && isStoredStatus
+        ? await loadBlueskyThreadForStatus(database, currentActor, statusId)
+        : undefined
     const threadContext = await getStatusContext({
       database,
       statusId,
       status,
       currentActor,
+      blueskyCopy,
       // The first step; "Load earlier posts" / "Load more replies" ask the
       // thread route for the next ones.
       ancestorsLimit: THREAD_INITIAL_ANCESTORS_LIMIT,

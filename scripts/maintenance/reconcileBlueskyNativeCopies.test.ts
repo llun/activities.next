@@ -220,6 +220,7 @@ describe('reconcileBlueskyNativeCopies', () => {
     vi.mocked(isBlueskyAllowed).mockResolvedValue(false)
     const summary = await reconcileBlueskyNativeCopies({
       database,
+      db,
       pauseMs: 0,
       apply: true,
       log: () => undefined
@@ -233,6 +234,7 @@ describe('reconcileBlueskyNativeCopies', () => {
     const started = Date.now()
     const summary = await reconcileBlueskyNativeCopies({
       database,
+      db,
       pauseMs: 40,
       apply: false,
       log: () => undefined
@@ -250,6 +252,7 @@ describe('reconcileBlueskyNativeCopies', () => {
     const lines: string[] = []
     const dry = await reconcileBlueskyNativeCopies({
       database,
+      db,
       pauseMs: 0,
       apply: false,
       log: (line) => lines.push(line)
@@ -267,6 +270,7 @@ describe('reconcileBlueskyNativeCopies', () => {
 
     const applied = await reconcileBlueskyNativeCopies({
       database,
+      db,
       pauseMs: 0,
       apply: true,
       log: () => undefined
@@ -285,6 +289,7 @@ describe('reconcileBlueskyNativeCopies', () => {
 
     const again = await reconcileBlueskyNativeCopies({
       database,
+      db,
       pauseMs: 0,
       apply: true,
       log: () => undefined

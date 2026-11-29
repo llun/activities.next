@@ -11,10 +11,12 @@ import {
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import { resetParentBackfillStateForTesting } from '@/lib/services/statuses/parentBackfill'
+import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { storeBlueskyPost } from '@/lib/stub/blueskyPost'
 import { seedDatabase } from '@/lib/stub/database'
 import { statusPublicId } from '@/lib/stub/publicIds'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
+import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { seedActor3 } from '@/lib/stub/seed/actor3'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
@@ -667,6 +669,62 @@ describe('GET /api/v1/statuses/[id]/context', () => {
       )
       expect(localRes.status).toBe(200)
       expect(getPublicPostThread).not.toHaveBeenCalled()
+    })
+
+    it('returns a grouped pair’s Bluesky replies under the fediverse post, nested as the unrepaired shape is', async () => {
+      await database.saveBlueskyAccount({
+        actorId: ACTOR1_ID,
+        did: bskyDid('viewer'),
+        handle: 'viewer.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      const thread = await storeBlueskyPairThread(database, {
+        ownerId: ACTOR1_ID,
+        ownerDid: bskyDid('viewer'),
+        replierId: ACTOR2_ID,
+        key: 'pairctx',
+        start: Date.parse('2026-11-01T08:00:00.000Z')
+      })
+      vi.mocked(getPublicPostThread).mockResolvedValueOnce({})
+      const publicId = await statusPublicId(database, thread.postId)
+
+      const response = await getStatusContext(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${publicId}/context`
+        ),
+        { params: Promise.resolve({ id: publicId }) }
+      )
+
+      expect(response.status).toBe(200)
+      // The copy's thread is read from the AppView first.
+      expect(getPublicPostThread).toHaveBeenCalledWith(
+        `at://${bskyDid('viewer')}/app.bsky.feed.post/pairctxq`,
+        { depth: 6, parentHeight: 20 }
+      )
+      const body = await response.json()
+      const selfReplyPublicId = await statusPublicId(
+        database,
+        thread.selfReplyId
+      )
+      expect(
+        body.descendants.map(
+          (s: { uri: string; in_reply_to_id: string | null }) => [
+            s.uri,
+            s.in_reply_to_id
+          ]
+        )
+      ).toEqual([
+        // Stored under the post before 4b: the reply to the copy nests the
+        // same way.
+        [thread.unrepairedReplyId, publicId],
+        [thread.firstBlueskyReplyId, publicId],
+        [thread.fediverseReplyId, publicId],
+        [thread.secondBlueskyReplyId, publicId],
+        [thread.selfReplyId, publicId],
+        [thread.replyToSelfCopyId, selfReplyPublicId]
+      ])
     })
 
     it('resolves a fediverse status publicId only once for a signed-in viewer', async () => {

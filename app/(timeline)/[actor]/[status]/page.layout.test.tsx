@@ -86,6 +86,8 @@ vi.mock('@/lib/database', async () => ({
     getStatusReplies: mockGetStatusReplies,
     getStatusReplyRefs: mockGetStatusReplyRefs,
     getActorDomainBlocks: mockGetActorDomainBlocks,
+    // No grouped Bluesky pair: the thread is the post's own.
+    getBlueskyPostPairs: vi.fn(async () => []),
     getAcceptedOrRequestedFollow: mockGetAcceptedOrRequestedFollow,
     getFitnessSettings: mockGetFitnessSettings,
     // Read by the real resolver (the off-site Back test) and by the page's
