@@ -1,0 +1,22 @@
+lib/services/mastodon/getMastodonStatus.ts
+  s_f193227df3df34::t_ed7080d3e53d05 651-654,660
+lib/services/federation/hostedBlueskyFederation.test.ts
+  s_f193227df3df34::t_f3e6c4efeb3a2d 2,84-92
+  s_f193227df3df34::t_4e924563907ff1 93-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28dedf810c8e97df0c6e30a5f8120eeac08d8afb",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
