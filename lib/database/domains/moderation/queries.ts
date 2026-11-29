@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { deleteSessionsWithTokenDetach } from '@/lib/database/domains/account/sessions'
+import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import {
   getAdminAccount,
   getAdminAccountRecords,
@@ -29,6 +30,7 @@ import { deleteActorSearchDocument } from '@/lib/database/domains/search/account
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
 import { deletePdsBlobFilesBestEffort } from '@/lib/services/pds/blobStorage'
+import { isBlueskyId } from '@/lib/utils/blueskyId'
 
 export const setActorSuspended = async (
   db: Db,
@@ -123,7 +125,14 @@ const rejectPendingAccountInTransaction = async (
     .$narrowType<{ id: string }>()
     .where('accountId', '=', accountId)
     .execute()
-  for (const { id } of actors) {
+  // A hosted Bluesky identity's actor row carries the account too (the new
+  // ownership shape, blueskyAccount/owner.ts). It is a Bluesky actor others may
+  // have cached posts of, so it is disowned, not deleted: its hosted account
+  // goes with the profile, as deleting a profile deletes it.
+  const actorIds = actors.map((actor) => actor.id)
+  const profileIds = actorIds.filter((id) => !isBlueskyId(id))
+  const ownedBlueskyIds = actorIds.filter((id) => isBlueskyId(id))
+  for (const id of profileIds) {
     await deleteActorSearchDocument(trx, { id })
   }
   // `oauthAccessToken.sessionId` and `oauthRefreshToken.sessionId` are
@@ -158,8 +167,7 @@ const rejectPendingAccountInTransaction = async (
   // actors and the usernames become free again. (Unlike deleteActorData,
   // which RETIRES an approved actor's rows so a federated id path is never
   // reissued.)
-  if (actors.length > 0) {
-    const actorIds = actors.map((actor) => actor.id)
+  if (actorIds.length > 0) {
     const pdsRepos = await trx
       .selectFrom('pds_repos')
       .select('did')
@@ -171,12 +179,64 @@ const rejectPendingAccountInTransaction = async (
       })
       pdsBlobStorageKeys.push(...blobStorageKeys)
     }
-
+    if (pdsRepos.length > 0) {
+      // A move-out's stored session is keyed by the repo's DID.
+      await trx
+        .deleteFrom('bluesky_sessions')
+        .where(
+          'did',
+          'in',
+          pdsRepos.map((repo) => repo.did)
+        )
+        .execute()
+    }
+    // A hosted account still being created for one of the profiles.
     await trx
-      .deleteFrom('actor_handles')
+      .deleteFrom('pds_pending_accounts')
       .where('actorId', 'in', actorIds)
       .execute()
-    await trx.deleteFrom('actors').where('id', 'in', actorIds).execute()
+
+    await trx
+      .deleteFrom('bluesky_sessions')
+      .where(
+        'did',
+        'in',
+        trx
+          .selectFrom('bluesky_accounts')
+          .select('did')
+          .where('actorId', 'in', actorIds)
+      )
+      .execute()
+    for (const table of [
+      'bluesky_accounts',
+      'bluesky_follows',
+      'bluesky_interactions'
+    ] as const) {
+      await trx.deleteFrom(table).where('actorId', 'in', actorIds).execute()
+    }
+    await trx
+      .deleteFrom('bluesky_profile_merges')
+      .where((eb) =>
+        eb.or([
+          eb('apActorId', 'in', actorIds),
+          eb('blueskyActorId', 'in', actorIds)
+        ])
+      )
+      .execute()
+    if (ownedBlueskyIds.length > 0) {
+      await trx
+        .updateTable('actors')
+        .set({ accountId: null })
+        .where('id', 'in', ownedBlueskyIds)
+        .execute()
+    }
+    if (profileIds.length > 0) {
+      await trx
+        .deleteFrom('actor_handles')
+        .where('actorId', 'in', profileIds)
+        .execute()
+      await trx.deleteFrom('actors').where('id', 'in', profileIds).execute()
+    }
   }
   await trx
     .deleteFrom('account_providers')
@@ -323,17 +383,36 @@ const listAccountActorIds = async (trx: Db, accountId: string) =>
       .execute()
   ).flatMap((row) => (row.id ? [row.id] : []))
 
+// The repos these actors or their owners hold (blueskyAccount/owner.ts): a
+// merged profile reaches its Bluesky actor's repo, and one still on the
+// profile itself.
+const ownedPdsRepoDids = (trx: Db, actorIds: string[]) =>
+  trx
+    .selectFrom('pds_repos')
+    .select('did')
+    .where('actorId', 'in', [
+      ...actorIds,
+      ...actorIds.map((id) => blueskyOwnerIdOf(trx, id))
+    ])
+
 // Ends the Bluesky app sessions of these actors' hosted repos; their app
 // passwords stay for when the block is lifted.
 const deletePdsSessionsForActors = async (trx: Db, actorIds: string[]) => {
   if (actorIds.length === 0) return
   await trx
     .deleteFrom('pds_sessions')
-    .where('did', 'in', (eb) =>
-      eb.selectFrom('pds_repos').select('did').where('actorId', 'in', actorIds)
-    )
+    .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
     .execute()
 }
+
+// An account-level action lists every actor of the account, a merged profile
+// and its Bluesky actor both, so each repo hears it once, by DID.
+const listAccountPdsRepoDids = async (trx: Db, actorIds: string[]) =>
+  actorIds.length === 0
+    ? []
+    : (await ownedPdsRepoDids(trx, actorIds).distinct().execute()).map(
+        (row) => row.did
+      )
 
 /**
  * Applies a moderation action and everything that must land with it — the
@@ -410,9 +489,9 @@ export const applyModerationAction = async (
         await deleteAllAccountSessions(trx, { accountId: accountId! })
         const disabledActorIds = await listAccountActorIds(trx, accountId!)
         await deletePdsSessionsForActors(trx, disabledActorIds)
-        for (const actorId of disabledActorIds) {
+        for (const did of await listAccountPdsRepoDids(trx, disabledActorIds)) {
           await appendPdsAccountStatusEvent(trx, {
-            actorId,
+            did,
             active: false,
             status: 'takendown'
           })
@@ -424,9 +503,12 @@ export const applyModerationAction = async (
           accountId: accountId!,
           disabled: false
         })
-        for (const actorId of await listAccountActorIds(trx, accountId!)) {
+        for (const did of await listAccountPdsRepoDids(
+          trx,
+          await listAccountActorIds(trx, accountId!)
+        )) {
           await appendPdsAccountStatusEvent(trx, {
-            actorId,
+            did,
             active: true,
             requireEffectiveActive: true
           })

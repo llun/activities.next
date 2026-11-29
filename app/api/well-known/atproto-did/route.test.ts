@@ -18,12 +18,12 @@ vi.mock(
 )
 
 const getBlueskyAccountByInstanceHandle = vi.fn()
-const getActorFromId = vi.fn()
+const getPdsRepoStatusActor = vi.fn()
 const getPdsRepoByHandle = vi.fn()
 const isEligibleInstanceHandleHolder = vi.fn()
 const database = {
   getBlueskyAccountByInstanceHandle,
-  getActorFromId,
+  getPdsRepoStatusActor,
   getPdsRepoByHandle,
   isEligibleInstanceHandleHolder
 }
@@ -88,7 +88,7 @@ describe('GET /.well-known/atproto-did', () => {
     vi.mocked(headerHost).mockReturnValue('social.example')
     getPdsRepoByHandle.mockResolvedValue(null)
     getBlueskyAccountByInstanceHandle.mockResolvedValue(null)
-    getActorFromId.mockResolvedValue(activeActor)
+    getPdsRepoStatusActor.mockResolvedValue(activeActor)
     isEligibleInstanceHandleHolder.mockResolvedValue(true)
     vi.mocked(isServedDomainSnapshotFresh).mockReturnValue(true)
   })
@@ -131,7 +131,9 @@ describe('GET /.well-known/atproto-did', () => {
     expect(getPdsRepoByHandle).toHaveBeenCalledWith({
       handle: 'alice.pds.social.example'
     })
-    expect(getActorFromId).toHaveBeenCalledWith({ id: 'actor-a' })
+    expect(getPdsRepoStatusActor).toHaveBeenCalledWith({
+      did: 'did:plc:hostedalice'
+    })
     expect(getBlueskyAccountByInstanceHandle).not.toHaveBeenCalled()
   })
 
@@ -168,7 +170,7 @@ describe('GET /.well-known/atproto-did', () => {
     requestHost = subdomainHandle.handle
     // The stored status lags moderation; the effective status is takendown.
     getPdsRepoByHandle.mockResolvedValue(hostedRepo(subdomainHandle.handle))
-    getActorFromId.mockResolvedValue(suspendedActor)
+    getPdsRepoStatusActor.mockResolvedValue(suspendedActor)
 
     const response = await call()
 
@@ -181,7 +183,7 @@ describe('GET /.well-known/atproto-did', () => {
   it('answers 404, not a coexisting linked claim, for an unapproved actor’s hosted host', async () => {
     getPdsRepoByHandle.mockResolvedValue(hostedRepo('social.example'))
     // Still an eligible holder, but not effectively active.
-    getActorFromId.mockResolvedValue({
+    getPdsRepoStatusActor.mockResolvedValue({
       ...activeActor,
       account: { ...activeActor.account, approvedAt: null }
     })

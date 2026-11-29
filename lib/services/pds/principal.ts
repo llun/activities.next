@@ -1,10 +1,9 @@
 import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type { PdsRepo } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import type { Actor } from '@/lib/types/domain/actor'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import {
   PdsAccountDeactivatedError,
   PdsAccountNotFoundError,
@@ -12,7 +11,7 @@ import {
 } from './errors'
 import { getMovedToHost } from './moved'
 
-export type PdsPrincipal = { repo: PdsRepo; actor: Actor }
+export type PdsPrincipal = { repo: PdsRepo }
 
 /**
  * The hosted repo and actor behind `did`, but only when the account may act on
@@ -40,8 +39,8 @@ export const requireActiveHostedPrincipal = async (
     throw new PdsAccountNotFoundError(did)
   }
 
-  const actor = await database.getActorFromId({ id: repo.actorId })
-  if (!actor) {
+  // A repo whose owner row is gone is not found.
+  if (!(await database.getActorFromId({ id: repo.actorId }))) {
     throw new PdsAccountNotFoundError(did)
   }
 
@@ -49,7 +48,10 @@ export const requireActiveHostedPrincipal = async (
     throw new PdsAccountDeactivatedError(did)
   }
 
-  const status = resolveEffectivePdsRepoStatus(repo, actor)
+  // The owner's and the merged profile's state (blueskyAccount/owner.ts); an
+  // owner with no account or an inconsistent merge fails closed as
+  // deactivated.
+  const status = await getEffectivePdsRepoStatus(database, repo)
   if (status === 'takendown') {
     throw new PdsAccountTakedownError(did)
   }
@@ -64,5 +66,5 @@ export const requireActiveHostedPrincipal = async (
     throw new PdsAccountDeactivatedError(did)
   }
 
-  return { repo, actor }
+  return { repo }
 }

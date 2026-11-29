@@ -1,3 +1,4 @@
+import { getPdsRepoStatusActor } from '@/lib/database/domains/blueskyAccount/owner'
 import { appendPdsEvent, getPdsRepo } from '@/lib/database/domains/pds/queries'
 import type { PdsEvent, PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Db } from '@/lib/database/kysely'
@@ -36,41 +37,10 @@ export const encodePdsAccountEvent = async ({
   return encode(payload as Parameters<typeof encode>[0])
 }
 
-// Reads the actor and its account as they stand inside `db` (the caller's
-// transaction), for the effective status.
-const getStatusActor = async (db: Db, actorId: string) => {
-  const row = await db
-    .selectFrom('actors')
-    .leftJoin('accounts', 'accounts.id', 'actors.accountId')
-    .select([
-      'actors.suspendedAt',
-      'actors.deletionStatus',
-      'actors.accountId',
-      'accounts.approvedAt',
-      'accounts.disabledAt',
-      'accounts.verificationCode',
-      'accounts.emailVerified'
-    ])
-    .where('actors.id', '=', actorId)
-    .executeTakeFirst()
-  if (!row) return null
-  return {
-    suspendedAt: row.suspendedAt,
-    deletionStatus: row.deletionStatus,
-    account: row.accountId
-      ? {
-          approvedAt: row.approvedAt,
-          disabledAt: row.disabledAt,
-          verificationCode: row.verificationCode,
-          emailVerified: row.emailVerified
-        }
-      : null
-  }
-}
-
 /**
- * Appends an `#account` event for the actor's hosted repo, if it has one that
- * is not already deleted. Returns the appended event, or null when there is
+ * Appends an `#account` event for the hosted repo of `did`, or of the actor
+ * (its owner's, see blueskyAccount/owner.ts), if there is one that is not
+ * already deleted. Returns the appended event, or null when there is
  * nothing to append to.
  *
  * `requireEffectiveActive` skips a repo whose effective status is not
@@ -83,25 +53,29 @@ const getStatusActor = async (db: Db, actorId: string) => {
 export const appendPdsAccountStatusEvent = async (
   db: Db,
   {
-    actorId,
     active,
     status,
-    requireEffectiveActive = false
-  }: {
-    actorId: string
+    requireEffectiveActive = false,
+    ...target
+  }: ({ actorId: string } | { did: string }) & {
     active: boolean
     status?: PdsAccountEventStatus
     requireEffectiveActive?: boolean
   }
 ): Promise<PdsEvent | null> => {
-  const repo = await getPdsRepo(db, { actorId })
+  const repo = await getPdsRepo(
+    db,
+    'did' in target ? { did: target.did } : { actorId: target.actorId }
+  )
   if (!repo || repo.status === 'deleted' || getMovedToHost(repo) !== null) {
     return null
   }
   if (
     requireEffectiveActive &&
-    resolveEffectivePdsRepoStatus(repo, await getStatusActor(db, actorId)) !==
-      'active'
+    resolveEffectivePdsRepoStatus(
+      repo,
+      await getPdsRepoStatusActor(db, { did: repo.did })
+    ) !== 'active'
   ) {
     return null
   }

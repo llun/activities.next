@@ -21,7 +21,7 @@ import {
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { uploadPdsBlob } from './blobs'
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import {
   PdsDisabledError,
   PdsError,
@@ -176,15 +176,16 @@ export const createHostedBlueskyAgent = async (
 
   const assertActive = async () => {
     const repo = await database.getPdsRepo({ did })
+    // Still the acting actor's repo: held by its owner (blueskyAccount/owner.ts).
     if (
       !repo ||
-      repo.actorId !== actor.id ||
+      repo.actorId !==
+        (await database.getBlueskyOwnerActorId({ actorId: actor.id })) ||
       !getPdsConfig()?.[repo.domain]?.enabled
     ) {
       throw new BlueskyHostedAccountInactiveError('gone')
     }
-    const current = await database.getActorFromId({ id: actor.id })
-    const status = resolveEffectivePdsRepoStatus(repo, current)
+    const status = await getEffectivePdsRepoStatus(database, repo)
     if (status !== 'active') {
       throw new BlueskyHostedAccountInactiveError(
         inactiveReason(status, repo.status)

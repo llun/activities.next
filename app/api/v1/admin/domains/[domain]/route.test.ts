@@ -15,6 +15,7 @@ import {
   resetServedDomainsForTests,
   setServedDomainsForTests
 } from '@/lib/services/domains/servedDomainSnapshot'
+import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 
 import { DELETE, GET, PATCH } from './route'
@@ -590,6 +591,43 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
           (await holder.db!.getServedDomain({ domain: 'run.example' }))
             ?.blueskyBareHandleActorId
         ).toBeNull()
+      })
+
+      // The new ownership shape: the Bluesky actor of the DID owns the repo;
+      // its merged profile is the one that holds the domain and is named.
+      it('reads a merged hosted account’s profile as the one using the domain', async () => {
+        await createProfile('holder', 'club.example', 'admin')
+        const runnerId = await createProfile('runner', 'run.example', 'admin')
+        await raw.db
+          .insertInto('pds_repos')
+          .values({
+            did: 'did:plc:runnermergedrun',
+            actorId: runnerId,
+            domain: 'run.example',
+            signingKey: 'enc',
+            signingKeyDid: 'did:key:zRunner',
+            status: 'active',
+            handle: 'run.example'
+          })
+          .execute()
+        await mergeHostedBlueskyOwnership(raw.database, raw.db, {
+          apActorId: runnerId,
+          did: 'did:plc:runnermergedrun'
+        })
+
+        const blocked = await patch('run.example', {
+          blueskyBareHandleHolder: 'holder@club.example'
+        })
+        expect(blocked.status).toBe(409)
+        await expect(blocked.json()).resolves.toMatchObject({
+          code: 'holder-blocked',
+          error: expect.stringContaining('runner@run.example')
+        })
+
+        const own = await patch('run.example', {
+          blueskyBareHandleHolder: 'runner@run.example'
+        })
+        expect(own.status).toBe(200)
       })
 
       it.each([

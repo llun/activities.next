@@ -39,6 +39,7 @@ import * as addBlueskyBareHandleActor from './20261128133000_add_bluesky_bare_ha
 import * as addPdsPendingAccounts from './20261128150000_add_pds_pending_accounts'
 import * as addPdsAppPasswordsAndSessions from './20261128160000_add_pds_app_passwords_and_sessions'
 import * as addBlueskyClientSignIn from './20261128200000_add_bluesky_client_sign_in'
+import * as addBlueskyProfileMerges from './20261129002420_add_bluesky_profile_merges'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -89,5 +90,6 @@ export const migrations: MigrationRegistry = {
   '20261128150000_add_pds_pending_accounts': addPdsPendingAccounts,
   '20261128160000_add_pds_app_passwords_and_sessions':
     addPdsAppPasswordsAndSessions,
-  '20261128200000_add_bluesky_client_sign_in': addBlueskyClientSignIn
+  '20261128200000_add_bluesky_client_sign_in': addBlueskyClientSignIn,
+  '20261129002420_add_bluesky_profile_merges': addBlueskyProfileMerges
 } satisfies Record<MigrationName, MigrationModule>

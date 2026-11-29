@@ -9,6 +9,7 @@ import {
   writeStoredBlueskySession
 } from '@/lib/services/bluesky/client'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import { logger } from '@/lib/utils/logger'
 import {
   SafeRemoteFetchError,
@@ -74,6 +75,7 @@ const DEST_HOST = 'dest.pds.example'
 const DEST_DID = 'did:web:dest.pds.example'
 
 const ALLOWED_USERNAMES = [
+  'move-owner-suspended',
   'move-url',
   'move-redirect',
   'move-create-account',
@@ -3581,6 +3583,62 @@ describe('hosted Bluesky account move-out', () => {
     expect(uploaded).toEqual(['readable-image'])
     expect(finished.missingBlobs).toBe(1)
     expect(finished.movedTo).toBe(DEST_HOST)
+  })
+
+  // The new shape: a retry after the switch sends nothing more once the
+  // merged Bluesky owner is suspended, read by DID like every status check.
+  it('sends nothing more on an already-switched retry once the merged owner is suspended', async () => {
+    const { actor, did } = await setupHostedAccount('move-owner-suspended')
+    const destSigningKey = await Secp256k1Keypair.create()
+    const destRotKey = await Secp256k1Keypair.create()
+    await database.updatePdsRepoIdentity({
+      did,
+      plcOperation: JSON.stringify({
+        type: 'plc_operation',
+        rotationKeys: [destRotKey.did()],
+        verificationMethods: { atproto: destSigningKey.did() },
+        alsoKnownAs: ['at://suspended.dest.pds.example'],
+        services: {
+          atproto_pds: {
+            type: 'AtprotoPersonalDataServer',
+            endpoint: DEST_PDS
+          }
+        },
+        prev: 'bafyprev',
+        sig: 'sig'
+      })
+    })
+    await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+    await writeStoredBlueskySession(database, did, {
+      type: 'move-out',
+      pdsUrl: DEST_PDS,
+      destDid: DEST_DID,
+      handle: 'suspended.dest.pds.example',
+      accessJwt: 'a',
+      refreshJwt: 'r',
+      // Behind the repo, so an allowed copy would send it again.
+      importedRev: 'stale-rev',
+      switchedAt: Date.now()
+    })
+    const owner = await mergeHostedBlueskyOwnership(database, testDb.db, {
+      apActorId: actor.id,
+      did
+    })
+    await testDb.db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', owner)
+      .execute()
+
+    const sent: string[] = []
+    destHandler = (options) => {
+      sent.push(new URL(options.url).pathname)
+      return okResponse(options.url, defaultDestBody(options.url))
+    }
+    const finished = await finishMoveOut({ database, actor })
+
+    expect(finished.copyIncomplete).toBe(true)
+    expect(sent).not.toContain('/xrpc/com.atproto.repo.importRepo')
   })
 
   it('deletes a copy whose move already switched, revoking the stored move session', async () => {

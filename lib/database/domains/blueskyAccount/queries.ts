@@ -1,5 +1,10 @@
 import { type Selectable, sql } from 'kysely'
 
+import {
+  blueskyHostingProfileIdOf,
+  blueskyOwnerIdOf,
+  getBlueskyOwnerActorId
+} from '@/lib/database/domains/blueskyAccount/owner'
 import type {
   BlueskyAccount,
   BlueskyAuthType,
@@ -8,6 +13,7 @@ import type {
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { BlueskyAccounts } from '@/lib/database/kysely/db'
 import { timestampValue } from '@/lib/database/kysely/dialect'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 
@@ -29,6 +35,9 @@ const toAccount = (row: Selectable<BlueskyAccounts>): BlueskyAccount => ({
   updatedAt: getCompatibleTime(row.updatedAt)
 })
 
+// Every function here that takes an acting `actorId` reads and writes the row
+// of its owner (owner.ts): the profile itself on the old shape, the Bluesky
+// actor it is merged with on the new one. Callers keep passing the profile.
 export const getBlueskyAccount = async (
   db: Db,
   { actorId }: { actorId: string }
@@ -36,7 +45,7 @@ export const getBlueskyAccount = async (
   const row = await db
     .selectFrom('bluesky_accounts')
     .selectAll()
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .executeTakeFirst()
   return row ? toAccount(row) : null
 }
@@ -66,36 +75,55 @@ const eligibleClaimHolderIds = (db: Db, host: string) => {
     .innerJoin('actors', 'actors.id', 'domains.blueskyBareHandleActorId')
     .select('domains.blueskyBareHandleActorId')
     .where('domains.domain', '=', host)
-  return db
-    .selectFrom('actors')
-    .innerJoin('accounts', 'accounts.id', 'actors.accountId')
-    .select('actors.id')
-    .where((eb) =>
-      eb.or([
-        eb('actors.id', 'in', named),
-        eb.and([
-          eb.not(eb.exists(named)),
-          // Rows written before domains were normalized may keep their
-          // spelling.
-          eb(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+  return (
+    db
+      .selectFrom('actors')
+      .innerJoin('accounts', 'accounts.id', 'actors.accountId')
+      .select('actors.id')
+      .where((eb) =>
+        eb.or([
+          eb('actors.id', 'in', named),
+          eb.and([
+            eb.not(eb.exists(named)),
+            // Rows written before domains were normalized may keep their
+            // spelling.
+            eb(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+          ])
         ])
-      ])
-    )
-    .where('accounts.role', '=', 'admin')
-    .where('accounts.disabledAt', 'is', null)
-    .where('actors.suspendedAt', 'is', null)
+      )
+      .where('accounts.role', '=', 'admin')
+      .where('accounts.disabledAt', 'is', null)
+      .where('actors.suspendedAt', 'is', null)
+      // Nor is its Bluesky owner (owner.ts) suspended, when it has a merged one.
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('actors as holderOwner')
+              .select('holderOwner.id')
+              .where(
+                'holderOwner.id',
+                '=',
+                blueskyOwnerIdOf(db, sql.ref<string>('actors.id'))
+              )
+              .where('holderOwner.suspendedAt', 'is not', null)
+          )
+        )
+      )
+  )
 }
 
 // Whether `actorId` is an eligible holder of `host` now (above). A hosted
 // Bluesky account on the bare domain answers for it only while this holds,
-// the same rule as a linked account's claim.
+// the same rule as a linked account's claim. A repo's or account row's owner
+// is judged by its hosting profile, so either may be passed.
 export const isEligibleInstanceHandleHolder = async (
   db: Db,
   { actorId, host }: { actorId: string; host: string }
 ): Promise<boolean> =>
   Boolean(
     await eligibleClaimHolderIds(db, host.toLowerCase())
-      .where('actors.id', '=', actorId)
+      .where('actors.id', '=', blueskyHostingProfileIdOf(db, actorId))
       .executeTakeFirst()
   )
 
@@ -113,8 +141,12 @@ export const canHoldInstanceHandle = async (
     .selectFrom('bluesky_accounts')
     .select('actorId')
     .where('instanceHandle', '=', normalized)
-    .where('actorId', '!=', actorId)
-    .where('actorId', 'in', eligibleClaimHolderIds(db, normalized))
+    .where('actorId', '!=', blueskyOwnerIdOf(db, actorId))
+    .where(
+      blueskyHostingProfileIdOf(db, sql.ref('bluesky_accounts.actorId')),
+      'in',
+      eligibleClaimHolderIds(db, normalized)
+    )
     .executeTakeFirst()
   return !other
 }
@@ -127,7 +159,11 @@ export const getBlueskyAccountByInstanceHandle = async (
     .selectFrom('bluesky_accounts')
     .selectAll()
     .where('instanceHandle', '=', host.toLowerCase())
-    .where('actorId', 'in', eligibleClaimHolderIds(db, host.toLowerCase()))
+    .where(
+      blueskyHostingProfileIdOf(db, sql.ref('bluesky_accounts.actorId')),
+      'in',
+      eligibleClaimHolderIds(db, host.toLowerCase())
+    )
     .executeTakeFirst()
   return row ? toAccount(row) : null
 }
@@ -138,17 +174,20 @@ export const saveBlueskyAccount = async (
 ): Promise<'saved' | 'did_taken'> => {
   try {
     return await inTransaction(db, async (trx) => {
+      const actorId = await getBlueskyOwnerActorId(trx, {
+        actorId: params.actorId
+      })
       const holder = await trx
         .selectFrom('bluesky_accounts')
         .select('actorId')
         .where('did', '=', params.did)
         .executeTakeFirst()
-      if (holder && holder.actorId !== params.actorId) return 'did_taken'
+      if (holder && holder.actorId !== actorId) return 'did_taken'
 
       const previous = await trx
         .selectFrom('bluesky_accounts')
         .select('did')
-        .where('actorId', '=', params.actorId)
+        .where('actorId', '=', actorId)
         .executeTakeFirst()
       const now = new Date()
       // Linking the same DID again refreshes the row and keeps its claim,
@@ -156,8 +195,8 @@ export const saveBlueskyAccount = async (
       if (previous?.did === params.did) {
         await trx
           .updateTable('bluesky_accounts')
-          .set({ ...params, syncError: null, updatedAt: now })
-          .where('actorId', '=', params.actorId)
+          .set({ ...params, actorId, syncError: null, updatedAt: now })
+          .where('actorId', '=', actorId)
           .execute()
         return 'saved' as const
       }
@@ -169,20 +208,20 @@ export const saveBlueskyAccount = async (
         // Follow and interaction records in the old DID's repository.
         await trx
           .deleteFrom('bluesky_follows')
-          .where('actorId', '=', params.actorId)
+          .where('actorId', '=', actorId)
           .execute()
         await trx
           .deleteFrom('bluesky_interactions')
-          .where('actorId', '=', params.actorId)
+          .where('actorId', '=', actorId)
           .execute()
         await trx
           .deleteFrom('bluesky_accounts')
-          .where('actorId', '=', params.actorId)
+          .where('actorId', '=', actorId)
           .execute()
       }
       await trx
         .insertInto('bluesky_accounts')
-        .values({ ...params, createdAt: now, updatedAt: now })
+        .values({ ...params, actorId, createdAt: now, updatedAt: now })
         .execute()
       return 'saved' as const
     })
@@ -193,7 +232,7 @@ export const saveBlueskyAccount = async (
     const winner = await db
       .selectFrom('bluesky_accounts')
       .select(['actorId', 'did'])
-      .where('actorId', '=', params.actorId)
+      .where('actorId', '=', blueskyOwnerIdOf(db, params.actorId))
       .executeTakeFirst()
     return winner?.did === params.did ? 'saved' : 'did_taken'
   }
@@ -211,7 +250,7 @@ export const updateBlueskyAccountIdentity = async (
   await db
     .updateTable('bluesky_accounts')
     .set({ handle, pdsUrl, domainHandle, updatedAt: new Date() })
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
 }
 
@@ -224,7 +263,7 @@ export const updateBlueskyNotificationsSeenAt = async (
     .set({
       notificationsSeenAt: seenAt === null ? null : new Date(seenAt)
     })
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
 }
 
@@ -238,7 +277,7 @@ export const updateBlueskyCrosspostDefault = async (
   await db
     .updateTable('bluesky_accounts')
     .set({ crosspostByDefault, updatedAt: new Date() })
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
 }
 
@@ -257,7 +296,11 @@ export const setBlueskyInstanceHandle = async (
           .select('did')
           .where('handle', '=', instanceHandle)
           .where('status', '!=', 'deleted')
-          .where('actorId', 'in', eligibleClaimHolderIds(trx, instanceHandle))
+          .where(
+            blueskyHostingProfileIdOf(trx, sql.ref('pds_repos.actorId')),
+            'in',
+            eligibleClaimHolderIds(trx, instanceHandle)
+          )
           .executeTakeFirst()
         if (hosted) return false
         // So does a hosted account still being created with it, by the same
@@ -276,7 +319,7 @@ export const setBlueskyInstanceHandle = async (
           .set({ instanceHandle: null, updatedAt: new Date() })
           .where('instanceHandle', '=', instanceHandle)
           .where(
-            'actorId',
+            blueskyHostingProfileIdOf(trx, sql.ref('bluesky_accounts.actorId')),
             'not in',
             eligibleClaimHolderIds(trx, instanceHandle)
           )
@@ -285,7 +328,7 @@ export const setBlueskyInstanceHandle = async (
       await trx
         .updateTable('bluesky_accounts')
         .set({ instanceHandle, updatedAt: new Date() })
-        .where('actorId', '=', actorId)
+        .where('actorId', '=', blueskyOwnerIdOf(trx, actorId))
         .execute()
       return true
     })
@@ -295,6 +338,9 @@ export const setBlueskyInstanceHandle = async (
   }
 }
 
+// The viewer (owner.ts) of each account to sync: Home rows are written for
+// the profile that sees them, never for a merged Bluesky owner. The owner's
+// account and both actors' suspension and deletion state decide.
 export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
   const rows = await db
     .selectFrom('bluesky_accounts')
@@ -306,7 +352,24 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
     .leftJoin('pds_repos', 'pds_repos.did', 'bluesky_accounts.did')
     .innerJoin('actors', 'actors.id', 'bluesky_accounts.actorId')
     .innerJoin('accounts', 'accounts.id', 'actors.accountId')
-    .select('bluesky_accounts.actorId')
+    .leftJoin(
+      'bluesky_profile_merges',
+      'bluesky_profile_merges.blueskyActorId',
+      'bluesky_accounts.actorId'
+    )
+    .leftJoin(
+      'actors as profile',
+      'profile.id',
+      'bluesky_profile_merges.apActorId'
+    )
+    .select((eb) =>
+      eb.fn
+        .coalesce(
+          'bluesky_profile_merges.apActorId',
+          'bluesky_accounts.actorId'
+        )
+        .as('viewerId')
+    )
     // A hosted account (on this server's PDS) has no stored session; it is
     // synced only while turned on, so an off or taken-down one gets no job.
     .where((eb) =>
@@ -325,10 +388,32 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
       ])
     )
     // An actor that may not act (isActorModerationBlocked,
-    // isActorConfirmationPending) or is being deleted is not synced.
+    // isActorConfirmationPending, an unapproved account) or is being deleted
+    // is not synced.
     .where('actors.suspendedAt', 'is', null)
     .where('actors.deletionStatus', 'is', null)
+    // Nor is a merged owner whose profile is gone, suspended, being deleted
+    // or on another account.
+    .where((eb) =>
+      eb.or([
+        // Unmerged: a profile itself, never an account-owned Bluesky actor.
+        eb.and([
+          eb('bluesky_profile_merges.apActorId', 'is', null),
+          eb.or([
+            eb('actors.network', 'is', null),
+            eb('actors.network', '!=', 'bluesky')
+          ])
+        ]),
+        eb.and([
+          eb('profile.accountId', '=', eb.ref('actors.accountId')),
+          isLocalActorAt(eb, 'profile'),
+          eb('profile.suspendedAt', 'is', null),
+          eb('profile.deletionStatus', 'is', null)
+        ])
+      ])
+    )
     .where('accounts.disabledAt', 'is', null)
+    .where('accounts.approvedAt', 'is not', null)
     .where((eb) =>
       eb.or([
         eb('accounts.verificationCode', 'is', null),
@@ -336,16 +421,19 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
         eb('accounts.emailVerified', '=', true)
       ])
     )
-    .orderBy('bluesky_accounts.actorId')
+    .orderBy('viewerId')
     .execute()
-  return rows.map((row) => row.actorId)
+  return rows.map((row) => row.viewerId)
 }
 
 export const deleteBlueskyAccount = async (
   db: Db,
-  { actorId, hostedDid }: { actorId: string; hostedDid?: string }
+  { actorId: actingActorId, hostedDid }: { actorId: string; hostedDid?: string }
 ): Promise<boolean> =>
   inTransaction(db, async (trx) => {
+    const actorId = await getBlueskyOwnerActorId(trx, {
+      actorId: actingActorId
+    })
     const row = await trx
       .selectFrom('bluesky_accounts')
       .select(['did', 'authType'])

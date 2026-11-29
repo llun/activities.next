@@ -318,6 +318,13 @@ export interface BlueskyOauthStates {
   state: string
 }
 
+export interface BlueskyProfileMerges {
+  apActorId: string
+  blueskyActorId: string
+  createdAt: WithDefault<Timestamp>
+  generation: string
+}
+
 export interface BlueskyRecords {
   cid: string
   createdAt: WithDefault<Timestamp>
@@ -1741,6 +1748,7 @@ export interface DB {
   bluesky_follows: BlueskyFollows
   bluesky_interactions: BlueskyInteractions
   bluesky_oauth_states: BlueskyOauthStates
+  bluesky_profile_merges: BlueskyProfileMerges
   bluesky_records: BlueskyRecords
   bluesky_sessions: BlueskySessions
   bookmark_folders: BookmarkFolders

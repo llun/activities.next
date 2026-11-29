@@ -26,6 +26,7 @@ import {
   TEST_DOMAIN_2,
   TEST_PASSWORD_HASH
 } from '@/lib/stub/const'
+import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
@@ -41,7 +42,8 @@ import { deletePdsBlobFilesBestEffort } from './blobStorage'
 import {
   PdsAccountMovedError,
   PdsHandleTakenError,
-  PdsMoveOutPendingError
+  PdsMoveOutPendingError,
+  PdsNotAllowedError
 } from './errors'
 import { decodePdsEvent } from './events'
 import { createPdsSigningKey, encryptPdsSigningKey } from './keys'
@@ -130,6 +132,9 @@ const ALLOWED_USERNAMES = [
   'hosted-mod-deleting',
   'hosted-limited',
   'hosted-effective',
+  'hosted-merged-card',
+  'hosted-owner-suspended',
+  'hosted-merge-race',
   'hosted_under',
   'hosted-inactive-handle',
   'hosted-avail-blocked',
@@ -1618,23 +1623,195 @@ describe('hosted Bluesky accounts', () => {
       handle: pdsHandle('hosted-effective')
     })
 
-    const status = async (overrides: Partial<typeof actor>) =>
-      (
-        await getHostedBlueskyAccountState({
-          database,
-          actor: { ...actor, ...overrides }
-        })
-      ).repo?.status
+    // Read from the database by DID, so each state is stored, then undone.
+    const status = async (
+      change: () => Promise<unknown>,
+      undo: () => Promise<unknown>
+    ) => {
+      await change()
+      try {
+        return (await getHostedBlueskyAccountState({ database, actor })).repo
+          ?.status
+      } finally {
+        await undo()
+      }
+    }
+    const setActor = (values: Record<string, unknown>) =>
+      testDb.db
+        .updateTable('actors')
+        .set(values)
+        .where('id', '=', actor.id)
+        .execute()
+    const setAccount = (values: Record<string, unknown>) =>
+      testDb.db
+        .updateTable('accounts')
+        .set(values)
+        .where('id', '=', actor.account!.id)
+        .execute()
 
-    expect(await status({})).toBe('active')
-    expect(await status({ suspendedAt: Date.now() })).toBe('takendown')
     expect(
-      await status({ account: { ...actor.account!, disabledAt: Date.now() } })
+      (await getHostedBlueskyAccountState({ database, actor })).repo?.status
+    ).toBe('active')
+    expect(
+      await status(
+        () => setActor({ suspendedAt: new Date() }),
+        () => setActor({ suspendedAt: null })
+      )
     ).toBe('takendown')
-    expect(await status({ deletionStatus: 'scheduled' })).toBe('deactivated')
     expect(
-      await status({ account: { ...actor.account!, approvedAt: null } })
+      await status(
+        () => setAccount({ disabledAt: new Date() }),
+        () => setAccount({ disabledAt: null })
+      )
+    ).toBe('takendown')
+    expect(
+      await status(
+        () => setActor({ deletionStatus: 'scheduled' }),
+        () => setActor({ deletionStatus: null })
+      )
     ).toBe('deactivated')
+    const approvedAt = (
+      await testDb.db
+        .selectFrom('accounts')
+        .select('approvedAt')
+        .where('id', '=', actor.account!.id)
+        .executeTakeFirstOrThrow()
+    ).approvedAt
+    expect(
+      await status(
+        () => setAccount({ approvedAt: null }),
+        () =>
+          setAccount({
+            approvedAt: approvedAt ? new Date(Number(approvedAt)) : new Date()
+          })
+      )
+    ).toBe('deactivated')
+  })
+
+  // The new ownership shape: the Bluesky actor of the DID owns the repo and
+  // the account row, merged with the profile the card is for.
+  it('reads and repairs a merged account the same way', async () => {
+    const actor = await createActor('hosted-merged-card')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-merged-card')
+    })
+    const repo = (await database.getPdsRepo({ actorId: actor.id }))!
+    const owner = await mergeHostedBlueskyOwnership(database, testDb.db, {
+      apActorId: actor.id,
+      did: repo.did
+    })
+
+    const state = await getHostedBlueskyAccountState({ database, actor })
+    expect(state.repo).toMatchObject({ did: repo.did, status: 'active' })
+
+    // A row whose handle lags the repo is brought up to date on the owner.
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ handle: 'stale.example' })
+      .where('actorId', '=', owner)
+      .execute()
+    await getHostedBlueskyAccountState({ database, actor })
+    expect(
+      await database.getBlueskyAccount({ actorId: actor.id })
+    ).toMatchObject({ actorId: owner, handle: pdsHandle('hosted-merged-card') })
+  })
+
+  // The new shape: the merged Bluesky owner suspended on its own keeps the
+  // account down; the profile cannot manage it back up.
+  it('keeps a merged account down while its Bluesky owner is suspended', async () => {
+    const actor = await createActor('hosted-owner-suspended')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-owner-suspended')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    const owner = await mergeHostedBlueskyOwnership(database, testDb.db, {
+      apActorId: actor.id,
+      did
+    })
+    await testDb.db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', owner)
+      .execute()
+    const accountEvents = async () =>
+      (await database.listPdsEvents({ did }))
+        .map(decodePdsEvent)
+        .filter((event) => event.type === 'account')
+
+    await expect(
+      changeHostedBlueskyHandle({
+        database,
+        actor,
+        handle: `renamed-${pdsHandle('hosted-owner-suspended')}`
+      })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+    const recoveryKey = await Secp256k1Keypair.create()
+    await expect(
+      setHostedBlueskyRecoveryKey({
+        database,
+        actor,
+        recoveryKeyDid: recoveryKey.did()
+      })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+
+    // Turning it off keeps it announced as taken down.
+    await deactivateHostedBlueskyAccount({ database, actor })
+    expect((await accountEvents()).at(-1)).toMatchObject({
+      active: false,
+      status: 'takendown'
+    })
+
+    const before = (await accountEvents()).length
+    await expect(
+      reactivateHostedBlueskyAccount({ database, actor })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+    expect((await database.getPdsRepo({ did }))?.status).toBe('deactivated')
+    expect(await accountEvents()).toHaveLength(before)
+  })
+
+  // The row repair compares against the owner as it stands inside the repo
+  // lock: ownership that moved meanwhile does not stop it.
+  it('repairs the account row when ownership moves while it waits for the repo lock', async () => {
+    const actor = await createActor('hosted-merge-race')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-merge-race')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ handle: 'stale.example' })
+      .where('did', '=', did)
+      .execute()
+
+    const original = database.getPdsRepo.bind(database)
+    let merged = false
+    const getPdsRepo = vi
+      .spyOn(database, 'getPdsRepo')
+      .mockImplementation(async (params) => {
+        if ('did' in params && params.did === did && !merged) {
+          merged = true
+          await mergeHostedBlueskyOwnership(database, testDb.db, {
+            apActorId: actor.id,
+            did
+          })
+        }
+        return original(params)
+      })
+    try {
+      await getHostedBlueskyAccountState({ database, actor })
+    } finally {
+      getPdsRepo.mockRestore()
+    }
+    expect(merged).toBe(true)
+    expect(
+      await database.getBlueskyAccount({ actorId: actor.id })
+    ).toMatchObject({ handle: pdsHandle('hosted-merge-race') })
   })
 
   it('does not offer <username>.<PDS host> when the username is not a valid handle', async () => {
@@ -2224,6 +2401,24 @@ describe('hosted Bluesky accounts', () => {
       expect(await choices(adminC)).toEqual([
         { handle: pdsHandle('hosted-admin-c'), kind: 'pds' }
       ])
+    })
+
+    // From here on adminA's account is on the new ownership shape: the
+    // Bluesky actor of the DID owns the repo, merged with adminA.
+    it('keeps it on offer to its own profile, and answered, once the repo is merged', async () => {
+      const repo = (await database.getPdsRepo({ actorId: adminA.id }))!
+      await mergeHostedBlueskyOwnership(database, testDb.db, {
+        apActorId: adminA.id,
+        did: repo.did
+      })
+      expect(await choices(adminA)).toEqual([
+        { handle: TEST_DOMAIN, kind: 'instance' },
+        { handle: pdsHandle('hosted-admin-a'), kind: 'pds' }
+      ])
+      expect(await choices(adminC)).toEqual([
+        { handle: pdsHandle('hosted-admin-c'), kind: 'pds' }
+      ])
+      expect(await (await atprotoDid()).text()).toBe(repo.did)
     })
 
     it('refuses a linked account’s claim on a host a hosted account holds', async () => {

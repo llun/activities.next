@@ -15,6 +15,7 @@ import type {
   UpsertBlueskyActorParams,
   UpsertBlueskyPostParams
 } from '@/lib/database/domains/bluesky/types'
+import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { createAttachment } from '@/lib/database/domains/media/writes'
 import { createQueueJob } from '@/lib/database/domains/queueJob/queries'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
@@ -399,6 +400,9 @@ export const removeBoostsOfStatusFromHome = async (
     .execute()
 }
 
+// Follows, interactions and the sync state are what the DID did, so they are
+// keyed by the owner of the acting actor (blueskyAccount/owner.ts); callers pass
+// the acting profile.
 export const createBlueskyFollow = async (
   db: Db,
   {
@@ -409,7 +413,7 @@ export const createBlueskyFollow = async (
 ): Promise<void> => {
   await db
     .insertInto('bluesky_follows')
-    .values({ actorId, targetActorId, uri })
+    .values({ actorId: blueskyOwnerIdOf(db, actorId), targetActorId, uri })
     .onConflict((oc) =>
       oc.columns(['actorId', 'targetActorId']).doUpdateSet({ uri })
     )
@@ -422,7 +426,7 @@ export const deleteBlueskyFollow = async (
 ): Promise<void> => {
   await db
     .deleteFrom('bluesky_follows')
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .where('targetActorId', '=', targetActorId)
     .execute()
 }
@@ -434,7 +438,7 @@ export const getBlueskyFollow = async (
   const row = await db
     .selectFrom('bluesky_follows')
     .selectAll()
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .where('targetActorId', '=', targetActorId)
     .executeTakeFirst()
   return row
@@ -454,7 +458,7 @@ export const getBlueskyFollowTargetIds = async (
   const rows = await db
     .selectFrom('bluesky_follows')
     .select('targetActorId')
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
   return rows.map((row) => row.targetActorId)
 }
@@ -480,7 +484,7 @@ export const getBlueskyInteraction = async (
   const row = await db
     .selectFrom('bluesky_interactions')
     .selectAll()
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .where('statusId', '=', statusId)
     .where('kind', '=', kind)
     .executeTakeFirst()
@@ -503,7 +507,7 @@ export const createBlueskyInteraction = async (
 ): Promise<void> => {
   await db
     .insertInto('bluesky_interactions')
-    .values({ actorId, statusId, kind, uri })
+    .values({ actorId: blueskyOwnerIdOf(db, actorId), statusId, kind, uri })
     .onConflict((oc) => oc.columns(['actorId', 'statusId', 'kind']).doNothing())
     .execute()
 }
@@ -518,7 +522,7 @@ export const deleteBlueskyInteraction = async (
 ): Promise<void> => {
   await db
     .deleteFrom('bluesky_interactions')
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .where('statusId', '=', statusId)
     .where('kind', '=', kind)
     .execute()
@@ -577,7 +581,7 @@ export const updateBlueskyAccountSync = async (
         : null),
       ...(syncError !== undefined ? { syncError } : null)
     })
-    .where('actorId', '=', actorId)
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
 }
 

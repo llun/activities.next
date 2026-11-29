@@ -20,7 +20,7 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { uploadPdsBlob } from './blobs'
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import { withPdsRepoLock } from './lock'
 import { getMovedToHost } from './moved'
 import { enqueueHostedBlueskyProfileSync } from './profileQueue'
@@ -210,7 +210,7 @@ export const syncHostedBlueskyProfile = async (
   if (!repo || repo.status === 'deleted') return
   if (getMovedToHost(repo)) return
   if (!isPdsDomainEnabled(repo.domain)) return
-  if (resolveEffectivePdsRepoStatus(repo, actor) !== 'active') return
+  if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
 
   const existing = await getPdsRecordValue(database, {
     did: repo.did,
@@ -251,7 +251,8 @@ export const syncHostedBlueskyProfile = async (
     if (!currentRepo || currentRepo.status === 'deleted') return
     if (getMovedToHost(currentRepo)) return
     if (!isPdsDomainEnabled(currentRepo.domain)) return
-    if (resolveEffectivePdsRepoStatus(currentRepo, latest) !== 'active') return
+    if ((await getEffectivePdsRepoStatus(database, currentRepo)) !== 'active')
+      return
 
     // Start from the record as it is now, so fields the Bluesky app wrote
     // (pinnedPost, labels, joinedViaStarterPack, ...) stay; only the fields
@@ -299,7 +300,7 @@ export const backfillHostedBlueskyProfile = async (
     if (!repo || repo.status === 'deleted') return
     if (getMovedToHost(repo)) return
     if (!isPdsDomainEnabled(repo.domain)) return
-    if (resolveEffectivePdsRepoStatus(repo, actor) !== 'active') return
+    if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
     const existing = await database.getPdsRecord({
       did: repo.did,
       collection: HOSTED_PROFILE_COLLECTION,

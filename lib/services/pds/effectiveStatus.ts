@@ -1,4 +1,5 @@
 import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
+import type { Database } from '@/lib/database/types'
 import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
 
 // The actor and account columns the effective status reads. The domain `Actor`
@@ -46,3 +47,17 @@ export const resolveEffectivePdsRepoStatus = (
   }
   return 'active'
 }
+
+/**
+ * The effective status of `repo`, with the owner's and the merged profile's
+ * state read by DID (`getPdsRepoStatusActor`), so it is right whichever actor
+ * owns the repo.
+ */
+export const getEffectivePdsRepoStatus = async (
+  database: Pick<Database, 'getPdsRepoStatusActor'>,
+  repo: { did: string; status: PdsRepoStatus }
+): Promise<PdsRepoStatus> =>
+  resolveEffectivePdsRepoStatus(
+    repo,
+    await database.getPdsRepoStatusActor({ did: repo.did })
+  )

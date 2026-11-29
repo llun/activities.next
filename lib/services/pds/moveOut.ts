@@ -7,7 +7,6 @@ import type { Database } from '@/lib/database/types'
 import { readXrpcError } from '@/lib/services/bluesky/agent'
 import type { StoredBlueskyMoveOutSession } from '@/lib/services/bluesky/client'
 import { writeStoredBlueskySession } from '@/lib/services/bluesky/client'
-import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
 import type { Actor } from '@/lib/types/domain/actor'
 import type {
   HostedBlueskyAccountState,
@@ -28,7 +27,10 @@ import {
 } from './accounts'
 import type { PdsBlobObjectStore } from './blobStorage'
 import { readPdsBlob } from './blobs'
-import { resolveEffectivePdsRepoStatus } from './effectiveStatus'
+import {
+  getEffectivePdsRepoStatus,
+  resolveEffectivePdsRepoStatus
+} from './effectiveStatus'
 import {
   PdsAccountMovedError,
   PdsDisabledError,
@@ -794,7 +796,7 @@ export const startMoveOut = async ({
       assertPdsDomainEnabled(repo.domain)
       const movedTo = getMovedToHost(repo)
       if (movedTo) throw new PdsAccountMovedError(movedTo)
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before moving it.'
         )
@@ -963,7 +965,7 @@ export const sendMoveOutRepo = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying its repository.'
         )
@@ -1140,7 +1142,7 @@ export const copyMoveOutBlobs = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying media.'
         )
@@ -1195,7 +1197,7 @@ export const copyMoveOutPreferences = async ({
           'This account has already switched to the new server.'
         )
       }
-      if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+      if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
         throw new PdsHostedAccountInactiveError(
           'Turn the Bluesky account on before copying preferences.'
         )
@@ -1383,7 +1385,7 @@ export const finishMoveOut = async ({
       if (!alreadySwitched) {
         // The switch would leave the destination with an empty repo.
         if (move.importedRev === null) throw new PdsMoveOutNotCopiedError()
-        if (resolveEffectivePdsRepoStatus(repo, currentActor) !== 'active') {
+        if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
           throw new PdsHostedAccountInactiveError(
             'Turn the Bluesky account on before finishing the move.'
           )
@@ -1517,9 +1519,18 @@ export const finishMoveOut = async ({
       let copyIncomplete = false
       // Only the move's own switch may open the copy here: a repo taken down
       // since, or an actor suspended or disabled, sends nothing more.
+      // The owner's and the merged profile's state (blueskyAccount/owner.ts).
       const isCopyAllowed = async () => {
-        const fresh = await database.getActorFromId({ id: actor.id })
-        return Boolean(fresh) && !isActorModerationBlocked(fresh!)
+        const statusActor = await database.getPdsRepoStatusActor({
+          did: repo.did
+        })
+        return (
+          statusActor !== null &&
+          resolveEffectivePdsRepoStatus(
+            { status: 'deactivated' },
+            statusActor
+          ) !== 'takendown'
+        )
       }
       const copyAllowed =
         latestRepo.status === 'deactivated' && (await isCopyAllowed())

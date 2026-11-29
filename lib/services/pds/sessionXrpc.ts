@@ -112,7 +112,11 @@ const requireHostingStillAllowed = async (
   database: Database,
   repo: PdsRepo
 ): Promise<void> => {
-  const actor = await database.getActorFromId({ id: repo.actorId })
+  // The hosting profile decides (blueskyAccount/owner.ts): a merged Bluesky
+  // owner's own domain is bsky.app.
+  const actor = await database.getActorFromId({
+    id: await database.getBlueskyHostingProfileId({ actorId: repo.actorId })
+  })
   const actorDomain = actor ? normalizeServedDomainChoice(actor.domain) : null
   const allowed =
     actor &&

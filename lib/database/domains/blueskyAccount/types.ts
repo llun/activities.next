@@ -1,3 +1,5 @@
+import type { PdsRepoStatusActor } from '@/lib/services/pds/effectiveStatus'
+
 // A Bluesky account linked to an actor (lib/services/bluesky/), the encrypted
 // session the atproto client keeps for it, and pending OAuth sign-ins. The
 // session and state values are stored as given: the service encrypts them.
@@ -42,7 +44,41 @@ export type SaveBlueskyAccountParams = Omit<
   crosspostByDefault?: boolean
 }
 
+// Joins a fediverse profile to the Bluesky actor row of the DID it hosts while
+// the two act as one profile (lib/database/domains/blueskyAccount/owner.ts).
+export interface BlueskyProfileMerge {
+  apActorId: string
+  blueskyActorId: string
+  // A random UUID per association: a re-merge of the same pair gets a new one.
+  generation: string
+  createdAt: number
+}
+
 export interface BlueskyAccountDatabase {
+  getBlueskyProfileMerge(
+    params: { apActorId: string } | { blueskyActorId: string }
+  ): Promise<BlueskyProfileMerge | null>
+  /**
+   * The actor that holds the Bluesky rows of an acting actor: the Bluesky
+   * actor it is merged with, or itself.
+   */
+  getBlueskyOwnerActorId(params: { actorId: string }): Promise<string>
+  /**
+   * The fediverse profile whose domain, username, e-mail and role decide the
+   * hosting policy and handle eligibility of an owner: the profile it is
+   * merged with, or itself.
+   */
+  getBlueskyHostingProfileId(params: { actorId: string }): Promise<string>
+  /**
+   * The actor and account state behind a hosted repo's effective status (see
+   * `getPdsRepoStatusActors` in owner.ts); null fails closed.
+   */
+  getPdsRepoStatusActor(params: {
+    did: string
+  }): Promise<PdsRepoStatusActor | null>
+  getPdsRepoStatusActors(params: {
+    dids: string[]
+  }): Promise<Map<string, PdsRepoStatusActor | null>>
   getBlueskyAccount(params: { actorId: string }): Promise<BlueskyAccount | null>
   getBlueskyAccountByDid(params: {
     did: string
@@ -99,9 +135,10 @@ export interface BlueskyAccountDatabase {
     host: string | null
   }): Promise<boolean>
   /**
-   * Actors whose linked account still has a stored session, or is hosted on
-   * this server, leaving out ones that are suspended, being deleted, disabled
-   * or unconfirmed.
+   * Profiles whose linked account still has a stored session, or is hosted on
+   * this server, leaving out ones that are suspended, being deleted, disabled,
+   * unapproved or unconfirmed. A merged Bluesky owner is listed as its
+   * profile.
    */
   listBlueskyAccountsToSync(): Promise<string[]>
   /**

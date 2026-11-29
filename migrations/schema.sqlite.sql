@@ -391,3 +391,4 @@ CREATE INDEX "pds_app_passwords_did_prefix_idx" on "pds_app_passwords" ("did", "
 CREATE TABLE IF NOT EXISTS "pds_sessions" ("id" varchar(36) primary key, "did" varchar(255) not null, "appPasswordId" varchar(36) not null, "currentRefreshJti" varchar(64) not null unique, "previousRefreshJti" varchar(64), "previousRefreshGraceExpiresAt" datetime, "createdAt" datetime default CURRENT_TIMESTAMP not null, "refreshedAt" datetime, "expiresAt" datetime not null);
 CREATE INDEX "pds_sessions_did_idx" on "pds_sessions" ("did");
 CREATE INDEX "pds_sessions_app_password_id_idx" on "pds_sessions" ("appPasswordId");
+CREATE TABLE IF NOT EXISTS "bluesky_profile_merges" ("apActorId" varchar(255) primary key, "blueskyActorId" varchar(255) not null unique, "generation" varchar(36) not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);

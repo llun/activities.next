@@ -293,6 +293,13 @@ CREATE TABLE public.bluesky_oauth_states (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public.bluesky_profile_merges (
+    "apActorId" character varying(255) NOT NULL,
+    "blueskyActorId" character varying(255) NOT NULL,
+    generation character varying(36) NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.bluesky_records (
     "statusId" character varying(255) NOT NULL,
     uri character varying(512) NOT NULL,
@@ -1946,6 +1953,12 @@ ALTER TABLE ONLY public.bluesky_interactions
 
 ALTER TABLE ONLY public.bluesky_oauth_states
     ADD CONSTRAINT bluesky_oauth_states_pkey PRIMARY KEY (key);
+
+ALTER TABLE ONLY public.bluesky_profile_merges
+    ADD CONSTRAINT "bluesky_profile_merges_blueskyActorId_key" UNIQUE ("blueskyActorId");
+
+ALTER TABLE ONLY public.bluesky_profile_merges
+    ADD CONSTRAINT bluesky_profile_merges_pkey PRIMARY KEY ("apActorId");
 
 ALTER TABLE ONLY public.bluesky_records
     ADD CONSTRAINT bluesky_records_pkey PRIMARY KEY ("statusId");

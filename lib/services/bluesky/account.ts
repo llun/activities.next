@@ -191,6 +191,7 @@ export const getBlueskyAccountState = async (
   if (actor.account?.role === 'admin' && host && !hosted) {
     // A hosted account on this server whose holder may still hold the domain
     // decides it, over any claim (the atproto-did route answers it first).
+    // The repo's owner is judged by its hosting profile (owner.ts).
     const hostedRepo = await database.getPdsRepoByHandle({ handle: host })
     hostedHolds =
       hostedRepo !== null &&
@@ -215,7 +216,8 @@ export const getBlueskyAccountState = async (
           ? 'taken'
           : !holder
             ? 'free'
-            : holder.actorId === actor.id
+            : // The row this actor's owner holds (owner.ts) is its own.
+              holder.actorId === account?.actorId
               ? 'yours'
               : 'taken'
     }
@@ -337,7 +339,11 @@ export const startBlueskyOAuth = async (
   await limitOutboundAction(database, actor)
   const { did } = await resolveIdentity(identifier)
   const holder = await database.getBlueskyAccountByDid({ did })
-  if (holder && holder.actorId !== actor.id) {
+  if (
+    holder &&
+    holder.actorId !==
+      (await database.getBlueskyOwnerActorId({ actorId: actor.id }))
+  ) {
     throw new BlueskyLinkError(
       'This Bluesky account is already linked to another profile on this server.',
       409

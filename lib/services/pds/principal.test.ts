@@ -67,16 +67,21 @@ const makeActor = (overrides: Record<string, unknown> = {}): Actor =>
     ...overrides
   }) as unknown as Actor
 
+// `actor` is the owner row; `statusActor` what the status loader answers
+// (the owner's state by default, null when it fails closed).
 const makeDatabase = ({
   repo = makeRepo(),
-  actor = makeActor()
+  actor = makeActor(),
+  statusActor = actor
 }: {
   repo?: PdsRepo | null
   actor?: Actor | null
+  statusActor?: Actor | null
 } = {}): Database =>
   ({
     getPdsRepo: vi.fn().mockResolvedValue(repo),
-    getActorFromId: vi.fn().mockResolvedValue(actor)
+    getActorFromId: vi.fn().mockResolvedValue(actor),
+    getPdsRepoStatusActor: vi.fn().mockResolvedValue(statusActor)
   }) as unknown as Database
 
 const expectCode = async (
@@ -94,14 +99,14 @@ describe('requireActiveHostedPrincipal', () => {
     setPdsConfig()
   })
 
-  it('returns the repo and actor for an active hosted account', async () => {
+  it('returns the repo for an active hosted account', async () => {
     const repo = makeRepo()
-    const actor = makeActor()
-    const database = makeDatabase({ repo, actor })
+    const database = makeDatabase({ repo })
 
     await expect(
       requireActiveHostedPrincipal(database, { did: DID, domain: DOMAIN })
-    ).resolves.toEqual({ repo, actor })
+    ).resolves.toEqual({ repo })
+    expect(database.getPdsRepoStatusActor).toHaveBeenCalledWith({ did: DID })
   })
 
   it('throws AccountNotFound when the domain PDS is disabled', async () => {
@@ -158,6 +163,19 @@ describe('requireActiveHostedPrincipal', () => {
       }),
       'AccountNotFound',
       PdsAccountNotFoundError
+    )
+  })
+
+  // The status loader answers null for an owner with no account, or a merge
+  // whose profile is gone or on another account: fail closed.
+  it('throws AccountDeactivated when the status loader fails closed', async () => {
+    await expectCode(
+      requireActiveHostedPrincipal(makeDatabase({ statusActor: null }), {
+        did: DID,
+        domain: DOMAIN
+      }),
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
     )
   })
 

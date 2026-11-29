@@ -4,7 +4,7 @@ import { getDatabase } from '@/lib/database'
 import type { PdsRepo } from '@/lib/database/domains/pds/types'
 import { isServedDomainSnapshotFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { headerHost } from '@/lib/services/guards/headerHost'
-import { resolveEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import {
   getPdsRequestHost,
   getPdsSubdomainHandle,
@@ -55,8 +55,7 @@ export const GET = traceApiRoute('atprotoDid', async (req: NextRequest) => {
   if (!database) return notFound()
 
   const answerHosted = async (repo: PdsRepo) => {
-    const actor = await database.getActorFromId({ id: repo.actorId })
-    return resolveEffectivePdsRepoStatus(repo, actor) === 'active'
+    return (await getEffectivePdsRepoStatus(database, repo)) === 'active'
       ? didResponse(repo.did)
       : notFound()
   }
@@ -80,6 +79,7 @@ export const GET = traceApiRoute('atprotoDid', async (req: NextRequest) => {
     const repo = await database.getPdsRepoByHandle({ handle: servedHost })
     if (
       repo &&
+      // Judged by the repo's hosting profile (blueskyAccount/owner.ts).
       (await database.isEligibleInstanceHandleHolder({
         actorId: repo.actorId,
         host: servedHost
