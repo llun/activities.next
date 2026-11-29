@@ -24,6 +24,7 @@ import {
 } from '@/lib/database/kysely/counter'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
+import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
 import { getMovedToHost } from '@/lib/services/pds/moved'
@@ -685,7 +686,9 @@ export const deleteActorData = async (
         if (value === null || value === undefined) continue
         await trx
           .updateTable('actors')
-          .set({ [field]: value })
+          // Read back as epoch ms on PostgreSQL, which a timestamp column
+          // will not take as a number.
+          .set({ [field]: new Date(getCompatibleTime(value)) })
           .where('id', '=', `${BLUESKY_PROFILE_PREFIX}${outsideLink.did}`)
           .where('network', '=', 'bluesky')
           .where(field, 'is', null)
