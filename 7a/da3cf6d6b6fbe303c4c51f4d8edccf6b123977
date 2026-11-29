@@ -1,0 +1,21 @@
+lib/services/mastodon/mergedBlueskyFieldCallSites.test.ts
+  s_f193227df3df34::t_fae79cde5d233f 90
+  s_f193227df3df34::t_dcc717ef298cb3 1-89,91-100,109
+  s_f193227df3df34::t_9f934a038a3df1 101-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ada3cf6d6b6fbe303c4c51f4d8edccf6b123977",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

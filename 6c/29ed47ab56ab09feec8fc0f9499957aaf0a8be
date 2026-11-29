@@ -1,0 +1,22 @@
+app/(timeline)/[actor]/ProfileRelationshipActions.tsx
+  s_f193227df3df34::t_ab9f529a95d852 41,81-84,86,88-91,97-105,130-145
+  s_f193227df3df34::t_ebded7ea0698bc 146-147
+app/(timeline)/[actor]/ProfileRelationshipActions.test.tsx
+  s_f193227df3df34::t_78840e58f3fdf7 166-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c29ed47ab56ab09feec8fc0f9499957aaf0a8be",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

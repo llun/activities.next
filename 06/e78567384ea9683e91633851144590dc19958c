@@ -1,0 +1,44 @@
+app/(timeline)/[actor]/ProfileNetworkSwitch.tsx
+  s_f193227df3df34::t_1836f1b222c5a9 3,19-20,33
+app/(timeline)/[actor]/FollowListView.tsx
+  s_f193227df3df34::t_d2a03e5d1453b5 1-87
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_f193227df3df34::t_a9a5013a794184 174,176-177
+  s_f193227df3df34::t_6f05e0f9e6cb14 9,88
+  s_f193227df3df34::t_285c393e90d439 179
+  s_f193227df3df34::t_0a0fb503a7282d 231
+  s_f193227df3df34::t_d69fa89145db46 178
+app/(timeline)/[actor]/FollowList.tsx
+  s_f193227df3df34::t_6f05e0f9e6cb14 3,6,16-17,50,58-59
+  s_f193227df3df34::t_d2a03e5d1453b5 4,9-15,18,36-37,45-46,48-49,51-57,61,63-69
+lib/components/surface/SegmentedLinks.tsx
+  s_f193227df3df34::t_9f25f0e8640a8e 1-120
+docs/architecture.md
+  s_f193227df3df34::t_8529f521215487 1572
+  s_f193227df3df34::t_47fd0ff8fb445a 1631,1793
+lib/components/surface/SegmentedControl.tsx
+  s_f193227df3df34::t_9f25f0e8640a8e 3,7-16,81-87,90
+app/(timeline)/[actor]/BlueskyFollowList.tsx
+  s_f193227df3df34::t_d2a03e5d1453b5 1-90
+app/(timeline)/[actor]/FollowList.loadMore.test.tsx
+  s_f193227df3df34::t_0a0fb503a7282d 65,105,142,146
+  s_f193227df3df34::t_6f05e0f9e6cb14 7,12
+lib/components/surface/index.ts
+  s_f193227df3df34::t_1836f1b222c5a9 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06e78567384ea9683e91633851144590dc19958c",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

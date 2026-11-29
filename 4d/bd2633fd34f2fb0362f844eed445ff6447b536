@@ -1,0 +1,26 @@
+lib/services/bluesky/graph.ts
+  s_f193227df3df34::t_112a994d49d734 42-46,53-56,58,60-61,71,92,95
+  s_f193227df3df34::t_6d1dfe1f430eed 10,57,59
+lib/services/bluesky/graph.test.ts
+  s_f193227df3df34::t_5e354b9202899e 11,32-36,41-43,63-120,195-222
+  s_f193227df3df34::t_bef433acc79928 226,228,236,244,254
+  s_f193227df3df34::t_f34e9528810654 223-224
+app/api/v1/accounts/[id]/followers/bluesky.test.ts
+  s_f193227df3df34::t_7d4b59ca8ddeb8 223-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4dbd2633fd34f2fb0362f844eed445ff6447b536",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
