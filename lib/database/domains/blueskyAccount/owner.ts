@@ -30,7 +30,7 @@ type ActorIdOperand = string | Expression<string>
 const operand = (id: ActorIdOperand) =>
   typeof id === 'string' ? sql.val(id) : id
 
-const validMerges = (db: Db) =>
+export const validMerges = (db: Db) =>
   db
     .selectFrom('bluesky_profile_merges')
     .innerJoin(
