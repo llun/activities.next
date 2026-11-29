@@ -6,7 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { redirect } from 'next/navigation'
 
 import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
-import { getBlueskyFollowListPage } from '@/lib/client'
+import { getBlueskyFollowListPage } from '@/lib/client/accounts'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import {
   canReadBlueskyGraph,
@@ -85,7 +85,7 @@ vi.mock('@/lib/services/federation/domainPolicy', () => ({
 vi.mock('@/app/(timeline)/[actor]/getProfileData', () => ({
   getProfileIdentity: vi.fn()
 }))
-vi.mock('@/lib/client', () => ({ getBlueskyFollowListPage: vi.fn() }))
+vi.mock('@/lib/client/accounts', () => ({ getBlueskyFollowListPage: vi.fn() }))
 // The follow buttons ask the API for their state; not what is tested here.
 vi.mock('@/lib/components/follow-action/follow-action', () => ({
   FollowAction: () => null
@@ -171,9 +171,12 @@ describe('FollowListPage on a merged profile', () => {
       })
     )
     expect(screen.getByText('54 accounts')).toBeInTheDocument()
-    expect(screen.getByText('@sam.bsky.social@bsky.app')).toBeInTheDocument()
+    // The live list loads as its own chunk.
     expect(
-      screen.getByRole('button', { name: 'Load more' })
+      await screen.findByText('@sam.bsky.social@bsky.app')
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Load more' })
     ).toBeInTheDocument()
     expect(mockDatabase.getFollowers).not.toHaveBeenCalled()
   })
@@ -225,7 +228,7 @@ describe('FollowListPage on a merged profile', () => {
         direction: 'followers'
       })
     const { rerender } = render(await page('bluesky'))
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText('@lena.bsky.social@bsky.app')
     ).toBeInTheDocument()

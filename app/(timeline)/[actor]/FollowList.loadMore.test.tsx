@@ -4,12 +4,12 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
-import { getBlueskyFollowListPage } from '@/lib/client'
+import { getBlueskyFollowListPage } from '@/lib/client/accounts'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 
 import { FollowList } from './FollowList'
 
-vi.mock('@/lib/client', () => ({
+vi.mock('@/lib/client/accounts', () => ({
   getBlueskyFollowListPage: vi.fn()
 }))
 vi.mock('@/lib/components/follow-action/follow-action', () => ({
@@ -62,7 +62,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
       nextMaxId: null
     })
     renderList()
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText('@noor.bsky.social@bsky.app')
     ).toBeInTheDocument()
@@ -102,7 +102,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     // Not "No followers yet": the list goes on past this page.
     expect(screen.getByText('Nothing to show on this page')).toBeInTheDocument()
     expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText('@noor.bsky.social@bsky.app')
     ).toBeInTheDocument()
@@ -139,11 +139,11 @@ describe('FollowList Load more (a live Bluesky list)', () => {
         nextMaxId: 'cursor-3'
       })
     renderList()
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText("Bluesky isn't answering right now")
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText('@noor.bsky.social@bsky.app')
     ).toBeInTheDocument()

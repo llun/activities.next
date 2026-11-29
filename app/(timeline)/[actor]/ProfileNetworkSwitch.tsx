@@ -1,6 +1,6 @@
 import { FC } from 'react'
 
-import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
+import { SegmentedLinks } from '@/lib/components/surface/SegmentedLinks'
 import {
   type ProfileNetwork,
   profileNetworkQuery
@@ -16,7 +16,8 @@ interface Props {
 
 // A merged profile's network switch, in Home's order and labels. Real links
 // (`?network=`), so the server renders each view; not prefetched, since each
-// is a per-user dynamic route.
+// is a per-user dynamic route. SegmentedLinks, not the client SegmentedControl,
+// so the switch adds no client JavaScript to the profile and list pages.
 export const ProfileNetworkSwitch: FC<Props> = ({
   path,
   active,
@@ -29,8 +30,7 @@ export const ProfileNetworkSwitch: FC<Props> = ({
     { value: 'bluesky', label: 'Bluesky' }
   ]
   return (
-    <SegmentedControl
-      asLinks
+    <SegmentedLinks
       prefetch={false}
       size="sm"
       aria-label="Show this profile on"

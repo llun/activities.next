@@ -25,6 +25,7 @@ export {
 } from './ScreenSkeleton'
 export { SectionSkeleton } from './SectionSkeleton'
 export { SegmentedControl, type SegmentedControlItem } from './SegmentedControl'
+export { SegmentedLinks } from './SegmentedLinks'
 export { SkeletonBar, SkeletonRows } from './Skeleton'
 export { StatCell } from './StatCell'
 export {
