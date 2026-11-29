@@ -103,10 +103,10 @@ export const NotificationItem = ({
       // a post, a reply from Bluesky) came from Bluesky; it shows and opens
       // that post, so it carries the same badge the post does.
       line1 = (
-        <span className="text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground">
           {verb}
           {withStatus?.status.network === 'bluesky' && (
-            <Badge className="ml-1.5 py-0 align-[1px]">Bluesky</Badge>
+            <Badge className="py-0">Bluesky</Badge>
           )}
         </span>
       )

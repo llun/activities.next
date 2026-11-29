@@ -738,7 +738,11 @@ describe('NotificationItem', () => {
     })
 
     expect(screen.getByText('liked your post')).toBeInTheDocument()
-    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    // The badge wraps flush with the verb: the row's gap spaces it, not a
+    // margin or a nudge of its own.
+    const badge = screen.getByText('Bluesky')
+    expect(badge.className).not.toMatch(/(^|\s)(ml|align)-/)
+    expect(badge.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-1.5')
     expect(overlayLink(container)).toHaveAttribute(
       'href',
       expect.stringContaining('/@maya.bsky.social@bsky.app/')
