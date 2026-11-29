@@ -268,7 +268,10 @@ export const upsertBlueskyPost = async (
     attachments,
     sensitive = false
   }: UpsertBlueskyPostParams
-): Promise<{ statusId: string; created: boolean }> => {
+): Promise<{ statusId: string; created: boolean } | null> => {
+  // The copy was removed with its fediverse post or by its owner here: a
+  // stale AppView answer must not bring it back (nativeCopies.ts).
+  if (await isBlueskyRecordTombstoned(db, { uri })) return null
   const stored = await getBlueskyRecordByUri(db, { uri })
   if (stored) {
     const status = await db
@@ -336,6 +339,18 @@ export const upsertBlueskyPost = async (
     return { statusId: winner.statusId, created: false }
   }
 }
+
+export const isBlueskyRecordTombstoned = async (
+  db: Db,
+  { uri }: { uri: string }
+): Promise<boolean> =>
+  Boolean(
+    await db
+      .selectFrom('bluesky_record_tombstones')
+      .select('uri')
+      .where('uri', '=', uri)
+      .executeTakeFirst()
+  )
 
 const toRecord = (row: Selectable<BlueskyRecords>): BlueskyRecord => ({
   statusId: row.statusId,
@@ -737,23 +752,31 @@ export const markBlueskyCrosspostPosted = async (
     uri,
     cid
   }: { statusId: string; attemptId: string; uri: string; cid: string }
-): Promise<boolean> => {
-  const result = await db
-    .updateTable('bluesky_crossposts')
-    .set({
-      uri,
-      cid,
-      state: 'posted',
-      attemptId: null,
-      error: null,
-      updatedAt: new Date()
-    })
-    .where('statusId', '=', statusId)
-    .where('state', '=', 'posting')
-    .where('attemptId', '=', attemptId)
-    .executeTakeFirst()
-  return Number(result.numUpdatedRows ?? 0) > 0
-}
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const result = await trx
+      .updateTable('bluesky_crossposts')
+      .set({
+        uri,
+        cid,
+        state: 'posted',
+        attemptId: null,
+        error: null,
+        updatedAt: new Date()
+      })
+      .where('statusId', '=', statusId)
+      .where('state', '=', 'posting')
+      .where('attemptId', '=', attemptId)
+      .executeTakeFirst()
+    if (Number(result.numUpdatedRows ?? 0) === 0) return false
+    // Cross-posting a post again (after a narrow, say) writes the same
+    // deterministic rkey: the record is live again, so its copy may be stored.
+    await trx
+      .deleteFrom('bluesky_record_tombstones')
+      .where('uri', '=', uri)
+      .execute()
+    return true
+  })
 
 export const markBlueskyCrosspostFailed = async (
   db: Db,
@@ -917,6 +940,7 @@ export const blueskyQueries = {
   upsertBlueskyPost,
   getBlueskyRecordByStatusId,
   getBlueskyRecordByUri,
+  isBlueskyRecordTombstoned,
   isBlueskyPostInHome,
   removeBoostsOfStatusFromHome,
   createBlueskyFollow,

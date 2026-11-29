@@ -14,7 +14,7 @@ export const storeBlueskyPost = async (database: Database, key: string) => {
     did,
     handle: `${key.toLowerCase()}.bsky.social`
   })) as string
-  const { statusId } = await database.upsertBlueskyPost({
+  const { statusId } = (await database.upsertBlueskyPost({
     uri: `at://${did}/app.bsky.feed.post/${key}`,
     cid: `cid-${key}`,
     did,
@@ -23,7 +23,7 @@ export const storeBlueskyPost = async (database: Database, key: string) => {
     text: '<p>A Bluesky post</p>',
     createdAt: Date.now(),
     attachments: []
-  })
+  }))!
   return { actorId, statusId }
 }
 

@@ -392,3 +392,4 @@ CREATE TABLE IF NOT EXISTS "pds_sessions" ("id" varchar(36) primary key, "did" v
 CREATE INDEX "pds_sessions_did_idx" on "pds_sessions" ("did");
 CREATE INDEX "pds_sessions_app_password_id_idx" on "pds_sessions" ("appPasswordId");
 CREATE TABLE IF NOT EXISTS "bluesky_profile_merges" ("apActorId" varchar(255) primary key, "blueskyActorId" varchar(255) not null unique, "generation" varchar(36) not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE TABLE IF NOT EXISTS "bluesky_record_tombstones" ("uri" varchar(512) primary key, "createdAt" datetime default CURRENT_TIMESTAMP not null);

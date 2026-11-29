@@ -436,7 +436,7 @@ describe('syncBlueskyHome', () => {
     ).toBeNull()
   })
 
-  it("leaves the user's own cross-post out of Home and shows a reply to it under the local post", async () => {
+  it("stores the user's own cross-post but leaves it out of Home, and shows a reply to it under the local post", async () => {
     const localId = `${actor.id}/statuses/crossposted-home`
     await database.createNote({
       id: localId,
@@ -468,7 +468,11 @@ describe('syncBlueskyHome', () => {
 
     await syncBlueskyHome(database, actor)
 
-    expect(await database.getBlueskyRecordByUri({ uri: copy.uri })).toBeNull()
+    // The copy is the account's own Bluesky post: stored, but the local post
+    // is already in Home.
+    expect(
+      await database.getBlueskyRecordByUri({ uri: copy.uri })
+    ).toMatchObject({ statusId: blueskyPostId(did('copy'), 'c1') })
     const replyId = blueskyPostId(did('gina'), 'g1')
     expect(await homeStatusIds()).toContain(replyId)
     expect(await homeStatusIds()).not.toContain(
@@ -807,6 +811,77 @@ describe('syncBlueskyHome', () => {
       'Bluesky notifications could not be read. Trying again in a few minutes.'
     )
     expect((await account())?.syncError).toBeNull()
+  })
+
+  it('stores the account own posts after the notification sync, and a failure there is not the sync error', async () => {
+    const localId = `${actor.id}/statuses/reconciled-own`
+    await database.createNote({
+      id: localId,
+      url: localId,
+      actorId: actor.id,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [],
+      text: 'Own post'
+    })
+    // The account's own DID (a valid one, unlike the fixture's).
+    const ownDid = did('readerown')
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ did: ownDid })
+      .where('actorId', '=', actor.id)
+      .execute()
+    const own = postView('readerown', 'own1', { text: 'Own post' })
+    await database.claimBlueskyCrosspost({
+      statusId: localId,
+      actorId: actor.id,
+      did: ownDid
+    })
+    const attemptId = await database.beginBlueskyCrosspostAttempt({
+      statusId: localId
+    })
+    await database.markBlueskyCrosspostPosted({
+      statusId: localId,
+      attemptId: attemptId!,
+      uri: own.uri,
+      cid: own.cid
+    })
+    publish(own)
+    get.mockResolvedValue({ feed: [] })
+    const order: string[] = []
+    vi.mocked(syncBlueskyNotifications).mockImplementation(async () => {
+      order.push('notifications')
+    })
+    vi.mocked(getPublicPosts).mockImplementation(async (uris) => {
+      if (uris.includes(own.uri)) order.push('reconcile')
+      return uris.flatMap((uri) => (appView.has(uri) ? [appView.get(uri)] : []))
+    })
+
+    await syncBlueskyHome(database, actor)
+
+    expect(order).toEqual(['notifications', 'reconcile'])
+    const ownId = blueskyPostId(ownDid, 'own1')
+    expect(await database.getStatus({ statusId: ownId })).not.toBeNull()
+    expect(await homeStatusIds()).not.toContain(ownId)
+    expect((await account())?.syncError).toBeNull()
+
+    // A failing reconcile leaves the sync result as it was.
+    await database.deleteBlueskyNativeCopy({ uri: own.uri })
+    await testDb.db
+      .deleteFrom('bluesky_record_tombstones')
+      .where('uri', '=', own.uri)
+      .execute()
+    vi.mocked(getPublicPosts).mockRejectedValue(new Error('AppView down'))
+    const before = Date.now()
+    await syncBlueskyHome(database, actor)
+    const synced = await account()
+    expect(synced?.syncError).toBeNull()
+    expect(synced?.lastSyncedAt).toBeGreaterThanOrEqual(before)
+    await database.deleteBlueskyCrosspost({ statusId: localId })
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ did: 'did:plc:reader' })
+      .where('actorId', '=', actor.id)
+      .execute()
   })
 
   it('leaves no syncError when notification sync stops on a relink', async () => {

@@ -1035,7 +1035,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         did,
         handle: 'statuses.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/one`,
         cid: 'cid-one',
         did,
@@ -1044,7 +1044,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         text: '<p>Stored Bluesky post</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
 
       const response = await GET(
         new NextRequest(
@@ -1142,7 +1142,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         did,
         handle: 'failing.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/kept1`,
         cid: 'cid-kept1',
         did,
@@ -1151,7 +1151,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         text: '<p>Already stored</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       vi.mocked(getPublicAuthorFeed).mockRejectedValueOnce(
         new Error('AppView unavailable')
       )
@@ -1228,7 +1228,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         did: targetDid,
         handle: 'overbudget.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${targetDid}/app.bsky.feed.post/stored1`,
         cid: 'cid-stored1',
         did: targetDid,
@@ -1237,7 +1237,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
         text: '<p>Stored before budget exhausted</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       vi.mocked(getPublicAuthorFeed).mockResolvedValue({ feed: [] })
 
       try {

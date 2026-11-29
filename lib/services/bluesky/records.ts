@@ -407,7 +407,8 @@ export type BlueskyPostView = NonNullable<
 
 /**
  * Stores an AppView post view and its author, and returns the status id; null
- * when the author or post cannot be stored (an id too long for its column). A
+ * when the author or post cannot be stored (an id too long for its column, or
+ * a copy tombstoned when its fediverse post was deleted or narrowed). A
  * reply links to its parent's status id whether or not the parent is stored.
  */
 export const storeBlueskyPostView = async (
@@ -451,7 +452,7 @@ export const storeBlueskyPostView = async (
     optionalString(record.text) ?? '',
     record.facets
   )
-  const { statusId } = await database.upsertBlueskyPost({
+  const stored = await database.upsertBlueskyPost({
     uri: post.uri,
     cid: post.cid,
     did: post.at.did,
@@ -464,6 +465,9 @@ export const storeBlueskyPostView = async (
     attachments: blueskyImagesFromEmbed(post.view.embed),
     sensitive: isBlueskyPostSensitive(post.view)
   })
+  // A tombstoned copy (removed with its fediverse post) is never stored again.
+  if (!stored) return null
+  const { statusId } = stored
   await database.setBlueskyPostCounts({
     statusId,
     likes: optionalCount(post.view.likeCount),

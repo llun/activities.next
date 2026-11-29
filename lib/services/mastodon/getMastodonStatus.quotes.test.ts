@@ -420,7 +420,7 @@ describe('getMastodonStatus', () => {
         did,
         handle: 'quotetest.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/noquote`,
         cid: 'cid-noquote',
         did,
@@ -429,7 +429,7 @@ describe('getMastodonStatus', () => {
         text: '<p>Bluesky post cannot be quoted</p>',
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       const status = (await database.getStatus({ statusId })) as Status
 
       const forViewer = await getMastodonStatus(database, status, ACTOR1_ID)

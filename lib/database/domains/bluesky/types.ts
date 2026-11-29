@@ -81,6 +81,14 @@ export type BlueskyCrosspost = {
   updatedAt: number
 }
 
+// A fediverse post and its Bluesky copy (nativeCopies.ts). `blueskyStatusId`
+// is null while the copy is not stored here yet.
+export type BlueskyPostPair = {
+  apStatusId: string
+  blueskyStatusId: string | null
+  uri: string
+}
+
 export interface BlueskyDatabase {
   /**
    * Creates or refreshes the actor row of a Bluesky account and returns its
@@ -90,11 +98,32 @@ export interface BlueskyDatabase {
   upsertBlueskyActor(params: UpsertBlueskyActorParams): Promise<string | null>
   /**
    * Idempotent on `uri`: `created` is false when the post was stored. A record
-   * whose status is gone is replaced.
+   * whose status is gone is replaced. Null for a tombstoned `uri` (a copy
+   * removed with its fediverse post), which is never stored again.
    */
   upsertBlueskyPost(
     params: UpsertBlueskyPostParams
-  ): Promise<{ statusId: string; created: boolean }>
+  ): Promise<{ statusId: string; created: boolean } | null>
+  isBlueskyRecordTombstoned(params: { uri: string }): Promise<boolean>
+  /**
+   * Every grouped pair either half of which is among `statusIds`: a posted
+   * cross-post whose author still holds the DID it was posted to.
+   */
+  getBlueskyPostPairs(params: {
+    statusIds: string[]
+  }): Promise<BlueskyPostPair[]>
+  /**
+   * Tombstones `uri` and deletes its stored Bluesky status, in one
+   * transaction. Returns whether a status was deleted; safe to repeat.
+   */
+  deleteBlueskyNativeCopy(params: { uri: string }): Promise<boolean>
+  /** `uris`, in order, less the stored and the tombstoned ones. */
+  getUnstoredBlueskyPostUris(params: { uris: string[] }): Promise<string[]>
+  /** The URIs of the actor's posted cross-posts, newest first. */
+  getPostedBlueskyCrosspostUris(params: {
+    actorId: string
+    limit?: number
+  }): Promise<string[]>
   getBlueskyRecordByStatusId(params: {
     statusId: string
   }): Promise<BlueskyRecord | null>
@@ -213,8 +242,8 @@ export interface BlueskyDatabase {
     attemptId: string
   }): Promise<boolean>
   /**
-   * Records the posted record for the attempt owner's 'posting' row and clears
-   * attemptId. Returns whether a row was updated: false when the post was
+   * Records the posted record for the attempt owner's 'posting' row, clears
+   * attemptId and the URI's tombstone (the record is live again). Returns whether a row was updated: false when the post was
    * deleted or another attempt took over while the record was being created.
    */
   markBlueskyCrosspostPosted(params: {

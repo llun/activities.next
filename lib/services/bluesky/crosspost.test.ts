@@ -519,7 +519,7 @@ describe('Bluesky cross-post', () => {
         did: OTHER_DID,
         handle: 'other.bsky.social'
       })) as string
-      const quoted = await database.upsertBlueskyPost({
+      const quoted = (await database.upsertBlueskyPost({
         uri: postUri('3kquoted', OTHER_DID),
         cid: cid('q'),
         did: OTHER_DID,
@@ -528,7 +528,7 @@ describe('Bluesky cross-post', () => {
         text: '<p>Quoted</p>',
         createdAt: Date.now() - 1000,
         attachments: []
-      })
+      }))!
       const bskyQuote = await createNote({ text: 'Look at this' })
       await database.createStatusQuote({
         statusId: bskyQuote.id,
@@ -615,7 +615,7 @@ describe('Bluesky cross-post', () => {
         did: OTHER_DID,
         handle: 'other.bsky.social'
       })) as string
-      const quoted = await database.upsertBlueskyPost({
+      const quoted = (await database.upsertBlueskyPost({
         uri: postUri('3kcwquoted', OTHER_DID),
         cid: cid('w'),
         did: OTHER_DID,
@@ -624,7 +624,7 @@ describe('Bluesky cross-post', () => {
         text: '<p>Quoted</p>',
         createdAt: Date.now() - 1000,
         attachments: []
-      })
+      }))!
       const status = await createNote({
         text: 'Hidden',
         summary: 'Spoilers',

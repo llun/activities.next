@@ -299,7 +299,7 @@ describe('Bluesky', () => {
       // distinct createdAt per image the order is random, so store several
       // posts and check each one.
       for (let index = 0; index < 10; index++) {
-        const { statusId } = await database.upsertBlueskyPost({
+        const { statusId } = (await database.upsertBlueskyPost({
           uri: `at://${did}/app.bsky.feed.post/3korder${index}`,
           cid: `bafyorder${index}`,
           did,
@@ -315,7 +315,7 @@ describe('Bluesky', () => {
             height: 1,
             description: url
           }))
-        })
+        }))!
         const attachments = await database.getAttachments({ statusId })
         expect(attachments.map((attachment) => attachment.url)).toEqual(urls)
       }
@@ -332,7 +332,7 @@ describe('Bluesky', () => {
         createdAt: Date.UTC(2026, 10, 3),
         attachments: []
       }
-      const { statusId } = await database.upsertBlueskyPost(params)
+      const { statusId } = (await database.upsertBlueskyPost(params))!
       await testDb.db
         .deleteFrom('statuses')
         .where('id', '=', statusId)
@@ -371,7 +371,7 @@ describe('Bluesky', () => {
 
     it("removes only boosts of the target status from the actor's Home, leaving the Announce statuses and other timelines intact", async () => {
       const statusId = blueskyPostId(did, '3kpost')
-      const { statusId: otherStatusId } = await database.upsertBlueskyPost({
+      const { statusId: otherStatusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/3kotherboost`,
         cid: 'bafyotherboost',
         did,
@@ -380,7 +380,7 @@ describe('Bluesky', () => {
         text: '<p>Other</p>',
         createdAt: Date.UTC(2026, 10, 8),
         attachments: []
-      })
+      }))!
       const reader = 'https://local.test/users/boost-reader'
       const booster = 'https://local.test/users/boost-booster'
       const secondBooster = 'https://local.test/users/boost-second-booster'
@@ -499,7 +499,7 @@ describe('Bluesky', () => {
 
     it('stores a reply to a stored post', async () => {
       const parentId = blueskyPostId(did, '3kpost')
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/3kreply`,
         cid: 'bafyreply',
         did,
@@ -509,7 +509,7 @@ describe('Bluesky', () => {
         createdAt: Date.UTC(2026, 10, 2),
         replyToStatusId: parentId,
         attachments: []
-      })
+      }))!
       expect(await database.getStatus({ statusId })).toMatchObject({
         reply: parentId
       })
@@ -634,7 +634,7 @@ describe('Bluesky', () => {
         did,
         handle: 'counter-author.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/3kcounts`,
         cid: 'bafycounts',
         did,
@@ -643,7 +643,7 @@ describe('Bluesky', () => {
         text: '<p>Counts</p>',
         createdAt: Date.UTC(2026, 10, 7),
         attachments: []
-      })
+      }))!
 
       await database.setBlueskyPostCounts({
         statusId,

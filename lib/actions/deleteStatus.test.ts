@@ -75,6 +75,7 @@ const createDatabase = (status: Status | null) =>
     getBlueskyAccount: vi.fn().mockResolvedValue(null),
     getBlueskyCrosspost: vi.fn().mockResolvedValue(null),
     deleteBlueskyCrosspost: vi.fn().mockResolvedValue(null),
+    deleteBlueskyNativeCopy: vi.fn().mockResolvedValue(false),
     deleteStatus: vi
       .fn()
       .mockResolvedValue({ deleted: true, blueskyCrossposts: [] }),

@@ -125,7 +125,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
       did,
       handle: 'sourceuser.bsky.social'
     })) as string
-    const { statusId } = await database.upsertBlueskyPost({
+    const { statusId } = (await database.upsertBlueskyPost({
       uri: `at://${did}/app.bsky.feed.post/src1`,
       cid: 'cid-src1',
       did,
@@ -134,7 +134,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
       text: '<p>First line<br>See <a href="https://example.com/full/path" rel="nofollow noopener noreferrer" target="_blank">example.com/full...</a></p><p><a href="https://example.com/card" rel="nofollow noopener noreferrer" target="_blank">Card title</a></p>',
       createdAt: Date.now(),
       attachments: []
-    })
+    }))!
 
     const response = await getStatusSource(
       new NextRequest(
@@ -180,7 +180,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
         features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'fediverse' }]
       }
     ])
-    const { statusId } = await database.upsertBlueskyPost({
+    const { statusId } = (await database.upsertBlueskyPost({
       uri: `at://${did}/app.bsky.feed.post/facet1`,
       cid: 'cid-facet1',
       did,
@@ -189,7 +189,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
       text: html,
       createdAt: Date.now(),
       attachments: []
-    })
+    }))!
 
     const response = await getStatusSource(
       new NextRequest(

@@ -325,6 +325,11 @@ export interface BlueskyProfileMerges {
   generation: string
 }
 
+export interface BlueskyRecordTombstones {
+  createdAt: WithDefault<Timestamp>
+  uri: string
+}
+
 export interface BlueskyRecords {
   cid: string
   createdAt: WithDefault<Timestamp>
@@ -1749,6 +1754,7 @@ export interface DB {
   bluesky_interactions: BlueskyInteractions
   bluesky_oauth_states: BlueskyOauthStates
   bluesky_profile_merges: BlueskyProfileMerges
+  bluesky_record_tombstones: BlueskyRecordTombstones
   bluesky_records: BlueskyRecords
   bluesky_sessions: BlueskySessions
   bookmark_folders: BookmarkFolders

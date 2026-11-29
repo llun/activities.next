@@ -110,7 +110,7 @@ describe('Bluesky reply & delete service', () => {
       did: PARENT_DID,
       handle: 'parent.bsky.social'
     })) as string
-    const stored = await database.upsertBlueskyPost({
+    const stored = (await database.upsertBlueskyPost({
       uri: PARENT_URI,
       cid: PARENT_CID,
       did: PARENT_DID,
@@ -119,7 +119,7 @@ describe('Bluesky reply & delete service', () => {
       text: '<p>Parent post</p>',
       createdAt: Date.now() - 1000,
       attachments: []
-    })
+    }))!
     parentStatusId = stored.statusId
   })
 
@@ -159,11 +159,13 @@ describe('Bluesky reply & delete service', () => {
       before: Date.now() + 24 * 60 * 60 * 1000
     })
     await linkAccount(OWN_DID)
-    // Remove any previously stored reply row.
+    // Remove any previously stored reply row, and the tombstone a delete
+    // test left on its URI.
     await database.deleteStatus({
       statusId: blueskyPostId(OWN_DID, REPLY_RKEY),
       actorId: blueskyActorId(OWN_DID)
     })
+    await testDb.db.deleteFrom('bluesky_record_tombstones').execute()
   })
 
   describe('replyToBlueskyPost validation', () => {
@@ -761,7 +763,7 @@ describe('Bluesky reply & delete service', () => {
         did: OWN_DID,
         handle: 'me.bsky.social'
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: REPLY_URI,
         cid: REPLY_CID,
         did: OWN_DID,
@@ -771,7 +773,7 @@ describe('Bluesky reply & delete service', () => {
         createdAt: Date.now(),
         replyToStatusId: parentStatusId,
         attachments: []
-      })
+      }))!
       return statusId
     }
 
@@ -787,6 +789,58 @@ describe('Bluesky reply & delete service', () => {
         rkey: REPLY_RKEY
       })
       expect(await database.getStatus({ statusId: ownStatusId })).toBeNull()
+      // Tombstoned: a stale AppView answer does not store it again.
+      expect(await database.isBlueskyRecordTombstoned({ uri: REPLY_URI })).toBe(
+        true
+      )
+      expect(
+        await database.upsertBlueskyPost({
+          uri: REPLY_URI,
+          cid: REPLY_CID,
+          did: OWN_DID,
+          rkey: REPLY_RKEY,
+          actorId: blueskyActorId(OWN_DID),
+          text: '<p>My reply</p>',
+          createdAt: Date.now(),
+          attachments: []
+        })
+      ).toBeNull()
+    })
+
+    it('removes the cross-post row of a fediverse post whose copy it deletes', async () => {
+      const localId = `${actor.id}/statuses/copied-then-removed`
+      await database.createNote({
+        id: localId,
+        url: localId,
+        actorId: actor.id,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: [],
+        text: 'My post'
+      })
+      await database.claimBlueskyCrosspost({
+        statusId: localId,
+        actorId: actor.id,
+        did: OWN_DID
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: localId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: localId,
+        attemptId: attemptId!,
+        uri: REPLY_URI,
+        cid: REPLY_CID
+      })
+      const ownStatusId = await storeOwnPost()
+      post.mockResolvedValue({})
+
+      await deleteOwnBlueskyPost(database, actor, ownStatusId)
+
+      expect(await database.getStatus({ statusId: ownStatusId })).toBeNull()
+      expect(await database.getBlueskyCrosspost({ statusId: localId })).toBe(
+        null
+      )
+      expect(await database.getStatus({ statusId: localId })).not.toBeNull()
     })
 
     it('tolerates RecordNotFound from the PDS and still deletes the local row', async () => {

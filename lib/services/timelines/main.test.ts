@@ -936,7 +936,7 @@ describe('mainTimelineRule', () => {
         did,
         handle: `${name}.bsky.social`
       })) as string
-      const { statusId } = await database.upsertBlueskyPost({
+      const { statusId } = (await database.upsertBlueskyPost({
         uri: `at://${did}/app.bsky.feed.post/${rkey}`,
         cid: `cid-${rkey}`,
         did,
@@ -945,7 +945,7 @@ describe('mainTimelineRule', () => {
         text: `<p>Bluesky post ${rkey}</p>`,
         createdAt: Date.now(),
         attachments: []
-      })
+      }))!
       return {
         did,
         actorId,
