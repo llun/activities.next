@@ -29,6 +29,7 @@ const SIGNED_IN_FILES = [
   'app/api/v2/notifications/[group_key]/accounts/route.ts',
   'lib/services/mastodon/getMastodonStatus.ts',
   'lib/services/mastodon/getMastodonConversation.ts',
+  'lib/services/mastodon/remoteFollowCollection.ts',
   'lib/services/notifications/getMastodonNotification.ts',
   'lib/services/notifications/getNotificationGroupsEnvelope.ts',
   'lib/services/notifications/getMastodonNotificationRequest.ts',
