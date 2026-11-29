@@ -88,9 +88,20 @@ export const FollowList: FC<Props> = ({
   // follow, so the empty state keeps Load more under it.
   const list =
     users.length === 0 ? (
-      <EmptyState icon={Users} titleAs="h2" title={emptyMessage}>
-        {emptyHint}
-      </EmptyState>
+      // More pages follow: the list is not empty, this page just had no one.
+      loadMore && nextMaxId ? (
+        <EmptyState
+          icon={Users}
+          titleAs="h2"
+          title="Nothing to show on this page"
+        >
+          Load more to see the next page.
+        </EmptyState>
+      ) : (
+        <EmptyState icon={Users} titleAs="h2" title={emptyMessage}>
+          {emptyHint}
+        </EmptyState>
+      )
     ) : (
       <FramedList>
         {users.map((user) => {

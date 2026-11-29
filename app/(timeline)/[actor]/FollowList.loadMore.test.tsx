@@ -99,12 +99,35 @@ describe('FollowList Load more (a live Bluesky list)', () => {
         }}
       />
     )
-    expect(screen.getByText('No followers yet')).toBeInTheDocument()
+    // Not "No followers yet": the list goes on past this page.
+    expect(screen.getByText('Nothing to show on this page')).toBeInTheDocument()
+    expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
     expect(
       await screen.findByText('@noor.bsky.social@bsky.app')
     ).toBeInTheDocument()
-    expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Nothing to show on this page')
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps "No followers yet" for an empty list with nothing after it', () => {
+    render(
+      <FollowList
+        users={[]}
+        isLoggedIn
+        emptyMessage="No followers yet"
+        loadMore={{
+          accountId: BLUESKY_ID,
+          direction: 'followers',
+          nextMaxId: null
+        }}
+      />
+    )
+    expect(screen.getByText('No followers yet')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Load more' })
+    ).not.toBeInTheDocument()
   })
 
   it('says a failed page failed above the button, which retries', async () => {
