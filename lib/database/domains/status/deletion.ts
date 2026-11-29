@@ -536,6 +536,7 @@ const executeStatusDeletion = async ({
   affectedHashtags,
   hashtagsCounted = true,
   statusId,
+  rows,
   trx
 }: {
   actorId?: string
@@ -543,13 +544,17 @@ const executeStatusDeletion = async ({
   // False when the status's hashtags never reached the total-hashtag counters.
   hashtagsCounted?: boolean
   statusId: string
+  // The exact statuses to delete, instead of `statusId` and its reply tree.
+  rows?: StatusDeletionRow[]
   trx: Db
 }): Promise<DeleteStatusResult> => {
-  const statusesToDelete = await collectStatusDeletionRows({
-    actorId,
-    statusId,
-    trx
-  })
+  const statusesToDelete =
+    rows ??
+    (await collectStatusDeletionRows({
+      actorId,
+      statusId,
+      trx
+    }))
   if (statusesToDelete.length === 0) {
     return { deleted: false, blueskyCrossposts: [] }
   }
@@ -848,6 +853,56 @@ export const deleteStatus = async (
   )
   await refreshAffectedHashtags(db, { collectedHashtags, statusId })
   return result
+}
+
+// Deletes exactly `statusIds` and the boosts (Announces) of them, with every
+// row that hangs off each one (recipients, likes, bookmarks, timeline rows,
+// notifications, counters, …), but never their replies: a reply below one
+// stays, pointing at a missing parent. Set-based in chunks, with no depth to
+// walk, so any number of statuses goes in one pass. Returns how many of
+// `statusIds` were deleted.
+export const deleteStatusesWithoutReplies = async (
+  db: Db,
+  { statusIds }: { statusIds: string[] }
+): Promise<number> => {
+  if (statusIds.length === 0) return 0
+  const collectedHashtags: string[] = []
+  const deleted = await inTransaction(db, async (trx) => {
+    const own = await selectStatusDeletionRowsByIds(trx, [
+      ...new Set(statusIds)
+    ])
+    if (own.length === 0) return 0
+    const ownIds = new Set(own.map((row) => row.id))
+    const boosts = await selectInChunks(trx, [...ownIds], (chunk) =>
+      trx
+        .selectFrom('statuses')
+        .select([
+          'id',
+          'actorId',
+          'type',
+          'reply',
+          'content',
+          'originalStatusId',
+          'createdAt'
+        ])
+        .where('type', '=', StatusType.enum.Announce)
+        .where('originalStatusId', 'in', chunk)
+        .$narrowType<StatusDeletionRow>()
+        .execute()
+    )
+    await executeStatusDeletion({
+      affectedHashtags: collectedHashtags,
+      statusId: own[0].id,
+      rows: [...boosts.filter((row) => !ownIds.has(row.id)), ...own],
+      trx
+    })
+    return own.length
+  })
+  await refreshAffectedHashtags(db, {
+    collectedHashtags,
+    statusId: statusIds[0]
+  })
+  return deleted
 }
 
 // deleteStatus of a status whose create failed before it was federated, and,

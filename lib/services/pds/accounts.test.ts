@@ -116,6 +116,7 @@ const ALLOWED_USERNAMES = [
   'hosted-badrecovery',
   'hosted-delete',
   'hosted-delete-copies',
+  'hosted-moved-copies',
   'hosted-recreate',
   'hosted-moderation',
   'hosted-actordelete',
@@ -3022,6 +3023,40 @@ describe('hosted Bluesky accounts', () => {
           endpoint: 'https://dest.pds.example'
         }
       }
+    })
+
+    it('keeps the stored posts of a moved-out account when its leftover copy is deleted', async () => {
+      const actor = await createActor('hosted-moved-copies')
+      const handle = pdsHandle('hosted-moved-copies')
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle
+      })
+      const did = state.repo!.did
+      await database.updatePdsRepoIdentity({
+        did,
+        plcOperation: movedOperation
+      })
+      // Live on the new PDS, stored here by whoever follows it now.
+      const uri = `at://${did}/app.bsky.feed.post/3kmovedlive`
+      const live = (await database.upsertBlueskyPost({
+        uri,
+        cid: 'cid-3kmovedlive',
+        did,
+        rkey: '3kmovedlive',
+        actorId: `https://bsky.app/profile/${did}`,
+        text: '<p>live elsewhere</p>',
+        createdAt: Date.now(),
+        attachments: []
+      }))!
+
+      await deleteHostedBlueskyAccount({ database, actor, confirmHandle: '' })
+
+      expect(await database.getStatus({ statusId: live.statusId })).not.toBe(
+        null
+      )
+      expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
     })
 
     it('refuses deactivate, handle change and recovery key changes on a moved repo', async () => {

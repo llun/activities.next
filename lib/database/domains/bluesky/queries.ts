@@ -1,4 +1,5 @@
 import { type Selectable, sql } from 'kysely'
+import crypto from 'node:crypto'
 
 import {
   getActorCounters,
@@ -29,7 +30,11 @@ import type {
   BlueskyInteractions,
   BlueskyRecords
 } from '@/lib/database/kysely/db'
-import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
+import {
+  acquirePostgresAdvisoryXactLock,
+  forUpdate,
+  timestampValue
+} from '@/lib/database/kysely/dialect'
 import { selectInChunks } from '@/lib/database/kysely/inList'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
@@ -254,6 +259,20 @@ const NO_DUPLICATE_RECOVERY: StatusHydration = {
   hydrateStatusRow: async () => null
 }
 
+// Serializes storing and removing one URI on PostgreSQL, where under read
+// committed a store that checked for a tombstone could otherwise insert the
+// copy just after a removal deleted it. Both take this transaction-scoped
+// advisory lock on the URI first; SQLite runs one writer at a time already.
+export const lockBlueskyRecord = (trx: Db, uri: string) =>
+  acquirePostgresAdvisoryXactLock(
+    trx,
+    crypto
+      .createHash('sha256')
+      .update(`bluesky-record:${uri}`)
+      .digest()
+      .readBigInt64BE()
+  )
+
 export const upsertBlueskyPost = async (
   db: Db,
   {
@@ -290,8 +309,9 @@ export const upsertBlueskyPost = async (
   const statusId = blueskyPostId(did, rkey)
   try {
     const written = await inTransaction(db, async (trx) => {
-      // Again inside the write: the copy may have been removed since the
-      // check above.
+      // Again inside the write, under the URI's lock: the
+      // copy may have been removed since the check above.
+      await lockBlueskyRecord(trx, uri)
       if (await isBlueskyRecordTombstoned(trx, { uri })) return false
       // The note writer keeps the counters, recipients and search index the
       // same as for any other status.

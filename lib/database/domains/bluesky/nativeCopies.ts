@@ -14,11 +14,16 @@
 // shortcut: no retention sweep, add the table to one if it ever grows large.
 import { sql } from 'kysely'
 
+import { lockBlueskyRecord } from '@/lib/database/domains/bluesky/queries'
 import type { BlueskyPostPair } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
-import { deleteStatus } from '@/lib/database/domains/status/deletion'
+import { deleteStatusesWithoutReplies } from '@/lib/database/domains/status/deletion'
 import { type Db, inTransaction } from '@/lib/database/kysely'
-import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import {
+  chunkArray,
+  getWhereInBatchSize,
+  insertInChunks
+} from '@/lib/database/kysely/inList'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 
 export const getBlueskyPostPairs = async (
@@ -86,18 +91,27 @@ export const getBlueskyPostPairs = async (
   return [...pairs.values()]
 }
 
+const insertTombstones = (db: Db, uris: string[]) =>
+  insertInChunks(
+    db,
+    uris.map((uri) => ({ uri })),
+    (chunk) =>
+      db
+        .insertInto('bluesky_record_tombstones')
+        .values(chunk)
+        .onConflict((oc) => oc.column('uri').doNothing())
+        .execute()
+  )
+
 export const deleteBlueskyNativeCopy = async (
   db: Db,
   { uri }: { uri: string }
 ): Promise<boolean> => {
   // Its own step: a failing status delete below must not take it back, so a
   // stale AppView answer is refused while the delete is retried.
-  await db
-    .insertInto('bluesky_record_tombstones')
-    .values({ uri })
-    .onConflict((oc) => oc.column('uri').doNothing())
-    .execute()
+  await insertTombstones(db, [uri])
   return inTransaction(db, async (trx) => {
+    await lockBlueskyRecord(trx, uri)
     const record = await trx
       .selectFrom('bluesky_records')
       .leftJoin('statuses', (join) =>
@@ -109,19 +123,26 @@ export const deleteBlueskyNativeCopy = async (
       .where('bluesky_records.uri', '=', uri)
       .executeTakeFirst()
     if (!record) return false
-    // Without an author, deleteStatus would cascade through the replies of
-    // every actor; such a row is left alone.
+    // A row with no author is not a stored copy this server wrote.
     if (!record.actorId) return false
     await trx.deleteFrom('bluesky_records').where('uri', '=', uri).execute()
-    const { deleted } = await deleteStatus(trx, {
-      statusId: record.statusId,
-      actorId: record.actorId
-    })
-    return deleted
+    // Only the copy itself: the author's stored replies below it are posts
+    // of their own.
+    return (
+      (await deleteStatusesWithoutReplies(trx, {
+        statusIds: [record.statusId]
+      })) > 0
+    )
   })
 }
 
-/** Removes the stored copy of every post of a hosted DID, tombstoned. */
+/**
+ * Removes the stored copy of every post of a hosted DID, tombstoned, in bulk:
+ * the tombstones first, then the record rows and the statuses set-based.
+ * shortcut: no per-URI lock here (one per post would overrun PostgreSQL's
+ * lock table); a store racing it is refused by its in-transaction tombstone
+ * check unless it passed that check before the tombstones committed.
+ */
 export const deleteBlueskyNativeCopiesOfDid = async (
   db: Db,
   { did }: { did: string }
@@ -129,11 +150,24 @@ export const deleteBlueskyNativeCopiesOfDid = async (
   const rows = await db
     .selectFrom('bluesky_records')
     .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
-    .select('bluesky_records.uri')
+    .select(['bluesky_records.uri', 'bluesky_records.statusId'])
     .where('statuses.actorId', '=', blueskyActorId(did))
     .where('statuses.network', '=', 'bluesky')
     .execute()
-  for (const { uri } of rows) await deleteBlueskyNativeCopy(db, { uri })
+  if (rows.length === 0) return
+  const uris = rows.map((row) => row.uri)
+  await insertTombstones(db, uris)
+  await inTransaction(db, async (trx) => {
+    for (const chunk of chunkArray(uris, getWhereInBatchSize(trx))) {
+      await trx
+        .deleteFrom('bluesky_records')
+        .where('uri', 'in', chunk)
+        .execute()
+    }
+    await deleteStatusesWithoutReplies(trx, {
+      statusIds: rows.map((row) => row.statusId)
+    })
+  })
 }
 
 export const clearBlueskyRecordTombstone = async (

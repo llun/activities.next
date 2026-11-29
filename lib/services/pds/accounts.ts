@@ -1154,8 +1154,12 @@ export const deleteHostedBlueskyAccount = async ({
         // The account delete removes the DID's session row too, so the move
         // goes first: the row it returns is the one whose tokens are revoked.
         deletedMove = await deleteMoveOutSession(database, repo.did)
-        // Its posts stored here go with it, tombstoned.
-        await database.deleteBlueskyNativeCopiesOfDid({ did: repo.did })
+        // Its posts stored here go with it, tombstoned, unless it moved out:
+        // then they are live on the new PDS (and may be another profile's
+        // link now).
+        if (getMovedToHost(current) === null) {
+          await database.deleteBlueskyNativeCopiesOfDid({ did: repo.did })
+        }
         await database.deleteBlueskyAccount({
           actorId: actor.id,
           hostedDid: repo.did

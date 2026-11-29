@@ -26,6 +26,7 @@ import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
 import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
+import { getMovedToHost } from '@/lib/services/pds/moved'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -85,11 +86,13 @@ export const deleteActorData = async (
       : [actorId]
     const ownedRepos = await trx
       .selectFrom('pds_repos')
-      .select('did')
+      .select(['did', 'domain', 'handle', 'plcOperation', 'status'])
       .where('actorId', 'in', copyOwnerIds)
       .execute()
-    for (const { did } of ownedRepos) {
-      await deleteBlueskyNativeCopiesOfDid(trx, { did })
+    for (const repo of ownedRepos) {
+      // A repo that moved out (or is gone) is live elsewhere: its posts stay.
+      if (repo.status === 'deleted' || getMovedToHost(repo) !== null) continue
+      await deleteBlueskyNativeCopiesOfDid(trx, { did: repo.did })
     }
     const crosspostCopies = await trx
       .selectFrom('bluesky_crossposts')

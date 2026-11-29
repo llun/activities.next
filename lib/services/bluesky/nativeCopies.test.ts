@@ -513,6 +513,40 @@ describe('own Bluesky posts as native copies', () => {
       ).not.toBeNull()
     })
 
+    it('removes only the narrowed copy, never the stored replies below it', async () => {
+      const { actor, did, handle } = await linkedProfile('narrowthread')
+      const pair = await crosspostedPost(actor, did, handle, '3knthread')
+      await reconcileOwnBlueskyPosts(database, actor)
+      const replies: string[] = []
+      for (const rkey of ['3knthreadb', '3knthreadc']) {
+        replies.push(
+          (await database.upsertBlueskyPost({
+            uri: `at://${did}/${POST}/${rkey}`,
+            cid: `cid-${rkey}`,
+            did,
+            rkey,
+            actorId: `https://bsky.app/profile/${did}`,
+            text: '<p>more</p>',
+            createdAt: Date.now(),
+            replyToStatusId: replies.at(-1) ?? pair.copyId,
+            attachments: []
+          }))!.statusId
+        )
+      }
+
+      await updateNoteVisibilityFromUserInput({
+        statusId: pair.statusId,
+        currentActor: actor,
+        visibility: 'private',
+        database
+      })
+
+      expect(await database.getStatus({ statusId: pair.copyId })).toBeNull()
+      for (const statusId of replies) {
+        expect(await database.getStatus({ statusId })).not.toBeNull()
+      }
+    })
+
     it('leaves the copy of an unlinked account alone, and the job deletes nothing', async () => {
       const { actor, did, handle } = await linkedProfile('unlinkcopy')
       const pair = await crosspostedPost(actor, did, handle, '3kunlcopy')

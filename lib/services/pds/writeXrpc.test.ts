@@ -1799,6 +1799,47 @@ describe('PDS write XRPC handlers', () => {
       ).not.toBeNull()
     })
 
+    it('leaves the stored replies below a post an app deletes', async () => {
+      const { did, token } = await signIn('copy-thread')
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: 'copy-thread.thread.test'
+      })) as string
+      const stored: string[] = []
+      for (const rkey of ['3kthreada', '3kthreadb', '3kthreadc']) {
+        await createRecord(token, {
+          repo: did,
+          collection: POST,
+          rkey,
+          record: post(rkey)
+        })
+        stored.push(
+          (await database.upsertBlueskyPost({
+            uri: `at://${did}/${POST}/${rkey}`,
+            cid: `cid-${rkey}`,
+            did,
+            rkey,
+            actorId: owner,
+            text: `<p>${rkey}</p>`,
+            createdAt: Date.now(),
+            replyToStatusId: stored.at(-1),
+            attachments: []
+          }))!.statusId
+        )
+      }
+
+      await deleteRecord(token, {
+        repo: did,
+        collection: POST,
+        rkey: '3kthreada'
+      })
+
+      expect(await database.getStatus({ statusId: stored[0] })).toBeNull()
+      for (const statusId of stored.slice(1)) {
+        expect(await database.getStatus({ statusId })).not.toBeNull()
+      }
+    })
+
     it('clears the tombstone when an app writes the post again', async () => {
       const { did, token } = await signIn('copy-rewrite')
       const created = `at://${did}/${POST}/3kcopyrewrite`

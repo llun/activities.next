@@ -1,7 +1,10 @@
 import type { KyselyPlugin, RootOperationNode } from 'kysely'
 
 import { deleteBlueskyNativeCopy } from '@/lib/database/domains/bluesky/nativeCopies'
-import { upsertBlueskyPost } from '@/lib/database/domains/bluesky/queries'
+import {
+  lockBlueskyRecord,
+  upsertBlueskyPost
+} from '@/lib/database/domains/bluesky/queries'
 import { getCounterValue } from '@/lib/database/kysely/counter'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CounterKey } from '@/lib/database/utils/counter'
@@ -567,6 +570,204 @@ describe('Bluesky native copies', () => {
       expect(await getCounterValue(db, CounterKey.serviceTotalStatuses())).toBe(
         before - 1
       )
+    })
+  })
+
+  describe('round 2', () => {
+    // A stored self-thread of `count` posts by the DID's Bluesky actor, each
+    // a reply to the one before.
+    const storeThread = async (did: string, prefix: string, count: number) => {
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: `${prefix}.bsky.social`
+      })) as string
+      const posts: { uri: string; statusId: string }[] = []
+      for (let index = 0; index < count; index++) {
+        const rkey = `${prefix}${String(index).padStart(3, '0')}`
+        const uri = `at://${did}/app.bsky.feed.post/${rkey}`
+        const stored = (await database.upsertBlueskyPost({
+          uri,
+          cid: `cid-${rkey}`,
+          did,
+          rkey,
+          actorId: owner,
+          text: '<p>thread</p>',
+          createdAt: Date.now() + index,
+          replyToStatusId: posts.at(-1)?.statusId,
+          attachments: []
+        }))!
+        posts.push({ uri, statusId: stored.statusId })
+      }
+      return posts
+    }
+
+    it('removes only the copy itself, never the author replies below it', async () => {
+      const did = didOf('selfthread')
+      const [first, second, third] = await storeThread(did, 'selft', 3)
+
+      expect(await database.deleteBlueskyNativeCopy({ uri: first.uri })).toBe(
+        true
+      )
+
+      expect(await database.getStatus({ statusId: first.statusId })).toBeNull()
+      for (const post of [second, third]) {
+        expect(
+          await database.getStatus({ statusId: post.statusId })
+        ).not.toBeNull()
+        expect(
+          await database.isBlueskyRecordTombstoned({ uri: post.uri })
+        ).toBe(false)
+      }
+    })
+
+    it('purges a long stored self-thread of a hosted DID in bulk', async () => {
+      const { actorId, did } = await hostedProfile('longthread')
+      const posts = await storeThread(did, 'longt', 120)
+
+      await database.deleteActorData({ actorId })
+
+      const left = await db
+        .selectFrom('statuses')
+        .select('id')
+        .where('actorId', '=', blueskyActorId(did))
+        .execute()
+      expect(left).toEqual([])
+      const tombstones = await db
+        .selectFrom('bluesky_record_tombstones')
+        .select('uri')
+        .where(
+          'uri',
+          'in',
+          posts.map((post) => post.uri)
+        )
+        .execute()
+      expect(tombstones).toHaveLength(120)
+    })
+
+    it('leaves the posts of a repo that moved out when its profile is purged', async () => {
+      const { actorId, did } = await hostedProfile('movedpurge')
+      // The move-out finished: the directory points at another PDS and the
+      // copy left here gave up its handle.
+      await db
+        .updateTable('pds_repos')
+        .set({
+          handle: null,
+          plcOperation: JSON.stringify({
+            type: 'plc_operation',
+            services: {
+              atproto_pds: {
+                type: 'AtprotoPersonalDataServer',
+                endpoint: 'https://dest.pds.example'
+              }
+            }
+          })
+        })
+        .where('did', '=', did)
+        .execute()
+      // Stored by another profile that linked the moved account.
+      const [live] = await storeThread(did, 'movedp', 1)
+
+      await database.deleteActorData({ actorId })
+
+      expect(
+        await database.getStatus({ statusId: live.statusId })
+      ).not.toBeNull()
+      expect(await database.isBlueskyRecordTombstoned({ uri: live.uri })).toBe(
+        false
+      )
+    })
+
+    it('makes a store of a URI wait for a removal holding its lock', async () => {
+      const did = didOf('lockrace')
+      const uri = `at://${did}/app.bsky.feed.post/3klockrace`
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: 'lockrace.bsky.social'
+      })) as string
+      let locked!: () => void
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve
+      })
+      let release!: () => void
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      // A removal: locks the URI, then tombstones it before it commits.
+      const removal = db.transaction().execute(async (trx) => {
+        await lockBlueskyRecord(trx, uri)
+        locked()
+        await released
+        await trx
+          .insertInto('bluesky_record_tombstones')
+          .values({ uri })
+          .execute()
+      })
+      await isLocked
+      let settled = false
+      const store = upsertBlueskyPost(db, {
+        uri,
+        cid: 'cid-lockrace',
+        did,
+        rkey: '3klockrace',
+        actorId: owner,
+        text: '<p>racing</p>',
+        createdAt: Date.now(),
+        attachments: []
+      }).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      // Still waiting for the lock (or, on SQLite, for the one connection).
+      expect(settled).toBe(false)
+      release()
+      await removal
+
+      expect(await store).toBeNull()
+      expect(await database.getBlueskyRecordByUri({ uri })).toBeNull()
+    })
+
+    it('makes a removal of a URI wait for a store holding its lock', async () => {
+      const did = didOf('lockstore')
+      const uri = `at://${did}/app.bsky.feed.post/3klockstore`
+      const owner = (await database.upsertBlueskyActor({
+        did,
+        handle: 'lockstore.bsky.social'
+      })) as string
+      let stored!: () => void
+      const isStored = new Promise<void>((resolve) => {
+        stored = resolve
+      })
+      let release!: () => void
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      // A store that has inserted the copy but not committed yet.
+      const store = db.transaction().execute(async (trx) => {
+        await upsertBlueskyPost(trx, {
+          uri,
+          cid: 'cid-lockstore',
+          did,
+          rkey: '3klockstore',
+          actorId: owner,
+          text: '<p>storing</p>',
+          createdAt: Date.now(),
+          attachments: []
+        })
+        stored()
+        await released
+      })
+      await isStored
+      let settled = false
+      const removal = deleteBlueskyNativeCopy(db, { uri }).finally(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(settled).toBe(false)
+      release()
+      await store
+
+      expect(await removal).toBe(true)
+      expect(await database.getBlueskyRecordByUri({ uri })).toBeNull()
     })
   })
 })
