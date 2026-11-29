@@ -1,0 +1,23 @@
+lib/services/statuses/getStatusContext.blueskyPair.test.ts
+  s_f193227df3df34::t_5a8d5ae0c7e66c 7,113-185
+  s_f193227df3df34::t_ca2ccade6f4bc9 186
+lib/services/statuses/getStatusContext.ts
+  s_f193227df3df34::t_73a385b4fac66a 528,531-533,536
+  s_f193227df3df34::t_d364b5dc653971 534-535
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b34dd41820316332f6ff7b27128cb17784cff93d",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
