@@ -1,0 +1,129 @@
+lib/database/kysely/visibility/publiclyReadable.ts
+  s_f193227df3df34::t_1ff0c5736cbc50 93-97,104,107,118,147-150,152-154,157-158,165-167,169-170
+  s_f193227df3df34::t_10d9ab0eecb25a 108,117
+  s_f193227df3df34::t_9af5c30a2cf165 151
+  s_f193227df3df34::t_d80bbdf6834730 103,109-110,116,168
+  s_f193227df3df34::t_9971059faef7d4 98-102,105-106,111-115
+app/api/v1/accounts/lookup/route.ts
+  s_f193227df3df34::t_9dc6db907df196 258-260
+  s_f193227df3df34::t_e3ef6ff234614b 11
+  s_f193227df3df34::t_0f2b32af6597e8 243-244,247-249
+lib/database/domains/actor/mastodon.ts
+  s_f193227df3df34::t_e3ef6ff234614b 24
+  s_f193227df3df34::t_42d314368733fb 17-20,27,31-36,43-44,50,57,69,82-96,98-113,173
+  s_f193227df3df34::t_d80bbdf6834730 21,97
+lib/database/domains/media/types.ts
+  s_f193227df3df34::t_085015cd03b0b3 147-148
+lib/services/statusRouteAccess.test.ts
+  s_f193227df3df34::t_e322d2376fdae7 80-100
+lib/database/domains/status/reads.ts
+  s_f193227df3df34::t_592354a0100e1d 231
+  s_f193227df3df34::t_2f665447b90e9a 262-264
+lib/services/mastodon/blueskyClientContract.test.ts
+  s_f193227df3df34::t_f1dd9e3414bcd1 34,38,853-856,859-876,878-886,889-909
+  s_f193227df3df34::t_eb2ae0cdf71412 910
+app/api/v1/accounts/[id]/statuses/route.ts
+  s_f193227df3df34::t_0f2b32af6597e8 4,100-107
+lib/services/statusRouteAccess.ts
+  s_f193227df3df34::t_f3ae21961ffff4 104-106
+lib/database/domains/media/queries.ts
+  s_f193227df3df34::t_592354a0100e1d 203-204,211-212
+app/(timeline)/[actor]/(profile)/page.redirect.test.tsx
+  s_f193227df3df34::t_9072c790ad9499 233-252
+app/api/v1/accounts/[id]/route.ts
+  s_f193227df3df34::t_0f2b32af6597e8 3,39-45
+app/api/v1/accounts/lookup/route.test.ts
+  s_f193227df3df34::t_6c5837b464528f 58-60
+lib/stub/mergedBlueskyProfile.ts
+  s_f193227df3df34::t_db9221f15d6c99 255-256,259-264,269-272
+  s_f193227df3df34::t_b7264b2f65a515 164-254,257-258,265-268,273-276
+lib/database/domains/actor/types.ts
+  s_f193227df3df34::t_9dc6db907df196 53-56
+lib/types/domain/status.ts
+  s_f193227df3df34::t_41667ae550a261 281
+  s_f193227df3df34::t_6fee3da6d8b0b8 126-130
+lib/services/statusAccess.ts
+  s_f193227df3df34::t_f3ae21961ffff4 2,37-41,52-64,139-143,179,202
+  s_f193227df3df34::t_24ad93967e8e41 144
+app/(timeline)/[actor]/[status]/page.hostedBluesky.test.tsx
+  s_f193227df3df34::t_55b8eb82b2c81a 202-205
+  s_f193227df3df34::t_f2e130534a4404 1-201,206-228
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_f193227df3df34::t_e3ef6ff234614b 101-105,378-380
+  s_f193227df3df34::t_7efa7bc2089930 61,100,106-111,316-320,323-344,346-359,371-377,381-383
+  s_f193227df3df34::t_52ac0e1120636c 360-370
+  s_f193227df3df34::t_31bbff15b7c715 345
+  s_f193227df3df34::t_c500b26e33defa 321-322
+app/(timeline)/[actor]/getProfileData.merged.test.ts
+  s_f193227df3df34::t_4b256c9c980f95 8,12,166-167,171-180,182-183,185-193,196-219
+  s_f193227df3df34::t_12c1cda1b095f4 220
+lib/components/posts/status-thread.tsx
+  s_f193227df3df34::t_34f002e0bdef41 79-82,159,680,691,1125-1128
+  s_f193227df3df34::t_ae06bd6e4eaec1 1129-1130
+lib/components/posts/status-thread.test.tsx
+  s_f193227df3df34::t_4b58124c284d47 225-251
+app/api/v1/accounts/[id]/statuses/mergedProfile.test.ts
+  s_f193227df3df34::t_e3ef6ff234614b 331-336
+  s_f193227df3df34::t_175903d238f449 7,10-11,264,266,269,274-280,283-330,337-341
+  s_f193227df3df34::t_be4f30d255b117 342
+app/api/v1/accounts/[id]/media/mergedProfile.test.ts
+  s_f193227df3df34::t_1f2701e155c7ab 7,10-11,175,179,183-192,194-214
+lib/services/statusAccess.test.ts
+  s_f193227df3df34::t_5204b27caccd42 490-510
+  s_f193227df3df34::t_e322d2376fdae7 163-217,222,224,228-253
+  s_f193227df3df34::t_e3ef6ff234614b 218-221,223,225-227
+lib/database/domains/status/statusReadableSql.test.ts
+  s_f193227df3df34::t_ef789a0b2752c2 626-629,680,693
+  s_f193227df3df34::t_bb79472d7e6366 5,572-625,630-679,681-692,694-697
+lib/services/bluesky/hostedPublic.ts
+  s_f193227df3df34::t_2aa1f7ef786855 1-38
+lib/services/federation/hostedBlueskyFederation.test.ts
+  s_f193227df3df34::t_58d9d1d9891154 1-113
+app/api/v1/accounts/[id]/media/route.ts
+  s_f193227df3df34::t_0f2b32af6597e8 3,68-75
+app/(timeline)/[actor]/[status]/page.tsx
+  s_f193227df3df34::t_73bf23d39c8596 345-356,560-563
+  s_f193227df3df34::t_34f002e0bdef41 205-207,477,509-521,870-874
+app/(timeline)/[actor]/(profile)/page.tsx
+  s_f193227df3df34::t_a20d9ec71a09bb 74-75,106,115-121
+  s_f193227df3df34::t_945f1d4ea06ad4 122-124
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_0054ed5cd2416b 438-439
+  s_f193227df3df34::t_19e78dcdba66e6 293-295,313-314,324-325
+lib/database/publiclyReadableStatusQueryShape.test.ts
+  s_f193227df3df34::t_e3ef6ff234614b 102
+  s_f193227df3df34::t_401899e6a1e63f 119-120
+  s_f193227df3df34::t_2ee1b27074b4e9 116-118,121-129
+  s_f193227df3df34::t_b69a9490af5f8a 103-115
+lib/services/profiles/mergedProfile.ts
+  s_f193227df3df34::t_085015cd03b0b3 106,134-135,235-236
+  s_f193227df3df34::t_750ab142e81132 9,32-37,44,49-61,68-69,76
+app/(timeline)/[actor]/FollowListPage.tsx
+  s_f193227df3df34::t_120eb83c5637ee 151-152,210-212,260-287,376-383
+  s_f193227df3df34::t_29d68b69028c84 237
+lib/database/kysely/visibility/actorVisible.ts
+  s_f193227df3df34::t_2f665447b90e9a 5,17-19,50-54,79-84,86-88,175-181
+  s_f193227df3df34::t_9971059faef7d4 85
+lib/database/domains/status/types.ts
+  s_f193227df3df34::t_592354a0100e1d 489-491
+lib/database/domains/status/hydration.ts
+  s_f193227df3df34::t_6fee3da6d8b0b8 805-807
+app/(timeline)/[actor]/getProfileData.test.ts
+  s_f193227df3df34::t_0054ed5cd2416b 3134-3135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc3f480f276bf4b55e874724bb10936f068140c2",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
