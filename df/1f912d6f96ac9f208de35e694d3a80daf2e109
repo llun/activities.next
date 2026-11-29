@@ -1,0 +1,28 @@
+lib/services/reactions/getStatusReactionList.ts
+  s_f193227df3df34::t_58e10b03e45696 37-39
+  s_f193227df3df34::t_cca4233d68d47e 6
+lib/services/mastodon/blueskyClientContract.test.ts
+  s_f193227df3df34::t_a08361435319f5 7-8,869-925
+  s_f193227df3df34::t_94b3365766d28e 926-927
+app/api/v1/statuses/[id]/favourited_by/route.ts
+  s_f193227df3df34::t_174dad3199d164 9
+  s_f193227df3df34::t_58e10b03e45696 69-74
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_4371bcfc47665a 1520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df1f912d6f96ac9f208de35e694d3a80daf2e109",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
