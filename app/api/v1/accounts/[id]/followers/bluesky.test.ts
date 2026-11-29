@@ -220,6 +220,26 @@ describe('Bluesky followers and following in the Mastodon API', () => {
     })
   })
 
+  it('serves the stored rows, as before, for a suspended hosted account', async () => {
+    await db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', maya.actorId)
+      .execute()
+    try {
+      const response = await request(getFollowers, 'followers')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual([])
+      expect(getPublicGraphPage).not.toHaveBeenCalled()
+    } finally {
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: null })
+        .where('id', '=', maya.actorId)
+        .execute()
+    }
+  })
+
   it('makes no AppView call for a signed-out request', async () => {
     mockGetServerSession.mockResolvedValue(null)
     const response = await request(getFollowers, 'followers')

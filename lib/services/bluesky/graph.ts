@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
+import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
@@ -38,17 +39,26 @@ export const blueskyDidOf = (actorId: string) => {
 /**
  * Whether `viewer` may have this server read `target`'s lists from Bluesky:
  * a signed-in viewer, on a server that allows Bluesky, when the account is
- * hosted here (its row belongs to an account) or the viewer has a linked
- * Bluesky account. A signed-out visitor never does.
+ * hosted here (its row belongs to an account) and its repo is effectively
+ * active (not suspended, disabled, turned off or being deleted, the merged
+ * profile included), or the viewer has a linked Bluesky account. A
+ * signed-out visitor never does. Refused, the caller shows what it showed
+ * before: the stored rows (API) or the list as unavailable (web).
  */
 export const canReadBlueskyGraph = async (
   database: Database,
   viewer: Actor | null,
   target: Actor
 ): Promise<boolean> => {
-  if (!viewer || !blueskyDidOf(target.id)) return false
-  if (target.account) return isBlueskyAllowed(database)
-  return hasLinkedAccount(database, viewer)
+  const did = blueskyDidOf(target.id)
+  if (!viewer || !did) return false
+  if (!target.account) return hasLinkedAccount(database, viewer)
+  const repo = await database.getPdsRepo({ did })
+  if (!repo) return false
+  return (
+    (await getEffectivePdsRepoStatus(database, repo)) === 'active' &&
+    (await isBlueskyAllowed(database))
+  )
 }
 
 export type BlueskyGraphPage =
@@ -58,7 +68,7 @@ export type BlueskyGraphPage =
 
 /**
  * One page of `target`'s list, for a viewer `canReadBlueskyGraph` allowed,
- * within that viewer's budget of 30 reads per 15 minutes. `actorIds` are the
+ * within the viewer's account's budget of 30 reads per 15 minutes. `actorIds` are the
  * stored rows, in the AppView's order. A failed AppView read is `unavailable`,
  * never an empty page.
  */
@@ -79,9 +89,10 @@ export const getBlueskyGraphPage = async (
 ): Promise<BlueskyGraphPage> => {
   const did = blueskyDidOf(target.id)
   if (!did) return { status: 'unavailable' }
+  // Per account, so its profiles share one budget.
   const viewerDigest = crypto
     .createHash('sha256')
-    .update(viewer.id)
+    .update(viewer.account?.id ?? viewer.id)
     .digest('hex')
   const budget = await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-graph-viewer:${viewerDigest}`,

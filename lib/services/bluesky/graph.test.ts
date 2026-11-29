@@ -8,21 +8,17 @@ import {
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
+import { seedMergedBlueskyProfile } from '@/lib/stub/mergedBlueskyProfile'
 import type { Actor } from '@/lib/types/domain/actor'
 
 vi.mock('@/lib/services/bluesky/appview', () => ({
   getPublicGraphPage: vi.fn()
 }))
 
-const HOSTED_DID = `did:plc:${'h'.repeat(24)}`
 const REMOTE_DID = `did:plc:${'r'.repeat(24)}`
 const LINKED_DID = `did:plc:${'l'.repeat(24)}`
 const linked = { id: 'https://example.com/users/noor' } as Actor
 const unlinked = { id: 'https://example.com/users/sam' } as Actor
-const hosted = {
-  id: blueskyActorId(HOSTED_DID),
-  account: { id: 'account-maya' }
-} as unknown as Actor
 const remote = { id: blueskyActorId(REMOTE_DID) } as Actor
 
 const profileView = (name: string) => ({
@@ -33,11 +29,18 @@ const profileView = (name: string) => ({
 
 describe('Bluesky followers and following', () => {
   const testDb = createTestDatabase()
-  const { database } = testDb
+  const { database, db } = testDb
+  // Maya's Bluesky account, hosted here and merged with her profile.
+  let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
+  let hosted: Actor
+  let HOSTED_DID: string
 
   beforeAll(async () => {
     await testDb.prepare()
     await database.migrate()
+    maya = await seedMergedBlueskyProfile(database, db, { username: 'maya' })
+    hosted = (await database.getActorFromId({ id: maya.blueskyActorId }))!
+    HOSTED_DID = maya.did
     await database.saveBlueskyAccount({
       actorId: linked.id,
       did: LINKED_DID,
@@ -57,18 +60,64 @@ describe('Bluesky followers and following', () => {
   })
 
   it.each([
-    ['a signed-out visitor, hosted account', null, hosted, false],
-    ['an unlinked viewer, hosted account', unlinked, hosted, true],
-    ['an unlinked viewer, account elsewhere', unlinked, remote, false],
-    ['a linked viewer, account elsewhere', linked, remote, true],
-    [
-      'a linked viewer, not a Bluesky id',
-      linked,
-      { id: 'https://example.com/users/maya' } as Actor,
-      false
-    ]
-  ])('decides who may read: %s', async (_name, viewer, target, allowed) => {
-    expect(await canReadBlueskyGraph(database, viewer, target)).toBe(allowed)
+    ['a signed-out visitor, hosted account', null, 'hosted', false],
+    ['an unlinked viewer, hosted account', unlinked, 'hosted', true],
+    ['an unlinked viewer, account elsewhere', unlinked, 'remote', false],
+    ['a linked viewer, account elsewhere', linked, 'remote', true],
+    ['a linked viewer, not a Bluesky id', linked, 'profile', false]
+  ] as const)(
+    'decides who may read: %s',
+    async (_name, viewer, targetName, allowed) => {
+      const target = {
+        hosted,
+        remote,
+        profile: { id: maya.actorId } as Actor
+      }[targetName]
+      expect(await canReadBlueskyGraph(database, viewer, target)).toBe(allowed)
+    }
+  )
+
+  it.each([
+    ['the profile is suspended', 'profile'],
+    ['the Bluesky actor is suspended', 'bluesky']
+  ] as const)(
+    'reads nothing for a hosted account when %s',
+    async (_name, which) => {
+      const id = which === 'profile' ? maya.actorId : maya.blueskyActorId
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: new Date() })
+        .where('id', '=', id)
+        .execute()
+      try {
+        expect(await canReadBlueskyGraph(database, unlinked, hosted)).toBe(
+          false
+        )
+      } finally {
+        await db
+          .updateTable('actors')
+          .set({ suspendedAt: null })
+          .where('id', '=', id)
+          .execute()
+      }
+    }
+  )
+
+  it('reads nothing for a hosted account whose repo is turned off', async () => {
+    await db
+      .updateTable('pds_repos')
+      .set({ status: 'deactivated' })
+      .where('did', '=', maya.did)
+      .execute()
+    try {
+      expect(await canReadBlueskyGraph(database, unlinked, hosted)).toBe(false)
+    } finally {
+      await db
+        .updateTable('pds_repos')
+        .set({ status: 'active' })
+        .where('did', '=', maya.did)
+        .execute()
+    }
   })
 
   it('stores each listed account, in order, with a publicId', async () => {
@@ -143,9 +192,40 @@ describe('Bluesky followers and following', () => {
     )
   })
 
+  it("shares one budget across an account's profiles", async () => {
+    const first = {
+      id: 'https://example.com/users/lena',
+      account: { id: 'account-lena' }
+    } as unknown as Actor
+    const second = {
+      id: 'https://example.com/users/lena-photos',
+      account: { id: 'account-lena' }
+    } as unknown as Actor
+    vi.mocked(getPublicGraphPage).mockResolvedValue({
+      profiles: [],
+      cursor: null
+    })
+    const read = (viewer: Actor) =>
+      getBlueskyGraphPage(database, viewer, {
+        target: hosted,
+        direction: 'followers',
+        limit: 50
+      })
+    for (
+      let index = 0;
+      index < BLUESKY_GRAPH_VIEWER_RATE_LIMIT.limit;
+      index += 1
+    ) {
+      expect((await read(index % 2 === 0 ? first : second)).status).toBe('ok')
+    }
+    expect(await read(first)).toEqual({ status: 'rate-limited' })
+    expect(await read(second)).toEqual({ status: 'rate-limited' })
+  })
+
   describe('the list cursor', () => {
+    const LIST_DID = `did:plc:${'h'.repeat(24)}`
     const issued = encodeBlueskyGraphCursor({
-      did: HOSTED_DID,
+      did: LIST_DID,
       direction: 'followers',
       cursor: 'appview-cursor'
     })
@@ -153,7 +233,7 @@ describe('Bluesky followers and following', () => {
     it('carries the AppView cursor back for the list it was issued for', () => {
       expect(
         decodeBlueskyGraphCursor(issued, {
-          did: HOSTED_DID,
+          did: LIST_DID,
           direction: 'followers'
         })
       ).toBe('appview-cursor')
@@ -161,7 +241,7 @@ describe('Bluesky followers and following', () => {
 
     it.each([
       ['another account', { did: REMOTE_DID, direction: 'followers' }],
-      ['the other list', { did: HOSTED_DID, direction: 'following' }]
+      ['the other list', { did: LIST_DID, direction: 'following' }]
     ] as const)('is refused on %s', (_name, expected) => {
       expect(decodeBlueskyGraphCursor(issued, expected)).toBeNull()
     })
@@ -171,7 +251,7 @@ describe('Bluesky followers and following', () => {
       (value) => {
         expect(
           decodeBlueskyGraphCursor(value, {
-            did: HOSTED_DID,
+            did: LIST_DID,
             direction: 'followers'
           })
         ).toBeNull()
