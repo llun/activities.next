@@ -1,0 +1,27 @@
+lib/services/bluesky/nativeCopies.ts
+  s_f193227df3df34::t_b1bb94ab9025c3 84-89,94,104,142-146,199-201,216
+lib/services/bluesky/nativeCopies.test.ts
+  s_f193227df3df34::t_5180067356b8cb 400-404,408-410,412-413,416,419-422,426,436
+lib/database/domains/bluesky/queries.ts
+  s_f193227df3df34::t_b1bb94ab9025c3 21,45-49,284-286,305-307
+lib/database/domains/bluesky/types.ts
+  s_f193227df3df34::t_b1bb94ab9025c3 41-43
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_ce27a4aeffc64f 1375,1429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31e25f246448beb582b8497e5c35a917b8d5020b",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
