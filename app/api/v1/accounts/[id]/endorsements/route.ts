@@ -85,7 +85,8 @@ export const GET = traceApiRoute(
       const accountsById = new Map(
         (
           await database.getMastodonActorsFromIds({
-            ids: ordered.map((e) => e.targetActorId)
+            ids: ordered.map((e) => e.targetActorId),
+            ...(currentActor ? { signedIn: true } : {})
           })
         ).map((account) => [account.url, account])
       )

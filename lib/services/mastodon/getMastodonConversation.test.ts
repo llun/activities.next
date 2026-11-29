@@ -170,7 +170,8 @@ describe('getMastodonConversation', () => {
 
     expect(database.getMastodonActorsFromIds).toHaveBeenCalledTimes(1)
     expect(database.getMastodonActorsFromIds).toHaveBeenCalledWith({
-      ids: ['https://llun.test/users/alice', 'https://llun.test/users/bob']
+      ids: ['https://llun.test/users/alice', 'https://llun.test/users/bob'],
+      signedIn: true
     })
     expect(accountsByActorId.get('https://llun.test/users/alice')).toEqual(
       accountByActorId.get('https://llun.test/users/alice')

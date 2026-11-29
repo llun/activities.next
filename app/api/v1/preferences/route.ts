@@ -16,7 +16,10 @@ export const GET = traceApiRoute(
     async (req, context) => {
       const { database, currentActor } = context
       const [account, settings] = await Promise.all([
-        database.getMastodonActorFromId({ id: currentActor.id }),
+        database.getMastodonActorFromId({
+          id: currentActor.id,
+          signedIn: true
+        }),
         database.getActorSettings({ actorId: currentActor.id })
       ])
       return apiResponse({

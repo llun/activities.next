@@ -5,6 +5,7 @@ import { GET as getAccount } from '@/app/api/v1/accounts/[id]/route'
 import { GET as getAccountStatuses } from '@/app/api/v1/accounts/[id]/statuses/route'
 import { GET as lookupAccount } from '@/app/api/v1/accounts/lookup/route'
 import { GET as getStatusContext } from '@/app/api/v1/statuses/[id]/context/route'
+import { GET as getFavouritedBy } from '@/app/api/v1/statuses/[id]/favourited_by/route'
 import { GET as getStatus } from '@/app/api/v1/statuses/[id]/route'
 import { GET as getStatusSource } from '@/app/api/v1/statuses/[id]/source/route'
 import { GET as getTimeline } from '@/app/api/v1/timelines/[timeline]/route'
@@ -815,6 +816,39 @@ describe('a merged profile in the Mastodon client API contract', () => {
   it('shows the field to a signed-in viewer on lookup and on a status account', async () => {
     expect(hasBlueskyField(await lookup())).toBe(true)
     expect(hasBlueskyField(await publicStatusAccount())).toBe(true)
+  })
+
+  const searchAccount = async () =>
+    (
+      (await (
+        await searchV2(
+          new NextRequest(
+            `https://llun.test/api/v2/search?q=${encodeURIComponent(`contractmaya@${TEST_DOMAIN}`)}&type=accounts`
+          ),
+          { params: Promise.resolve({}) }
+        )
+      ).json()) as { accounts: Mastodon.Account[] }
+    ).accounts.find((account) => account.url === maya.actorId)
+
+  it('shows the field the same way on v2 search and favourited_by for a signed-in viewer', async () => {
+    const statusId = `${maya.actorId}/statuses/fediverse-only`
+    await database.createLike({ actorId: maya.actorId, statusId })
+    const favouritedBy = (await (
+      await getFavouritedBy(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/favourited_by`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    ).json()) as Mastodon.Account[]
+    expect(hasBlueskyField(favouritedBy[0])).toBe(true)
+    const searched = await searchAccount()
+    expect(searched && hasBlueskyField(searched)).toBe(true)
+
+    mockGetServerSession.mockResolvedValue(null)
+    const signedOut = await searchAccount()
+    expect(signedOut).toBeDefined()
+    expect(hasBlueskyField(signedOut!)).toBe(false)
   })
 
   it('never shows the field to a signed-out caller', async () => {

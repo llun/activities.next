@@ -139,7 +139,8 @@ describe('messages page', () => {
     })
     expect(database.getMastodonActorsFromIds).toHaveBeenCalledTimes(1)
     expect(database.getMastodonActorsFromIds).toHaveBeenCalledWith({
-      ids: ['https://example.com/users/ada', 'https://example.com/users/bea']
+      ids: ['https://example.com/users/ada', 'https://example.com/users/bea'],
+      signedIn: true
     })
     expect(database.getMastodonActorFromId).not.toHaveBeenCalled()
     expect(element).toMatchObject({

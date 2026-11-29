@@ -488,7 +488,8 @@ describe('getListAccounts', () => {
       expect(getMastodonActors).toHaveBeenCalledTimes(1)
       expect(getMastodonActors).toHaveBeenCalledWith(
         db,
-        expected.map((index) => s.members[index - 1])
+        expected.map((index) => s.members[index - 1]),
+        { signedIn: true }
       )
       expect(page.prevMinId).toBe(s.ids[expected[0] - 1])
       expect(page.nextMaxId).toBe(s.ids[expected[expected.length - 1] - 1])

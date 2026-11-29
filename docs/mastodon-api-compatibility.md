@@ -501,11 +501,16 @@ a string>`, which returns an empty page, so that poller never detects new
   by the server (not in `source.fields`, not editable), so an app user can
   find the other half; the two stay separate accounts in apps (see A merged
   profile per network under [Linked Bluesky accounts](#linked-bluesky-accounts)).
-  Only a signed-in caller sees it, and nobody while either half is suspended:
-  it is an opt-in `signedIn` option of the Mastodon account reads (off by
-  default), passed by `GET /api/v1/accounts/:id`, `accounts/lookup`, account
-  search, v2 search, a status's `account`, the credential and profile routes
-  and the follow lists.
+  Only a signed-in caller sees it, and nobody while either half is suspended
+  or its account is disabled: it is an opt-in `signedIn` option of the
+  Mastodon account reads (off by default), passed by every route that serves
+  a verified viewer (accounts, lookup, search, statuses, notifications, follow
+  lists and requests, blocks, mutes, endorsements, favourited and reblogged
+  by, familiar followers, conversations, list members, suggestions, reports,
+  preferences and the credential routes). The public `GET /api/v1/accounts?id[]=`
+  batch reads no session, so it never carries the field (as it never lists a
+  Bluesky account), and neither do the directory, the instance contact
+  account and the admin account entities.
 
 - **`GET /api/v1/tags/:name` always includes `following` and `featuring`.**
   Mastodon omits these optional `Tag` fields for unauthorized tokens;

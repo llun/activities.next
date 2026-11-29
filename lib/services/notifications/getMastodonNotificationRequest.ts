@@ -21,7 +21,8 @@ export const getMastodonNotificationRequest = async (
   currentActorId?: string
 ): Promise<MastodonNotificationRequest | null> => {
   const account = await database.getMastodonActorFromId({
-    id: request.sourceActorId
+    id: request.sourceActorId,
+    signedIn: true
   })
   if (!account) return null
 

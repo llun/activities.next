@@ -66,7 +66,8 @@ export const getStatusReactionList = async ({
   const requestedActorIds = [...new Set(reactors.map((r) => r.actorId))]
   const requestedActorIdSet = new Set(requestedActorIds)
   const accounts = await database.getMastodonActorsFromIds({
-    ids: requestedActorIds
+    ids: requestedActorIds,
+    ...(currentActor ? { signedIn: true } : {})
   })
   // Key by `uri`, the ActivityPub actor id — the same value the lookup was made
   // with. `url` is a profile URL (`/@name`) on some actors and `id` is an

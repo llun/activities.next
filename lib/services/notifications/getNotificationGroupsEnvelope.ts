@@ -59,7 +59,8 @@ const resolveAccounts = async (
   actorIds: string[]
 ): Promise<Mastodon.Account[]> => {
   if (actorIds.length === 0) return []
-  return database.getMastodonActorsFromIds({ ids: actorIds })
+  // Notifications are a signed-in viewer's own.
+  return database.getMastodonActorsFromIds({ ids: actorIds, signedIn: true })
 }
 
 const resolveStatuses = async (
