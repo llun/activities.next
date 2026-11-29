@@ -4,6 +4,8 @@ import { NextRequest } from 'next/server'
 import { GET as getAccount } from '@/app/api/v1/accounts/[id]/route'
 import { GET as getAccountStatuses } from '@/app/api/v1/accounts/[id]/statuses/route'
 import { GET as lookupAccount } from '@/app/api/v1/accounts/lookup/route'
+import { GET as getStatusReactionsByEmoji } from '@/app/api/v1/pleroma/statuses/[id]/reactions/[emoji]/route'
+import { GET as getStatusReactions } from '@/app/api/v1/pleroma/statuses/[id]/reactions/route'
 import { GET as getStatusContext } from '@/app/api/v1/statuses/[id]/context/route'
 import { GET as getFavouritedBy } from '@/app/api/v1/statuses/[id]/favourited_by/route'
 import { GET as getStatus } from '@/app/api/v1/statuses/[id]/route'
@@ -861,6 +863,65 @@ describe('a merged profile in the Mastodon client API contract', () => {
     expect(hasBlueskyField(signedOut!)).toBe(true)
     await withHostedBlueskyState(db, maya, 'turned off', async () => {
       expect(hasBlueskyField((await searchAccount())!)).toBe(false)
+    })
+  })
+
+  it("lists a hosted Bluesky post's likers and reactors to signed-in callers only", async () => {
+    // Noor liked and reacted to the copy (through her own Bluesky account):
+    // listed signed out, that would tie her fediverse profile to it.
+    const noorId = `https://${TEST_DOMAIN}/users/noor`
+    await database.createLike({ actorId: noorId, statusId: copyId })
+    await database.createStatusReaction({
+      actorId: noorId,
+      statusId: copyId,
+      name: '👍'
+    })
+    const id = urlToId(copyId)
+    const read = async () => ({
+      likers: (
+        await getFavouritedBy(
+          new NextRequest(
+            `https://llun.test/api/v1/statuses/${id}/favourited_by`
+          ),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status,
+      reactions: (
+        await getStatusReactions(
+          new NextRequest(
+            `https://llun.test/api/v1/pleroma/statuses/${id}/reactions`
+          ),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status,
+      reactors: (
+        await getStatusReactionsByEmoji(
+          new NextRequest(
+            `https://llun.test/api/v1/pleroma/statuses/${id}/reactions/${encodeURIComponent('👍')}`
+          ),
+          { params: Promise.resolve({ id, emoji: '👍' }) }
+        )
+      ).status,
+      post: (
+        await getStatus(
+          new NextRequest(`https://llun.test/api/v1/statuses/${id}`),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status
+    })
+    expect(await read()).toEqual({
+      likers: 200,
+      reactions: 200,
+      reactors: 200,
+      post: 200
+    })
+    mockGetServerSession.mockResolvedValue(null)
+    // The post itself is shown signed out; who liked or reacted is not.
+    expect(await read()).toEqual({
+      likers: 404,
+      reactions: 404,
+      reactors: 404,
+      post: 200
     })
   })
 
