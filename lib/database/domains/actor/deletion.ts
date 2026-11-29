@@ -664,6 +664,35 @@ export const deleteActorData = async (
       .executeTakeFirst()
     const blueskyOwnerIds = merge ? [actorId, merge.blueskyActorId] : [actorId]
 
+    // While linked, the Bluesky actor of an outside account's DID answers with
+    // this profile's suspension and silence (getModerationStatesForActors).
+    // Unlinking here would lift them, so a suspended or silenced profile
+    // leaves them on that Bluesky actor, where it has none of its own.
+    const outsideLink = await trx
+      .selectFrom('bluesky_accounts')
+      .innerJoin('actors', 'actors.id', 'bluesky_accounts.actorId')
+      .select([
+        'bluesky_accounts.did',
+        'actors.suspendedAt',
+        'actors.silencedAt'
+      ])
+      .where('bluesky_accounts.actorId', '=', actorId)
+      .where('bluesky_accounts.authType', '!=', 'hosted')
+      .executeTakeFirst()
+    if (outsideLink) {
+      for (const field of ['suspendedAt', 'silencedAt'] as const) {
+        const value = outsideLink[field]
+        if (value === null || value === undefined) continue
+        await trx
+          .updateTable('actors')
+          .set({ [field]: value })
+          .where('id', '=', `${BLUESKY_PROFILE_PREFIX}${outsideLink.did}`)
+          .where('network', '=', 'bluesky')
+          .where(field, 'is', null)
+          .execute()
+      }
+    }
+
     // Unlink this actor's Bluesky account and drop its stored session
     await trx
       .deleteFrom('bluesky_sessions')

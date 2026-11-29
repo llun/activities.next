@@ -499,6 +499,46 @@ describe('Home groups a post and its Bluesky copy', () => {
     ).toEqual([])
   })
 
+  it('keeps a purged suspended profile’s Bluesky posts out of Home, and a purge of an unmoderated profile changes nothing', async () => {
+    const bluesky = async (actorId: string) =>
+      db
+        .selectFrom('actors')
+        .select(['suspendedAt', 'silencedAt', 'sensitizedAt'])
+        .where('id', '=', actorId)
+        .executeTakeFirstOrThrow()
+
+    const suspended = await seed({ linked: true })
+    const kept = await suspended.blueskyPost('3kpurged', 'B', BASE + 1000)
+    await suspended.addToHome(suspended.noor, kept, BASE + 1000)
+    await database.setActorSuspended({
+      actorId: suspended.maya,
+      suspended: true
+    })
+    await database.setActorSilenced({ actorId: suspended.maya, silenced: true })
+    expect(ids((await readHome(suspended.noor)).statuses)).toEqual([])
+    await database.deleteActorData({ actorId: suspended.maya })
+    expect(
+      await database.getBlueskyAccountByDid({ did: suspended.did })
+    ).toBeNull()
+    expect(await bluesky(suspended.bluesky)).toMatchObject({
+      suspendedAt: expect.anything(),
+      silencedAt: expect.anything(),
+      sensitizedAt: null
+    })
+    expect(ids((await readHome(suspended.noor)).statuses)).toEqual([])
+
+    const plain = await seed({ linked: true })
+    const shown = await plain.blueskyPost('3kplainpurge', 'B', BASE + 1000)
+    await plain.addToHome(plain.noor, shown, BASE + 1000)
+    await database.deleteActorData({ actorId: plain.maya })
+    expect(await bluesky(plain.bluesky)).toEqual({
+      suspendedAt: null,
+      silencedAt: null,
+      sensitizedAt: null
+    })
+    expect(ids((await readHome(plain.noor)).statuses)).toEqual([shown])
+  })
+
   it('shows the two halves apart after a split, and as one again after a merge', async () => {
     const s = await seed()
     const { p, q } = await s.pair('3ksplit', 'Split', BASE + 1000)
