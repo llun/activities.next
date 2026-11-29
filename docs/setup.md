@@ -496,15 +496,20 @@ The owner can move a hosted account to another PDS from the same card. They ente
 
 #### Upgrading hosted Bluesky accounts to account-owned identities
 
-The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification. The previous image keeps serving while `yarn migrate` runs, so deploy it only after the release that adds `bluesky_profile_merges` (and reads both shapes) is live on every instance. On an instance with hosted accounts:
+The `migrate_hosted_bluesky_ownership` migration moves every live hosted account from its fediverse profile to the Bluesky actor row of its DID, which then carries the profile's account and is joined to the profile by a `bluesky_profile_merges` row (see [Who a hosted account belongs to](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). It changes no repo content, signing key, PLC identity, `publicId`, post, Home row or notification. Upgrade from the release that adds `bluesky_profile_merges` (it reads both shapes), never from an older one.
+
+That previous release still writes the old shape: its profile deletion and hosted-account delete look the account up under the profile, so on migrated data its deletion would leave the Bluesky actor's live repo behind for good and its delete would leave a stale merge row, and a write that lands while `yarn migrate` runs can be stranded or make the migration fail. So the previous image must not act on the data while, or after, the migration runs. Run the snapshot script from the new release's code. On an instance with hosted accounts:
 
 1. Take a database backup.
-2. Make sure no Bluesky cross-post is pending (no `bluesky_crossposts` row in state `pending`, and no queued cross-post job).
-3. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
-4. Deploy and run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
-5. Save the snapshot again as `after.json` and `diff before.json after.json`: only `ownership` and, for a Bluesky actor row the migration created, `blueskyActorPublicId` may change.
+2. Stop the previous image, or at least its queue worker and the actor-deletion sweep, together with everything that acts on the hosted accounts: Home and notification syncs, cross-posts, app sign-ins and app writes.
+3. Make sure no Bluesky cross-post is queued (no `bluesky_crossposts` row in state `pending`, and no queued cross-post job).
+4. Save the snapshot: `node scripts/run.cjs scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json` (read-only; see [Hosted Bluesky Identity Snapshot](maintenance.md#hosted-bluesky-identity-snapshot)). Review it before going on.
+5. Run `yarn migrate`. It prints one line per moved DID and per skipped repo with the reason.
+6. Save the snapshot again as `after.json` and `diff before.json after.json`. Only `ownership` (`profile` → `bluesky`, or `bluesky-no-account-row` for an account whose row was never written, which the Settings card writes later) and, for a Bluesky actor row the migration created, `blueskyActorPublicId` (`null` → an id) may change. Anything that still ran between the two snapshots shows up as well: `lastSyncedAt` and `notificationsSeenAt`, the `home` and `notifications` digests, the `pds_*` counts, `maxEventSeq`, `rootCid` and `rev`.
+7. Start the new release.
+8. Run `yarn search:reindex`: the migration writes no search document for the Bluesky actor rows it creates, nor for a row that gave up its handle to one of them.
 
-Rolling the image back to the previous release needs no data change. To go back further, run `yarn migrate:down` twice first: once to move the accounts back to their profiles (created Bluesky actor rows stay, without an account), then to drop the empty `bluesky_profile_merges` table.
+To roll back, run `yarn migrate:down` with the new release before starting the previous image. It moves every merged account back to its profile, including accounts created since; the Bluesky actor rows it created stay, without an account, and a row that gave up its handle keeps its DID as username until a sync stores its profile again. To go back past the release that added `bluesky_profile_merges`, run `yarn migrate:down` a second time to drop the empty table.
 
 ### Public Endpoint Protection
 
