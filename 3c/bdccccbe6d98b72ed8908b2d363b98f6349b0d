@@ -1,0 +1,23 @@
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_8873984643bff6 1454
+lib/database/domains/moderation/hostedOwnerShapes.test.ts
+  s_f193227df3df34::t_9a637dbbbd7046 263,283-299,301-304,315
+lib/database/domains/moderation/queries.ts
+  s_f193227df3df34::t_8a27ea1d1ec4da 288-293,295-298,305-320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3cbdccccbe6d98b72ed8908b2d363b98f6349b0d",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
