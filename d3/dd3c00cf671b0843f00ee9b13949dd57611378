@@ -1,0 +1,21 @@
+app/(timeline)/admin/domains/page.test.tsx
+  s_f193227df3df34::t_8e29f2d12b8bee 1-80
+app/(timeline)/admin/domains/page.tsx
+  s_f193227df3df34::t_2e9a73cf0ecd3d 38-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3dd3c00cf671b0843f00ee9b13949dd57611378",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
