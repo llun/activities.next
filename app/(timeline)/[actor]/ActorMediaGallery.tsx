@@ -9,6 +9,7 @@ import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { Media } from '@/lib/components/posts/media'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
+import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import { Attachment, isVisualAttachment } from '@/lib/types/domain/attachment'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
@@ -28,6 +29,8 @@ interface Props {
   isPixelfed?: boolean
   isMediaOnly?: boolean
   className?: string
+  /** A merged profile's network, which Load more pages through. */
+  network?: ProfileNetwork
 }
 
 export const ActorMediaGallery: FC<Props> = ({
@@ -36,7 +39,8 @@ export const ActorMediaGallery: FC<Props> = ({
   statuses,
   isPixelfed = false,
   isMediaOnly = false,
-  className
+  className,
+  network
 }) => {
   const isMediaGrid = isPixelfed || isMediaOnly
   const [modalIndex, setModalIndex] = useState<number | null>(null)
@@ -82,7 +86,8 @@ export const ActorMediaGallery: FC<Props> = ({
       const newAttachments = await getActorMedia({
         actorId,
         maxCreatedAt,
-        limit: 25
+        limit: 25,
+        network
       })
       setAttachments([...attachments, ...newAttachments])
       setHasMore(newAttachments.length >= 25)

@@ -18,6 +18,11 @@ interface ProfileRelationshipActionsProps {
   relationship: MastodonRelationship | null
   /** The profile has moved: it no longer takes new followers. */
   targetMoved?: boolean
+  /**
+   * Why this viewer cannot follow the target from here (a Bluesky account
+   * without a linked one): Follow is disabled with this line under it.
+   */
+  followDisabledReason?: string
 }
 
 export const isBlockedRelationship = (
@@ -33,6 +38,8 @@ const FollowTurnedOff: FC = () => (
   </Button>
 )
 
+const FOLLOW_UNAVAILABLE_REASON_ID = 'follow-unavailable-reason'
+
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
 > = ({
@@ -41,7 +48,8 @@ export const ProfileRelationshipActions: FC<
   targetHandle,
   isLoggedIn,
   relationship,
-  targetMoved
+  targetMoved,
+  followDisabledReason
 }) => {
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
@@ -70,15 +78,31 @@ export const ProfileRelationshipActions: FC<
   const followTurnedOff =
     Boolean(targetMoved) &&
     !(relationship?.following || relationship?.requested)
+  const followUnavailable =
+    Boolean(followDisabledReason) &&
+    !isBlockedRelationship(relationship) &&
+    !(relationship?.following || relationship?.requested)
 
-  return (
+  const row = (
     <div
-      className={cn('flex shrink-0 flex-wrap gap-2 sm:flex-nowrap', className)}
+      className={cn(
+        'flex shrink-0 flex-wrap gap-2 sm:flex-nowrap',
+        !followUnavailable && className
+      )}
     >
       {!isBlockedRelationship(relationship) ? (
         <>
           {followTurnedOff ? (
             <FollowTurnedOff />
+          ) : followUnavailable ? (
+            <Button
+              type="button"
+              disabled
+              aria-describedby={FOLLOW_UNAVAILABLE_REASON_ID}
+              className="flex-shrink-0"
+            >
+              Follow
+            </Button>
           ) : (
             <FollowAction
               key={`follow-${targetActorId}`}
@@ -101,6 +125,24 @@ export const ProfileRelationshipActions: FC<
         isLoggedIn={isLoggedIn}
         initialRelationship={relationship}
       />
+    </div>
+  )
+  if (!followUnavailable) return row
+  // The reason sits under the whole row, ending where the row ends.
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 flex-col items-start gap-1 sm:items-end',
+        className
+      )}
+    >
+      {row}
+      <p
+        id={FOLLOW_UNAVAILABLE_REASON_ID}
+        className="text-xs text-muted-foreground sm:text-right"
+      >
+        {followDisabledReason}
+      </p>
     </div>
   )
 }

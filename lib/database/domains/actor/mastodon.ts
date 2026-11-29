@@ -11,18 +11,71 @@ import {
 import type {
   GetActorFromIdParams,
   GetActorsFromIdsParams,
-  GetLocalActorsParams
+  GetLocalActorsParams,
+  MastodonAccountOptions
 } from '@/lib/database/domains/actor/types'
+import { validMerges } from '@/lib/database/domains/blueskyAccount/owner'
 import type { Db } from '@/lib/database/kysely'
+import { selectInChunks } from '@/lib/database/kysely/inList'
 import type { Mastodon } from '@/lib/types/activitypub'
 import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { escapeHtml } from '@/lib/utils/text/escapeHtml'
+
+// A local profile merged with a hosted Bluesky account shows that account to
+// a signed-in viewer's Mastodon app as one more profile field, added here
+// while the merge lasts, neither half is suspended and the account is not
+// disabled (the rule getMergedBlueskyActor follows): it is not one of the
+// owner's fields and not in `source.fields`. Signed out, the merge is not
+// shown (as on the web), so the field is opt-in and off by default.
+const getMergedBlueskyFields = async (
+  db: Db,
+  sqlActors: Iterable<{
+    id: string
+    privateKey?: string | null
+    suspendedAt?: unknown
+  }>
+): Promise<Map<string, Mastodon.Account['fields'][number]>> => {
+  const profileIds = [...sqlActors]
+    .filter((actor) => Boolean(actor.privateKey) && !actor.suspendedAt)
+    .map((actor) => actor.id)
+  if (profileIds.length === 0) return new Map()
+  const rows = await selectInChunks(
+    db,
+    profileIds,
+    (chunk) =>
+      validMerges(db)
+        .select([
+          'bluesky_profile_merges.apActorId as profileId',
+          'mergeOwner.username as handle'
+        ])
+        .innerJoin('accounts', 'accounts.id', 'mergeProfile.accountId')
+        .where('bluesky_profile_merges.apActorId', 'in', chunk)
+        .where('mergeProfile.suspendedAt', 'is', null)
+        .where('mergeOwner.suspendedAt', 'is', null)
+        .where('accounts.disabledAt', 'is', null)
+        .execute(),
+    // validMerges binds a few literals of its own.
+    5
+  )
+  return new Map(
+    rows.map((row) => [
+      row.profileId,
+      {
+        name: 'Bluesky',
+        value: escapeHtml(`@${row.handle}`),
+        verified_at: null
+      }
+    ])
+  )
+}
 
 // One Account per requested id that has an actor row, in request order. A
 // repeated id yields its Account again.
 export const getMastodonActors = async (
   db: Db,
-  actorIds: string[]
+  actorIds: string[],
+  { signedIn = false }: MastodonAccountOptions = {}
 ): Promise<Mastodon.Account[]> => {
   const uniqueActorIds = [...new Set(actorIds)]
   if (uniqueActorIds.length === 0) return []
@@ -71,9 +124,14 @@ export const getMastodonActors = async (
     targetSqlActorById.set(row.id, asSQLActor(row))
   }
 
-  const countersByActorId = await getActorCountersByActorId(db, [
-    ...sqlActorById.keys(),
-    ...extraTargetRows.map((row) => row.id)
+  const [countersByActorId, mergedBlueskyFields] = await Promise.all([
+    getActorCountersByActorId(db, [
+      ...sqlActorById.keys(),
+      ...extraTargetRows.map((row) => row.id)
+    ]),
+    signedIn
+      ? getMergedBlueskyFields(db, sqlActorById.values())
+      : new Map<string, Mastodon.Account['fields'][number]>()
   ])
   const movedAccountById = new Map(
     [...new Set(movedToById.values())].flatMap((targetId) => {
@@ -101,27 +159,34 @@ export const getMastodonActors = async (
   return actorIds.flatMap((id) => {
     const sqlActor = sqlActorById.get(id)
     if (!sqlActor) return []
-    return getMastodonAccountFromSQLActor(
+    const account = getMastodonAccountFromSQLActor(
       sqlActor,
       countersByActorId.get(id) ?? EMPTY_ACTOR_COUNTERS,
       movedAccountById.get(movedToById.get(id) ?? '')
     )
+    const blueskyField = mergedBlueskyFields.get(id)
+    return blueskyField
+      ? { ...account, fields: [...account.fields, blueskyField] }
+      : account
   })
 }
 
 export const getMastodonActor = async (
   db: Db,
-  actorId: string
+  actorId: string,
+  options?: MastodonAccountOptions
 ): Promise<Mastodon.Account | null> =>
-  (await getMastodonActors(db, [actorId]))[0] ?? null
+  (await getMastodonActors(db, [actorId], options))[0] ?? null
 
-export const getMastodonActorFromId = (db: Db, { id }: GetActorFromIdParams) =>
-  getMastodonActor(db, id)
+export const getMastodonActorFromId = (
+  db: Db,
+  { id, signedIn }: GetActorFromIdParams & MastodonAccountOptions
+) => getMastodonActor(db, id, { signedIn })
 
 export const getMastodonActorsFromIds = (
   db: Db,
-  { ids }: GetActorsFromIdsParams
-) => getMastodonActors(db, ids)
+  { ids, signedIn }: GetActorsFromIdsParams & MastodonAccountOptions
+) => getMastodonActors(db, ids, { signedIn })
 
 export const getLocalMastodonActors = async (
   db: Db,

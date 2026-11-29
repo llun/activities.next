@@ -41,7 +41,8 @@ export const getSuggestionAccounts = async ({
 
   const candidateIds = candidates.map((candidate) => candidate.targetActorId)
   const accounts = await database.getMastodonActorsFromIds({
-    ids: candidateIds
+    ids: candidateIds,
+    signedIn: true
   })
   // Re-order by the ranked candidate list (the serializer's output order is
   // not guaranteed) and drop candidates it could not resolve.

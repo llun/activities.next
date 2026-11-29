@@ -86,9 +86,12 @@ export const GET = traceApiRoute(
       // Hydrate every familiar account across all targets in a single batch.
       const uniqueIds = [...new Set(perTarget.flatMap((t) => t.familiarIds))]
       const accountsById = new Map(
-        (await database.getMastodonActorsFromIds({ ids: uniqueIds })).map(
-          (account) => [account.url, account]
-        )
+        (
+          await database.getMastodonActorsFromIds({
+            ids: uniqueIds,
+            signedIn: true
+          })
+        ).map((account) => [account.url, account])
       )
 
       const results = perTarget.map((target) => ({

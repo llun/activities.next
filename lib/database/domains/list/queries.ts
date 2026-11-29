@@ -231,7 +231,9 @@ export const getListAccounts = async (
   if (ascending) rows.reverse()
   const accounts = await getMastodonActors(
     db,
-    rows.map((row) => row.targetActorId)
+    rows.map((row) => row.targetActorId),
+    // A list is its signed-in owner's.
+    { signedIn: true }
   )
   return {
     accounts,

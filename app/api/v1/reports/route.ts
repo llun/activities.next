@@ -126,7 +126,8 @@ export const POST = traceApiRoute(
         parsed.data.account_id
       )
       const targetAccount = await database.getMastodonActorFromId({
-        id: targetActorId
+        id: targetActorId,
+        signedIn: true
       })
       if (!targetAccount) {
         return apiResponse({

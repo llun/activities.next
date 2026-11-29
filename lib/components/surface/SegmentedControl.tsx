@@ -1,19 +1,19 @@
 'use client'
 
-import type { LucideIcon } from 'lucide-react'
-import Link from 'next/link'
-import { KeyboardEvent, ReactNode, useRef } from 'react'
+import { KeyboardEvent, useRef } from 'react'
 
 import { cn } from '@/lib/utils'
 
-export interface SegmentedControlItem {
-  value: string
-  label: ReactNode
-  icon?: LucideIcon
-  /** `asLinks` only: where the item goes. */
-  href?: string
-  disabled?: boolean
-}
+import {
+  SEGMENT_CLASS,
+  SIZE_CLASS,
+  type SegmentedControlItem,
+  SegmentedLinks,
+  TRACK_CLASS,
+  stateClass
+} from './SegmentedLinks'
+
+export type { SegmentedControlItem }
 
 interface BaseProps {
   items: ReadonlyArray<SegmentedControlItem>
@@ -27,6 +27,11 @@ interface BaseProps {
    * semantics.
    */
   asLinks?: boolean
+  /**
+   * `asLinks` only: `false` for links to a per-user dynamic route (a
+   * profile), which are not prefetched (see Link prefetching in feeds).
+   */
+  prefetch?: boolean
   /** `md` is a 44px touch target (the default); `sm` is 36px. */
   size?: 'sm' | 'md'
   className?: string
@@ -50,29 +55,6 @@ type Props = BaseProps &
       }
   )
 
-const TRACK_CLASS =
-  'bg-muted flex max-w-full p-1 gap-1 items-center sm:w-fit overflow-x-auto rounded-lg shadow-[inset_0_0_0_1px_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
-
-// The 4px track padding (`p-1`) creates equal 4px empty space around the
-// segment items on top, bottom, left, and right. The rounded-md segments (2px,
-// --radius-ctl) sit inside the track's square rounded-lg border (--radius, 0). The `after`
-// pseudo-element (`after:-inset-y-1 after:-inset-x-0.5 first:after:-left-1
-// last:after:-right-1`) expands the interactive hit area across the 4px track
-// padding and 4px gaps, guaranteeing the full 44px (`md`) / 36px (`sm`) touch
-// target and eliminating dead clicks in the padding and between segments.
-const SEGMENT_CLASS =
-  'relative flex flex-[1_1_auto] cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] aria-disabled:cursor-default aria-disabled:opacity-50 disabled:cursor-default disabled:opacity-50 sm:flex-none after:absolute after:-inset-y-1 after:-inset-x-0.5 first:after:-left-1 last:after:-right-1'
-
-const SIZE_CLASS = {
-  md: 'min-h-9 py-1.5',
-  sm: 'min-h-7 py-1 text-xs'
-} as const
-
-const stateClass = (active: boolean) =>
-  active
-    ? 'bg-primary text-primary-foreground shadow-[inset_0_-2px_0_var(--primary-edge)]'
-    : 'text-foreground hover:bg-accent'
-
 /**
  * One control for a range, a filter or a set of tabs: the Fitness calendar's
  * "Activities | Distance | Duration" track, with the active segment in the
@@ -86,6 +68,7 @@ export const SegmentedControl = ({
   value,
   onValueChange,
   asLinks = false,
+  prefetch,
   size = 'md',
   className,
   'aria-label': ariaLabel,
@@ -95,53 +78,16 @@ export const SegmentedControl = ({
 
   if (asLinks) {
     return (
-      <nav
+      <SegmentedLinks
+        items={items}
+        value={value}
+        onValueChange={onValueChange}
+        prefetch={prefetch}
+        size={size}
+        className={className}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className={cn(TRACK_CLASS, className)}
-      >
-        {items.map((item) => {
-          const active = item.value === value
-          const Icon = item.icon
-          const content = (
-            <>
-              {Icon ? <Icon aria-hidden="true" className="size-4" /> : null}
-              {item.label}
-            </>
-          )
-          const classes = cn(
-            SEGMENT_CLASS,
-            SIZE_CLASS[size],
-            stateClass(active)
-          )
-          return item.disabled || !item.href ? (
-            <span key={item.value} aria-disabled="true" className={classes}>
-              {content}
-            </span>
-          ) : (
-            <Link
-              key={item.value}
-              href={item.href}
-              aria-current={active ? 'page' : undefined}
-              className={classes}
-              onClick={(event) => {
-                if (
-                  event.button === 0 &&
-                  !event.defaultPrevented &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey
-                ) {
-                  onValueChange?.(item.value)
-                }
-              }}
-            >
-              {content}
-            </Link>
-          )
-        })}
-      </nav>
+      />
     )
   }
 

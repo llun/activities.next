@@ -122,7 +122,10 @@ export const GET = traceApiRoute(
 
       const accounts =
         orderedActorIds.length > 0
-          ? await database.getMastodonActorsFromIds({ ids: orderedActorIds })
+          ? await database.getMastodonActorsFromIds({
+              ids: orderedActorIds,
+              signedIn: true
+            })
           : []
 
       // Mirror the envelope: if no sampled account resolves (all deleted), the

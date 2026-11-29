@@ -8,7 +8,10 @@ import {
   BlueskySessionEndedError,
   getBlueskyAgent
 } from '@/lib/services/bluesky/agent'
-import { getPublicPosts } from '@/lib/services/bluesky/appview'
+import {
+  getPublicPosts,
+  getPublicProfile
+} from '@/lib/services/bluesky/appview'
 import { syncBlueskyNotifications } from '@/lib/services/bluesky/notifications'
 import {
   blueskyActorId,
@@ -26,7 +29,10 @@ vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/bluesky/agent')>()),
   getBlueskyAgent: vi.fn()
 }))
-vi.mock('@/lib/services/bluesky/appview', () => ({ getPublicPosts: vi.fn() }))
+vi.mock('@/lib/services/bluesky/appview', () => ({
+  getPublicPosts: vi.fn(),
+  getPublicProfile: vi.fn()
+}))
 vi.mock('@/lib/services/bluesky/notifications', () => ({
   syncBlueskyNotifications: vi.fn()
 }))
@@ -942,6 +948,48 @@ describe('syncBlueskyHome', () => {
       .set({ did: 'did:plc:reader' })
       .where('actorId', '=', actor.id)
       .execute()
+  })
+
+  it("refreshes the account's own stored Bluesky profile, so its counts stay current", async () => {
+    const ownDid = did('readerprofile')
+    const ownId = blueskyActorId(ownDid)
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ did: ownDid })
+      .where('actorId', '=', actor.id)
+      .execute()
+    await database.upsertBlueskyActor({
+      did: ownDid,
+      handle: 'readerprofile.bsky.social',
+      followersCount: 1
+    })
+    await testDb.db
+      .updateTable('actors')
+      .set({ updatedAt: new Date(Date.now() - 60 * 60_000) })
+      .where('id', '=', ownId)
+      .execute()
+    vi.mocked(getPublicProfile).mockResolvedValue({
+      did: ownDid,
+      handle: 'readerprofile.bsky.social',
+      followersCount: 54,
+      followsCount: 12,
+      postsCount: 30
+    })
+    get.mockResolvedValue({ feed: [] })
+    try {
+      await syncBlueskyHome(database, actor)
+      expect(getPublicProfile).toHaveBeenCalledWith(ownDid)
+      expect(await database.getActorFromId({ id: ownId })).toMatchObject({
+        followersCount: 54,
+        followingCount: 12
+      })
+    } finally {
+      await testDb.db
+        .updateTable('bluesky_accounts')
+        .set({ did: 'did:plc:reader' })
+        .where('actorId', '=', actor.id)
+        .execute()
+    }
   })
 
   it('leaves no syncError when notification sync stops on a relink', async () => {

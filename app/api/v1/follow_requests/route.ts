@@ -43,7 +43,10 @@ export const GET = traceApiRoute(
       const requesterIds = followRequests.map((follow) => follow.actorId)
       const hydratedAccounts =
         requesterIds.length > 0
-          ? await database.getMastodonActorsFromIds({ ids: requesterIds })
+          ? await database.getMastodonActorsFromIds({
+              ids: requesterIds,
+              signedIn: true
+            })
           : []
       const accountsByUrl = new Map(
         hydratedAccounts.map((account) => [account.url, account])

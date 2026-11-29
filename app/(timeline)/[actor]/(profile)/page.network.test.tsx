@@ -1,0 +1,249 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { render, screen, within } from '@testing-library/react'
+
+import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
+import { getRelationship } from '@/lib/services/accounts/relationship'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
+import type { Actor } from '@/lib/types/activitypub'
+import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+
+import Page from './page'
+
+const mockDatabase = {
+  getFeaturedTags: vi.fn().mockResolvedValue([]),
+  getActorSettings: vi.fn().mockResolvedValue(undefined),
+  getActorsForAccount: vi.fn().mockResolvedValue([]),
+  getActorFromId: vi.fn(),
+  getActorMigrations: vi.fn().mockResolvedValue([])
+}
+
+vi.mock('@/lib/config', () => ({
+  getConfig: () => ({ host: 'example.com', mediaStorage: null }),
+  getBaseURL: () => 'https://example.com'
+}))
+vi.mock('@/lib/database', () => ({ getDatabase: () => mockDatabase }))
+vi.mock('next/navigation', () => ({
+  notFound: vi.fn(),
+  usePathname: () => '/@maya@example.com'
+}))
+vi.mock('@/lib/services/auth/getSession', () => ({
+  getServerAuthSession: vi.fn()
+}))
+vi.mock('@/lib/utils/getActorFromSession', () => ({
+  getActorFromSession: vi.fn()
+}))
+vi.mock('@/lib/services/federation/domainPolicy', () => ({
+  isLocalFederationDomain: vi.fn().mockResolvedValue(true)
+}))
+vi.mock('@/app/(timeline)/[actor]/getProfileData', () => ({
+  getProfileData: vi.fn()
+}))
+vi.mock('@/lib/services/bluesky/profiles', () => ({
+  hasLinkedAccount: vi.fn()
+}))
+const mockActorTimelines = vi.fn()
+vi.mock('@/app/(timeline)/[actor]/ActorTimelines', () => ({
+  ActorTimelines: (props: unknown) => {
+    mockActorTimelines(props)
+    return <div data-testid="actor-timelines" />
+  }
+}))
+vi.mock('@/app/(timeline)/[actor]/ProfileHeaderImage', () => ({
+  ProfileHeaderImage: () => <div />
+}))
+const mockRelationshipActions = vi.fn()
+vi.mock('@/app/(timeline)/[actor]/ProfileRelationshipActions', () => ({
+  ProfileRelationshipActions: (props: unknown) => {
+    mockRelationshipActions(props)
+    return <div data-testid="relationship-actions" />
+  }
+}))
+vi.mock('@/lib/services/accounts/relationship', () => ({
+  getRelationship: vi.fn().mockResolvedValue(null)
+}))
+vi.mock('@/lib/types/domain/actor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/types/domain/actor')>()),
+  getActorProfile: (actor: unknown) => actor
+}))
+
+const MAYA_ID = 'https://example.com/users/maya'
+const BLUESKY_ID = 'https://bsky.app/profile/did:plc:mayamayamayamayamayamaya'
+const viewer = {
+  id: 'https://example.com/users/noor',
+  username: 'noor',
+  domain: 'example.com',
+  account: { id: 'account-noor' }
+}
+
+const profile = (
+  network?: 'all' | 'activitypub' | 'bluesky',
+  merged = true
+) => ({
+  person: {
+    id: MAYA_ID,
+    type: 'Person',
+    preferredUsername: 'maya',
+    name: 'Maya',
+    summary: ''
+  } as unknown as Actor,
+  statuses: [],
+  statusesCount: network === 'bluesky' ? 30 : 128,
+  statusPagination: { nextPageUrl: null, prevPageUrl: null },
+  attachments: [],
+  followingCount: network === 'bluesky' ? 12 : 40,
+  followersCount: network === 'bluesky' ? 54 : 300,
+  isInternalAccount: true,
+  profileFields: [],
+  hasFitnessData: false,
+  gallerySubviews: [],
+  ...(merged
+    ? {
+        mergedBluesky: {
+          actorId: BLUESKY_ID,
+          did: 'did:plc:mayamayamayamayamayamaya',
+          handle: 'maya.pds.example.com'
+        },
+        network: network ?? 'all'
+      }
+    : {})
+})
+
+const renderPage = async (search: Record<string, string> = {}) =>
+  render(
+    await Page({
+      params: Promise.resolve({ actor: '@maya@example.com' }),
+      searchParams: Promise.resolve(search)
+    })
+  )
+
+describe('[actor] page on a merged profile', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getServerAuthSession).mockResolvedValue({
+      user: { email: 'noor@example.com' }
+    } as never)
+    vi.mocked(getActorFromSession).mockResolvedValue(viewer as never)
+    vi.mocked(hasLinkedAccount).mockResolvedValue(true)
+  })
+
+  it('reads the network from the address', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
+    await renderPage({ network: 'bluesky' })
+    expect(getProfileData).toHaveBeenCalledWith(
+      expect.anything(),
+      '@maya@example.com',
+      true,
+      expect.objectContaining({ network: 'bluesky' })
+    )
+  })
+
+  it('shows the switch with real links, All by default', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile())
+    await renderPage()
+    const nav = screen.getByRole('navigation', {
+      name: 'Show this profile on'
+    })
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      'All',
+      'Fediverse',
+      'Bluesky'
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/@maya@example.com',
+      '/@maya@example.com?network=activitypub',
+      '/@maya@example.com?network=bluesky'
+    ])
+    expect(within(nav).getByRole('link', { name: 'All' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    )
+    expect(mockActorTimelines).toHaveBeenCalledWith(
+      expect.objectContaining({ network: 'all', actorId: MAYA_ID })
+    )
+  })
+
+  it('names the Bluesky account under the handle, linking its view', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile())
+    await renderPage()
+    expect(
+      screen.getByRole('link', { name: 'Bluesky · @maya.pds.example.com' })
+    ).toHaveAttribute('href', '/@maya@example.com?network=bluesky')
+  })
+
+  it('follows the fediverse profile and opens the fediverse lists under All', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile())
+    await renderPage()
+    expect(mockRelationshipActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetActorId: MAYA_ID,
+        targetHandle: 'maya@example.com',
+        followDisabledReason: undefined
+      })
+    )
+    expect(screen.getByRole('link', { name: /Followers/ })).toHaveAttribute(
+      'href',
+      '/@maya@example.com/followers'
+    )
+    expect(screen.getByText('300')).toBeInTheDocument()
+  })
+
+  it('follows the Bluesky account and counts and lists Bluesky under Bluesky', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
+    await renderPage({ network: 'bluesky' })
+    expect(getRelationship).toHaveBeenCalledWith(
+      expect.objectContaining({ targetActorId: BLUESKY_ID })
+    )
+    expect(mockRelationshipActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetActorId: BLUESKY_ID,
+        targetHandle: 'maya.pds.example.com@bsky.app',
+        followDisabledReason: undefined
+      })
+    )
+    expect(screen.getByRole('link', { name: /Followers/ })).toHaveAttribute(
+      'href',
+      '/@maya@example.com/followers?network=bluesky'
+    )
+    expect(screen.getByRole('link', { name: /Following/ })).toHaveAttribute(
+      'href',
+      '/@maya@example.com/following?network=bluesky'
+    )
+    expect(screen.getByText('54')).toBeInTheDocument()
+    expect(mockActorTimelines).toHaveBeenCalledWith(
+      expect.objectContaining({ network: 'bluesky', mediaActorId: BLUESKY_ID })
+    )
+  })
+
+  it('disables Follow under Bluesky for a viewer with no linked account', async () => {
+    vi.mocked(hasLinkedAccount).mockResolvedValue(false)
+    vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
+    await renderPage({ network: 'bluesky' })
+    expect(mockRelationshipActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        followDisabledReason:
+          'Link a Bluesky account in Settings to follow here'
+      })
+    )
+  })
+
+  it('renders a profile without a merge row as before', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile(undefined, false))
+    await renderPage({ network: 'bluesky' })
+    expect(
+      screen.queryByRole('navigation', { name: 'Show this profile on' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/Bluesky ·/)).not.toBeInTheDocument()
+    expect(mockActorTimelines).toHaveBeenCalledWith(
+      expect.objectContaining({ network: undefined, mediaActorId: undefined })
+    )
+    expect(screen.getByRole('link', { name: /Followers/ })).toHaveAttribute(
+      'href',
+      '/@maya@example.com/followers'
+    )
+  })
+})

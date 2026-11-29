@@ -276,7 +276,8 @@ const resolvePageAccounts = async ({
   if (actorIds.length === 0) return []
 
   const knownAccounts = indexAccountsByActorId(
-    await database.getMastodonActorsFromIds({ ids: actorIds })
+    // Read only for a signed-in viewer (followCollectionHandler).
+    await database.getMastodonActorsFromIds({ ids: actorIds, signedIn: true })
   )
 
   const unknownActorIds = actorIds
@@ -300,7 +301,10 @@ const resolvePageAccounts = async ({
   const recordedAccounts =
     recordedActorIds.length > 0
       ? indexAccountsByActorId(
-          await database.getMastodonActorsFromIds({ ids: recordedActorIds })
+          await database.getMastodonActorsFromIds({
+            ids: recordedActorIds,
+            signedIn: true
+          })
         )
       : new Map<string, MastodonAccount>()
 

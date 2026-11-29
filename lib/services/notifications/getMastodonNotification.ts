@@ -154,8 +154,10 @@ const serializeNotification = async (
   const { includeGrouping = false, filterRecords } = options || {}
 
   // Fetch account
+  // Notifications are a signed-in viewer's own.
   const account = await database.getMastodonActorFromId({
-    id: notification.sourceActorId
+    id: notification.sourceActorId,
+    signedIn: true
   })
 
   if (!account) {
@@ -227,7 +229,9 @@ const serializeNotification = async (
       const groupedAccounts = await Promise.all(
         notification.groupedActors
           .slice(0, 3)
-          .map((actorId) => database.getMastodonActorFromId({ id: actorId }))
+          .map((actorId) =>
+            database.getMastodonActorFromId({ id: actorId, signedIn: true })
+          )
       )
       mastodonNotification.grouped_accounts = groupedAccounts.filter(
         (acc: Mastodon.Account | null): acc is Mastodon.Account => acc !== null

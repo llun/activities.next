@@ -54,7 +54,10 @@ export const GET = traceApiRoute(
         }
       }
 
-      const actor = await database.getMastodonActorFromId({ id })
+      const actor = await database.getMastodonActorFromId({
+        id,
+        signedIn: Boolean(currentActor)
+      })
       if (!actor) return apiCorsError(req, CORS_HEADERS, 404)
       return apiResponse({
         req,

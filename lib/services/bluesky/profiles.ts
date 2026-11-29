@@ -183,7 +183,7 @@ export const refreshBlueskyProfile = async (
  * Stores the newest posts of a stored Bluesky actor (the AppView's
  * app.bsky.feed.getAuthorFeed, for a viewer with a linked account, at most
  * once per ten minutes per actor and 30 distinct authors per 15 minutes per
- * viewer) for its profile page. Reposts and posts by anyone else are skipped,
+ * viewer's account) for its profile page. Reposts and posts by anyone else are skipped,
  * and nothing is added to a Home timeline.
  */
 export const loadBlueskyAuthorFeed = async (
@@ -200,9 +200,10 @@ export const loadBlueskyAuthorFeed = async (
   // viewer must not burn the author's one read per ten minutes, and revisiting
   // an author already read must not cost the viewer anything.
   if (!(await checkAppViewRead(database, 'feed', actorId))) return
+  // Per account, so its profiles share one budget.
   const viewerDigest = crypto
     .createHash('sha256')
-    .update(viewer.id)
+    .update(viewer.account?.id ?? viewer.id)
     .digest('hex')
   const viewerBudget = await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-feed-viewer:${viewerDigest}`,

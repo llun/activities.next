@@ -125,7 +125,8 @@ export const GET = traceApiRoute(
       const requestedActorIds = reblogs.map(({ actorId }) => actorId)
       const requestedActorIdSet = new Set(requestedActorIds)
       const accounts = await database.getMastodonActorsFromIds({
-        ids: requestedActorIds
+        ids: requestedActorIds,
+        ...(currentActor ? { signedIn: true } : {})
       })
       // Preserve the reblog order: getMastodonActorsFromIds does not guarantee
       // it, and Mastodon returns accounts newest-reblog-first.

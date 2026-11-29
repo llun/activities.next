@@ -18,6 +18,7 @@ import { EditOwnedProfileButton } from '@/app/(timeline)/[actor]/EditOwnedProfil
 import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
 import { ProfileMovedBanner } from '@/app/(timeline)/[actor]/ProfileMovedBanner'
+import { ProfileNetworkSwitch } from '@/app/(timeline)/[actor]/ProfileNetworkSwitch'
 import { ProfileRelationshipActions } from '@/app/(timeline)/[actor]/ProfileRelationshipActions'
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
@@ -38,8 +39,13 @@ import { getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getRelationship } from '@/lib/services/accounts/relationship'
+import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import { getMastodonFeaturedTag } from '@/lib/services/mastodon/getMastodonFeaturedTag'
+import {
+  parseProfileNetwork,
+  profileNetworkQuery
+} from '@/lib/services/profiles/profileNetwork'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cn } from '@/lib/utils'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
@@ -47,6 +53,7 @@ import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
 
 interface Props {
   params: Promise<{ actor: string }>
+  searchParams?: Promise<Record<string, string | string[] | undefined>>
 }
 
 interface CountCell {
@@ -109,7 +116,7 @@ export const generateMetadata = async ({
   }
 }
 
-const Page: FC<Props> = async ({ params }) => {
+const Page: FC<Props> = async ({ params, searchParams }) => {
   const { host, mediaStorage } = getConfig()
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
@@ -140,7 +147,10 @@ const Page: FC<Props> = async ({ params }) => {
     database,
     decodedActorHandle,
     isLoggedIn,
-    { currentActor }
+    {
+      currentActor,
+      network: parseProfileNetwork((await searchParams)?.network)
+    }
   )
   if (!actorProfile) {
     const targetUrl = await getNonLocalActorRedirectTarget(
@@ -186,18 +196,38 @@ const Page: FC<Props> = async ({ params }) => {
     isMediaService,
     isInternalAccount,
     isMediaOnly,
-    serverSoftware
+    serverSoftware,
+    mergedBluesky
   } = actorProfile
+  // A merged profile's view (see getProfileData); any other profile has one.
+  const network = mergedBluesky ? (actorProfile.network ?? 'all') : 'all'
+  const onBluesky = Boolean(mergedBluesky) && network === 'bluesky'
 
   const isCurrentUser = currentActor?.id === person.id
+  // Follow acts on the network on screen: the Bluesky account under Bluesky.
+  const followTarget =
+    onBluesky && mergedBluesky
+      ? {
+          id: mergedBluesky.actorId,
+          handle: `${mergedBluesky.handle}@bsky.app`
+        }
+      : { id: person.id, handle: `${person.preferredUsername}@${actorDomain}` }
   const relationship =
     currentActor && !isCurrentUser
       ? await getRelationship({
           database,
           currentActor,
-          targetActorId: person.id
+          targetActorId: followTarget.id
         })
       : null
+  // Following on Bluesky goes through the viewer's own linked account.
+  const followDisabledReason =
+    onBluesky &&
+    currentActor &&
+    !isCurrentUser &&
+    !(await hasLinkedAccount(database, currentActor))
+      ? 'Link a Bluesky account in Settings to follow here'
+      : undefined
 
   // A profile that moved points at its new account. The target is resolved
   // from the stored actor row only — never fetched — and the migration row
@@ -328,6 +358,11 @@ const Page: FC<Props> = async ({ params }) => {
   // A count the server does not know is left out rather than shown as zero;
   // Following and Followers open their lists.
   const profilePath = `/@${person.preferredUsername}@${actorDomain}`
+  // Following and Followers open the list of the network on screen.
+  const listQuery = profileNetworkQuery(
+    onBluesky ? 'bluesky' : 'activitypub',
+    'activitypub'
+  )
   const countCells: CountCell[] = [
     statusesCount !== null
       ? { label: 'Posts', icon: FileText, count: statusesCount }
@@ -337,7 +372,7 @@ const Page: FC<Props> = async ({ params }) => {
           label: 'Following',
           icon: UserCheck,
           count: followingCount,
-          href: `${profilePath}/following`
+          href: `${profilePath}/following${listQuery}`
         }
       : null,
     followersCount !== null
@@ -345,7 +380,7 @@ const Page: FC<Props> = async ({ params }) => {
           label: 'Followers',
           icon: Users,
           count: followersCount,
-          href: `${profilePath}/followers`
+          href: `${profilePath}/followers${listQuery}`
         }
       : null
   ].filter((cell): cell is CountCell => cell !== null)
@@ -448,6 +483,19 @@ const Page: FC<Props> = async ({ params }) => {
                   Bluesky
                 </Badge>
               ) : null}
+              {mergedBluesky ? (
+                <Link
+                  href={`${profilePath}?network=bluesky`}
+                  prefetch={false}
+                  aria-current={onBluesky ? 'page' : undefined}
+                  className="mt-0.5 flex max-w-full items-center gap-1 hover:underline hover:text-foreground"
+                >
+                  <span className="shrink-0">Bluesky ·</span>{' '}
+                  <span className="min-w-0 truncate">
+                    @{mergedBluesky.handle}
+                  </span>
+                </Link>
+              ) : null}
             </>
           }
           actions={
@@ -462,11 +510,14 @@ const Page: FC<Props> = async ({ params }) => {
               />
             ) : (
               <ProfileRelationshipActions
-                targetActorId={person.id}
-                targetHandle={`${person.preferredUsername}@${actorDomain}`}
+                // A new target is new follow state, not an update of the old.
+                key={followTarget.id}
+                targetActorId={followTarget.id}
+                targetHandle={followTarget.handle}
                 isLoggedIn={isLoggedIn}
                 relationship={relationship}
-                targetMoved={Boolean(person.movedTo)}
+                targetMoved={!onBluesky && Boolean(person.movedTo)}
+                followDisabledReason={followDisabledReason}
               />
             )
           }
@@ -500,10 +551,17 @@ const Page: FC<Props> = async ({ params }) => {
         )}
       </section>
 
+      {mergedBluesky ? (
+        <ProfileNetworkSwitch path={profilePath} active={network} />
+      ) : null}
+
       <ActorTimelines
-        key={person.id}
+        // Each network is its own feed: remount instead of merging into the old.
+        key={`${person.id}:${network}`}
         host={host}
         actorId={person.id}
+        network={mergedBluesky ? network : undefined}
+        mediaActorId={onBluesky ? mergedBluesky?.actorId : undefined}
         hasHeaderImage={Boolean(headerImageUrl)}
         currentTime={Date.now()}
         statuses={statuses}

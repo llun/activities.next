@@ -25,7 +25,9 @@ export const getMastodonConversationAccountMap = async (
   if (participantActorIds.length === 0) return new Map()
 
   const accounts = await database.getMastodonActorsFromIds({
-    ids: participantActorIds
+    ids: participantActorIds,
+    // Conversations are a signed-in viewer's own.
+    signedIn: true
   })
 
   // Index by normalized actor URI so accounts can be matched regardless of

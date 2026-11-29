@@ -111,7 +111,8 @@ export const GET = traceApiRoute(
       const requestedActorIds = favourites.map(({ actorId }) => actorId)
       const requestedActorIdSet = new Set(requestedActorIds)
       const accounts = await database.getMastodonActorsFromIds({
-        ids: requestedActorIds
+        ids: requestedActorIds,
+        ...(currentActor ? { signedIn: true } : {})
       })
       // Preserve the favourite order: getMastodonActorsFromIds does not guarantee
       // it, and Mastodon returns accounts newest-favourite-first.

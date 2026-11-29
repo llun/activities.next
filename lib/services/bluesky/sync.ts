@@ -25,8 +25,10 @@ import { getPublicPosts } from './appview'
 import { reconcileOwnBlueskyPosts } from './nativeCopies'
 import { syncBlueskyNotifications } from './notifications'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import { refreshBlueskyProfile } from './profiles'
 import {
   type BlueskyPostView,
+  blueskyActorId,
   blueskyPostId,
   optionalString,
   parseAtUri,
@@ -128,6 +130,24 @@ const storeHomeItem = async (
     actorId: actor.id,
     statusId
   })
+}
+
+// The account's own stored Bluesky profile (its counts, shown under a merged
+// profile's Bluesky view) stays current for viewers who cannot trigger a read.
+// Never throws and never becomes the sync error.
+const refreshOwnBlueskyProfile = async (database: Database, actor: Actor) => {
+  try {
+    const account = await database.getBlueskyAccount({ actorId: actor.id })
+    if (account) {
+      await refreshBlueskyProfile(database, actor, blueskyActorId(account.did))
+    }
+  } catch (error) {
+    logger.warn({
+      message: 'Could not refresh the own Bluesky profile of an account',
+      actorId: actor.id,
+      err: toLoggableError(error)
+    })
+  }
 }
 
 const runSync = async (database: Database, actor: Actor) => {
@@ -262,6 +282,7 @@ const runSync = async (database: Database, actor: Actor) => {
     })
     // Never throws and never becomes the sync error.
     await reconcileOwnBlueskyPosts(database, actor)
+    await refreshOwnBlueskyProfile(database, actor)
   } catch (error) {
     // Relinked while this run worked: the new link starts clean and its own
     // sync comes on the next sweep, so leave no error on it.

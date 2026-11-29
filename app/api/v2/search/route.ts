@@ -605,7 +605,10 @@ const searchAccounts = async ({
     )
   ).slice(0, limit)
 
-  const accounts = await database.getMastodonActorsFromIds({ ids })
+  const accounts = await database.getMastodonActorsFromIds({
+    ids,
+    ...(currentActor ? { signedIn: true } : {})
+  })
   return orderAccountsByIds({ database, accounts, ids })
 }
 

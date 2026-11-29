@@ -3,7 +3,9 @@ import { NextRequest } from 'next/server'
 
 import { GET as getAccount } from '@/app/api/v1/accounts/[id]/route'
 import { GET as getAccountStatuses } from '@/app/api/v1/accounts/[id]/statuses/route'
+import { GET as lookupAccount } from '@/app/api/v1/accounts/lookup/route'
 import { GET as getStatusContext } from '@/app/api/v1/statuses/[id]/context/route'
+import { GET as getFavouritedBy } from '@/app/api/v1/statuses/[id]/favourited_by/route'
 import { GET as getStatus } from '@/app/api/v1/statuses/[id]/route'
 import { GET as getStatusSource } from '@/app/api/v1/statuses/[id]/source/route'
 import { GET as getTimeline } from '@/app/api/v1/timelines/[timeline]/route'
@@ -26,7 +28,14 @@ import {
   getMastodonStatuses
 } from '@/lib/services/mastodon/getMastodonStatus'
 import { Timeline } from '@/lib/services/timelines/types'
+import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
+import {
+  seedMergedBlueskyProfile,
+  storeMergedBlueskyPost,
+  storeMergedPair,
+  withoutBlueskyMerge
+} from '@/lib/stub/mergedBlueskyProfile'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { Status } from '@/lib/types/domain/status'
 import * as Mastodon from '@/lib/types/mastodon'
@@ -675,5 +684,257 @@ describe('Bluesky Mastodon client API contract', () => {
       accounts: unknown[]
     }
     expect(unfollowedPayload.accounts).toEqual([])
+  })
+})
+
+// A merged profile (Maya and her hosted Bluesky account) to a stock Mastodon
+// client: two accounts as before the merge, the fediverse one with a
+// server-added "Bluesky" field while the merge lasts.
+describe('a merged profile in the Mastodon client API contract', () => {
+  const { database, db, prepare } = createTestDatabase()
+  let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
+  let copyId: string
+  let blueskyOnlyId: string
+
+  beforeAll(async () => {
+    await prepare()
+    await database.migrate()
+    mockDatabase = database
+    maya = await seedMergedBlueskyProfile(database, db, {
+      username: 'contractmaya'
+    })
+    await database.createAccount({
+      email: `noor@${TEST_DOMAIN}`,
+      username: 'noor',
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: 'priv-noor',
+      publicKey: 'pub-noor'
+    })
+    const start = Date.now() - 60 * 60_000
+    await database.createNote({
+      id: `${maya.actorId}/statuses/fediverse-only`,
+      url: `${maya.actorId}/statuses/fediverse-only`,
+      actorId: maya.actorId,
+      text: 'Fediverse only',
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      createdAt: start + 3 * 60_000
+    })
+    copyId = (
+      await storeMergedPair(database, {
+        ...maya,
+        rkey: 'contractpair',
+        createdAt: start + 2 * 60_000
+      })
+    ).copyId
+    blueskyOnlyId = await storeMergedBlueskyPost(database, {
+      ...maya,
+      rkey: 'contractbsky',
+      createdAt: start + 60_000
+    })
+  })
+
+  afterAll(async () => {
+    mockDatabase = null
+    await database.destroy()
+  })
+
+  beforeEach(() => {
+    mockDatabase = database
+    mockGetServerSession.mockResolvedValue({
+      user: { email: `noor@${TEST_DOMAIN}` }
+    })
+  })
+
+  const statusesOf = async (actorId: string, query = '') =>
+    getAccountStatuses(
+      new NextRequest(
+        `https://llun.test/api/v1/accounts/${urlToId(actorId)}/statuses${query}`
+      ),
+      { params: Promise.resolve({ id: urlToId(actorId) }) }
+    )
+  const accountOf = async (actorId: string) =>
+    (await (
+      await getAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/${urlToId(actorId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(actorId) }) }
+      )
+    ).json()) as Mastodon.Account
+
+  const blueskyField = () => ({
+    name: 'Bluesky',
+    value: `@${maya.handle}`,
+    verified_at: null
+  })
+
+  const withoutMerge = <T>(read: () => Promise<T>) =>
+    withoutBlueskyMerge(db, maya.actorId, read)
+
+  it('adds the Bluesky field to the fediverse account only while merged, never to source.fields', async () => {
+    const merged = await accountOf(maya.actorId)
+    expect(merged.fields).toContainEqual(blueskyField())
+    expect(merged.source?.fields ?? []).not.toContainEqual(
+      expect.objectContaining({ name: 'Bluesky' })
+    )
+    const split = await withoutMerge(() => accountOf(maya.actorId))
+    expect(split.fields).not.toContainEqual(
+      expect.objectContaining({ name: 'Bluesky' })
+    )
+    expect((await accountOf(maya.blueskyActorId)).fields).toEqual([])
+  })
+
+  const hasBlueskyField = (account: Mastodon.Account) =>
+    account.fields.some((field) => field.name === 'Bluesky')
+  const lookup = async () =>
+    (await (
+      await lookupAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/lookup?acct=contractmaya@${TEST_DOMAIN}`
+        ),
+        { params: Promise.resolve({}) }
+      )
+    ).json()) as Mastodon.Account
+  const publicStatusAccount = async () =>
+    (
+      (await (
+        await getStatus(
+          new NextRequest(
+            `https://llun.test/api/v1/statuses/${urlToId(`${maya.actorId}/statuses/fediverse-only`)}`
+          ),
+          {
+            params: Promise.resolve({
+              id: urlToId(`${maya.actorId}/statuses/fediverse-only`)
+            })
+          }
+        )
+      ).json()) as Mastodon.Status
+    ).account
+
+  it('shows the field to a signed-in viewer on lookup and on a status account', async () => {
+    expect(hasBlueskyField(await lookup())).toBe(true)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(true)
+  })
+
+  const searchAccount = async () =>
+    (
+      (await (
+        await searchV2(
+          new NextRequest(
+            `https://llun.test/api/v2/search?q=${encodeURIComponent(`contractmaya@${TEST_DOMAIN}`)}&type=accounts`
+          ),
+          { params: Promise.resolve({}) }
+        )
+      ).json()) as { accounts: Mastodon.Account[] }
+    ).accounts.find((account) => account.url === maya.actorId)
+
+  it('shows the field the same way on v2 search and favourited_by for a signed-in viewer', async () => {
+    const statusId = `${maya.actorId}/statuses/fediverse-only`
+    await database.createLike({ actorId: maya.actorId, statusId })
+    const favouritedBy = (await (
+      await getFavouritedBy(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/favourited_by`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    ).json()) as Mastodon.Account[]
+    expect(hasBlueskyField(favouritedBy[0])).toBe(true)
+    const searched = await searchAccount()
+    expect(searched && hasBlueskyField(searched)).toBe(true)
+
+    mockGetServerSession.mockResolvedValue(null)
+    const signedOut = await searchAccount()
+    expect(signedOut).toBeDefined()
+    expect(hasBlueskyField(signedOut!)).toBe(false)
+  })
+
+  it('never shows the field to a signed-out caller', async () => {
+    mockGetServerSession.mockResolvedValue(null)
+    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(false)
+    expect(hasBlueskyField(await lookup())).toBe(false)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(false)
+  })
+
+  it('leaves the field off while the profile is suspended', async () => {
+    await db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', maya.actorId)
+      .execute()
+    try {
+      const response = await getAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/${urlToId(maya.actorId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(maya.actorId) }) }
+      )
+      if (response.status === 200) {
+        expect(
+          hasBlueskyField((await response.json()) as Mastodon.Account)
+        ).toBe(false)
+      }
+      const [account] = await database.getMastodonActorsFromIds({
+        ids: [maya.actorId],
+        signedIn: true
+      })
+      expect(hasBlueskyField(account)).toBe(false)
+    } finally {
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: null })
+        .where('id', '=', maya.actorId)
+        .execute()
+    }
+  })
+
+  it('serves the fediverse statuses byte for byte as before the merge, apart from that field', async () => {
+    const merged = await (await statusesOf(maya.actorId, '?limit=40')).text()
+    const split = await withoutMerge(async () =>
+      (await statusesOf(maya.actorId, '?limit=40')).text()
+    )
+    assertCleanJson(JSON.parse(merged))
+    const stripped = (JSON.parse(merged) as Mastodon.Status[]).map((status) => {
+      expect(status.account.fields).toContainEqual(blueskyField())
+      return {
+        ...status,
+        account: {
+          ...status.account,
+          fields: status.account.fields.filter(
+            (field) => field.name !== 'Bluesky'
+          )
+        }
+      }
+    })
+    expect(JSON.stringify(stripped)).toBe(split)
+    expect(
+      (JSON.parse(split) as Mastodon.Status[]).map((status) => status.uri)
+    ).toEqual([
+      `${maya.actorId}/statuses/fediverse-only`,
+      `${maya.actorId}/statuses/contractpair`
+    ])
+  })
+
+  it('ignores network without format', async () => {
+    const plain = await (await statusesOf(maya.actorId, '?limit=40')).text()
+    for (const network of ['all', 'bluesky', 'activitypub']) {
+      expect(
+        await (
+          await statusesOf(maya.actorId, `?limit=40&network=${network}`)
+        ).text()
+      ).toBe(plain)
+    }
+  })
+
+  it('serves the Bluesky account its own posts, the copy included', async () => {
+    const response = await statusesOf(maya.blueskyActorId, '?limit=40')
+    expect(response.status).toBe(200)
+    const statuses = (await response.json()) as unknown[]
+    assertCleanJson(statuses)
+    expect(
+      statuses.map((status) => assertBlueskyStatusContract(status).uri)
+    ).toEqual([copyId, blueskyOnlyId])
   })
 })

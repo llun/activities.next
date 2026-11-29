@@ -79,6 +79,8 @@ describe('profile follow lookup', () => {
   const mockDatabase = {
     // getProfileData
     getActorFromUsername: vi.fn(),
+    // No merge row: the profile has one network.
+    getBlueskyOwnerActorId: vi.fn(),
     getActorStatuses: vi.fn(),
     getActorStatusesCount: vi.fn(),
     getAttachmentsForActor: vi.fn(),

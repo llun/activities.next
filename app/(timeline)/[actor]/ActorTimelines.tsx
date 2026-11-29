@@ -43,6 +43,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
 import { Button } from '@/lib/components/ui/button'
 import type { GallerySubview } from '@/lib/services/gallery/galleryEntities'
+import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment, isVisualAttachment } from '@/lib/types/domain/attachment'
@@ -158,6 +159,10 @@ interface Props {
   isMediaService?: boolean
   isInternalAccount?: boolean
   isMediaOnly?: boolean
+  /** A merged profile's network: later pages are read for the same one. */
+  network?: ProfileNetwork
+  /** Whose media the Media tab loads more of, when not `actorId`'s. */
+  mediaActorId?: string
 }
 
 const LOAD_MORE_PAGE_LIMIT = 5
@@ -207,7 +212,9 @@ export const ActorTimelines: FC<Props> = ({
   isMediaService = false,
   isInternalAccount = true,
   isMediaOnly: isMediaOnlyProp = false,
-  hasHeaderImage = false
+  hasHeaderImage = false,
+  network,
+  mediaActorId
 }) => {
   // A media-only profile (Pixelfed, PeerTube) is its media grid. When the
   // owner hid the Media tab it falls back to the ordinary tabs, which always
@@ -490,7 +497,8 @@ export const ActorTimelines: FC<Props> = ({
       if (nextMaxStatusId) {
         const result = await getAccountStatusesPage({
           actorId,
-          maxStatusId: nextMaxStatusId
+          maxStatusId: nextMaxStatusId,
+          network
         })
         setCurrentStatusPagination((previous) => ({
           ...previous,
@@ -811,7 +819,8 @@ export const ActorTimelines: FC<Props> = ({
       {effectiveActiveTab === 'media' && hasMedia && (
         <LazyChunkBoundary>
           <ActorMediaGallery
-            actorId={actorId}
+            actorId={mediaActorId ?? actorId}
+            network={network === 'all' ? network : undefined}
             initialAttachments={mediaAttachments}
             statuses={currentStatuses}
             isPixelfed={false}
