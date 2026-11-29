@@ -417,6 +417,48 @@ describe('Bluesky profiles', () => {
       expect(getPublicAuthorFeed).toHaveBeenCalledTimes(30)
     })
 
+    it("shares the 30 per 15 minutes across an account's profiles", async () => {
+      await database.deleteRateLimits({
+        keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+        before: Date.now() + 24 * 60 * 60 * 1000
+      })
+      vi.mocked(getPublicAuthorFeed).mockResolvedValue({ feed: [] })
+      const first = { ...viewer, account: { id: 'account-shared' } } as Actor
+      const second = {
+        id: 'https://local.test/users/viewer-photos',
+        account: { id: 'account-shared' }
+      } as Actor
+      await database.saveBlueskyAccount({
+        actorId: second.id,
+        did: `did:plc:${'p'.repeat(24)}`,
+        handle: 'viewer-photos.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      const didFor = (index: number) =>
+        `did:plc:${index.toString(2).padStart(8, '0').replace(/0/g, 'd').replace(/1/g, 'e').padEnd(24, 'f')}`
+
+      for (let i = 0; i < 30; i += 1) {
+        await loadBlueskyAuthorFeed(
+          database,
+          i % 2 === 0 ? first : second,
+          blueskyActorId(didFor(i)),
+          { limit: 10 }
+        )
+      }
+      expect(getPublicAuthorFeed).toHaveBeenCalledTimes(30)
+      for (const profile of [first, second]) {
+        await loadBlueskyAuthorFeed(
+          database,
+          profile,
+          blueskyActorId(didFor(profile === first ? 30 : 31)),
+          { limit: 10 }
+        )
+      }
+      expect(getPublicAuthorFeed).toHaveBeenCalledTimes(30)
+    })
+
     it('does not spend the per-viewer budget when re-loading an already-claimed author', async () => {
       await database.deleteRateLimits({
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
