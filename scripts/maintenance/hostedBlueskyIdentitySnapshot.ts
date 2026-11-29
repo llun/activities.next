@@ -1,14 +1,16 @@
 #!/usr/bin/env -S node scripts/run.cjs
 /**
  * Prints, as sorted JSON, every hosted Bluesky identity on the embedded PDS
- * (and every outside Bluesky link): who owns it, its repo head and identity,
- * its row counts and digests of its follows, interactions, cross-posts, Home
- * rows and notifications. Read-only: everything runs in a read-only
- * transaction, so a write would fail rather than land.
+ * (and every outside Bluesky link): whether it meets the ownership invariant
+ * (or which check it fails), its repo head and identity, its row counts,
+ * digests of its follows, interactions, cross-posts, Home rows and
+ * notifications, and leftover merge rows and owned Bluesky actors. Read-only:
+ * everything runs in one read-only transaction, so a write would fail rather
+ * than land.
  *
  * Run it before and after the hosted Bluesky ownership migration and diff the
- * two outputs; only `ownership` (and `blueskyActorPublicId` where the
- * migration created the Bluesky actor row) may differ.
+ * two outputs; docs/setup.md ("Upgrading hosted Bluesky accounts to
+ * account-owned identities") lists the changes to expect.
  *
  * Usage:
  *   scripts/maintenance/hostedBlueskyIdentitySnapshot.ts > before.json
