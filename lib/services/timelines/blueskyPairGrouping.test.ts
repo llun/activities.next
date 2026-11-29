@@ -558,23 +558,77 @@ describe('Home groups a post and its Bluesky copy', () => {
     ['merged hosted', {}],
     ['profile-owned hosted', { ownRepo: true }]
   ])(
-    'keeps a purged suspended profile’s %s Bluesky actor suspended and out of Home',
+    'keeps a purged suspended profile’s %s Bluesky actor suspended after the purge',
     async (_shape, options) => {
       const s = await seed(options)
-      const post = await s.blueskyPost('3khostedpurge', 'B', BASE + 1000)
-      await s.addToHome(s.noor, post, BASE + 1000)
       await database.setActorSuspended({ actorId: s.maya, suspended: true })
-      expect(ids((await readHome(s.noor)).statuses)).toEqual([])
 
+      // The purge also deletes the DID's stored posts, so what this proves is
+      // the state left on the Bluesky actor.
       await database.deleteActorData({ actorId: s.maya })
       expect(await database.getBlueskyAccountByDid({ did: s.did })).toBeNull()
       const states = await database.getModerationStatesForActors({
         actorIds: [s.bluesky]
       })
       expect(states.get(s.bluesky)?.suspendedAt).toEqual(expect.any(Number))
-      expect(ids((await readHome(s.noor)).statuses)).toEqual([])
     }
   )
+
+  it('carries a purged profile’s moderation only to the DIDs it held', async () => {
+    const actorState = async (actorId: string) =>
+      db
+        .selectFrom('actors')
+        .select(['suspendedAt', 'silencedAt'])
+        .where('id', '=', actorId)
+        .executeTakeFirstOrThrow()
+
+    const purged = await seed({ linked: true })
+    // Another profile's outside link and another profile's merged hosted
+    // account.
+    const otherLinked = await seed({ linked: true })
+    const otherHosted = await seed()
+    // A Bluesky owner with its own account row, named by a merge row that
+    // points at the purged profile but is not valid (the owner is on no
+    // account, so the merge is not followed).
+    const strayDid = 'did:plc:straymergeownerqqqqqqqqq'
+    const stray = (await database.upsertBlueskyActor({
+      did: strayDid,
+      handle: 'stray.bsky.social'
+    })) as string
+    await db
+      .insertInto('bluesky_accounts')
+      .values({
+        actorId: stray,
+        did: strayDid,
+        handle: 'stray.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password'
+      })
+      .execute()
+    await db
+      .insertInto('bluesky_profile_merges')
+      .values({
+        apActorId: purged.maya,
+        blueskyActorId: stray,
+        generation: 'stray'
+      })
+      .execute()
+
+    await database.setActorSuspended({ actorId: purged.maya, suspended: true })
+    await database.setActorSilenced({ actorId: purged.maya, silenced: true })
+    await database.deleteActorData({ actorId: purged.maya })
+
+    expect(await actorState(purged.bluesky)).toEqual({
+      suspendedAt: expect.anything(),
+      silencedAt: expect.anything()
+    })
+    for (const actorId of [otherLinked.bluesky, otherHosted.bluesky, stray]) {
+      expect(await actorState(actorId)).toEqual({
+        suspendedAt: null,
+        silencedAt: null
+      })
+    }
+  })
 
   it('shows the two halves apart after a split, and as one again after a merge', async () => {
     const s = await seed()
