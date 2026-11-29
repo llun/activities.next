@@ -230,6 +230,26 @@ describe('[actor] page redirects and non-local handles', () => {
     // Pins the same page.tsx-only !isLoggedIn gate for metadata: a signed-in
     // visitor gets the standard (non-redirect) metadata even for a non-local
     // actor, unlike followers/page.tsx and following/page.tsx.
+    it("never indexes a merged profile's Bluesky view, and indexes its other views", async () => {
+      mockGetServerAuthSession.mockResolvedValue(null)
+      mockIsLocalFederationDomain.mockResolvedValue(true)
+      const read = (network?: string) =>
+        generateMetadata({
+          params: Promise.resolve({ actor: '@localuser@llun.social' }),
+          searchParams: Promise.resolve(network ? { network } : {})
+        })
+
+      expect(await read('bluesky')).toEqual({
+        title: '@localuser@llun.social',
+        robots: { index: false, follow: false }
+      })
+      for (const network of [undefined, 'all', 'activitypub']) {
+        expect(await read(network)).toEqual({
+          title: '@localuser@llun.social'
+        })
+      }
+    })
+
     it('sets standard metadata (no redirect) for non-local actor when logged in', async () => {
       mockGetServerAuthSession.mockResolvedValue({
         user: { email: 'user@llun.social' }

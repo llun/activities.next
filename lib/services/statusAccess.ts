@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import { Actor } from '@/lib/types/domain/actor'
 import { Follow, FollowStatus } from '@/lib/types/domain/follow'
 import { Status, StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
@@ -33,9 +34,11 @@ const hasFollowersAudience = (status: Status): boolean => {
 const isDirectRecipient = (status: Status, actor: Actor): boolean =>
   status.to.includes(actor.id) || status.cc.includes(actor.id)
 
-// Bluesky posts, and boosts of them, are for signed-in viewers only, so they
-// are never publicly readable; canActorReadStatus inherits this for a missing
-// viewer, and a signed-in one still reads them as public.
+// Bluesky posts, and boosts of them, are never publicly readable: this rule
+// also decides federation (boost addressing, the outbox, the ActivityPub
+// collections, oEmbed), where a Bluesky id never belongs. A signed-in viewer
+// still reads them as public, and a signed-out one reads a hosted account's
+// own posts through `isHostedBlueskyStatusPublic` below.
 export const isStatusPubliclyReadable = (status: Status): boolean => {
   if (!isPublicOrUnlisted(status) || isBlueskyStatus(status)) return false
 
@@ -45,6 +48,19 @@ export const isStatusPubliclyReadable = (status: Status): boolean => {
 
   return true
 }
+
+// Decision 3, for a viewer who is not signed in: a public Bluesky post, never
+// a boost of one, by an account hosted here while it is active. Beside the
+// public rule rather than inside it (see isStatusPubliclyReadable).
+export const isHostedBlueskyStatusPublic = async (
+  database: Database,
+  status: Status
+): Promise<boolean> =>
+  status.type !== StatusType.enum.Announce &&
+  status.network === 'bluesky' &&
+  status.blueskyHosted === true &&
+  isPublicOrUnlisted(status) &&
+  isHostedBlueskyActorPublic(database, status.actorId)
 
 // "Does this follow row make the viewer a follower?" — the one rule both halves
 // of this module need, and which each had its own copy of. A Requested follow is
@@ -120,6 +136,12 @@ export type ActorStatusesAudience = {
   isOwner: boolean
   isFollower: boolean
   publicOnly: boolean
+  // With `publicOnly`, also a hosted account's own Bluesky posts (decision
+  // 3). Set for a missing viewer only; the ActivityPub outbox and collections
+  // never pass it. Which accounts count as hosted and active is the caller's
+  // gate (`isHostedBlueskyActorPublic`); the SQL only admits a Bluesky row
+  // whose author row has an account.
+  includeHostedBluesky?: boolean
   visibleToActorId: string | null
   includeFollowersOnly: boolean
   followersAudience: string | null
@@ -154,6 +176,7 @@ export const resolveActorStatusesAudience = async ({
     isOwner,
     isFollower,
     publicOnly: !viewer,
+    includeHostedBluesky: !viewer,
     // The owner is deliberately left unfiltered: all three arguments falsy is
     // what lets them see their own private posts.
     visibleToActorId: viewer && !isOwner ? viewer.id : null,
@@ -176,7 +199,7 @@ export const canActorReadStatus = async ({
   followerStateByActorId?: ReadonlyMap<string, boolean>
 }): Promise<boolean> => {
   if (isStatusPubliclyReadable(status)) return true
-  if (!currentActor) return false
+  if (!currentActor) return isHostedBlueskyStatusPublic(database, status)
 
   if (status.type === StatusType.enum.Announce) {
     const canReadAnnounce = await canActorReadSingleStatus({

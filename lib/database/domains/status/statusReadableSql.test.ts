@@ -2,6 +2,7 @@ import {
   primaryActorId,
   replyAuthorId
 } from '@/lib/database/domains/status/statusTestHelpers'
+import { actorVisibleStatusIds } from '@/lib/database/kysely/visibility/actorVisible'
 import { potentiallyReadableStatus } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import {
   publiclyReadableStatus,
@@ -566,6 +567,132 @@ describe('StatusDatabase readable status SQL', () => {
         expect(unquoted).toContain(' union ')
         expect(unquoted).not.toContain('union all')
         expect(unquoted).not.toContain('originalStatusId is null and')
+      }
+    )
+  })
+
+  // Decision 3 opts a signed-out profile read in to a hosted account's own
+  // Bluesky posts. The default must stay the SQL every measurement in the
+  // guide was taken on, byte for byte, and the opted-in SQL must differ from
+  // it only by the outer row's network test. Placeholders are normalised to
+  // `?` so one string pins both backends.
+  describe('the hosted Bluesky option (decision 3)', () => {
+    const normalize = (sql: string) => sql.replace(/\$\d+/g, '?')
+    const DEFAULT_CORRELATED =
+      'select "statuses"."id" from "statuses" where ("statuses"."network" is ' +
+      'null and exists (select 1 as "one" from "recipients" where "recipients' +
+      '"."statusId" = "statuses"."id" and "recipients"."actorId" in (?, ?)) a' +
+      'nd (not "statuses"."type" = ? or exists (with recursive "announce_chai' +
+      'n"("id", "type", "originalPointer") as (select "chain_seed"."id", "cha' +
+      'in_seed"."type", case when "chain_seed"."type" = \'Announce\' then coale' +
+      'sce("chain_seed"."originalStatusId", "chain_seed"."content") end as "o' +
+      'riginalPointer" from "statuses" as "chain_seed" where "chain_seed"."id' +
+      '" = case when "statuses"."type" = \'Announce\' then coalesce("statuses".' +
+      '"originalStatusId", "statuses"."content") end and "chain_seed"."networ' +
+      'k" is null and exists (select 1 as "one" from "recipients" where "reci' +
+      'pients"."statusId" = "chain_seed"."id" and "recipients"."actorId" in (' +
+      '?, ?)) union select "chain_next"."id", "chain_next"."type", case when ' +
+      '"chain_next"."type" = \'Announce\' then coalesce("chain_next"."originalS' +
+      'tatusId", "chain_next"."content") end as "originalPointer" from "statu' +
+      'ses" as "chain_next" inner join "announce_chain" as "chain_previous" o' +
+      'n "chain_previous"."originalPointer" = "chain_next"."id" where "chain_' +
+      'previous"."type" = ? and "chain_next"."network" is null and exists (se' +
+      'lect 1 as "one" from "recipients" where "recipients"."statusId" = "cha' +
+      'in_next"."id" and "recipients"."actorId" in (?, ?))) select 1 as "one"' +
+      ' from "announce_chain" where not "announce_chain"."type" = ?)))'
+    const DEFAULT_ACTOR_SET =
+      'select "id" from "attachments" where "attachments"."statusId" in (with' +
+      ' recursive "publicly_readable_statuses"("targetId", "id", "type", "ori' +
+      'ginalPointer") as (select "target_statuses"."id" as "targetId", "targe' +
+      't_statuses"."id", "target_statuses"."type", case when "target_statuses' +
+      '"."type" = \'Announce\' then coalesce("target_statuses"."originalStatusI' +
+      'd", "target_statuses"."content") end as "originalPointer" from (select' +
+      ' "statuses"."id" from "statuses" where "statuses"."actorId" = ?) as "t' +
+      'arget_status_ids" inner join "statuses" as "target_statuses" on "targe' +
+      't_statuses"."id" = "target_status_ids"."id" where "target_statuses"."i' +
+      'd" in (select "recipients"."statusId" from "recipients" where "recipie' +
+      'nts"."actorId" in (?, ?)) and "target_statuses"."network" is null unio' +
+      'n select "readable_statuses"."targetId", "original_statuses"."id", "or' +
+      'iginal_statuses"."type", case when "original_statuses"."type" = \'Annou' +
+      'nce\' then coalesce("original_statuses"."originalStatusId", "original_s' +
+      'tatuses"."content") end as "originalPointer" from "statuses" as "origi' +
+      'nal_statuses" inner join "publicly_readable_statuses" as "readable_sta' +
+      'tuses" on "readable_statuses"."originalPointer" = "original_statuses".' +
+      '"id" where "readable_statuses"."type" = ? and "original_statuses"."net' +
+      'work" is null and "original_statuses"."id" in (select "recipients"."st' +
+      'atusId" from "recipients" where "recipients"."actorId" in (?, ?))) sel' +
+      'ect "publicly_readable_statuses"."targetId" as "id" from "publicly_rea' +
+      'dable_statuses" where "publicly_readable_statuses"."type" <> ?)'
+    // The author is the row's own `actorId`, or, where every row is one
+    // actor's (the set form), that actor bound once: an uncorrelated probe.
+    const hostedDisjunct = (table: string, author: string) =>
+      `("${table}"."network" is null or ("${table}"."network" = ? and "${table}"."type" <> ? and exists (select 1 as "one" from "actors" as "hosted_author" where "hosted_author"."id" = ${author} and "hosted_author"."network" = ? and "hosted_author"."accountId" is not null)))`
+
+    const correlated = (
+      client: 'pg' | 'sqlite',
+      options?: { includeHostedBluesky?: boolean }
+    ) => {
+      const db = createCompileOnlyDb(client)
+      return db
+        .selectFrom('statuses')
+        .select('statuses.id')
+        .where((eb) => publiclyReadableStatus(db, eb, options))
+        .compile()
+    }
+    const actorSet = (
+      client: 'pg' | 'sqlite',
+      includeHostedBluesky?: boolean
+    ) => {
+      const db = createCompileOnlyDb(client)
+      return db
+        .selectFrom('attachments')
+        .select('id')
+        .where(
+          'attachments.statusId',
+          'in',
+          actorVisibleStatusIds(db, 'https://x.test/users/a', {
+            publicOnly: true,
+            includeHostedBluesky
+          })!
+        )
+        .compile()
+    }
+
+    it.each([['pg' as const], ['sqlite' as const]])(
+      'leaves the default %s SQL byte-identical',
+      (client) => {
+        expect(normalize(correlated(client).sql)).toBe(DEFAULT_CORRELATED)
+        expect(
+          normalize(correlated(client, { includeHostedBluesky: false }).sql)
+        ).toBe(DEFAULT_CORRELATED)
+        expect(normalize(actorSet(client).sql)).toBe(DEFAULT_ACTOR_SET)
+        expect(normalize(actorSet(client, false).sql)).toBe(DEFAULT_ACTOR_SET)
+      }
+    )
+
+    it.each([['pg' as const], ['sqlite' as const]])(
+      'opts the %s outer row in to a hosted account post, and nothing else',
+      (client) => {
+        const optedIn = correlated(client, { includeHostedBluesky: true })
+        expect(normalize(optedIn.sql)).toBe(
+          DEFAULT_CORRELATED.replace(
+            '("statuses"."network" is null and ',
+            `(${hostedDisjunct('statuses', '"statuses"."actorId"')} and `
+          )
+        )
+        // The disjunct's values come first; the chain still refuses every
+        // Bluesky hop, so a boost of a Bluesky post never passes.
+        expect(optedIn.parameters.slice(0, 3)).toEqual([
+          'bluesky',
+          StatusType.enum.Announce,
+          'bluesky'
+        ])
+        expect(normalize(actorSet(client, true).sql)).toBe(
+          DEFAULT_ACTOR_SET.replace(
+            ' and "target_statuses"."network" is null union ',
+            ` and ${hostedDisjunct('target_statuses', '?')} union `
+          )
+        )
       }
     )
   })

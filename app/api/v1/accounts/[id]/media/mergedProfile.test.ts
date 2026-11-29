@@ -4,9 +4,11 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
+  HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
   storeMergedBlueskyPost,
-  storeMergedPair
+  storeMergedPair,
+  withHostedBlueskyState
 } from '@/lib/stub/mergedBlueskyProfile'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -170,12 +172,44 @@ describe('GET /api/v1/accounts/:id/media on a merged profile', () => {
     }
   )
 
-  it('serves a signed-out visitor the fediverse media only', async () => {
+  it("serves a signed-out visitor an active hosted account's media too", async () => {
     signIn(null)
     expect(await readAll('network=all', 2)).toEqual([
       urls.harbour,
+      urls.ridge,
       urls.trail,
       urls.market
     ])
+    const own = await GET(
+      new NextRequest(
+        `https://llun.test/api/v1/accounts/${urlToId(maya.blueskyActorId)}/media`
+      ),
+      { params: Promise.resolve({ id: urlToId(maya.blueskyActorId) }) }
+    )
+    expect(own.status).toBe(200)
+    expect(
+      ((await own.json()) as Attachment[]).map((item) => item.url)
+    ).toEqual([urls.ridge, urls['trail-copy']])
   })
+
+  it.each(HOSTED_BLUESKY_OFF_STATES)(
+    'serves a signed-out visitor the fediverse media only while %s',
+    async (state) => {
+      signIn(null)
+      await withHostedBlueskyState(db, maya, state, async () => {
+        expect(await readAll('network=all', 2)).toEqual([
+          urls.harbour,
+          urls.trail,
+          urls.market
+        ])
+        const own = await GET(
+          new NextRequest(
+            `https://llun.test/api/v1/accounts/${urlToId(maya.blueskyActorId)}/media`
+          ),
+          { params: Promise.resolve({ id: urlToId(maya.blueskyActorId) }) }
+        )
+        expect(own.status).toBe(404)
+      })
+    }
+  )
 })

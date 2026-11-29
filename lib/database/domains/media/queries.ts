@@ -200,14 +200,16 @@ export const getAttachmentsForActor = async (
     publicOnly = false,
     visibleToActorId,
     includeFollowersOnly = false,
-    followersAudience
+    followersAudience,
+    includeHostedBluesky
   }: GetAttachmentsForActorParams
 ): Promise<Attachment[]> => {
   const visibleStatusIds = actorVisibleStatusIds(db, actorId, {
     publicOnly,
     visibleToActorId,
     includeFollowersOnly,
-    followersAudience
+    followersAudience,
+    includeHostedBluesky
   })
   const limitValue = pagingInteger(limit)
   const rows = await db

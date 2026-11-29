@@ -5,9 +5,11 @@ import {
 } from '@/lib/services/bluesky/appview'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
+  HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
   storeMergedBlueskyPost,
   storeMergedPair,
+  withHostedBlueskyState,
   withoutBlueskyMerge
 } from '@/lib/stub/mergedBlueskyProfile'
 import type { Actor } from '@/lib/types/domain/actor'
@@ -161,18 +163,60 @@ describe('getProfileData for a merged profile', () => {
     })
   })
 
-  it('shows a signed-out visitor the profile as before the merge', async () => {
-    const profile = await getProfileData(database, handle, false, {
+  it("shows a signed-out visitor an active hosted account's merge, with no Bluesky read", async () => {
+    const bluesky = await getProfileData(database, handle, false, {
       currentActor: null,
       network: 'bluesky'
     })
-    expect(profile?.mergedBluesky).toBeUndefined()
-    expect(profile?.network).toBeUndefined()
-    expect(profile?.statuses.map((status) => status.id)).toEqual([
-      ids.fediverse,
-      ids.P
+    expect(bluesky?.mergedBluesky?.actorId).toBe(maya.blueskyActorId)
+    expect(bluesky?.network).toBe('bluesky')
+    expect(bluesky?.statuses.map((status) => status.id)).toEqual([
+      ids.Q,
+      ids.bluesky
     ])
+    const all = await getProfileData(database, handle, false, {
+      currentActor: null
+    })
+    expect(all?.statuses.map((status) => status.id)).toEqual([
+      ids.fediverse,
+      ids.P,
+      ids.bluesky
+    ])
+    await expect(
+      getProfileData(database, `@${maya.handle}@bsky.app`, false, {
+        currentActor: null
+      })
+    ).rejects.toMatchObject({
+      digest: expect.stringContaining(`/@maya@${TEST_DOMAIN}?network=bluesky`)
+    })
+    expect(getPublicProfiles).not.toHaveBeenCalled()
+    expect(getPublicAuthorFeed).not.toHaveBeenCalled()
   })
+
+  it.each(HOSTED_BLUESKY_OFF_STATES)(
+    'shows a signed-out visitor the profile as before the merge while %s',
+    async (state) => {
+      await withHostedBlueskyState(db, maya, state, async () => {
+        const profile = await getProfileData(database, handle, false, {
+          currentActor: null,
+          network: 'bluesky'
+        })
+        expect(profile?.mergedBluesky).toBeUndefined()
+        expect(profile?.network).toBeUndefined()
+        expect(profile?.statuses.map((status) => status.id)).toEqual([
+          ids.fediverse,
+          ids.P
+        ])
+        await expect(
+          getProfileData(database, `@${maya.handle}@bsky.app`, false, {
+            currentActor: null
+          })
+        ).resolves.toBeNull()
+      })
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+      expect(getPublicAuthorFeed).not.toHaveBeenCalled()
+    }
+  )
 
   it('sends the merged Bluesky address to the profile Bluesky view before any read', async () => {
     await expect(

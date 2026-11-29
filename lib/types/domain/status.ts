@@ -123,6 +123,11 @@ const StatusBase = z.object({
   // 'bluesky' for a post synced from Bluesky (`statuses.network`); absent or
   // null for ActivityPub. Optional so existing status literals stay valid.
   network: z.literal('bluesky').nullable().optional(),
+  // True on a Bluesky post (not a boost) whose author row belongs to an
+  // account here: a hosted account's post, which a signed-out visitor may read
+  // while the account is active (`isHostedBlueskyActorPublic`). Absent
+  // otherwise.
+  blueskyHosted: z.boolean().optional(),
   // The two halves of a grouped pair (getBlueskyPostPairs). On the fediverse
   // post, for every viewer: its Bluesky copy (`url` on bsky.app; `statusId`
   // and `path`, the copy's page here, once it is stored; both null for a
@@ -273,7 +278,7 @@ export const getOriginalStatus = (status: Status): StatusNote | StatusPoll => {
 
 // A Bluesky post, or a boost of one. Likes, reposts, and replies go through
 // the viewer's linked Bluesky account (never ActivityPub); signed-out viewers
-// never see one.
+// see only a hosted account's own posts (`blueskyHosted`, decision 3).
 export const isBlueskyStatus = (status: Status): boolean =>
   getOriginalStatus(status).network === 'bluesky'
 

@@ -486,6 +486,9 @@ export type GetActorStatusesParams = {
   visibleToActorId?: string | null
   includeFollowersOnly?: boolean
   followersAudience?: string | null
+  // With `publicOnly`: also a hosted account's own Bluesky posts (decision
+  // 3); see resolveActorStatusesAudience and publiclyReadableStatus.
+  includeHostedBluesky?: boolean
   onlyMedia?: boolean
   excludeReplies?: boolean
   excludeReblogs?: boolean

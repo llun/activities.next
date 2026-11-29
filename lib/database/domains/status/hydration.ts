@@ -802,6 +802,9 @@ export const hydrateStatusRow = async (
     // Set only on a Bluesky post (absent otherwise, like the other optional
     // fields); `statuses.network` is NULL for ActivityPub.
     ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),
+    ...(data.network === 'bluesky' && actor?.account
+      ? { blueskyHosted: true }
+      : {}),
     // `blueskyCopy` on a grouped pair's fediverse post, `fediverseCopy` on
     // its Bluesky copy.
     ...blueskyPairLink,

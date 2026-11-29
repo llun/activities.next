@@ -8,6 +8,7 @@ import {
   recordRemoteActorBestEffort,
   refreshKnownRemoteActor
 } from '@/lib/services/actors/refreshRemoteActor'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import {
   parseBlueskyProfileInput,
   resolveBlueskyProfile
@@ -239,10 +240,13 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
       : null
   }
 
-  // Bluesky accounts are shown to signed-in viewers only.
+  // Bluesky accounts are shown to signed-in viewers only, except an account
+  // hosted here while it is active (decision 3).
   if (
     !actor ||
-    (isBlueskyId(actor.id) && !(await getRemoteFetchAuth()).authorized)
+    (isBlueskyId(actor.id) &&
+      !(await getRemoteFetchAuth()).authorized &&
+      !(await isHostedBlueskyActorPublic(database, actor.id)))
   )
     return apiResponse({
       req,
@@ -251,8 +255,9 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
       responseStatusCode: 404
     })
 
-  // A merged profile's server-added Bluesky field is for a signed-in viewer
-  // only. Other local actors keep skipping the session lookup.
+  // A merged profile's server-added Bluesky field follows the signed-in rule
+  // for a signed-in viewer (signed out, only while the hosted account is
+  // active). Other local actors keep skipping the session lookup.
   const isMerged =
     isLocalAccountActor(actor) &&
     (await database.getBlueskyOwnerActorId({ actorId: actor.id })) !== actor.id

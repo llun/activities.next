@@ -71,7 +71,8 @@ const formatNumber = (count: number): string => {
 }
 
 export const generateMetadata = async ({
-  params
+  params,
+  searchParams
 }: Props): Promise<Metadata> => {
   const { actor } = await params
   const decodedActorHandle = decodeURIComponent(actor)
@@ -102,12 +103,22 @@ export const generateMetadata = async ({
         }
       }
     }
-    // A Bluesky profile, shown to signed-in viewers only, is never indexed.
+    // A Bluesky profile is never indexed.
     if (domain.toLowerCase() === 'bsky.app') {
       return {
         title: decodedActorHandle,
         robots: { index: false, follow: false }
       }
+    }
+  }
+
+  // A merged profile's Bluesky view is a copy of the Bluesky account, which
+  // must not compete with the original; any other profile ignores the switch,
+  // so the address is a duplicate there anyway.
+  if (parseProfileNetwork((await searchParams)?.network) === 'bluesky') {
+    return {
+      title: decodedActorHandle,
+      robots: { index: false, follow: false }
     }
   }
 

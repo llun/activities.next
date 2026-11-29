@@ -77,4 +77,25 @@ describe('filterReadableStatuses', () => {
     expect(getAcceptedFollowTargetActorIds).not.toHaveBeenCalled()
     expect(canActorReadStatus).not.toHaveBeenCalled()
   })
+
+  it("asks canActorReadStatus about a hosted account's Bluesky post for an anonymous reader", async () => {
+    const hosted = { ...createStatus('hosted'), blueskyHosted: true } as Status
+    const remote = createStatus('remote')
+    ;(canActorReadStatus as jest.Mock).mockImplementation(
+      async ({ status }: { status: Status }) => status.id === hosted.id
+    )
+
+    const statuses = await filterReadableStatuses({
+      database,
+      statuses: [remote, hosted],
+      currentActor: null
+    })
+
+    expect(statuses).toEqual([hosted])
+    expect(canActorReadStatus).toHaveBeenCalledTimes(1)
+    expect(canActorReadStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ status: hosted, currentActor: null })
+    )
+    expect(getAcceptedFollowTargetActorIds).not.toHaveBeenCalled()
+  })
 })

@@ -50,8 +50,10 @@ export type GetActorFromUsernameParams = { username: string; domain: string }
 export type GetActorFromIdParams = { id: string }
 export type GetActorsFromIdsParams = { ids: string[] }
 export type MastodonAccountOptions = {
-  // The caller serves a signed-in viewer: a merged profile's Account then
-  // carries its server-added "Bluesky" field. Off by default (fail-closed).
+  // The caller serves a signed-in viewer: a merged profile's Account carries
+  // its server-added "Bluesky" field under the signed-in rule. Off by default
+  // (fail-closed): the field then shows only while the hosted account is
+  // active, as it does to a signed-out visitor on the web.
   signedIn?: boolean
 }
 export interface GetActorIdByPublicIdParams {

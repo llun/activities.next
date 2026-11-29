@@ -6,6 +6,7 @@
 // (./profileNetwork). Mastodon apps keep A and B as two accounts.
 import type { GetActorStatusesParams } from '@/lib/database/domains/status/types'
 import type { Database } from '@/lib/database/types'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import {
   type ActorStatusesAudience,
   canActorReadStatus
@@ -28,47 +29,51 @@ export interface MergedBluesky {
 
 /**
  * The Bluesky actor the profile `profileId` is merged with, or null (only a
- * valid merge row of a local profile counts, see `validMerges`). Null for a
- * signed-out visitor too: until hosted Bluesky accounts are shown to visitors,
- * a merged profile looks to them exactly as it did before the merge. Null as
- * well while the profile or the Bluesky actor is suspended or the account is
- * disabled (`getPdsRepoStatusActor`), so nothing shows the merge of an
- * account an admin took down.
+ * valid merge row of a local profile counts, see `validMerges`). Null while
+ * the profile or the Bluesky actor is suspended or the account is disabled
+ * (`getPdsRepoStatusActor`), so nothing shows the merge of an account an
+ * admin took down. A signed-out visitor sees the merge only while the hosted
+ * account is active (`isHostedBlueskyActorPublic`, decision 3): never while
+ * it is turned off, unapproved, unconfirmed, being deleted or moved out.
  */
 export const getMergedBlueskyActor = async (
   database: Database,
   profileId: string,
   viewer: Actor | null
 ): Promise<Actor | null> => {
-  if (!viewer || isBlueskyId(profileId)) return null
+  if (isBlueskyId(profileId)) return null
   const ownerId = await database.getBlueskyOwnerActorId({
     actorId: profileId
   })
   if (ownerId === profileId || !isBlueskyId(ownerId)) return null
-  const state = await database.getPdsRepoStatusActor({
-    did: ownerId.slice(BLUESKY_PROFILE_PREFIX.length)
-  })
-  if (
-    !state ||
-    state.suspendedAt != null ||
-    state.account?.disabledAt != null
-  ) {
-    return null
+  if (!viewer) {
+    if (!(await isHostedBlueskyActorPublic(database, ownerId))) return null
+  } else {
+    const state = await database.getPdsRepoStatusActor({
+      did: ownerId.slice(BLUESKY_PROFILE_PREFIX.length)
+    })
+    if (
+      !state ||
+      state.suspendedAt != null ||
+      state.account?.disabledAt != null
+    ) {
+      return null
+    }
   }
   return database.getActorFromId({ id: ownerId })
 }
 
 /**
  * The local profile a Bluesky actor is the merged half of, under the same
- * rule as getMergedBlueskyActor (a signed-in viewer, nothing taken down), or
- * null. Its Bluesky address then redirects to the profile's Bluesky view.
+ * rule as getMergedBlueskyActor, or null. Its Bluesky address then redirects
+ * to the profile's Bluesky view.
  */
 export const getMergedProfileOfBlueskyActor = async (
   database: Database,
   blueskyActorId: string,
   viewer: Actor | null
 ): Promise<Actor | null> => {
-  if (!viewer || !isBlueskyId(blueskyActorId)) return null
+  if (!isBlueskyId(blueskyActorId)) return null
   const profileId = await database.getBlueskyHostingProfileId({
     actorId: blueskyActorId
   })
@@ -98,6 +103,7 @@ type ReadProfileStatusesParams = Omit<
   | 'visibleToActorId'
   | 'includeFollowersOnly'
   | 'followersAudience'
+  | 'includeHostedBluesky'
 > & { limit: number }
 
 const newestFirst = (a: Status, b: Status) =>
@@ -125,7 +131,8 @@ export const readProfileStatuses = async (
         publicOnly: audience.publicOnly,
         visibleToActorId: audience.visibleToActorId,
         includeFollowersOnly: audience.includeFollowersOnly,
-        followersAudience: audience.followersAudience
+        followersAudience: audience.followersAudience,
+        includeHostedBluesky: audience.includeHostedBluesky
       })
     )
   )
@@ -225,7 +232,8 @@ export const readProfileAttachments = async (
           publicOnly: audience.publicOnly,
           visibleToActorId: audience.visibleToActorId,
           includeFollowersOnly: audience.includeFollowersOnly,
-          followersAudience: audience.followersAudience
+          followersAudience: audience.followersAudience,
+          includeHostedBluesky: audience.includeHostedBluesky
         })
       )
     )

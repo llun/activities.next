@@ -3131,7 +3131,8 @@ describe('getOwnProfileTabContent', () => {
       publicOnly: false,
       visibleToActorId: null,
       includeFollowersOnly: false,
-      followersAudience: null
+      followersAudience: null,
+      includeHostedBluesky: false
     })
     expect(mockDatabase.getActorHasFitnessData).toHaveBeenCalledWith({
       actorId: 'local-actor-id',

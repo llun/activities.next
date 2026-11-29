@@ -101,7 +101,9 @@ export const filterReadableStatuses = async ({
   for (const status of statuses) {
     if (isStatusPubliclyReadable(status)) {
       readableStatuses.push(status)
-    } else if (currentActor) {
+    } else if (currentActor || status.blueskyHosted) {
+      // Signed out, only a hosted account's Bluesky post can still pass
+      // (canActorReadStatus).
       statusesNeedingAccessCheck.push(status)
     }
   }

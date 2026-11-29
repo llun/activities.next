@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { PER_PAGE_LIMIT } from '@/lib/database/constants'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import { loadBlueskyAuthorFeed } from '@/lib/services/bluesky/profiles'
 import {
   OptionalOAuthGuard,
@@ -96,8 +97,14 @@ export const GET = traceApiRoute(
       const id = await resolveActorIdParam(database, encodedAccountId)
 
       const actor = await database.getActorFromId({ id })
-      // Bluesky accounts and posts are shown to signed-in viewers only.
-      if (!actor || (!currentActor && isBlueskyId(actor.id))) {
+      // Bluesky accounts and posts are shown to signed-in viewers only,
+      // except an account hosted here while it is active (decision 3).
+      if (
+        !actor ||
+        (!currentActor &&
+          isBlueskyId(actor.id) &&
+          !(await isHostedBlueskyActorPublic(database, actor.id)))
+      ) {
         return apiCorsError(req, CORS_HEADERS, 404)
       }
 

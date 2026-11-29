@@ -148,7 +148,8 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
 
   // A Bluesky account merged with a profile here: its lists are that
   // profile's Bluesky lists (as its profile page is the profile's Bluesky view).
-  if (currentActor && actorDomain.toLowerCase() === 'bsky.app') {
+  // Signed out, only an active hosted account's merge is shown (decision 3).
+  if (actorDomain.toLowerCase() === 'bsky.app') {
     const known = await database.getActorFromUsername({
       username: actorUsername,
       domain: 'bsky.app'
@@ -206,6 +207,9 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     ? parseFollowListNetwork((await searchParams)?.network)
     : 'activitypub'
   const listActor = network === 'bluesky' && blueskyActor ? blueskyActor : null
+  // Signed out, a Bluesky list shows its count and a way to sign in or open
+  // it on Bluesky, and reads nothing from Bluesky.
+  const signInForList = Boolean(listActor) && !currentActor
 
   let actorIds: string[] = []
   let blueskyNextMaxId: string | null = null
@@ -230,7 +234,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     } else {
       blueskyUnavailable = true
     }
-  } else {
+  } else if (!listActor) {
     const follows = await config.getFollows(database, actorProfile.person.id)
     actorIds = config.extractActorIds(follows)
   }
@@ -253,7 +257,34 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
   const countDescription =
     typeof count === 'number' ? `${count.toLocaleString()} accounts` : undefined
 
-  const content: ReactNode = blueskyUnavailable ? (
+  const content: ReactNode = signInForList ? (
+    <Alert
+      tone="info"
+      title={`Sign in to see this account's ${config.label.toLowerCase()} on Bluesky`}
+      action={
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/auth/signin" prefetch={false}>
+              Sign in
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link
+              href={`https://bsky.app/profile/${listActor?.username}/${direction === 'followers' ? 'followers' : 'follows'}`}
+              prefetch={false}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open on Bluesky
+              <span className="sr-only"> (opens in a new tab)</span>
+            </Link>
+          </Button>
+        </div>
+      }
+    >
+      The {config.label.toLowerCase()} list comes from Bluesky.
+    </Alert>
+  ) : blueskyUnavailable ? (
     // Never "No followers yet": the list is unknown, not empty.
     <Alert
       title="Bluesky isn't answering right now"
@@ -342,6 +373,14 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
             </div>
           </div>
         )}
+        {/* Signed out there is no page header to carry the switch. */}
+        {!isLoggedIn && blueskyActor ? (
+          <ProfileNetworkSwitch
+            path={listHref}
+            active={network}
+            withAll={false}
+          />
+        ) : null}
 
         {content}
       </div>

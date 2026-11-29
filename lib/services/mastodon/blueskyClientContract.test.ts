@@ -31,9 +31,11 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
 import {
+  HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
   storeMergedBlueskyPost,
   storeMergedPair,
+  withHostedBlueskyState,
   withoutBlueskyMerge
 } from '@/lib/stub/mergedBlueskyProfile'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
@@ -848,15 +850,63 @@ describe('a merged profile in the Mastodon client API contract', () => {
     mockGetServerSession.mockResolvedValue(null)
     const signedOut = await searchAccount()
     expect(signedOut).toBeDefined()
-    expect(hasBlueskyField(signedOut!)).toBe(false)
+    expect(hasBlueskyField(signedOut!)).toBe(true)
+    await withHostedBlueskyState(db, maya, 'turned off', async () => {
+      expect(hasBlueskyField((await searchAccount())!)).toBe(false)
+    })
   })
 
-  it('never shows the field to a signed-out caller', async () => {
+  const blueskyLookup = () =>
+    lookupAccount(
+      new NextRequest(
+        `https://llun.test/api/v1/accounts/lookup?acct=${maya.handle}@bsky.app`
+      ),
+      { params: Promise.resolve({}) }
+    )
+  const blueskyAccountStatus = async () =>
+    (
+      await getAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/${urlToId(maya.blueskyActorId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(maya.blueskyActorId) }) }
+      )
+    ).status
+
+  it('shows a signed-out caller the field and the Bluesky account while the hosted account is active', async () => {
     mockGetServerSession.mockResolvedValue(null)
-    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(false)
-    expect(hasBlueskyField(await lookup())).toBe(false)
-    expect(hasBlueskyField(await publicStatusAccount())).toBe(false)
+    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(true)
+    expect(hasBlueskyField(await lookup())).toBe(true)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(true)
+    expect(await blueskyAccountStatus()).toBe(200)
+    const found = await blueskyLookup()
+    expect(found.status).toBe(200)
+    expect(((await found.json()) as Mastodon.Account).url).toBe(
+      maya.blueskyActorId
+    )
   })
+
+  it.each(HOSTED_BLUESKY_OFF_STATES)(
+    'shows a signed-out caller neither the field nor the Bluesky account while %s',
+    async (state) => {
+      mockGetServerSession.mockResolvedValue(null)
+      await withHostedBlueskyState(db, maya, state, async () => {
+        const account = await getAccount(
+          new NextRequest(
+            `https://llun.test/api/v1/accounts/${urlToId(maya.actorId)}`
+          ),
+          { params: Promise.resolve({ id: urlToId(maya.actorId) }) }
+        )
+        if (account.status === 200) {
+          expect(
+            hasBlueskyField((await account.json()) as Mastodon.Account)
+          ).toBe(false)
+        }
+        expect(await blueskyAccountStatus()).toBe(404)
+        expect((await blueskyLookup()).status).toBe(404)
+      })
+    }
+  )
 
   it('leaves the field off while the profile is suspended', async () => {
     await db

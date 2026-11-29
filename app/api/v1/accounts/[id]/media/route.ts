@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import {
   OptionalOAuthGuard,
   corsErrorResponse
@@ -64,8 +65,14 @@ export const GET = traceApiRoute(
       const id = await resolveActorIdParam(database, encodedAccountId)
 
       const actor = await database.getActorFromId({ id })
-      // Bluesky accounts and posts are shown to signed-in viewers only.
-      if (!actor || (!currentActor && isBlueskyId(actor.id))) {
+      // Bluesky accounts and posts are shown to signed-in viewers only,
+      // except an account hosted here while it is active (decision 3).
+      if (
+        !actor ||
+        (!currentActor &&
+          isBlueskyId(actor.id) &&
+          !(await isHostedBlueskyActorPublic(database, actor.id)))
+      ) {
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
