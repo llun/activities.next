@@ -10,6 +10,7 @@ import {
 } from '@/lib/services/bluesky/agent'
 import { createPdsRepo } from '@/lib/services/pds'
 import { requireActiveHostedPrincipal } from '@/lib/services/pds/principal'
+import { describePdsRepo } from '@/lib/services/pds/reads'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import type { Actor } from '@/lib/types/domain/actor'
@@ -324,7 +325,42 @@ describe('hosted Bluesky owner shapes', () => {
     }
   )
 
-  describe('the status loader fails closed on the new shape', () => {
+  // A repo without a stored handle is named after its hosting profile.
+  it.each(SHAPES)(
+    'names a handle-less repo after its profile on the %s shape',
+    async (shape) => {
+      const username = `nohandle-${shape}`
+      await database.createAccount({
+        email: `${username}@${TEST_DOMAIN}`,
+        username,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN,
+        privateKey: `ap-priv-${username}`,
+        publicKey: `ap-pub-${username}`
+      })
+      const actorId = `https://${TEST_DOMAIN}/users/${username}`
+      const did = `did:plc:${`nohandle${shape}`.padEnd(24, 'h')}`
+      await database.createPdsRepo({
+        did,
+        actorId,
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:key',
+        signingKeyDid: 'did:key:zQ3shnohandle',
+        status: 'active'
+      })
+      if (shape === 'new') {
+        await mergeHostedBlueskyOwnership(database, db, {
+          apActorId: actorId,
+          did
+        })
+      }
+      expect(await describePdsRepo(database, { did })).toMatchObject({
+        handle: `${username}.${TEST_DOMAIN}`
+      })
+    }
+  )
+
+  describe('the status loader fails closed', () => {
     it('when the merged profile belongs to another account', async () => {
       const hosted = await seed('shape-split-account', 'new')
       await db
@@ -354,17 +390,20 @@ describe('hosted Bluesky owner shapes', () => {
       )
     })
 
-    it('when the owner has no account', async () => {
-      const hosted = await seed('shape-unowned', 'new')
-      await db
-        .updateTable('actors')
-        .set({ accountId: null })
-        .where('id', '=', hosted.owner)
-        .execute()
-      expect(await database.getPdsRepoStatusActor({ did: hosted.did })).toBe(
-        null
-      )
-    })
+    it.each(SHAPES)(
+      'when the owner has no account (%s shape)',
+      async (shape) => {
+        const hosted = await seed(`shape-unowned-${shape}`, shape)
+        await db
+          .updateTable('actors')
+          .set({ accountId: null })
+          .where('id', '=', hosted.owner)
+          .execute()
+        expect(await database.getPdsRepoStatusActor({ did: hosted.did })).toBe(
+          null
+        )
+      }
+    )
 
     it('reads the owner state when the owner itself is suspended', async () => {
       const hosted = await seed('shape-owner-suspended', 'new')
