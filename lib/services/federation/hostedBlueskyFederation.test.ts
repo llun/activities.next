@@ -92,6 +92,37 @@ describe('federation surfaces for a hosted account Bluesky post', () => {
     ).resolves.not.toBeNull()
   })
 
+  it('resolves no viewer for a public fediverse boost', async () => {
+    const boostId = `${maya.actorId}/statuses/boost-post`
+    await database.createAnnounce({
+      id: boostId,
+      actorId: maya.actorId,
+      originalStatusId: ids.P,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      createdAt: START + 180_000
+    })
+    try {
+      const boost = await database.getStatus({ statusId: boostId })
+      const actorReads = vi.spyOn(database, 'getActorFromId')
+      try {
+        await expect(
+          getMastodonStatus(database, boost!, maya.blueskyActorId)
+        ).resolves.not.toBeNull()
+        // Only a Bluesky original needs the viewer before serializing.
+        expect(
+          actorReads.mock.calls.filter(
+            ([params]) => params.id === maya.blueskyActorId
+          )
+        ).toEqual([])
+      } finally {
+        actorReads.mockRestore()
+      }
+    } finally {
+      await database.deleteStatus({ statusId: boostId })
+    }
+  })
+
   it('keeps the boost of the copy out of the outbox page and its count', async () => {
     const page = await database.getActorStatuses({
       actorId: maya.actorId,
