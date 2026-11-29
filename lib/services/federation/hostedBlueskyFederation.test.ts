@@ -1,4 +1,5 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import {
   canActorReadStatus,
   isStatusPubliclyReadable
@@ -78,6 +79,17 @@ describe('federation surfaces for a hosted account Bluesky post', () => {
     await expect(
       canActorReadStatus({ database, status: boost!, currentActor: null })
     ).resolves.toBe(false)
+  })
+
+  it('never serializes a boost of the copy for a missing viewer', async () => {
+    const boost = await database.getStatus({ statusId: ids.boost })
+    await expect(getMastodonStatus(database, boost!)).resolves.toBeNull()
+    // The copy itself serializes, and the boost does for a signed-in viewer.
+    const copy = await database.getStatus({ statusId: ids.Q })
+    await expect(getMastodonStatus(database, copy!)).resolves.not.toBeNull()
+    await expect(
+      getMastodonStatus(database, boost!, maya.actorId)
+    ).resolves.not.toBeNull()
   })
 
   it('keeps the boost of the copy out of the outbox page and its count', async () => {
