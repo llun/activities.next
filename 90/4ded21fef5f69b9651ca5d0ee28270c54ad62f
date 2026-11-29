@@ -1,0 +1,46 @@
+lib/database/domains/bluesky/types.ts
+  s_f193227df3df34::t_f0297ec945237c 41-43,126-135
+docs/architecture.md
+  s_f193227df3df34::t_665b8543bdf0b3 511-516
+lib/database/domains/bluesky/queries.ts
+  s_f193227df3df34::t_1c80f845f4b905 310-313,315,322,329,332-333,340
+  s_f193227df3df34::t_0744ce09a6ad12 343-349,351-352
+  s_f193227df3df34::t_bdb47d0073874c 24,277-309,314,316-321,323-328,330-331,334-339,341-342,350,353-355,368-369,382-386
+  s_f193227df3df34::t_e340374786a3bf 387
+lib/services/bluesky/nativeCopies.ts
+  s_f193227df3df34::t_e66386daa07015 27-28,31,42,45,50,52,62,65-68,71-72,75-80,85-90,94-95,104-105,107-109,123-137,140-144,153,158-160,162-165,213-219,225,227-230,234-238,253
+lib/services/bluesky/records.ts
+  s_f193227df3df34::t_8e8b15961649dc 413
+  s_f193227df3df34::t_bdb47d0073874c 417-418,468-469
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_2291cb5d34018d 1429
+  s_f193227df3df34::t_665b8543bdf0b3 1374-1376
+lib/services/bluesky/nativeCopies.test.ts
+  s_f193227df3df34::t_dfb2221cad7572 480-481
+  s_f193227df3df34::t_0744ce09a6ad12 14,360-479
+lib/database/domains/bluesky/nativeCopies.test.ts
+  s_f193227df3df34::t_28b2f222743a30 5,780-825
+  s_f193227df3df34::t_30903b99a11c74 826-827
+lib/services/pds/writeXrpc.ts
+  s_f193227df3df34::t_e66386daa07015 247,267,295
+  s_f193227df3df34::t_52537b8340f95b 358-359
+lib/database/domains/bluesky/nativeCopies.ts
+  s_f193227df3df34::t_f0297ec945237c 20,28,202-210,213-238,243-253,312-313
+  s_f193227df3df34::t_0744ce09a6ad12 239-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "904ded21fef5f69b9651ca5d0ee28270c54ad62f",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
