@@ -392,8 +392,12 @@ export const buildStatusHydrationContext = async (
       : Promise.resolve(new Map<string, BlueskyCrosspost>()),
     // Unlike the owner-only cross-post state above, the pair is shown to
     // every viewer, so this reads bluesky_crossposts for every page: one
-    // primary-key (and unique-uri) `IN` lookup per page.
-    getBlueskyPairLinks(db, [...hydrationStatusIds]),
+    // primary-key (and unique-uri) `IN` lookup per page. An unbatched
+    // getStatus runs the same lookup for its one status. A signed-out page
+    // gets only the copy's bsky.app url (getBlueskyPairLinks).
+    getBlueskyPairLinks(db, [...hydrationStatusIds], {
+      signedIn: Boolean(currentActorId)
+    }),
     buildViewerHydration(db, [...hydrationStatusIds], currentActorId)
   ])
   return {
@@ -679,7 +683,9 @@ export const hydrateStatusRow = async (
       : null,
     hydrationContext?.blueskyPairLinks
       ? hydrationContext.blueskyPairLinks.get(data.id)
-      : getBlueskyPairLinks(db, [data.id]).then((links) => links.get(data.id))
+      : getBlueskyPairLinks(db, [data.id], {
+          signedIn: Boolean(currentActorId)
+        }).then((links) => links.get(data.id))
   ])
 
   const repliesNote = (

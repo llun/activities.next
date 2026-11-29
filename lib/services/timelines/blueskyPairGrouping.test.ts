@@ -1,6 +1,7 @@
 /** @vitest-size medium */
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { blueskyPostId } from '@/lib/services/bluesky/records'
+import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import { getFilteredTimelinePage } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { mainTimelineRule } from '@/lib/services/timelines/main'
 import { Timeline } from '@/lib/services/timelines/types'
@@ -213,13 +214,77 @@ describe('Home groups a post and its Bluesky copy', () => {
 
     // The copy, read on its own, links back to the fediverse post.
     const pRow = await database.getStatus({ statusId: p })
-    expect(await database.getStatus({ statusId: q })).toMatchObject({
+    expect(
+      await database.getStatus({ statusId: q, currentActorId: s.noor })
+    ).toMatchObject({
       fediverseCopy: {
         statusId: p,
         url: p,
         path: `/@${pRow!.actor!.username}@${TEST_DOMAIN}/${pRow!.publicId}`
       }
     })
+  })
+
+  it('gives a signed-out viewer only the copy’s bsky.app link, and Mastodon apps neither field', async () => {
+    const s = await seed()
+    const { p, q } = await s.pair('3ksignedout', 'Signed out', BASE + 1000)
+    const url = `https://bsky.app/profile/${s.did}/post/3ksignedout`
+
+    const single = await database.getStatus({ statusId: p })
+    expect(single?.blueskyCopy).toEqual({ url, statusId: null, path: null })
+    expect(await database.getStatus({ statusId: q })).not.toHaveProperty(
+      'fediverseCopy'
+    )
+    const page = await database.getStatusesByIds({ statusIds: [p, q] })
+    expect(page[0].blueskyCopy).toEqual({ url, statusId: null, path: null })
+    expect(page[1]).not.toHaveProperty('fediverseCopy')
+
+    // A signed-in viewer gets both, and a Mastodon app neither.
+    const [post, copy] = await database.getStatusesByIds({
+      statusIds: [p, q],
+      currentActorId: s.noor
+    })
+    expect(post.blueskyCopy?.statusId).toBe(q)
+    expect(copy.fediverseCopy?.statusId).toBe(p)
+    for (const status of [post, copy]) {
+      const mastodon = await getMastodonStatus(database, status, s.noor)
+      expect(mastodon).not.toBeNull()
+      expect(mastodon).not.toHaveProperty('blueskyCopy')
+      expect(mastodon).not.toHaveProperty('fediverseCopy')
+      expect(JSON.stringify(mastodon)).not.toContain('Copy"')
+    }
+  })
+
+  it('links the copy back only while its fediverse post is stored and public', async () => {
+    const s = await seed()
+    const narrowed = await s.pair('3knarrowed', 'Narrowed', BASE + 1000)
+    const gone = await s.pair('3kgone', 'Gone', BASE + 2000)
+    const copies = async () =>
+      database.getStatusesByIds({
+        statusIds: [narrowed.q, gone.q],
+        currentActorId: s.noor
+      })
+    expect(
+      (await copies()).map((status) => status.fediverseCopy?.statusId)
+    ).toEqual([narrowed.p, gone.p])
+
+    // Public moved from `to` to `cc` (unlisted), and a post row gone while
+    // its cross-post row is still there.
+    await db
+      .updateTable('recipients')
+      .set({ type: 'cc' })
+      .where('statusId', '=', narrowed.p)
+      .where('type', '=', 'to')
+      .execute()
+    await db.deleteFrom('statuses').where('id', '=', gone.p).execute()
+    for (const status of await copies()) {
+      expect(status).not.toHaveProperty('fediverseCopy')
+    }
+    const single = await database.getStatus({
+      statusId: gone.q,
+      currentActorId: s.noor
+    })
+    expect(single).not.toHaveProperty('fediverseCopy')
   })
 
   it('serves the pair exactly once across a page boundary, either way round, and fills the page', async () => {
