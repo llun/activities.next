@@ -7,7 +7,8 @@ import crypto from 'node:crypto'
 
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
-import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { resolveEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { getMovedToHost } from '@/lib/services/pds/moved'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
@@ -40,10 +41,12 @@ export const blueskyDidOf = (actorId: string) => {
  * Whether `viewer` may have this server read `target`'s lists from Bluesky:
  * a signed-in viewer, on a server that allows Bluesky, when the account is
  * hosted here (its row belongs to an account) and its repo is effectively
- * active (not suspended, disabled, turned off or being deleted, the merged
- * profile included), or the viewer has a linked Bluesky account. A
- * signed-out visitor never does. Refused, the caller shows what it showed
- * before: the stored rows (API) or the list as unavailable (web).
+ * active, or the viewer has a linked Bluesky account. A hosted account that
+ * is suspended, disabled or being deleted (the merged profile included) is
+ * never read; one that has moved out to another PDS is read like any account
+ * elsewhere (through a linked viewer). A signed-out visitor never reads.
+ * Refused, the caller shows what it showed before: the stored rows (API) or
+ * the list as unavailable (web).
  */
 export const canReadBlueskyGraph = async (
   database: Database,
@@ -53,10 +56,22 @@ export const canReadBlueskyGraph = async (
   const did = blueskyDidOf(target.id)
   if (!viewer || !did) return false
   if (!target.account) return hasLinkedAccount(database, viewer)
-  const repo = await database.getPdsRepo({ did })
-  if (!repo) return false
+  const [repo, state] = await Promise.all([
+    database.getPdsRepo({ did }),
+    database.getPdsRepoStatusActor({ did })
+  ])
+  if (
+    !repo ||
+    !state ||
+    state.suspendedAt != null ||
+    state.account?.disabledAt != null ||
+    state.deletionStatus
+  ) {
+    return false
+  }
+  if (getMovedToHost(repo) !== null) return hasLinkedAccount(database, viewer)
   return (
-    (await getEffectivePdsRepoStatus(database, repo)) === 'active' &&
+    resolveEffectivePdsRepoStatus(repo, state) === 'active' &&
     (await isBlueskyAllowed(database))
   )
 }

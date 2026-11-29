@@ -103,6 +103,55 @@ describe('Bluesky followers and following', () => {
     }
   )
 
+  it('reads a moved-out account like any account elsewhere: through a linked viewer', async () => {
+    const plcOperation = JSON.stringify({
+      services: {
+        atproto_pds: {
+          type: 'AtprotoPersonalDataServer',
+          endpoint: 'https://pds.elsewhere.example'
+        }
+      }
+    })
+    const repo = await db
+      .selectFrom('pds_repos')
+      .select(['status', 'handle', 'plcOperation'])
+      .where('did', '=', maya.did)
+      .executeTakeFirstOrThrow()
+    // A finished move-out: the repo is off here and its PLC entry points away.
+    await db
+      .updateTable('pds_repos')
+      .set({ status: 'deactivated', handle: null, plcOperation })
+      .where('did', '=', maya.did)
+      .execute()
+    try {
+      expect(await canReadBlueskyGraph(database, linked, hosted)).toBe(true)
+      expect(await canReadBlueskyGraph(database, unlinked, hosted)).toBe(false)
+    } finally {
+      await db
+        .updateTable('pds_repos')
+        .set(repo)
+        .where('did', '=', maya.did)
+        .execute()
+    }
+  })
+
+  it('reads nothing for a hosted account whose account is disabled', async () => {
+    await db
+      .updateTable('accounts')
+      .set({ disabledAt: new Date() })
+      .where('id', '=', maya.accountId)
+      .execute()
+    try {
+      expect(await canReadBlueskyGraph(database, linked, hosted)).toBe(false)
+    } finally {
+      await db
+        .updateTable('accounts')
+        .set({ disabledAt: null })
+        .where('id', '=', maya.accountId)
+        .execute()
+    }
+  })
+
   it('reads nothing for a hosted account whose repo is turned off', async () => {
     await db
       .updateTable('pds_repos')

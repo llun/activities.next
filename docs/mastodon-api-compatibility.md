@@ -1434,7 +1434,8 @@ sharing. The code is in `lib/services/bluesky/`:
   and `/following` read the same lists for a Bluesky account. Only a
   signed-in viewer triggers a read, only when the account is hosted here and
   its repo is effectively active (neither half suspended, disabled or being
-  deleted, the repo on) or the viewer has a linked account, within a budget
+  deleted, the repo on; one that moved out to another PDS is read like any
+  account elsewhere) or the viewer has a linked account, within a budget
   of 30 per 15 minutes shared by the viewer's account's profiles; anyone else
   gets the stored rows as before (on the web, the list shows Bluesky as
   unavailable). The `max_id` cursor is
