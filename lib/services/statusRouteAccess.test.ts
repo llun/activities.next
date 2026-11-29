@@ -56,7 +56,9 @@ describe('filterReadableStatuses', () => {
       database,
       status: privateStatus,
       currentActor,
-      followerStateByActorId: new Map([[privateStatus.actorId, true]])
+      followerStateByActorId: new Map([[privateStatus.actorId, true]]),
+      // One map for the batch, so each hosted Bluesky author is checked once.
+      hostedBlueskyMemo: new Map()
     })
   })
 
