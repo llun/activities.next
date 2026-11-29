@@ -1,0 +1,27 @@
+app/(timeline)/[actor]/[status]/page.layout.test.tsx
+  s_f193227df3df34::t_b4dd2f333ddc6b 89-90
+app/(timeline)/[actor]/[status]/page.live-fetch.test.tsx
+  s_f193227df3df34::t_f369def469e9e4 91-92
+app/(timeline)/[actor]/[status]/page.personalRecords.test.tsx
+  s_f193227df3df34::t_8c89748284729a 87-88
+app/(timeline)/[actor]/[status]/page.remote-signing.test.tsx
+  s_f193227df3df34::t_38c9b3e8fc707c 107-108
+app/(timeline)/[actor]/[status]/page.visibility.test.tsx
+  s_f193227df3df34::t_be0d47cc91aa23 97-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e609676d2e7a47c772bc0bb29996de518be96271",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

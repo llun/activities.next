@@ -1,0 +1,65 @@
+lib/services/statuses/getStatusContext.blueskyPair.test.ts
+  s_f193227df3df34::t_4e79447fd5537e 1-174
+lib/stub/blueskyPairThread.ts
+  s_f193227df3df34::t_5c102bf2cfa409 1-184
+app/(timeline)/[actor]/[status]/page.bluesky-thread.test.tsx
+  s_f193227df3df34::t_04ff415859b332 11,205-242
+app/(timeline)/[actor]/[status]/page.tsx
+  s_f193227df3df34::t_15d02d7d8af9a3 19,488-491
+app/(timeline)/notifications/NotificationItem.test.tsx
+  s_f193227df3df34::t_ecbf5e6a87b6f4 701,709-761
+app/(timeline)/notifications/NotificationItem.tsx
+  s_4fb28ab57323fe::t_486a8a7088c316 14,102-112
+app/api/v1/statuses/[id]/context/route.test.ts
+  s_f193227df3df34::t_d2c445f6dfd866 14,19,674-729
+app/api/v1/statuses/[id]/context/route.ts
+  s_f193227df3df34::t_6c9f4650e2f611 1,47-53
+lib/services/bluesky/notifications.test.ts
+  s_f193227df3df34::t_4544d826c2adcd 592,673-674,678,683,687-688,692-693,695-704,707,710-729
+lib/services/bluesky/notifications.ts
+  s_f193227df3df34::t_d3dbca496a82d9 522-527,534
+lib/services/bluesky/records.test.ts
+  s_f193227df3df34::t_cfc9248e27949d 882,952-953,978,980-984
+lib/services/bluesky/records.ts
+  s_f193227df3df34::t_72352901bcd5c5 412-413,425-427,429-431
+lib/services/bluesky/sync.test.ts
+  s_f193227df3df34::t_2ac5590ff9712c 439,482,502-544
+lib/services/bluesky/sync.ts
+  s_f193227df3df34::t_79d0b49693f391 226-228
+lib/services/bluesky/thread.ts
+  s_f193227df3df34::t_57c042b393799c 137-164
+lib/services/statuses/getStatusContext.ts
+  s_97c4ce7fac9684::t_d1813c5734f3d1 15-16,69-130,512-520,524-530,542-544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "504a6fcfc53bcc668e6822162966a7d5bb73217b",
+  "prompts": {},
+  "sessions": {
+    "s_4fb28ab57323fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "143ac5cb-61e1-4174-a644-dcb4b80dc66b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_97c4ce7fac9684": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-afb74d739ac1e5d78",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
