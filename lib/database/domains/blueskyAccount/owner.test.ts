@@ -427,4 +427,161 @@ describe('Bluesky owner resolution', () => {
       })
     }
   )
+
+  // A merge row is followed only while it fits: the profile a keyed local
+  // actor and the owner a keyless Bluesky actor on the same account.
+  describe('a merge row that no longer fits is ignored', () => {
+    const seedMergedAdmin = async (name: string) => {
+      const host = `${name}.${TEST_DOMAIN}`
+      const accountId = await database.createAccount({
+        email: `${name}@${host}`,
+        username: name,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: host,
+        privateKey: `priv-${name}`,
+        publicKey: `pub-${name}`
+      })
+      await db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', accountId)
+        .execute()
+      const actorId = `https://${host}/users/${name}`
+      const did = `did:plc:${name
+        .replace(/[^a-z]/g, '')
+        .padEnd(24, 'f')
+        .slice(0, 24)}`
+      await database.createPdsRepo({
+        did,
+        actorId,
+        domain: host,
+        handle: `h.pds.${host}`,
+        signingKey: 'v1:key',
+        signingKeyDid: 'did:key:zQ3shfit',
+        status: 'active'
+      })
+      await database.saveBlueskyAccount({
+        actorId,
+        did,
+        handle: `h.pds.${host}`,
+        pdsUrl: `https://pds.${host}`,
+        authType: 'hosted',
+        domainHandle: false
+      })
+      await database.createBlueskyFollow({
+        actorId,
+        targetActorId: TARGET_ID,
+        uri: `at://${did}/app.bsky.graph.follow/1`
+      })
+      await database.createBlueskyInteraction({
+        actorId,
+        statusId: POST_ID,
+        kind: 'like',
+        uri: `at://${did}/app.bsky.feed.like/1`
+      })
+      const owner = await mergeHostedBlueskyOwnership(database, db, {
+        apActorId: actorId,
+        did
+      })
+      return { actorId, did, host, owner }
+    }
+
+    it.each([
+      ['its owner is on another account', 'fitother', 'acct-fit-other'],
+      ['its owner was disowned', 'fitdisowned', null]
+    ])('when %s', async (_, name, ownerAccountId) => {
+      const { actorId, host, owner } = await seedMergedAdmin(name)
+      // While it fits, the profile reaches the owner's rows.
+      expect(await database.getBlueskyAccount({ actorId })).not.toBeNull()
+      expect(
+        await database.isEligibleInstanceHandleHolder({ actorId: owner, host })
+      ).toBe(true)
+
+      if (ownerAccountId) {
+        await db
+          .insertInto('accounts')
+          .values({ id: ownerAccountId, email: `${name}@other.test` })
+          .execute()
+      }
+      await db
+        .updateTable('actors')
+        .set({ accountId: ownerAccountId })
+        .where('id', '=', owner)
+        .execute()
+
+      expect(await database.getBlueskyOwnerActorId({ actorId })).toBe(actorId)
+      expect(
+        await database.getBlueskyHostingProfileId({ actorId: owner })
+      ).toBe(owner)
+      expect(await database.getBlueskyAccount({ actorId })).toBeNull()
+      expect(await database.getPdsRepo({ actorId })).toBeNull()
+      expect(await database.getBlueskyFollowTargetIds({ actorId })).toEqual([])
+      expect(
+        await database.getBlueskyInteraction({
+          actorId,
+          statusId: POST_ID,
+          kind: 'like'
+        })
+      ).toBeNull()
+      expect(
+        await database.isEligibleInstanceHandleHolder({ actorId: owner, host })
+      ).toBe(false)
+    })
+
+    // The bare handle follows the owner's suspension too, not only the
+    // profile's.
+    it('when the owner itself is suspended, the bare handle is held by nobody', async () => {
+      const { actorId, host, owner } = await seedMergedAdmin('fitsuspended')
+      expect(await database.setBlueskyInstanceHandle({ actorId, host })).toBe(
+        true
+      )
+      expect(
+        await database.getBlueskyAccountByInstanceHandle({ host })
+      ).not.toBeNull()
+
+      await db
+        .updateTable('actors')
+        .set({ suspendedAt: new Date() })
+        .where('id', '=', owner)
+        .execute()
+
+      for (const id of [actorId, owner]) {
+        expect(
+          await database.isEligibleInstanceHandleHolder({ actorId: id, host })
+        ).toBe(false)
+      }
+      expect(await database.canHoldInstanceHandle({ actorId, host })).toBe(
+        false
+      )
+      expect(await database.getBlueskyAccountByInstanceHandle({ host })).toBe(
+        null
+      )
+      // Another admin on the domain may take it now.
+      const otherAccount = await database.createAccount({
+        email: `fitother2@${host}`,
+        username: 'fitother2',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: host,
+        privateKey: 'priv-fitother2',
+        publicKey: 'pub-fitother2'
+      })
+      await db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', otherAccount)
+        .execute()
+      const otherId = `https://${host}/users/fitother2`
+      await database.saveBlueskyAccount({
+        actorId: otherId,
+        did: 'did:plc:fitothertwoffffffffffff',
+        handle: 'fitother2.example.com',
+        pdsUrl: 'https://pds.example.net',
+        authType: 'oauth',
+        domainHandle: true
+      })
+      expect(
+        await database.setBlueskyInstanceHandle({ actorId: otherId, host })
+      ).toBe(true)
+    })
+  })
 })

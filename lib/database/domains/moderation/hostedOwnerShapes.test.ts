@@ -159,8 +159,32 @@ describe('moderation of a hosted Bluesky account', () => {
         .set({ approvedAt: null })
         .where('id', '=', accountId)
         .execute()
+      // A move-out session kept by the repo's DID after its account row is
+      // gone, and a second account still being created for the profile.
+      await db.deleteFrom('bluesky_accounts').where('did', '=', did).execute()
+      await database.setBlueskySession({ did, session: 'move-out' })
+      await db
+        .insertInto('pds_pending_accounts')
+        .values({
+          actorId,
+          did: `${did}pending`,
+          domain: TEST_DOMAIN,
+          handle: `pending-${shape}.pds.${TEST_DOMAIN}`,
+          signingKey: 'v1:key',
+          plcOperation: '{}'
+        })
+        .execute()
 
       expect(await database.rejectPendingAccount({ accountId })).toBe(true)
+
+      expect(await database.getBlueskySession({ did })).toBeNull()
+      expect(
+        await db
+          .selectFrom('pds_pending_accounts')
+          .select('did')
+          .where('actorId', '=', actorId)
+          .execute()
+      ).toEqual([])
 
       expect(await database.getPdsRepo({ did })).toBeNull()
       expect(await database.getActorFromId({ id: actorId })).toBeNull()
@@ -205,5 +229,32 @@ describe('moderation of a hosted Bluesky account', () => {
         expect(blueskyActor).toEqual({ id: owner, accountId: null })
       }
     })
+  })
+
+  // A merge row written while the repo is still on the profile (the move in
+  // progress, or a row the migration left): the profile's moderation still
+  // reaches the repo.
+  it('suspending a profile whose repo is still its own while a merge row exists ends the sessions and announces it', async () => {
+    const { accountId, actorId, did } = await seed('mod-mixed', 'old')
+    const owner = blueskyActorId(did)
+    await database.upsertBlueskyActor({ did, handle: 'mod-mixed.bsky.social' })
+    await db
+      .updateTable('actors')
+      .set({ accountId })
+      .where('id', '=', owner)
+      .execute()
+    await db
+      .insertInto('bluesky_profile_merges')
+      .values({ apActorId: actorId, blueskyActorId: owner, generation: 'g' })
+      .execute()
+
+    await database.applyModerationAction({
+      targetActorId: actorId,
+      accountId,
+      action: 'suspend',
+      moderatorAccountId: 'moderator'
+    })
+    expect(await sessions(did)).toBe(0)
+    expect(await accountEvents(did)).toBe(1)
   })
 })

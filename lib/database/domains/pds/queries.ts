@@ -213,7 +213,18 @@ export const getPdsRepo = async (
       ? query.where('did', '=', params.did)
       : // The repo of the actor's owner: the profile's own on the old shape,
         // the merged Bluesky actor's on the new one (blueskyAccount/owner.ts).
-        query.where('actorId', '=', blueskyOwnerIdOf(db, params.actorId))
+        // One still on the profile while a merge row exists is found too,
+        // after the owner's.
+        query
+          .where((eb) =>
+            eb.or([
+              eb('actorId', '=', blueskyOwnerIdOf(db, params.actorId)),
+              eb('actorId', '=', params.actorId)
+            ])
+          )
+          .orderBy((eb) =>
+            eb.case().when('actorId', '=', params.actorId).then(1).else(0).end()
+          )
   ).executeTakeFirst()
   return row ? toRepo(row) : null
 }
@@ -914,9 +925,18 @@ export const listPdsEvents = async (
                 eb('actors.deletionStatus', '=', '')
               ]),
               eb.or([
-                eb('bluesky_profile_merges.apActorId', 'is', null),
+                // Unmerged: a profile itself, never an account-owned Bluesky actor.
+                eb.and([
+                  eb('bluesky_profile_merges.apActorId', 'is', null),
+                  eb.or([
+                    eb('actors.network', 'is', null),
+                    eb('actors.network', '!=', 'bluesky')
+                  ])
+                ]),
                 eb.and([
                   eb('profile.accountId', '=', eb.ref('actors.accountId')),
+                  eb('profile.privateKey', 'is not', null),
+                  eb('profile.privateKey', '<>', ''),
                   eb('profile.suspendedAt', 'is', null),
                   eb.or([
                     eb('profile.deletionStatus', 'is', null),

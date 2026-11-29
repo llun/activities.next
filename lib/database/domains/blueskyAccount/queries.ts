@@ -74,24 +74,42 @@ const eligibleClaimHolderIds = (db: Db, host: string) => {
     .innerJoin('actors', 'actors.id', 'domains.blueskyBareHandleActorId')
     .select('domains.blueskyBareHandleActorId')
     .where('domains.domain', '=', host)
-  return db
-    .selectFrom('actors')
-    .innerJoin('accounts', 'accounts.id', 'actors.accountId')
-    .select('actors.id')
-    .where((eb) =>
-      eb.or([
-        eb('actors.id', 'in', named),
-        eb.and([
-          eb.not(eb.exists(named)),
-          // Rows written before domains were normalized may keep their
-          // spelling.
-          eb(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+  return (
+    db
+      .selectFrom('actors')
+      .innerJoin('accounts', 'accounts.id', 'actors.accountId')
+      .select('actors.id')
+      .where((eb) =>
+        eb.or([
+          eb('actors.id', 'in', named),
+          eb.and([
+            eb.not(eb.exists(named)),
+            // Rows written before domains were normalized may keep their
+            // spelling.
+            eb(sql`lower(${sql.ref('actors.domain')})`, '=', host)
+          ])
         ])
-      ])
-    )
-    .where('accounts.role', '=', 'admin')
-    .where('accounts.disabledAt', 'is', null)
-    .where('actors.suspendedAt', 'is', null)
+      )
+      .where('accounts.role', '=', 'admin')
+      .where('accounts.disabledAt', 'is', null)
+      .where('actors.suspendedAt', 'is', null)
+      // Nor is its Bluesky owner (owner.ts) suspended, when it has a merged one.
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('actors as holderOwner')
+              .select('holderOwner.id')
+              .where(
+                'holderOwner.id',
+                '=',
+                blueskyOwnerIdOf(db, sql.ref<string>('actors.id'))
+              )
+              .where('holderOwner.suspendedAt', 'is not', null)
+          )
+        )
+      )
+  )
 }
 
 // Whether `actorId` is an eligible holder of `host` now (above). A hosted
@@ -377,9 +395,18 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
     // or on another account.
     .where((eb) =>
       eb.or([
-        eb('bluesky_profile_merges.apActorId', 'is', null),
+        // Unmerged: a profile itself, never an account-owned Bluesky actor.
+        eb.and([
+          eb('bluesky_profile_merges.apActorId', 'is', null),
+          eb.or([
+            eb('actors.network', 'is', null),
+            eb('actors.network', '!=', 'bluesky')
+          ])
+        ]),
         eb.and([
           eb('profile.accountId', '=', eb.ref('actors.accountId')),
+          eb('profile.privateKey', 'is not', null),
+          eb('profile.privateKey', '<>', ''),
           eb('profile.suspendedAt', 'is', null),
           eb('profile.deletionStatus', 'is', null)
         ])

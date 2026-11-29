@@ -18,29 +18,57 @@ import { logger } from '@/lib/utils/logger'
 // a `bluesky_profile_merges` row joins it to A, which stays the hosting
 // profile and the viewer. Both expressions below return the id they are given
 // when no merge row exists, so the same query is right on either shape.
+//
+// Only a merge row whose two actors fit is followed: the profile a keyed local
+// actor and the owner a keyless Bluesky actor, both on the same account. Any
+// other row (on two accounts, a disowned owner) is ignored, and the id given
+// answers for itself.
 
 type ActorIdOperand = string | Expression<string>
 
 const operand = (id: ActorIdOperand) =>
   typeof id === 'string' ? sql.val(id) : id
 
+const validMerges = (db: Db) =>
+  db
+    .selectFrom('bluesky_profile_merges')
+    .innerJoin(
+      'actors as mergeProfile',
+      'mergeProfile.id',
+      'bluesky_profile_merges.apActorId'
+    )
+    .innerJoin(
+      'actors as mergeOwner',
+      'mergeOwner.id',
+      'bluesky_profile_merges.blueskyActorId'
+    )
+    .where('mergeProfile.accountId', 'is not', null)
+    .whereRef('mergeOwner.accountId', '=', 'mergeProfile.accountId')
+    .where('mergeProfile.privateKey', 'is not', null)
+    .where('mergeProfile.privateKey', '<>', '')
+    .where('mergeOwner.network', '=', 'bluesky')
+    .where((eb) =>
+      eb.or([
+        eb('mergeOwner.privateKey', 'is', null),
+        eb('mergeOwner.privateKey', '=', '')
+      ])
+    )
+
 /** The owner of an acting actor (A → B): who holds its Bluesky rows. */
 export const blueskyOwnerIdOf = (db: Db, id: ActorIdOperand) =>
   db.fn.coalesce(
-    db
-      .selectFrom('bluesky_profile_merges')
-      .select('blueskyActorId')
-      .where('apActorId', '=', operand(id)),
+    validMerges(db)
+      .select('bluesky_profile_merges.blueskyActorId')
+      .where('bluesky_profile_merges.apActorId', '=', operand(id)),
     operand(id)
   )
 
 /** The hosting profile and viewer of an owner (B → A). */
 export const blueskyHostingProfileIdOf = (db: Db, id: ActorIdOperand) =>
   db.fn.coalesce(
-    db
-      .selectFrom('bluesky_profile_merges')
-      .select('apActorId')
-      .where('blueskyActorId', '=', operand(id)),
+    validMerges(db)
+      .select('bluesky_profile_merges.apActorId')
+      .where('bluesky_profile_merges.blueskyActorId', '=', operand(id)),
     operand(id)
   )
 
@@ -85,9 +113,10 @@ export const getBlueskyHostingProfileId = async (
  * owner's suspension and deletion, or the merged fediverse profile's when
  * the owner has none. While merged, suspending or deleting the profile takes
  * the Bluesky identity down too. Fails closed (null, read as `deactivated`)
- * when the owner row is missing or has no account, when the merge row names a
- * profile that no longer exists, or when the two rows belong to different
- * accounts. A DID with no repo is missing from the map.
+ * when the owner row is missing or has no account, when the owner is a
+ * Bluesky actor with no merge row, when the merge row names a profile that no
+ * longer exists or is not a local profile, or when the two rows belong to
+ * different accounts. A DID with no repo is missing from the map.
  */
 export const getPdsRepoStatusActors = async (
   db: Db,
@@ -117,11 +146,13 @@ export const getPdsRepoStatusActors = async (
         'owner.accountId as ownerAccountId',
         'owner.suspendedAt as ownerSuspendedAt',
         'owner.deletionStatus as ownerDeletionStatus',
+        'owner.network as ownerNetwork',
         'bluesky_profile_merges.apActorId as mergedProfileId',
         'profile.id as profileId',
         'profile.accountId as profileAccountId',
         'profile.suspendedAt as profileSuspendedAt',
         'profile.deletionStatus as profileDeletionStatus',
+        'profile.privateKey as profileKey',
         'accounts.id as accountId',
         'accounts.approvedAt',
         'accounts.disabledAt',
@@ -136,11 +167,18 @@ export const getPdsRepoStatusActors = async (
         continue
       }
       const merged = row.mergedProfileId !== null
+      // An account-owned Bluesky actor acts only through a merged profile.
+      if (row.ownerNetwork === 'bluesky' && !merged) {
+        result.set(row.did, null)
+        continue
+      }
       if (
         merged &&
-        (!row.profileId || row.profileAccountId !== row.accountId)
+        (!row.profileId ||
+          !row.profileKey ||
+          row.profileAccountId !== row.accountId)
       ) {
-        if (row.profileId) {
+        if (row.profileId && row.profileAccountId !== row.accountId) {
           logger.error({
             message: 'Merged Bluesky profile belongs to another account',
             did: row.did,

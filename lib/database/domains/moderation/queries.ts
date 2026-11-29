@@ -179,6 +179,22 @@ const rejectPendingAccountInTransaction = async (
       })
       pdsBlobStorageKeys.push(...blobStorageKeys)
     }
+    if (pdsRepos.length > 0) {
+      // A move-out's stored session is keyed by the repo's DID.
+      await trx
+        .deleteFrom('bluesky_sessions')
+        .where(
+          'did',
+          'in',
+          pdsRepos.map((repo) => repo.did)
+        )
+        .execute()
+    }
+    // A hosted account still being created for one of the profiles.
+    await trx
+      .deleteFrom('pds_pending_accounts')
+      .where('actorId', 'in', actorIds)
+      .execute()
 
     await trx
       .deleteFrom('bluesky_sessions')
@@ -367,17 +383,17 @@ const listAccountActorIds = async (trx: Db, accountId: string) =>
       .execute()
   ).flatMap((row) => (row.id ? [row.id] : []))
 
-// The repos these actors' owners hold (blueskyAccount/owner.ts): a merged
-// profile reaches its Bluesky actor's repo.
+// The repos these actors or their owners hold (blueskyAccount/owner.ts): a
+// merged profile reaches its Bluesky actor's repo, and one still on the
+// profile itself.
 const ownedPdsRepoDids = (trx: Db, actorIds: string[]) =>
   trx
     .selectFrom('pds_repos')
     .select('did')
-    .where(
-      'actorId',
-      'in',
-      actorIds.map((id) => blueskyOwnerIdOf(trx, id))
-    )
+    .where('actorId', 'in', [
+      ...actorIds,
+      ...actorIds.map((id) => blueskyOwnerIdOf(trx, id))
+    ])
 
 // Ends the Bluesky app sessions of these actors' hosted repos; their app
 // passwords stay for when the block is lifted.
