@@ -514,6 +514,11 @@ reads the repo's record under the URI's lock, `alignBlueskyCopyWithRepo`, and
 clears it when the record is there or removes the copy when it is gone, so a
 delete handled after the post was written again cannot tombstone it).
 Tombstones are never pruned.
+Rows always name the Bluesky side: a Bluesky reply's `reply` is its Bluesky
+parent and a Bluesky notification's `statusId` and `groupKey` name the
+Bluesky post, the copy too. Grouping happens on read: `getStatusContext`
+walks a grouped pair's copy's replies after the post's own and returns them
+as replies of the post (rewriting `reply` in the response only).
 
 #### Status Deletion & Transactional Outbox Semantics
 

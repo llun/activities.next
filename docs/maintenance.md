@@ -525,6 +525,10 @@ Per outside link it reports the actor, the account row and the follow and intera
 
 Run it before and after the `migrate_hosted_bluesky_ownership` migration and `diff` the two files; see [Upgrading hosted Bluesky accounts to account-owned identities](setup.md#upgrading-hosted-bluesky-accounts-to-account-owned-identities) for the changes to expect. The migration's upgrade test compares the same snapshot.
 
+## Bluesky Native Copies Reconcile
+
+`scripts/maintenance/reconcileBlueskyNativeCopies.ts` stores the accounts' own Bluesky posts the Home sync has not stored yet and repairs Bluesky replies and notifications stored under a fediverse post to name its Bluesky copy. A dry run unless given `--apply`; idempotent. See [Storing the account's own Bluesky posts](setup.md#storing-the-accounts-own-bluesky-posts).
+
 ## Semantic search (optional)
 
 Semantic search adds vector similarity to post search on PostgreSQL so relevance queries can match posts by meaning alongside exact keywords. Instances running SQLite, PostgreSQL without `pgvector`, or no embeddings provider configuration search exactly as before: no extra tables, and without a provider configured no extra queries (with one configured but the database not ready, the app logs one info line at startup and re-checks availability every five minutes).

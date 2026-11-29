@@ -529,6 +529,8 @@ node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts        
 node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts --apply
 ```
 
+The same script then repairs rows written before Bluesky replies and notifications named the copy, each only when the cross-post proves it (posted, with a DID, and its copy stored; `--apply` stores copies first, while a dry run reports a copy it would store as not stored): a Bluesky reply stored under the fediverse post now replies to the copy; a like or repost notification from a Bluesky account on the post, for its author, moves to the copy and its group; a reply or quote notification from a Bluesky account grouped under the post is grouped under the copy. It prints `would repair …` / `repaired …` or `left … (<why>)` (no DID, copy not stored, not the author's notification, the same like already on the copy) per row, touches no counter or timestamp, and a second run repairs nothing. Rows it leaves keep working as before: an unrepaired reply still shows under the post, an unrepaired notification still names it.
+
 Run `yarn migrate` before the release starts (it adds `bluesky_record_tombstones`). A release running before the table exists fails to store new Bluesky posts (the next sync retries), and worse: every cross-post that Bluesky accepts is rolled back and marked failed although it is on Bluesky (recording it also clears the URI's tombstone), and deleting your own Bluesky post here fails after it was already deleted on Bluesky. Take a backup, read the dry run, then apply.
 
 ### Public Endpoint Protection
