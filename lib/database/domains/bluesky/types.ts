@@ -38,8 +38,9 @@ export type UpsertBlueskyPostParams = {
   attachments: BlueskyPostAttachment[]
   // A content-warning label (adult or graphic media): media shown blurred.
   sensitive?: boolean
-  // A stored post under another cid is rewritten in place from these values
-  // (never stored when it is not stored already).
+  // A post already stored under another cid is rewritten in place from these
+  // values, only when `cid` is the record a repo hosted here holds now. A post
+  // not stored yet is stored as without it.
   refresh?: boolean
 }
 

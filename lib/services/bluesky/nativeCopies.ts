@@ -81,18 +81,17 @@ export const listOwnBlueskyPostUris = async (
 export type MaterializeOutcome = 'stored' | 'not_returned' | 'not_stored'
 
 /**
- * Reads `uris` from the AppView (25 per call) and stores each post it returns.
- * A post in `currentCids` has a stale copy: it is rewritten from the AppView
- * only once the view is of that cid (the repo's record now).
- * `not_returned`: the AppView did not return it (not indexed yet, deleted, or
- * not yet the current version); `not_stored`: it could not be stored
- * (tombstoned, an id too long, a failure, which is logged). One post never
- * stops the rest.
+ * Reads `uris` from the AppView (25 per call) and stores each post it returns;
+ * with `refresh`, a post stored under another cid is rewritten from the view
+ * when that is the repo's record now (upsertBlueskyPost).
+ * `not_returned`: the AppView did not return it (not indexed yet, deleted);
+ * `not_stored`: it could not be stored (tombstoned, an id too long, a failure,
+ * which is logged). One post never stops the rest.
  */
 export const materializeBlueskyPosts = async (
   database: Database,
   uris: string[],
-  currentCids: Map<string, string> = new Map()
+  { refresh = false }: { refresh?: boolean } = {}
 ): Promise<Map<string, MaterializeOutcome>> => {
   const outcomes = new Map<string, MaterializeOutcome>(
     uris.map((uri) => [uri, 'not_returned'])
@@ -101,12 +100,8 @@ export const materializeBlueskyPosts = async (
   for (const value of await getPublicPosts(uris)) {
     const post = parseBlueskyPostView(value)
     if (!post || !outcomes.has(post.uri)) continue
-    const currentCid = currentCids.get(post.uri)
-    if (currentCid !== undefined && post.cid !== currentCid) continue
     try {
-      const statusId = await storeBlueskyPostView(database, post, {
-        refresh: currentCid !== undefined
-      })
+      const statusId = await storeBlueskyPostView(database, post, { refresh })
       outcomes.set(post.uri, statusId ? 'stored' : 'not_stored')
     } catch (error) {
       logger.warn({
@@ -118,21 +113,6 @@ export const materializeBlueskyPosts = async (
     }
   }
   return outcomes
-}
-
-// Rewrites the stored copies of `posts` (records of a repo hosted here, with
-// their cids now) that an app rewrote since they were stored.
-const refreshStaleBlueskyCopies = async (
-  database: Database,
-  posts: { uri: string; cid: string }[]
-) => {
-  const stale = await database.getStaleBlueskyPostUris({ posts })
-  if (stale.length === 0) return
-  await materializeBlueskyPosts(
-    database,
-    stale,
-    new Map(posts.map((post) => [post.uri, post.cid]))
-  )
 }
 
 /**
@@ -159,10 +139,11 @@ export const reconcileOwnBlueskyPosts = async (
       uris: posts.map((post) => post.uri)
     })
     await materializeBlueskyPosts(database, missing)
-    await refreshStaleBlueskyCopies(
-      database,
-      posts.flatMap(({ uri, cid }) => (cid ? [{ uri, cid }] : []))
-    )
+    // A hosted post an app rewrote since its copy was stored.
+    const stale = await database.getStaleBlueskyPostUris({
+      posts: posts.flatMap(({ uri, cid }) => (cid ? [{ uri, cid }] : []))
+    })
+    await materializeBlueskyPosts(database, stale, { refresh: true })
   } catch (error) {
     logger.warn({
       message: 'Could not store the own Bluesky posts of an account',
@@ -215,9 +196,9 @@ export const deleteOwnBlueskyNativeCopies = async (
  * (this runs after the repo lock, so a later write may have landed): a post no
  * longer there loses its copy (tombstoned) and, when it was the copy of a
  * fediverse post of the hosting profile, that cross-post row; a post there is
- * no longer tombstoned, and its stored copy is rewritten once the AppView has
- * its current version (or by the next Home sync). Never throws: the write is
- * committed already.
+ * no longer tombstoned (a rewritten one's copy is rewritten by the next Home
+ * sync, not in the app's request). Never throws: the write is committed
+ * already.
  */
 export const applyRepoWritesToNativeCopies = async (
   database: Database,
@@ -231,13 +212,8 @@ export const applyRepoWritesToNativeCopies = async (
   if (posts.length === 0) return
   try {
     let hostingProfileId: string | null | undefined
-    const live: { uri: string; cid: string }[] = []
     for (const uri of posts) {
-      const cid = await database.alignBlueskyCopyWithRepo({ uri })
-      if (cid) {
-        live.push({ uri, cid })
-        continue
-      }
+      if (await database.alignBlueskyCopyWithRepo({ uri })) continue
       const crosspost = await database.getBlueskyCrosspostByUri({ uri })
       if (!crosspost) continue
       if (hostingProfileId === undefined) {
@@ -250,7 +226,6 @@ export const applyRepoWritesToNativeCopies = async (
         await database.deleteBlueskyCrosspost({ statusId: crosspost.statusId })
       }
     }
-    await refreshStaleBlueskyCopies(database, live)
   } catch (error) {
     logger.error({
       message: 'Failed to update the stored Bluesky copies after a repo write',

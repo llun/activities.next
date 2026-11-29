@@ -397,12 +397,24 @@ describe('own Bluesky posts as native copies', () => {
       return { uri, copyId: blueskyPostId(did, rkey) }
     }
 
-    it('rewrites the stored copy of a post an app updated', async () => {
-      const { did, handle } = await hostedProfile('copyedit')
-      const { copyId } = await storedCopy(did, handle, '3kedit')
-      const uri = await rewrite(did, handle, '3kedit', 'Edited')
+    it('leaves the copy of a post an app updated to the next Home sync, which rewrites it once the AppView has the new version', async () => {
+      const { actor, did, handle } = await hostedProfile('copyedit')
+      const { uri, copyId } = await storedCopy(did, handle, '3kedit')
+      appView.set(uri, viewOf(uri, handle))
+      await rewrite(did, handle, '3kedit', 'Edited', { indexed: false })
 
       await applyRepoWritesToNativeCopies(database, did, [uri])
+
+      // Nothing asked of the AppView in the app's request.
+      expect(getPublicPosts).not.toHaveBeenCalled()
+      expect(await copyText(copyId)).toContain('A post')
+
+      // The AppView still has the old version.
+      await reconcileOwnBlueskyPosts(database, actor)
+      expect(await copyText(copyId)).toContain('A post')
+
+      await rewrite(did, handle, '3kedit', 'Edited')
+      await reconcileOwnBlueskyPosts(database, actor)
 
       expect(await copyText(copyId)).toContain('Edited')
       expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
@@ -410,29 +422,8 @@ describe('own Bluesky posts as native copies', () => {
       )
     })
 
-    it('leaves the copy until the AppView has the new version, and the next Home sync rewrites it', async () => {
-      const { actor, did, handle } = await hostedProfile('copylate')
-      const { copyId } = await storedCopy(did, handle, '3klate')
-      appView.set(
-        `at://${did}/${POST}/3klate`,
-        viewOf(`at://${did}/${POST}/3klate`, handle)
-      )
-      const uri = await rewrite(did, handle, '3klate', 'Later', {
-        indexed: false
-      })
-
-      await applyRepoWritesToNativeCopies(database, did, [uri])
-
-      expect(await copyText(copyId)).toContain('A post')
-
-      await rewrite(did, handle, '3klate', 'Later')
-      await reconcileOwnBlueskyPosts(database, actor)
-
-      expect(await copyText(copyId)).toContain('Later')
-    })
-
     it('keeps a post an app deleted and wrote again live when the delete is handled last', async () => {
-      const { did, handle } = await hostedProfile('copyagain')
+      const { actor, did, handle } = await hostedProfile('copyagain')
       const { copyId } = await storedCopy(did, handle, '3kagain')
       // Deleted, then written again under the same key: the repo has it.
       const uri = await rewrite(did, handle, '3kagain', 'Again')
@@ -442,6 +433,7 @@ describe('own Bluesky posts as native copies', () => {
       await applyRepoWritesToNativeCopies(database, did, [uri])
 
       expect(await database.isBlueskyRecordTombstoned({ uri })).toBe(false)
+      await reconcileOwnBlueskyPosts(database, actor)
       expect(await copyText(copyId)).toContain('Again')
     })
 

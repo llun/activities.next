@@ -18,6 +18,7 @@ import type {
 } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { createAttachment } from '@/lib/database/domains/media/writes'
+import { getPdsRecord } from '@/lib/database/domains/pds/queries'
 import { createQueueJob } from '@/lib/database/domains/queueJob/queries'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
 import { indexActorSearchDocument } from '@/lib/database/domains/search/accounts'
@@ -41,7 +42,11 @@ import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
-import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import {
+  blueskyActorId,
+  blueskyPostId,
+  parseAtUri
+} from '@/lib/services/bluesky/records'
 import { Timeline } from '@/lib/services/timelines/types'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -276,7 +281,9 @@ export const lockBlueskyRecord = (trx: Db, uri: string) =>
 
 // Rewrites a stored post in place from a newer version of its record (an app
 // rewrote it): its text, media, content warning and cid. Under the URI's lock
-// it does nothing when the copy was removed meanwhile, so it never stores one.
+// it writes only a version that is the record a repo hosted here holds now
+// (an older view must not overwrite a newer one), and nothing when the copy
+// was removed meanwhile, so it never stores one.
 // shortcut: the reply and createdAt stay as first stored, add them if an app
 // ever rewrites those.
 const refreshBlueskyPost = async (
@@ -295,6 +302,9 @@ const refreshBlueskyPost = async (
   const searchStatus = await inTransaction(db, async (trx) => {
     await lockBlueskyRecord(trx, uri)
     if (await isBlueskyRecordTombstoned(trx, { uri })) return null
+    const at = parseAtUri(uri)
+    const record = at ? await getPdsRecord(trx, at) : null
+    if (record?.cid !== cid) return null
     const row = await trx
       .selectFrom('bluesky_records')
       .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
