@@ -1,0 +1,32 @@
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_25f3f389f87a14 39,311-320
+lib/services/profiles/mergedProfile.ts
+  s_f193227df3df34::t_25f3f389f87a14 17-21,61-79
+  s_f193227df3df34::t_90a75cc2d5719d 80-81
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_f193227df3df34::t_0e61984e16f3a2 15,291
+  s_f193227df3df34::t_6055e42b6997bf 253,256-265,267-272,278-290,292-298
+  s_f193227df3df34::t_7f0c0625af9bd0 299
+app/(timeline)/[actor]/getProfileData.merged.test.ts
+  s_f193227df3df34::t_ec85c7c960df3c 189-221
+app/(timeline)/[actor]/FollowListPage.tsx
+  s_f193227df3df34::t_25f3f389f87a14 33-35,156,158-159,161
+  s_f193227df3df34::t_20b6cb3f660ee8 42
+  s_f193227df3df34::t_06fa4536bd1242 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d106d86132ac3ae73a4832507c8c76d490dddd5c",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
