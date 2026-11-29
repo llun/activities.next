@@ -20,6 +20,13 @@ interface ResolveConsentReferenceIdParams {
   session: ConsentSession | null | undefined
 }
 
+// The session's own actor, as the fallback when the account's actors cannot be
+// read. Never a Bluesky actor: an account-owned one is not a profile the account
+// acts as, so a grant bound to it would hand out a token `OAuthGuard` refuses.
+// Without it the grant falls back to the account's own profile in OAuthGuard.
+const sessionActorFallback = (session: ConsentSession) =>
+  session.actorId && !isBlueskyId(session.actorId) ? session.actorId : undefined
+
 /**
  * Resolves the actor an OAuth grant is bound to.
  *
@@ -39,13 +46,6 @@ interface ResolveConsentReferenceIdParams {
  * screen was shown, because approving it persists the session actor first, but
  * permanent once consent is stored and the consent screen is skipped.
  */
-// The session's own actor, as the fallback when the account's actors cannot be
-// read. Never a Bluesky actor: an account-owned one is not a profile the account
-// acts as, so a grant bound to it would hand out a token `OAuthGuard` refuses.
-// Without it the grant falls back to the account's own profile in OAuthGuard.
-const sessionActorFallback = (session: ConsentSession) =>
-  session.actorId && !isBlueskyId(session.actorId) ? session.actorId : undefined
-
 export const resolveConsentReferenceId = async ({
   database,
   session
