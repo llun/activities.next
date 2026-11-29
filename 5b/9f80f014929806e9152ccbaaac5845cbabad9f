@@ -1,0 +1,19 @@
+docs/mastodon-api-compatibility.md
+  s_f193227df3df34::t_f86342d37d04ff 504-508,1401-1406,1414-1415,1418-1419,1430-1435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b9f80f014929806e9152ccbaaac5845cbabad9f",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
