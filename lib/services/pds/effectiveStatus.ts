@@ -1,6 +1,8 @@
+import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
+import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 // The actor and account columns the effective status reads. The domain `Actor`
 // fits, and so does a row the database layer selects itself.
@@ -61,3 +63,13 @@ export const getEffectivePdsRepoStatus = async (
     repo,
     await database.getPdsRepoStatusActor({ did: repo.did })
   )
+
+/**
+ * Whether the domain's embedded PDS is on (`ACTIVITIES_BLUESKY_PDS`), which the
+ * hosted agent and the PDS reads require before serving a repo, and which a
+ * signed-out visitor's view of a hosted account requires too.
+ */
+export const isHostedPdsDomainEnabled = (domain: string): boolean => {
+  const normalized = normalizeServedDomainChoice(domain)
+  return Boolean(normalized && getPdsConfig()?.[normalized]?.enabled)
+}

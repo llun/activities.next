@@ -4,6 +4,8 @@ import { NextRequest } from 'next/server'
 import { GET as getAccount } from '@/app/api/v1/accounts/[id]/route'
 import { GET as getAccountStatuses } from '@/app/api/v1/accounts/[id]/statuses/route'
 import { GET as lookupAccount } from '@/app/api/v1/accounts/lookup/route'
+import { GET as getStatusReactionsByEmoji } from '@/app/api/v1/pleroma/statuses/[id]/reactions/[emoji]/route'
+import { GET as getStatusReactions } from '@/app/api/v1/pleroma/statuses/[id]/reactions/route'
 import { GET as getStatusContext } from '@/app/api/v1/statuses/[id]/context/route'
 import { GET as getFavouritedBy } from '@/app/api/v1/statuses/[id]/favourited_by/route'
 import { GET as getStatus } from '@/app/api/v1/statuses/[id]/route'
@@ -31,9 +33,12 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
 import {
+  HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
   storeMergedPair,
+  withHostedBlueskyState,
   withoutBlueskyMerge
 } from '@/lib/stub/mergedBlueskyProfile'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
@@ -691,6 +696,13 @@ describe('Bluesky Mastodon client API contract', () => {
 // client: two accounts as before the merge, the fediverse one with a
 // server-added "Bluesky" field while the merge lasts.
 describe('a merged profile in the Mastodon client API contract', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   let copyId: string
@@ -848,14 +860,213 @@ describe('a merged profile in the Mastodon client API contract', () => {
     mockGetServerSession.mockResolvedValue(null)
     const signedOut = await searchAccount()
     expect(signedOut).toBeDefined()
-    expect(hasBlueskyField(signedOut!)).toBe(false)
+    expect(hasBlueskyField(signedOut!)).toBe(true)
+    await withHostedBlueskyState(db, maya, 'turned off', async () => {
+      expect(hasBlueskyField((await searchAccount())!)).toBe(false)
+    })
   })
 
-  it('never shows the field to a signed-out caller', async () => {
+  it("lists a hosted Bluesky post's likers and reactors to signed-in callers only", async () => {
+    // Noor liked and reacted to the copy (through her own Bluesky account):
+    // listed signed out, that would tie her fediverse profile to it.
+    const noorId = `https://${TEST_DOMAIN}/users/noor`
+    await database.createLike({ actorId: noorId, statusId: copyId })
+    await database.createStatusReaction({
+      actorId: noorId,
+      statusId: copyId,
+      name: '👍'
+    })
+    const id = urlToId(copyId)
+    const read = async () => ({
+      likers: (
+        await getFavouritedBy(
+          new NextRequest(
+            `https://llun.test/api/v1/statuses/${id}/favourited_by`
+          ),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status,
+      reactions: (
+        await getStatusReactions(
+          new NextRequest(
+            `https://llun.test/api/v1/pleroma/statuses/${id}/reactions`
+          ),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status,
+      reactors: (
+        await getStatusReactionsByEmoji(
+          new NextRequest(
+            `https://llun.test/api/v1/pleroma/statuses/${id}/reactions/${encodeURIComponent('👍')}`
+          ),
+          { params: Promise.resolve({ id, emoji: '👍' }) }
+        )
+      ).status,
+      post: (
+        await getStatus(
+          new NextRequest(`https://llun.test/api/v1/statuses/${id}`),
+          { params: Promise.resolve({ id }) }
+        )
+      ).status
+    })
+    expect(await read()).toEqual({
+      likers: 200,
+      reactions: 200,
+      reactors: 200,
+      post: 200
+    })
     mockGetServerSession.mockResolvedValue(null)
-    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(false)
-    expect(hasBlueskyField(await lookup())).toBe(false)
-    expect(hasBlueskyField(await publicStatusAccount())).toBe(false)
+    // The post itself is shown signed out; who liked or reacted is not.
+    expect(await read()).toEqual({
+      likers: 404,
+      reactions: 404,
+      reactors: 404,
+      post: 200
+    })
+  })
+
+  const blueskyLookup = () =>
+    lookupAccount(
+      new NextRequest(
+        `https://llun.test/api/v1/accounts/lookup?acct=${maya.handle}@bsky.app`
+      ),
+      { params: Promise.resolve({}) }
+    )
+  const blueskyAccountStatus = async () =>
+    (
+      await getAccount(
+        new NextRequest(
+          `https://llun.test/api/v1/accounts/${urlToId(maya.blueskyActorId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(maya.blueskyActorId) }) }
+      )
+    ).status
+
+  it('shows a signed-out caller the field and the Bluesky account while the hosted account is active', async () => {
+    mockGetServerSession.mockResolvedValue(null)
+    expect(hasBlueskyField(await accountOf(maya.actorId))).toBe(true)
+    expect(hasBlueskyField(await lookup())).toBe(true)
+    expect(hasBlueskyField(await publicStatusAccount())).toBe(true)
+    expect(await blueskyAccountStatus()).toBe(200)
+    const found = await blueskyLookup()
+    expect(found.status).toBe(200)
+    expect(((await found.json()) as Mastodon.Account).url).toBe(
+      maya.blueskyActorId
+    )
+  })
+
+  it.each(HOSTED_BLUESKY_OFF_STATES)(
+    'shows a signed-out caller neither the field nor the Bluesky account while %s',
+    async (state) => {
+      mockGetServerSession.mockResolvedValue(null)
+      await withHostedBlueskyState(db, maya, state, async () => {
+        const account = await getAccount(
+          new NextRequest(
+            `https://llun.test/api/v1/accounts/${urlToId(maya.actorId)}`
+          ),
+          { params: Promise.resolve({ id: urlToId(maya.actorId) }) }
+        )
+        // The profile itself is served in every state; only the field goes.
+        expect(account.status).toBe(200)
+        expect(
+          hasBlueskyField((await account.json()) as Mastodon.Account)
+        ).toBe(false)
+        expect(await blueskyAccountStatus()).toBe(404)
+        expect((await blueskyLookup()).status).toBe(404)
+      })
+    }
+  )
+
+  describe('a hosted post and its thread, signed out', () => {
+    let kai: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
+    const thread = {} as Record<string, string>
+
+    beforeAll(async () => {
+      // Another hosted account, whose post maya's Bluesky account replies to.
+      kai = await seedMergedBlueskyProfile(database, db, {
+        username: 'contractkai'
+      })
+      const start = Date.now() - 30 * 60_000
+      thread.parent = await storeMergedBlueskyPost(database, {
+        ...kai,
+        rkey: 'kaiparent',
+        createdAt: start
+      })
+      thread.reply = await storeMergedBlueskyPost(database, {
+        ...maya,
+        rkey: 'mayareply',
+        createdAt: start + 60_000,
+        replyToStatusId: thread.parent
+      })
+    })
+
+    afterAll(async () => {
+      await db
+        .deleteFrom('statuses')
+        .where('id', 'in', [thread.reply, thread.parent])
+        .execute()
+    })
+
+    const statusOf = async (statusId: string) =>
+      getStatus(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    const contextOf = async (statusId: string) =>
+      getStatusContext(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/context`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+    const uris = (statuses: unknown) =>
+      (statuses as Mastodon.Status[]).map((status) => status.uri)
+
+    it("serves an active hosted account's post and its hosted parent", async () => {
+      mockGetServerSession.mockResolvedValue(null)
+      const status = await statusOf(thread.reply)
+      expect(status.status).toBe(200)
+      expect(((await status.json()) as Mastodon.Status).uri).toBe(thread.reply)
+      const context = await contextOf(thread.reply)
+      expect(context.status).toBe(200)
+      const body = (await context.json()) as {
+        ancestors: unknown
+        descendants: unknown
+      }
+      expect(uris(body.ancestors)).toEqual([thread.parent])
+      // Bluesky replies are never shown signed out, hosted or not.
+      expect(
+        uris((await (await contextOf(thread.parent)).json()).descendants)
+      ).toEqual([])
+    })
+
+    it.each(HOSTED_BLUESKY_OFF_STATES)(
+      'serves neither the post nor its context while %s',
+      async (state) => {
+        mockGetServerSession.mockResolvedValue(null)
+        await withHostedBlueskyState(db, maya, state, async () => {
+          expect((await statusOf(thread.reply)).status).toBe(404)
+          expect((await contextOf(thread.reply)).status).toBe(404)
+        })
+      }
+    )
+
+    // Both accounts share a domain, so its PDS being off takes the reply too
+    // (the case above).
+    it.each(
+      HOSTED_BLUESKY_OFF_STATES.filter(
+        (state) => state !== 'on a domain whose PDS is off'
+      )
+    )('leaves out a hosted parent whose account is %s', async (state) => {
+      mockGetServerSession.mockResolvedValue(null)
+      await withHostedBlueskyState(db, kai, state, async () => {
+        const context = await contextOf(thread.reply)
+        expect(context.status).toBe(200)
+        expect(uris((await context.json()).ancestors)).toEqual([])
+      })
+    })
   })
 
   it('leaves the field off while the profile is suspended', async () => {

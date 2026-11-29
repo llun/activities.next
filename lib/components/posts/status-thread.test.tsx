@@ -222,6 +222,33 @@ describe('StatusThread', () => {
     expect(screen.getByText('Replies show up here.')).toBeInTheDocument()
   })
 
+  it('shows the hidden-replies line in place of the empty state, even in a conversation', () => {
+    const focused = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/hidden-replies',
+      actor: mockAlice,
+      actorId: mockAlice.id,
+      reply: 'https://activities.local/users/bob/statuses/gone',
+      text: 'Has hidden replies',
+      createdAt: BASE_TIME
+    })
+
+    render(
+      <StatusThread
+        host={host}
+        status={focused}
+        currentTime={BASE_TIME}
+        hiddenRepliesNote="Sign in to see replies from Bluesky"
+      />
+    )
+
+    expect(
+      screen.getByText('Sign in to see replies from Bluesky')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('No replies yet')).not.toBeInTheDocument()
+    // The line follows the focused post, which keeps its bottom border.
+    expect(screen.getByTestId('focused-status')).not.toHaveClass('border-b-0')
+  })
+
   it('hides the empty state under the last post of a conversation', () => {
     const root = createMockNote({
       id: 'https://activities.local/users/bob/statuses/root',

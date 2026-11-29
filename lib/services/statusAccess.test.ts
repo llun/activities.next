@@ -1,3 +1,4 @@
+import { setHostedBlueskyPds } from '@/lib/stub/mergedBlueskyProfile'
 import { Actor } from '@/lib/types/domain/actor'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { Status, StatusType } from '@/lib/types/domain/status'
@@ -158,6 +159,134 @@ describe('status access helpers', () => {
         })
       ).resolves.toBe(true)
     }
+  })
+
+  describe("a hosted account's Bluesky post, signed out (decision 3)", () => {
+    const HOSTED_DID = 'did:plc:mayamayamayamayamayamaya'
+    const HOSTED_ID = `https://bsky.app/profile/${HOSTED_DID}`
+    const hostedPost = {
+      ...note({
+        id: `${HOSTED_ID}/post/one`,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      }),
+      actorId: HOSTED_ID,
+      network: 'bluesky',
+      blueskyHosted: true
+    } as Status
+    const activeState = {
+      suspendedAt: null,
+      deletionStatus: null,
+      account: { approvedAt: 1, disabledAt: null, verificationCode: null }
+    }
+    const hostedDatabase = (
+      repo: { actorId: string; status: string; domain?: string } | null,
+      state: unknown = activeState
+    ) => ({
+      getAcceptedOrRequestedFollow: vi.fn(),
+      getPdsRepo: vi
+        .fn()
+        .mockResolvedValue(repo && { domain: 'example.com', ...repo }),
+      getPdsRepoStatusActor: vi.fn().mockResolvedValue(state)
+    })
+    // example.com's embedded PDS is on; off.example.com's is off.
+    let restorePds: () => void = () => undefined
+    beforeAll(() => {
+      restorePds = setHostedBlueskyPds({
+        'example.com': true,
+        'off.example.com': false
+      })
+    })
+    afterAll(() => restorePds())
+    const read = (database: unknown, status: Status) =>
+      canActorReadStatus({
+        database: database as never,
+        status,
+        currentActor: null
+      })
+
+    it('is readable while the hosted account is active, and never publicly readable', async () => {
+      const database = hostedDatabase({ actorId: HOSTED_ID, status: 'active' })
+      expect(isStatusPubliclyReadable(hostedPost)).toBe(false)
+      await expect(read(database, hostedPost)).resolves.toBe(true)
+      expect(database.getPdsRepo).toHaveBeenCalledWith({ did: HOSTED_DID })
+    })
+
+    it.each([
+      ['there is no hosted repo', null, activeState],
+      [
+        'the repo is turned off',
+        { actorId: HOSTED_ID, status: 'deactivated' },
+        activeState
+      ],
+      [
+        'the repo belongs to another actor',
+        { actorId: 'https://example.com/users/author', status: 'active' },
+        activeState
+      ],
+      [
+        'the account is unapproved',
+        { actorId: HOSTED_ID, status: 'active' },
+        {
+          ...activeState,
+          account: { ...activeState.account, approvedAt: null }
+        }
+      ],
+      ['the merge row is gone', { actorId: HOSTED_ID, status: 'active' }, null],
+      [
+        "the domain's PDS is off",
+        { actorId: HOSTED_ID, status: 'active', domain: 'off.example.com' },
+        activeState
+      ]
+    ])('is not readable when %s', async (_name, repo, state) => {
+      await expect(read(hostedDatabase(repo, state), hostedPost)).resolves.toBe(
+        false
+      )
+    })
+
+    it('never serves a boost of it, nor a remote Bluesky post, and asks nothing for those', async () => {
+      const database = hostedDatabase({ actorId: HOSTED_ID, status: 'active' })
+      const boost = {
+        id: `${ACTOR_ID}/statuses/boost-hosted`,
+        actorId: ACTOR_ID,
+        type: StatusType.enum.Announce,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        originalStatus: hostedPost
+      } as unknown as Status
+      const remote = { ...hostedPost, blueskyHosted: undefined } as Status
+      await expect(read(database, boost)).resolves.toBe(false)
+      await expect(read(database, remote)).resolves.toBe(false)
+      expect(database.getPdsRepo).not.toHaveBeenCalled()
+    })
+
+    it('checks each hosted author once per request map', async () => {
+      const database = hostedDatabase({ actorId: HOSTED_ID, status: 'active' })
+      const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
+      const posts = ['one', 'two', 'three'].map(
+        (rkey) => ({ ...hostedPost, id: `${HOSTED_ID}/post/${rkey}` }) as Status
+      )
+      const answers = await Promise.all(
+        posts.map((status) =>
+          canActorReadStatus({
+            database: database as never,
+            status,
+            currentActor: null,
+            hostedBlueskyMemo
+          })
+        )
+      )
+      expect(answers).toEqual([true, true, true])
+      expect(database.getPdsRepo).toHaveBeenCalledTimes(1)
+      expect(database.getPdsRepoStatusActor).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not readable when it is not addressed to the public', async () => {
+      const database = hostedDatabase({ actorId: HOSTED_ID, status: 'active' })
+      await expect(
+        read(database, { ...hostedPost, to: [], cc: [] } as Status)
+      ).resolves.toBe(false)
+    })
   })
 
   it('allows accepted followers to read followers-only statuses', async () => {
@@ -395,5 +524,26 @@ describe('status access helpers', () => {
       })
       expect(audience.includeFollowersOnly).toBe(true)
     })
+  })
+
+  it("opts the SQL in to hosted accounts' Bluesky posts for a missing viewer only", async () => {
+    const database = { getAcceptedOrRequestedFollow: vi.fn() }
+    for (const currentActor of [null, undefined]) {
+      const audience = await resolveActorStatusesAudience({
+        database: database as never,
+        targetActor: { id: ACTOR_ID },
+        currentActor
+      })
+      expect(audience).toMatchObject({
+        publicOnly: true,
+        includeHostedBluesky: true
+      })
+    }
+    const signedIn = await resolveActorStatusesAudience({
+      database: database as never,
+      targetActor: { id: ACTOR_ID },
+      currentActor: actor
+    })
+    expect(signedIn.includeHostedBluesky).toBe(false)
   })
 })

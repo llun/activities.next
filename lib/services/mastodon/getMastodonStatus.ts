@@ -648,6 +648,16 @@ export const getMastodonStatus = async (
     // an original narrowed afterwards) would otherwise serialize that post in
     // full to everyone who can see the boost — the booster's followers, and
     // anonymous public-timeline readers. Drop the whole entry instead.
+    // A boost of a Bluesky post is never served without a viewer, even when
+    // the post itself is a hosted account's a visitor may read (decision 3).
+    // Only a Bluesky original resolves the viewer here; any other boost
+    // resolves it lazily below, as before.
+    if (
+      isBlueskyStatus(status.originalStatus) &&
+      !(await getViewerActor(database, currentActorId, options))
+    ) {
+      return null
+    }
     if (
       !isStatusPubliclyReadable(status.originalStatus) &&
       !(await canActorReadStatus({

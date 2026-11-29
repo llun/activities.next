@@ -13,6 +13,7 @@ import {
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
 import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
+import { setHostedBlueskyPds } from '@/lib/stub/mergedBlueskyProfile'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { FollowListPage } from './FollowListPage'
@@ -58,6 +59,7 @@ const mockDatabase = {
     .fn()
     .mockResolvedValue({ suspendedAt: null, account: { disabledAt: null } }),
   getBlueskyHostingProfileId: vi.fn(),
+  getPdsRepo: vi.fn().mockResolvedValue(null),
   getBlockRelations: vi.fn().mockResolvedValue([])
 }
 
@@ -95,6 +97,19 @@ vi.mock('@/lib/services/bluesky/graph', async (importOriginal) => ({
   canReadBlueskyGraph: vi.fn(),
   getBlueskyGraphPage: vi.fn()
 }))
+
+// A hosted repo that is on, for an approved, confirmed, enabled account.
+const activeRepo = {
+  did: 'did:plc:mayamayamayamayamayamaya',
+  actorId: BLUESKY_ID,
+  status: 'active',
+  domain: 'example.com'
+}
+const activeState = {
+  suspendedAt: null,
+  deletionStatus: null,
+  account: { approvedAt: 1, disabledAt: null, verificationCode: null }
+}
 
 const viewer = {
   id: 'https://example.com/users/noor',
@@ -300,12 +315,80 @@ describe('FollowListPage on a merged profile', () => {
     }
   )
 
-  it('never reads Bluesky for a signed-out visitor', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(null)
-    vi.mocked(getActorFromSession).mockResolvedValue(null)
-    mockDatabase.getActorsFromIds.mockResolvedValue([])
-    await renderPage('@maya@example.com', { network: 'bluesky' })
-    expect(mockDatabase.getBlueskyOwnerActorId).not.toHaveBeenCalled()
-    expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  describe('signed out', () => {
+    // example.com's embedded PDS is on.
+    let restorePds: () => void = () => undefined
+    beforeAll(() => {
+      restorePds = setHostedBlueskyPds({ 'example.com': true })
+    })
+    afterAll(() => restorePds())
+
+    beforeEach(() => {
+      vi.mocked(getServerAuthSession).mockResolvedValue(null)
+      vi.mocked(getActorFromSession).mockResolvedValue(null)
+      mockDatabase.getActorsFromIds.mockResolvedValue([])
+      // Not active until a test says so: no repo row.
+      mockDatabase.getPdsRepo.mockResolvedValue(null)
+    })
+
+    it('never reads Bluesky while the hosted account is not active', async () => {
+      await renderPage('@maya@example.com', { network: 'bluesky' })
+      expect(screen.queryByRole('link', { name: 'Bluesky' })).toBeNull()
+      expect(screen.queryByText('Open on Bluesky')).toBeNull()
+      expect(canReadBlueskyGraph).not.toHaveBeenCalled()
+      expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+    })
+
+    it("shows an active hosted account's Bluesky count, a sign-in prompt and Open on Bluesky, with no Bluesky read", async () => {
+      mockDatabase.getPdsRepo.mockResolvedValue(activeRepo)
+      mockDatabase.getPdsRepoStatusActor.mockResolvedValue(activeState)
+      await renderPage('@maya@example.com', { network: 'bluesky' })
+      expect(screen.getByText('54 accounts')).toBeTruthy()
+      expect(
+        screen.getByText("Sign in to see this account's followers on Bluesky")
+      ).toBeTruthy()
+      expect(
+        screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')
+      ).toBe('/auth/signin')
+      const open = screen.getByRole('link', {
+        name: /^Open on Bluesky ?\(opens in a new tab\)$/
+      })
+      expect(open.getAttribute('href')).toBe(
+        'https://bsky.app/profile/maya.pds.example.com/followers'
+      )
+      expect(open.getAttribute('target')).toBe('_blank')
+      // The switch sits under the heading signed out.
+      expect(
+        screen.getByRole('link', { name: 'Fediverse' }).getAttribute('href')
+      ).toBe('/@maya@example.com/followers')
+      expect(canReadBlueskyGraph).not.toHaveBeenCalled()
+      expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+      expect(mockDatabase.getFollowers).not.toHaveBeenCalled()
+    })
+
+    it('sends the Bluesky address to the profile list only while the hosted account is active', async () => {
+      await visitBlueskyAddress().catch(() => undefined)
+      expect(redirect).not.toHaveBeenCalled()
+      mockDatabase.getPdsRepo.mockResolvedValue(activeRepo)
+      mockDatabase.getPdsRepoStatusActor.mockResolvedValue(activeState)
+      await expect(visitBlueskyAddress()).rejects.toThrow('NEXT_REDIRECT')
+      expect(redirect).toHaveBeenCalledWith(
+        '/@maya@example.com/followers?network=bluesky'
+      )
+    })
+
+    it("opens the following list on Bluesky as 'follows'", async () => {
+      mockDatabase.getPdsRepo.mockResolvedValue(activeRepo)
+      mockDatabase.getPdsRepoStatusActor.mockResolvedValue(activeState)
+      await renderPage('@maya@example.com', { network: 'bluesky' }, 'following')
+      expect(screen.getByText('12 accounts')).toBeTruthy()
+      expect(
+        screen
+          .getByRole('link', {
+            name: /^Open on Bluesky ?\(opens in a new tab\)$/
+          })
+          .getAttribute('href')
+      ).toBe('https://bsky.app/profile/maya.pds.example.com/follows')
+    })
   })
 })

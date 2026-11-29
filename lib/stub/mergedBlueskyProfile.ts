@@ -161,3 +161,151 @@ export const withoutBlueskyMerge = async <T>(
     await db.insertInto('bluesky_profile_merges').values(merge).execute()
   }
 }
+
+/**
+ * Each state in which a hosted account is not shown to a signed-out visitor
+ * (decision 3; isHostedBlueskyActorPublic), named as the tests title them.
+ */
+export const HOSTED_BLUESKY_OFF_STATES = [
+  'turned off',
+  'on a domain whose PDS is off',
+  'suspended',
+  'disabled',
+  'unapproved',
+  'unconfirmed',
+  'being deleted',
+  'moved out',
+  'merge row gone'
+] as const
+export type HostedBlueskyOffState = (typeof HOSTED_BLUESKY_OFF_STATES)[number]
+
+/** Runs `read` with the merged account put in `state`, then restores it. */
+export const withHostedBlueskyState = async <T>(
+  db: Db,
+  {
+    actorId,
+    accountId,
+    did
+  }: { actorId: string; accountId: string; did: string },
+  state: HostedBlueskyOffState,
+  read: () => Promise<T>
+): Promise<T> => {
+  if (state === 'merge row gone') return withoutBlueskyMerge(db, actorId, read)
+  if (state === 'on a domain whose PDS is off') {
+    const { domain } = await db
+      .selectFrom('pds_repos')
+      .select('domain')
+      .where('did', '=', did)
+      .executeTakeFirstOrThrow()
+    const restore = setHostedBlueskyPds({ [domain]: false })
+    try {
+      return await read()
+    } finally {
+      restore()
+    }
+  }
+  const [repo, account, profile] = await Promise.all([
+    db
+      .selectFrom('pds_repos')
+      .select(['status', 'plcOperation'])
+      .where('did', '=', did)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom('accounts')
+      .select(['disabledAt', 'approvedAt', 'verificationCode', 'emailVerified'])
+      .where('id', '=', accountId)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom('actors')
+      .select(['suspendedAt', 'deletionStatus'])
+      .where('id', '=', actorId)
+      .executeTakeFirstOrThrow()
+  ])
+  const now = new Date()
+  if (state === 'turned off' || state === 'moved out') {
+    await db
+      .updateTable('pds_repos')
+      .set({
+        status: 'deactivated',
+        ...(state === 'moved out'
+          ? {
+              plcOperation: JSON.stringify({
+                services: {
+                  atproto_pds: { endpoint: 'https://pds.example.net' }
+                }
+              })
+            }
+          : {})
+      })
+      .where('did', '=', did)
+      .execute()
+  } else if (state === 'suspended' || state === 'being deleted') {
+    await db
+      .updateTable('actors')
+      .set(
+        state === 'suspended'
+          ? { suspendedAt: now }
+          : { deletionStatus: 'scheduled' }
+      )
+      .where('id', '=', actorId)
+      .execute()
+  } else {
+    await db
+      .updateTable('accounts')
+      .set(
+        state === 'disabled'
+          ? { disabledAt: now }
+          : state === 'unapproved'
+            ? { approvedAt: null }
+            : { verificationCode: 'pending-code', emailVerified: false }
+      )
+      .where('id', '=', accountId)
+      .execute()
+  }
+  try {
+    return await read()
+  } finally {
+    await db.updateTable('pds_repos').set(repo).where('did', '=', did).execute()
+    const asDate = (value: number | null) =>
+      value === null ? null : new Date(value)
+    await db
+      .updateTable('accounts')
+      .set({
+        disabledAt: asDate(account.disabledAt),
+        approvedAt: asDate(account.approvedAt),
+        verificationCode: account.verificationCode,
+        emailVerified: account.emailVerified
+      })
+      .where('id', '=', accountId)
+      .execute()
+    await db
+      .updateTable('actors')
+      .set({
+        suspendedAt: asDate(profile.suspendedAt),
+        deletionStatus: profile.deletionStatus
+      })
+      .where('id', '=', actorId)
+      .execute()
+  }
+}
+
+/**
+ * Sets the embedded PDS config (`ACTIVITIES_BLUESKY_PDS`) to these domains, on
+ * or off, and returns the function that puts the previous value back. A hosted
+ * account is shown to a signed-out visitor only on a domain whose PDS is on.
+ */
+export const setHostedBlueskyPds = (domains: Record<string, boolean>) => {
+  const previous = process.env.ACTIVITIES_BLUESKY_PDS
+  process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(domains).map(([domain, enabled]) => [
+        domain,
+        { enabled, hostname: `pds.${domain}` }
+      ])
+    )
+  )
+  return () => {
+    if (previous === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+    else process.env.ACTIVITIES_BLUESKY_PDS = previous
+  }
+}

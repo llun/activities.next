@@ -4,9 +4,12 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import {
+  HOSTED_BLUESKY_OFF_STATES,
   seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
   storeMergedBlueskyPost,
-  storeMergedPair
+  storeMergedPair,
+  withHostedBlueskyState
 } from '@/lib/stub/mergedBlueskyProfile'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import type { Status } from '@/lib/types/domain/status'
@@ -56,6 +59,13 @@ const START = Date.UTC(2026, 10, 1, 9)
 // GET /api/v1/accounts/:id/statuses for a merged profile (Maya, with her
 // hosted Bluesky account) per network, as the web profile pages it.
 describe('GET /api/v1/accounts/:id/statuses on a merged profile', () => {
+  // The hosted accounts here are on a domain whose embedded PDS is on.
+  let restorePds: () => void = () => undefined
+  beforeAll(() => {
+    restorePds = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+  })
+  afterAll(() => restorePds())
+
   const { database, db, prepare } = createTestDatabase()
   let maya: Awaited<ReturnType<typeof seedMergedBlueskyProfile>>
   const ids = {} as Record<string, string>
@@ -259,18 +269,105 @@ describe('GET /api/v1/accounts/:id/statuses on a merged profile', () => {
       .execute()
   })
 
-  it('treats a signed-out visitor as before the merge', async () => {
+  it("serves a signed-out visitor an active hosted account's posts, each pair once", async () => {
     signIn(null)
-    expect(await readAll(maya.actorId, { network: 'all', limit: 40 })).toEqual([
+    expect(await readAll(maya.actorId, { network: 'all', limit: 2 })).toEqual([
       ids.fediverseOnly,
       ids.lateP,
+      ids.blueskyOnly,
       ids.tiedP,
       ids.older
     ])
     expect(
-      await readAll(maya.actorId, { network: 'bluesky', limit: 40 })
-    ).toEqual([ids.fediverseOnly, ids.lateP, ids.tiedP, ids.older])
+      await readAll(maya.actorId, { network: 'bluesky', limit: 2 })
+    ).toEqual([ids.lateQ, ids.blueskyOnly, ids.tiedQ])
+    const own = await get(maya.blueskyActorId, '?limit=40')
+    expect(own.status).toBe(200)
+    expect(
+      ((await own.json()) as { uri: string }[]).map((status) => status.uri)
+    ).toEqual([ids.lateQ, ids.blueskyOnly, ids.tiedQ])
   })
+
+  it('checks the hosted account once per signed-out request, not once per post', async () => {
+    signIn(null)
+    const repoReads = vi.spyOn(database, 'getPdsRepo')
+    try {
+      const own = await get(maya.blueskyActorId, '?limit=40')
+      expect(((await own.json()) as unknown[]).length).toBe(3)
+      // The route's gate, then one check for all three posts.
+      expect(repoReads).toHaveBeenCalledTimes(2)
+      repoReads.mockClear()
+      const all = await get(
+        maya.actorId,
+        '?format=activities_next&network=all&limit=40'
+      )
+      expect(all.status).toBe(200)
+      // The merge, then one check for the page's Bluesky posts.
+      expect(repoReads).toHaveBeenCalledTimes(2)
+    } finally {
+      repoReads.mockRestore()
+    }
+  })
+
+  it('previews no remote Bluesky parent for a signed-out visitor', async () => {
+    const remoteDid = 'did:plc:samremoteaaaaaaaaaaaaaaa'
+    const remoteActorId = `https://bsky.app/profile/${remoteDid}`
+    await database.upsertBlueskyActor({
+      did: remoteDid,
+      handle: 'sam.example.com'
+    })
+    const parentId = await storeMergedBlueskyPost(database, {
+      did: remoteDid,
+      blueskyActorId: remoteActorId,
+      rkey: 'remoteparent',
+      createdAt: START + MINUTE
+    })
+    const replyId = await storeMergedBlueskyPost(database, {
+      ...maya,
+      rkey: 'replyremote',
+      createdAt: START + 2 * MINUTE,
+      replyToStatusId: parentId
+    })
+    const context = async () => {
+      const response = await get(
+        maya.actorId,
+        '?format=activities_next&network=all&limit=40'
+      )
+      const body = (await response.json()) as {
+        statuses: Status[]
+        context?: unknown
+      }
+      expect(body.statuses.map((status) => status.id)).toContain(replyId)
+      expect(body.statuses.map((status) => status.id)).not.toContain(parentId)
+      return JSON.stringify(body.context ?? null)
+    }
+    signIn(noorEmail)
+    expect(await context()).toContain(parentId)
+    signIn(null)
+    expect(await context()).not.toContain(parentId)
+    await db
+      .deleteFrom('statuses')
+      .where('id', 'in', [replyId, parentId])
+      .execute()
+  })
+
+  it.each(HOSTED_BLUESKY_OFF_STATES)(
+    'treats a signed-out visitor as before the merge while %s',
+    async (state) => {
+      signIn(null)
+      await withHostedBlueskyState(db, maya, state, async () => {
+        for (const network of ['all', 'bluesky']) {
+          expect(await readAll(maya.actorId, { network, limit: 40 })).toEqual([
+            ids.fediverseOnly,
+            ids.lateP,
+            ids.tiedP,
+            ids.older
+          ])
+        }
+        expect((await get(maya.blueskyActorId, '?limit=40')).status).toBe(404)
+      })
+    }
+  )
 
   it('ignores network for a stock Mastodon client', async () => {
     signIn(noorEmail)

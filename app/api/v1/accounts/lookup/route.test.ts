@@ -55,6 +55,9 @@ vi.mock('@/lib/database', () => ({
     getMastodonActorFromId: mockGetMastodonActorFromId,
     // No merge row: no actor here has a Bluesky account merged in.
     getBlueskyOwnerActorId: async ({ actorId }: { actorId: string }) => actorId,
+    // No hosted repo: no Bluesky account here is hosted on this server.
+    getPdsRepo: async () => null,
+    getPdsRepoStatusActor: async () => null,
     // Read by the served-domain check through the server-settings resolver.
     getAllServerSettings: mockGetAllServerSettings
   })

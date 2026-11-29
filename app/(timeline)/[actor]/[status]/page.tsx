@@ -177,6 +177,9 @@ export const generateMetadata = async ({
     ? undefined
     : pageUrl
   let shouldNoIndex = isRemoteActorHandle
+  // A Bluesky post page offers no oEmbed discovery link: /api/oembed never
+  // embeds one, and a copy must not be unfurled as if it were the original.
+  let offersOEmbed = true
   const database = getDatabase()
   let shouldNotFound = false
   if (database) {
@@ -202,10 +205,12 @@ export const generateMetadata = async ({
         // status URI is stored and who wrote it.
         shouldNotFound = true
       } else if (resolved?.status && isBlueskyStatus(resolved.status)) {
-        // Bluesky posts are shown to signed-in viewers only: never indexed,
-        // and no text in the description.
+        // Bluesky posts are never indexed, and carry no text in the
+        // description: shown to signed-in viewers, or a hosted account's to
+        // anyone (decision 3), a copy must not compete with its original.
         canonicalUrl = undefined
         shouldNoIndex = true
+        offersOEmbed = false
       } else if (resolved?.status && isStatusStrictlyPublic(resolved.status)) {
         const actualStatus = getOriginalStatus(resolved.status)
         if (actualStatus) {
@@ -239,12 +244,17 @@ export const generateMetadata = async ({
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {
       ...(canonicalUrl ? { canonical: canonicalUrl } : {}),
-      types: {
-        // oEmbed discovery link (https://oembed.com/#section4): consumers read
-        // <link rel="alternate" type="application/json+oembed"> from the
-        // public status page to find GET /api/oembed.
-        'application/json+oembed': `${baseUrl}/api/oembed?url=${encodeURIComponent(pageUrl)}`
-      }
+      ...(offersOEmbed
+        ? {
+            types: {
+              // oEmbed discovery link (https://oembed.com/#section4):
+              // consumers read <link rel="alternate"
+              // type="application/json+oembed"> from the public status page
+              // to find GET /api/oembed.
+              'application/json+oembed': `${baseUrl}/api/oembed?url=${encodeURIComponent(pageUrl)}`
+            }
+          }
+        : {})
     }
   }
 }
@@ -329,18 +339,6 @@ const Page: FC<Props> = async ({ params }) => {
   }
 
   if (status) {
-    // Bluesky posts are shown to signed-in viewers only; a signed-out visitor
-    // is sent to the post on bsky.app. A local boost row of a Bluesky post is
-    // not itself a bsky.app post, so it falls through to canActorReadStatus
-    // and 404s instead of redirecting.
-    if (
-      !currentActor &&
-      status.type !== StatusType.enum.Announce &&
-      isBlueskyStatus(status)
-    ) {
-      return isBlueskyId(status.id) ? redirect(status.id) : notFound()
-    }
-
     // Focused-status visibility gate — the single source of truth shared with the
     // ancestor chain below. `canActorReadStatus` collapses to the public/unlisted
     // check for logged-out visitors and, for an Announce, recurses into the
@@ -353,6 +351,18 @@ const Page: FC<Props> = async ({ params }) => {
     // and keeps a private or direct status's author and canonical id out of the
     // redirect a viewer who cannot read it would otherwise receive.
     if (!(await canActorReadStatus({ database, status, currentActor }))) {
+      // Bluesky posts are shown to signed-in viewers only, except a hosted
+      // account's while it is active (decision 3); any other is sent to the
+      // post on bsky.app. A local boost row of a Bluesky post is not itself a
+      // bsky.app post, so it 404s instead of redirecting.
+      if (
+        !currentActor &&
+        status.type !== StatusType.enum.Announce &&
+        isBlueskyStatus(status) &&
+        isBlueskyId(status.id)
+      ) {
+        redirect(status.id)
+      }
       return notFound()
     }
 
@@ -473,6 +483,7 @@ const Page: FC<Props> = async ({ params }) => {
   let replies: Status[] = []
   let hasMoreAncestors = false
   let hasMoreDescendants = false
+  let hasHiddenBlueskyReplies = false
 
   if (
     status.type === StatusType.enum.Note &&
@@ -504,6 +515,19 @@ const Page: FC<Props> = async ({ params }) => {
     })
     ancestors = threadContext.ancestors
     replies = threadContext.descendants
+    // Signed out, every reply from Bluesky under a hosted Bluesky post is
+    // hidden (they are remote, or read signed-in only); one muted line says
+    // so when there are any (decision 3).
+    hasHiddenBlueskyReplies =
+      !currentActor &&
+      isBlueskyStatus(status) &&
+      (
+        await database.getStatusReplyRefs({
+          statusId,
+          url: getOriginalStatus(status).url || undefined,
+          limit: 1
+        })
+      ).some((reply) => isBlueskyId(reply.id))
     // The thread route only answers for a stored status, so a status read
     // from its origin (not stored yet) offers no "Load more" it cannot keep.
     hasMoreAncestors = isStoredStatus && threadContext.hasMoreAncestors
@@ -542,7 +566,10 @@ const Page: FC<Props> = async ({ params }) => {
     domain: pathActor.domain
   })
 
-  const isStrictlyPublic = isStatusStrictlyPublic(status)
+  // A Bluesky post carries no structured data: the copy must not compete with
+  // its original (it is never indexed either, see generateMetadata).
+  const isStrictlyPublic =
+    isStatusStrictlyPublic(status) && !isBlueskyStatus(status)
   let jsonLd: Record<string, unknown> | null = null
   if (isStrictlyPublic && actualStatus) {
     const fallbackPageUrl = `${getBaseURL()}/${encodeURIComponent(decodePathParam(actor))}/${encodeURIComponent(decodePathParam(statusParam))}`
@@ -849,6 +876,11 @@ const Page: FC<Props> = async ({ params }) => {
           isMediaUploadEnabled={Boolean(mediaStorage)}
           hasMoreAncestors={hasMoreAncestors}
           hasMoreDescendants={hasMoreDescendants}
+          hiddenRepliesNote={
+            hasHiddenBlueskyReplies
+              ? 'Sign in to see replies from Bluesky'
+              : undefined
+          }
           focusedFooter={
             currentActorProfile ? (
               <StatusLikes

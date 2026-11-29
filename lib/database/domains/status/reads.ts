@@ -228,6 +228,7 @@ export const getActorStatuses = async (
     visibleToActorId,
     includeFollowersOnly = false,
     followersAudience,
+    includeHostedBluesky = false,
     onlyMedia = false,
     excludeReplies = false,
     excludeReblogs = false,
@@ -258,7 +259,9 @@ export const getActorStatuses = async (
     // (`lib/database/kysely/visibility/publiclyReadable.test.ts`),
     // so an attachment is still exactly as readable as the post carrying it —
     // which is the invariant sharing one builder was there to protect.
-    query = query.where((eb) => publiclyReadableStatus(db, eb))
+    query = query.where((eb) =>
+      publiclyReadableStatus(db, eb, { includeHostedBluesky })
+    )
   } else {
     // A null subquery means the caller asked for no visibility filter at all
     // — the owner's own timeline and the full-history export both rely on

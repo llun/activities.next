@@ -144,6 +144,8 @@ export type GetAttachmentsForActorParams = {
   visibleToActorId?: string | null
   includeFollowersOnly?: boolean
   followersAudience?: string | null
+  // With `publicOnly`: also a hosted account's own Bluesky posts' media.
+  includeHostedBluesky?: boolean
 }
 export type GetMediasForAccountParams = {
   accountId: string

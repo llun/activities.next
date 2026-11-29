@@ -90,9 +90,36 @@ const announceChainReachesPublicNote = (db: Db) =>
     .select(sql.lit(1).as('one'))
     .where((eb) => eb.not(eb('announce_chain.type', '=', ANNOUNCE)))
 
+export type PubliclyReadableOptions = { includeHostedBluesky?: boolean }
+
+// A Bluesky post (never a boost) whose author is an account-owned Bluesky
+// actor: a hosted account's own post. Which hosted accounts are active is
+// decided before the query (isHostedBlueskyActorPublic); this keeps a remote
+// Bluesky account's post out of any read that passes the option. A caller
+// whose rows all share one author passes it as `authorId`, so the author test
+// is one uncorrelated probe (an InitPlan) instead of one per row: in the
+// actor-scoped set form that took a 300-post account's media page from 3,625
+// to about 2,730 buffers on a local seed, without an index.
+export const hostedBlueskyPost = (
+  db: Db,
+  table: 'statuses' | 'target_statuses',
+  authorId?: string
+): Expression<SqlBool> =>
+  sql<SqlBool>`(${sql.ref(`${table}.network`)} = ${'bluesky'} and ${sql.ref(`${table}.type`)} <> ${ANNOUNCE} and exists ${db
+    .selectFrom('actors as hosted_author')
+    .select(sql.lit(1).as('one'))
+    .where(
+      'hosted_author.id',
+      '=',
+      authorId ?? sql.ref<string>(`${table}.actorId`)
+    )
+    .where('hosted_author.network', '=', 'bluesky')
+    .where('hosted_author.accountId', 'is not', null)})`
+
 // "This status is publicly readable", correlated to the `statuses` row of the
-// outer query: an ActivityPub row (never a Bluesky one, which is shown to
-// signed-in viewers only), addressed to the public collection and, for an
+// outer query: an ActivityPub row (by default never a Bluesky one; with
+// `includeHostedBluesky`, also an active hosted account's own Bluesky post),
+// addressed to the public collection and, for an
 // Announce, its chain reaches a public status that is not an Announce.
 //
 // Reach for this form when the number of rows the predicate is evaluated over
@@ -118,16 +145,31 @@ const announceChainReachesPublicNote = (db: Db) =>
 //
 // publiclyReadable.test.ts runs it beside the set form over the same rows, and
 // statusReadableSql.test.ts pins its compiled SQL.
+//
+// `includeHostedBluesky` (decision 3, set only for a signed-out viewer of a
+// profile; see resolveActorStatusesAudience) also admits the outer row when it
+// is a Bluesky post, not a boost, whose author row belongs to an account
+// here (hostedBlueskyPost). The announce chain is untouched, so a boost of a
+// Bluesky post stays out either way, and without the option the SQL is the
+// one publiclyReadableStatusQueryShape.test.ts and statusReadableSql.test.ts
+// pin. The ActivityPub outbox and collections never pass it.
 export const publiclyReadableStatus = (
   db: Db,
-  eb: ExpressionBuilder<DB, 'statuses'>
+  eb: ExpressionBuilder<DB, 'statuses'>,
+  { includeHostedBluesky = false }: PubliclyReadableOptions = {}
 ): Expression<SqlBool> =>
   eb.and([
-    // Bluesky content is shown to signed-in viewers only. Without this the
+    // Bluesky content is shown to signed-in viewers only, apart from the
+    // opted-in hosted posts below. Without this the
     // outer row test would count a Bluesky reply under a local post (and a
     // Bluesky post itself) as public, since both are addressed to the public
     // collection.
-    eb('statuses.network', 'is', null),
+    includeHostedBluesky
+      ? eb.or([
+          eb('statuses.network', 'is', null),
+          hostedBlueskyPost(db, 'statuses')
+        ])
+      : eb('statuses.network', 'is', null),
     eb.exists(publicRecipients(db, 'statuses.id')),
     eb.or([
       eb.not(eb('statuses.type', '=', ANNOUNCE)),

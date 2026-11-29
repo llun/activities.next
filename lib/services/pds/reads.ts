@@ -26,6 +26,7 @@ import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
   getEffectivePdsRepoStatus,
+  isHostedPdsDomainEnabled,
   resolveEffectivePdsRepoStatus
 } from './effectiveStatus'
 import {
@@ -51,12 +52,9 @@ const clampPositiveInt = (
   return Math.max(1, Math.floor(value))
 }
 
-export const isPdsDomainEnabled = (domain: string): boolean => {
-  const normalizedDomain = normalizeServedDomainChoice(domain)
-  return Boolean(
-    normalizedDomain && getPdsConfig()?.[normalizedDomain]?.enabled
-  )
-}
+// One rule for the PDS reads and a signed-out visitor's view of a hosted
+// account (isHostedBlueskyActorPublic), so the two cannot drift.
+export const isPdsDomainEnabled = isHostedPdsDomainEnabled
 
 export const assertPdsDomainEnabled = (domain: string): string => {
   const normalizedDomain = normalizeServedDomainChoice(domain)

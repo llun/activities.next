@@ -99,6 +99,34 @@ describe('publicly readable status query shape', () => {
     ).toBe(false)
   })
 
+  it('keeps the opted-in page (decision 3) correlated, with the hosted test on the outer row only', async () => {
+    const page = async (includeHostedBluesky: boolean) =>
+      (
+        await capture(() =>
+          database.getActorStatuses({
+            actorId,
+            publicOnly: true,
+            includeHostedBluesky,
+            limit: 30
+          })
+        )
+      ).filter((sql) => sql.includes('announce_chain'))
+    const plain = await page(false)
+    const optedIn = await page(true)
+    expect(plain).toHaveLength(1)
+    expect(plain[0]).not.toContain('hosted_author')
+    expect(optedIn).toHaveLength(1)
+    // PostgreSQL numbers its placeholders; SQLite writes `?`.
+    const sql = optedIn[0].replace(/\$\d+/g, '?')
+    expect(sql).toContain(
+      '(statuses.network is null or (statuses.network = ? and statuses.type <> ? and exists (select 1 as one from actors as hosted_author where hosted_author.id = statuses.actorid'
+    )
+    expect(sql.match(/hosted_author/g)).toHaveLength(4)
+    expect(sql).toContain('recipients.statusid = statuses.id')
+    expect(sql).toContain('limit')
+    expect(sql).not.toContain('publicly_readable_statuses')
+  })
+
   it('inlines the Announce literal in the chain pointer rather than binding it', async () => {
     // A bound `?` in the chain-pointer CASE of a UNION'd CTE term could be
     // ordered against another value in the same term, so

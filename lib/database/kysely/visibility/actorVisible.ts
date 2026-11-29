@@ -2,6 +2,7 @@ import { type OperandExpression, sql } from 'kysely'
 
 import type { Db } from '@/lib/database/kysely'
 import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
+import { hostedBlueskyPost } from '@/lib/database/kysely/visibility/publiclyReadable'
 import { StatusType } from '@/lib/types/domain/status'
 
 // Who is looking at an actor's statuses (or the attachments, gallery media and
@@ -13,6 +14,9 @@ export type ActorVisibleStatusAudience = {
   visibleToActorId?: string | null
   includeFollowersOnly?: boolean
   followersAudience?: string | null
+  // With `publicOnly`: also the actor's own Bluesky posts when its row
+  // belongs to an account here (decision 3; see publiclyReadableStatus).
+  includeHostedBluesky?: boolean
 }
 
 // A subquery of status ids, for `where(<status id column>, 'in', …)`.
@@ -43,7 +47,11 @@ const publicRecipientStatusIds = (db: Db) =>
 // (publiclyReadable.ts) with the actor's statuses as its target set: a
 // materialised set, which suits a caller with no ordered bound to stop early
 // on.
-const publiclyReadableStatusIdsOf = (db: Db, actorId: string) =>
+const publiclyReadableStatusIdsOf = (
+  db: Db,
+  actorId: string,
+  includeHostedBluesky: boolean
+) =>
   db
     .withRecursive(
       'publicly_readable_statuses(targetId, id, type, originalPointer)',
@@ -68,8 +76,16 @@ const publiclyReadableStatusIdsOf = (db: Db, actorId: string) =>
             announceOriginalPointer('target_statuses').as('originalPointer')
           ])
           .where('target_statuses.id', 'in', publicRecipientStatusIds(db))
-          // As in publiclyReadableStatusIds: a Bluesky row is never public.
-          .where('target_statuses.network', 'is', null)
+          // As in publiclyReadableStatusIds: a Bluesky row is never public,
+          // unless the caller opted in to a hosted account's own posts.
+          .where((eb) =>
+            includeHostedBluesky
+              ? eb.or([
+                  eb('target_statuses.network', 'is', null),
+                  hostedBlueskyPost(db, 'target_statuses', actorId)
+                ])
+              : eb('target_statuses.network', 'is', null)
+          )
           .union((eb) =>
             eb
               .selectFrom('statuses as original_statuses')
@@ -156,7 +172,13 @@ export const actorVisibleStatusIds = (
   const recipientActorIds = actorVisibleRecipientIds(actorId, audience)
   if (!recipientActorIds) return null
 
-  if (audience.publicOnly) return publiclyReadableStatusIdsOf(db, actorId)
+  if (audience.publicOnly) {
+    return publiclyReadableStatusIdsOf(
+      db,
+      actorId,
+      audience.includeHostedBluesky === true
+    )
+  }
 
   return db
     .selectFrom('recipients')

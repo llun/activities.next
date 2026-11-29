@@ -14,39 +14,50 @@ import type {
   GetLocalActorsParams,
   MastodonAccountOptions
 } from '@/lib/database/domains/actor/types'
-import { validMerges } from '@/lib/database/domains/blueskyAccount/owner'
+import {
+  getPdsRepoStatusActors,
+  validMerges
+} from '@/lib/database/domains/blueskyAccount/owner'
+import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Db } from '@/lib/database/kysely'
 import { selectInChunks } from '@/lib/database/kysely/inList'
+import {
+  isHostedPdsDomainEnabled,
+  resolveEffectivePdsRepoStatus
+} from '@/lib/services/pds/effectiveStatus'
 import type { Mastodon } from '@/lib/types/activitypub'
 import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 
 // A local profile merged with a hosted Bluesky account shows that account to
-// a signed-in viewer's Mastodon app as one more profile field, added here
-// while the merge lasts, neither half is suspended and the account is not
-// disabled (the rule getMergedBlueskyActor follows): it is not one of the
-// owner's fields and not in `source.fields`. Signed out, the merge is not
-// shown (as on the web), so the field is opt-in and off by default.
+// a Mastodon app as one more profile field, added here while the merge lasts:
+// it is not one of the owner's fields and not in `source.fields`. The rule is
+// getMergedBlueskyActor's: for a signed-in viewer, while neither half is
+// suspended and the account is not disabled; signed out (`signedIn` false,
+// the default), only while the hosted account is active, as on the web
+// (decision 3; isHostedBlueskyActorPublic).
 const getMergedBlueskyFields = async (
   db: Db,
   sqlActors: Iterable<{
     id: string
     privateKey?: string | null
     suspendedAt?: unknown
-  }>
+  }>,
+  signedIn: boolean
 ): Promise<Map<string, Mastodon.Account['fields'][number]>> => {
   const profileIds = [...sqlActors]
     .filter((actor) => Boolean(actor.privateKey) && !actor.suspendedAt)
     .map((actor) => actor.id)
   if (profileIds.length === 0) return new Map()
-  const rows = await selectInChunks(
+  const merges = await selectInChunks(
     db,
     profileIds,
     (chunk) =>
       validMerges(db)
         .select([
           'bluesky_profile_merges.apActorId as profileId',
+          'bluesky_profile_merges.blueskyActorId',
           'mergeOwner.username as handle'
         ])
         .innerJoin('accounts', 'accounts.id', 'mergeProfile.accountId')
@@ -58,6 +69,7 @@ const getMergedBlueskyFields = async (
     // validMerges binds a few literals of its own.
     5
   )
+  const rows = signedIn ? merges : await activeHostedMerges(db, merges)
   return new Map(
     rows.map((row) => [
       row.profileId,
@@ -68,6 +80,40 @@ const getMergedBlueskyFields = async (
       }
     ])
   )
+}
+
+// The merges whose hosted repo is effectively active, on a domain whose PDS
+// is on, and belongs to the merge's Bluesky actor: isHostedBlueskyActorPublic,
+// in bulk.
+const activeHostedMerges = async <T extends { blueskyActorId: string }>(
+  db: Db,
+  merges: T[]
+): Promise<T[]> => {
+  if (merges.length === 0) return merges
+  const dids = merges.map(({ blueskyActorId }) =>
+    blueskyActorId.slice(BLUESKY_PROFILE_PREFIX.length)
+  )
+  const [repos, states] = await Promise.all([
+    selectInChunks(db, dids, (chunk) =>
+      db
+        .selectFrom('pds_repos')
+        .select(['did', 'actorId', 'status', 'domain'])
+        .$narrowType<{ status: PdsRepoStatus }>()
+        .where('did', 'in', chunk)
+        .execute()
+    ),
+    getPdsRepoStatusActors(db, { dids })
+  ])
+  const repoByDid = new Map(repos.map((repo) => [repo.did, repo]))
+  return merges.filter(({ blueskyActorId }, index) => {
+    const repo = repoByDid.get(dids[index])
+    return (
+      repo?.actorId === blueskyActorId &&
+      isHostedPdsDomainEnabled(repo.domain) &&
+      resolveEffectivePdsRepoStatus(repo, states.get(dids[index]) ?? null) ===
+        'active'
+    )
+  })
 }
 
 // One Account per requested id that has an actor row, in request order. A
@@ -129,9 +175,7 @@ export const getMastodonActors = async (
       ...sqlActorById.keys(),
       ...extraTargetRows.map((row) => row.id)
     ]),
-    signedIn
-      ? getMergedBlueskyFields(db, sqlActorById.values())
-      : new Map<string, Mastodon.Account['fields'][number]>()
+    getMergedBlueskyFields(db, sqlActorById.values(), signedIn)
   ])
   const movedAccountById = new Map(
     [...new Set(movedToById.values())].flatMap((targetId) => {

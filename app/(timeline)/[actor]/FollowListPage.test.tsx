@@ -402,5 +402,25 @@ describe('FollowListPage', () => {
         title: '@user@llun.social Following'
       })
     })
+
+    it.each(['followers', 'following'] as const)(
+      "never indexes a profile's Bluesky %s list, and indexes its others",
+      async (direction) => {
+        mockIsLocalFederationDomain.mockResolvedValue(true)
+        const read = (network?: string) =>
+          generateFollowListMetadata({
+            params: Promise.resolve({ actor: '@user@llun.social' }),
+            searchParams: Promise.resolve(network ? { network } : {}),
+            direction
+          })
+        expect((await read('bluesky')).robots).toEqual({
+          index: false,
+          follow: false
+        })
+        for (const network of [undefined, 'activitypub']) {
+          expect((await read(network)).robots).toBeUndefined()
+        }
+      }
+    )
   })
 })

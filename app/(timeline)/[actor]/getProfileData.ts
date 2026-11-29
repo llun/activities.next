@@ -290,7 +290,9 @@ const localProfileFields = (actor: DomainActor): ProfileFieldItem[] =>
 
 // A Bluesky account (`@handle@bsky.app`) is never fetched as ActivityPub, and
 // is shown to signed-in viewers only: a signed-out visitor gets null, which
-// the page answers with the redirect card to bsky.app. A viewer with a linked
+// the page answers with the redirect card to bsky.app, unless the account is
+// hosted here and active, whose address sends every visitor to its merged
+// profile's Bluesky view (decision 3). A viewer with a linked
 // Bluesky account resolves, refreshes and loads its recent posts through that
 // account (best-effort: a failure shows what is stored); other viewers see
 // the stored row and posts. Its posts are all public and paged from the
@@ -301,7 +303,6 @@ const getBlueskyProfileData = async (
   options: ProfileDataOptions
 ): Promise<ProfileData | null> => {
   const viewer = options.currentActor
-  if (!viewer) return null
   const [username] = actorHandle.split('@').slice(1)
   const known = await database.getActorFromUsername({
     username,
@@ -309,7 +310,8 @@ const getBlueskyProfileData = async (
   })
   // A Bluesky account merged with a profile here is that profile's Bluesky
   // view: one page, one address. Decided from stored rows, before any read;
-  // a taken-down account's merge is not shown, so it gets the page it had.
+  // a taken-down account's merge is not shown, so it gets the page it had
+  // (signed out, only an active hosted account's merge is shown).
   const mergedProfile =
     known && isBlueskyId(known.id)
       ? await getMergedProfileOfBlueskyActor(database, known.id, viewer)
@@ -319,6 +321,8 @@ const getBlueskyProfileData = async (
       `/@${mergedProfile.username}@${mergedProfile.domain}?network=bluesky`
     )
   }
+  // Anything else from Bluesky, and every AppView read, is signed-in only.
+  if (!viewer) return null
   const actorId =
     known && isBlueskyId(known.id)
       ? known.id
@@ -431,6 +435,8 @@ export const getProfileTabContentData = async (
         ? database.getAttachmentsForActor({
             actorId,
             ...visibilityScope,
+            // A hosted Bluesky account's media under its Bluesky view.
+            includeHostedBluesky: audience.includeHostedBluesky,
             limit: attachmentsLimit
           })
         : Promise.resolve([] as Attachment[]),
@@ -608,6 +614,7 @@ const getLocalProfileData = async (
   // where this renders one page. Bounded by page size and issued
   // concurrently. Later pages come from `GET /api/v1/accounts/:id/statuses`,
   // which runs the same checks.
+  const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
   const readableStatuses = (
     await Promise.all(
       scopedStatuses.map(async (status) =>
@@ -615,6 +622,7 @@ const getLocalProfileData = async (
           database,
           status,
           currentActor,
+          hostedBlueskyMemo,
           isFollower:
             mergedAudience && status.actorId === mergedWith?.id
               ? mergedAudience.isFollower

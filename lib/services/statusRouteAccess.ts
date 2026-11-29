@@ -1,4 +1,5 @@
 import type { Database } from '@/lib/database/types'
+import type { HostedBlueskyMemo } from '@/lib/services/bluesky/hostedPublic'
 import type { Actor } from '@/lib/types/domain/actor'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { type Status, StatusType } from '@/lib/types/domain/status'
@@ -89,11 +90,14 @@ const getFollowerStateByActorId = async ({
 export const filterReadableStatuses = async ({
   database,
   statuses,
-  currentActor
+  currentActor,
+  hostedBlueskyMemo = new Map()
 }: {
   database: Database
   statuses: Status[]
   currentActor: Actor | null
+  // Pass the caller's map when it filters several batches in one request.
+  hostedBlueskyMemo?: HostedBlueskyMemo
 }) => {
   const readableStatuses: Status[] = []
   const statusesNeedingAccessCheck: Status[] = []
@@ -101,7 +105,9 @@ export const filterReadableStatuses = async ({
   for (const status of statuses) {
     if (isStatusPubliclyReadable(status)) {
       readableStatuses.push(status)
-    } else if (currentActor) {
+    } else if (currentActor || status.blueskyHosted) {
+      // Signed out, only a hosted account's Bluesky post can still pass
+      // (canActorReadStatus).
       statusesNeedingAccessCheck.push(status)
     }
   }
@@ -121,7 +127,8 @@ export const filterReadableStatuses = async ({
           database,
           status,
           currentActor,
-          followerStateByActorId
+          followerStateByActorId,
+          hostedBlueskyMemo
         }))
           ? status
           : null

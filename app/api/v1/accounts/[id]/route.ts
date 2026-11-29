@@ -1,5 +1,6 @@
 import { localizeAccount } from '@/lib/services/accounts/localizeAccount'
 import { refreshKnownRemoteActor } from '@/lib/services/actors/refreshRemoteActor'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import {
   OptionalOAuthGuard,
   corsErrorResponse
@@ -35,8 +36,13 @@ export const GET = traceApiRoute(
       const encodedAccountId = (await params).id
       if (!encodedAccountId) return apiCorsError(req, CORS_HEADERS, 400)
       const id = await resolveActorIdParam(database, encodedAccountId)
-      // Bluesky accounts are shown to signed-in viewers only, as in lookup.
-      if (!currentActor && isBlueskyId(id)) {
+      // Bluesky accounts are shown to signed-in viewers only, as in lookup,
+      // except an account hosted here while it is active (decision 3).
+      if (
+        !currentActor &&
+        isBlueskyId(id) &&
+        !(await isHostedBlueskyActorPublic(database, id))
+      ) {
         return apiCorsError(req, CORS_HEADERS, 404)
       }
 

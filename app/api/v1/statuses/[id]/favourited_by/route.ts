@@ -6,6 +6,7 @@ import { buildAccountCursorLinkHeader } from '@/lib/services/mastodon/accountCur
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getReadableStatus } from '@/lib/services/statusRouteAccess'
 import { Scope } from '@/lib/types/database/operations'
+import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
@@ -65,7 +66,12 @@ export const GET = traceApiRoute(
         currentActor,
         withReplies: false
       })
-      if (!status) return apiCorsError(req, CORS_HEADERS, 404)
+      // Signed out, a Bluesky post's likers are not listed even when the post
+      // is shown (a hosted account's): a local liker's Bluesky like would
+      // tie their fediverse profile to their Bluesky account.
+      if (!status || (!currentActor && isBlueskyStatus(status))) {
+        return apiCorsError(req, CORS_HEADERS, 404)
+      }
 
       const favouritesPage = await database.getFavouritedBy({
         statusId,

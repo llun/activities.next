@@ -76,6 +76,10 @@ export interface StatusThreadProps {
   loadMoreError?: 'ancestors' | 'descendants' | null
   focusedFooter?: ReactNode
   renderFocusedFooter?: (status: Status) => ReactNode
+  // One muted line under the thread for replies the viewer may not see (a
+  // signed-out visitor under a hosted Bluesky post); it stands in for "No
+  // replies yet", which would read as if there were none.
+  hiddenRepliesNote?: string
   className?: string
   onReplyCreated?: (status: Status) => void
 }
@@ -152,6 +156,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
   loadMoreError = null,
   focusedFooter,
   renderFocusedFooter,
+  hiddenRepliesNote,
   className,
   onReplyCreated
 }) => {
@@ -672,6 +677,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
     (hasMoreDescendants || loadMoreError === 'descendants') &&
     Boolean(onLoadMoreDescendants)
   const showEmptyReplies =
+    !hiddenRepliesNote &&
     !hasReplies &&
     !hasMoreDescendants &&
     !isInConversation &&
@@ -682,6 +688,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
   // block follows it inside the desktop frame, so only the mobile inset card
   // ends here.
   const focusedIsLast =
+    !hiddenRepliesNote &&
     !hasReplies &&
     !showEmptyReplies &&
     !showDescendantsLoadMore &&
@@ -1113,6 +1120,12 @@ export const StatusThread: FC<StatusThreadProps> = ({
             {currentActor ? 'Be the first to reply.' : 'Replies show up here.'}
           </EmptyState>
         </div>
+      ) : null}
+
+      {hiddenRepliesNote ? (
+        <p className="px-5 py-3 text-sm text-muted-foreground">
+          {hiddenRepliesNote}
+        </p>
       ) : null}
 
       <OwnPostMediasModal
