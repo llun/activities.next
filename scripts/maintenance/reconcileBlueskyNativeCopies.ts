@@ -15,13 +15,27 @@
  * removed with its fediverse post and stays removed) or `AppView error` (that
  * batch's call failed; the run goes on and a later run asks again).
  *
+ * Then repairs the rows written before replies and notifications named the
+ * Bluesky copy, each only when the cross-post pair proves it (a posted
+ * cross-post with a DID whose copy is stored):
+ *   - a Bluesky reply stored under the fediverse post now replies to the copy;
+ *   - a like or repost notification from a Bluesky account on the fediverse
+ *     post (for its author) is now on the copy, in the copy's group;
+ *   - a reply or quote notification from a Bluesky account grouped under the
+ *     fediverse post is now grouped under the copy.
+ * Prints `repaired …` (`would repair …` in a dry run) or `left … (<why>)` for
+ * each. Counters and timestamps are not touched, and a repaired row no longer
+ * matches, so a second run changes nothing.
+ *
  * Usage:
  *   scripts/maintenance/reconcileBlueskyNativeCopies.ts           # dry run
  *   scripts/maintenance/reconcileBlueskyNativeCopies.ts --apply   # write
  */
 import { loadEnvConfig } from '@next/env'
 
-import { getDatabase } from '@/lib/database'
+import { getDatabase, getKysely } from '@/lib/database'
+import type { Db } from '@/lib/database/kysely'
+import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import type { Database } from '@/lib/database/types'
 import { getPublicPosts } from '@/lib/services/bluesky/appview'
 import {
@@ -30,6 +44,7 @@ import {
 } from '@/lib/services/bluesky/nativeCopies'
 import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import { parseBlueskyPostView } from '@/lib/services/bluesky/records'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
 
 loadEnvConfig(process.cwd(), process.env.NODE_ENV === 'development')
 
@@ -55,11 +70,14 @@ const OUTCOME_LINES = {
 
 export const reconcileBlueskyNativeCopies = async ({
   database,
+  db,
   apply,
   log = console.log,
   pauseMs = PAUSE_MS
 }: {
   database: Database
+  // The repair's rows are read and written directly.
+  db: Db
   apply: boolean
   log?: (line: string) => void
   pauseMs?: number
@@ -130,6 +148,7 @@ export const reconcileBlueskyNativeCopies = async ({
       }
     }
   }
+  await repairBlueskyNativeTargets({ db, apply, report })
   log(
     `${apply ? 'Done' : 'Dry run, nothing written'}: ${
       Object.entries(summary)
@@ -140,6 +159,171 @@ export const reconcileBlueskyNativeCopies = async ({
   return summary
 }
 
+const BLUESKY_ACTOR_PREFIX = 'https://bsky.app/profile/'
+
+type PairedCrosspost = {
+  statusId: string
+  actorId: string
+  did: string | null
+  copyId: string | null
+}
+
+// The posted cross-posts of `statusIds`, each with its stored copy, if any.
+const getPairedCrossposts = async (db: Db, statusIds: string[]) => {
+  const pairs = new Map<string, PairedCrosspost>()
+  for (const chunk of chunkArray(
+    [...new Set(statusIds)],
+    getWhereInBatchSize(db)
+  )) {
+    await addPairedCrossposts(db, chunk, pairs)
+  }
+  return pairs
+}
+
+const addPairedCrossposts = async (
+  db: Db,
+  statusIds: string[],
+  pairs: Map<string, PairedCrosspost>
+) => {
+  const rows = await db
+    .selectFrom('bluesky_crossposts')
+    .leftJoin(
+      'bluesky_records',
+      'bluesky_records.uri',
+      'bluesky_crossposts.uri'
+    )
+    .leftJoin('statuses as copy', 'copy.id', 'bluesky_records.statusId')
+    .select([
+      'bluesky_crossposts.statusId',
+      'bluesky_crossposts.actorId',
+      'bluesky_crossposts.did',
+      'copy.id as copyId'
+    ])
+    .where('bluesky_crossposts.statusId', 'in', statusIds)
+    .where('bluesky_crossposts.state', '=', 'posted')
+    .where('bluesky_crossposts.uri', 'is not', null)
+    .execute()
+  for (const row of rows) {
+    pairs.set(row.statusId, {
+      statusId: row.statusId,
+      actorId: row.actorId,
+      did: row.did ?? null,
+      copyId: row.copyId ?? null
+    })
+  }
+}
+
+// Why `pair` does not prove the copy, or null when it does.
+const unproven = (pair: PairedCrosspost) =>
+  !pair.did
+    ? 'the cross-post has no DID'
+    : !pair.copyId
+      ? 'the copy is not stored'
+      : null
+
+export const repairBlueskyNativeTargets = async ({
+  db,
+  apply,
+  report
+}: {
+  db: Db
+  apply: boolean
+  report: (subject: string, outcome: string) => void
+}) => {
+  const done = apply ? 'repaired' : 'would repair'
+
+  // Bluesky replies stored under a cross-posted fediverse post.
+  const replies = await db
+    .selectFrom('statuses')
+    .innerJoin(
+      'bluesky_crossposts',
+      'bluesky_crossposts.statusId',
+      'statuses.reply'
+    )
+    .select(['statuses.id', 'statuses.reply'])
+    .where('statuses.network', '=', 'bluesky')
+    .orderBy('statuses.id')
+    .execute()
+  const replyPairs = await getPairedCrossposts(
+    db,
+    replies.map((row) => row.reply ?? '')
+  )
+  for (const row of replies) {
+    const pair = replyPairs.get(row.reply ?? '')
+    if (!pair) continue
+    const why = unproven(pair)
+    if (why || !pair.copyId) {
+      report(row.id, `left reply parent (${why})`)
+      continue
+    }
+    if (apply) {
+      await db
+        .updateTable('statuses')
+        .set({ reply: pair.copyId, replyHash: getHashFromString(pair.copyId) })
+        .where('id', '=', row.id)
+        .where('reply', '=', pair.statusId)
+        .execute()
+    }
+    report(`${row.id} -> ${pair.copyId}`, `${done} reply parent`)
+  }
+
+  // Notifications from Bluesky accounts that name a fediverse post: a like
+  // or repost on it, or a reply or quote grouped under it.
+  const notifications = await db
+    .selectFrom('notifications')
+    .select(['id', 'actorId', 'type', 'sourceActorId', 'statusId', 'groupKey'])
+    .where('sourceActorId', 'like', `${BLUESKY_ACTOR_PREFIX}%`)
+    .where('type', 'in', ['like', 'reblog', 'reply', 'quote'])
+    .orderBy('id')
+    .execute()
+  const subjectOf = (row: (typeof notifications)[number]) =>
+    row.type === 'like' || row.type === 'reblog'
+      ? (row.statusId ?? '')
+      : (row.groupKey ?? '').startsWith(`${row.type}:`)
+        ? (row.groupKey ?? '').slice(row.type.length + 1)
+        : ''
+  const notificationPairs = await getPairedCrossposts(
+    db,
+    notifications.map(subjectOf).filter(Boolean)
+  )
+  for (const row of notifications) {
+    const pair = notificationPairs.get(subjectOf(row))
+    if (!pair) continue
+    const why =
+      unproven(pair) ??
+      (pair.actorId !== row.actorId ? 'not for the cross-post’s author' : null)
+    if (why || !pair.copyId) {
+      report(row.id, `left ${row.type} notification (${why})`)
+      continue
+    }
+    const groupKey = `${row.type}:${pair.copyId}`
+    const onPost = row.type === 'like' || row.type === 'reblog'
+    if (onPost) {
+      // The same like already recorded on the copy: leave the older row.
+      const twin = await db
+        .selectFrom('notifications')
+        .select('id')
+        .where('actorId', '=', row.actorId)
+        .where('type', '=', row.type)
+        .where('sourceActorId', '=', row.sourceActorId)
+        .where('statusId', '=', pair.copyId)
+        .executeTakeFirst()
+      if (twin) {
+        report(row.id, `left ${row.type} notification (already on the copy)`)
+        continue
+      }
+    }
+    if (apply) {
+      await db
+        .updateTable('notifications')
+        .set(onPost ? { statusId: pair.copyId, groupKey } : { groupKey })
+        .where('id', '=', row.id)
+        .execute()
+    }
+    report(`${row.id} -> ${pair.copyId}`, `${done} ${row.type} notification`)
+  }
+}
+
 async function main() {
   const { apply } = parseArgs(process.argv.slice(2))
   const database = getDatabase()
@@ -148,7 +332,7 @@ async function main() {
     return 1
   }
   try {
-    await reconcileBlueskyNativeCopies({ database, apply })
+    await reconcileBlueskyNativeCopies({ database, db: getKysely(), apply })
     return 0
   } finally {
     await database.destroy()
