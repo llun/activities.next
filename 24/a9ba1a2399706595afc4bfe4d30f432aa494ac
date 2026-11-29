@@ -1,0 +1,40 @@
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_f193227df3df34::t_12ad863454653b 823
+app/(timeline)/[actor]/ActorMediaGallery.tsx
+  s_f193227df3df34::t_12ad863454653b 12,32-33,42-43,89-90
+app/(timeline)/[actor]/getProfileData.merged.test.ts
+  s_f193227df3df34::t_199a9ec5c2a331 111-135
+  s_f193227df3df34::t_f86342d37d04ff 110
+lib/client/media.test.ts
+  s_f193227df3df34::t_e990d7d63cd8a9 713-728
+lib/client/media.ts
+  s_f193227df3df34::t_12ad863454653b 5,362-363
+  s_f193227df3df34::t_e990d7d63cd8a9 380
+  s_f193227df3df34::t_1944929c6ff128 369-370
+app/api/v1/accounts/[id]/media/mergedProfile.test.ts
+  s_f193227df3df34::t_50ca72fd85e9a5 1-181
+app/(timeline)/[actor]/getProfileData.ts
+  s_f193227df3df34::t_240230bddd17a6 39,542-575
+app/api/v1/accounts/[id]/media/route.ts
+  s_f193227df3df34::t_12ad863454653b 110-112
+  s_f193227df3df34::t_1944929c6ff128 9-13,38-41,89-93,103-109,113-126,128,139
+lib/services/profiles/mergedProfile.ts
+  s_f193227df3df34::t_18c9a339943b5c 15,164-171,174-197,199-203,209-216,219,221
+  s_f193227df3df34::t_a0fcb38ff8d4ef 172-173,198,204-208,217-218,220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24a9ba1a2399706595afc4bfe4d30f432aa494ac",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
