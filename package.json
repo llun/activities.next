@@ -1,6 +1,6 @@
 {
   "name": "activities.next",
-  "version": "1.235.2",
+  "version": "1.235.3",
   "license": "MIT",
   "type": "module",
   "workspaces": [
