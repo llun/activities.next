@@ -13,10 +13,50 @@ import type {
   GetActorsFromIdsParams,
   GetLocalActorsParams
 } from '@/lib/database/domains/actor/types'
+import { validMerges } from '@/lib/database/domains/blueskyAccount/owner'
 import type { Db } from '@/lib/database/kysely'
+import { selectInChunks } from '@/lib/database/kysely/inList'
 import type { Mastodon } from '@/lib/types/activitypub'
 import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { escapeHtml } from '@/lib/utils/text/escapeHtml'
+
+// A local profile merged with a hosted Bluesky account shows that account to
+// Mastodon apps as one more profile field, added here while the merge lasts:
+// it is not one of the owner's fields and not in `source.fields`.
+const getMergedBlueskyFields = async (
+  db: Db,
+  sqlActors: Iterable<{ id: string; privateKey?: string | null }>
+): Promise<Map<string, Mastodon.Account['fields'][number]>> => {
+  const profileIds = [...sqlActors]
+    .filter((actor) => Boolean(actor.privateKey))
+    .map((actor) => actor.id)
+  if (profileIds.length === 0) return new Map()
+  const rows = await selectInChunks(
+    db,
+    profileIds,
+    (chunk) =>
+      validMerges(db)
+        .select([
+          'bluesky_profile_merges.apActorId as profileId',
+          'mergeOwner.username as handle'
+        ])
+        .where('bluesky_profile_merges.apActorId', 'in', chunk)
+        .execute(),
+    // validMerges binds a few literals of its own.
+    4
+  )
+  return new Map(
+    rows.map((row) => [
+      row.profileId,
+      {
+        name: 'Bluesky',
+        value: escapeHtml(`@${row.handle}`),
+        verified_at: null
+      }
+    ])
+  )
+}
 
 // One Account per requested id that has an actor row, in request order. A
 // repeated id yields its Account again.
@@ -71,9 +111,12 @@ export const getMastodonActors = async (
     targetSqlActorById.set(row.id, asSQLActor(row))
   }
 
-  const countersByActorId = await getActorCountersByActorId(db, [
-    ...sqlActorById.keys(),
-    ...extraTargetRows.map((row) => row.id)
+  const [countersByActorId, mergedBlueskyFields] = await Promise.all([
+    getActorCountersByActorId(db, [
+      ...sqlActorById.keys(),
+      ...extraTargetRows.map((row) => row.id)
+    ]),
+    getMergedBlueskyFields(db, sqlActorById.values())
   ])
   const movedAccountById = new Map(
     [...new Set(movedToById.values())].flatMap((targetId) => {
@@ -101,11 +144,15 @@ export const getMastodonActors = async (
   return actorIds.flatMap((id) => {
     const sqlActor = sqlActorById.get(id)
     if (!sqlActor) return []
-    return getMastodonAccountFromSQLActor(
+    const account = getMastodonAccountFromSQLActor(
       sqlActor,
       countersByActorId.get(id) ?? EMPTY_ACTOR_COUNTERS,
       movedAccountById.get(movedToById.get(id) ?? '')
     )
+    const blueskyField = mergedBlueskyFields.get(id)
+    return blueskyField
+      ? { ...account, fields: [...account.fields, blueskyField] }
+      : account
   })
 }
 

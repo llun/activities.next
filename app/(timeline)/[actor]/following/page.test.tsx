@@ -23,7 +23,9 @@ import Page, { generateMetadata } from './page'
 const mockDatabase = {
   getFollowing: vi.fn(),
   getActorsFromIds: vi.fn(),
-  getActorFromId: vi.fn()
+  getActorFromId: vi.fn(),
+  // No merge row: the profile has one network.
+  getBlueskyOwnerActorId: vi.fn()
 }
 
 vi.mock('@/lib/config', () => ({

@@ -1,3 +1,5 @@
+import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import type { TimelineContext } from '@/lib/types/domain/timeline'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
@@ -611,6 +613,8 @@ export const getActorStatuses = async ({
 export interface GetAccountStatusesPageParams {
   actorId: string
   maxStatusId: string
+  // A merged profile's network; the route ignores it for any other profile.
+  network?: ProfileNetwork
 }
 
 export interface GetAccountStatusesPageResult {
@@ -633,12 +637,14 @@ export interface GetAccountStatusesPageResult {
 // `max_id`. The app's own format hands back the next cursor in the body.
 export const getAccountStatusesPage = async ({
   actorId,
-  maxStatusId
+  maxStatusId,
+  network
 }: GetAccountStatusesPageParams): Promise<GetAccountStatusesPageResult> => {
   const path = `/api/v1/accounts/${toIdPathSegment(actorId)}/statuses`
   const url = new URL(`${window.origin}${path}`)
   url.searchParams.append('format', 'activities_next')
   url.searchParams.append('max_id', maxStatusId)
+  if (network) url.searchParams.append('network', network)
 
   const response = await fetch(url.toString(), {
     method: 'GET',
@@ -691,4 +697,47 @@ export const revokeOtherSessions = async (): Promise<boolean> => {
     }
   })
   return response.ok
+}
+
+export interface GetBlueskyFollowListPageParams {
+  // The Bluesky account's actor id (or any id the API resolves).
+  accountId: string
+  direction: 'followers' | 'following'
+  maxId: string
+}
+
+export interface GetBlueskyFollowListPageResult {
+  accounts: ActorProfile[]
+  blockedActorIds: string[]
+  nextMaxId: string | null
+}
+
+// The next page of a Bluesky account's followers or following, read live
+// from Bluesky by `GET /api/v1/accounts/:id/followers|following`. Throws with
+// the route's message when Bluesky does not answer.
+export const getBlueskyFollowListPage = async ({
+  accountId,
+  direction,
+  maxId
+}: GetBlueskyFollowListPageParams): Promise<GetBlueskyFollowListPageResult> => {
+  const url = new URL(
+    `${window.origin}/api/v1/accounts/${toIdPathSegment(accountId)}/${direction}`
+  )
+  url.searchParams.append('format', 'activities_next')
+  url.searchParams.append('limit', '50')
+  url.searchParams.append('max_id', maxId)
+  const response = await fetch(url.toString(), {
+    headers: { Accept: 'application/json' }
+  })
+  if (response.status !== 200) {
+    await throwApiError(response, `Failed to load ${direction}`)
+  }
+  const data = await response.json()
+  return {
+    accounts: Array.isArray(data.accounts) ? data.accounts : [],
+    blockedActorIds: Array.isArray(data.blockedActorIds)
+      ? data.blockedActorIds
+      : [],
+    nextMaxId: typeof data.nextMaxId === 'string' ? data.nextMaxId : null
+  }
 }

@@ -64,6 +64,8 @@ vi.mock('@/lib/utils/logger', () => ({
 describe('getProfileData', () => {
   const mockDatabase = {
     getActorFromUsername: vi.fn(),
+    // No merge row: the profile has one network.
+    getBlueskyOwnerActorId: vi.fn(),
     getActorStatuses: vi.fn(),
     getActorStatusesCount: vi.fn(),
     getAttachmentsForActor: vi.fn(),

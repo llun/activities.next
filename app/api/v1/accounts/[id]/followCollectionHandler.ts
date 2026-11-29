@@ -2,7 +2,16 @@ import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
+import { getFollowListBlockedActorIds } from '@/app/(timeline)/[actor]/getFollowListBlockedActorIds'
 import { Database } from '@/lib/database/types'
+import {
+  type BlueskyGraphDirection,
+  blueskyDidOf,
+  canReadBlueskyGraph,
+  decodeBlueskyGraphCursor,
+  encodeBlueskyGraphCursor,
+  getBlueskyGraphPage
+} from '@/lib/services/bluesky/graph'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActorSafe } from '@/lib/services/federation/getFederationSigningActor'
 import { headerHost } from '@/lib/services/guards/headerHost'
@@ -11,7 +20,8 @@ import {
   getRemoteFollowCollectionPage
 } from '@/lib/services/mastodon/remoteFollowCollection'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
-import { Actor } from '@/lib/types/domain/actor'
+import { TimelineFormat } from '@/lib/services/timelines/const'
+import { Actor, ActorProfile } from '@/lib/types/domain/actor'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -51,6 +61,15 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 // `search` and `accounts/lookup` draw around `resolve=true`. Every failure on
 // the remote path (blocked domain, unreachable server, hidden collection)
 // also falls back to the local rows, so today's behaviour is the floor.
+//
+// A BLUESKY account's list is read live from the AppView for a signed-in
+// caller `canReadBlueskyGraph` allows (lib/services/bluesky/graph.ts); anyone
+// else gets the local rows as before. Its `max_id` is an opaque cursor naming
+// the DID and list it was issued for, refused (400) on any other; the `Link`
+// header has `rel="next"` only. A failed read is 503, an exhausted per-viewer
+// budget 429, never an empty list. `format=activities_next` (the web list's
+// Load more) answers `{ accounts, blockedActorIds, nextMaxId }` instead, with
+// the app's own account shape.
 
 export const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
 
@@ -58,7 +77,8 @@ const FollowCollectionQueryParams = z.object({
   max_id: z.string().optional(),
   since_id: z.string().optional(),
   min_id: z.string().optional(),
-  limit: clampedLimit(80, 40)
+  limit: clampedLimit(80, 40),
+  format: TimelineFormat.optional()
 })
 
 interface HandleParams {
@@ -130,7 +150,13 @@ export const handleFollowCollectionRequest = async ({
       responseStatusCode: 400
     })
   }
-  const { limit, max_id: maxId, min_id: minId, since_id: sinceId } = parsed.data
+  const {
+    limit,
+    max_id: maxId,
+    min_id: minId,
+    since_id: sinceId,
+    format
+  } = parsed.data
 
   // Percent-encoded: the router hands the id over already decoded, and the
   // resolver accepts a raw http(s) URI as an id form, so the raw value would
@@ -144,6 +170,25 @@ export const handleFollowCollectionRequest = async ({
     : isUrlCursor(minId)
       ? minId
       : undefined
+
+  if (
+    currentActor &&
+    isBlueskyId(actor.id) &&
+    (await canReadBlueskyGraph(database, currentActor, actor))
+  ) {
+    return serveBlueskyGraph({
+      req,
+      database,
+      viewer: currentActor,
+      target: actor,
+      direction: field,
+      maxId,
+      limit,
+      format,
+      host,
+      path
+    })
+  }
 
   if (!isLocalActor && !isBlueskyId(actor.id) && currentActor) {
     const remote = await serveRemoteCollection({
@@ -289,4 +334,110 @@ const serveRemoteCollection = async ({
     })
     return null
   }
+}
+
+const serveBlueskyGraph = async ({
+  req,
+  database,
+  viewer,
+  target,
+  direction,
+  maxId,
+  limit,
+  format,
+  host,
+  path
+}: {
+  req: NextRequest
+  database: Database
+  viewer: Actor
+  target: Actor
+  direction: BlueskyGraphDirection
+  maxId: string | undefined
+  limit: number
+  format: TimelineFormat | undefined
+  host: string | null | undefined
+  path: string
+}): Promise<Response> => {
+  const did = blueskyDidOf(target.id)
+  const cursor =
+    maxId && did
+      ? decodeBlueskyGraphCursor(maxId, { did, direction })
+      : undefined
+  if (!did || cursor === null) {
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: ERROR_400,
+      responseStatusCode: 400
+    })
+  }
+  const page = await getBlueskyGraphPage(database, viewer, {
+    target,
+    direction,
+    cursor,
+    limit
+  })
+  if (page.status !== 'ok') {
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        error:
+          page.status === 'rate-limited'
+            ? 'Too many Bluesky list reads. Try again in a few minutes.'
+            : "Bluesky isn't answering right now"
+      },
+      responseStatusCode: page.status === 'rate-limited' ? 429 : 503
+    })
+  }
+  const nextMaxId = page.cursor
+    ? encodeBlueskyGraphCursor({ did, direction, cursor: page.cursor })
+    : null
+
+  if (format === TimelineFormat.enum.activities_next) {
+    const actorById = new Map(
+      (await database.getActorsFromIds({ ids: page.actorIds })).map((actor) => [
+        actor.id,
+        actor
+      ])
+    )
+    const accounts = page.actorIds.flatMap((id) => {
+      const actor = actorById.get(id)
+      return actor ? [ActorProfile.parse(actor)] : []
+    })
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        accounts,
+        blockedActorIds: await getFollowListBlockedActorIds(
+          database,
+          viewer.id,
+          accounts
+        ),
+        nextMaxId
+      }
+    })
+  }
+
+  const accountsById = new Map(
+    (await database.getMastodonActorsFromIds({ ids: page.actorIds })).map(
+      (account) => [account.url, account]
+    )
+  )
+  return apiResponse({
+    req,
+    allowedMethods: CORS_HEADERS,
+    data: page.actorIds.flatMap((id) => {
+      const account = accountsById.get(id)
+      return account ? [account] : []
+    }),
+    additionalHeaders: buildPaginationLinkHeader({
+      host,
+      path,
+      limit,
+      nextMaxId
+    })
+  })
 }

@@ -11,6 +11,14 @@ import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
 import { getRemoteActorStatuses } from '@/lib/services/mastodon/getRemoteActorStatuses'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import {
+  type ProfileStatusSource,
+  dropMergedProfileCopies,
+  getBlueskyRepliesTabStatusIds,
+  getMergedBlueskyActor,
+  readProfileStatuses
+} from '@/lib/services/profiles/mergedProfile'
+import { parseProfileNetwork } from '@/lib/services/profiles/profileNetwork'
+import {
   canActorReadStatus,
   resolveActorStatusesAudience
 } from '@/lib/services/statusAccess'
@@ -178,6 +186,42 @@ export const GET = traceApiRoute(
         followerStateByActorId?.set(id, isFollower)
       }
 
+      // A merged profile's network switch, for the web profile only (like
+      // the timelines route): Mastodon apps keep the profile and its Bluesky
+      // account as two accounts. Without the parameter, or on any other
+      // profile, the page is this actor's own statuses as before.
+      const requestedNetwork = url.searchParams.get('network')
+      const network =
+        isActivitiesNextFormat && requestedNetwork
+          ? parseProfileNetwork(requestedNetwork)
+          : 'activitypub'
+      const blueskyActor =
+        network === 'activitypub'
+          ? null
+          : await getMergedBlueskyActor(database, actor.id, currentActor)
+      const blueskySource: ProfileStatusSource | null = blueskyActor
+        ? {
+            actorId: blueskyActor.id,
+            audience: await resolveActorStatusesAudience({
+              database,
+              targetActor: blueskyActor,
+              currentActor
+            })
+          }
+        : null
+      const ownSource: ProfileStatusSource = { actorId: id, audience }
+      const sources = !blueskySource
+        ? [ownSource]
+        : network === 'bluesky'
+          ? [blueskySource]
+          : [ownSource, blueskySource]
+      if (blueskySource && currentActor) {
+        followerStateByActorId?.set(
+          blueskySource.actorId,
+          blueskySource.audience.isFollower
+        )
+      }
+
       const readableStatuses: Status[] = []
       let nextMaxId = maxId
       let scannedBatches = 0
@@ -189,8 +233,7 @@ export const GET = traceApiRoute(
       ) {
         scannedBatches += 1
 
-        const statuses = await database.getActorStatuses({
-          actorId: id,
+        const statuses = await readProfileStatuses(database, sources, {
           // Only the app's own format carries the viewer's like/bookmark/
           // reaction state on the status itself; the Mastodon serializer
           // looks it up on its own.
@@ -200,10 +243,6 @@ export const GET = traceApiRoute(
           maxStatusId: nextMaxId,
           minStatusId: minId || sinceId,
           limit,
-          publicOnly: audience.publicOnly,
-          visibleToActorId: audience.visibleToActorId,
-          includeFollowersOnly: audience.includeFollowersOnly,
-          followersAudience: audience.followersAudience,
           onlyMedia: parsedParams.only_media === true,
           excludeReplies: parsedParams.exclude_replies === true,
           excludeReblogs: parsedParams.exclude_reblogs === true,
@@ -254,7 +293,10 @@ export const GET = traceApiRoute(
                 database,
                 status,
                 currentActor,
-                isFollower,
+                isFollower:
+                  status.actorId === blueskySource?.actorId
+                    ? blueskySource.audience.isFollower
+                    : isFollower,
                 followerStateByActorId
               }))
                 ? status
@@ -263,7 +305,18 @@ export const GET = traceApiRoute(
           )
         ).filter((status): status is Status => status !== null)
 
-        readableStatuses.push(...readableBatch)
+        readableStatuses.push(
+          ...(sources.length > 1
+            ? await dropMergedProfileCopies({
+                database,
+                profile: actor,
+                audience,
+                currentActor,
+                statuses: readableBatch,
+                scanned: statuses
+              })
+            : readableBatch)
+        )
 
         if (statuses.length < limit) {
           isExhausted = true
@@ -353,6 +406,13 @@ export const GET = traceApiRoute(
         // viewer may read (signed out: publicly readable ones), so a profile
         // seen by a stranger never previews a followers-only or direct parent.
         // A remote profile gets no `context`.
+        // A merged profile's Bluesky posts are split by their parent alone.
+        const blueskyRepliesTabStatusIds = blueskySource
+          ? getBlueskyRepliesTabStatusIds(
+              blueskySource.actorId,
+              visibleStatuses
+            )
+          : []
         const [repliesTabStatusIds, context] = actor.privateKey
           ? await Promise.all([
               getProfileRepliesTabStatusIds({
@@ -365,7 +425,7 @@ export const GET = traceApiRoute(
                   includeFollowersOnly: audience.includeFollowersOnly,
                   followersAudience: audience.followersAudience
                 }
-              }),
+              }).then((ids) => [...ids, ...blueskyRepliesTabStatusIds]),
               getTimelineContext({
                 database,
                 currentActor,

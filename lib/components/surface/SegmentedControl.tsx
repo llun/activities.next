@@ -27,6 +27,11 @@ interface BaseProps {
    * semantics.
    */
   asLinks?: boolean
+  /**
+   * `asLinks` only: `false` for links to a per-user dynamic route (a
+   * profile), which are not prefetched (see Link prefetching in feeds).
+   */
+  prefetch?: boolean
   /** `md` is a 44px touch target (the default); `sm` is 36px. */
   size?: 'sm' | 'md'
   className?: string
@@ -86,6 +91,7 @@ export const SegmentedControl = ({
   value,
   onValueChange,
   asLinks = false,
+  prefetch,
   size = 'md',
   className,
   'aria-label': ariaLabel,
@@ -122,6 +128,7 @@ export const SegmentedControl = ({
             <Link
               key={item.value}
               href={item.href}
+              prefetch={prefetch}
               aria-current={active ? 'page' : undefined}
               className={classes}
               onClick={(event) => {

@@ -18,6 +18,11 @@ interface ProfileRelationshipActionsProps {
   relationship: MastodonRelationship | null
   /** The profile has moved: it no longer takes new followers. */
   targetMoved?: boolean
+  /**
+   * Why this viewer cannot follow the target from here (a Bluesky account
+   * without a linked one): Follow is disabled with this line under it.
+   */
+  followDisabledReason?: string
 }
 
 export const isBlockedRelationship = (
@@ -33,6 +38,25 @@ const FollowTurnedOff: FC = () => (
   </Button>
 )
 
+const FollowUnavailable: FC<{ reason: string }> = ({ reason }) => (
+  <div className="flex shrink-0 flex-col items-end gap-1">
+    <Button
+      type="button"
+      disabled
+      aria-describedby="follow-unavailable-reason"
+      className="flex-shrink-0"
+    >
+      Follow
+    </Button>
+    <p
+      id="follow-unavailable-reason"
+      className="max-w-56 text-right text-xs text-muted-foreground"
+    >
+      {reason}
+    </p>
+  </div>
+)
+
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
 > = ({
@@ -41,7 +65,8 @@ export const ProfileRelationshipActions: FC<
   targetHandle,
   isLoggedIn,
   relationship,
-  targetMoved
+  targetMoved,
+  followDisabledReason
 }) => {
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
@@ -79,6 +104,9 @@ export const ProfileRelationshipActions: FC<
         <>
           {followTurnedOff ? (
             <FollowTurnedOff />
+          ) : followDisabledReason &&
+            !(relationship?.following || relationship?.requested) ? (
+            <FollowUnavailable reason={followDisabledReason} />
           ) : (
             <FollowAction
               key={`follow-${targetActorId}`}

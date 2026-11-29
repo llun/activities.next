@@ -1,0 +1,227 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { render, screen, within } from '@testing-library/react'
+import { redirect } from 'next/navigation'
+
+import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import {
+  canReadBlueskyGraph,
+  getBlueskyGraphPage
+} from '@/lib/services/bluesky/graph'
+import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+
+import { FollowListPage } from './FollowListPage'
+
+const MAYA_ID = 'https://example.com/users/maya'
+const BLUESKY_ID = 'https://bsky.app/profile/did:plc:mayamayamayamayamayamaya'
+const SAM_ID = 'https://bsky.app/profile/did:plc:samsamsamsamsamsamsamsam'
+
+const blueskyActor = {
+  id: BLUESKY_ID,
+  username: 'maya.pds.example.com',
+  domain: 'bsky.app',
+  followersCount: 54,
+  followingCount: 12
+}
+const sam = {
+  id: SAM_ID,
+  username: 'sam.bsky.social',
+  domain: 'bsky.app',
+  name: 'Sam',
+  summary: '',
+  iconUrl: '',
+  headerImageUrl: '',
+  followersUrl: '',
+  inboxUrl: '',
+  sharedInboxUrl: '',
+  followingCount: 0,
+  followersCount: 0,
+  statusCount: 0,
+  lastStatusAt: null,
+  createdAt: 0
+}
+
+const mockDatabase = {
+  getFollowers: vi.fn().mockResolvedValue([]),
+  getFollowing: vi.fn().mockResolvedValue([]),
+  getActorsFromIds: vi.fn(),
+  getActorFromId: vi.fn(),
+  getActorFromUsername: vi.fn(),
+  getBlueskyOwnerActorId: vi.fn(),
+  getBlueskyHostingProfileId: vi.fn(),
+  getBlockRelations: vi.fn().mockResolvedValue([])
+}
+
+vi.mock('@/lib/config', () => ({
+  getConfig: () => ({ host: 'example.com', mediaStorage: null }),
+  getBaseURL: () => 'https://example.com'
+}))
+vi.mock('@/lib/database', () => ({ getDatabase: () => mockDatabase }))
+vi.mock('next/navigation', () => ({
+  notFound: vi.fn(),
+  redirect: vi.fn(() => {
+    throw new Error('NEXT_REDIRECT')
+  }),
+  usePathname: () => '/@maya@example.com/followers'
+}))
+vi.mock('@/lib/services/auth/getSession', () => ({
+  getServerAuthSession: vi.fn()
+}))
+vi.mock('@/lib/utils/getActorFromSession', () => ({
+  getActorFromSession: vi.fn()
+}))
+vi.mock('@/lib/services/federation/domainPolicy', () => ({
+  isLocalFederationDomain: vi.fn().mockResolvedValue(true)
+}))
+vi.mock('@/app/(timeline)/[actor]/getProfileData', () => ({
+  getProfileIdentity: vi.fn()
+}))
+// The follow buttons ask the API for their state; not what is tested here.
+vi.mock('@/lib/components/follow-action/follow-action', () => ({
+  FollowAction: () => null
+}))
+vi.mock('@/lib/services/bluesky/graph', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/bluesky/graph')>()),
+  canReadBlueskyGraph: vi.fn(),
+  getBlueskyGraphPage: vi.fn()
+}))
+
+const viewer = {
+  id: 'https://example.com/users/noor',
+  username: 'noor',
+  domain: 'example.com',
+  account: { id: 'account-noor' }
+}
+
+const renderPage = async (
+  actor: string,
+  search: Record<string, string> = {},
+  direction: 'followers' | 'following' = 'followers'
+) =>
+  render(
+    await FollowListPage({
+      params: Promise.resolve({ actor }),
+      searchParams: Promise.resolve(search),
+      direction
+    })
+  )
+
+describe('FollowListPage on a merged profile', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getServerAuthSession).mockResolvedValue({
+      user: { email: 'noor@example.com' }
+    } as never)
+    vi.mocked(getActorFromSession).mockResolvedValue(viewer as never)
+    vi.mocked(getProfileIdentity).mockResolvedValue({
+      person: { id: MAYA_ID, preferredUsername: 'maya', name: 'Maya' } as never,
+      followersCount: 300,
+      followingCount: 40,
+      isInternalAccount: true
+    })
+    mockDatabase.getBlueskyOwnerActorId.mockResolvedValue(BLUESKY_ID)
+    mockDatabase.getActorFromId.mockResolvedValue(blueskyActor)
+    mockDatabase.getActorsFromIds.mockResolvedValue([sam])
+    vi.mocked(canReadBlueskyGraph).mockResolvedValue(true)
+  })
+
+  it('offers Fediverse · Bluesky, Fediverse by default, with the fediverse list', async () => {
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    await renderPage('@maya@example.com')
+    const nav = screen.getByRole('navigation', {
+      name: 'Show this profile on'
+    })
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')])
+    ).toEqual([
+      ['Fediverse', '/@maya@example.com/followers'],
+      ['Bluesky', '/@maya@example.com/followers?network=bluesky']
+    ])
+    expect(screen.getByText('300 accounts')).toBeInTheDocument()
+    expect(mockDatabase.getFollowers).toHaveBeenCalled()
+    expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  })
+
+  it('lists the Bluesky followers from the AppView with the Bluesky count', async () => {
+    vi.mocked(getBlueskyGraphPage).mockResolvedValue({
+      status: 'ok',
+      actorIds: [SAM_ID],
+      cursor: 'next'
+    })
+    await renderPage('@maya@example.com', { network: 'bluesky' })
+    expect(getBlueskyGraphPage).toHaveBeenCalledWith(
+      mockDatabase,
+      viewer,
+      expect.objectContaining({
+        target: blueskyActor,
+        direction: 'followers',
+        limit: 50
+      })
+    )
+    expect(screen.getByText('54 accounts')).toBeInTheDocument()
+    expect(screen.getByText('@sam.bsky.social@bsky.app')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Load more' })
+    ).toBeInTheDocument()
+    expect(mockDatabase.getFollowers).not.toHaveBeenCalled()
+  })
+
+  it.each(['unavailable', 'rate-limited'] as const)(
+    'shows Bluesky as not answering, never an empty list, when the read is %s',
+    async (status) => {
+      vi.mocked(getBlueskyGraphPage).mockResolvedValue({ status })
+      await renderPage('@maya@example.com', { network: 'bluesky' }, 'following')
+      expect(
+        screen.getByText("Bluesky isn't answering right now")
+      ).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
+        'href',
+        '/@maya@example.com/following?network=bluesky'
+      )
+      expect(
+        screen.queryByText('Not following anyone yet')
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it('shows a profile without a merge row as before and ignores network', async () => {
+    mockDatabase.getBlueskyOwnerActorId.mockResolvedValue(MAYA_ID)
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    await renderPage('@maya@example.com', { network: 'bluesky' })
+    expect(
+      screen.queryByRole('navigation', { name: 'Show this profile on' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('300 accounts')).toBeInTheDocument()
+    expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  })
+
+  it('sends the merged Bluesky address to the profile Bluesky list', async () => {
+    mockDatabase.getActorFromUsername.mockResolvedValue(blueskyActor)
+    mockDatabase.getBlueskyHostingProfileId.mockResolvedValue(MAYA_ID)
+    mockDatabase.getActorFromId.mockResolvedValue({
+      id: MAYA_ID,
+      username: 'maya',
+      domain: 'example.com'
+    })
+    await expect(renderPage('@maya.pds.example.com@bsky.app')).rejects.toThrow(
+      'NEXT_REDIRECT'
+    )
+    expect(redirect).toHaveBeenCalledWith(
+      '/@maya@example.com/followers?network=bluesky'
+    )
+  })
+
+  it('never reads Bluesky for a signed-out visitor', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    vi.mocked(getActorFromSession).mockResolvedValue(null)
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    await renderPage('@maya@example.com', { network: 'bluesky' })
+    expect(mockDatabase.getBlueskyOwnerActorId).not.toHaveBeenCalled()
+    expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  })
+})

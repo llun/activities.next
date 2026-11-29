@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation'
+
 import {
   getPersistableActorPerson,
   getPersistableProfile
@@ -29,6 +31,15 @@ import { toGalleryAudience } from '@/lib/services/gallery/galleryAudience'
 import { GallerySubview } from '@/lib/services/gallery/galleryEntities'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
+import {
+  type MergedBluesky,
+  dropMergedProfileCopies,
+  getBlueskyRepliesTabStatusIds,
+  getMergedBlueskyActor,
+  readProfileStatuses,
+  toMergedBluesky
+} from '@/lib/services/profiles/mergedProfile'
+import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import {
   ActorStatusesAudience,
   canActorReadStatus,
@@ -106,6 +117,11 @@ type ProfileData = {
   isMediaService?: boolean
   serverSoftware?: ServerSoftware | null
   isMediaOnly?: boolean
+  // A local profile merged with a hosted Bluesky account, for a signed-in
+  // viewer: that account, and the network this page was read for. Absent
+  // otherwise, and then `network` was ignored.
+  mergedBluesky?: MergedBluesky
+  network?: ProfileNetwork
 }
 
 type ProfileDataOptions = {
@@ -128,6 +144,8 @@ type ProfileDataOptions = {
   // must now say `null` rather than say nothing, which the compiler checks at
   // every call site, including ones a lint or test-time scan would never see.
   currentActor: DomainActor | null
+  // A merged profile's switch (default All); ignored by any other profile.
+  network?: ProfileNetwork
 }
 
 // Just enough of a profile to title a page about the actor and show its
@@ -162,7 +180,14 @@ export const getProfileData = async (
 ): Promise<ProfileData | null> => {
   const localActor = await findLocalProfileActor(database, actorHandle)
   if (localActor) {
-    return getLocalProfileData(database, localActor, options)
+    const merged = await getMergedBlueskyActor(
+      database,
+      localActor.id,
+      options.currentActor
+    )
+    return merged
+      ? getMergedProfileData(database, localActor, merged, options)
+      : getLocalProfileData(database, localActor, options)
   }
   if (isBlueskyHandle(actorHandle)) {
     return getBlueskyProfileData(database, actorHandle, options)
@@ -172,6 +197,94 @@ export const getProfileData = async (
 
 const isBlueskyHandle = (actorHandle: string) =>
   actorHandle.split('@')[2]?.toLowerCase() === 'bsky.app'
+
+// The person is for display only. A Bluesky row has no inbox or followers
+// collection, which the ActivityPub actor shape requires, so its id stands in
+// for them; nothing here is ever delivered to.
+const asDisplayActor = (stored: DomainActor): DomainActor => ({
+  ...stored,
+  inboxUrl: stored.id,
+  sharedInboxUrl: stored.id,
+  followersUrl: `${stored.id}#followers`
+})
+
+// For a viewer with a linked Bluesky account: refresh a Bluesky actor and store
+// its recent posts (best-effort: a failure shows what is stored).
+const loadBlueskyProfile = (
+  database: Database,
+  viewer: DomainActor,
+  actorId: string
+) =>
+  Promise.all([
+    refreshBlueskyProfile(database, viewer, actorId),
+    loadBlueskyAuthorFeed(database, viewer, actorId, {
+      limit: PER_PAGE_LIMIT
+    })
+  ]).catch((error: unknown) => {
+    logger.warn({
+      message: 'Failed to load Bluesky profile posts',
+      actorId,
+      err: toLoggableError(error)
+    })
+  })
+
+// A merged profile (see lib/services/profiles/mergedProfile.ts) per network:
+// Fediverse is the profile as it was before the merge; All adds the Bluesky
+// account's posts to its posts (each pair once); Bluesky is the Bluesky
+// account's posts, media and counts under the profile's header, without the
+// fediverse-only Gallery and Fitness tabs and pinned posts.
+const getMergedProfileData = async (
+  database: Database,
+  profileActor: DomainActor,
+  blueskyActor: DomainActor,
+  options: ProfileDataOptions
+): Promise<ProfileData> => {
+  const network = options.network ?? 'all'
+  const merged = { mergedBluesky: toMergedBluesky(blueskyActor), network }
+  if (network !== 'activitypub' && options.currentActor) {
+    await loadBlueskyProfile(database, options.currentActor, blueskyActor.id)
+  }
+  if (network !== 'bluesky') {
+    const profile = await getLocalProfileData(
+      database,
+      profileActor,
+      options,
+      network === 'all' ? blueskyActor : undefined
+    )
+    return { ...profile, ...merged }
+  }
+  const stored =
+    (await database.getActorFromId({ id: blueskyActor.id })) ?? blueskyActor
+  const profile = await getLocalProfileData(
+    database,
+    asDisplayActor(stored),
+    options
+  )
+  return {
+    ...profile,
+    ...merged,
+    person: getPersonFromActor(profileActor),
+    profileFields: localProfileFields(profileActor),
+    pinnedStatuses: [],
+    hasFitnessData: false,
+    gallerySubviews: [],
+    tabVisibility: {
+      replies: profileActor.showReplies !== false,
+      media: profileActor.showMedia !== false,
+      gallery: false,
+      fitness: false
+    }
+  }
+}
+
+// A local actor's stored value is the raw text; the page shows the HTML the
+// actor document carries.
+const localProfileFields = (actor: DomainActor): ProfileFieldItem[] =>
+  (actor.fields ?? []).map((field) => ({
+    name: field.name,
+    value: formatProfileFieldValue(field.value),
+    verifiedAt: toVerifiedAt(field.verifiedAt)
+  }))
 
 // A Bluesky account (`@handle@bsky.app`) is never fetched as ActivityPub, and
 // is shown to signed-in viewers only: a signed-out visitor gets null, which
@@ -192,34 +305,29 @@ const getBlueskyProfileData = async (
     username,
     domain: 'bsky.app'
   })
+  // A Bluesky account merged with a profile here is that profile's Bluesky
+  // view: one page, one address. Decided from stored rows, before any read.
+  if (known && isBlueskyId(known.id)) {
+    const profileId = await database.getBlueskyHostingProfileId({
+      actorId: known.id
+    })
+    const profile =
+      profileId !== known.id
+        ? await database.getActorFromId({ id: profileId })
+        : null
+    if (profile && isLocalAccountActor(profile)) {
+      redirect(`/@${profile.username}@${profile.domain}?network=bluesky`)
+    }
+  }
   const actorId =
     known && isBlueskyId(known.id)
       ? known.id
       : await resolveBlueskyProfile(database, viewer, username)
   if (!actorId) return null
-  await Promise.all([
-    refreshBlueskyProfile(database, viewer, actorId),
-    loadBlueskyAuthorFeed(database, viewer, actorId, {
-      limit: PER_PAGE_LIMIT
-    })
-  ]).catch((error: unknown) => {
-    logger.warn({
-      message: 'Failed to load Bluesky profile posts',
-      actorId,
-      err: toLoggableError(error)
-    })
-  })
+  await loadBlueskyProfile(database, viewer, actorId)
   const stored = await database.getActorFromId({ id: actorId })
   if (!stored) return null
-  // The person is for display only. A Bluesky row has no inbox or followers
-  // collection, which the ActivityPub actor shape requires, so its id stands
-  // in for them; nothing here is ever delivered to.
-  const actor = {
-    ...stored,
-    inboxUrl: stored.id,
-    sharedInboxUrl: stored.id,
-    followersUrl: `${stored.id}#followers`
-  }
+  const actor = asDisplayActor(stored)
   const profile = await getLocalProfileData(database, actor, options)
   return {
     ...profile,
@@ -378,7 +486,9 @@ export const getOwnProfileTabContent = async (
 const getLocalProfileData = async (
   database: Database,
   persistedActor: DomainActor,
-  options: ProfileDataOptions
+  options: ProfileDataOptions,
+  // A merged profile's Bluesky account, whose posts join the statuses (All).
+  mergedWith?: DomainActor
 ): Promise<ProfileData> => {
   const currentActor = options.currentActor
 
@@ -386,17 +496,29 @@ const getLocalProfileData = async (
   // the audience lookup runs alongside the counts rather than in front
   // of them — for a signed-in non-owner it costs a follow query, and making
   // the whole fan-out wait on it would add that latency to a hot page.
-  const [audience, statusesCount, followingCount, followersCount] =
-    await Promise.all([
-      resolveActorStatusesAudience({
-        database,
-        targetActor: persistedActor,
-        currentActor
-      }),
-      database.getActorStatusesCount({ actorId: persistedActor.id }),
-      database.getActorFollowingCount({ actorId: persistedActor.id }),
-      database.getActorFollowersCount({ actorId: persistedActor.id })
-    ])
+  const [
+    audience,
+    mergedAudience,
+    statusesCount,
+    followingCount,
+    followersCount
+  ] = await Promise.all([
+    resolveActorStatusesAudience({
+      database,
+      targetActor: persistedActor,
+      currentActor
+    }),
+    mergedWith
+      ? resolveActorStatusesAudience({
+          database,
+          targetActor: mergedWith,
+          currentActor
+        })
+      : null,
+    database.getActorStatusesCount({ actorId: persistedActor.id }),
+    database.getActorFollowingCount({ actorId: persistedActor.id }),
+    database.getActorFollowersCount({ actorId: persistedActor.id })
+  ])
 
   // A tab the owner hid is not offered to anyone, so the data behind it is not
   // queried. Posts is always shown.
@@ -417,12 +539,16 @@ const getLocalProfileData = async (
   // The tab-content queries run beside the statuses, scoped by the same
   // audience; see `getProfileTabContentData`.
   const [scopedStatuses, scopedPinnedStatuses, tabContent] = await Promise.all([
-    database.getActorStatuses({
-      actorId: persistedActor.id,
-      currentActorId: currentActor?.id,
-      limit: PER_PAGE_LIMIT,
-      ...visibilityScope
-    }),
+    readProfileStatuses(
+      database,
+      [
+        { actorId: persistedActor.id, audience },
+        ...(mergedWith && mergedAudience
+          ? [{ actorId: mergedWith.id, audience: mergedAudience }]
+          : [])
+      ],
+      { currentActorId: currentActor?.id, limit: PER_PAGE_LIMIT }
+    ),
     database.getActorStatuses({
       actorId: persistedActor.id,
       currentActorId: currentActor?.id,
@@ -474,20 +600,33 @@ const getLocalProfileData = async (
   // where this renders one page. Bounded by page size and issued
   // concurrently. Later pages come from `GET /api/v1/accounts/:id/statuses`,
   // which runs the same checks.
-  const statuses = (
+  const readableStatuses = (
     await Promise.all(
       scopedStatuses.map(async (status) =>
         (await canActorReadStatus({
           database,
           status,
           currentActor,
-          isFollower: audience.isFollower
+          isFollower:
+            mergedAudience && status.actorId === mergedWith?.id
+              ? mergedAudience.isFollower
+              : audience.isFollower
         }))
           ? status
           : null
       )
     )
   ).filter((status): status is Status => status !== null)
+  const statuses = mergedWith
+    ? await dropMergedProfileCopies({
+        database,
+        profile: persistedActor,
+        audience,
+        currentActor,
+        statuses: readableStatuses,
+        scanned: scopedStatuses
+      })
+    : readableStatuses
 
   const pinnedStatuses = (
     await Promise.all(
@@ -510,25 +649,29 @@ const getLocalProfileData = async (
   // Beside it, each reply's parent preview, as Home and lists show: only the
   // parents this viewer may read (a signed-out visitor, the publicly readable
   // ones), so an unreadable parent leaves the generic "In reply to a post".
+  // A Bluesky account's replies are split by their parent alone.
   const [repliesTabStatusIds, timelineContext] = await Promise.all([
-    getProfileRepliesTabStatusIds({
-      database,
-      actorId: persistedActor.id,
-      statuses,
-      audience: visibilityScope
-    }),
+    isBlueskyId(persistedActor.id)
+      ? getBlueskyRepliesTabStatusIds(persistedActor.id, statuses)
+      : getProfileRepliesTabStatusIds({
+          database,
+          actorId: persistedActor.id,
+          statuses,
+          audience: visibilityScope
+        }).then((ids) =>
+          mergedWith
+            ? [
+                ...ids,
+                ...getBlueskyRepliesTabStatusIds(mergedWith.id, statuses)
+              ]
+            : ids
+        ),
     getTimelineContext({ database, currentActor, statuses })
   ])
 
   return {
     person: getPersonFromActor(persistedActor),
-    // A local actor's stored value is the raw text; the page shows the HTML
-    // the actor document carries.
-    profileFields: (persistedActor.fields ?? []).map((field) => ({
-      name: field.name,
-      value: formatProfileFieldValue(field.value),
-      verifiedAt: toVerifiedAt(field.verifiedAt)
-    })),
+    profileFields: localProfileFields(persistedActor),
     statuses,
     pinnedStatuses,
     repliesTabStatusIds,

@@ -111,3 +111,34 @@ export const getPublicPostThread = (
       DEFAULT_THREAD_PARENT_HEIGHT
     )
   })
+
+/**
+ * One page of an account's followers (`app.bsky.graph.getFollowers`) or of the
+ * accounts it follows (`app.bsky.graph.getFollows`): profile views, newest
+ * first, and the cursor of the next page when there is one.
+ */
+export const getPublicGraphPage = async (
+  did: string,
+  direction: 'followers' | 'following',
+  { limit, cursor }: { limit: number; cursor?: string }
+): Promise<{ profiles: unknown[]; cursor: string | null }> => {
+  const response = await appViewGet<{
+    followers?: unknown
+    follows?: unknown
+    cursor?: unknown
+  }>(
+    direction === 'followers'
+      ? 'app.bsky.graph.getFollowers'
+      : 'app.bsky.graph.getFollows',
+    { actor: did, limit, cursor }
+  )
+  return {
+    profiles: listOf(
+      direction === 'followers' ? response?.followers : response?.follows
+    ),
+    cursor:
+      typeof response?.cursor === 'string' && response.cursor
+        ? response.cursor
+        : null
+  }
+}

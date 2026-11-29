@@ -2,13 +2,15 @@
 
 import { Users } from 'lucide-react'
 import Link from 'next/link'
-import { FC, useMemo } from 'react'
+import { FC, useMemo, useState } from 'react'
 
+import { getBlueskyFollowListPage } from '@/lib/client'
 import {
   ActorDisplayName,
   CustomEmojiText
 } from '@/lib/components/actors/ActorDisplayName'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
+import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
@@ -22,19 +24,65 @@ interface Props {
   emptyMessage?: string
   /** Muted copy under the empty message, saying how the list fills up. */
   emptyHint?: string
+  /**
+   * A live Bluesky list: its next page, read through the API with Load more.
+   * Absent for a list that is shown whole.
+   */
+  loadMore?: {
+    accountId: string
+    direction: 'followers' | 'following'
+    nextMaxId: string | null
+  }
 }
 
 export const FollowList: FC<Props> = ({
-  users,
+  users: initialUsers,
   isLoggedIn,
   blockedActorIds = [],
   emptyMessage = 'No accounts yet',
-  emptyHint
+  emptyHint,
+  loadMore
 }) => {
+  const [loadedUsers, setLoadedUsers] = useState<ActorProfile[]>([])
+  const [loadedBlockedIds, setLoadedBlockedIds] = useState<string[]>([])
+  const [nextMaxId, setNextMaxId] = useState(loadMore?.nextMaxId ?? null)
+  const [isLoading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const users = useMemo(() => {
+    const seen = new Set(initialUsers.map((user) => user.id))
+    return [
+      ...initialUsers,
+      ...loadedUsers.filter((user) => !seen.has(user.id))
+    ]
+  }, [initialUsers, loadedUsers])
   const blockedActorIdSet = useMemo(
-    () => new Set(blockedActorIds),
-    [blockedActorIds]
+    () => new Set([...blockedActorIds, ...loadedBlockedIds]),
+    [blockedActorIds, loadedBlockedIds]
   )
+
+  const handleLoadMore = async () => {
+    if (!loadMore || !nextMaxId || isLoading) return
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const page = await getBlueskyFollowListPage({
+        accountId: loadMore.accountId,
+        direction: loadMore.direction,
+        maxId: nextMaxId
+      })
+      setLoadedUsers((previous) => [...previous, ...page.accounts])
+      setLoadedBlockedIds((previous) => [...previous, ...page.blockedActorIds])
+      setNextMaxId(page.nextMaxId === nextMaxId ? null : page.nextMaxId)
+    } catch (error) {
+      setLoadError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Bluesky isn't answering right now"
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
 
   if (users.length === 0) {
     return (
@@ -44,7 +92,7 @@ export const FollowList: FC<Props> = ({
     )
   }
 
-  return (
+  const list = (
     <FramedList>
       {users.map((user) => {
         const displayName = user.name || user.username
@@ -94,5 +142,19 @@ export const FollowList: FC<Props> = ({
         )
       })}
     </FramedList>
+  )
+
+  if (!loadMore || !nextMaxId) return list
+  return (
+    <div className="space-y-4">
+      {list}
+      {/* A failed page says so above the button, which is also the retry. */}
+      <LoadMoreButton
+        isLoading={isLoading}
+        onClick={handleLoadMore}
+        containerClassName=""
+        error={loadError ?? undefined}
+      />
+    </div>
   )
 }

@@ -7,6 +7,7 @@ import {
 
 interface Props {
   params: Promise<{ actor: string }>
+  searchParams?: Promise<Record<string, string | string[] | undefined>>
 }
 
 export const generateMetadata = async (props: Props): Promise<Metadata> => {
