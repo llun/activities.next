@@ -1,0 +1,31 @@
+scripts/maintenance/reconcileBlueskyNativeCopies.repair.test.ts
+  s_f193227df3df34::t_8261a38d26bc30 1-272,274-373
+  s_f193227df3df34::t_d771f492b0a8ad 374-376
+  s_97c4ce7fac9684::t_4048c5ef0f189b 377-416
+scripts/maintenance/reconcileBlueskyNativeCopies.ts
+  s_97c4ce7fac9684::t_24d66729380178 18-29,38,47,151,162-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc754a8665e8a8448ab372628da390ac2f0ae5c8",
+  "prompts": {},
+  "sessions": {
+    "s_97c4ce7fac9684": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-afb74d739ac1e5d78",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
