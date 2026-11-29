@@ -1427,7 +1427,7 @@ sharing. The code is in `lib/services/bluesky/`:
   neither half is suspended and the account is not disabled; a signed-out
   visitor sees it (the switch, the header line, both Bluesky views, the
   redirect and the field) only while the hosted account is active (see
-  Signed-in viewers only below), and otherwise the profile as it was before
+  Signed-in viewers only, apart from accounts hosted here, below), and otherwise the profile as it was before
   the merge. The Bluesky view of a merged profile is never indexed. Code:
   `lib/services/profiles/`.
 - **Bluesky followers and following.** A merged profile's Followers and

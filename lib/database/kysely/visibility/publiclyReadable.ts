@@ -117,8 +117,9 @@ export const hostedBlueskyPost = (
     .where('hosted_author.accountId', 'is not', null)})`
 
 // "This status is publicly readable", correlated to the `statuses` row of the
-// outer query: an ActivityPub row (never a Bluesky one, which is shown to
-// signed-in viewers only), addressed to the public collection and, for an
+// outer query: an ActivityPub row (by default never a Bluesky one; with
+// `includeHostedBluesky`, also an active hosted account's own Bluesky post),
+// addressed to the public collection and, for an
 // Announce, its chain reaches a public status that is not an Announce.
 //
 // Reach for this form when the number of rows the predicate is evaluated over
@@ -158,7 +159,8 @@ export const publiclyReadableStatus = (
   { includeHostedBluesky = false }: PubliclyReadableOptions = {}
 ): Expression<SqlBool> =>
   eb.and([
-    // Bluesky content is shown to signed-in viewers only. Without this the
+    // Bluesky content is shown to signed-in viewers only, apart from the
+    // opted-in hosted posts below. Without this the
     // outer row test would count a Bluesky reply under a local post (and a
     // Bluesky post itself) as public, since both are addressed to the public
     // collection.

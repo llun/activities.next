@@ -276,7 +276,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link
-              href={`https://bsky.app/profile/${listActor?.username}/${direction === 'followers' ? 'followers' : 'follows'}`}
+              href={`https://bsky.app/profile/${encodeURIComponent(listActor?.username ?? '')}/${direction === 'followers' ? 'followers' : 'follows'}`}
               prefetch={false}
               target="_blank"
               rel="noopener noreferrer"
