@@ -1,0 +1,26 @@
+lib/database/domains/status/hydration.ts
+  s_f193227df3df34::t_94aa9056b23803 395-400,686-688
+lib/database/domains/bluesky/nativeCopies.ts
+  s_f193227df3df34::t_94aa9056b23803 29,125-130,134-135,142-152,157-185,187,205-208,210-211
+  s_f193227df3df34::t_d8a047e2966621 209,215-216
+lib/services/timelines/blueskyPairGrouping.test.ts
+  s_f193227df3df34::t_c3e23a7e1be9ee 217-219
+  s_f193227df3df34::t_e50799e445987b 4,228-288
+  s_f193227df3df34::t_56492e58b9bcbd 289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba1914ad1bea697c6e881799da33722645b5bb70",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

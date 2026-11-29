@@ -1,0 +1,21 @@
+lib/types/domain/status.ts
+  s_f193227df3df34::t_d9267088599482 126-131
+lib/database/domains/timeline/queries.ts
+  s_f193227df3df34::t_d9267088599482 456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72007ceb53fde5e00423822d9ea9a8ab3f4099a1",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
