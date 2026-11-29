@@ -1,0 +1,21 @@
+app/(timeline)/[actor]/FollowList.loadMore.test.tsx
+  s_f193227df3df34::t_5144d82a06edfa 102-104,109-130
+app/(timeline)/[actor]/FollowList.tsx
+  s_f193227df3df34::t_5144d82a06edfa 91-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67fe896c401441176c2bb2813b5f90b2322c8ba8",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
