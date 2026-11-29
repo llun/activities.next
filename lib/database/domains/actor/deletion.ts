@@ -2,6 +2,7 @@ import { sql } from 'kysely'
 
 import { deleteAccountImportsForActor } from '@/lib/database/domains/accountImport/queries'
 import type { DeleteActorDataParams } from '@/lib/database/domains/actor/types'
+import { endHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import {
   deletePdsRepoContent,
   updatePdsRepoStatus
@@ -21,7 +22,7 @@ import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
 import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 
@@ -591,6 +592,16 @@ export const deleteActorData = async (
     // Delete markers made by this actor
     await trx.deleteFrom('markers').where('actorId', '=', actorId).execute()
 
+    // A merged profile's hosted Bluesky identity goes with it (blueskyAccount/
+    // owner.ts): the Bluesky actor of the DID holds the account row, follows,
+    // interactions and repo, so both ids are purged and the ownership ends.
+    const merge = await trx
+      .selectFrom('bluesky_profile_merges')
+      .select('blueskyActorId')
+      .where('apActorId', '=', actorId)
+      .executeTakeFirst()
+    const blueskyOwnerIds = merge ? [actorId, merge.blueskyActorId] : [actorId]
+
     // Unlink this actor's Bluesky account and drop its stored session
     await trx
       .deleteFrom('bluesky_sessions')
@@ -600,17 +611,17 @@ export const deleteActorData = async (
         trx
           .selectFrom('bluesky_accounts')
           .select('did')
-          .where('actorId', '=', actorId)
+          .where('actorId', 'in', blueskyOwnerIds)
       )
       .execute()
     await trx
       .deleteFrom('bluesky_accounts')
-      .where('actorId', '=', actorId)
+      .where('actorId', 'in', blueskyOwnerIds)
       .execute()
     // and the Bluesky follows it made or received, and its Bluesky interactions
     await trx
       .deleteFrom('bluesky_follows')
-      .where('actorId', '=', actorId)
+      .where('actorId', 'in', blueskyOwnerIds)
       .execute()
     await trx
       .deleteFrom('bluesky_follows')
@@ -618,7 +629,7 @@ export const deleteActorData = async (
       .execute()
     await trx
       .deleteFrom('bluesky_interactions')
-      .where('actorId', '=', actorId)
+      .where('actorId', 'in', blueskyOwnerIds)
       .execute()
     // and the cross-posts it made to Bluesky
     await trx
@@ -629,20 +640,30 @@ export const deleteActorData = async (
     // Keep the hosted repo as a tombstone: announce the account as deleted,
     // mark it deleted, then remove its records, blocks and blobs. Retention
     // removes the row and its events after the event window.
-    const pdsRepo = await trx
+    const pdsRepos = await trx
       .selectFrom('pds_repos')
       .select('did')
-      .where('actorId', '=', actorId)
-      .executeTakeFirst()
-    if (pdsRepo) {
+      .where('actorId', 'in', blueskyOwnerIds)
+      .execute()
+    for (const pdsRepo of pdsRepos) {
       await appendPdsAccountStatusEvent(trx, {
-        actorId,
+        did: pdsRepo.did,
         active: false,
         status: 'deleted'
       })
       await updatePdsRepoStatus(trx, { did: pdsRepo.did, status: 'deleted' })
       await deletePdsRepoContent(trx, { did: pdsRepo.did })
     }
+    if (merge) {
+      await endHostedOwnership(trx, {
+        did: merge.blueskyActorId.slice(BLUESKY_PROFILE_PREFIX.length)
+      })
+    }
+    // Purging a Bluesky owner itself leaves no merge row naming it.
+    await trx
+      .deleteFrom('bluesky_profile_merges')
+      .where('blueskyActorId', '=', actorId)
+      .execute()
 
     // Delete this actor's idempotency keys (they hold a hash of each post body)
     await trx

@@ -6,6 +6,7 @@ import {
 } from 'kysely'
 
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
+import { establishHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import type {
   AppendPdsEventParams,
   CommitPdsRepoWriteParams,
@@ -1408,9 +1409,16 @@ export const initializePdsRepo = async (
       .deleteFrom('pds_pending_accounts')
       .where('actorId', '=', actorId)
       .execute()
+    // `actorId` is the hosting profile; the Bluesky actor of the DID owns the
+    // repo, merged with it, in the same transaction (blueskyAccount/owner.ts).
+    const owner = await establishHostedOwnership(trx, {
+      did,
+      apActorId: actorId,
+      handle
+    })
     const repo = await createPdsRepo(trx, {
       did,
-      actorId,
+      actorId: owner,
       domain,
       signingKey,
       signingKeyDid,

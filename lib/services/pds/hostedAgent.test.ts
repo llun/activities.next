@@ -18,7 +18,10 @@ import { decodePdsEvent } from '@/lib/services/pds/events'
 import { syncHostedBlueskyProfile } from '@/lib/services/pds/profile'
 import { storeBlueskyPost } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
-import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
+import {
+  mergeHostedBlueskyOwnership,
+  splitHostedBlueskyOwnership
+} from '@/lib/stub/hostedBlueskyOwnership'
 import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
@@ -167,6 +170,8 @@ describe('hosted Bluesky client', () => {
         apActorId: actor.id,
         did
       })
+    } else {
+      await splitHostedBlueskyOwnership(testDb.db, { apActorId: actor.id, did })
     }
     const agent = await getBlueskyAgent(database, actor)
     if (!agent) throw new Error('No hosted agent')

@@ -268,6 +268,8 @@ export type CommitPdsRepoWriteResult =
 
 export type InitializePdsRepoParams = {
   did: string
+  // The hosting profile. The repo is stored under the Bluesky actor of the
+  // DID, which it is merged with (blueskyAccount/ownership.ts).
   actorId: string
   domain: string
   signingKey: string

@@ -169,7 +169,9 @@ const assertActiveRepoForWrite = async (
  * the local actor's domain matches the PDS domain, and the actor/account passes
  * the domain's hosting policy (`isHostingAllowed`). Atomically persists
  * `pds_repos`, the initial empty commit + MST blocks, and the initial
- * `#identity`, `#account` (active), and `#commit` events.
+ * `#identity`, `#account` (active), and `#commit` events. `actorId` is the
+ * hosting profile it validates; the repo is owned by the Bluesky actor of the
+ * DID, merged with that profile in the same transaction.
  */
 export const createPdsRepo = async (
   database: Database,

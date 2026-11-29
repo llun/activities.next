@@ -12,7 +12,10 @@ import { createPdsRepo } from '@/lib/services/pds'
 import { requireActiveHostedPrincipal } from '@/lib/services/pds/principal'
 import { describePdsRepo } from '@/lib/services/pds/reads'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
-import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
+import {
+  mergeHostedBlueskyOwnership,
+  splitHostedBlueskyOwnership
+} from '@/lib/stub/hostedBlueskyOwnership'
 import type { Actor } from '@/lib/types/domain/actor'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
@@ -109,7 +112,7 @@ describe('hosted Bluesky owner shapes', () => {
             apActorId: actor.id,
             did
           })
-        : actor.id
+        : await splitHostedBlueskyOwnership(db, { apActorId: actor.id, did })
     await db
       .insertInto('pds_sessions')
       .values({

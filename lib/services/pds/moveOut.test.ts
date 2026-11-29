@@ -1795,7 +1795,30 @@ describe('hosted Bluesky account move-out', () => {
       return okResponse(options.url, defaultDestBody(options.url))
     }
 
+    // Created owned by the Bluesky actor of the DID, merged with the profile.
+    const owner = `https://bsky.app/profile/${did}`
+    const merged = async () =>
+      testDb.db
+        .selectFrom('bluesky_profile_merges')
+        .select('apActorId')
+        .where('blueskyActorId', '=', owner)
+        .executeTakeFirst()
+    expect((await database.getPdsRepo({ did }))?.actorId).toBe(owner)
+    expect(await merged()).toEqual({ apActorId: actor.id })
+
     await finishMoveOut({ database, actor })
+
+    // The move ends the ownership: the copy left here goes back to the
+    // profile (so it can still delete it), and the Bluesky actor is unowned.
+    expect(await merged()).toBeUndefined()
+    expect((await database.getPdsRepo({ did }))?.actorId).toBe(actor.id)
+    expect(
+      await testDb.db
+        .selectFrom('actors')
+        .select('accountId')
+        .where('id', '=', owner)
+        .executeTakeFirst()
+    ).toEqual({ accountId: null })
 
     // Owner links their moved account on the new PDS with an app password.
     await database.saveBlueskyAccount({
