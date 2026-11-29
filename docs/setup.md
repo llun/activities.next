@@ -522,14 +522,14 @@ To roll back, run `yarn migrate:down` while only the new release serves, then ro
 
 #### Storing the account's own Bluesky posts
 
-Each Home sync stores the newest 50 of the account's own Bluesky posts as Bluesky statuses here: for a hosted account every post record of its repo (written here or in a Bluesky app), for an outside link the copies of its cross-posts posted to the DID it holds now. Older ones are filled once by `scripts/maintenance/reconcileBlueskyNativeCopies.ts`, which reads every such post from the public AppView (25 per call) and stores it the way the Home sync does. It is a dry run unless given `--apply`, prints one line per post (`would store` or `stored`, `not returned by the AppView`, `not stored`, `already stored`, `tombstoned`) and a total, and a second run changes nothing:
+Each Home sync stores the newest 50 of the account's own Bluesky posts as Bluesky statuses here: for a hosted account every post record of its repo (written here or in a Bluesky app), for an outside link the copies of its cross-posts posted to the DID it holds now. Older ones are filled once by `scripts/maintenance/reconcileBlueskyNativeCopies.ts`, which reads every such post from the public AppView (25 per call, half a second apart) and stores it the way the Home sync does, for the accounts the Home sync serves (an actor that may act; a hosted repo that is on, or an outside link with a session) and only while the server allows Bluesky. It is a dry run unless given `--apply`, prints one line per post (`would store` or `stored`, `not returned by the AppView`, `not stored`, `already stored`, `tombstoned`, or `AppView error` for a batch whose call failed, after which it goes on) and a total, and a second run changes nothing (an AppView error or a post not returned yet is asked for again):
 
 ```sh
 node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts           # dry run
 node scripts/run.cjs scripts/maintenance/reconcileBlueskyNativeCopies.ts --apply
 ```
 
-Run `yarn migrate` first (it adds `bluesky_record_tombstones`); a release that starts before the table exists fails to store new Bluesky posts, which the next sync retries. Take a backup, read the dry run, then apply.
+Run `yarn migrate` before the release starts (it adds `bluesky_record_tombstones`). A release running before the table exists fails to store new Bluesky posts (the next sync retries), and worse: every cross-post that Bluesky accepts is rolled back and marked failed although it is on Bluesky (recording it also clears the URI's tombstone), and deleting your own Bluesky post here fails after it was already deleted on Bluesky. Take a backup, read the dry run, then apply.
 
 ### Public Endpoint Protection
 

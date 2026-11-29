@@ -493,10 +493,14 @@ still holds the DID the copy was posted to (the hosted or linked
 relink or a split ends a pair with no rewrite. The Home sync stores the
 account's own copies (`lib/services/bluesky/nativeCopies.ts`). A copy removed
 with its post, or by its owner here, goes through `deleteBlueskyNativeCopy`,
-which writes a `bluesky_record_tombstones` row and deletes the status in one
-transaction; `upsertBlueskyPost` refuses a tombstoned URI and
+which writes a `bluesky_record_tombstones` row first, on its own, then deletes
+the status in a transaction (a failed delete keeps the tombstone, and a status
+with no author is left alone); `upsertBlueskyPost` refuses a tombstoned URI,
+checking again inside its insert transaction, and
 `markBlueskyCrosspostPosted` clears it, because cross-posting the same post
-again writes the same deterministic rkey. Tombstones are never pruned.
+again writes the same deterministic rkey (a Bluesky app writing a post again
+clears it too, `applyRepoWritesToNativeCopies` in
+`lib/services/bluesky/nativeCopies.ts`). Tombstones are never pruned.
 
 #### Status Deletion & Transactional Outbox Semantics
 
