@@ -501,6 +501,11 @@ a string>`, which returns an empty page, so that poller never detects new
   by the server (not in `source.fields`, not editable), so an app user can
   find the other half; the two stay separate accounts in apps (see A merged
   profile per network under [Linked Bluesky accounts](#linked-bluesky-accounts)).
+  Only a signed-in caller sees it, and nobody while either half is suspended:
+  it is an opt-in `signedIn` option of the Mastodon account reads (off by
+  default), passed by `GET /api/v1/accounts/:id`, `accounts/lookup`, account
+  search, v2 search, a status's `account`, the credential and profile routes
+  and the follow lists.
 
 - **`GET /api/v1/tags/:name` always includes `following` and `featuring`.**
   Mastodon omits these optional `Tag` fields for unauthorized tokens;
@@ -1393,7 +1398,12 @@ sharing. The code is in `lib/services/bluesky/`:
   and the Bluesky account's in one newest-first list, a post and its Bluesky
   copy once (as the post); Fediverse is the profile as before the merge;
   Bluesky is the Bluesky account's posts, media and counts under the
-  profile's header, without Gallery, Fitness and pinned posts. Under All the
+  profile's header, without Gallery, Fitness and pinned posts. The Media tab
+  follows the switch: under All it lists both accounts' media newest first,
+  a copy's media once (as its post's), and its Load more pages both through
+  `GET /api/v1/accounts/:id/media?network=all` (a `max_created_at` time
+  cursor; this route is the app's own, so it takes `network` without a
+  format). Under All the
   counts are the profile's (a post written only on Bluesky is not in Posts);
   numbers are never added together. The header names the account
   ("Bluesky · @handle", which opens the Bluesky view), Follow follows the
@@ -1401,10 +1411,12 @@ sharing. The code is in `lib/services/bluesky/`:
   Bluesky account in Settings to follow here" for a viewer without one), and
   Following and Followers open that network's list. Later pages come from
   `GET /api/v1/accounts/:id/statuses?format=activities_next&network=…`;
-  `network` is ignored without that format, so Mastodon apps keep the profile
+  a known `network` is ignored without that format (an unknown one is `400`,
+  like the route's other parameters), so Mastodon apps keep the profile
   and the Bluesky account as two accounts, byte for byte as before apart from
   one server-added profile field, "Bluesky: @handle", on the fediverse
-  account while the merge lasts (not in `source.fields`). The Bluesky
+  account while the merge lasts (not in `source.fields`; signed-in callers
+  only). The Bluesky
   address (`/@<handle>@bsky.app`, and its lists) sends a signed-in viewer to
   the profile's Bluesky view with a temporary redirect, decided from stored
   rows before any AppView read. A signed-out visitor sees the profile as it
@@ -1415,9 +1427,12 @@ sharing. The code is in `lib/services/bluesky/`:
   `getFollows`), 50 a page with Load more, and only the listed accounts are
   stored (as actor rows with a `publicId`). `GET /api/v1/accounts/:id/followers`
   and `/following` read the same lists for a Bluesky account. Only a
-  signed-in viewer triggers a read, only when the account is hosted here or
-  the viewer has a linked account, within a per-viewer budget of 30 per 15
-  minutes; anyone else gets the stored rows as before. The `max_id` cursor is
+  signed-in viewer triggers a read, only when the account is hosted here and
+  its repo is effectively active (neither half suspended, disabled or being
+  deleted, the repo on) or the viewer has a linked account, within a budget
+  of 30 per 15 minutes shared by the viewer's account's profiles; anyone else
+  gets the stored rows as before (on the web, the list shows Bluesky as
+  unavailable). The `max_id` cursor is
   opaque: it names the DID and list it was issued for, and one sent for
   another is `400`; `Link` has `rel="next"` only. A failed read is "Bluesky
   isn't answering right now" with Try again on the web and `503 { error }` on
