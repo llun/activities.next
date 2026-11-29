@@ -39,7 +39,7 @@ const FollowTurnedOff: FC = () => (
 )
 
 const FollowUnavailable: FC<{ reason: string }> = ({ reason }) => (
-  <div className="flex shrink-0 flex-col items-end gap-1">
+  <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
     <Button
       type="button"
       disabled
@@ -50,7 +50,7 @@ const FollowUnavailable: FC<{ reason: string }> = ({ reason }) => (
     </Button>
     <p
       id="follow-unavailable-reason"
-      className="max-w-56 text-right text-xs text-muted-foreground"
+      className="max-w-56 text-xs text-muted-foreground sm:text-right"
     >
       {reason}
     </p>
