@@ -22,7 +22,6 @@ import {
 import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type { PdsRepo, PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import type { Actor } from '@/lib/types/domain/actor'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
@@ -67,7 +66,8 @@ export const assertPdsDomainEnabled = (domain: string): string => {
   return normalizedDomain
 }
 
-const getAvailableRepoWithActor = async (
+// The status comes from the owner and the merged profile (owner.ts).
+const getAvailableRepo = async (
   database: Database,
   did: string,
   {
@@ -79,7 +79,7 @@ const getAvailableRepoWithActor = async (
     requireEnabled?: boolean
     domain?: string
   } = {}
-): Promise<{ repo: PdsRepo; actor: Actor | null }> => {
+): Promise<PdsRepo> => {
   const repo = await database.getPdsRepo({ did })
   if (!repo || (domain !== undefined && repo.domain !== domain)) {
     throw new PdsRepoNotFoundError(did)
@@ -87,34 +87,14 @@ const getAvailableRepoWithActor = async (
   if (requireEnabled) {
     assertPdsDomainEnabled(repo.domain)
   }
-  // The hosting profile (blueskyAccount/owner.ts): its username names a
-  // handle-less repo. The status comes from the owner and the merged profile.
-  const actor = await database.getActorFromId({
-    id: await database.getBlueskyHostingProfileId({ actorId: repo.actorId })
-  })
   const effectiveStatus = await getEffectivePdsRepoStatus(database, repo)
   if (!allowUnavailable && effectiveStatus !== 'active') {
     throw new PdsRepoUnavailableError(did, effectiveStatus)
   }
-  return {
-    repo:
-      effectiveStatus === repo.status
-        ? repo
-        : { ...repo, status: effectiveStatus },
-    actor
-  }
+  return effectiveStatus === repo.status
+    ? repo
+    : { ...repo, status: effectiveStatus }
 }
-
-const getAvailableRepo = async (
-  database: Database,
-  did: string,
-  options: {
-    allowUnavailable?: boolean
-    requireEnabled?: boolean
-    domain?: string
-  } = {}
-): Promise<PdsRepo> =>
-  (await getAvailableRepoWithActor(database, did, options)).repo
 
 /**
  * Resolves a DID or handle to a PDS repo DID on `domain`. A repo's stored
@@ -724,15 +704,22 @@ export const describePdsRepo = async (
     didDoc?: Record<string, unknown>
   }
 ): Promise<PdsRepoDescription> => {
-  const { repo, actor } = await getAvailableRepoWithActor(database, did, {
-    domain
-  })
+  const repo = await getAvailableRepo(database, did, { domain })
   const collections = await database.listPdsCollections({ did })
 
+  // A handle-less repo is named after its hosting profile (owner.ts).
+  const profile =
+    (handle ?? repo.handle)
+      ? null
+      : await database.getActorFromId({
+          id: await database.getBlueskyHostingProfileId({
+            actorId: repo.actorId
+          })
+        })
   const candidateHandle =
     handle ??
     repo.handle ??
-    (actor ? `${actor.username}.${repo.domain}` : undefined)
+    (profile ? `${profile.username}.${repo.domain}` : undefined)
   const lowercasedHandle = candidateHandle?.toLowerCase()
   const validHandle =
     lowercasedHandle && isValidHandle(lowercasedHandle)

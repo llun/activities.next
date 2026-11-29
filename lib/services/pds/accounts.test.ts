@@ -42,7 +42,8 @@ import { deletePdsBlobFilesBestEffort } from './blobStorage'
 import {
   PdsAccountMovedError,
   PdsHandleTakenError,
-  PdsMoveOutPendingError
+  PdsMoveOutPendingError,
+  PdsNotAllowedError
 } from './errors'
 import { decodePdsEvent } from './events'
 import { createPdsSigningKey, encryptPdsSigningKey } from './keys'
@@ -132,6 +133,8 @@ const ALLOWED_USERNAMES = [
   'hosted-limited',
   'hosted-effective',
   'hosted-merged-card',
+  'hosted-owner-suspended',
+  'hosted-merge-race',
   'hosted_under',
   'hosted-inactive-handle',
   'hosted-avail-blocked',
@@ -1713,6 +1716,102 @@ describe('hosted Bluesky accounts', () => {
     expect(
       await database.getBlueskyAccount({ actorId: actor.id })
     ).toMatchObject({ actorId: owner, handle: pdsHandle('hosted-merged-card') })
+  })
+
+  // The new shape: the merged Bluesky owner suspended on its own keeps the
+  // account down; the profile cannot manage it back up.
+  it('keeps a merged account down while its Bluesky owner is suspended', async () => {
+    const actor = await createActor('hosted-owner-suspended')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-owner-suspended')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    const owner = await mergeHostedBlueskyOwnership(database, testDb.db, {
+      apActorId: actor.id,
+      did
+    })
+    await testDb.db
+      .updateTable('actors')
+      .set({ suspendedAt: new Date() })
+      .where('id', '=', owner)
+      .execute()
+    const accountEvents = async () =>
+      (await database.listPdsEvents({ did }))
+        .map(decodePdsEvent)
+        .filter((event) => event.type === 'account')
+
+    await expect(
+      changeHostedBlueskyHandle({
+        database,
+        actor,
+        handle: `renamed-${pdsHandle('hosted-owner-suspended')}`
+      })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+    const recoveryKey = await Secp256k1Keypair.create()
+    await expect(
+      setHostedBlueskyRecoveryKey({
+        database,
+        actor,
+        recoveryKeyDid: recoveryKey.did()
+      })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+
+    // Turning it off keeps it announced as taken down.
+    await deactivateHostedBlueskyAccount({ database, actor })
+    expect((await accountEvents()).at(-1)).toMatchObject({
+      active: false,
+      status: 'takendown'
+    })
+
+    const before = (await accountEvents()).length
+    await expect(
+      reactivateHostedBlueskyAccount({ database, actor })
+    ).rejects.toBeInstanceOf(PdsNotAllowedError)
+    expect((await database.getPdsRepo({ did }))?.status).toBe('deactivated')
+    expect(await accountEvents()).toHaveLength(before)
+  })
+
+  // The row repair compares against the owner as it stands inside the repo
+  // lock: ownership that moved meanwhile does not stop it.
+  it('repairs the account row when ownership moves while it waits for the repo lock', async () => {
+    const actor = await createActor('hosted-merge-race')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-merge-race')
+    })
+    const { did } = (await database.getPdsRepo({ actorId: actor.id }))!
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ handle: 'stale.example' })
+      .where('did', '=', did)
+      .execute()
+
+    const original = database.getPdsRepo.bind(database)
+    let merged = false
+    const getPdsRepo = vi
+      .spyOn(database, 'getPdsRepo')
+      .mockImplementation(async (params) => {
+        if ('did' in params && params.did === did && !merged) {
+          merged = true
+          await mergeHostedBlueskyOwnership(database, testDb.db, {
+            apActorId: actor.id,
+            did
+          })
+        }
+        return original(params)
+      })
+    try {
+      await getHostedBlueskyAccountState({ database, actor })
+    } finally {
+      getPdsRepo.mockRestore()
+    }
+    expect(merged).toBe(true)
+    expect(
+      await database.getBlueskyAccount({ actorId: actor.id })
+    ).toMatchObject({ handle: pdsHandle('hosted-merge-race') })
   })
 
   it('does not offer <username>.<PDS host> when the username is not a valid handle', async () => {

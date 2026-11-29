@@ -67,16 +67,21 @@ const makeActor = (overrides: Record<string, unknown> = {}): Actor =>
     ...overrides
   }) as unknown as Actor
 
+// `actor` is the owner row; `statusActor` what the status loader answers
+// (the owner's state by default, null when it fails closed).
 const makeDatabase = ({
   repo = makeRepo(),
-  actor = makeActor()
+  actor = makeActor(),
+  statusActor = actor
 }: {
   repo?: PdsRepo | null
   actor?: Actor | null
+  statusActor?: Actor | null
 } = {}): Database =>
   ({
     getPdsRepo: vi.fn().mockResolvedValue(repo),
-    getPdsRepoStatusActor: vi.fn().mockResolvedValue(actor)
+    getActorFromId: vi.fn().mockResolvedValue(actor),
+    getPdsRepoStatusActor: vi.fn().mockResolvedValue(statusActor)
   }) as unknown as Database
 
 const expectCode = async (
@@ -150,11 +155,22 @@ describe('requireActiveHostedPrincipal', () => {
     )
   })
 
-  // The status loader answers null for a missing owner (or a merged profile
-  // that is gone or on another account): fail closed.
-  it('throws AccountDeactivated when the owner cannot be read', async () => {
+  it('throws AccountNotFound when the actor does not exist', async () => {
     await expectCode(
       requireActiveHostedPrincipal(makeDatabase({ actor: null }), {
+        did: DID,
+        domain: DOMAIN
+      }),
+      'AccountNotFound',
+      PdsAccountNotFoundError
+    )
+  })
+
+  // The status loader answers null for an owner with no account, or a merge
+  // whose profile is gone or on another account: fail closed.
+  it('throws AccountDeactivated when the status loader fails closed', async () => {
+    await expectCode(
+      requireActiveHostedPrincipal(makeDatabase({ statusActor: null }), {
         did: DID,
         domain: DOMAIN
       }),

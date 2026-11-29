@@ -360,6 +360,21 @@ describe('hosted Bluesky owner shapes', () => {
     }
   )
 
+  // Only a read that needs the hosting profile (a handle-less repo's name)
+  // loads it.
+  it('reads a repo with a handle without loading any actor', async () => {
+    const hosted = await seed('shape-no-actor-read', 'new')
+    const getActorFromId = vi.spyOn(database, 'getActorFromId')
+    try {
+      expect(
+        await describePdsRepo(database, { did: hosted.did })
+      ).toMatchObject({ handle: hosted.handle })
+      expect(getActorFromId).not.toHaveBeenCalled()
+    } finally {
+      getActorFromId.mockRestore()
+    }
+  })
+
   describe('the status loader fails closed', () => {
     it('when the merged profile belongs to another account', async () => {
       const hosted = await seed('shape-split-account', 'new')
@@ -375,7 +390,7 @@ describe('hosted Bluesky owner shapes', () => {
       expect(await database.getPdsRepoStatusActor({ did: hosted.did })).toBe(
         null
       )
-      expect((await readers(hosted)).principal).toBe(false)
+      expect(await readers(hosted)).toEqual(ALL_INACTIVE)
     })
 
     it('when the merge row names a profile that no longer exists', async () => {
@@ -387,6 +402,24 @@ describe('hosted Bluesky owner shapes', () => {
         .execute()
       expect(await database.getPdsRepoStatusActor({ did: hosted.did })).toBe(
         null
+      )
+      expect(await readers(hosted)).toEqual(ALL_INACTIVE)
+    })
+
+    // An account-owned Bluesky actor acts only through a merged profile.
+    it('when the Bluesky owner has an account but no merge row', async () => {
+      const hosted = await seed('shape-no-merge', 'new')
+      await db
+        .deleteFrom('bluesky_profile_merges')
+        .where('blueskyActorId', '=', hosted.owner)
+        .execute()
+      expect(await database.getPdsRepoStatusActor({ did: hosted.did })).toBe(
+        null
+      )
+      expect(await readers(hosted)).toEqual(ALL_INACTIVE)
+      // Nor is the owner itself listed to sync.
+      expect(await database.listBlueskyAccountsToSync()).not.toContain(
+        hosted.owner
       )
     })
 

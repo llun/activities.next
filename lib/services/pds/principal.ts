@@ -39,12 +39,18 @@ export const requireActiveHostedPrincipal = async (
     throw new PdsAccountNotFoundError(did)
   }
 
+  // A repo whose owner row is gone is not found.
+  if (!(await database.getActorFromId({ id: repo.actorId }))) {
+    throw new PdsAccountNotFoundError(did)
+  }
+
   if (getMovedToHost(repo)) {
     throw new PdsAccountDeactivatedError(did)
   }
 
-  // The owner's and the merged profile's state (blueskyAccount/owner.ts); a
-  // missing owner fails closed as deactivated.
+  // The owner's and the merged profile's state (blueskyAccount/owner.ts); an
+  // owner with no account or an inconsistent merge fails closed as
+  // deactivated.
   const status = await getEffectivePdsRepoStatus(database, repo)
   if (status === 'takendown') {
     throw new PdsAccountTakedownError(did)

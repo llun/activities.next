@@ -5,7 +5,10 @@ import { syncBlueskyHome } from '@/lib/services/bluesky/sync'
 
 vi.mock('@/lib/services/bluesky/sync', () => ({ syncBlueskyHome: vi.fn() }))
 
-const actor = { id: 'https://social.example/users/a' }
+const actor = {
+  id: 'https://social.example/users/a',
+  account: { approvedAt: 1 }
+}
 
 const run = (database: unknown, data: unknown = { actorId: actor.id }) =>
   syncBlueskyHomeJob(database as Database, {
@@ -43,14 +46,47 @@ describe('syncBlueskyHomeJob', () => {
     ['disabled', { account: { disabledAt: 1 } }],
     [
       'unconfirmed',
-      { account: { verificationCode: 'code', emailVerified: false } }
-    ]
+      {
+        account: {
+          approvedAt: 1,
+          verificationCode: 'code',
+          emailVerified: false
+        }
+      }
+    ],
+    ['unapproved', { account: { approvedAt: null } }]
   ])('skips an actor that is %s', async (_, state) => {
     await run({
       getActorFromId: vi.fn().mockResolvedValue({ ...actor, ...state }),
       getBlueskyAccount: vi.fn().mockResolvedValue({ actorId: actor.id })
     })
     expect(syncBlueskyHome).not.toHaveBeenCalled()
+  })
+
+  // A hosted account: its repo's effective status decides, read by DID, so a
+  // suspended merged Bluesky owner (or one turned off) gets no sync.
+  it.each([
+    ['active', { suspendedAt: null, account: { approvedAt: 1 } }, true],
+    ['owner suspended', { suspendedAt: 2, account: { approvedAt: 1 } }, false],
+    ['owner unreadable', null, false]
+  ])('for a hosted account whose repo is %s', async (_, statusActor, syncs) => {
+    const database = {
+      getActorFromId: vi.fn().mockResolvedValue(actor),
+      getBlueskyAccount: vi.fn().mockResolvedValue({
+        actorId: 'https://bsky.app/profile/did:plc:hosted',
+        did: 'did:plc:hosted',
+        authType: 'hosted'
+      }),
+      getPdsRepo: vi
+        .fn()
+        .mockResolvedValue({ did: 'did:plc:hosted', status: 'active' }),
+      getPdsRepoStatusActor: vi.fn().mockResolvedValue(statusActor)
+    }
+    await run(database)
+    expect(database.getPdsRepoStatusActor).toHaveBeenCalledWith({
+      did: 'did:plc:hosted'
+    })
+    expect(vi.mocked(syncBlueskyHome).mock.calls.length).toBe(syncs ? 1 : 0)
   })
 
   it('skips an actor that is gone, and malformed data', async () => {

@@ -7,6 +7,7 @@ import {
   isActorConfirmationPending,
   isActorModerationBlocked
 } from '@/lib/services/guards/accountState'
+import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import { JobHandle } from '@/lib/services/queue/type'
 
 const JobData = z.object({ actorId: z.string() })
@@ -25,9 +26,22 @@ export const syncBlueskyHomeJob: JobHandle = createJobHandle(
       isActorModerationBlocked(actor) ||
       isActorConfirmationPending(actor) ||
       actor.deletionStatus ||
-      !(await database.getBlueskyAccount({ actorId: actor.id }))
+      actor.account?.approvedAt == null
     ) {
       return
+    }
+    const account = await database.getBlueskyAccount({ actorId: actor.id })
+    if (!account) return
+    // A hosted account syncs only while its repo is effectively active: on,
+    // and its owner and merged profile (blueskyAccount/owner.ts) may act.
+    if (account.authType === 'hosted') {
+      const repo = await database.getPdsRepo({ did: account.did })
+      if (
+        !repo ||
+        (await getEffectivePdsRepoStatus(database, repo)) !== 'active'
+      ) {
+        return
+      }
     }
     await syncBlueskyHome(database, actor)
   }

@@ -167,7 +167,23 @@ export const requireRepoDomainContext = async (
   if (!domain || domain !== repo.domain) {
     throw new PdsNotAllowedError(actor.id)
   }
-  return requireUsableHostedContext(database, actor)
+  const context = await requireUsableHostedContext(database, actor)
+  // The repo's owner must not be blocked either (blueskyAccount/owner.ts): a
+  // merged Bluesky actor suspended on its own keeps the account down. Its
+  // stored status is left out, so an account turned off may come back on. A
+  // repo deleted meanwhile is left to the write, which refuses a tombstone.
+  const current = await database.getPdsRepo({ did: repo.did })
+  if (
+    current &&
+    current.status !== 'deleted' &&
+    (await getEffectivePdsRepoStatus(database, {
+      did: repo.did,
+      status: 'active'
+    })) !== 'active'
+  ) {
+    throw new PdsNotAllowedError(actor.id)
+  }
+  return context
 }
 
 // The card shows the effective status, so a suspended or disabled profile's
@@ -456,8 +472,9 @@ const reconcileHostedAccountRow = async (
     if (
       !current ||
       current.status === 'deleted' ||
-      // Still the actor's repo: `repo` came from its owner (owner.ts).
-      current.actorId !== repo.actorId ||
+      // Still the actor's repo, held by its owner (owner.ts) as it is now.
+      current.actorId !==
+        (await database.getBlueskyOwnerActorId({ actorId: actor.id })) ||
       !current.handle ||
       getMovedToHost(current) !== null
     ) {
@@ -856,13 +873,18 @@ export const deactivateHostedBlueskyAccount = async ({
       revokeCredentials: 'sessions'
     })
     if (!changed) return false
+    // A repo moderation took down stays announced as taken down.
+    const status = await getEffectivePdsRepoStatus(database, {
+      did: repo.did,
+      status: 'deactivated'
+    })
     await database.appendPdsEvent({
       did: repo.did,
       type: 'account',
       payload: formatPdsAccountEvent({
         did: repo.did,
         active: false,
-        status: 'deactivated'
+        status: status === 'takendown' ? 'takendown' : 'deactivated'
       })
     })
     return true
