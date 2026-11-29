@@ -1,0 +1,52 @@
+app/api/v1/timelines/[timeline]/route.blueskyPairs.test.ts
+  s_f193227df3df34::t_8e9409cff8c711 1-231
+lib/services/timelines/blueskyPairGrouping.ts
+  s_f193227df3df34::t_21e7bef26bc737 1-68
+lib/services/timelines/blueskyPairGrouping.test.ts
+  s_f193227df3df34::t_df1b6d3f053fd4 1-445
+  s_f193227df3df34::t_cc1ff51fd5699d 446-462
+lib/components/posts/post-header.test.tsx
+  s_f193227df3df34::t_5a308d74b28e0d 19-30,97-164
+lib/components/posts/post-header.tsx
+  s_f193227df3df34::t_87827736ea9141 4-5,8,37-78,166-179
+lib/database/domains/bluesky/nativeCopies.ts
+  s_f193227df3df34::t_b5930f83553692 21-30,97-166
+lib/database/domains/blueskyAccount/owner.ts
+  s_f193227df3df34::t_8babbe577877ae 33
+lib/database/domains/moderation/hostedOwnerShapes.test.ts
+  s_f193227df3df34::t_7f14781a453a95 260-319
+lib/database/domains/moderation/queries.ts
+  s_f193227df3df34::t_e7c46f7f59151b 4-7,282,284,288-318
+lib/database/domains/status/hydration.ts
+  s_f193227df3df34::t_4469125e155e3a 2-5,101-104,365,393-396,405,587-588,679-682,799-801
+lib/database/domains/status/statusReadQueries.test.ts
+  s_f193227df3df34::t_ea09d7ca2453e8 3325,3378-3380,3382,3385,3387-3390,3392
+lib/database/domains/timeline/queries.ts
+  s_f193227df3df34::t_5d3b7f4430db55 11,454-473,485
+lib/database/domains/timeline/types.ts
+  s_f193227df3df34::t_89df3f78195cbb 29-32,47-53
+lib/services/bluesky/sync.test.ts
+  s_f193227df3df34::t_8931d59248fdde 440,472-473,479,593
+lib/services/bluesky/sync.ts
+  s_f193227df3df34::t_9d9094819e900f 113-115
+lib/services/timelines/getFilteredTimelinePage.ts
+  s_f193227df3df34::t_846b1fec3d08dc 14,62-65,76-77,106,126-158,236-237,261-268
+lib/types/domain/status.ts
+  s_f193227df3df34::t_a90296a50225a9 126-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cfc5aa7ee7218af7be9d6c74e020ea53b671d56b",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
