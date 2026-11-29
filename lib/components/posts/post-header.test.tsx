@@ -130,7 +130,9 @@ describe('PostHeader', () => {
       />
     )
 
-    const chip = screen.getByRole('link', { name: 'Also on Bluesky' })
+    const chip = screen.getByRole('link', {
+      name: /^Also on Bluesky\s*\(opens in a new tab\)$/
+    })
     expect(chip).toHaveAttribute('href', url)
     expect(chip).toHaveAttribute('target', '_blank')
   })
@@ -155,9 +157,14 @@ describe('PostHeader', () => {
     )
 
     expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    const chip = screen.getByRole('link', { name: 'Also on the fediverse' })
+    expect(chip).toHaveAttribute('href', '/@maya@activities.local/post1')
+    // The original-post icon sits beside the badge, before the wide chip,
+    // so only the chip wraps on a phone.
+    const original = screen.getByRole('link', { name: 'Open original post' })
     expect(
-      screen.getByRole('link', { name: 'Also on the fediverse' })
-    ).toHaveAttribute('href', '/@maya@activities.local/post1')
+      original.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(
       screen.queryByRole('link', { name: 'Also on Bluesky' })
     ).not.toBeInTheDocument()

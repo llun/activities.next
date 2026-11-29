@@ -72,6 +72,7 @@ const PairChip: FC<{ label: string; path: string | null; url: string }> = ({
       onClick={(e) => e.stopPropagation()}
     >
       {content}
+      <span className="sr-only"> (opens in a new tab)</span>
     </a>
   )
 }
@@ -163,6 +164,20 @@ export const PostHeader: FC<PostHeaderProps> = ({
         </span>
       )}
       {actualStatus.network === 'bluesky' && <Badge>Bluesky</Badge>}
+      {/* Before the chips, so a wide chip wraps alone and the icon stays
+          beside the badge. */}
+      {showExternalLink && (
+        <a
+          href={externalStatusUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-1 inline-flex items-center text-muted-foreground hover:text-foreground"
+          aria-label="Open original post"
+          title="Open original post"
+        >
+          <ExternalLink className="size-3.5" />
+        </a>
+      )}
       {actualStatus.blueskyCopy && (
         <PairChip
           label="Also on Bluesky"
@@ -176,18 +191,6 @@ export const PostHeader: FC<PostHeaderProps> = ({
           path={actualStatus.fediverseCopy.path}
           url={actualStatus.fediverseCopy.url}
         />
-      )}
-      {showExternalLink && (
-        <a
-          href={externalStatusUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-1 inline-flex items-center text-muted-foreground hover:text-foreground"
-          aria-label="Open original post"
-          title="Open original post"
-        >
-          <ExternalLink className="size-3.5" />
-        </a>
       )}
     </div>
   )
