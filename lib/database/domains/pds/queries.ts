@@ -70,6 +70,7 @@ import {
   timestampValue
 } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import {
@@ -935,8 +936,7 @@ export const listPdsEvents = async (
                 ]),
                 eb.and([
                   eb('profile.accountId', '=', eb.ref('actors.accountId')),
-                  eb('profile.privateKey', 'is not', null),
-                  eb('profile.privateKey', '<>', ''),
+                  isLocalActorAt(eb, 'profile'),
                   eb('profile.suspendedAt', 'is', null),
                   eb.or([
                     eb('profile.deletionStatus', 'is', null),

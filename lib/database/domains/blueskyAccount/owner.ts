@@ -3,6 +3,7 @@ import { type Expression, sql } from 'kysely'
 import type { BlueskyProfileMerge } from '@/lib/database/domains/blueskyAccount/types'
 import type { Db } from '@/lib/database/kysely'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import type { PdsRepoStatusActor } from '@/lib/services/pds/effectiveStatus'
 import { logger } from '@/lib/utils/logger'
 
@@ -44,15 +45,9 @@ const validMerges = (db: Db) =>
     )
     .where('mergeProfile.accountId', 'is not', null)
     .whereRef('mergeOwner.accountId', '=', 'mergeProfile.accountId')
-    .where('mergeProfile.privateKey', 'is not', null)
-    .where('mergeProfile.privateKey', '<>', '')
+    .where((eb) => isLocalActorAt(eb, 'mergeProfile'))
     .where('mergeOwner.network', '=', 'bluesky')
-    .where((eb) =>
-      eb.or([
-        eb('mergeOwner.privateKey', 'is', null),
-        eb('mergeOwner.privateKey', '=', '')
-      ])
-    )
+    .where((eb) => eb.not(isLocalActorAt(eb, 'mergeOwner')))
 
 /** The owner of an acting actor (A → B): who holds its Bluesky rows. */
 export const blueskyOwnerIdOf = (db: Db, id: ActorIdOperand) =>

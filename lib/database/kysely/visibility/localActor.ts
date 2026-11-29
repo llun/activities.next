@@ -22,3 +22,14 @@ export const isLocalActor = (eb: ExpressionBuilder<DB, 'actors'>) =>
     eb('actors.privateKey', 'is not', null),
     eb('actors.privateKey', '<>', '')
   ])
+
+// The same predicate for an aliased actors table (`actors as profile`).
+export const isLocalActorAt = (
+  // oxlint-disable-next-line typescript/no-explicit-any -- any alias of actors
+  eb: ExpressionBuilder<any, any>,
+  alias: string
+) =>
+  eb.and([
+    eb(eb.ref(`${alias}.privateKey`), 'is not', null),
+    eb(eb.ref(`${alias}.privateKey`), '<>', '')
+  ])
