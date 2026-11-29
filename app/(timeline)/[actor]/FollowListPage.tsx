@@ -36,7 +36,11 @@ import {
 } from '@/lib/services/profiles/profileNetwork'
 import { Actor, ActorProfile } from '@/lib/types/domain/actor'
 import { Follow } from '@/lib/types/domain/follow'
-import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
+import {
+  BLUESKY_PROFILE_PREFIX,
+  isBlueskyId,
+  isLocalAccountActor
+} from '@/lib/utils/blueskyId'
 
 export type FollowListDirection = 'followers' | 'following'
 
@@ -158,7 +162,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
       known && profileId && profileId !== known.id
         ? await database.getActorFromId({ id: profileId })
         : null
-    if (profile) {
+    if (profile && isLocalAccountActor(profile)) {
       redirect(
         `/@${profile.username}@${profile.domain}${config.subpath}?network=bluesky`
       )
@@ -272,6 +276,8 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     </Alert>
   ) : (
     <FollowList
+      // Each network is its own list: remount, so a loaded page never carries over.
+      key={`${actorProfile.person.id}:${network}`}
       users={users}
       isLoggedIn={isLoggedIn}
       blockedActorIds={blockedActorIds}

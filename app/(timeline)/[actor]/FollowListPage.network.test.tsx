@@ -2,10 +2,11 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { redirect } from 'next/navigation'
 
 import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
+import { getBlueskyFollowListPage } from '@/lib/client'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import {
   canReadBlueskyGraph,
@@ -79,6 +80,7 @@ vi.mock('@/lib/services/federation/domainPolicy', () => ({
 vi.mock('@/app/(timeline)/[actor]/getProfileData', () => ({
   getProfileIdentity: vi.fn()
 }))
+vi.mock('@/lib/client', () => ({ getBlueskyFollowListPage: vi.fn() }))
 // The follow buttons ask the API for their state; not what is tested here.
 vi.mock('@/lib/components/follow-action/follow-action', () => ({
   FollowAction: () => null
@@ -200,13 +202,57 @@ describe('FollowListPage on a merged profile', () => {
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
   })
 
-  it('sends the merged Bluesky address to the profile Bluesky list', async () => {
+  it('starts the other network on a fresh list, never with a page loaded on this one', async () => {
+    vi.mocked(getBlueskyGraphPage).mockResolvedValue({
+      status: 'ok',
+      actorIds: [SAM_ID],
+      cursor: 'next'
+    })
+    vi.mocked(getBlueskyFollowListPage).mockResolvedValue({
+      accounts: [{ ...sam, id: `${SAM_ID}lena`, username: 'lena.bsky.social' }],
+      blockedActorIds: [],
+      nextMaxId: null
+    })
+    const page = (network: string) =>
+      FollowListPage({
+        params: Promise.resolve({ actor: '@maya@example.com' }),
+        searchParams: Promise.resolve({ network }),
+        direction: 'followers'
+      })
+    const { rerender } = render(await page('bluesky'))
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(
+      await screen.findByText('@lena.bsky.social@bsky.app')
+    ).toBeInTheDocument()
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    rerender(await page('activitypub'))
+    expect(
+      screen.queryByText('@lena.bsky.social@bsky.app')
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('No followers yet')).toBeInTheDocument()
+  })
+
+  it('does not redirect to a hosting profile that is not a local account', async () => {
     mockDatabase.getActorFromUsername.mockResolvedValue(blueskyActor)
     mockDatabase.getBlueskyHostingProfileId.mockResolvedValue(MAYA_ID)
     mockDatabase.getActorFromId.mockResolvedValue({
       id: MAYA_ID,
       username: 'maya',
       domain: 'example.com'
+    })
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    await renderPage('@maya.pds.example.com@bsky.app').catch(() => undefined)
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it('sends the merged Bluesky address to the profile Bluesky list', async () => {
+    mockDatabase.getActorFromUsername.mockResolvedValue(blueskyActor)
+    mockDatabase.getBlueskyHostingProfileId.mockResolvedValue(MAYA_ID)
+    mockDatabase.getActorFromId.mockResolvedValue({
+      id: MAYA_ID,
+      username: 'maya',
+      domain: 'example.com',
+      account: { id: 'account-maya' }
     })
     await expect(renderPage('@maya.pds.example.com@bsky.app')).rejects.toThrow(
       'NEXT_REDIRECT'
