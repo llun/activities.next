@@ -698,11 +698,65 @@ describe('NotificationItem', () => {
       '/@alice.bsky.social@bsky.app'
     )
     expect(screen.getByText(/Nice post on Bluesky!/)).toBeInTheDocument()
+    expect(screen.getByText('Bluesky')).toBeInTheDocument()
     const overlay = overlayLink(container)
     expect(overlay).not.toBeNull()
     expect(overlay).toHaveAttribute(
       'href',
       expect.stringContaining('/@alice.bsky.social@bsky.app/')
     )
+  })
+
+  it('shows a like of the Bluesky copy of a post with a Bluesky badge and opens the copy', () => {
+    const ownDid = `did:plc:${'m'.repeat(24)}`
+    const ownBlueskyId = `https://bsky.app/profile/${ownDid}`
+    const copyId = `${ownBlueskyId}/post/3kcopy`
+    const copy: StatusNote = {
+      ...status,
+      id: copyId,
+      url: copyId,
+      actorId: ownBlueskyId,
+      actor: {
+        ...status.actor!,
+        id: ownBlueskyId,
+        username: 'maya.bsky.social',
+        domain: 'bsky.app',
+        name: 'Maya'
+      },
+      isLocalActor: false,
+      network: 'bluesky',
+      text: '<p>Trail run at dawn</p>'
+    }
+    const { container } = renderNotificationItem({
+      id: 'notification-bluesky-like',
+      actorId: 'https://llun.social/users/llun',
+      type: 'like',
+      sourceActorId: account.id,
+      statusId: copyId,
+      account,
+      status: copy
+    })
+
+    expect(screen.getByText('liked your post')).toBeInTheDocument()
+    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    expect(overlayLink(container)).toHaveAttribute(
+      'href',
+      expect.stringContaining('/@maya.bsky.social@bsky.app/')
+    )
+  })
+
+  it('shows a fediverse like with no Bluesky badge', () => {
+    renderNotificationItem({
+      id: 'notification-fediverse-like',
+      actorId: 'https://llun.social/users/llun',
+      type: 'like',
+      sourceActorId: account.id,
+      statusId: status.id,
+      account,
+      status
+    })
+
+    expect(screen.getByText('liked your post')).toBeInTheDocument()
+    expect(screen.queryByText('Bluesky')).toBeNull()
   })
 })

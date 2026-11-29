@@ -134,3 +134,31 @@ export const loadBlueskyThread = async (
     })
   }
 }
+
+/**
+ * `loadBlueskyThread` for a Bluesky post, or for the stored Bluesky copy of a
+ * fediverse post when the two are a grouped pair (the post page shows the
+ * copy's replies under the post). Never throws.
+ */
+export const loadBlueskyThreadForStatus = async (
+  database: Database,
+  viewer: Actor,
+  statusId: string
+): Promise<void> => {
+  if (isBlueskyId(statusId)) {
+    return loadBlueskyThread(database, viewer, statusId)
+  }
+  try {
+    const pairs = await database.getBlueskyPostPairs({ statusIds: [statusId] })
+    const copyId = pairs.find(
+      (pair) => pair.apStatusId === statusId
+    )?.blueskyStatusId
+    if (copyId) await loadBlueskyThread(database, viewer, copyId)
+  } catch (error) {
+    logger.warn({
+      message: 'Failed to load the Bluesky thread of a post copy',
+      statusId,
+      err: toLoggableError(error)
+    })
+  }
+}

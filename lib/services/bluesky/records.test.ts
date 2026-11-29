@@ -879,7 +879,7 @@ describe('storing AppView views', () => {
     })
   })
 
-  it('does not re-parent a local cross-post reply under the local parent', async () => {
+  it('keeps every Bluesky reply under its Bluesky parent, the copy of a local post too', async () => {
     const aliceActorId = 'https://llun.test/users/alice'
     const l1Id = `${aliceActorId}/statuses/l1`
     const l2Id = `${aliceActorId}/statuses/l2`
@@ -949,7 +949,8 @@ describe('storing AppView views', () => {
     const repliesToL1 = await database.getStatusReplies({ statusId: l1Id })
     expect(repliesToL1.map((status) => status.id)).toEqual([l2Id])
 
-    // A non-cross-post Bluesky reply to B1 still re-parents under L1.
+    // Another account's Bluesky reply to B1 replies to B1, not to L1: the
+    // post page merges the pair's replies (getStatusContext).
     const BOB = `did:plc:${'b'.repeat(24)}`
     const remoteReply = parseBlueskyPostView({
       uri: `at://${BOB}/app.bsky.feed.post/3kremote`,
@@ -974,7 +975,12 @@ describe('storing AppView views', () => {
       await database.getStatus({ statusId: remoteStatusId })
     ).toMatchObject({
       type: 'Note',
-      reply: l1Id
+      reply: blueskyPostId(ALICE, '3kb1')
     })
+    expect(
+      (await database.getStatusReplies({ statusId: l1Id })).map(
+        (status) => status.id
+      )
+    ).toEqual([l2Id])
   })
 })

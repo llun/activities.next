@@ -12,7 +12,8 @@ import { Actor } from '@/lib/types/domain/actor'
 import {
   Status,
   StatusType,
-  getOriginalStatus
+  getOriginalStatus,
+  isBlueskyStatus
 } from '@/lib/types/domain/status'
 import { isPublicId } from '@/lib/utils/publicId'
 
@@ -63,6 +64,68 @@ const getReplyTarget = (status: Status): string =>
 
 export const getStatusUrl = (status: Status): string => {
   return getOriginalStatus(status).url
+}
+
+const statusOrder = (a: Status, b: Status) =>
+  a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+/**
+ * The descendants of a fediverse post merged with those of its Bluesky copy
+ * (walked after the post's own): one list, as one thread. A reply to the copy
+ * is returned as a reply to the post (`reply` rewritten in the response only,
+ * the shape an unrepaired row is stored in), and a Bluesky copy whose own
+ * fediverse post is also in the list is left out, its replies moved under
+ * that post. Each top-level reply keeps its subtree behind it, and the
+ * top-level replies are in time order.
+ */
+const mergeCopyReplies = async (
+  database: Database,
+  status: Status,
+  copyId: string,
+  collected: Status[]
+): Promise<Status[]> => {
+  const ids = new Set(collected.map((item) => item.id))
+  const alias = new Map<string, string>([[copyId, status.id]])
+  for (const pair of await database.getBlueskyPostPairs({
+    statusIds: [...ids]
+  })) {
+    if (
+      pair.blueskyStatusId &&
+      ids.has(pair.apStatusId) &&
+      ids.has(pair.blueskyStatusId)
+    ) {
+      alias.set(pair.blueskyStatusId, pair.apStatusId)
+    }
+  }
+  const roots = new Set([status.id, getStatusUrl(status)])
+  // Each top-level reply's subtree, and the subtree each id is in.
+  const blocks: Status[][] = []
+  const blockOf = new Map<string, Status[]>()
+  for (const item of collected) {
+    const target = getReplyTarget(item)
+    const reply = alias.get(target) ?? target
+    const pairedPost = alias.get(item.id)
+    if (pairedPost) {
+      // A left-out copy: its replies go with its fediverse post.
+      const block = blockOf.get(pairedPost)
+      if (block) blockOf.set(item.id, block)
+      continue
+    }
+    const merged = reply === target ? item : ({ ...item, reply } as Status)
+    let block = roots.has(reply) ? undefined : blockOf.get(reply)
+    // A top-level reply, or one under a reply the viewer may not see.
+    if (!block) {
+      block = []
+      blocks.push(block)
+    }
+    block.push(merged)
+    blockOf.set(item.id, block)
+    // A reply may name its parent by url; this only places it in the list.
+    const url = getStatusUrl(item)
+    if (url && !blockOf.has(url)) blockOf.set(url, block)
+  }
+  // The walk's own order, (createdAt, id), across both lists.
+  return blocks.sort((a, b) => statusOrder(a[0], b[0])).flat()
 }
 
 /**
@@ -446,9 +509,25 @@ export async function getStatusContext({
     }
   }
 
+  // The stored Bluesky copy of the opened post when the two are a grouped
+  // pair. Signed in only: Bluesky posts are not shown signed out.
+  const copyId =
+    currentActor && !isBlueskyStatus(status)
+      ? ((await database.getBlueskyPostPairs({ statusIds: [status.id] })).find(
+          (pair) => pair.apStatusId === status.id
+        )?.blueskyStatusId ?? null)
+      : null
+
   if (effectiveDescendantsLimit > 0) {
     const [key, otherKey = ''] = replyKeys(status.id, initialStatusUrl)
     await walk(key, otherKey, 0)
+    // The copy's replies are walked as replies of the opened post, on the
+    // same budget, after the post's own.
+    if (copyId) {
+      visitedDescendantIds.add(copyId)
+      const [copyKey] = replyKeys(copyId, '')
+      if (copyKey) await walk(copyKey, '', 0)
+    }
   }
 
   // Reserved parts the walk stopped before reaching all come after the point
@@ -460,7 +539,9 @@ export async function getStatusContext({
   return {
     status,
     ancestors,
-    descendants: collected,
+    descendants: copyId
+      ? await mergeCopyReplies(database, status, copyId, collected)
+      : collected,
     hasMoreAncestors,
     hasMoreDescendants,
     missingParentId

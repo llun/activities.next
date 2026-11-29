@@ -223,12 +223,9 @@ const runSync = async (database: Database, actor: Actor) => {
       const parentView = parent
         ? (views.get(parent) ?? parents.get(parent))
         : undefined
-      // A reply to one of THIS actor's cross-posts goes under the local post
-      // itself; another user's cross-post is stored like any other parent.
-      const parentCrosspost = parentView
-        ? await database.getBlueskyCrosspostByUri({ uri: parentView.uri })
-        : null
-      if (parentView && parentCrosspost?.actorId !== actor.id) {
+      // The parent is stored like any other, the copy of one of this actor's
+      // own posts too: the reply points at it (storeBlueskyPostView).
+      if (parentView) {
         await skipOnError(parentView.uri, () =>
           storeBlueskyPostView(database, parentView)
         )

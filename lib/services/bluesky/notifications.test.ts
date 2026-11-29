@@ -589,7 +589,7 @@ describe('syncBlueskyNotifications', () => {
     expect(await notifications()).toHaveLength(1)
   })
 
-  it("puts likes, reposts, replies and quotes of the user's cross-post on the local post", async () => {
+  it("puts likes, reposts, replies and quotes of the user's cross-post on its Bluesky copy", async () => {
     await database.updateBlueskyNotificationsSeenAt({
       actorId: actor.id,
       seenAt: Date.parse('2026-04-01T00:00:00.000Z')
@@ -670,41 +670,63 @@ describe('syncBlueskyNotifications', () => {
 
     const replyId = blueskyPostId(did('carol'), 'cr1')
     const quoteId = blueskyPostId(did('erin'), 'cq1')
-    expect(
+    const copyId = blueskyPostId(did('reader'), 'copy1')
+    const expected = [
+      {
+        type: NotificationType.enum.quote,
+        statusId: quoteId,
+        groupKey: `quote:${copyId}`
+      },
+      {
+        type: NotificationType.enum.reply,
+        statusId: replyId,
+        groupKey: `reply:${copyId}`
+      },
+      {
+        type: NotificationType.enum.reblog,
+        statusId: copyId,
+        groupKey: `reblog:${copyId}`
+      },
+      {
+        type: NotificationType.enum.like,
+        statusId: copyId,
+        groupKey: `like:${copyId}`
+      }
+    ]
+    const summary = async () =>
       (await notifications()).map((n) => ({
         type: n.type,
         statusId: n.statusId,
         groupKey: n.groupKey
       }))
-    ).toEqual([
-      {
-        type: NotificationType.enum.quote,
-        statusId: quoteId,
-        groupKey: `quote:${localId}`
-      },
-      {
-        type: NotificationType.enum.reply,
-        statusId: replyId,
-        groupKey: `reply:${localId}`
-      },
-      {
-        type: NotificationType.enum.reblog,
-        statusId: localId,
-        groupKey: `reblog:${localId}`
-      },
-      {
-        type: NotificationType.enum.like,
-        statusId: localId,
-        groupKey: `like:${localId}`
-      }
-    ])
-    // The copy itself is never stored as a second, Bluesky status.
+    expect(await summary()).toEqual(expected)
+    // The copy is stored as the account's Bluesky post, and the reply is a
+    // reply to it.
     await expect(
       database.getBlueskyRecordByUri({ uri: copy.uri })
-    ).resolves.toBeNull()
+    ).resolves.toMatchObject({ statusId: copyId })
     await expect(
       database.getStatus({ statusId: replyId, withReplies: false })
-    ).resolves.toMatchObject({ reply: localId })
+    ).resolves.toMatchObject({ reply: copyId })
+
+    // Read again from the start: nothing is added twice.
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: Date.parse('2026-04-01T00:00:00.000Z')
+    })
+    get.mockResolvedValueOnce({
+      notifications: [
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/clk1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: copy.uri,
+          indexedAt: '2026-04-01T00:01:00.000Z'
+        }
+      ]
+    })
+    await syncBlueskyNotifications(database, actor, agent)
+    expect(await summary()).toEqual(expected)
   })
 
   it('verifies reply, mention, and quote targets on the AppView post and skips spoofed ones', async () => {

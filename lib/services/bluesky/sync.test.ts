@@ -436,7 +436,7 @@ describe('syncBlueskyHome', () => {
     ).toBeNull()
   })
 
-  it("stores the user's own cross-post but leaves it out of Home, and shows a reply to it under the local post", async () => {
+  it("stores the user's own cross-post but leaves it out of Home, and keeps a reply to it under the copy", async () => {
     const localId = `${actor.id}/statuses/crossposted-home`
     await database.createNote({
       id: localId,
@@ -479,7 +479,7 @@ describe('syncBlueskyHome', () => {
       blueskyPostId(did('copy'), 'c1')
     )
     expect(await database.getStatus({ statusId: replyId })).toMatchObject({
-      reply: localId
+      reply: blueskyPostId(did('copy'), 'c1')
     })
     // A Bluesky reply is for signed-in viewers: the local post's public
     // reply count does not include it.
@@ -497,6 +497,49 @@ describe('syncBlueskyHome', () => {
     expect(await database.getStatusRepliesCount({ statusId: localId })).toBe(1)
     await database.deleteStatus({ statusId: replyId })
     expect(await database.getStatusRepliesCount({ statusId: localId })).toBe(1)
+  })
+
+  it("stores the user's own copy as the parent of a reply, whoever syncs it", async () => {
+    const localId = `${actor.id}/statuses/crossposted-parent`
+    await database.createNote({
+      id: localId,
+      url: localId,
+      actorId: actor.id,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [],
+      text: 'Local post'
+    })
+    const copy = postView('copy', 'cp1', { text: 'Local post' })
+    await database.claimBlueskyCrosspost({
+      statusId: localId,
+      actorId: actor.id
+    })
+    const attemptId = await database.beginBlueskyCrosspostAttempt({
+      statusId: localId
+    })
+    await database.markBlueskyCrosspostPosted({
+      statusId: localId,
+      attemptId: attemptId!,
+      uri: copy.uri,
+      cid: copy.cid
+    })
+    const reply = postView('gina', 'gp1', {
+      reply: { root: { uri: copy.uri }, parent: { uri: copy.uri } }
+    })
+    // Only the reply is in Home; its parent comes from the AppView.
+    publish(copy, reply)
+    get.mockResolvedValue({ feed: [{ post: reply }] })
+
+    await syncBlueskyHome(database, actor)
+
+    const copyId = blueskyPostId(did('copy'), 'cp1')
+    expect(
+      await database.getBlueskyRecordByUri({ uri: copy.uri })
+    ).toMatchObject({ statusId: copyId })
+    expect(
+      await database.getStatus({ statusId: blueskyPostId(did('gina'), 'gp1') })
+    ).toMatchObject({ reply: copyId })
+    expect(await homeStatusIds()).not.toContain(copyId)
   })
 
   it("keeps another local user's cross-post in Home", async () => {

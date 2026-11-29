@@ -8,6 +8,7 @@ import {
   parseBlueskyPostView,
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
+import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -198,6 +199,44 @@ describe('Status page Bluesky thread loading', () => {
     ])
     expect(threadProps.descendants?.map((item) => item.id)).toEqual([
       blueskyPostId(did('replier'), 'sr1')
+    ])
+  })
+
+  it('loads the Bluesky copy’s thread and shows its replies under the fediverse post', async () => {
+    const thread = await storeBlueskyPairThread(database, {
+      ownerId: viewer.id,
+      ownerDid: did('viewer'),
+      replierId: viewer.id,
+      key: 'pagepair',
+      start: Date.parse('2026-11-01T08:00:00.000Z')
+    })
+    vi.mocked(getPublicPostThread).mockResolvedValueOnce({})
+
+    const element = await Page({
+      params: Promise.resolve({
+        actor: `@viewer@${TEST_DOMAIN}`,
+        status: 'pagepair-post'
+      })
+    })
+    renderToStaticMarkup(element)
+
+    expect(getPublicPostThread).toHaveBeenCalledWith(
+      `at://${did('viewer')}/app.bsky.feed.post/pagepairq`,
+      { depth: 6, parentHeight: 20 }
+    )
+    const threadProps = vi.mocked(PagedStatusThread).mock.calls[0][0]
+    expect(threadProps.status.id).toBe(thread.postId)
+    const descendants = (threadProps.descendants ?? []).map((item) => [
+      item.id,
+      'reply' in item ? item.reply : ''
+    ])
+    expect(descendants).toContainEqual([
+      thread.firstBlueskyReplyId,
+      thread.postId
+    ])
+    expect(descendants).not.toContainEqual([
+      thread.selfReplyCopyId,
+      thread.copyId
     ])
   })
 

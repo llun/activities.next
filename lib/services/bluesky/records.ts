@@ -409,8 +409,8 @@ export type BlueskyPostView = NonNullable<
  * Stores an AppView post view and its author, and returns the status id; null
  * when the author or post cannot be stored (an id too long for its column, or
  * a copy tombstoned when its fediverse post was deleted or narrowed). A
- * reply links to its parent's status id whether or not the parent is stored.
- * `refresh` rewrites a post stored under another cid from this view.
+ * reply links to its Bluesky parent's status id whether or not the parent is
+ * stored. `refresh` rewrites a post stored under another cid from this view.
  */
 export const storeBlueskyPostView = async (
   database: Database,
@@ -423,18 +423,13 @@ export const storeBlueskyPostView = async (
       ? (optionalString(record.reply.parent.uri) ?? '')
       : ''
   const parent = parentUri ? parseAtUri(parentUri) : null
-  const isPostParent = parent?.collection === POST_COLLECTION
-  // A reply to the Bluesky copy of a local post shows under the local post,
-  // unless the post itself is a local cross-post (its local original already
-  // replies to the local parent).
-  const crosspostParent = isPostParent
-    ? (await database.getBlueskyCrosspostByUri({ uri: post.uri }))
-      ? null
-      : await database.getBlueskyCrosspostByUri({ uri: parentUri })
-    : null
+  // Always the Bluesky parent, also when it is the copy of a local post: the
+  // post page shows a grouped pair's Bluesky replies under the local post
+  // (getStatusContext), and after a split they belong under the copy.
   const replyToStatusId =
-    crosspostParent?.statusId ??
-    (parent && isPostParent ? blueskyPostId(parent.did, parent.rkey) : null)
+    parent?.collection === POST_COLLECTION
+      ? blueskyPostId(parent.did, parent.rkey)
+      : null
   const postUrl = blueskyPostId(post.at.did, post.at.rkey)
   if (
     postUrl.length > MAX_COLUMN_LENGTH ||
