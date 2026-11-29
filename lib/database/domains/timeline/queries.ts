@@ -453,7 +453,7 @@ export const addStatusToFederatedTimeline = async (
 
 /**
  * Which of `statusIds` the home feed of `actorId` holds: the rows getTimeline
- * reads for MAIN/HOME, exclusive lists included, whatever the page window.
+ * reads for MAIN/HOME, exclusive lists applied, whatever the page window.
  */
 export const getHomeTimelineStatusIds = async (
   db: Db,
