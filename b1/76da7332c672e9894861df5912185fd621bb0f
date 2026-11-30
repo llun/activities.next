@@ -1,0 +1,21 @@
+lint/agentsRules.test.ts
+  s_a333d176232144::t_d0b53814cd81a2 581,608-617,631-633,683-691
+lint/agentsRules.mjs
+  s_a333d176232144::t_d0b53814cd81a2 368-370,379-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b176da7332c672e9894861df5912185fd621bb0f",
+  "prompts": {},
+  "sessions": {
+    "s_a333d176232144": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a77bcb-e78e-46db-b4f9-f3967883aa32",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
