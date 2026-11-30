@@ -1,0 +1,48 @@
+lib/components/header-network-menu.chunkFailure.test.tsx
+  s_94a66012a9de89::t_00d31a1288ce43 1-46
+docs/architecture.md
+  s_94a66012a9de89::t_74ef9677976711 1736
+lib/services/timelines/getFilteredTimelinePage.ts
+  s_94a66012a9de89::t_74ef9677976711 236
+lib/client/timelines.ts
+  s_94a66012a9de89::t_74ef9677976711 28
+lib/components/section-nav-select.tsx
+  s_94a66012a9de89::t_74ef9677976711 98-100,107
+lib/components/section-nav-select.test.tsx
+  s_94a66012a9de89::t_f551f2d4833bcc 236-255
+docs/mastodon-api-compatibility.md
+  s_94a66012a9de89::t_74ef9677976711 1435-1436
+app/api/v1/timelines/[timeline]/route.ts
+  s_94a66012a9de89::t_74ef9677976711 119
+app/(timeline)/[actor]/ProfileNetworkMenu.test.tsx
+  s_94a66012a9de89::t_00d31a1288ce43 34-42
+lib/components/header-network-menu.tsx
+  s_94a66012a9de89::t_74ef9677976711 35-37
+lib/components/header-network-menu.test.tsx
+  s_94a66012a9de89::t_00d31a1288ce43 15-30
+lib/components/network-menu.test.tsx
+  s_94a66012a9de89::t_f3957f05cce501 64-66
+  s_94a66012a9de89::t_00d31a1288ce43 53-63,67-70
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_94a66012a9de89::t_f3957f05cce501 7,11,141-156,201-213
+  s_94a66012a9de89::t_74ef9677976711 270-274
+  s_94a66012a9de89::t_d362960d5a25a1 214-215
+lib/services/timelines/types.ts
+  s_94a66012a9de89::t_74ef9677976711 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67a56805532b8a31715ea0c4cd45281ac04570aa",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
