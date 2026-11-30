@@ -120,6 +120,7 @@ Read the linked guide before changing the area; the links are the durable author
 | Fitness stat strips, activity dates                   | [stat strips](docs/fitness-file-storage.md#agents-fitness-stat-strips), [activity dates](docs/fitness-file-storage.md#agents-fitness-activity-dates)     |
 | Apple Maps basemap, route heatmaps                    | [basemap](docs/fitness-file-storage.md#agents-apple-maps-basemap), [heatmap pyramid](docs/fitness-file-storage.md#agents-fitness-route-heatmap-pyramid)  |
 | Fitness gear                                          | [Fitness Gear](docs/fitness-file-storage.md#agents-fitness-gear)                                                                                         |
+| Planned routes, route snapping                        | [Planned Routes](docs/fitness-file-storage.md#planned-routes)                                                                                            |
 | Fitness uploads, file storage, processing             | [Storage Implementations](docs/fitness-file-storage.md#storage-implementations), [Processing Pipeline](docs/fitness-file-storage.md#processing-pipeline) |
 | Deleting media a post uses                            | [Deleting Media a Post Uses](docs/maintenance.md#agents-deleting-media-a-post-uses)                                                                      |
 | Security, storage-root confinement, stored media URLs | [Security & Configuration Tips](docs/maintenance.md#agents-security-configuration-tips)                                                                  |

@@ -307,6 +307,23 @@ Bikes, shoes and recording devices all live in `fitness_gears`, the parts bolted
 - **Strava's own gear is deliberately ignored** — no import reads it or creates a gear row, and an imported activity is attributed from the owner's default-sport mapping like an uploaded one. See [Fitness Gear](#agents-fitness-gear).
 - **Service reminders** fire once per threshold crossing, evaluated on write rather than on a schedule — see [Fitness Gear](#agents-fitness-gear).
 
+## Planned Routes
+
+A planned route is a line an actor drew in Fitness › Routes before riding or running it. It is not an activity and has no status. Each one is a row of `fitness_planned_routes` (the `20261130223002_add_fitness_planned_routes` migration): `id`, `actorId`, `name`, `description`, `sport` (any canonical sport key except `virtual_ride`), `distanceMeters`, `elevationGainMeters`, `elevationLossMeters`, `previewPolyline`, `route`, `shareToken` and the usual timestamps. Deleting a route removes its row, and deleting its actor removes its routes: `deleteActorData` does that explicitly although the foreign key cascades, because a shared route is public through its link and must not outlive its owner on a database that does not enforce foreign keys.
+
+- **`route` is the document the planner edits**, JSON in a `text` column: `{ version: 1, waypoints, legs }`, with one leg per stretch between two consecutive waypoints. A leg is `{ kind, line, elevation }`. `kind` says where the line came from: `snapped` from the routing server, `straight` for a straight line, `file` for a stretch of an uploaded file. `line` is a precision-6 polyline, and `elevation` has one value in metres for each point of that line, or is `null`. The types, the limits (200 waypoints, 20,000 points a leg, 50,000 a route, 2,000 km, 500 routes an actor) and every calculation on the document live in `lib/fitness/plannedRoute/`, which the browser and the server both import.
+- **The totals are derived on the server.** A create, and an update that carries a `route`, recompute `distanceMeters`, the gain, the loss and `previewPolyline` from the document; the client's own numbers are never stored. Gain and loss are smoothed first (`getElevationGainLoss`), because elevation looked up from a terrain model is noisy enough to add hundreds of metres to a flat route. Both are `null` when no leg has elevation.
+- **`previewPolyline`** is the route simplified to at most 120 points, so a list draws each route's outline without reading its document.
+- **`shareToken`** is the capability behind a share link: 16 random bytes, `null` until the owner shares the route, unique, and cleared to revoke the link. It is written only while the column is `null`, so two concurrent requests end with one token.
+
+### Route snapping
+
+Snapping a stretch to roads is a call from this server to a [Valhalla](https://valhalla.github.io/valhalla/) server. It is off until `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` names one ([Fitness Route Planning](environment-variables.md#fitness-route-planning)). No public server is a default: the OpenStreetMap demo server asks applications to register and is not meant for third-party production use.
+
+- **What leaves the server** is the exact coordinates of the stretch and the sport, and nothing about the account. Unlike the gallery's place lookups the points cannot be rounded first, so a route planned from home sends that point to the routing server. The request is a `POST`, which keeps the coordinates out of URLs and access logs, and this server's host name goes in `User-Agent` and `X-Client-Id`.
+- **Elevation arrives as samples along the leg**, one every 30 m, not one per point. `mergeLegElevation` gives every point an interpolated value and adds a point at each sample that lies far from any vertex, so a long straight road keeps its hills. A sample outside −500 to 9,000 m is a router's "no data" and leaves the whole leg without elevation, which keeps the route saveable.
+- **An HTTP 400 with Valhalla's `error_code` means no route exists** between the points. Every other failure is a `LookupError` from the lookup helper the gallery uses, and its message never carries the endpoint URL or the API key.
+
 ## API Endpoints
 
 ### Upload and Retrieval
@@ -366,6 +383,15 @@ Every gear endpoint is owner-scoped, and answers `404` rather than `403` for any
 - `GET` and `POST /api/v1/fitness/gear/:id/components` — a device is a 422 on every component endpoint; it has no parts to service. `POST` accepts `productUrl` alongside component type, brand, model, addedAt, and serviceDistanceMeters.
 - `PATCH` and `DELETE /api/v1/fitness/gear/:id/components/:componentId` — `PATCH` accepts `productUrl` to update or clear the manufacturer's link.
 - `POST /api/v1/fitness/gear/:id/components/:componentId/retire` — closes the fitted part at today's date; the successor is added explicitly through `POST .../components`.
+
+### Planned routes
+
+Every endpoint is owner-scoped, and answers `404` for a route of another actor and for an id that is not a UUID.
+
+- `POST /api/v1/fitness/routes` — create from `{ name, description, sport, route }`. A `422` with `Route limit reached` at 500 routes.
+- `PATCH` and `DELETE /api/v1/fitness/routes/:id` — on `PATCH` every field is optional and an absent one is left alone.
+- `POST` and `DELETE /api/v1/fitness/routes/:id/share` — `POST` answers `{ shareToken }` and returns the existing token when the route is already shared; `DELETE` clears it.
+- `POST /api/v1/fitness/routes/directions` — `{ sport, points }` with 2 to 20 points, answering `{ legs }`, one leg per stretch. `503` when no routing endpoint is configured, `422` when no route exists between the points, `429` past 120 requests a minute for one actor and while the routing server is rate-limited or its circuit is open, `502` for any other upstream failure.
 
 ### Map Provider Tokens
 
