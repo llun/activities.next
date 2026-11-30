@@ -1,0 +1,27 @@
+docs/mastodon-api-compatibility.md
+  s_94a66012a9de89::t_1e517ffd317f9d 1518
+lib/components/post-box/bluesky-crosspost.test.tsx
+  s_94a66012a9de89::t_d0f2fd0f905221 1-50
+lib/components/post-box/bluesky-crosspost.tsx
+  s_94a66012a9de89::t_a145238338b0e3 3,16,154-180
+lib/components/post-box/post-box.crosspost.test.tsx
+  s_94a66012a9de89::t_d5eb14492a13c0 523-609
+lib/components/post-box/post-box.tsx
+  s_94a66012a9de89::t_94ed65d6313264 110,2541,2613-2624
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24664cb83ee69597814867e51895503ccc1fc519",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
