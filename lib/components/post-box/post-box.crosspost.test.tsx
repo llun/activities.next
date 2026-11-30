@@ -625,6 +625,10 @@ describe('PostBox Bluesky cross-post chip', () => {
     type('hello')
 
     fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+    // Let a submit that landed a tick later show itself before saying none did.
+    await act(async () => {
+      await Promise.resolve()
+    })
     expect(createNoteMock).not.toHaveBeenCalled()
   })
 })
