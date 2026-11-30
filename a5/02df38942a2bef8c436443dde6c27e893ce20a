@@ -1,0 +1,19 @@
+lib/components/layout/mobile-compact-header.tsx
+  s_94a66012a9de89::t_7126923335606c 30-32,47-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a502df38942a2bef8c436443dde6c27e893ce20a",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
