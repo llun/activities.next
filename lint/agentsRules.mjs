@@ -365,13 +365,19 @@ const isBuiltPathExpression = (rawNode, sourceCode, depth = 0) => {
 
 const HISTORY_WRITERS = new Set(['replaceState', 'pushState'])
 
-// The names of the object Next's patched `history` hangs off. An alias of it
-// (`const w = window`) is not followed, and `window.parent` is another window.
+// The names of the object Next's patched `history` hangs off, while no
+// declaration in the file binds them (`const self = this` is someone else's).
+// An alias of it (`const w = window`) is not followed, and `window.parent` is
+// another window.
 const HISTORY_OWNERS = new Set(['window', 'globalThis', 'self'])
 
-const isHistoryOwner = (rawNode) => {
+const isHistoryOwner = (rawNode, sourceCode) => {
   const node = unwrapWrappers(rawNode)
-  return node.type === 'Identifier' && HISTORY_OWNERS.has(node.name)
+  return (
+    node.type === 'Identifier' &&
+    HISTORY_OWNERS.has(node.name) &&
+    resolveIdentifierDefinition(sourceCode, node) === null
+  )
 }
 
 /**
@@ -384,7 +390,10 @@ const isHistoryExpression = (rawNode, sourceCode, depth = 0) => {
   if (depth > MAX_ALIAS_DEPTH) return false
   const node = unwrapWrappers(rawNode)
   if (node.type === 'MemberExpression') {
-    return staticPropertyName(node) === 'history' && isHistoryOwner(node.object)
+    return (
+      staticPropertyName(node) === 'history' &&
+      isHistoryOwner(node.object, sourceCode)
+    )
   }
   if (node.type !== 'Identifier') return false
   const definition = resolveIdentifierDefinition(sourceCode, node)
@@ -400,7 +409,7 @@ const isHistoryExpression = (rawNode, sourceCode, depth = 0) => {
   return (
     property !== null &&
     propertyKeyName(property) === 'history' &&
-    isHistoryOwner(init)
+    isHistoryOwner(init, sourceCode)
   )
 }
 
