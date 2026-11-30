@@ -457,6 +457,25 @@ describe('Sidebar', () => {
       expect(navOrder.slice(0, 2)).toEqual(['search', 'timeline'])
     })
 
+    it('moves a row down past a hidden item, to the next row on screen', async () => {
+      renderSidebar(<Sidebar lists={[]} />, { hidden: ['explore'] })
+
+      openRowMenu('Search')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }))
+
+      await waitFor(() =>
+        expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+      )
+      const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
+      // Search and Messages trade places; hidden Explore keeps its slot.
+      expect(navOrder.slice(0, 4)).toEqual([
+        'timeline',
+        'messages',
+        'explore',
+        'search'
+      ])
+    })
+
     describe('the grip', () => {
       const gripFor = (label: string) =>
         within(screen.getAllByRole('navigation')[0]).getByRole('button', {
@@ -587,6 +606,32 @@ describe('Sidebar', () => {
       // `data-drag-handle` is what turns the browser's own touch gestures off
       // there (app/globals.css), and only the grip may have it: a swipe
       // anywhere else on a row has to scroll the list.
+      // Lists is the one row whose grip sits inline, beside its chevron.
+      it('moves the Lists row by its grip as well', async () => {
+        renderSidebar(<Sidebar lists={lists} />)
+
+        dragRows(gripFor('Lists'), -1)
+
+        await waitFor(() =>
+          expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+        )
+        const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
+        expect(navOrder.slice(6, 8)).toEqual(['lists', 'bookmarks'])
+      })
+
+      // A click only ever opens the menu. One that follows the key which
+      // opened it must not close it again.
+      it('keeps the menu open when a click follows the key that opened it', () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+
+        fireEvent.keyDown(grip, { key: 'Enter' })
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+
+        fireEvent.click(grip)
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+      })
+
       it('marks the grip, and nothing else in the row, as what a finger drags by', () => {
         renderSidebar(<Sidebar variant="drawer" lists={[]} />)
 

@@ -180,7 +180,9 @@ export const startDragReorder = <T extends string>(
           : lastY > bottom - SCROLL_EDGE_PX
             ? 1
             : 0
-      const elapsed = Math.min(now - lastFrame, 50)
+      // The first frame only starts the clock, and one that comes late, as
+      // after a stalled tab, counts as 50ms: neither may lurch the list.
+      const elapsed = lastFrame ? Math.min(now - lastFrame, 50) : 0
       scroller.scrollTop += (direction * SCROLL_PX_PER_SECOND * elapsed) / 1000
     }
     lastFrame = now
@@ -240,6 +242,8 @@ export const startDragReorder = <T extends string>(
   const onUp = (released: PointerEvent) => {
     if (released.pointerId !== pointerId) return
     const dragged = drag !== null || escaped
+    // Wherever the pointer is let go, the row lands where it shows: it never
+    // leaves its list, so there is no dropping it outside.
     lastY = released.clientY
     place()
     settle(true)

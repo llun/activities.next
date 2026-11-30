@@ -470,8 +470,12 @@ describe('NavigationSettings', () => {
 
     it('reorders a row dragged by its grip with a finger', async () => {
       renderSettings(<NavigationSettings />)
-      // The grip used to be hidden where a pointer cannot hover: a phone.
-      expect(gripFor('Search').className).not.toContain('hidden')
+      // Nothing in a row keys on a pointer that cannot hover, so a phone has
+      // the grip (which used to be hidden there) and keeps the arrows.
+      expect(rowFor('Search').outerHTML).not.toContain('hover:none')
+      expect(
+        within(rowFor('Search')).getByRole('button', { name: 'Move Search up' })
+      ).toBeInTheDocument()
 
       dragRows(gripFor('Search'), 1, { pointerType: 'touch' })
 
@@ -551,6 +555,9 @@ describe('NavigationSettings', () => {
         />
       )
       expect(gripFor('Fitness')).toBeDisabled()
+      // The handle mark turns the browser's touch gestures off. A row that
+      // cannot move does not carry it, so a swipe from its grip still scrolls.
+      expect(gripFor('Fitness')).not.toHaveAttribute('data-drag-handle')
 
       for (const target of [rowFor('Fitness'), gripFor('Fitness')]) {
         pressAndMove(target, -3)

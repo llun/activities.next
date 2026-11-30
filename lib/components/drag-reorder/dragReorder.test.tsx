@@ -170,6 +170,20 @@ describe('startDragReorder', () => {
     expect(onReorder).toHaveBeenCalledWith('a', 'd')
   })
 
+  // The row never leaves its list, so letting go outside it is still a drop.
+  it('lands the row where it shows when the pointer is let go outside the list', () => {
+    const onReorder = vi.fn()
+    render(<List onReorder={onReorder} />)
+
+    // Far above the first row and off to the side.
+    pressAndMove(grip('c'), -20, { clientX: 2000 })
+    expect(row('c').style.transform).toBe(`translateY(${-2 * ROW_HEIGHT}px)`)
+    release(-20, { clientX: 2000 })
+
+    expect(onReorder).toHaveBeenCalledWith('c', 'a')
+    expect(rowOrder()).toEqual(['c', 'a', 'b', 'd'])
+  })
+
   it.each([
     ['just short of the slop is a click', DRAG_SLOP_PX - 1, false],
     ['at the slop is a drag', DRAG_SLOP_PX, true]
@@ -324,6 +338,40 @@ describe('startDragReorder', () => {
     expect(onReorder).toHaveBeenCalledWith('b', 'c')
   })
 
+  // Only a mouse says a release was missed by reporting no button.
+  it('keeps hold of a finger whose moves report no button', () => {
+    const onReorder = vi.fn()
+    render(<List onReorder={onReorder} />)
+
+    dragRows(grip('a'), 2, { pointerType: 'touch', buttons: 0 })
+
+    expect(onReorder).toHaveBeenCalledWith('a', 'c')
+  })
+
+  it('takes the pointer for the handle once the press is a drag, not before', () => {
+    const capture = vi.fn()
+    // jsdom has no pointer capture.
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
+      configurable: true,
+      value: capture
+    })
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture')
+    })
+    render(<List />)
+
+    fireEvent.pointerDown(grip('a'), { pointerId: 7, clientY: 0 })
+    // A press that stays a click keeps the pointer where the browser put it.
+    expect(capture).not.toHaveBeenCalled()
+
+    fireEvent.pointerMove(window, { pointerId: 7, buttons: 1, clientY: 40 })
+
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(capture).toHaveBeenCalledWith(7)
+    expect(capture.mock.contexts[0]).toBe(grip('a'))
+    fireEvent.pointerUp(window, { pointerId: 7, clientY: 40 })
+  })
+
   it('follows only the pointer that pressed the handle', () => {
     const onReorder = vi.fn()
     render(<List onReorder={onReorder} />)
@@ -426,6 +474,57 @@ describe('startDragReorder', () => {
       expect(scroller.scrollTop).toBeGreaterThan(0)
       expect(row('r0').style.transform).toBe(
         `translateY(${170 + scroller.scrollTop}px)`
+      )
+    })
+
+    it('scrolls the box back up while the pointer rests near its top edge', () => {
+      render(<List ids={ids} wrapperStyle={{ overflowY: 'auto' }} />)
+      const scroller = screen.getByTestId('wrapper')
+      makeScroller(scroller)
+      scroller.scrollTop = 200
+
+      vi.useFakeTimers()
+      // 10px below the top of the box: inside its top 48px.
+      pressAndMove(grip('r8'), 10 / ROW_HEIGHT)
+      runFrame()
+      runFrame()
+
+      expect(scroller.scrollTop).toBeLessThan(200)
+      // The row moved with it, to stay under the pointer.
+      expect(
+        parseFloat(row('r8').style.transform.slice('translateY('.length))
+      ).toBeCloseTo(10 + scroller.scrollTop - 200)
+    })
+
+    it('scrolls by the time each frame took, never by more than 50ms of it', () => {
+      // Frames run by hand, at the times given.
+      const frames: FrameRequestCallback[] = []
+      vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
+        frames.push(frame)
+      )
+      vi.stubGlobal('cancelAnimationFrame', () => undefined)
+      onTestFinished(() => {
+        vi.unstubAllGlobals()
+      })
+      const frameAt = (now: number) => frames.shift()?.(now)
+      render(<List ids={ids} wrapperStyle={{ overflowY: 'auto' }} />)
+      const scroller = screen.getByTestId('wrapper')
+      makeScroller(scroller)
+      pressAndMove(grip('r0'), 170 / ROW_HEIGHT)
+
+      // The first frame only starts the clock, however long the page has
+      // been open: the list must not lurch as a drag begins.
+      frameAt(60_000)
+      expect(scroller.scrollTop).toBe(0)
+
+      frameAt(60_010)
+      const tenMilliseconds = scroller.scrollTop
+      expect(tenMilliseconds).toBeGreaterThan(0)
+
+      // Two seconds late, as after a stalled tab: counted as 50ms.
+      frameAt(62_010)
+      expect(scroller.scrollTop - tenMilliseconds).toBeCloseTo(
+        5 * tenMilliseconds
       )
     })
 

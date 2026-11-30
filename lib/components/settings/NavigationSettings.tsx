@@ -190,7 +190,8 @@ export const NavigationSettings: FC<Props> = ({
               <button
                 type="button"
                 // A finger here moves the row, not the page (app/globals.css).
-                data-drag-handle=""
+                // Not on a row that cannot move: a swipe there still scrolls.
+                data-drag-handle={isFeatureOff ? undefined : ''}
                 aria-label={`Reorder ${item.label}: use arrow up and arrow down keys to move`}
                 disabled={isFeatureOff}
                 onPointerDown={
@@ -201,7 +202,7 @@ export const NavigationSettings: FC<Props> = ({
                 onKeyDown={(event) => handleKeyDown(event, item.id, item.label)}
                 // The pseudo-element makes the 16px glyph a target a finger
                 // can hit, out to the row's edges.
-                className="relative shrink-0 text-muted-foreground/70 after:absolute after:-inset-y-5 after:-right-3 after:-left-4 disabled:cursor-default"
+                className="relative shrink-0 text-muted-foreground after:absolute after:-inset-y-5 after:-right-3 after:-left-4"
               >
                 <GripVertical className="h-4 w-4" />
               </button>
