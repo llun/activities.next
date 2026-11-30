@@ -1,0 +1,27 @@
+app/(timeline)/[actor]/ActorTimelines.network.test.tsx
+  s_82eda2e1e706f6::t_87802beba24fa1 114-117,138
+app/(timeline)/[actor]/ActorTimelines.chunkFailure.test.tsx
+  s_82eda2e1e706f6::t_908b8b5163b3d9 25-28
+  s_82eda2e1e706f6::t_87802beba24fa1 41-46,73-107
+  s_82eda2e1e706f6::t_c7d372e5fcc3a3 108
+app/(timeline)/[actor]/ActorTimelines.networkLoading.test.tsx
+  s_82eda2e1e706f6::t_87802beba24fa1 1-75
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_82eda2e1e706f6::t_87802beba24fa1 837-838,841-847,852
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2acc1476f287a1ac2388386ab3ac3efc72771d6f",
+  "prompts": {},
+  "sessions": {
+    "s_82eda2e1e706f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed5a607a-2e95-452f-975a-c7d5760e8683",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
