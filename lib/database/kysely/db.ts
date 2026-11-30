@@ -119,6 +119,7 @@ export interface AccountProviders {
 
 export interface Accounts {
   approvedAt: Nullable<Timestamp>
+  birthDate: Nullable<string>
   createdAt: WithDefault<Nullable<Timestamp>>
   defaultActorId: Nullable<string>
   disabledAt: Nullable<Timestamp>

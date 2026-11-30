@@ -702,6 +702,51 @@ describe('setDefaultActor, updateAccountName and updateAccountImage', () => {
   })
 })
 
+describe('getAccountBirthDate and updateAccountBirthDate', () => {
+  it('stores, reads and clears the date on the target account only', async () => {
+    const neighbour = await newAccount('birth-n')
+    const target = await newAccount('birth-t')
+    expect(
+      await database.getAccountBirthDate({ accountId: target.accountId })
+    ).toBeNull()
+
+    await database.updateAccountBirthDate({
+      accountId: target.accountId,
+      birthDate: '1990-02-28'
+    })
+    expect(
+      await database.getAccountBirthDate({ accountId: target.accountId })
+    ).toBe('1990-02-28')
+    expect(
+      await database.getAccountBirthDate({ accountId: neighbour.accountId })
+    ).toBeNull()
+
+    await database.updateAccountBirthDate({
+      accountId: target.accountId,
+      birthDate: ''
+    })
+    expect(
+      await database.getAccountBirthDate({ accountId: target.accountId })
+    ).toBeNull()
+  })
+
+  it('never leaks through a selectAll account row', async () => {
+    const target = await newAccount('birth-leak')
+    await database.updateAccountBirthDate({
+      accountId: target.accountId,
+      birthDate: '1990-02-28'
+    })
+
+    // getAccountFromId reads the whole row (selectAll) and maps it through the
+    // domain Account schema, which must strip the private column.
+    const account = await database.getAccountFromId({ id: target.accountId })
+
+    expect(account).not.toBeNull()
+    expect(account).not.toHaveProperty('birthDate')
+    expect(JSON.stringify(account)).not.toContain('1990-02-28')
+  })
+})
+
 describe('email change', () => {
   it('requests and verifies a change for the target account only', async () => {
     const neighbour = await newAccount('email-n')

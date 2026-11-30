@@ -372,6 +372,68 @@ describe('PDS account XRPC handlers', () => {
       }
     })
 
+    const setBirthDate = async (username: string, birthDate: string | null) => {
+      const account = await database.getAccountFromEmail({
+        email: `${username}@${TEST_DOMAIN}`
+      })
+      await database.updateAccountBirthDate({
+        accountId: account!.id,
+        birthDate
+      })
+    }
+
+    it('appends declaredAgePref computed from the owning account’s birthdate, never the date', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-30T12:00:00.000Z'))
+      const account = await signIn('prefs-age')
+      await setBirthDate('prefs-age', '2008-11-30')
+
+      const preferences = await getPreferences(account.token)
+
+      expect(preferences).toEqual([
+        {
+          $type: 'app.bsky.actor.defs#declaredAgePref',
+          isOverAge13: true,
+          isOverAge16: true,
+          isOverAge18: true
+        }
+      ])
+      expect(JSON.stringify(preferences)).not.toContain('2008-11-30')
+    })
+
+    it('returns no declaredAgePref without a birthdate', async () => {
+      const account = await signIn('prefs-no-age')
+
+      expect(await getPreferences(account.token)).toEqual([])
+    })
+
+    it('never stores a submitted declaredAgePref and never returns a stored one', async () => {
+      const account = await signIn('prefs-age-forged')
+      const declared = {
+        $type: 'app.bsky.actor.defs#declaredAgePref',
+        isOverAge13: true,
+        isOverAge16: true,
+        isOverAge18: true
+      }
+
+      expect(
+        (
+          await putPreferences(account.token, {
+            preferences: [adult, declared]
+          })
+        ).status
+      ).toBe(200)
+      expect(await database.getPdsPreferences({ did: account.did })).toEqual([
+        adult
+      ])
+
+      await database.putPdsPreferences({
+        did: account.did,
+        preferences: [adult, declared]
+      })
+      expect(await getPreferences(account.token)).toEqual([adult])
+    })
+
     it('reads, merges and writes under the account’s lock', async () => {
       const { did, token } = await signIn('prefs-lock')
       await database.putPdsPreferences({ did, preferences: [chat] })

@@ -26,7 +26,7 @@ export const getAccountGroups = (
         url: '/account/email',
         alsoMatches: ['/account/verify-email'],
         icon: <Mail />,
-        description: 'Email address, account name and photo'
+        description: 'Email address, account name, photo and birthdate'
       },
       {
         name: 'Password & sign-in',

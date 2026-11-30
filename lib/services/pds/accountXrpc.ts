@@ -2,6 +2,7 @@ import { isValidDid, isValidHandle, isValidNsid } from '@atproto/syntax'
 
 import { getBlueskyVideoDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
+import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 
 import { pdsAuthErrorResponse, requirePdsAccessAuth } from './bearerAuth'
 import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
@@ -103,6 +104,31 @@ const PERSONAL_DETAILS_PREF = 'app.bsky.actor.defs#personalDetailsPref'
 const isPersonalDetailsPreference = (item: unknown): boolean =>
   preferenceType(item) === PERSONAL_DETAILS_PREF
 
+// The age answer the reference PDS computes from a stored birth date. It is
+// read-only here: never stored, never returned from storage, only appended to
+// getPreferences from the owning account's birth date.
+const DECLARED_AGE_PREF = 'app.bsky.actor.defs#declaredAgePref'
+const isDeclaredAgePreference = (item: unknown): boolean =>
+  preferenceType(item) === DECLARED_AGE_PREF
+
+// The owning account's birth date, through the repo's owner actor. Any missing
+// link (no repo, no actor, no account, no date) answers null, so no
+// declaredAgePref is emitted.
+const getDeclaredAgePreference = async (
+  database: NonNullable<ReturnType<typeof getDatabase>>,
+  did: string
+): Promise<Record<string, unknown> | null> => {
+  const repo = await database.getPdsRepo({ did })
+  if (!repo) return null
+  const actor = await database.getActorFromId({ id: repo.actorId })
+  const accountId = actor?.account?.id
+  if (!accountId) return null
+  const birthDate = await database.getAccountBirthDate({ accountId })
+  if (!birthDate) return null
+  const age = declaredAgeFromBirthDate(birthDate, new Date())
+  return age ? { $type: DECLARED_AGE_PREF, ...age } : null
+}
+
 // The namespace putPreferences writes, as the reference PDS's
 // `prefMatchNamespace('app.bsky', $type)`.
 const isAppBskyPreference = (item: unknown): boolean => {
@@ -126,8 +152,13 @@ export const handleGetPreferences: PdsXrpcHandler = (context) =>
     const preferences = stored.filter(
       (item) =>
         !isPersonalDetailsPreference(item) &&
+        !isDeclaredAgePreference(item) &&
         (privileged || !isChatPreference(item))
     )
+    // The reference PDS appends the computed age answer whenever a birth date
+    // is stored; the date itself is never returned.
+    const declaredAge = await getDeclaredAgePreference(database, did)
+    if (declaredAge) preferences.push(declaredAge)
     return xrpcJsonResponse({ preferences }, { isHead: context.isHead })
   })
 
@@ -136,7 +167,8 @@ export const handleGetPreferences: PdsXrpcHandler = (context) =>
  * the reference PDS does (any other `$type` is refused), keeping every stored
  * item outside that namespace (`chat.bsky.*` among them) and the stored
  * personal details, which an app password may not change; a submitted
- * personal-details item is dropped.
+ * personal-details or declared-age item is dropped, and a stored declared-age
+ * item is never kept (it is computed, not stored).
  */
 export const handlePutPreferences: PdsXrpcHandler = (context) =>
   withSession(
@@ -187,7 +219,11 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
         await database.putPdsPreferences({
           did,
           preferences: [
-            ...preferences.filter((item) => !isPersonalDetailsPreference(item)),
+            ...preferences.filter(
+              (item) =>
+                !isPersonalDetailsPreference(item) &&
+                !isDeclaredAgePreference(item)
+            ),
             ...kept
           ]
         })
