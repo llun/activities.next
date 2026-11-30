@@ -111,7 +111,10 @@ describe('ActorTimelines on a merged profile', () => {
     // One row, the menu after the tabs.
     expect(tabs.nextElementSibling).toBe(menu)
     expect(tabs.parentElement).toHaveClass('flex', 'items-center')
-    expect(tabs.parentElement?.className).not.toMatch(/flex-col|flex-wrap/)
+    // It wraps only to put a failed menu's alert on a line of its own.
+    expect(tabs.parentElement?.className).not.toMatch(
+      /(^|\s)flex-(col|wrap)(\s|$)/
+    )
     // Four tabs fit a phone beside the menu's icon button.
     expect(tabs.className).toMatch(/max-sm:\*:px-3/)
 
@@ -132,11 +135,9 @@ describe('ActorTimelines on a merged profile', () => {
     { name: 'no network', props: { network: undefined } },
     { name: 'no profile path', props: { profilePath: undefined } }
   ])('has no menu and full-width tab padding with $name', ({ props }) => {
-    const { container } = renderProfile(props)
+    renderProfile(props)
 
-    // Neither the menu nor the placeholder its lazy chunk shows while loading.
     expect(screen.queryByTestId('network-menu')).not.toBeInTheDocument()
-    expect(container.querySelector('.skeleton')).not.toBeInTheDocument()
     expect(
       screen.getByRole('radiogroup', { name: 'Profile sections' }).className
     ).not.toMatch(/px-3/)

@@ -834,18 +834,22 @@ export const ActorTimelines: FC<Props> = ({
 
   // One row: the section tabs, then a merged profile's network menu. Either
   // can be missing (a profile with one tab, a profile that is not merged).
+  // A menu chunk that fails to load says so on a line above the row (the
+  // alert makes the row wrap) instead of taking the whole profile down.
   const networkMenu =
     network && profilePath ? (
-      <ProfileNetworkMenu
-        path={profilePath}
-        active={network}
-        tab={effectiveActiveTab}
-      />
+      <LazyChunkBoundary className="order-first basis-full">
+        <ProfileNetworkMenu
+          path={profilePath}
+          active={network}
+          tab={effectiveActiveTab}
+        />
+      </LazyChunkBoundary>
     ) : null
   const controlRow =
     hasTabStrip || networkMenu ? (
       <div
-        className="flex items-center gap-2"
+        className="flex items-center gap-2 has-data-[slot=alert]:flex-wrap"
         onPointerEnter={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
         onFocus={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
       >
