@@ -1,0 +1,19 @@
+lib/components/settings/NavigationSettings.test.tsx
+  s_8c4bd6625fc512::t_08ff4fd6cee065 486,489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb612f275980c24efbdbffb6af27f241d5b90af2",
+  "prompts": {},
+  "sessions": {
+    "s_8c4bd6625fc512": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85772473-42f8-46bd-a45b-6ba45947e5f6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
