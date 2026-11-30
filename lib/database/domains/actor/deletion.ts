@@ -653,6 +653,12 @@ export const deleteActorData = async (
       .deleteFrom('bookmark_folders')
       .where('actorId', '=', actorId)
       .execute()
+    // Explicit although the foreign key cascades: a shared route is public
+    // through its link, so it must not outlive its owner where FKs are off.
+    await trx
+      .deleteFrom('fitness_planned_routes')
+      .where('actorId', '=', actorId)
+      .execute()
 
     // Delete markers made by this actor
     await trx.deleteFrom('markers').where('actorId', '=', actorId).execute()

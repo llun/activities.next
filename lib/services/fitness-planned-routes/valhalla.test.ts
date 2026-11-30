@@ -1,6 +1,7 @@
 import { haversineMeters } from '@/lib/fitness/cumulativeDistance'
-import { decodeLeg } from '@/lib/fitness/plannedRoute/geometry'
+import { decodeLeg, encodeLeg } from '@/lib/fitness/plannedRoute/geometry'
 import {
+  PLANNED_ROUTE_LIMITS,
   PLANNED_ROUTE_SPORT_KEYS,
   PlannedRouteSport
 } from '@/lib/fitness/plannedRoute/types'
@@ -270,6 +271,41 @@ describe('mergeLegElevation', () => {
     expect(
       mergeLegElevation(line, [5, 6], 0).map((point) => point.elevation)
     ).toEqual([null, null, null])
+  })
+
+  it('inserts no sample points when they would push the leg past the point cap', () => {
+    // Vertices 1 m apart, then one 100 km straight that would take thousands
+    // of 30 m samples.
+    const dense = PLANNED_ROUTE_LIMITS.maxLegPoints - 2
+    const vertices = [
+      ...Array.from({ length: dense }, (_, i) => ({
+        lat: 0,
+        lng: i / 111_195
+      })),
+      { lat: 0, lng: (dense + 100_000) / 111_195 }
+    ]
+    const length = haversineMeters(vertices[0], vertices[vertices.length - 1])
+    const samples = Array.from(
+      { length: Math.floor(length / 30) + 2 },
+      () => 10
+    )
+    const result = mergeLegElevation(vertices, samples, 30)
+
+    expect(result).toHaveLength(vertices.length)
+    expect(result.every((point) => point.elevation === 10)).toBe(true)
+    expect(decodeLeg(encodeLeg('snapped', result))).not.toBeNull()
+  })
+
+  it.each([
+    { description: 'a no-data sample', sample: -32768 },
+    { description: 'a sample above the limit', sample: 9001 },
+    { description: 'a non-finite sample', sample: Number.NaN }
+  ])('drops the whole leg elevation for $description', ({ sample }) => {
+    const length = haversineMeters(line[0], line[2])
+    const result = mergeLegElevation(line, [100, sample, 120], length / 2)
+
+    expect(result.map((point) => point.elevation)).toEqual([null, null, null])
+    expect(encodeLeg('snapped', result).elevation).toBeNull()
   })
 
   it('rounds elevation to 0.1', () => {

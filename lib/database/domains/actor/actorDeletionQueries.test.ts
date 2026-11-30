@@ -412,6 +412,23 @@ const seedBookmarkFolder = (actorId: string) =>
     })
     .execute()
 
+const seedPlannedRoute = (actorId: string) =>
+  db()
+    .insertInto('fitness_planned_routes')
+    .values({
+      id: randomUUID(),
+      actorId,
+      name: 'Loop',
+      sport: 'ride',
+      distanceMeters: 1000,
+      previewPolyline: '',
+      route: JSON.stringify({ version: 1, waypoints: [], legs: [] }),
+      shareToken: `token-${next()}`,
+      createdAt: at,
+      updatedAt: at
+    })
+    .execute()
+
 const seedAlbum = async (actorId: string, mediaId: number) => {
   const albumId = randomUUID()
   await db()
@@ -697,6 +714,7 @@ const OWN_TABLES = [
   'status_reactions',
   'bookmarks',
   'bookmark_folders',
+  'fitness_planned_routes',
   'markers',
   'idempotency_keys',
   'poll_answers',
@@ -975,6 +993,8 @@ const seedWorld = async () => {
   await seedAlbum(T, media)
   await seedBookmarkFolder(T)
   await seedBookmarkFolder(n2.id)
+  await seedPlannedRoute(T)
+  await seedPlannedRoute(n2.id)
   await seedMedia(T, target.accountId, null, null)
   const n2Media = await seedMedia(n2.id, n2.accountId, 50, 5)
   await seedEditFile(n2Media, n2.id, 3)
@@ -1439,6 +1459,7 @@ describe('statements', () => {
       'delete status_reactions by actorId',
       'delete bookmarks by actorId',
       'delete bookmark_folders by actorId',
+      'delete fitness_planned_routes by actorId',
       'delete markers by actorId',
       'select bluesky_profile_merges by apActorId',
       // A moderated profile's suspension and silence are carried over to the

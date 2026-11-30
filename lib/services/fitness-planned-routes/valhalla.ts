@@ -84,7 +84,15 @@ export const mergeLegElevation = (
   samples: number[],
   intervalMeters: number
 ): PlannedRoutePoint[] => {
-  if (samples.length < 2 || !(intervalMeters > 0)) {
+  // Routers answer -32768 where they have no elevation data; one bad sample
+  // drops the leg's elevation so the route can still be saved.
+  const usable = samples.every(
+    (sample) =>
+      Number.isFinite(sample) &&
+      sample >= PLANNED_ROUTE_LIMITS.minElevationMeters &&
+      sample <= PLANNED_ROUTE_LIMITS.maxElevationMeters
+  )
+  if (samples.length < 2 || !(intervalMeters > 0) || !usable) {
     return points.map(({ lat, lng }) => ({ lat, lng, elevation: null }))
   }
 
@@ -109,9 +117,7 @@ export const mergeLegElevation = (
     )
   }
 
-  const placed: { distance: number; lat: number; lng: number }[] = points.map(
-    (point, i) => ({ distance: along[i], lat: point.lat, lng: point.lng })
-  )
+  const inserted: { distance: number; lat: number; lng: number }[] = []
   let segment = 0
   for (const position of positions) {
     if (along.some((d) => Math.abs(d - position) <= intervalMeters / 2)) {
@@ -124,11 +130,22 @@ export const mergeLegElevation = (
     const t = span > 0 ? (position - along[segment]) / span : 0
     const from = points[segment]
     const to = points[segment + 1]
-    placed.push({
+    inserted.push({
       distance: position,
       lat: from.lat + (to.lat - from.lat) * t,
       lng: from.lng + (to.lng - from.lng) * t
     })
+  }
+
+  const placed = points.map((point, i) => ({
+    distance: along[i],
+    lat: point.lat,
+    lng: point.lng
+  }))
+  // Inserting past the per-leg cap would make the leg undecodable, so a leg
+  // that would overflow keeps only its vertices.
+  if (placed.length + inserted.length <= PLANNED_ROUTE_LIMITS.maxLegPoints) {
+    placed.push(...inserted)
   }
 
   // Array.prototype.sort is stable, so a vertex stays ahead of an inserted
