@@ -65,24 +65,30 @@ export type IsEmptyAnswer = (answer: {
 }) => boolean
 
 /**
- * One GET against a lookup provider: circuit breaker, rate limit, timeouts and
- * body cap. Throws LookupError for every failure. A timeout, a 5xx and a 429
+ * One request (GET or POST) against a lookup provider: circuit breaker, rate
+ * limit, timeouts and body cap. Throws LookupError for every failure. A timeout, a 5xx and a 429
  * open the provider's circuit; another 4xx does not.
  *
  * Only a 200 is an answer. Anything else that `isEmptyAnswer` does not claim
  * (none by default) is an `http` failure, never "nothing found".
  *
- * Never forwards credentials: the headers are the fixed lookup headers only,
- * and redirects to another host are refused.
+ * Never forwards credentials: the headers are the fixed lookup headers plus
+ * what the caller passes, and redirects to another host are refused.
  */
-export const lookupGet = async ({
+const lookupRequest = async ({
   provider,
   url,
+  method,
+  body,
+  headers,
   fetch = safeRemoteFetch,
   isEmptyAnswer
 }: {
   provider: LookupProvider
   url: string
+  method: 'GET' | 'POST'
+  body?: string
+  headers?: Record<string, string>
   fetch?: LookupFetch
   isEmptyAnswer?: IsEmptyAnswer
 }): Promise<LookupResponse> => {
@@ -99,8 +105,9 @@ export const lookupGet = async ({
       () =>
         fetch({
           url,
-          method: 'GET',
-          headers: getLookupHeaders(),
+          method,
+          headers: { ...getLookupHeaders(), ...headers },
+          ...(body === undefined ? {} : { body }),
           allowCrossHostRedirects: false,
           timeoutInMilliseconds: provider.timeoutMs,
           connectTimeoutInMilliseconds: provider.connectTimeoutMs,
@@ -160,3 +167,42 @@ export const lookupGet = async ({
     throw new LookupError('parse', `${provider.name} returned invalid JSON`)
   }
 }
+
+export const lookupGet = ({
+  provider,
+  url,
+  fetch,
+  isEmptyAnswer
+}: {
+  provider: LookupProvider
+  url: string
+  fetch?: LookupFetch
+  isEmptyAnswer?: IsEmptyAnswer
+}): Promise<LookupResponse> =>
+  lookupRequest({ provider, url, method: 'GET', fetch, isEmptyAnswer })
+
+/** A JSON POST with the same guarantees as `lookupGet`. */
+export const lookupPost = ({
+  provider,
+  url,
+  body,
+  headers,
+  fetch,
+  isEmptyAnswer
+}: {
+  provider: LookupProvider
+  url: string
+  body: unknown
+  headers?: Record<string, string>
+  fetch?: LookupFetch
+  isEmptyAnswer?: IsEmptyAnswer
+}): Promise<LookupResponse> =>
+  lookupRequest({
+    provider,
+    url,
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...headers },
+    fetch,
+    isEmptyAnswer
+  })

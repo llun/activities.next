@@ -474,6 +474,19 @@ fitness privacy page (`/fitness/privacy`) after switching providers or changing
 the basemap to re-render them; see
 [Apple Maps Basemap](fitness-file-storage.md#apple-maps-basemap).
 
+## Fitness Route Planning
+
+Optional. Route snapping in Fitness > Routes is off until an endpoint is set; without it, routes can still be drawn as straight lines or imported from a file.
+
+- **Endpoint.** `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` is the base URL of a [Valhalla](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) server. The app sends `POST <endpoint>/route` with the coordinates being joined and the sport. This server's host name is sent in the `User-Agent` and `X-Client-Id` headers.
+- **API key.** An optional `ACTIVITIES_FITNESS_ROUTING_API_KEY` is sent as the `api_key` query parameter, as Stadia Maps and other hosted Valhalla services expect. It is ignored when no endpoint is set.
+- **Validation.** The endpoint must be a public `https:` URL without credentials, a query string or a fragment. An invalid value logs one warning and leaves snapping off.
+
+| Variable                              | Description                                                                                           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` | Valhalla base URL, for example `https://valhalla.example.com`. Default: unset, route snapping is off. |
+| `ACTIVITIES_FITNESS_ROUTING_API_KEY`  | Sent as the `api_key` query parameter. Optional.                                                      |
+
 ## Account Import
 
 The owner-only importer of an account archive (a Mastodon archive or this
