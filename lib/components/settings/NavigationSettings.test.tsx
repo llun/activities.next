@@ -483,10 +483,10 @@ describe('NavigationSettings', () => {
       for (const control of controls) {
         for (
           let el: Element | null = control;
-          el !== row;
+          el && el !== row;
           el = el.parentElement
         ) {
-          expect(el?.className).not.toMatch(
+          expect(el.className).not.toMatch(
             /(?:^|\s)(?:\S+:)?(?:hidden|invisible)(?=\s|$)/
           )
         }
