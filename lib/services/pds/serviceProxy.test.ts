@@ -15,6 +15,12 @@ import {
 import { createAppPassword } from './appPasswords'
 import { type PdsXrpcHandler, getPdsXrpcDispatchEntry } from './dispatch'
 import {
+  OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
+  OUTSIDE_SERVICE_TIMEOUT_MS
+} from './outsideService'
+import { PLC_DIRECTORY_MAX_BODY_BYTES } from './plc'
+import {
+  PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
   PDS_PROXY_RATE_LIMIT,
   PDS_PROXY_RATE_LIMIT_WINDOW_MS
 } from './rateLimit'
@@ -782,10 +788,14 @@ describe('PDS service proxy', () => {
           'Authorization',
           'content-type'
         ])
+        // The app chose this service: it may answer less, and less slowly,
+        // than Bluesky's own.
         expect(options).toMatchObject({
           method: 'POST',
           maxRedirects: 0,
-          allowCrossHostRedirects: false
+          allowCrossHostRedirects: false,
+          maxBodyBytes: OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
+          timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
         })
         const payload = serviceToken(options)
         expect(payload).toMatchObject({ iss: did, aud: labeler, lxm })
@@ -825,7 +835,9 @@ describe('PDS service proxy', () => {
         url: 'https://labeler-web.example/.well-known/did.json',
         method: 'GET',
         maxRedirects: 0,
-        allowCrossHostRedirects: false
+        allowCrossHostRedirects: false,
+        maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
+        timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
       })
       expect(lookup.headers).not.toHaveProperty('Authorization')
       expect(forwarded.url).toBe(
@@ -863,16 +875,75 @@ describe('PDS service proxy', () => {
       })
     })
 
+    it('reads a report and an actioned subject from the labeler that handled it', async () => {
+      const { did, token } = await signIn('proxy-labeler-reads')
+      const labeler = plcDid('labelerreads')
+      answerByUrl({
+        [plcDataUrl(labeler)]: plcData(labeler, {
+          atproto_labeler: {
+            type: 'AtprotoLabeler',
+            endpoint: 'https://reads.example'
+          }
+        })
+      })
+
+      const reads = [
+        ['tools.ozone.inbox.getReport', '?id=7'],
+        ['tools.ozone.inbox.getActionedSubject', '?subject=did%3Aplc%3Aabc']
+      ] as const
+      for (const [nsid, query] of reads) {
+        const res = await proxy(nsid, {
+          token,
+          query,
+          headers: {
+            'atproto-proxy': `${labeler}#atproto_labeler`,
+            'x-atproto-session-id': 'session-1'
+          }
+        })
+        expect([nsid, res.status]).toEqual([nsid, 200])
+      }
+
+      const sent = xrpcCalls()
+      expect(sent.map(({ url }) => url)).toEqual(
+        reads.map(
+          ([nsid, query]) => `https://reads.example/xrpc/${nsid}${query}`
+        )
+      )
+      for (const [index, [lxm]] of reads.entries()) {
+        expect(sent[index].method).toBe('GET')
+        expect(sent[index].headers).not.toHaveProperty('x-atproto-session-id')
+        expect(serviceToken(sent[index])).toMatchObject({
+          iss: did,
+          aud: labeler,
+          lxm
+        })
+      }
+    })
+
     it('refuses any other method, service id or kind of DID before any lookup', async () => {
       const { token } = await signIn('proxy-outside-refused')
       const labeler = plcDid('labelerrefused')
       const cases: Array<[string, 'GET' | 'POST', string]> = [
         ['app.bsky.feed.getTimeline', 'GET', `${labeler}#atproto_labeler`],
         ['tools.ozone.inbox.listReports', 'GET', `${labeler}#atproto_labeler`],
+        // A procedure is a POST and a query a GET, to an outside service too.
+        [REPORT, 'GET', `${labeler}#atproto_labeler`],
+        [APPEAL, 'GET', `${labeler}#atproto_labeler`],
+        [FEEDBACK, 'GET', 'did:web:feeds-refused.example#bsky_fg'],
+        ['tools.ozone.inbox.getReport', 'POST', `${labeler}#atproto_labeler`],
+        [
+          'tools.ozone.inbox.getActionedSubject',
+          'POST',
+          `${labeler}#atproto_labeler`
+        ],
         [REPORT, 'POST', `${labeler}#bsky_fg`],
         [REPORT, 'POST', `${labeler}#bsky_appview`],
         [REPORT, 'POST', `${labeler}#`],
+        [REPORT, 'POST', `${labeler}#atproto_labeler#x`],
         [REPORT, 'POST', labeler],
+        // Not a did:plc the directory issues: 24 characters of a-z and 2-7.
+        [REPORT, 'POST', 'did:plc:abc#atproto_labeler'],
+        [REPORT, 'POST', 'did:plc:A1#atproto_labeler'],
         [FEEDBACK, 'POST', `${labeler}#atproto_labeler`],
         [
           FEEDBACK,
@@ -946,7 +1017,26 @@ describe('PDS service proxy', () => {
         withEndpoint('credentiallabeler', 'https://user:pass@labeler.example'),
         withEndpoint('pathlabeler', 'https://labeler.example/api'),
         withEndpoint('querylabeler', 'https://labeler.example/?a=1'),
+        withEndpoint('portlabeler', 'https://labeler.example:8443'),
+        withEndpoint('addresslabeler', 'https://203.0.113.7'),
+        withEndpoint('onelabellabeler', 'https://labeler'),
         withEndpoint('notaurllabeler', 'labeler.example'),
+        webCase(
+          'gone.example',
+          answer(
+            {
+              id: 'did:web:gone.example',
+              service: [
+                {
+                  id: '#atproto_labeler',
+                  type: 'AtprotoLabeler',
+                  serviceEndpoint: 'https://labeler.example'
+                }
+              ]
+            },
+            { statusCode: 404 }
+          )
+        ),
         webCase(
           'mismatch.example',
           answer({
@@ -978,15 +1068,21 @@ describe('PDS service proxy', () => {
       }
     })
 
-    it('answers 400 when the service’s own address is refused as unsafe, and 502 when it cannot be reached', async () => {
+    it('answers one 400 for an address it does not call and a name that does not resolve, and 502 for a service it cannot reach', async () => {
       const { token } = await signIn('proxy-outside-unsafe')
-      for (const [name, failure, status, error] of [
-        ['privateaddresslabeler', unsafeUrlError(), 400, 'InvalidRequest'],
+      const dnsError = (code: string) =>
+        Object.assign(new Error(`getaddrinfo ${code}`), { code })
+      const answers: unknown[] = []
+      for (const [name, failure, status] of [
+        ['privateaddresslabeler', unsafeUrlError(), 400],
+        ['nonamelabeler', dnsError('ENOTFOUND'), 400],
+        ['dnsdownlabeler', dnsError('EAI_AGAIN'), 400],
         [
           'downlabeler',
-          new Error('connect ECONNREFUSED'),
-          502,
-          'UpstreamFailure'
+          Object.assign(new Error('connect ECONNREFUSED'), {
+            code: 'ECONNREFUSED'
+          }),
+          502
         ]
       ] as const) {
         const did = plcDid(name)
@@ -1000,8 +1096,65 @@ describe('PDS service proxy', () => {
         })
         const res = await send(REPORT, token, `${did}#atproto_labeler`)
         expect([name, res.status]).toEqual([name, status])
-        expect((await res.json()).error).toBe(error)
+        answers.push(await res.json())
       }
+      // Nothing in the answer tells a private address from a name that does
+      // not exist.
+      expect(answers[0]).toMatchObject({ error: 'InvalidRequest' })
+      expect(answers[1]).toEqual(answers[0])
+      expect(answers[2]).toEqual(answers[0])
+      expect(answers[3]).toMatchObject({ error: 'UpstreamFailure' })
+    })
+
+    it('spends a small budget on address lookups and answers 429 once it is gone', async () => {
+      const { token } = await signIn('proxy-outside-budget')
+      const known = 'did:web:budget-known.example'
+      vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) =>
+        url === 'https://budget-known.example/.well-known/did.json'
+          ? answer({
+              id: known,
+              service: [
+                {
+                  id: '#atproto_labeler',
+                  type: 'AtprotoLabeler',
+                  serviceEndpoint: 'https://budget-known.example'
+                }
+              ]
+            })
+          : url.endsWith('/.well-known/did.json')
+            ? answer('not found', { statusCode: 404 })
+            : answer({ ok: true })
+      )
+
+      expect(
+        (await send(REPORT, token, `${known}#atproto_labeler`)).status
+      ).toBe(200)
+      for (let index = 1; index < PDS_OUTSIDE_LOOKUP_RATE_LIMIT; index += 1) {
+        const res = await send(
+          REPORT,
+          token,
+          `did:web:budget-${index}.example#atproto_labeler`
+        )
+        expect([index, res.status]).toEqual([index, 400])
+      }
+      const lookups = () =>
+        fetchCalls().filter(({ url }) => url.endsWith('/.well-known/did.json'))
+      expect(lookups()).toHaveLength(PDS_OUTSIDE_LOOKUP_RATE_LIMIT)
+
+      const over = await send(
+        REPORT,
+        token,
+        'did:web:budget-over.example#atproto_labeler'
+      )
+      expect(over.status).toBe(429)
+      expect((await over.json()).error).toBe('RateLimitExceeded')
+      expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0)
+      expect(lookups()).toHaveLength(PDS_OUTSIDE_LOOKUP_RATE_LIMIT)
+
+      // An address already remembered costs no lookup.
+      expect(
+        (await send(REPORT, token, `${known}#atproto_labeler`)).status
+      ).toBe(200)
     })
 
     it('does not look a service that could not be found up again straight away', async () => {

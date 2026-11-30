@@ -10,6 +10,7 @@ import {
   getBlueskyModerationUrl
 } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
+import type { RateLimitConsumeResult } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -32,9 +33,16 @@ import {
 } from './errors'
 import { isPdsClientSignInEnabled } from './hostingPolicy'
 import { loadPdsSigningKey } from './keys'
-import { resolveOutsideServiceOrigin } from './outsideService'
+import {
+  OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
+  OUTSIDE_SERVICE_TIMEOUT_MS,
+  resolveOutsideServiceOrigin
+} from './outsideService'
 import { handlePublicReadXrpc } from './publicRead'
-import { consumePdsProxyRateLimit } from './rateLimit'
+import {
+  consumePdsOutsideLookupRateLimit,
+  consumePdsProxyRateLimit
+} from './rateLimit'
 import { resolvePdsRepoDidForDomain } from './reads'
 import { fetchAtprotoService } from './serviceAuth'
 import {
@@ -76,19 +84,24 @@ const isAppHeader = (name: string): boolean =>
   name.startsWith('x-atproto-') || name === 'x-bsky-topics'
 
 // What a labeler or a feed generator the app names may be sent, by the
-// service id in `atproto-proxy`: reports and label appeals, and feed feedback.
-const OUTSIDE_SERVICE_NSIDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+// service id in `atproto-proxy`, each with the HTTP method its lexicon gives
+// it: a report, reading a report or an actioned subject back from the labeler
+// that handled it and appealing there, and feed feedback.
+const OUTSIDE_SERVICE_NSIDS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, 'GET' | 'POST'>
+> = new Map([
   [
-    [
-      'atproto_labeler',
-      new Set([
-        'com.atproto.moderation.createReport',
-        'tools.ozone.inbox.appealActionedSubject'
-      ])
-    ],
-    ['bsky_fg', new Set(['app.bsky.feed.sendInteractions'])]
-  ]
-)
+    'atproto_labeler',
+    new Map([
+      ['com.atproto.moderation.createReport', 'POST'],
+      ['tools.ozone.inbox.getReport', 'GET'],
+      ['tools.ozone.inbox.getActionedSubject', 'GET'],
+      ['tools.ozone.inbox.appealActionedSubject', 'POST']
+    ])
+  ],
+  ['bsky_fg', new Map([['app.bsky.feed.sendInteractions', 'POST']])]
+])
 
 // The AppView's notification service, which the official app addresses its
 // push registration to. It has the AppView's DID and address.
@@ -232,16 +245,26 @@ const upstreamFailure = (isHead: boolean) =>
     isHead
   })
 
-const isUnsafeRemoteUrlError = (error: unknown): boolean =>
-  (error as { code?: unknown } | null)?.code === 'ERR_UNSAFE_REMOTE_URL'
+// An address `safeRemoteFetch` refuses to call, or a name that does not
+// resolve: nothing was sent either way.
+const isUncallableAddressError = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return (
+    code === 'ERR_UNSAFE_REMOTE_URL' ||
+    code === 'ENOTFOUND' ||
+    (typeof code === 'string' && code.startsWith('EAI_'))
+  )
+}
 
 /**
  * Forwards the XRPC call `nsid` to `origin` and answers with what it answered:
  * its status, body and the allowed headers. `auth` adds a service-auth token
  * for the method; a transport or SSRF refusal answers 502 `UpstreamFailure`.
  * `outside` marks a service the app named (`PdsProxyService.outside`): it gets
- * none of the app's own headers, and an address `safeRemoteFetch` refuses to
- * call is the app's bad request, 400.
+ * none of the app's own headers and the smaller limits of `outsideService.ts`,
+ * and an address this server cannot call is the app's bad request, 400, the
+ * same for a refused address and a name that does not resolve, so the answer
+ * does not tell which names exist on this server's own network.
  */
 export const forwardPdsXrpc = async ({
   req,
@@ -251,7 +274,7 @@ export const forwardPdsXrpc = async ({
   search,
   bodyBytes,
   auth,
-  outside = false,
+  outside,
   isHead
 }: {
   req: Request
@@ -267,7 +290,7 @@ export const forwardPdsXrpc = async ({
     aud: string
     lxm: string
   }
-  outside?: boolean
+  outside: boolean
   isHead: boolean
 }): Promise<Response> => {
   const headers: Record<string, string> = {}
@@ -292,18 +315,23 @@ export const forwardPdsXrpc = async ({
       headers,
       ...(bodyBytes !== undefined ? { bodyBytes } : {}),
       ...(auth ? { auth } : {}),
-      maxBodyBytes: PDS_PROXY_MAX_RESPONSE_BYTES,
-      timeoutInMilliseconds: PDS_PROXY_TIMEOUT_MS
+      maxBodyBytes: outside
+        ? OUTSIDE_SERVICE_MAX_RESPONSE_BYTES
+        : PDS_PROXY_MAX_RESPONSE_BYTES,
+      timeoutInMilliseconds: outside
+        ? OUTSIDE_SERVICE_TIMEOUT_MS
+        : PDS_PROXY_TIMEOUT_MS
     })
   } catch (error) {
-    logger.warn({
+    // An outside service failing is the app's choice of service, and any
+    // account can cause it: not a warning.
+    logger[outside ? 'info' : 'warn']({
       message: 'Bluesky app call to an upstream service failed',
       nsid,
       origin,
       err: toLoggableError(error)
     })
-    // Refused before any connection: the service was never contacted.
-    if (outside && isUnsafeRemoteUrlError(error)) {
+    if (outside && isUncallableAddressError(error)) {
       return invalidRequest(
         'That service has an address this server does not call',
         isHead
@@ -389,15 +417,20 @@ const consumeLimit = async (
  * The service this call goes to: the configured one when `atproto-proxy` is
  * absent or names it; the AppView for a push method addressed to its
  * notification service; or the labeler or feed generator the header names, for
- * the methods `OUTSIDE_SERVICE_NSIDS` lists. Any other header value is
- * `refused`, and an outside service whose address cannot be read is
- * `unresolved`.
+ * the methods `OUTSIDE_SERVICE_NSIDS` lists, each by its own HTTP method. Any
+ * other header value is `refused`, an outside service whose address cannot be
+ * read is `unresolved`, and `spendLookup`'s refusal comes back when the
+ * address had to be looked up and the account's lookups are spent.
  */
 const resolveProxyTarget = async (
   nsid: string,
+  method: 'GET' | 'POST',
   configured: PdsProxyService,
-  proxyHeader: string | null
-): Promise<PdsProxyService | 'refused' | 'unresolved'> => {
+  proxyHeader: string | null,
+  spendLookup: () => Promise<RateLimitConsumeResult>
+): Promise<
+  PdsProxyService | 'refused' | 'unresolved' | RateLimitConsumeResult
+> => {
   const named = proxyHeader?.trim()
   if (named === undefined || named === configured.ref) return configured
 
@@ -409,13 +442,15 @@ const resolveProxyTarget = async (
     const appView = getPdsAppViewService()
     return did === appView.did ? appView : 'refused'
   }
-  if (!OUTSIDE_SERVICE_NSIDS.get(serviceId)?.has(nsid) || !isValidDid(did)) {
+  if (OUTSIDE_SERVICE_NSIDS.get(serviceId)?.get(nsid) !== method) {
     return 'refused'
   }
-  const origin = await resolveOutsideServiceOrigin(did, serviceId)
-  return origin
-    ? { ref: named, did, origin, privileged: false, outside: true }
-    : 'unresolved'
+  // Which DIDs can be looked up at all is `resolveOutsideServiceOrigin`'s rule.
+  const found = await resolveOutsideServiceOrigin(did, serviceId, spendLookup)
+  if (found === null) return 'unresolved'
+  return typeof found === 'string'
+    ? { ref: named, did, origin: found, privileged: false, outside: true }
+    : found
 }
 
 // The proxy for a session whose budget is already spent for this call.
@@ -427,14 +462,17 @@ const proxyForSession = async (
   const configured = getPdsProxyService(nsid)
   if (!configured) return xrpcMethodNotImplementedResponse(isHead)
 
+  const method = req.method === 'POST' ? 'POST' : 'GET'
   const target = await resolveProxyTarget(
     nsid,
+    method,
     configured,
-    req.headers.get('atproto-proxy')
+    req.headers.get('atproto-proxy'),
+    () => consumePdsOutsideLookupRateLimit(database, session.did)
   )
   if (target === 'refused') {
     return invalidRequest(
-      `${nsid} can only be sent to ${configured.ref} through this server`,
+      `atproto-proxy names a service this server does not send ${nsid} to`,
       isHead
     )
   }
@@ -443,6 +481,9 @@ const proxyForSession = async (
       'The address of that service could not be read from its DID document',
       isHead
     )
+  }
+  if ('retryAfterSeconds' in target) {
+    return xrpcRateLimitExceededResponse(target.retryAfterSeconds, isHead)
   }
   // The live app password's setting, never the token's scope claim.
   if (target.privileged && !session.privileged) {
@@ -454,7 +495,6 @@ const proxyForSession = async (
     })
   }
 
-  const method = req.method === 'POST' ? 'POST' : 'GET'
   let bodyBytes: Uint8Array | undefined
   if (method === 'POST') {
     const body = await readPdsRequestBody(req)
@@ -494,10 +534,10 @@ const proxyForSession = async (
 /**
  * The `proxy` category: `app.bsky.*` to the AppView, `chat.bsky.*` to the chat
  * service (privileged app passwords only), `createReport` and the moderation
- * inbox to the moderation service, and reports, label appeals and feed
- * feedback to the labeler or feed generator the app names, each with a
- * 60-second service-auth token for the method. The account's budget is spent
- * before the body is read or anything is checked.
+ * inbox to the moderation service, and the methods of `OUTSIDE_SERVICE_NSIDS`
+ * to the labeler or feed generator the app names, each with a 60-second
+ * service-auth token for the method. The account's budget is spent before the
+ * body is read or anything is checked.
  */
 export const handleServiceProxy: PdsXrpcHandler = async (context) => {
   const { isHead } = context
