@@ -1227,6 +1227,29 @@ describe('PDS service proxy', () => {
       )
       expect(page.headers.get('x-content-type-options')).toBe('nosniff')
 
+      // JSON is that exact type, in any case: a near miss is a download, and
+      // so is a body that comes with no type at all.
+      for (const [type, expected] of [
+        ['application/jsonp', 'application/octet-stream'],
+        ['application/json-seq', 'application/octet-stream'],
+        ['Application/JSON; charset=utf-8', 'Application/JSON; charset=utf-8']
+      ] as const) {
+        const typed = await answered(
+          answer('{"ok":true}', { headers: { 'content-type': type } })
+        )
+        expect([type, typed.headers.get('content-type')]).toEqual([
+          type,
+          expected
+        ])
+      }
+      const untyped = await answered(answer('{"ok":true}', { headers: {} }))
+      expect(untyped.headers.get('content-type')).toBe(
+        'application/octet-stream'
+      )
+      expect(untyped.headers.get('content-security-policy')).toContain(
+        "default-src 'none'"
+      )
+
       // Its answer carries no rev or labeler header: those are for Bluesky's
       // own services to set.
       const withHeaders = await answered(
