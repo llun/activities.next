@@ -76,7 +76,10 @@ const syncFolderQuery = (view: string) => {
   if (view === ALL_BOOKMARKS) url.searchParams.delete('folder')
   else url.searchParams.set('folder', view)
   if (url.href !== window.location.href) {
-    window.history.replaceState(window.history.state, '', url)
+    // A null state, never `history.state`: Next takes a state carrying its
+    // own marker for its own write and leaves the router on the old address,
+    // which the next `router.refresh()` then puts back.
+    window.history.replaceState(null, '', url)
   }
 }
 
@@ -286,8 +289,12 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
 
   // `?folder=` named a folder the server did not find (deleted, or not the
   // viewer's), so the page opened All bookmarks: drop the dead parameter.
+  // Only while All bookmarks is on screen: a refresh renders the page again
+  // for the current address, and its answer must not strip an open folder's.
   useEffect(() => {
-    if (initialFolder === ALL_BOOKMARKS) syncFolderQuery(ALL_BOOKMARKS)
+    if (initialFolder === ALL_BOOKMARKS && viewRef.current === ALL_BOOKMARKS) {
+      syncFolderQuery(ALL_BOOKMARKS)
+    }
   }, [initialFolder])
 
   const onFolderDeleted = useCallback(

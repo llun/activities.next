@@ -78,8 +78,11 @@ const stripShareParams = () => {
   }
   url.searchParams.delete(SHARE_PARAM)
   url.searchParams.delete(SHARE_UNAVAILABLE_PARAM)
+  // A null state, never `history.state`: Next takes a state carrying its own
+  // marker for its own write and leaves the router on the address with the
+  // parameters, which the next `router.refresh()` then puts back.
   window.history.replaceState(
-    window.history.state,
+    null,
     '',
     `${url.pathname}${url.search}${url.hash}`
   )
