@@ -381,7 +381,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
             )}
           </div>
           {/* Signed out, the menu ends this title row as it does the
-                signed-in header's. */}
+              signed-in header's. */}
           {networkMenu}
         </div>
       )}

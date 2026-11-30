@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { redirect } from 'next/navigation'
 
 import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
@@ -228,10 +228,13 @@ describe('FollowListPage on a merged profile', () => {
   it('shows a profile without a merge row as before and ignores network', async () => {
     mockDatabase.getBlueskyOwnerActorId.mockResolvedValue(MAYA_ID)
     mockDatabase.getActorsFromIds.mockResolvedValue([])
-    await renderPage('@maya@example.com', { network: 'bluesky' })
-    expect(
-      screen.queryByRole('navigation', { name: 'Show this profile on' })
-    ).not.toBeInTheDocument()
+    const { container } = await renderPage('@maya@example.com', {
+      network: 'bluesky'
+    })
+    // The menu is lazy: let a pending chunk settle before calling it absent,
+    // and count its placeholder as the menu too.
+    await act(async () => {})
+    expect(container.querySelector('nav, .skeleton')).toBeNull()
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
   })

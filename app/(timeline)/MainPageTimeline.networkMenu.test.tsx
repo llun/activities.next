@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 
 import { MainPageTimeline } from './MainPageTimeline'
@@ -73,12 +73,15 @@ describe('MainPageTimeline network menu', () => {
     resetIntersectionObserver()
   })
 
-  it('has no network choice without a linked Bluesky account', () => {
+  it('has no network choice without a linked Bluesky account', async () => {
     renderTimeline({})
+    // The menu is lazy: let a pending chunk settle before calling it absent,
+    // and count its placeholder as the menu too.
+    await act(async () => {})
 
     expect(
-      within(screen.getByTestId('header-actions')).queryByRole('navigation')
-    ).not.toBeInTheDocument()
+      screen.getByTestId('header-actions').querySelector('nav, .skeleton')
+    ).toBeNull()
     expect(
       screen.getByRole('button', { name: 'Refresh timeline' })
     ).toBeInTheDocument()
