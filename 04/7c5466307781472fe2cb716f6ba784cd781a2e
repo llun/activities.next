@@ -1,0 +1,35 @@
+app/(timeline)/bookmarks/BookmarksTimeline.test.tsx
+  s_2cc59b64811c90::t_7ff346dac2d99d 42-43
+app/(timeline)/bookmarks/BookmarksTimeline.folders.test.tsx
+  s_2cc59b64811c90::t_7ff346dac2d99d 46-48,50-51,112-125,157-168,184,462-553
+  s_2cc59b64811c90::t_27fe1b173f12c4 139-140,143-152
+  s_a333d176232144::t_a4ff427be242b8 554
+app/(timeline)/bookmarks/BookmarksTimeline.tsx
+  s_2cc59b64811c90::t_d63a3231209f8d 4-12,94-103,308-326
+docs/architecture.md
+  s_2cc59b64811c90::t_9cea87d01e859b 1635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "047c5466307781472fe2cb716f6ba784cd781a2e",
+  "prompts": {},
+  "sessions": {
+    "s_2cc59b64811c90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a729450-da2a-40a0-aa3e-477ae01e68a9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_a333d176232144": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a77bcb-e78e-46db-b4f9-f3967883aa32",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
