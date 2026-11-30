@@ -1,0 +1,100 @@
+AGENTS.md
+  s_f193227df3df34::t_230978ad81ca58 147
+app/(timeline)/account/email/page.tsx
+  s_f193227df3df34::t_a3f3ce02d03fac 95
+  s_3dfde283ec7d2b::t_54912ddac38c6a 5,50-52,93-94,96-99
+app/(timeline)/account/ChangeBirthDateForm.test.tsx
+  s_33139f8fbff227::t_bbf9a8e59a31de 1-97
+app/(timeline)/account/ChangeBirthDateForm.tsx
+  s_3dfde283ec7d2b::t_bc1d716e973e9b 1-81
+app/(timeline)/account/email/page.test.tsx
+  s_ba3926a61377ed::t_06a7b731ee351f 10,13-15,51,79-91
+app/(timeline)/account/sections.tsx
+  s_3dfde283ec7d2b::t_d9f685cdfc69b4 29
+app/(timeline)/settings/networks/HostedBlueskyForm.test.tsx
+  s_33139f8fbff227::t_79c6b31f58f612 114-140
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_3dfde283ec7d2b::t_680c22eeca4ad0 4,104-105,113-114,790-798
+app/(timeline)/settings/networks/page.test.tsx
+  s_33139f8fbff227::t_760dfff4ca5fd9 69,78,165-196
+app/(timeline)/settings/networks/page.tsx
+  s_3dfde283ec7d2b::t_712135ca73f9a4 33-36,90
+app/api/v1/accounts/birthdate/route.test.ts
+  s_33139f8fbff227::t_371f12428b353f 1-138
+app/api/v1/accounts/birthdate/route.ts
+  s_33139f8fbff227::t_56b74e4e72bad9 1-72
+docs/architecture.md
+  s_33139f8fbff227::t_0a13870805344c 1819
+docs/mastodon-api-compatibility.md
+  s_33139f8fbff227::t_b5828ddec80d3a 1536
+lib/client/accountSettings.ts
+  s_33139f8fbff227::t_fe3a38de2d415c 95-119
+lib/database/domains/account/accountQueries.test.ts
+  s_33139f8fbff227::t_4521076d7d0cad 705-749
+lib/database/domains/account/accounts.ts
+  s_33139f8fbff227::t_d74da1895144a2 7,15,512-536
+lib/database/domains/account/queries.ts
+  s_33139f8fbff227::t_933fbce6e14f08 4,12,61-63
+lib/database/domains/account/types.ts
+  s_33139f8fbff227::t_89c144aa80b9f5 167-174,238-239
+lib/database/kysely/db.ts
+  s_33139f8fbff227::t_c64095c35daa76 122
+lib/services/pds/accountXrpc.test.ts
+  s_3dfde283ec7d2b::t_c231afef2992f8 375-436
+lib/services/pds/accountXrpc.ts
+  s_ba3926a61377ed::t_658796b5012fc9 5,107-131,155,158-161,170-171,222-226
+lib/utils/birthDate.test.ts
+  s_3dfde283ec7d2b::t_0e3350bcf06207 1-106
+lib/utils/birthDate.ts
+  s_33139f8fbff227::t_9715169121af81 1-86
+migrations/20261130140638_add_account_birth_date.ts
+  s_33139f8fbff227::t_c0b3bf1f1cfc23 1-26
+migrations/index.ts
+  s_33139f8fbff227::t_00894c19ca7e07 45,100-101
+migrations/names.ts
+  s_33139f8fbff227::t_b759b028428140 45-46
+migrations/schema.sql
+  s_33139f8fbff227::t_f45d4fbee7706b 118-119
+migrations/schema.sqlite.sql
+  s_33139f8fbff227::t_a22d5aff972459 275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "172422c419a9eca510aa385eb8114f6ba1c62ef5",
+  "prompts": {},
+  "sessions": {
+    "s_33139f8fbff227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee96dcfe-8efa-42a2-a050-05d4d17f11fd",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_3dfde283ec7d2b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a4d26b61-2905-4cde-8e86-0d64ee4e3f70",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_ba3926a61377ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5b6fb62e-25f2-4678-bdef-01043a682239",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
