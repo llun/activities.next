@@ -130,6 +130,25 @@ describe('PDS XRPC dispatch table', () => {
     }
   })
 
+  it('routes the moderation inbox to the proxy handler and leaves the rest of tools.ozone unanswered', () => {
+    for (const [method, nsid] of [
+      ['GET', 'tools.ozone.inbox.listReports'],
+      ['POST', 'tools.ozone.inbox.appealActionedSubject']
+    ] as const) {
+      const entry = getPdsXrpcDispatchEntry(method, nsid)
+      expect(entry?.category).toBe('proxy')
+      expect(entry?.handler).toBe(handleServiceProxy)
+    }
+    for (const nsid of [
+      'tools.ozone.moderation.emitEvent',
+      'tools.ozone.team.listMembers',
+      'tools.ozone.inboxes.listReports'
+    ]) {
+      expect(getPdsXrpcDispatchEntry('GET', nsid)).toBeNull()
+      expect(getPdsXrpcDispatchEntry('POST', nsid)).toBeNull()
+    }
+  })
+
   it('prefers an exact entry over the proxy namespace', () => {
     expect(
       getPdsXrpcDispatchEntry('GET', 'app.bsky.actor.getPreferences')?.category

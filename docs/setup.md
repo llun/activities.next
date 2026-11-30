@@ -440,7 +440,7 @@ Losing it means this server can no longer update the DIDs it hosts; the owner's 
 - `ACTIVITIES_BLUESKY_PLC_DIRECTORY_URL` is the PLC directory the PDS submits `did:plc` operations to (an https origin with no path, query, fragment or credentials; default `https://plc.directory`).
 - `ACTIVITIES_BLUESKY_APPVIEW_URL` and `ACTIVITIES_BLUESKY_APPVIEW_DID` are the AppView a hosted account's `app.bsky.*` calls go to (default `https://api.bsky.app` and `did:web:api.bsky.app#bsky_appview`). Set both together: another AppView refuses tokens addressed to Bluesky's.
 - `ACTIVITIES_BLUESKY_CHAT_URL` and `ACTIVITIES_BLUESKY_CHAT_DID` are the chat service a signed-in app's direct messages go to (default `https://api.bsky.chat` and `did:web:api.bsky.chat#bsky_chat`).
-- `ACTIVITIES_BLUESKY_MODERATION_URL` and `ACTIVITIES_BLUESKY_MODERATION_DID` are the moderation service an app's reports go to (default `https://mod.bsky.app` and `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler`).
+- `ACTIVITIES_BLUESKY_MODERATION_URL` and `ACTIVITIES_BLUESKY_MODERATION_DID` are the moderation service an app's reports and moderation inbox go to (default `https://mod.bsky.app` and `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler`); a report or label appeal the app addresses to another labeler goes to that labeler instead.
 - `ACTIVITIES_BLUESKY_VIDEO_DID` is the video service an app may get an upload token for (default `did:web:video.bsky.app`).
 
 These are the only services apps reach through the PDS. Each URL is an https origin with no path, query, fragment or credentials; an invalid value warns once and uses the default. Set each URL together with its DID (an overridden URL without its DID warns once), or leave both unset to use Bluesky's.
