@@ -549,7 +549,7 @@ describe('PostBox Bluesky cross-post chip', () => {
 
     const chip = await screen.findByRole('button', { name: CHIP })
     expect(chip).toHaveAttribute('type', 'button')
-    expect(chip).toHaveAttribute('aria-pressed', 'true')
+    expect(chip).toBeEnabled()
     // Its narrow form is a container query on the footer row.
     expect(chip.closest('[class~="@container"]')).not.toBeNull()
   })
@@ -594,6 +594,27 @@ describe('PostBox Bluesky cross-post chip', () => {
     await renderPostBox()
     expect(await screen.findByRole('button', { name: CHIP })).toBeVisible()
     await chooseVisibility(/unlisted/i)
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('cannot be pressed while the post is being sent', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    // A send that never settles: the composer stays in its posting state.
+    createNoteMock.mockReturnValue(new Promise(() => undefined))
+    await renderPostBox()
+    type('hello')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: CHIP })).toBeDisabled()
+    )
+  })
+
+  it('is not shown while editing a post', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox({ editStatus })
 
     expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
   })

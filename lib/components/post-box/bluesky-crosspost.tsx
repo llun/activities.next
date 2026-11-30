@@ -164,12 +164,13 @@ export const BlueskyCrosspostChip: FC<{
 }> = ({ onTurnOff, disabled }) => (
   <button
     type="button"
-    aria-pressed="true"
-    aria-label="Also on Bluesky. Turn off for this post"
-    title="Also on Bluesky. Press to turn off for this post."
+    // An action, not a toggle: pressing it removes it, so it has no state to
+    // announce, and its name says what the press does.
+    aria-label={`${BLUESKY_CROSSPOST_CHIP_LABEL}. Turn off for this post`}
+    title={`${BLUESKY_CROSSPOST_CHIP_LABEL}. Press to turn off for this post.`}
     disabled={disabled}
     onClick={onTurnOff}
-    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] disabled:cursor-not-allowed disabled:opacity-50 @max-[23.5rem]:w-8 @max-[23.5rem]:justify-center @max-[23.5rem]:px-0"
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] disabled:cursor-not-allowed disabled:opacity-50 @max-[23.5rem]:w-8 @max-[23.5rem]:justify-center @max-[23.5rem]:px-0"
   >
     <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
     <span className="@max-[23.5rem]:sr-only">
