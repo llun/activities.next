@@ -56,8 +56,12 @@ export const getSafePdsBlobContentHeaders = (
   }
 }
 
-// RFC 9110 `token`, the only shape a header name has.
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+// One entry of a header-name list: an RFC 9110 `token` (the only shape a
+// header name has) between optional whitespace, which is only SP and HTAB
+// (`trim()` would also strip U+00A0 and pass a malformed list). Anchored at
+// both ends so a long run of spaces is scanned once, not once per space.
+const HEADER_LIST_ENTRY_PATTERN = /^[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+)[ \t]*$/
+const EMPTY_LIST_ENTRY_PATTERN = /^[ \t]*$/
 
 /**
  * `Access-Control-Allow-Headers` for a preflight: the header names it asks for
@@ -73,12 +77,9 @@ const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 const getPreflightAllowHeaders = (requestHeaders: Headers): string => {
   const names = (requestHeaders.get('access-control-request-headers') ?? '')
     .split(',')
-    // Only SP and HTAB, HTTP's optional whitespace: `trim()` would also strip
-    // U+00A0, which a header value can carry, and pass a malformed list.
-    .map((name) => name.replace(/^[ \t]+|[ \t]+$/g, ''))
-    .filter(Boolean)
-  return names.length > 0 &&
-    names.every((name) => HEADER_NAME_PATTERN.test(name))
+    .filter((entry) => !EMPTY_LIST_ENTRY_PATTERN.test(entry))
+    .map((entry) => HEADER_LIST_ENTRY_PATTERN.exec(entry)?.[1])
+  return names.length > 0 && names.every((name) => name !== undefined)
     ? names.join(', ')
     : XRPC_CORS_ALLOW_HEADERS
 }
