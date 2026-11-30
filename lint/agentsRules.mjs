@@ -365,8 +365,9 @@ const isBuiltPathExpression = (rawNode, sourceCode, depth = 0) => {
 
 const HISTORY_WRITERS = new Set(['replaceState', 'pushState'])
 
-// The objects Next's patched `history` hangs off.
-const HISTORY_OWNERS = new Set(['window', 'globalThis'])
+// The names of the object Next's patched `history` hangs off. An alias of it
+// (`const w = window`) is not followed, and `window.parent` is another window.
+const HISTORY_OWNERS = new Set(['window', 'globalThis', 'self'])
 
 const isHistoryOwner = (rawNode) => {
   const node = unwrapWrappers(rawNode)
@@ -375,8 +376,8 @@ const isHistoryOwner = (rawNode) => {
 
 /**
  * Whether an expression evaluates to the browser's History object: the global
- * `history`, `window.history` / `globalThis.history`, or a variable declared
- * or destructured from one of those. A binding that only has the name — a
+ * `history`, `window.history` (or `globalThis`, `self`), or a variable
+ * declared or destructured from one of those. A binding that only has the name — a
  * parameter, a router's own history object — is someone else's.
  */
 const isHistoryExpression = (rawNode, sourceCode, depth = 0) => {
