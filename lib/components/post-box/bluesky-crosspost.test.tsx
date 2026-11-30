@@ -25,16 +25,22 @@ describe('BlueskyCrosspostToggle', () => {
     expect(toggle()).toHaveAttribute('type', 'button')
   })
 
-  it('fills the butterfly only while on, so the state is not colour alone', () => {
+  it('is a muted outline when off and a filled butterfly on the orange tint when on', () => {
     const { rerender } = render(
       <BlueskyCrosspostToggle checked={false} onToggle={vi.fn()} />
     )
     const icon = () => toggle().querySelector('.lucide-bluesky')
     expect(icon()).toBeInTheDocument()
     expect(icon()).not.toHaveClass('fill-current')
+    expect(toggle()).toHaveClass('text-muted-foreground')
+    expect(toggle()).not.toHaveClass('bg-primary/10')
+    expect(toggle()).not.toHaveClass('opacity-50')
 
     rerender(<BlueskyCrosspostToggle checked onToggle={vi.fn()} />)
+    // Filled as well as tinted, so the state is not colour alone.
     expect(icon()).toHaveClass('fill-current')
+    expect(toggle()).toHaveClass('bg-primary/10', 'text-primary')
+    expect(toggle()).not.toHaveClass('text-muted-foreground')
   })
 
   it('asks to be toggled once per press', () => {
@@ -63,7 +69,19 @@ describe('BlueskyCrosspostToggle', () => {
     expect(toggle().querySelector('.lucide-bluesky')).not.toHaveClass(
       'fill-current'
     )
-    expect(toggle()).toHaveAccessibleDescription(REASON)
+    // Greyed out: the off look, dimmed, and not offered as pressable.
+    expect(toggle()).toHaveClass(
+      'text-muted-foreground',
+      'opacity-50',
+      'cursor-not-allowed'
+    )
+    expect(toggle()).not.toHaveClass('bg-primary/10')
+    // The description is hidden text of its own, linked by id: `title` alone
+    // would also satisfy toHaveAccessibleDescription, and a screen reader does
+    // not reliably read it.
+    const description = screen.getByText(REASON)
+    expect(description).toHaveClass('sr-only')
+    expect(toggle()).toHaveAttribute('aria-describedby', description.id)
     expect(toggle()).toHaveAttribute('title', REASON)
 
     fireEvent.click(toggle())

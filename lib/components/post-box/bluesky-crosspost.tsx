@@ -76,8 +76,8 @@ export const isBlueskyCrosspostCut = ({
 }
 
 /**
- * The composers' "Also post to Bluesky" tool button, the one control for it:
- * an outlined butterfly when off, filled on the orange tint when on. A post
+ * The composers' "Also post to Bluesky" tool button: an outlined butterfly
+ * when off, filled on the orange tint when on. A post
  * that cannot go to Bluesky (`disabledReason`) keeps the button in place,
  * dimmed and focusable (`aria-disabled`), so hover and focus still reach the
  * reason: its tooltip and its description.

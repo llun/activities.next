@@ -890,6 +890,61 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('cannot be pressed while the reply is being sent', async () => {
+    setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
+    // A send that never settles: the box stays in its posting state.
+    vi.mocked(createNote).mockReturnValue(new Promise(() => undefined))
+
+    render(
+      <InstanceLimitsProvider maxStatusCharacters={5000}>
+        <StatusReplyBox
+          profile={viewerProfile}
+          replyStatus={ownPublicStatus}
+          onCancel={vi.fn()}
+          onPostCreated={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'On its way' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Also post to Bluesky' })
+      ).toBeDisabled()
+    )
+  })
+
+  it('puts the toggle after the media button, before the counter and Post', () => {
+    setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
+
+    render(
+      <InstanceLimitsProvider maxStatusCharacters={5000}>
+        <StatusReplyBox
+          profile={viewerProfile}
+          replyStatus={ownPublicStatus}
+          isMediaUploadEnabled
+          onCancel={vi.fn()}
+          onPostCreated={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+
+    const media = screen.getByRole('button', { name: /^Add media/ })
+    const toggle = screen.getByRole('button', { name: 'Also post to Bluesky' })
+    const follows = (first: HTMLElement, second: HTMLElement) =>
+      Boolean(
+        first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    expect(toggle.parentElement).toBe(media.parentElement)
+    expect(follows(media, toggle)).toBe(true)
+    expect(follows(toggle, screen.getByRole('button', { name: 'Post' }))).toBe(
+      true
+    )
+  })
+
   it('reopens a reply draft with its saved blueskyCrosspost state', async () => {
     setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
     const savedDraft: DraftRecord = {
