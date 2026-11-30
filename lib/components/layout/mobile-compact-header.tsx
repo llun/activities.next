@@ -27,9 +27,9 @@ export interface MobileCompactHeaderProps {
    */
   bottomSlot?: ReactNode
   /**
-   * Controls at the end of the bar, after the title (the home timeline's
-   * announcements icon and Refresh). Every other page keeps its actions in
-   * the content below.
+   * Controls at the end of the bar, after the title, that a page opts into
+   * through `PageHeader` (the home timeline's announcements icon, network
+   * menu and Refresh). A page's other actions stay in the content below.
    */
   actions?: ReactNode
   /**
@@ -44,9 +44,9 @@ export interface MobileCompactHeaderProps {
  * The mobile "Compact B" bar: the menu button and one truncating title —
  * no logo, subtitle, breadcrumb, unread badge or Back. Page actions, counts,
  * descriptions, filters and Back live in the content below it, except an
- * `actions` slot a page opts into (the home timeline's announcements icon and
- * Refresh). Renders only under a `MobileNavigationProvider` and only below
- * `md`.
+ * `actions` slot a page opts into (the home timeline's announcements icon,
+ * network menu and Refresh). Renders only under a `MobileNavigationProvider`
+ * and only below `md`.
  */
 export function MobileCompactHeader({
   title,
