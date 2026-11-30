@@ -1,0 +1,50 @@
+docs/environment-variables.md
+  s_6549cfd49d198f::t_85469db0ad9f3c 530-531
+docs/setup.md
+  s_6549cfd49d198f::t_7f569e33d5464e 443
+lib/services/pds/dispatch.ts
+  s_6549cfd49d198f::t_9de6bd83e26294 41-43
+  s_6549cfd49d198f::t_48ac0fdd499aeb 195-198,200-204
+lib/services/pds/dispatch.test.ts
+  s_6549cfd49d198f::t_76a9e4de8e9209 133-151
+docs/architecture.md
+  s_6549cfd49d198f::t_7f569e33d5464e 1554
+lib/services/pds/serviceProxy.test.ts
+  s_6549cfd49d198f::t_3b61b4df153701 597-876,882-963,968-1024
+  s_6549cfd49d198f::t_3b9526ce91a099 210-256,259
+  s_6549cfd49d198f::t_d24e5eda444f3c 257-258,877-881,964-967
+lib/services/pds/outsideService.ts
+  s_6549cfd49d198f::t_d24e5eda444f3c 93-97
+  s_6549cfd49d198f::t_e486799572c074 1-92,98-132
+.env.example
+  s_6549cfd49d198f::t_7ca3716978156b 293-294
+lib/services/pds/serviceProxy.ts
+  s_6549cfd49d198f::t_58e7733b5a92e0 489,496-500
+  s_6549cfd49d198f::t_dd553a03fb2e1c 305-311
+  s_6549cfd49d198f::t_3989654e4b6962 282,427-428,430-441,443
+  s_6549cfd49d198f::t_2c210f1d518fbc 51-54,60,71-95
+  s_6549cfd49d198f::t_9b9ff7c497114b 235-237,242-244,254,270,278-281
+  s_6549cfd49d198f::t_030d129ada90d1 35
+  s_6549cfd49d198f::t_220cfb6933633e 115,122-126,138
+  s_6549cfd49d198f::t_5f41f00e92b1b9 154-157,160-163
+  s_6549cfd49d198f::t_ce5524528cb7ef 388-420
+  s_6549cfd49d198f::t_aba1f87ac0d7e5 96
+docs/mastodon-api-compatibility.md
+  s_6549cfd49d198f::t_7f569e33d5464e 1537
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59108aaaec58ef38e475ef6e4b77ad382e1e1ccd",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
