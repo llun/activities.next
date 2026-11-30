@@ -39,7 +39,8 @@ vi.mock('@/lib/client', async (importOriginal) => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn()
-  })
+  }),
+  useSearchParams: () => null
 }))
 
 const currentTime = new Date('2026-04-26T10:00:00.000Z').getTime()

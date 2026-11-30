@@ -1,7 +1,15 @@
 'use client'
 
 import { Bookmark, Folder, FolderCog, FolderPlus, Inbox } from 'lucide-react'
-import { FC, useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import {
+  FC,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 
 import { getBookmarks } from '@/lib/client'
 import {
@@ -81,6 +89,16 @@ const syncFolderQuery = (view: string) => {
     // which the next `router.refresh()` then puts back.
     window.history.replaceState(null, '', url)
   }
+}
+
+// The view the address names. A folder the viewer does not have (deleted, or
+// someone else's) is All bookmarks, as the server answers it.
+const readAddressFolder = (folders: BookmarkFolderEntity[]) => {
+  const requested = new URLSearchParams(window.location.search).get('folder')
+  return requested === UNFILED_BOOKMARK_FOLDER ||
+    folders.some((folder) => folder.id === requested)
+    ? (requested as string)
+    : ALL_BOOKMARKS
 }
 
 interface BookmarksTimelineProps {
@@ -287,15 +305,25 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     [loadView, switchError]
   )
 
-  // `?folder=` named a folder the server did not find (deleted, or not the
-  // viewer's), so the page opened All bookmarks: drop the dead parameter.
-  // Only while All bookmarks is on screen: a refresh renders the page again
-  // for the current address, and its answer must not strip an open folder's.
-  useEffect(() => {
-    if (initialFolder === ALL_BOOKMARKS && viewRef.current === ALL_BOOKMARKS) {
-      syncFolderQuery(ALL_BOOKMARKS)
-    }
-  }, [initialFolder])
+  // The address names the view whenever it changes under the page (the
+  // sidebar's Bookmarks link, Back, Forward) and when the page mounts on one
+  // the router kept, where `initialFolder` can be older than the address. The
+  // view is read again, as a pick is: Back and Forward bring nothing from the
+  // server. A folder the viewer does not have opens All bookmarks and its
+  // parameter is dropped. Keyed on the address alone, so what a refresh
+  // answers never moves an open folder. Read from the address itself (the
+  // hook only says that it changed), before paint, so a kept page does not
+  // show the view it was rendered for first.
+  const addressSearch = useSearchParams()
+  const foldersRef = useRef(folders)
+  useLayoutEffect(() => {
+    foldersRef.current = folders
+  }, [folders])
+  useLayoutEffect(() => {
+    const next = readAddressFolder(foldersRef.current)
+    if (next !== viewRef.current) void loadView(next)
+    else syncFolderQuery(next)
+  }, [addressSearch, loadView])
 
   const onFolderDeleted = useCallback(
     (id: string, remaining: number) => {
