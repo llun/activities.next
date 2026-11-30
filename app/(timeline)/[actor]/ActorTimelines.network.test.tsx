@@ -107,6 +107,8 @@ describe('ActorTimelines on a merged profile', () => {
     expect(menu).toHaveTextContent(`${PATH} all posts`)
     // One row, the menu after the tabs.
     expect(tabs.nextElementSibling).toBe(menu)
+    expect(tabs.parentElement).toHaveClass('flex', 'items-center')
+    expect(tabs.parentElement?.className).not.toMatch(/flex-col|flex-wrap/)
     // Four tabs fit a phone beside the menu's icon button.
     expect(tabs.className).toMatch(/max-sm:\*:px-3/)
 
@@ -141,6 +143,9 @@ describe('ActorTimelines tab in the address', () => {
     window.history.replaceState(null, '', `${PATH}${search}`)
   const checkedTab = () => screen.getByRole('radio', { checked: true })
 
+  beforeEach(() => openAt(''))
+  afterEach(() => vi.restoreAllMocks())
+
   it('opens the tab the address names', () => {
     openAt('?network=bluesky&tab=media')
     renderProfile({ initialTab: 'media' })
@@ -174,6 +179,20 @@ describe('ActorTimelines tab in the address', () => {
     expect(checkedTab()).toHaveAccessibleName('Posts')
   })
 
+  it('opens Posts and clears the address when the open tab goes away', () => {
+    openAt('?tab=media')
+    const { rerender } = renderProfile({ initialTab: 'media' })
+    expect(checkedTab()).toHaveAccessibleName('Media')
+
+    // The last photo is gone: the profile has no Media tab any more.
+    rerender(profile({ initialTab: 'media', attachments: [] }))
+    expect(
+      screen.queryByRole('radio', { name: 'Media' })
+    ).not.toBeInTheDocument()
+    expect(checkedTab()).toHaveAccessibleName('Posts')
+    expect(window.location.search).toBe('')
+  })
+
   it('opens the tab of the address on a page the router kept from before it', () => {
     openAt('?tab=media')
     renderProfile({ initialTab: undefined })
@@ -184,6 +203,7 @@ describe('ActorTimelines tab in the address', () => {
   it('follows the address when a navigation changes it under the feed', () => {
     addressSearch.current = new URLSearchParams()
     const { rerender } = renderProfile()
+    expect(checkedTab()).toHaveAccessibleName('Posts')
     fireEvent.click(screen.getByRole('radio', { name: 'Media' }))
     expect(window.location.search).toBe('?tab=media')
 
@@ -231,7 +251,5 @@ describe('ActorTimelines tab in the address', () => {
     expect(replaceState).toHaveBeenCalledWith(null, '', expect.any(URL))
     expect(pushState).not.toHaveBeenCalled()
     expect(window.history.length).toBe(entries)
-    replaceState.mockRestore()
-    pushState.mockRestore()
   })
 })

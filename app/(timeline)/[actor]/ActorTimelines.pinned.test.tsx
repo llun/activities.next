@@ -45,12 +45,6 @@ vi.mock('@/lib/components/ui/button', async () => ({
     .MockButton
 }))
 
-// The feed opens the tab the address names, and jsdom keeps one address for
-// the whole file: start every test from the bare one.
-beforeEach(() => {
-  window.history.replaceState(null, '', '/')
-})
-
 describe('ActorTimelines pinned statuses', () => {
   const actorId = 'https://mastodon.example/users/alex'
   const pinnedPostId = 'https://mastodon.example/statuses/pinned-1'

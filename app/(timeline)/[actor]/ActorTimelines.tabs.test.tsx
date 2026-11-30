@@ -42,12 +42,6 @@ beforeAll(async () => {
   await import('./ProfileGalleryTab')
 })
 
-// The feed opens the tab the address names, and jsdom keeps one address for
-// the whole file: start every test from the bare one.
-beforeEach(() => {
-  window.history.replaceState(null, '', '/')
-})
-
 describe('ActorTimelines', () => {
   const getActorStatusesMock = getActorStatuses as jest.Mock
 
