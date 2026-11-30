@@ -1,0 +1,23 @@
+app/(timeline)/notifications/NotificationItem.test.tsx
+  s_94a66012a9de89::t_d9d05b4a91d559 767-770,773-793
+docs/mastodon-api-compatibility.md
+  s_94a66012a9de89::t_beea0ccad06a4f 1386-1387,2875-2877,2884
+lib/components/posts/actor.test.tsx
+  s_94a66012a9de89::t_123a542a44cdf0 257-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8540c41689fe78443106131e848eda226ba31ef1",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
