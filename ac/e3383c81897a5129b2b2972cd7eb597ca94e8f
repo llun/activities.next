@@ -1,0 +1,23 @@
+lib/components/post-box/bluesky-crosspost.test.tsx
+  s_94a66012a9de89::t_27ce961b4e1630 15,23-24,38-39,43-57
+lib/components/post-box/bluesky-crosspost.tsx
+  s_94a66012a9de89::t_cd1ce92fb521c9 167-170,173
+lib/components/post-box/post-box.crosspost.test.tsx
+  s_94a66012a9de89::t_200513927afeef 552,601-621
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ace3383c81897a5129b2b2972cd7eb597ca94e8f",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
