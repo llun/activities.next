@@ -2538,7 +2538,7 @@ export const PostBox: FC<Props> = ({
           onPollTypeChange={(pollType) => dispatch(setPollType(pollType))}
           onRemove={() => dispatch(setPollVisibility(false))}
         />
-        <div className="@container mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
           <div className="flex min-w-0 items-center gap-1">
             <UploadMediaButton
               isMediaUploadEnabled={isMediaUploadEnabled}

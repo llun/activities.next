@@ -550,8 +550,9 @@ describe('PostBox Bluesky cross-post chip', () => {
     const chip = await screen.findByRole('button', { name: CHIP })
     expect(chip).toHaveAttribute('type', 'button')
     expect(chip).toBeEnabled()
-    // Its narrow form is a container query on the footer row.
-    expect(chip.closest('[class~="@container"]')).not.toBeNull()
+    // The footer row is not a query container: it also holds the emoji
+    // picker's fixed backdrop, which a container would trap in older browsers.
+    expect(chip.closest('[class~="@container"]')).toBeNull()
   })
 
   it('turns cross-posting off for this post and keeps focus in the composer', async () => {

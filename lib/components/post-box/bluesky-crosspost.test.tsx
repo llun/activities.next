@@ -32,18 +32,18 @@ describe('BlueskyCrosspostChip', () => {
     expect(onTurnOff).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps its label for assistive technology when the footer is narrow', () => {
+  it('keeps its label for assistive technology on a narrow screen', () => {
     render(<BlueskyCrosspostChip onTurnOff={vi.fn()} />)
 
-    // The cloud alone below a 23.5rem footer: the label is hidden, not removed,
-    // and the button is a centred 32px square.
+    // The cloud alone below 25.5rem: the label is hidden, not removed, and the
+    // button is a centred 32px square.
     expect(screen.getByText(BLUESKY_CROSSPOST_CHIP_LABEL)).toHaveClass(
-      '@max-[23.5rem]:sr-only'
+      'max-[25.5rem]:sr-only'
     )
     expect(screen.getByRole('button')).toHaveClass(
-      '@max-[23.5rem]:w-8',
-      '@max-[23.5rem]:justify-center',
-      '@max-[23.5rem]:px-0'
+      'max-[25.5rem]:w-8',
+      'max-[25.5rem]:justify-center',
+      'max-[25.5rem]:px-0'
     )
   })
 

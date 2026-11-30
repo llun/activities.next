@@ -153,10 +153,13 @@ export const BlueskyCrosspostSwitch: FC<{
 
 /**
  * Tinted chip beside Post while a public post will also go to Bluesky; pressing
- * it turns cross-posting off for this post. Below a 23.5rem footer (the
- * composer's `@container`) it is the cloud alone: three tool buttons, the
+ * it turns cross-posting off for this post. On a screen narrower than 25.5rem
+ * (408px, a 376px footer) it is the cloud alone: three tool buttons, the
  * labelled chip, a five-digit count and Post need about 375px, and the footer
- * must not grow a second row on a phone.
+ * must not grow a second row on a phone. A screen width, not a container
+ * query: the footer row also holds the emoji picker's `fixed` backdrop, and a
+ * query container traps fixed descendants in browsers that still give it
+ * layout containment.
  */
 export const BlueskyCrosspostChip: FC<{
   onTurnOff: () => void
@@ -170,10 +173,10 @@ export const BlueskyCrosspostChip: FC<{
     title={`${BLUESKY_CROSSPOST_CHIP_LABEL}. Press to turn off for this post.`}
     disabled={disabled}
     onClick={onTurnOff}
-    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] disabled:cursor-not-allowed disabled:opacity-50 @max-[23.5rem]:w-8 @max-[23.5rem]:justify-center @max-[23.5rem]:px-0"
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] disabled:cursor-not-allowed disabled:opacity-50 max-[25.5rem]:w-8 max-[25.5rem]:justify-center max-[25.5rem]:px-0"
   >
     <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
-    <span className="@max-[23.5rem]:sr-only">
+    <span className="max-[25.5rem]:sr-only">
       {BLUESKY_CROSSPOST_CHIP_LABEL}
     </span>
   </button>
