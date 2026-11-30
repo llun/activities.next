@@ -1,0 +1,23 @@
+app/(timeline)/[actor]/ActorTimelines.network.test.tsx
+  s_82eda2e1e706f6::t_0efd51b1173b40 57-58,62,105,109,122,126,154,159,165,170
+  s_82eda2e1e706f6::t_d147d20ea2b5fb 135,137,139
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_82eda2e1e706f6::t_761c77d740f5c9 89-104
+  s_82eda2e1e706f6::t_17a2390759096a 105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ca54da9003f1225cb30d9127a6c692142a82019",
+  "prompts": {},
+  "sessions": {
+    "s_82eda2e1e706f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed5a607a-2e95-452f-975a-c7d5760e8683",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
