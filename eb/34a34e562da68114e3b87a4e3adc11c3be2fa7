@@ -1,0 +1,57 @@
+lib/components/bluesky-mark.test.tsx
+  s_d1ebcbd4fb2c15::t_345f22714f3140 18-26
+lib/components/posts/status-reply-box.bluesky.test.tsx
+  s_d1ebcbd4fb2c15::t_aabb16f7ca76d9 766
+  s_d1ebcbd4fb2c15::t_3d7653f28eaee1 828-829,834-835
+  s_d1ebcbd4fb2c15::t_5ed7c1263573f4 683
+  s_d1ebcbd4fb2c15::t_4c01435144df3f 726
+  s_d1ebcbd4fb2c15::t_848d4584938860 813
+  s_d1ebcbd4fb2c15::t_f931a6d4c5fde0 615,672,685,710,713,830,926
+  s_d1ebcbd4fb2c15::t_332c1e03cb5511 741
+  s_d1ebcbd4fb2c15::t_7ea1c18bef33eb 612,669,709,744,751,762,780,794,809,827,886,925
+lib/components/post-box/post-box.crosspost.test.tsx
+  s_d1ebcbd4fb2c15::t_8ee227f027a988 119,184-186,189,233,237-238,248,253,257,262,288,293-304,307,310,314,319,327,329,334,343,362,463,486,517,537,541-553,556,560-563,566-567,570,574-575,577-578,590,597,605
+lib/components/network-menu.tsx
+  s_d1ebcbd4fb2c15::t_3be2363838a8b9 3,5
+  s_d1ebcbd4fb2c15::t_32cb4a1e680cda 13
+lib/components/network-menu.test.tsx
+  s_d1ebcbd4fb2c15::t_ab8ce253ea2642 53-60
+lib/components/bluesky-mark.tsx
+  s_d1ebcbd4fb2c15::t_392c9d6d88336b 1,6-37,47
+lib/components/post-box/post-box.tsx
+  s_d1ebcbd4fb2c15::t_ac45c568d850e4 111,2591-2604
+  s_d1ebcbd4fb2c15::t_53747717cd8db9 297,321
+lib/components/post-box/bluesky-crosspost.test.tsx
+  s_d1ebcbd4fb2c15::t_9ac5c70b6255e7 7,9-14,17-26,28-30,32-34,36-37,40-42,44-45,48-56,58-64,66-70,73-75,77-79
+lib/components/post-box/post-options-menu.tsx
+  s_d1ebcbd4fb2c15::t_6773c8a1ced34f 136
+  s_d1ebcbd4fb2c15::t_d1bca9c34eca3d 89-112
+  s_d1ebcbd4fb2c15::t_2e652625b235f6 113-115
+lib/components/posts/status-reply-box.tsx
+  s_d1ebcbd4fb2c15::t_53747717cd8db9 130
+  s_d1ebcbd4fb2c15::t_ac45c568d850e4 40,1132
+docs/architecture.md
+  s_d1ebcbd4fb2c15::t_50d75d73caf81a 1523,1527,1814
+lib/components/posts/status-reply-box.drafts.test.tsx
+  s_d1ebcbd4fb2c15::t_4020befb06a41e 992,1029
+lib/components/post-box/bluesky-crosspost.tsx
+  s_d1ebcbd4fb2c15::t_8600ff168b863e 5-6,16,79-83,85,87,89,93-94,97-98,100-116,118-119,121,125
+docs/mastodon-api-compatibility.md
+  s_d1ebcbd4fb2c15::t_50d75d73caf81a 1386,1520,2878
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb34a34e562da68114e3b87a4e3adc11c3be2fa7",
+  "prompts": {},
+  "sessions": {
+    "s_d1ebcbd4fb2c15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "039c3ca8-751a-4659-be33-1116e33ef5b5",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
