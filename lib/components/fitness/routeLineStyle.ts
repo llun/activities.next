@@ -33,3 +33,17 @@ export const ROUTE_SELECTION_OPACITY = 0.28
 export const ROUTE_HIDDEN_COLOR = '#16a34a'
 export const ROUTE_HIDDEN_WIDTH_PX = 4
 export const ROUTE_HIDDEN_OPACITY = 0.95
+
+/**
+ * The planned route map (route planner, saved and shared routes). A stretch the
+ * router could not snap keeps the route colours but is dashed; the dash is in
+ * line widths, GL's `line-dasharray` unit. A stretch still being fetched is a
+ * thin grey line with no casing.
+ */
+export const ROUTE_DASH_PATTERN = [2, 2]
+export const ROUTE_PENDING_COLOR = '#6b7280'
+export const ROUTE_PENDING_WIDTH_PX = 2
+
+/** Waypoint markers: green start, near-black end, white vias ringed in orange. */
+export const ROUTE_MARKER_START_COLOR = '#16a34a'
+export const ROUTE_MARKER_END_COLOR = '#0a0a0a'
