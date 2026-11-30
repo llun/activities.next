@@ -38,12 +38,13 @@ export interface NavPreferencesStore extends NavPreferencesState {
     direction: -1 | 1,
     visible: ReadonlySet<NavItemId>
   ) => void
-  // Local-only reorder used while a drag is in flight; call `commit` on drop so
-  // a whole drag costs one write instead of one per row it crosses.
-  moveTo: (dragId: NavItemId, overId: NavItemId) => void
-  // Puts the order back where it was, without saving — for a drag the user
-  // abandoned after it had already moved rows on screen.
-  restoreOrder: (order: NavItemId[]) => void
+  // Puts `dragId` where `overId` is, without saving; `commit` saves. With
+  // `visible` the move is among those items only, as in `move`.
+  moveTo: (
+    dragId: NavItemId,
+    overId: NavItemId,
+    visible?: ReadonlySet<NavItemId>
+  ) => void
   commit: () => void
   reset: () => void
   saveState: NavSaveState
@@ -57,7 +58,6 @@ const defaultStore: NavPreferencesStore = {
   showItem: () => {},
   move: () => {},
   moveTo: () => {},
-  restoreOrder: () => {},
   commit: () => {},
   reset: () => {},
   saveState: 'idle',
@@ -128,8 +128,9 @@ export const NavPreferencesProvider: FC<NavPreferencesProviderProps> = ({
   }))
   const [saveState, setSaveState] = useState<NavSaveState>('idle')
 
-  // A drag fires `moveTo` many times per tick, so mutators read and write this
-  // ref rather than the state they were rendered with.
+  // A drop calls `moveTo` and `commit` back to back, before React re-renders,
+  // so mutators read and write this ref rather than the state they were
+  // rendered with.
   const stateRef = useRef(state)
 
   // Everything below is keyed on the *payload* — what actually goes over the
@@ -211,8 +212,8 @@ export const NavPreferencesProvider: FC<NavPreferencesProviderProps> = ({
     if (queued) setSaveState('saved')
   }, [])
 
-  // Applies a new state, and persists it unless this is a local step of a drag
-  // (the drop commits once) or the account already holds what this would send.
+  // Applies a new state, and persists it unless the caller saves separately
+  // (`moveTo`, then `commit`) or the account already holds what this would send.
   const apply = useCallback(
     (
       next: NavPreferencesState,
@@ -324,25 +325,18 @@ export const NavPreferencesProvider: FC<NavPreferencesProviderProps> = ({
   )
 
   const moveTo = useCallback(
-    (dragId: NavItemId, overId: NavItemId) => {
+    (
+      dragId: NavItemId,
+      overId: NavItemId,
+      visible?: ReadonlySet<NavItemId>
+    ) => {
       const { order, hidden } = stateRef.current
-      const nextOrder = moveNavItemTo(order, dragId, overId)
+      const nextOrder = moveNavItemTo(order, dragId, overId, visible)
       apply(
         {
           order: nextOrder,
           hidden: nextOrder.filter((item) => hidden.includes(item))
         },
-        { persist: false }
-      )
-    },
-    [apply]
-  )
-
-  const restoreOrder = useCallback(
-    (order: NavItemId[]) => {
-      const { hidden } = stateRef.current
-      apply(
-        { order, hidden: order.filter((item) => hidden.includes(item)) },
         { persist: false }
       )
     },
@@ -373,7 +367,6 @@ export const NavPreferencesProvider: FC<NavPreferencesProviderProps> = ({
       showItem,
       move,
       moveTo,
-      restoreOrder,
       commit,
       reset,
       saveState,
@@ -384,7 +377,6 @@ export const NavPreferencesProvider: FC<NavPreferencesProviderProps> = ({
       hideItem,
       move,
       moveTo,
-      restoreOrder,
       reset,
       retry,
       saveState,

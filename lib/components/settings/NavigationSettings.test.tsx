@@ -14,6 +14,12 @@ import { ReactElement } from 'react'
 
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { NavigationSettings } from '@/lib/components/settings/NavigationSettings'
+import {
+  dragRows,
+  layOutRows,
+  pressAndMove,
+  release
+} from '@/lib/testing/dragRows'
 
 const mockUpdate = vi.fn()
 vi.mock('@/lib/client', () => ({
@@ -159,7 +165,6 @@ describe('NavigationSettings', () => {
     expect(within(row).getByText('off for this server')).toBeInTheDocument()
     expect(within(row).getByText('Admin')).toBeInTheDocument()
     expect(within(row).queryByRole('switch')).not.toBeInTheDocument()
-    expect(row).toHaveAttribute('draggable', 'false')
   })
 
   it('reorders from the keyboard', async () => {
@@ -343,38 +348,8 @@ describe('NavigationSettings', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('reorders by dragging one row onto another', async () => {
-    renderSettings(<NavigationSettings />)
-
-    const dragged = rowFor('Settings')
-    fireEvent.dragStart(dragged)
-    fireEvent.dragOver(rowFor('Timeline'))
-    // Nothing is written until the drop, so a drag across the list is one save.
-    expect(mockUpdate).not.toHaveBeenCalled()
-    fireEvent.drop(dragged)
-
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
-    const [{ navOrder }] = mockUpdate.mock.calls[0]
-    expect(navOrder[0]).toBe('settings')
-  })
-
-  it('puts the rows back when a drag is abandoned instead of dropped', async () => {
-    renderSettings(<NavigationSettings />)
-
-    const dragged = rowFor('Settings')
-    fireEvent.dragStart(dragged)
-    fireEvent.dragOver(rowFor('Timeline'))
-    // Escape, or letting go outside the list, ends the drag without a drop.
-    fireEvent.dragEnd(dragged)
-
-    await act(async () => {})
-    expect(mockUpdate).not.toHaveBeenCalled()
-    expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
-  })
-
-  // Dragging needs a mouse and the grip's arrows need a keyboard, so without
-  // these a phone can hide items but never reorder them.
-  it('reorders from the row buttons, which need neither a mouse nor a keyboard', async () => {
+  // The way to reorder without dragging, and without a keyboard.
+  it('reorders from the row buttons, which need neither a drag nor a keyboard', async () => {
     renderSettings(<NavigationSettings />)
 
     fireEvent.click(
@@ -427,75 +402,171 @@ describe('NavigationSettings', () => {
     expect(document.activeElement).toBe(down)
   })
 
-  it('takes back an overshoot when the row is dragged over again', async () => {
-    renderSettings(<NavigationSettings />)
+  describe('dragging', () => {
+    let layout: ReturnType<typeof layOutRows>
 
-    const dragged = rowFor('Timeline')
-    fireEvent.dragStart(dragged)
-    fireEvent.dragOver(rowFor('Search'))
-    expect(rowLabels().slice(0, 2)).toEqual(['Search', 'Timeline'])
+    beforeEach(() => {
+      layout = layOutRows()
+    })
 
-    // The dragged row now sits under the pointer; dragging back over Search
-    // has to undo the swap rather than being swallowed as a repeat.
-    fireEvent.dragOver(dragged)
-    fireEvent.dragOver(rowFor('Search'))
-    expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
+    afterEach(() => {
+      layout.mockRestore()
+    })
 
-    fireEvent.drop(dragged)
-    await act(async () => {})
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
+    const gripFor = (label: string) =>
+      within(rowFor(label)).getByRole('button', {
+        name: new RegExp(`^Reorder ${label}`)
+      })
 
-  it('does not let an abandoned drag revert a later, unrelated change', async () => {
-    renderSettings(<NavigationSettings />)
+    const isLifted = (label: string) =>
+      rowFor(label).getAttribute('data-drag') === 'lifted'
 
-    // Abandon a drag…
-    const dragged = rowFor('Settings')
-    fireEvent.dragStart(dragged)
-    fireEvent.dragOver(rowFor('Timeline'))
-    fireEvent.dragEnd(dragged)
-    await act(async () => {})
+    it('reorders a row dragged with the mouse, and writes nothing until the drop', async () => {
+      renderSettings(<NavigationSettings />)
 
-    // …then reorder from the keyboard, which saves.
-    fireEvent.keyDown(
-      within(rowFor('Search')).getByRole('button', { name: /Reorder Search/ }),
-      { key: 'ArrowUp' }
-    )
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+      // Far past the top: the row stops at the first place in the list.
+      pressAndMove(rowFor('Settings'), -20)
+      expect(isLifted('Settings')).toBe(true)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
 
-    // A stray dragend — one a row that cannot be dragged can still fire —
-    // must not replay the order captured by that earlier drag.
-    fireEvent.dragEnd(rowFor('Messages'))
-    await act(async () => {})
+      release(-20)
 
-    expect(rowLabels().slice(0, 2)).toEqual(['Search', 'Timeline'])
-    expect(mockUpdate).toHaveBeenCalledTimes(1)
-  })
+      expect(rowLabels().slice(0, 2)).toEqual(['Settings', 'Timeline'])
+      expect(isLifted('Settings')).toBe(false)
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+      const [{ navOrder }] = mockUpdate.mock.calls[0]
+      expect(navOrder.slice(0, 2)).toEqual(['settings', 'timeline'])
+    })
 
-  it('moves once per row crossed, however long the pointer rests there', async () => {
-    renderSettings(<NavigationSettings />)
+    it('moves past a hidden row, because this list shows it', async () => {
+      renderSettings(<NavigationSettings />, { hidden: ['explore'] })
 
-    const dragged = rowFor('Settings')
-    fireEvent.dragStart(dragged)
-    const target = rowFor('Timeline')
-    // dragover repeats while the pointer is still; each one used to be a move.
-    fireEvent.dragOver(target)
-    fireEvent.dragOver(target)
-    fireEvent.dragOver(target)
-    fireEvent.drop(dragged)
+      dragRows(rowFor('Search'), 1)
 
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
-    const [{ navOrder }] = mockUpdate.mock.calls[0]
-    expect(navOrder[0]).toBe('settings')
-  })
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+      const [{ navOrder }] = mockUpdate.mock.calls[0]
+      expect(navOrder.slice(0, 3)).toEqual(['timeline', 'explore', 'search'])
+    })
 
-  it('carries the drag payload browsers require to start one', () => {
-    renderSettings(<NavigationSettings />)
+    it('reorders a row dragged by its grip with a finger', async () => {
+      renderSettings(<NavigationSettings />)
+      // The grip used to be hidden where a pointer cannot hover: a phone.
+      expect(gripFor('Search').className).not.toContain('hidden')
 
-    const setData = vi.fn()
-    fireEvent.dragStart(rowFor('Settings'), { dataTransfer: { setData } })
+      dragRows(gripFor('Search'), 1, { pointerType: 'touch' })
 
-    expect(setData).toHaveBeenCalledWith('text/plain', 'settings')
+      expect(rowLabels().slice(0, 3)).toEqual(['Timeline', 'Explore', 'Search'])
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    })
+
+    // A finger across a row has to scroll the page, so only the grip takes it.
+    it('leaves a finger on the row itself alone', async () => {
+      renderSettings(<NavigationSettings />)
+      // `data-drag-handle` turns the browser's touch gestures off
+      // (app/globals.css): on the grip, never on the row.
+      expect(gripFor('Search')).toHaveAttribute('data-drag-handle')
+      expect(rowFor('Search')).not.toHaveAttribute('data-drag-handle')
+      expect(rowFor('Search')).toHaveAttribute('data-drag-id', 'search')
+
+      pressAndMove(rowFor('Search'), 1, { pointerType: 'touch' })
+      expect(isLifted('Search')).toBe(false)
+      release(1, { pointerType: 'touch' })
+      await act(async () => {})
+
+      expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('does not pick a row up by one of its controls', async () => {
+      renderSettings(<NavigationSettings />)
+
+      pressAndMove(
+        within(rowFor('Search')).getByRole('button', {
+          name: 'Move Search down'
+        }),
+        2
+      )
+      expect(isLifted('Search')).toBe(false)
+      release(2)
+      await act(async () => {})
+
+      expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('puts the row back when Escape ends the drag', async () => {
+      renderSettings(<NavigationSettings />)
+
+      pressAndMove(rowFor('Settings'), -20)
+      expect(isLifted('Settings')).toBe(true)
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      release(-20)
+      await act(async () => {})
+
+      expect(isLifted('Settings')).toBe(false)
+      expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('takes back an overshoot before the drop', async () => {
+      renderSettings(<NavigationSettings />)
+
+      pressAndMove(rowFor('Timeline'), 1)
+      expect(rowFor('Search').style.transform).not.toBe('')
+      // Back to where it was picked up, still held.
+      fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientY: 6 })
+      expect(rowFor('Search').style.transform).toBe('')
+      release(0.15)
+      await act(async () => {})
+
+      expect(rowLabels().slice(0, 2)).toEqual(['Timeline', 'Search'])
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('cannot pick up a row the admin turned off, by the row or its grip', async () => {
+      renderSettings(
+        <NavigationSettings
+          fitnessUrl="/fitness"
+          features={{ fitness: false }}
+        />
+      )
+      expect(gripFor('Fitness')).toBeDisabled()
+
+      for (const target of [rowFor('Fitness'), gripFor('Fitness')]) {
+        pressAndMove(target, -3)
+        expect(isLifted('Fitness')).toBe(false)
+        release(-3)
+      }
+      await act(async () => {})
+
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('drags a row past one the admin turned off', async () => {
+      renderSettings(
+        <NavigationSettings
+          fitnessUrl="/fitness"
+          features={{ fitness: false }}
+        />
+      )
+      expect(rowLabels().slice(-4)).toEqual([
+        'Lists',
+        'Fitness',
+        'Notifications',
+        'Settings'
+      ])
+
+      dragRows(rowFor('Notifications'), -2)
+
+      expect(rowLabels().slice(-4)).toEqual([
+        'Notifications',
+        'Lists',
+        'Fitness',
+        'Settings'
+      ])
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    })
   })
 
   it('resets to the shipped navigation', async () => {

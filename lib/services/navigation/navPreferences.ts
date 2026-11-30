@@ -174,24 +174,28 @@ export const moveNavItem = (
 }
 
 /**
- * Move `dragId` to `overId`'s position in the full order. Used by the settings
- * manager, which lists every item, so it splices rather than swapping.
+ * Move `dragId` to `overId`'s position. The settings manager lists every item,
+ * so there it splices within the full order. The sidebar passes what it has on
+ * screen as `visible`, and the splice then happens among those alone: hidden
+ * and unavailable items keep their slots, as they do under `moveNavItem`.
  */
 export const moveNavItemTo = (
   order: readonly NavItemId[],
   dragId: NavItemId,
-  overId: NavItemId
+  overId: NavItemId,
+  visible?: ReadonlySet<NavItemId>
 ): NavItemId[] => {
-  const next = [...order]
-  if (dragId === overId) return next
+  const moved = visible ? order.filter((id) => visible.has(id)) : [...order]
+  const from = moved.indexOf(dragId)
+  const to = moved.indexOf(overId)
+  if (from < 0 || to < 0 || from === to) return [...order]
 
-  const from = next.indexOf(dragId)
-  const to = next.indexOf(overId)
-  if (from < 0 || to < 0) return next
+  moved.splice(from, 1)
+  moved.splice(to, 0, dragId)
+  if (!visible) return moved
 
-  next.splice(from, 1)
-  next.splice(to, 0, dragId)
-  return next
+  let next = 0
+  return order.map((id) => (visible.has(id) ? moved[next++] : id))
 }
 
 // Request sanitizers. The browser sends whatever it has; persist only ids this
