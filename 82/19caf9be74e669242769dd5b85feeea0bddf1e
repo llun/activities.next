@@ -1,0 +1,43 @@
+lib/services/fitness-planned-routes/__fixtures__/valhalla-no-route.json
+  s_df513914f9b8f7::t_eaca45b0259b55 1-6
+lib/config/fitnessRouting.ts
+  s_df513914f9b8f7::t_5f39d046de182a 1-52
+lib/config/index.ts
+  s_df513914f9b8f7::t_d70d1bf928653c 28
+  s_df513914f9b8f7::t_dbb35d3e9555c4 92-94
+  s_df513914f9b8f7::t_4f7aa778d7a7c3 184-185
+lib/services/fitness-planned-routes/__fixtures__/valhalla-two-legs.json
+  s_df513914f9b8f7::t_6ede756fa504ee 1,24,72-73,85
+  s_df513914f9b8f7::t_eaca45b0259b55 2-23,25-71,74-84,86-91
+lib/config/fitnessRouting.test.ts
+  s_df513914f9b8f7::t_42e09945fc8908 1-98
+lib/services/fitness-planned-routes/valhalla.ts
+  s_df513914f9b8f7::t_eaca45b0259b55 145
+  s_df513914f9b8f7::t_14d7c103dbd4ef 1-144,146-253
+lib/services/fitness-planned-routes/valhalla.test.ts
+  s_df513914f9b8f7::t_eaca45b0259b55 148-153,253
+  s_df513914f9b8f7::t_754efab1606089 1-86,88-89,91-147,154-252,254-283
+  s_df513914f9b8f7::t_5cfda5d052d929 87,90
+lib/services/gallery/lookups/lookupRequest.ts
+  s_df513914f9b8f7::t_bec02a4cdec23c 68-69,75-76,78,81-83,89-91,108-110,170-208
+.env.example
+  s_df513914f9b8f7::t_2308da937d88db 363-368
+docs/environment-variables.md
+  s_df513914f9b8f7::t_b2abe3fe1716c2 477-489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8219caf9be74e669242769dd5b85feeea0bddf1e",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
