@@ -1,0 +1,32 @@
+lib/database/domains/account/accounts.ts
+  s_f193227df3df34::t_8e27c2b891cc66 513-515
+migrations/20261130140638_add_account_birth_date.ts
+  s_f193227df3df34::t_de3fc5764317f5 5-6
+lib/services/pds/accountXrpc.test.ts
+  s_f193227df3df34::t_de3fc5764317f5 404-406,408,410-420
+  s_f193227df3df34::t_dd61d422bca7b6 407,409
+app/(timeline)/account/ChangeBirthDateForm.tsx
+  s_f193227df3df34::t_24b5852d44cc98 23-24,29-33,80
+app/(timeline)/account/ChangeBirthDateForm.test.tsx
+  s_f193227df3df34::t_bbfade56599945 78-95
+lib/services/pds/hostedAgent.test.ts
+  s_f193227df3df34::t_fc325d7f17caa2 316-322
+lib/services/pds/hostedAgent.ts
+  s_f193227df3df34::t_7dfecf322aaf4d 356-362,364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f018fb35962ea403e6169fbbfa1d35653eafa083",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
