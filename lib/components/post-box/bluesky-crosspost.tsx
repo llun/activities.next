@@ -1,6 +1,6 @@
 'use client'
 
-import { Share2 } from 'lucide-react'
+import { Cloud, Share2 } from 'lucide-react'
 import { FC, useId } from 'react'
 
 import { ActorProfile, getMention } from '@/lib/types/domain/actor'
@@ -13,6 +13,7 @@ import {
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 
 export const BLUESKY_CROSSPOST_LABEL = 'Also post to Bluesky'
+export const BLUESKY_CROSSPOST_CHIP_LABEL = 'Also on Bluesky'
 export const BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON =
   'Only public posts go to Bluesky.'
 
@@ -149,6 +150,37 @@ export const BlueskyCrosspostSwitch: FC<{
     </div>
   )
 }
+
+/**
+ * Tinted chip beside Post while a public post will also go to Bluesky; pressing
+ * it turns cross-posting off for this post. On a screen narrower than 25.5rem
+ * (408px, a 376px footer) it is the cloud alone: three tool buttons, the
+ * labelled chip, a five-digit count and Post need about 375px, and the footer
+ * must not grow a second row on a phone. A screen width, not a container
+ * query: the footer row also holds the emoji picker's `fixed` backdrop, and a
+ * query container traps fixed descendants in browsers that still give it
+ * layout containment.
+ */
+export const BlueskyCrosspostChip: FC<{
+  onTurnOff: () => void
+  disabled?: boolean
+}> = ({ onTurnOff, disabled }) => (
+  <button
+    type="button"
+    // An action, not a toggle: pressing it removes it, so it has no state to
+    // announce, and its name says what the press does.
+    aria-label={`${BLUESKY_CROSSPOST_CHIP_LABEL}. Turn off for this post`}
+    title={`${BLUESKY_CROSSPOST_CHIP_LABEL}. Press to turn off for this post.`}
+    disabled={disabled}
+    onClick={onTurnOff}
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText] disabled:cursor-not-allowed disabled:opacity-50 max-[25.5rem]:w-8 max-[25.5rem]:justify-center max-[25.5rem]:px-0"
+  >
+    <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="max-[25.5rem]:sr-only">
+      {BLUESKY_CROSSPOST_CHIP_LABEL}
+    </span>
+  </button>
+)
 
 /** Non-blocking warning shown beside the counter when the Bluesky copy is cut. */
 export const BlueskyCrosspostCutNotice: FC<{ show: boolean }> = ({ show }) =>

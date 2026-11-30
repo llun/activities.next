@@ -520,3 +520,116 @@ describe('PostBox cross-posting to Bluesky', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('PostBox Bluesky cross-post chip', () => {
+  const CHIP = /Also on Bluesky/
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetBlueskyAccountStore()
+    vi.mocked(getBlueskyAccount).mockResolvedValue(null)
+    vi.mocked(useConnectionStatus).mockReturnValue({ state: 'online' } as never)
+    vi.mocked(useDrafts).mockReturnValue(null)
+    createNoteMock.mockResolvedValue({
+      status: { ...editStatus, id: 'new' },
+      attachments: []
+    })
+    createPollMock.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    resetBlueskyAccountStore()
+  })
+
+  it('shows the chip while a public post will be cross-posted', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+
+    const chip = await screen.findByRole('button', { name: CHIP })
+    expect(chip).toHaveAttribute('type', 'button')
+    expect(chip).toBeEnabled()
+    // The footer row is not a query container: it also holds the emoji
+    // picker's fixed backdrop, which a container would trap in older browsers.
+    expect(chip.closest('[class~="@container"]')).toBeNull()
+  })
+
+  it('turns cross-posting off for this post and keeps focus in the composer', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+
+    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveFocus()
+    expect(await crosspostItem()).toHaveAttribute('aria-checked', 'false')
+    closeMenu()
+
+    type('hello')
+    expect(await post()).toMatchObject({ blueskyCrosspost: false })
+  })
+
+  it('is hidden without a linked account', async () => {
+    setLinkedBlueskyAccount(profile.id, null)
+    await renderPostBox()
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('is hidden when the default is off, and appears once turned on', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(false))
+    await renderPostBox()
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+
+    fireEvent.click((await crosspostItem()) as HTMLElement)
+    closeMenu()
+    expect(
+      await screen.findByRole('button', { name: CHIP })
+    ).toBeInTheDocument()
+  })
+
+  it('is hidden when the post is not public', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+    expect(await screen.findByRole('button', { name: CHIP })).toBeVisible()
+    await chooseVisibility(/unlisted/i)
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('cannot be pressed while the post is being sent', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    // A send that never settles: the composer stays in its posting state.
+    createNoteMock.mockReturnValue(new Promise(() => undefined))
+    await renderPostBox()
+    type('hello')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: CHIP })).toBeDisabled()
+    )
+  })
+
+  it('is not shown while editing a post', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox({ editStatus })
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('does not submit the form when pressed', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+    type('hello')
+
+    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+    // Let a submit that landed a tick later show itself before saying none did.
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(createNoteMock).not.toHaveBeenCalled()
+  })
+})
