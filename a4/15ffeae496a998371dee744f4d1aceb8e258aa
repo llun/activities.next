@@ -1,0 +1,27 @@
+lib/client/share-target/useShareTargetIntake.test.tsx
+  s_450fdd1c578c3c::t_8a3941cdf010d7 56-60,65,67
+app/(timeline)/bookmarks/BookmarksTimeline.folders.test.tsx
+  s_450fdd1c578c3c::t_37b6003287541e 402-419
+  s_450fdd1c578c3c::t_5e21565a6cb03d 108-120,123
+  s_450fdd1c578c3c::t_e1bcd91e7c7da4 233,241-244
+lib/components/settings/FitnessImport.test.tsx
+  s_450fdd1c578c3c::t_29886326815732 61-65,70-71,73-77
+app/(timeline)/bookmarks/BookmarksTimeline.tsx
+  s_450fdd1c578c3c::t_61eb3d16281f5c 292-293,295-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a415ffeae496a998371dee744f4d1aceb8e258aa",
+  "prompts": {},
+  "sessions": {
+    "s_450fdd1c578c3c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a1c8d793-aef5-4a6d-9a35-2ad13feade7b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
