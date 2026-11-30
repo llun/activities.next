@@ -25,16 +25,19 @@ export const POST = traceApiRoute(
       return apiErrorResponse(HTTP_STATUS.UNPROCESSABLE_ENTITY)
     }
 
-    const count = await database.countFitnessPlannedRoutes({
-      actorId: currentActor.id
-    })
-    if (count >= PLANNED_ROUTE_LIMITS.maxRoutesPerActor) {
-      return apiResponse({
+    const owner = { actorId: currentActor.id }
+    const limitReached = () =>
+      apiResponse({
         req,
         allowedMethods: [],
         data: { error: 'Route limit reached' },
         responseStatusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY
       })
+    if (
+      (await database.countFitnessPlannedRoutes(owner)) >=
+      PLANNED_ROUTE_LIMITS.maxRoutesPerActor
+    ) {
+      return limitReached()
     }
 
     const route = await database.createFitnessPlannedRoute({
@@ -45,6 +48,17 @@ export const POST = traceApiRoute(
       route: parsed.data.route,
       ...computePlannedRouteTotals(parsed.data.route)
     })
+
+    // Counted again after the insert: creates that passed the check together
+    // each find themselves over the limit and take their own route back, so
+    // the actor never ends above it.
+    if (
+      (await database.countFitnessPlannedRoutes(owner)) >
+      PLANNED_ROUTE_LIMITS.maxRoutesPerActor
+    ) {
+      await database.deleteFitnessPlannedRoute({ id: route.id, ...owner })
+      return limitReached()
+    }
 
     return apiResponse({
       req,

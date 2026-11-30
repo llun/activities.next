@@ -27,6 +27,7 @@ type MockDatabase = Pick<
   Database,
   | 'countFitnessPlannedRoutes'
   | 'createFitnessPlannedRoute'
+  | 'deleteFitnessPlannedRoute'
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
@@ -73,6 +74,7 @@ describe('Fitness planned routes collection API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
     countFitnessPlannedRoutes: vi.fn(),
     createFitnessPlannedRoute: vi.fn(),
+    deleteFitnessPlannedRoute: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     getActorFromId: vi.fn()
@@ -113,7 +115,8 @@ describe('Fitness planned routes collection API', () => {
     mockDb.getAccountFromEmail.mockResolvedValue(mockAccount)
     mockDb.getActorsForAccount.mockResolvedValue([mockActor])
     mockDb.getActorFromId.mockResolvedValue(mockActor)
-    mockDb.countFitnessPlannedRoutes.mockResolvedValue(0)
+    // Reset, not only cleared: a queued once-value must not reach the next test.
+    mockDb.countFitnessPlannedRoutes.mockReset().mockResolvedValue(0)
     mockDb.createFitnessPlannedRoute.mockImplementation(async (params) =>
       storedRoute({
         name: params.name,
@@ -202,6 +205,34 @@ describe('Fitness planned routes collection API', () => {
       actorId: ACTOR1_ID
     })
     expect(mockDb.createFitnessPlannedRoute).not.toHaveBeenCalled()
+  })
+
+  it('takes its route back when creates in flight together went over the limit', async () => {
+    // Under the limit before the insert, over it after: another create landed.
+    mockDb.countFitnessPlannedRoutes
+      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor - 1)
+      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor + 1)
+
+    const response = await post(validBody)
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ error: 'Route limit reached' })
+    const created = await mockDb.createFitnessPlannedRoute.mock.results[0].value
+    expect(mockDb.deleteFitnessPlannedRoute).toHaveBeenCalledWith({
+      id: created.id,
+      actorId: ACTOR1_ID
+    })
+  })
+
+  it('keeps the route that fills the last place', async () => {
+    mockDb.countFitnessPlannedRoutes
+      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor - 1)
+      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor)
+
+    const response = await post(validBody)
+
+    expect(response.status).toBe(200)
+    expect(mockDb.deleteFitnessPlannedRoute).not.toHaveBeenCalled()
   })
 
   it('rejects a cross-site request with 403', async () => {
