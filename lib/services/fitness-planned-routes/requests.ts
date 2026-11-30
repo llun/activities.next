@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import {
   decodeLeg,
-  getRouteDistanceMeters
+  getPointsDistanceMeters
 } from '@/lib/fitness/plannedRoute/geometry'
 import {
   PLANNED_ROUTE_LIMITS,
@@ -12,6 +12,9 @@ import {
 const VARCHAR_MAX = 255
 const DESCRIPTION_MAX = 2000
 const MAX_DIRECTIONS_POINTS = 20
+// An encoder writes at most six polyline characters for a precision-6
+// coordinate, so a longer line is padded or is over the point limit.
+const MAX_LINE_CHARS_PER_POINT = 12
 
 // `.nullish()` LAST: an absent key must stay absent so the update leaves the
 // column alone (see `optionalText` in gearRequests.ts).
@@ -33,7 +36,10 @@ const LatLngSchema = z.object({
 
 const LegSchema = z.object({
   kind: z.enum(['snapped', 'straight', 'file']),
-  line: z.string().min(1),
+  line: z
+    .string()
+    .min(1)
+    .max(PLANNED_ROUTE_LIMITS.maxLegPoints * MAX_LINE_CHARS_PER_POINT),
   elevation: z
     .array(
       z
@@ -61,20 +67,24 @@ export const PlannedRouteDocumentSchema = z
       })
       return
     }
-    let totalPoints = 0
+    // Each leg is decoded against what is left of the route's point limit, so
+    // a request is refused at the first leg that goes over and the legs after
+    // it are never decoded.
+    let remainingPoints = PLANNED_ROUTE_LIMITS.maxRoutePoints
+    let distanceMeters = 0
     for (const leg of doc.legs) {
-      const points = decodeLeg(leg)
+      const points = decodeLeg(leg, remainingPoints)
       if (!points) {
-        ctx.addIssue({ code: 'custom', message: 'a leg does not decode' })
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a leg does not decode or the route has too many points'
+        })
         return
       }
-      totalPoints += points.length
+      remainingPoints -= points.length
+      distanceMeters += getPointsDistanceMeters(points)
     }
-    if (totalPoints > PLANNED_ROUTE_LIMITS.maxRoutePoints) {
-      ctx.addIssue({ code: 'custom', message: 'the route has too many points' })
-      return
-    }
-    if (getRouteDistanceMeters(doc) > PLANNED_ROUTE_LIMITS.maxDistanceMeters) {
+    if (distanceMeters > PLANNED_ROUTE_LIMITS.maxDistanceMeters) {
       ctx.addIssue({ code: 'custom', message: 'the route is too long' })
     }
   })

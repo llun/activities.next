@@ -8,7 +8,10 @@ import {
   getRouteDistanceMeters,
   getRoutePoints
 } from '@/lib/fitness/plannedRoute/geometry'
-import { PlannedRouteDocument } from '@/lib/fitness/plannedRoute/types'
+import {
+  PLANNED_ROUTE_LIMITS,
+  PlannedRouteDocument
+} from '@/lib/fitness/plannedRoute/types'
 
 const p = (lat: number, lng: number, elevation: number | null = null) => ({
   lat,
@@ -33,6 +36,24 @@ describe('decodeLeg', () => {
   it('returns null when the elevation count differs', () => {
     const leg = encodeLeg('snapped', [p(1, 1, 10), p(1.01, 1, 20)])
     expect(decodeLeg({ ...leg, elevation: [10] })).toBeNull()
+  })
+
+  it('returns null when the leg has more points than the budget it is given', () => {
+    const leg = encodeLeg('file', [p(1, 1), p(1.01, 1), p(1.02, 1)])
+
+    expect(decodeLeg(leg, 3)).toHaveLength(3)
+    expect(decodeLeg(leg, 2)).toBeNull()
+  })
+
+  it('keeps the leg cap when the budget is larger', () => {
+    const leg = encodeLeg(
+      'file',
+      Array.from({ length: PLANNED_ROUTE_LIMITS.maxLegPoints + 1 }, (_, i) =>
+        p(i * 0.00001, 1)
+      )
+    )
+
+    expect(decodeLeg(leg, Number.MAX_SAFE_INTEGER)).toBeNull()
   })
 
   it.each([

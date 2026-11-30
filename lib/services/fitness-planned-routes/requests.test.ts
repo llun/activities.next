@@ -1,4 +1,4 @@
-import { encodeLeg } from '@/lib/fitness/plannedRoute/geometry'
+import { decodeLeg, encodeLeg } from '@/lib/fitness/plannedRoute/geometry'
 import {
   PLANNED_ROUTE_LIMITS,
   PlannedRouteDocument,
@@ -11,6 +11,14 @@ import {
   RouteDirectionsRequest,
   UpdatePlannedRouteRequest
 } from './requests'
+
+// The real functions, with `decodeLeg` wrapped so a test can count how many
+// legs the validator decoded.
+vi.mock('@/lib/fitness/plannedRoute/geometry', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/fitness/plannedRoute/geometry')>()
+  return { ...actual, decodeLeg: vi.fn(actual.decodeLeg) }
+})
 
 const straight = (
   from: { lat: number; lng: number },
@@ -144,19 +152,68 @@ describe('PlannedRouteDocumentSchema', () => {
     ).toBe(false)
   })
 
-  it('rejects a route with more points than the route cap', () => {
-    const legs = [0, 1, 2].map((i) =>
+  it('stops decoding at the first leg that goes over the route cap', () => {
+    const legs = [0, 1, 2, 3].map((i) =>
       straight(
         { lat: i * 0.1, lng: 0 },
         { lat: (i + 1) * 0.1, lng: 0 },
         PLANNED_ROUTE_LIMITS.maxLegPoints
       )
     )
+    const waypoints = [0, 1, 2, 3, 4].map((i) => ({ lat: i * 0.1, lng: 0 }))
+    vi.mocked(decodeLeg).mockClear()
+
+    expect(
+      PlannedRouteDocumentSchema.safeParse({ version: 1, waypoints, legs })
+        .success
+    ).toBe(false)
+    // Two full legs fit; the third is decoded against the 10,000 points left
+    // and fails, and the fourth is never decoded.
+    expect(decodeLeg).toHaveBeenCalledTimes(3)
+    expect(decodeLeg).toHaveBeenLastCalledWith(
+      legs[2],
+      PLANNED_ROUTE_LIMITS.maxRoutePoints -
+        2 * PLANNED_ROUTE_LIMITS.maxLegPoints
+    )
+  })
+
+  it('accepts a route with exactly as many points as the route cap', () => {
+    const counts = [
+      PLANNED_ROUTE_LIMITS.maxLegPoints,
+      PLANNED_ROUTE_LIMITS.maxLegPoints,
+      PLANNED_ROUTE_LIMITS.maxRoutePoints -
+        2 * PLANNED_ROUTE_LIMITS.maxLegPoints
+    ]
+    const legs = counts.map((count, i) =>
+      straight({ lat: i * 0.1, lng: 0 }, { lat: (i + 1) * 0.1, lng: 0 }, count)
+    )
     const waypoints = [0, 1, 2, 3].map((i) => ({ lat: i * 0.1, lng: 0 }))
 
     expect(
       PlannedRouteDocumentSchema.safeParse({ version: 1, waypoints, legs })
         .success
+    ).toBe(true)
+  })
+
+  it('rejects a padded line longer than a leg within the point cap can be', () => {
+    // Seven characters for each zero where an encoder writes one: 18,000
+    // points, under the leg cap, in a line only the length limit refuses.
+    const points = 18_000
+    const line = '______?______?'.repeat(points)
+    const origin = { lat: 0, lng: 0 }
+    const padded = (leg: PlannedRouteLeg) => ({
+      version: 1,
+      waypoints: [origin, origin],
+      legs: [leg]
+    })
+
+    expect(decodeLeg({ kind: 'file', line, elevation: null })).toHaveLength(
+      points
+    )
+    expect(
+      PlannedRouteDocumentSchema.safeParse(
+        padded({ kind: 'file', line, elevation: null })
+      ).success
     ).toBe(false)
   })
 

@@ -11,11 +11,16 @@ import {
 import { simplifyPoints } from '@/lib/services/fitness-files/simplifyRoute'
 import { decodePolyline, encodePolyline } from '@/lib/utils/polyline'
 
-export const decodeLeg = (leg: PlannedRouteLeg): PlannedRoutePoint[] | null => {
+// `maxPoints` lets a caller that is counting a whole route stop a leg at what
+// is left of its budget, before the rest of the line is decoded.
+export const decodeLeg = (
+  leg: PlannedRouteLeg,
+  maxPoints: number = PLANNED_ROUTE_LIMITS.maxLegPoints
+): PlannedRoutePoint[] | null => {
   const points = decodePolyline(
     leg.line,
     PLANNED_ROUTE_POLYLINE_PRECISION,
-    PLANNED_ROUTE_LIMITS.maxLegPoints
+    Math.min(maxPoints, PLANNED_ROUTE_LIMITS.maxLegPoints)
   )
   if (!points || points.length < 2) return null
   if (leg.elevation && leg.elevation.length !== points.length) return null
