@@ -39,6 +39,7 @@ import {
   ALL_BOOKMARKS,
   UNFILED_BOOKMARK_FOLDER
 } from '@/lib/services/bookmarks/constants'
+import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkView'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import {
@@ -91,14 +92,14 @@ const syncFolderQuery = (view: string) => {
   }
 }
 
-// The view the address names. A folder the viewer does not have (deleted, or
-// someone else's) is All bookmarks, as the server answers it.
+// The view the address names; a repeated parameter names none, as on the
+// server.
 const readAddressFolder = (folders: BookmarkFolderEntity[]) => {
-  const requested = new URLSearchParams(window.location.search).get('folder')
-  return requested === UNFILED_BOOKMARK_FOLDER ||
-    folders.some((folder) => folder.id === requested)
-    ? (requested as string)
-    : ALL_BOOKMARKS
+  const requested = new URLSearchParams(window.location.search).getAll('folder')
+  return resolveBookmarkView(
+    requested.length === 1 ? requested[0] : requested,
+    folders
+  )
 }
 
 interface BookmarksTimelineProps {
@@ -305,15 +306,12 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     [loadView, switchError]
   )
 
-  // The address names the view whenever it changes under the page (the
-  // sidebar's Bookmarks link, Back, Forward) and when the page mounts on one
-  // the router kept, where `initialFolder` can be older than the address. The
-  // view is read again, as a pick is: Back and Forward bring nothing from the
-  // server. A folder the viewer does not have opens All bookmarks and its
-  // parameter is dropped. Keyed on the address alone, so what a refresh
-  // answers never moves an open folder. Read from the address itself (the
-  // hook only says that it changed), before paint, so a kept page does not
-  // show the view it was rendered for first.
+  // The address names the view: it changes under the page (the sidebar's
+  // Bookmarks link, Back, Forward), and a page the router kept mounts with
+  // props older than its address. Back and Forward bring nothing from the
+  // server, so the view is read again, as a pick is, and the page's own
+  // folder list decides what exists (kept props can name a folder deleted
+  // since). Before paint, so a kept page does not show its old view first.
   const addressSearch = useSearchParams()
   const foldersRef = useRef(folders)
   useLayoutEffect(() => {

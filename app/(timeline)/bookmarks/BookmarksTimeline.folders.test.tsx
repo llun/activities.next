@@ -385,6 +385,13 @@ describe('BookmarksTimeline folders', () => {
     return dialog
   }
 
+  const closeDialog = async () => {
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+  }
+
   it("unfiles the deleted folder's posts on screen", async () => {
     ;(deleteBookmarkFolder as jest.Mock).mockResolvedValue(true)
     renderTimeline({ folders: FOLDERS, statuses: [filedStatus] })
@@ -534,6 +541,102 @@ describe('BookmarksTimeline folders', () => {
     expect(folderSelect()).toHaveTextContent('All bookmarks')
     expect(getBookmarks).toHaveBeenCalledTimes(1)
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
+    expect(window.location.search).toBe('')
+  })
+
+  it('drops ?folder= when Back lands on a folder that is gone while All bookmarks is open', async () => {
+    const props = { folders: FOLDERS }
+    const { rerender } = renderTimeline(props)
+
+    await moveAddress('/bookmarks?folder=deleted-folder', () =>
+      rerender(timeline(props))
+    )
+
+    expect(folderSelect()).toHaveTextContent('All bookmarks')
+    // All bookmarks is already on screen: nothing is read again.
+    expect(getBookmarks).not.toHaveBeenCalled()
+    expect(window.location.search).toBe('')
+  })
+
+  it('opens All bookmarks when Back lands on Unfiled and the last folder is gone', async () => {
+    ;(deleteBookmarkFolder as jest.Mock).mockResolvedValue(true)
+    const props = { folders: [folder('f-recipes', 'Recipes')] }
+    const { rerender } = renderTimeline(props)
+    await deleteFolderInDialog('Recipes')
+    await closeDialog()
+
+    await moveAddress('/bookmarks?folder=none', () => rerender(timeline(props)))
+
+    // Unfiled would be a view with no folder select to leave it by.
+    expect(folderNav()).not.toBeInTheDocument()
+    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(getBookmarks).not.toHaveBeenCalled()
+    expect(window.location.search).toBe('')
+  })
+
+  it('opens a folder made on the page when Back lands on it', async () => {
+    ;(createBookmarkFolder as jest.Mock).mockResolvedValue(
+      folder('f-new', 'Read later')
+    )
+    const props = { folders: FOLDERS }
+    const { rerender } = renderTimeline(props)
+    fireEvent.click(screen.getByRole('button', { name: 'Manage folders' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('New folder'), {
+      target: { value: 'Read later' }
+    })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+    })
+    await closeDialog()
+
+    // The router's kept page still has the list from before the folder.
+    await moveAddress('/bookmarks?folder=f-new', () =>
+      rerender(timeline(props))
+    )
+
+    expect(folderSelect()).toHaveTextContent('Read later')
+    expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: 'f-new' })
+    expect(window.location.search).toBe('?folder=f-new')
+  })
+
+  it('keeps the folder the address ended on when an earlier read answers late', async () => {
+    const props = { folders: FOLDERS }
+    const { rerender } = renderTimeline(props)
+    let finishRecipes: (value: unknown) => void = () => {}
+    ;(getBookmarks as jest.Mock)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRecipes = resolve
+          })
+      )
+      .mockResolvedValueOnce(firstPage(unfiledStatus))
+
+    await moveAddress('/bookmarks?folder=f-recipes', () =>
+      rerender(timeline(props))
+    )
+    await moveAddress('/bookmarks?folder=none', () => rerender(timeline(props)))
+    await act(async () => {
+      finishRecipes(firstPage(filedStatus))
+    })
+
+    expect(folderSelect()).toHaveTextContent('Unfiled')
+    expect(screen.getByText('An unfiled post')).toBeInTheDocument()
+    expect(screen.queryByText('A filed recipe')).not.toBeInTheDocument()
+  })
+
+  it('opens All bookmarks for a repeated ?folder=, as the server does', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/bookmarks?folder=f-recipes&folder=f-birding'
+    )
+
+    renderTimeline({ folders: FOLDERS, statuses: [unfiledStatus] })
+
+    expect(folderSelect()).toHaveTextContent('All bookmarks')
+    expect(getBookmarks).not.toHaveBeenCalled()
     expect(window.location.search).toBe('')
   })
 
