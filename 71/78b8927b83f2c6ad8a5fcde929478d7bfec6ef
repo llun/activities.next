@@ -1,0 +1,30 @@
+lib/components/settings/FitnessImport.tsx
+  s_450fdd1c578c3c::t_c4c9cfb139061c 143-145,147
+app/(timeline)/bookmarks/BookmarksTimeline.folders.test.tsx
+  s_450fdd1c578c3c::t_e7c39f380f7bbc 159
+  s_450fdd1c578c3c::t_732bb5f4e6be29 228-246
+lib/client/share-target/useShareTargetIntake.test.tsx
+  s_450fdd1c578c3c::t_a71f9fb8343423 50-63
+lib/components/settings/FitnessImport.test.tsx
+  s_450fdd1c578c3c::t_28127e85f769c3 55-68
+app/(timeline)/bookmarks/BookmarksTimeline.tsx
+  s_450fdd1c578c3c::t_61a2175a58921f 79-82
+lib/client/share-target/useShareTargetIntake.ts
+  s_450fdd1c578c3c::t_f443cba43bca82 81-83,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7178b8927b83f2c6ad8a5fcde929478d7bfec6ef",
+  "prompts": {},
+  "sessions": {
+    "s_450fdd1c578c3c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a1c8d793-aef5-4a6d-9a35-2ad13feade7b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
