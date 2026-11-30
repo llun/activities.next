@@ -10,6 +10,7 @@ import {
   UNFILED_BOOKMARK_FOLDER
 } from '@/lib/services/bookmarks/constants'
 import { getBookmarkedStatusesPage } from '@/lib/services/bookmarks/getBookmarkedStatusesPage'
+import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkView'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -44,13 +45,7 @@ const Page = async ({ searchParams }: Props) => {
     database.getBookmarkFolders({ actorId: actor.id }),
     searchParams
   ])
-  const requested = typeof folderParam === 'string' ? folderParam : undefined
-  // An unknown folder (deleted, or someone else's) opens All bookmarks.
-  const activeFolder =
-    requested === UNFILED_BOOKMARK_FOLDER ||
-    folders.some((folder) => folder.id === requested)
-      ? (requested as string)
-      : ALL_BOOKMARKS
+  const activeFolder = resolveBookmarkView(folderParam, folders)
   const { statuses, nextMaxBookmarkId } = await getBookmarkedStatusesPage({
     database,
     actorId: actor.id,

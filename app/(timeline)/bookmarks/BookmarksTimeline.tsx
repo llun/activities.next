@@ -1,7 +1,15 @@
 'use client'
 
 import { Bookmark, Folder, FolderCog, FolderPlus, Inbox } from 'lucide-react'
-import { FC, useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import {
+  FC,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 
 import { getBookmarks } from '@/lib/client'
 import {
@@ -31,6 +39,7 @@ import {
   ALL_BOOKMARKS,
   UNFILED_BOOKMARK_FOLDER
 } from '@/lib/services/bookmarks/constants'
+import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkView'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import {
@@ -81,6 +90,16 @@ const syncFolderQuery = (view: string) => {
     // which the next `router.refresh()` then puts back.
     window.history.replaceState(null, '', url)
   }
+}
+
+// The view the address names; a repeated parameter names none, as on the
+// server.
+const readAddressFolder = (folders: BookmarkFolderEntity[]) => {
+  const requested = new URLSearchParams(window.location.search).getAll('folder')
+  return resolveBookmarkView(
+    requested.length === 1 ? requested[0] : requested,
+    folders
+  )
 }
 
 interface BookmarksTimelineProps {
@@ -287,15 +306,22 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     [loadView, switchError]
   )
 
-  // `?folder=` named a folder the server did not find (deleted, or not the
-  // viewer's), so the page opened All bookmarks: drop the dead parameter.
-  // Only while All bookmarks is on screen: a refresh renders the page again
-  // for the current address, and its answer must not strip an open folder's.
-  useEffect(() => {
-    if (initialFolder === ALL_BOOKMARKS && viewRef.current === ALL_BOOKMARKS) {
-      syncFolderQuery(ALL_BOOKMARKS)
-    }
-  }, [initialFolder])
+  // The address names the view: it changes under the page (the sidebar's
+  // Bookmarks link, Back, Forward), and a page the router kept mounts with
+  // props older than its address. Back and Forward bring nothing from the
+  // server, so the view is read again, as a pick is, and the page's own
+  // folder list decides what exists (kept props can name a folder deleted
+  // since). Before paint, so a kept page does not show its old view first.
+  const addressSearch = useSearchParams()
+  const foldersRef = useRef(folders)
+  useLayoutEffect(() => {
+    foldersRef.current = folders
+  }, [folders])
+  useLayoutEffect(() => {
+    const next = readAddressFolder(foldersRef.current)
+    if (next !== viewRef.current) void loadView(next)
+    else syncFolderQuery(next)
+  }, [addressSearch, loadView])
 
   const onFolderDeleted = useCallback(
     (id: string, remaining: number) => {
