@@ -52,6 +52,20 @@ describe('FitnessImport share intake', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  // Null, never the stored state: Next takes a state carrying its marker for
+  // its own write and leaves the router on the address with the parameter.
+  it('strips ?share= with a null state', async () => {
+    window.history.replaceState({ __NA: true }, '', '/fitness/files?share=gone')
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+
+    render(<FitnessImport />)
+
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/fitness/files')
   })
 
   // Any site can submit a share: the preselected workouts upload only when

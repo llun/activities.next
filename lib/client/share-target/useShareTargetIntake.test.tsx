@@ -47,6 +47,20 @@ describe('useShareTargetIntake', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  // Null, never the stored state: Next takes a state carrying its marker for
+  // its own write and leaves the router on the address with the parameter.
+  it('strips the share parameters with a null state', () => {
+    window.history.replaceState({ __NA: true }, '', '/app?shareUnavailable=1')
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+
+    renderHook(() => useShareTargetIntake({ enabled: true, limits }))
+
+    expect(window.location.search).toBe('')
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/app')
   })
 
   it('does nothing without a share parameter', async () => {

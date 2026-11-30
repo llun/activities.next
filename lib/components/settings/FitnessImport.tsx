@@ -140,8 +140,11 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
     if (!params.has(SHARE_PARAM)) return
     params.delete(SHARE_PARAM)
     const query = params.toString()
+    // A null state, never `history.state`: Next takes a state carrying its
+    // own marker for its own write and leaves the router on the address with
+    // the parameter, which the next `router.refresh()` then puts back.
     window.history.replaceState(
-      window.history.state,
+      null,
       '',
       `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
     )

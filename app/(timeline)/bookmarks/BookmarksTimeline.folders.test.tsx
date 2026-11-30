@@ -156,6 +156,7 @@ describe('BookmarksTimeline folders', () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     Reflect.deleteProperty(globalThis, 'IntersectionObserver')
     Reflect.deleteProperty(globalThis, 'ResizeObserver')
   })
@@ -222,6 +223,25 @@ describe('BookmarksTimeline folders', () => {
     await pickView('All bookmarks')
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
     expect(window.location.search).toBe('')
+  })
+
+  it('replaces the address with a null state and adds no history entry', async () => {
+    // The state the router stores on every entry, with its marker.
+    window.history.replaceState({ __NA: true }, '', '/bookmarks')
+    renderTimeline({ folders: FOLDERS })
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    const pushState = vi.spyOn(window.history, 'pushState')
+    const entries = window.history.length
+
+    await pickView('Recipes')
+
+    expect(window.location.search).toBe('?folder=f-recipes')
+    // Null, never the stored state: Next takes a state carrying its marker
+    // for its own write and leaves the router on the old address.
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, '', expect.any(URL))
+    expect(pushState).not.toHaveBeenCalled()
+    expect(window.history.length).toBe(entries)
   })
 
   it('opens on the folder the page was given', () => {
