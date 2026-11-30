@@ -365,36 +365,52 @@ const isBuiltPathExpression = (rawNode, sourceCode, depth = 0) => {
 
 const HISTORY_WRITERS = new Set(['replaceState', 'pushState'])
 
+// The objects Next's patched `history` hangs off.
+const HISTORY_OWNERS = new Set(['window', 'globalThis'])
+
+const isHistoryOwner = (rawNode) => {
+  const node = unwrapWrappers(rawNode)
+  return node.type === 'Identifier' && HISTORY_OWNERS.has(node.name)
+}
+
 /**
- * Whether an expression evaluates to the History object: `history`,
- * `<anything>.history` (`window`, `globalThis`, `self`), or a variable
- * declared from one of those.
+ * Whether an expression evaluates to the browser's History object: the global
+ * `history`, `window.history` / `globalThis.history`, or a variable declared
+ * or destructured from one of those. A binding that only has the name — a
+ * parameter, a router's own history object — is someone else's.
  */
 const isHistoryExpression = (rawNode, sourceCode, depth = 0) => {
   if (depth > MAX_ALIAS_DEPTH) return false
   const node = unwrapWrappers(rawNode)
   if (node.type === 'MemberExpression') {
-    return staticPropertyName(node) === 'history'
+    return staticPropertyName(node) === 'history' && isHistoryOwner(node.object)
   }
   if (node.type !== 'Identifier') return false
-  if (node.name === 'history') return true
   const definition = resolveIdentifierDefinition(sourceCode, node)
+  // The global is the one `history` no declaration in the file binds.
+  if (!definition) return node.name === 'history'
+  if (definition.type !== 'Variable' || !definition.node.init) return false
+  const { id, init } = definition.node
+  if (id.type === 'Identifier') {
+    return isHistoryExpression(init, sourceCode, depth + 1)
+  }
+  // `const { history } = window`, under any local name.
+  const property = patternPropertyFor(id, definition.name)
   return (
-    definition?.type === 'Variable' &&
-    Boolean(definition.node.init) &&
-    definition.node.id.type === 'Identifier' &&
-    isHistoryExpression(definition.node.init, sourceCode, depth + 1)
+    property !== null &&
+    propertyKeyName(property) === 'history' &&
+    isHistoryOwner(init)
   )
 }
 
 /**
  * Whether an expression carries the stored state: `history.state`, an object
  * literal that spreads it (the copy keeps the marker), or a variable declared
- * from either.
+ * or destructured from either.
  *
  * shortcut: the state is known by how it is written, so `history.state ?? {}`,
- * a clone and a function parameter are not followed; add the form here, with
- * a fixture, when one is found in the tree.
+ * a clone, a function parameter and `replaceState.call(...)` are not followed;
+ * add the form here, with a fixture, when one is found in the tree.
  */
 const carriesStoredHistoryState = (rawNode, sourceCode, depth = 0) => {
   if (depth > MAX_ALIAS_DEPTH) return false
@@ -416,17 +432,15 @@ const carriesStoredHistoryState = (rawNode, sourceCode, depth = 0) => {
   const definition = resolveIdentifierDefinition(sourceCode, node)
   if (definition?.type !== 'Variable' || !definition.node.init) return false
   const { id, init } = definition.node
-  if (id.type === 'ObjectPattern') {
-    const property = patternPropertyFor(id, definition.name)
-    return (
-      property !== null &&
-      propertyKeyName(property) === 'state' &&
-      isHistoryExpression(init, sourceCode, depth + 1)
-    )
+  if (id.type === 'Identifier') {
+    return carriesStoredHistoryState(init, sourceCode, depth + 1)
   }
+  // `const { state } = window.history`, under any local name.
+  const property = patternPropertyFor(id, definition.name)
   return (
-    id.type === 'Identifier' &&
-    carriesStoredHistoryState(init, sourceCode, depth + 1)
+    property !== null &&
+    propertyKeyName(property) === 'state' &&
+    isHistoryExpression(init, sourceCode, depth + 1)
   )
 }
 
@@ -525,7 +539,7 @@ export default {
         const { sourceCode } = context
         return {
           CallExpression(node) {
-            const { callee } = node
+            const callee = unwrapWrappers(node.callee)
             const [state, , url] = node.arguments
             // No URL argument is no address write: the entry keeps its
             // address, so a caller may store its own key beside Next's.
