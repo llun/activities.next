@@ -38,6 +38,12 @@ interface SectionNavSelectProps<Id extends string> {
    * unfiltered view) is active, since the hidden label can no longer say so.
    */
   compact?: boolean
+  /**
+   * The trigger sits in a page header's action row beside its icon buttons
+   * (Refresh): 36px tall like them and, when compact, a padded icon pair
+   * rather than the tab track's 44px square.
+   */
+  inActionRow?: boolean
   /** The menu edge that lines up with the trigger; `end` at a row's end. */
   align?: 'start' | 'end'
   /** Sizing for the `<nav>` wrapper. Defaults to the design's contained width. */
@@ -69,6 +75,7 @@ export const SectionNavSelect = <Id extends string>({
   onChange,
   triggerIcon,
   compact = false,
+  inActionRow = false,
   align = 'start',
   className
 }: SectionNavSelectProps<Id>) => {
@@ -83,17 +90,21 @@ export const SectionNavSelect = <Id extends string>({
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          {/* The design's trigger is h-10 (40px) at every width (44px square below `sm` when compact); the shared Button default is 36px on fine pointers and 40px under a coarse one. */}
+          {/* The design's trigger is h-10 (40px) at every width (44px square below `sm` when compact); the shared Button default is 36px on fine pointers and 40px under a coarse one. In a header's action row it is the icon buttons' 36px instead. */}
           <Button
             variant="outline"
             className={cn(
-              'h-10 w-full justify-between',
-              // 44px square, the height of the tab track it sits beside.
-              compact &&
-                'max-sm:size-11 max-sm:justify-center max-sm:gap-0.5 max-sm:px-0',
+              'w-full justify-between',
+              // Beside Refresh the trigger is a chrome control like it: the
+              // hairline border in dark, not the outline variant's input border.
+              inActionRow ? 'h-9 dark:border-border' : 'h-10',
+              compact && 'max-sm:justify-center max-sm:gap-0.5 max-sm:px-0',
+              // 44px square, the height of the tab track it sits beside; in
+              // an action row, the icon pair at the icon buttons' height.
+              compact && (inActionRow ? 'max-sm:w-14' : 'max-sm:size-11'),
               compact &&
                 activeTab !== tabs[0] &&
-                'max-sm:border-primary/40 max-sm:bg-primary/10'
+                'max-sm:border-primary/40 max-sm:bg-primary/10 dark:max-sm:border-primary/40'
             )}
           >
             <span className="flex items-center gap-2">

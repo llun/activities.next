@@ -2,11 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { redirect } from 'next/navigation'
+import { type ReactNode, isValidElement } from 'react'
 
 import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
 import { getBlueskyFollowListPage } from '@/lib/client/accounts'
+import { PageHeader } from '@/lib/components/page-header'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import {
   canReadBlueskyGraph,
@@ -131,6 +133,36 @@ const renderPage = async (
     })
   )
 
+// The network menu is loaded lazily (next/dynamic): resolve it before the tests.
+beforeAll(async () => {
+  await import('@/lib/components/network-menu')
+})
+
+const findElement = (
+  node: ReactNode,
+  type: unknown
+): { props: Record<string, unknown> } | null => {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, type)
+      if (found) return found
+    }
+    return null
+  }
+  if (!isValidElement(node)) return null
+  if (node.type === type) return node as { props: Record<string, unknown> }
+  return findElement((node.props as { children?: ReactNode }).children, type)
+}
+
+// Radix opens on a key press in jsdom (it has no pointer layout).
+const networkRows = async () => {
+  const nav = await screen.findByRole('navigation', {
+    name: 'Show this profile on'
+  })
+  fireEvent.keyDown(within(nav).getByRole('button'), { key: 'ArrowDown' })
+  return within(await screen.findByRole('menu')).getAllByRole('menuitem')
+}
+
 describe('FollowListPage on a merged profile', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -153,20 +185,32 @@ describe('FollowListPage on a merged profile', () => {
   it('offers Fediverse · Bluesky, Fediverse by default, with the fediverse list', async () => {
     mockDatabase.getActorsFromIds.mockResolvedValue([])
     await renderPage('@maya@example.com')
-    const nav = screen.getByRole('navigation', {
-      name: 'Show this profile on'
-    })
+    const rows = await networkRows()
     expect(
-      within(nav)
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href')])
+      rows.map((row) => [row.textContent, row.getAttribute('href')])
     ).toEqual([
       ['Fediverse', '/@maya@example.com/followers'],
       ['Bluesky', '/@maya@example.com/followers?network=bluesky']
     ])
+    expect(rows[0]).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(mockDatabase.getFollowers).toHaveBeenCalled()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  })
+
+  it('hands the menu to the header for the compact bar, not the content row', async () => {
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    const page = await FollowListPage({
+      params: Promise.resolve({ actor: '@maya@example.com' }),
+      searchParams: Promise.resolve({}),
+      direction: 'followers'
+    })
+    const header = findElement(page, PageHeader)
+
+    // `mobileBarActions` is the bar below `md` and the title row's end above
+    // it; as `actions` the menu would drop into the content under the bar.
+    expect(header?.props.mobileBarActions).toBeTruthy()
+    expect(header?.props.actions).toBeUndefined()
   })
 
   it('lists the Bluesky followers from the AppView with the Bluesky count', async () => {
@@ -217,10 +261,17 @@ describe('FollowListPage on a merged profile', () => {
   it('shows a profile without a merge row as before and ignores network', async () => {
     mockDatabase.getBlueskyOwnerActorId.mockResolvedValue(MAYA_ID)
     mockDatabase.getActorsFromIds.mockResolvedValue([])
-    await renderPage('@maya@example.com', { network: 'bluesky' })
+    const { container } = await renderPage('@maya@example.com', {
+      network: 'bluesky'
+    })
+    // The menu is lazy: let a pending chunk settle before calling it absent,
+    // and count its placeholder as the menu too.
+    await act(async () => {})
     expect(
-      screen.queryByRole('navigation', { name: 'Show this profile on' })
-    ).not.toBeInTheDocument()
+      container.querySelector(
+        'nav[aria-label="Show this profile on"], .skeleton'
+      )
+    ).toBeNull()
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
   })
@@ -357,10 +408,10 @@ describe('FollowListPage on a merged profile', () => {
         'https://bsky.app/profile/maya.pds.example.com/followers'
       )
       expect(open.getAttribute('target')).toBe('_blank')
-      // The switch sits under the heading signed out.
-      expect(
-        screen.getByRole('link', { name: 'Fediverse' }).getAttribute('href')
-      ).toBe('/@maya@example.com/followers')
+      // Signed out, the menu ends the title row.
+      const rows = await networkRows()
+      expect(rows[0].getAttribute('href')).toBe('/@maya@example.com/followers')
+      expect(rows[1]).toHaveAttribute('aria-current', 'page')
       expect(canReadBlueskyGraph).not.toHaveBeenCalled()
       expect(getBlueskyGraphPage).not.toHaveBeenCalled()
       expect(mockDatabase.getFollowers).not.toHaveBeenCalled()

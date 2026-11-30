@@ -88,9 +88,11 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Raw +1 KiB again: the follow button shows the API's error (measured
   // 1248.3 KiB raw); +1 KiB more for the Bluesky reply handling in the shared
   // status client (measured 1249.0 KiB raw); +1 KiB more for a dependency
-  // refresh that grew the shared client code (measured 1250.2 KiB raw).
-  '/[actor]/followers': { gzipBytes: kib(398), rawBytes: kib(1251) },
-  '/[actor]/following': { gzipBytes: kib(398), rawBytes: kib(1251) },
+  // refresh that grew the shared client code (measured 1250.2 KiB raw); +1 KiB
+  // more for the header wrapper of a merged profile's network menu (measured
+  // 1251.4 KiB raw). The menu and its dropdown are a chunk of their own.
+  '/[actor]/followers': { gzipBytes: kib(398), rawBytes: kib(1252) },
+  '/[actor]/following': { gzipBytes: kib(398), rawBytes: kib(1252) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 

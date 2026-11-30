@@ -6,18 +6,18 @@ import { FC, ReactNode } from 'react'
 
 import { ActorRedirectCard } from '@/app/(timeline)/[actor]/ActorRedirectCard'
 import { FollowList } from '@/app/(timeline)/[actor]/FollowList'
-import { ProfileNetworkSwitch } from '@/app/(timeline)/[actor]/ProfileNetworkSwitch'
 import { getFollowListBlockedActorIds } from '@/app/(timeline)/[actor]/getFollowListBlockedActorIds'
 import {
   ProfileIdentity,
   getProfileIdentity
 } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
+import { HeaderNetworkMenu } from '@/lib/components/header-network-menu'
 import {
   profileBack,
   profileName
 } from '@/lib/components/navigation-history/backDestination'
-import { PageHeader, PageSubnavProvider } from '@/lib/components/page-header'
+import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { getConfig } from '@/lib/config'
@@ -328,60 +328,65 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     />
   )
 
-  return (
-    <PageSubnavProvider
-      subnav={
-        blueskyActor ? (
-          <ProfileNetworkSwitch path={listHref} active={network} />
-        ) : undefined
-      }
-    >
-      <div className="space-y-6">
-        {isLoggedIn ? (
-          <PageHeader
-            title={config.label}
-            back={{
-              href: profileHref,
-              ...profileBack(
-                profileName({
-                  name: actorProfile.person.name,
-                  username: actorProfile.person.preferredUsername,
-                  domain: actorDomain
-                })
-              ),
-              prefetch: false
-            }}
-            description={countDescription}
-          />
-        ) : (
-          <div className="flex items-start gap-2">
-            <Link
-              href={profileHref}
-              prefetch={false}
-              aria-label="Back to profile"
-              className="mt-0.5 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Link>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">
-                {config.label}
-              </h1>
-              {countDescription && (
-                <p className="text-sm text-muted-foreground">
-                  {countDescription}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-        {/* Signed out there is no page header to carry the switch. */}
-        {!isLoggedIn && blueskyActor ? (
-          <ProfileNetworkSwitch path={listHref} active={network} />
-        ) : null}
+  // A merged profile's lists: Fediverse (the default) · Bluesky, no merged one.
+  const networkMenu = blueskyActor ? (
+    <HeaderNetworkMenu
+      label="Show this profile on"
+      active={network}
+      links={(['activitypub', 'bluesky'] as const).map((id) => ({
+        id,
+        href: `${listHref}${profileNetworkQuery(id, 'activitypub')}`
+      }))}
+    />
+  ) : undefined
 
-        {content}
-      </div>
-    </PageSubnavProvider>
+  return (
+    <div className="space-y-6">
+      {isLoggedIn ? (
+        <PageHeader
+          title={config.label}
+          back={{
+            href: profileHref,
+            ...profileBack(
+              profileName({
+                name: actorProfile.person.name,
+                username: actorProfile.person.preferredUsername,
+                domain: actorDomain
+              })
+            ),
+            prefetch: false
+          }}
+          description={countDescription}
+          // The compact bar below `md`, the title row's end from `md` up.
+          mobileBarActions={networkMenu}
+        />
+      ) : (
+        <div className="flex items-start gap-2">
+          <Link
+            href={profileHref}
+            prefetch={false}
+            aria-label="Back to profile"
+            className="mt-0.5 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-semibold tracking-tight">
+              {config.label}
+            </h1>
+            {countDescription && (
+              <p className="text-sm text-muted-foreground">
+                {countDescription}
+              </p>
+            )}
+          </div>
+          {/* Signed out, the menu ends this title row as it does the
+              signed-in header's. */}
+          {networkMenu}
+        </div>
+      )}
+
+      {content}
+    </div>
   )
 }

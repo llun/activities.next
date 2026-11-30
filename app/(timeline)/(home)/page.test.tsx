@@ -3,12 +3,10 @@ import { type ReactNode, isValidElement } from 'react'
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
-import { PageSubnavProvider } from '@/lib/components/page-header'
 import { Timeline } from '@/lib/services/timelines/types'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
 
-import { HomeNetworkSwitch } from './HomeNetworkSwitch'
 import Page from './page'
 
 const findElementByType = (
@@ -248,18 +246,12 @@ describe('(timeline)/(home) page', () => {
     })
   })
 
-  describe('the All / Fediverse / Bluesky switch', () => {
+  describe('the network menu', () => {
     const render = async (network?: string) => {
       const node = await Page({
         searchParams: Promise.resolve(network ? { network } : {})
       })
-      const subnav = findElementByType(node, PageSubnavProvider)?.props
-        .subnav as ReactNode
-      return {
-        node,
-        timeline: findElementByType(node, MainPageTimeline),
-        switcher: findElementByType(subnav, HomeNetworkSwitch)
-      }
+      return { node, timeline: findElementByType(node, MainPageTimeline) }
     }
 
     beforeEach(() => {
@@ -267,9 +259,9 @@ describe('(timeline)/(home) page', () => {
     })
 
     it('is absent and ignores ?network= without a linked Bluesky account', async () => {
-      const { node, timeline, switcher } = await render('bluesky')
+      const { node, timeline } = await render('bluesky')
 
-      expect(switcher).toBeNull()
+      expect(timeline?.props.hasNetworkMenu).toBe(false)
       expect(timeline?.props.network).toBeUndefined()
       expect(mockGetFilteredTimelinePage).toHaveBeenCalledWith(
         expect.objectContaining({ network: undefined })
@@ -280,12 +272,12 @@ describe('(timeline)/(home) page', () => {
       })
     })
 
-    it('shows All for a linked actor and reads the mixed Home', async () => {
+    it('offers the menu to a linked actor and reads the mixed Home', async () => {
       mockGetBlueskyAccount.mockResolvedValue({ actorId: mockActor.id })
 
-      const { switcher, timeline } = await render()
+      const { timeline } = await render()
 
-      expect(switcher?.props.active).toBeUndefined()
+      expect(timeline?.props.hasNetworkMenu).toBe(true)
       expect(timeline?.props.network).toBeUndefined()
     })
 
@@ -294,9 +286,9 @@ describe('(timeline)/(home) page', () => {
       async (network) => {
         mockGetBlueskyAccount.mockResolvedValue({ actorId: mockActor.id })
 
-        const { node, switcher, timeline } = await render(network)
+        const { node, timeline } = await render(network)
 
-        expect(switcher?.props.active).toBe(network)
+        expect(timeline?.props.hasNetworkMenu).toBe(true)
         expect(mockGetFilteredTimelinePage).toHaveBeenCalledWith(
           expect.objectContaining({ timeline: Timeline.MAIN, network })
         )
@@ -309,9 +301,9 @@ describe('(timeline)/(home) page', () => {
     it('ignores an unknown ?network= value', async () => {
       mockGetBlueskyAccount.mockResolvedValue({ actorId: mockActor.id })
 
-      const { switcher, timeline } = await render('nostr')
+      const { timeline } = await render('nostr')
 
-      expect(switcher?.props.active).toBeUndefined()
+      expect(timeline?.props.hasNetworkMenu).toBe(true)
       expect(timeline?.props.network).toBeUndefined()
     })
   })

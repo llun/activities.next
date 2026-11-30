@@ -116,7 +116,7 @@ export const GET = traceApiRoute(
           // /timelines/public route serves it with surface: 'public'.
           surface:
             timeline === Timeline.FEDERATED_PUBLIC ? 'public' : 'following',
-          // The web Home's All / Fediverse / Bluesky switch. Mastodon clients
+          // The web Home's All networks / Fediverse / Bluesky menu. Mastodon clients
           // (no activities_next format) keep the one mixed Home.
           network:
             format === TimelineFormat.enum.activities_next &&

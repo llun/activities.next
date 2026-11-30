@@ -36,6 +36,7 @@ import { reconcileCachedStatuses } from '@/lib/client/statuses'
 import { TimelineRequestError } from '@/lib/client/timelines'
 import { AnnouncementIconButton } from '@/lib/components/announcements/AnnouncementBanner'
 import { useAnnouncements } from '@/lib/components/announcements/useAnnouncements'
+import { HeaderNetworkMenu } from '@/lib/components/header-network-menu'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostBox } from '@/lib/components/post-box/post-box'
@@ -126,12 +127,24 @@ export interface MainPageTimelineProps {
   refreshOnMount?: boolean
   onUnauthorized?: () => void
   /**
-   * The Home's network switch (`?network=`). Every fetch keeps it, and the
+   * The Home's network choice (`?network=`). Every fetch keeps it, and the
    * filtered feed has its own offline cache so it never overwrites the mixed
    * Home's. Callers key the component on it, so it never changes in place.
    */
   network?: TimelineNetwork
+  /**
+   * The actor has a linked Bluesky account, so the header offers the network
+   * menu. Without one Home is always mixed and has nothing to choose.
+   */
+  hasNetworkMenu?: boolean
 }
+
+// All networks is the default view, so it is not in the address.
+const HOME_NETWORK_LINKS = [
+  { id: 'all', href: '/' },
+  { id: 'activitypub', href: '/?network=activitypub' },
+  { id: 'bluesky', href: '/?network=bluesky' }
+] as const
 
 const formatLastUpdated = (timestamp: number, current: number): string => {
   const diffSec = Math.max(0, Math.floor((current - timestamp) / 1000))
@@ -245,7 +258,8 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   initialLastRefreshedAt = null,
   refreshOnMount = false,
   onUnauthorized,
-  network
+  network,
+  hasNetworkMenu = false
 }) => {
   const offlineTimeline = network ? `home:${network}` : 'home'
   const openStatusPath = useOpenStatusPath()
@@ -1662,9 +1676,10 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
         isLoadMoreVisible={hasMoreStatuses && isLoadMoreVisible}
       />
       <PageHeader
-        // Below `md` Refresh sits at the end of the compact bar, which then
-        // carries the whole header, so the borderless, full-bleed composer
-        // meets the bar's hairline directly.
+        // Below `md` the actions (Refresh, and the network menu of an actor
+        // with a linked Bluesky account) sit at the end of the compact bar,
+        // which then carries the whole header, so the borderless, full-bleed
+        // composer meets the bar's hairline directly.
         flushOnMobile
         actionsInMobileBar
         // Tapping the title goes back to the newest post, as tapping a column
@@ -1682,6 +1697,13 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
         actions={
           <div className="flex items-center gap-2">
             <AnnouncementIconButton state={announcements} />
+            {hasNetworkMenu ? (
+              <HeaderNetworkMenu
+                label="Show posts from"
+                active={network ?? 'all'}
+                links={HOME_NETWORK_LINKS}
+              />
+            ) : null}
             <RefreshButton
               onRefresh={() => refreshTimeline()}
               refreshing={isRefreshing}

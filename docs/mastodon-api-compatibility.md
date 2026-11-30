@@ -1433,8 +1433,8 @@ sharing. The code is in `lib/services/bluesky/`:
   the merge. The Bluesky view of a merged profile is never indexed. Code:
   `lib/services/profiles/`.
 - **Bluesky followers and following.** A merged profile's Followers and
-  Following pages have a Fediverse · Bluesky switch; the Bluesky lists are
-  read live from the AppView (`app.bsky.graph.getFollowers` /
+  Following pages have a Fediverse · Bluesky menu in their header; the Bluesky
+  lists are read live from the AppView (`app.bsky.graph.getFollowers` /
   `getFollows`), 50 a page with Load more, and only the listed accounts are
   stored (as actor rows with a `publicId`). `GET /api/v1/accounts/:id/followers`
   and `/following` read the same lists for a Bluesky account. Only a

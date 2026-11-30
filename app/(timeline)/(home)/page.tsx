@@ -3,7 +3,6 @@ import { Metadata } from 'next'
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
-import { PageSubnavProvider } from '@/lib/components/page-header'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
@@ -28,8 +27,6 @@ import { Status } from '@/lib/types/domain/status'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
-
-import { HomeNetworkSwitch } from './HomeNetworkSwitch'
 
 // Number of recent public posts previewed in the logged-out landing feed.
 const LANDING_FEED_LIMIT = 20
@@ -117,8 +114,8 @@ const Page = async ({ searchParams }: PageProps = {}) => {
     database.getBlueskyAccount({ actorId: actor.id })
   ])
   const params = await searchParams
-  // The All / Fediverse / Bluesky switch exists only with a linked Bluesky
-  // account; without one `?network=` is ignored and Home stays mixed.
+  // The network menu exists only with a linked Bluesky account; without one
+  // `?network=` is ignored and Home stays mixed.
   const network = blueskyAccount
     ? parseTimelineNetwork(params?.network)
     : undefined
@@ -146,11 +143,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
     statuses
   })
   return (
-    <PageSubnavProvider
-      subnav={
-        blueskyAccount ? <HomeNetworkSwitch active={network} /> : undefined
-      }
-    >
+    <>
       {/* The seeder writes the mixed Home's offline cache; a filtered page
           must not overwrite it. */}
       {network ? null : (
@@ -166,6 +159,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         // A new filter is a new feed: remount instead of merging into the old.
         key={`${actor.id}:${network ?? 'all'}`}
         network={network}
+        hasNetworkMenu={Boolean(blueskyAccount)}
         host={host}
         currentTime={Date.now()}
         statuses={statuses.map((item) => cleanJson(item))}
@@ -176,7 +170,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         initialMedia={initialMedia}
         postLineLimit={settings?.postLineLimit}
       />
-    </PageSubnavProvider>
+    </>
   )
 }
 
