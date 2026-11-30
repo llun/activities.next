@@ -1,0 +1,31 @@
+lib/database/domains/fitnessPlannedRoute/queries.ts
+  s_df513914f9b8f7::t_cc048998f761d7 1-215
+lib/types/database/fitnessPlannedRoute.ts
+  s_df513914f9b8f7::t_cc048998f761d7 1-20
+lib/database/domains/fitnessPlannedRoute/rows.ts
+  s_df513914f9b8f7::t_cc048998f761d7 1-66
+lib/database/domains/fitnessPlannedRoute/types.ts
+  s_df513914f9b8f7::t_cc048998f761d7 1-68
+lib/database/types.ts
+  s_df513914f9b8f7::t_cc048998f761d7 15,100
+lib/database/getSQLDatabase.ts
+  s_df513914f9b8f7::t_cc048998f761d7 35,143
+lib/database/domains/fitnessPlannedRoute/fitnessPlannedRoute.test.ts
+  s_df513914f9b8f7::t_46ed2b4bc9cc67 1-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50d293e511b502dbe00ca8634c053004932c5803",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
