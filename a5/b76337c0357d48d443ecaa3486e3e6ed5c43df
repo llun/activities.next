@@ -1,0 +1,20 @@
+app/(timeline)/bookmarks/page.test.tsx
+  s_2cc59b64811c90::t_18c272a47ccca4 1-58,90,92,102
+  s_2cc59b64811c90::t_363fd0a944e7c8 59-89,91,93-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5b76337c0357d48d443ecaa3486e3e6ed5c43df",
+  "prompts": {},
+  "sessions": {
+    "s_2cc59b64811c90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a729450-da2a-40a0-aa3e-477ae01e68a9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
