@@ -43,7 +43,8 @@ export const MIGRATION_NAMES = [
   '20261129002420_add_bluesky_profile_merges',
   '20261129020255_migrate_hosted_bluesky_ownership',
   '20261129035547_add_bluesky_record_tombstones',
-  '20261130140638_add_account_birth_date'
+  '20261130140638_add_account_birth_date',
+  '20261130223002_add_fitness_planned_routes'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]

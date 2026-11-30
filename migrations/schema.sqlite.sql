@@ -393,3 +393,6 @@ CREATE INDEX "pds_sessions_did_idx" on "pds_sessions" ("did");
 CREATE INDEX "pds_sessions_app_password_id_idx" on "pds_sessions" ("appPasswordId");
 CREATE TABLE IF NOT EXISTS "bluesky_profile_merges" ("apActorId" varchar(255) primary key, "blueskyActorId" varchar(255) not null unique, "generation" varchar(36) not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
 CREATE TABLE IF NOT EXISTS "bluesky_record_tombstones" ("uri" varchar(512) primary key, "createdAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE TABLE IF NOT EXISTS "fitness_planned_routes" ("id" varchar(255) primary key, "actorId" varchar(255) not null references "actors" ("id") on delete cascade, "name" varchar(255) not null, "description" text, "sport" varchar(64) not null, "distanceMeters" float not null, "elevationGainMeters" float, "elevationLossMeters" float, "previewPolyline" text not null, "route" text not null, "shareToken" varchar(255), "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE INDEX "fitness_planned_routes_actor_updated_idx" on "fitness_planned_routes" ("actorId", "updatedAt");
+CREATE UNIQUE INDEX "fitness_planned_routes_sharetoken_unique" on "fitness_planned_routes" ("shareToken");

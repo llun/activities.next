@@ -745,6 +745,22 @@ export interface FitnessImportLocks {
   token: string
 }
 
+export interface FitnessPlannedRoutes {
+  actorId: string
+  createdAt: WithDefault<Timestamp>
+  description: Nullable<string>
+  distanceMeters: number
+  elevationGainMeters: Nullable<number>
+  elevationLossMeters: Nullable<number>
+  id: string
+  name: string
+  previewPolyline: string
+  route: string
+  shareToken: Nullable<string>
+  sport: string
+  updatedAt: WithDefault<Timestamp>
+}
+
 export interface FitnessRouteHeatmapPyramids {
   activityCount: WithDefault<number>
   actorId: string
@@ -1791,6 +1807,7 @@ export interface DB {
   fitness_gear_components: FitnessGearComponents
   fitness_gears: FitnessGears
   fitness_import_locks: FitnessImportLocks
+  fitness_planned_routes: FitnessPlannedRoutes
   fitness_route_heatmap_pyramids: FitnessRouteHeatmapPyramids
   fitness_route_heatmap_region_names: FitnessRouteHeatmapRegionNames
   fitness_route_heatmap_tiles: FitnessRouteHeatmapTiles
