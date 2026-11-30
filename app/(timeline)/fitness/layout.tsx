@@ -7,6 +7,7 @@ import {
   HeartPulse,
   Lock,
   Plug,
+  Route,
   Trophy,
   Wrench
 } from 'lucide-react'
@@ -30,6 +31,7 @@ const groups: SectionNavGroup[] = [
       { name: 'Records', url: '/fitness/records', icon: <Trophy /> },
       { name: 'Gear', url: '/fitness/gear', icon: <Wrench /> },
       { name: 'Heatmaps', url: '/fitness/heatmap', icon: <Flame /> },
+      { name: 'Routes', url: '/fitness/routes', icon: <Route /> },
       { name: 'Files', url: '/fitness/files', icon: <Files /> },
       { name: 'Zones', url: '/fitness/zones', icon: <HeartPulse /> },
       { name: 'Privacy', url: '/fitness/privacy', icon: <Lock /> },

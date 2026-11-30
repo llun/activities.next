@@ -25,6 +25,7 @@ const CHROME_BARS: Array<[file: string, bars: number]> = [
   ['app/(timeline)/PublicTopBar.tsx', 1],
   ['app/(timeline)/landing/LandingPublicFeed.tsx', 1],
   ['app/u/heatmaps/[token]/SharedHeatmapPage.tsx', 1],
+  ['app/u/routes/[token]/SharedRoutePage.tsx', 1],
   ['app/(timeline)/[actor]/[status]/Header.tsx', 1],
   ['app/(timeline)/[actor]/[status]/StatusLoadingSkeleton.tsx', 1]
 ]
