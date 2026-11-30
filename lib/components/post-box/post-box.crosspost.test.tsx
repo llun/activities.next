@@ -316,6 +316,17 @@ describe('PostBox cross-posting to Bluesky', () => {
     expect((await post()).blueskyCrosspost).toBeUndefined()
   })
 
+  it('offers no toggle on a reply to a Bluesky post, even the actor’s own', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    // An optimistic reply posted to Bluesky carries the local actor, so only
+    // the post's network says this is a Bluesky reply.
+    await renderPostBox({
+      replyStatus: { ...ownPost, network: 'bluesky' } as unknown as Status
+    })
+
+    expect(crosspostToggle()).not.toBeInTheDocument()
+  })
+
   it('offers the toggle on a self-reply only when the parent has a live Bluesky copy', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
 
