@@ -1,0 +1,21 @@
+app/(timeline)/account/ChangeBirthDateForm.test.tsx
+  s_f193227df3df34::t_ab0f8d524b73ab 96-117
+app/(timeline)/account/ChangeBirthDateForm.tsx
+  s_f193227df3df34::t_7b18a1c86db8ac 3,23-25,30,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fed7dd8bffc0609ed67b7cfdb6268b77cbfb7703",
+  "prompts": {},
+  "sessions": {
+    "s_f193227df3df34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe81370-1886-4254-8a96-847487f9d822",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
