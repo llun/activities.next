@@ -1,0 +1,24 @@
+docs/fitness-file-storage.md
+  s_df513914f9b8f7::t_ffb4c3a57afad8 387-395
+  s_df513914f9b8f7::t_2087eec9d44fe3 310-326
+AGENTS.md
+  s_df513914f9b8f7::t_314ee8f48bc1f5 123
+docs/architecture.md
+  s_df513914f9b8f7::t_8610bd4ce06ce8 1561
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc54db9ca4f43434e9311f2e1caadd46da43a54d",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
