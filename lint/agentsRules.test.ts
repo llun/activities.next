@@ -111,7 +111,10 @@ const lint = (files: Record<string, string>): string[] =>
         plugins: [],
         categories: { correctness: 'off' },
         jsPlugins: [PLUGIN],
-        rules: { 'agents/no-resolved-path-prefix-check': 'error' },
+        rules: {
+          'agents/no-resolved-path-prefix-check': 'error',
+          'agents/no-history-state-address-write': 'error'
+        },
         overrides: [
           {
             files: ['app/api/**/route.ts'],
@@ -558,6 +561,89 @@ describe('agents oxlint plugin', () => {
       'lib/services/medias/containment.ts:8 agents(no-resolved-path-prefix-check)'
     ])
   })
+
+  // Next's patched `replaceState` / `pushState` return before telling the
+  // router about the new address when the state carries Next's own `__NA`
+  // marker, and `history.state` always carries it after hydration. The same
+  // call was written four times before this rule; each fix has a jsdom test,
+  // and none of them stops a fifth call site.
+  it('flags the stored history state passed to an address write', () => {
+    expect(
+      lint({
+        'lib/components/address.ts': [
+          'declare const form: { state: unknown }',
+          'declare const store: { replaceState: Function }',
+          '',
+          'export const forbidden = (url: URL) => {',
+          "  window.history.replaceState(window.history.state, '', url)",
+          "  window.history.pushState(window.history.state, '', url)",
+          "  history.replaceState(history.state, '', url)",
+          "  globalThis.history.replaceState(globalThis.history.state, '', url)",
+          "  window['history']['replaceState'](window.history?.state, '', url)",
+          "  window.history.replaceState(window.history!.state as object, '', url)",
+          '  // The shape prettier gives the call once the URL is long.',
+          '  window.history.replaceState(',
+          '    window.history.state,',
+          "    '',",
+          '    `${url.pathname}${url.search}${url.hash}`',
+          '  )',
+          '  // A copy spread from the stored state carries the marker with it.',
+          "  window.history.replaceState({ ...window.history.state, seen: 1 }, '', url)",
+          '}',
+          '',
+          'export const aliased = (url: URL) => {',
+          '  const stored = window.history.state',
+          "  window.history.replaceState(stored, '', url)",
+          '  const { state } = window.history',
+          "  window.history.pushState(state, '', url)",
+          '  const browserHistory = window.history',
+          "  browserHistory.replaceState(browserHistory.state, '', url)",
+          '  const next = { ...stored, seen: 1 }',
+          "  window.history.replaceState(next, '', url)",
+          '}',
+          '',
+          'export const allowed = (url: URL, given: object) => {',
+          "  window.history.replaceState(null, '', url)",
+          "  window.history.replaceState({}, '', url)",
+          '  // How the tests of each fixed call site seed the marker.',
+          "  window.history.replaceState({ __NA: true }, '', '/path')",
+          '  // No URL: the entry keeps its address, so the router misses nothing.',
+          '  // useScrollOpenedPostIntoView stores its own key this way.',
+          "  window.history.replaceState(window.history.state, '')",
+          "  window.history.replaceState({ ...window.history.state, landed: 1 }, '')",
+          '  // A state that is not the stored one.',
+          "  window.history.replaceState(given, '', url)",
+          "  window.history.replaceState({ ...given, seen: 1 }, '', url)",
+          "  window.history.replaceState(form.state, '', url)",
+          "  window.history.replaceState(window.history.length, '', url)",
+          '  const { length } = window.history',
+          "  window.history.replaceState(length, '', url)",
+          '  const { state } = form',
+          "  window.history.replaceState(state, '', url)",
+          '  // Not the History API.',
+          "  store.replaceState(window.history.state, '', url)",
+          '}'
+        ].join('\n'),
+        // Tests are not exempt: nothing in one needs the stored state back.
+        'lib/components/address.test.ts':
+          "window.history.replaceState(window.history.state, '', '/next')"
+      })
+    ).toEqual([
+      'lib/components/address.test.ts:1 agents(no-history-state-address-write)',
+      'lib/components/address.ts:10 agents(no-history-state-address-write)',
+      'lib/components/address.ts:12 agents(no-history-state-address-write)',
+      'lib/components/address.ts:18 agents(no-history-state-address-write)',
+      'lib/components/address.ts:23 agents(no-history-state-address-write)',
+      'lib/components/address.ts:25 agents(no-history-state-address-write)',
+      'lib/components/address.ts:27 agents(no-history-state-address-write)',
+      'lib/components/address.ts:29 agents(no-history-state-address-write)',
+      'lib/components/address.ts:5 agents(no-history-state-address-write)',
+      'lib/components/address.ts:6 agents(no-history-state-address-write)',
+      'lib/components/address.ts:7 agents(no-history-state-address-write)',
+      'lib/components/address.ts:8 agents(no-history-state-address-write)',
+      'lib/components/address.ts:9 agents(no-history-state-address-write)'
+    ])
+  })
 })
 
 describe('repo lint configuration', () => {
@@ -618,6 +704,23 @@ describe('repo lint configuration', () => {
       'app/(timeline)/admin/example/actions.ts:1 agents(no-direct-cookie-session)',
       'app/api/v1/example/helper.ts:1 agents(no-direct-cookie-session)',
       'app/api/v1/example/route.ts:1 agents(no-direct-cookie-session)'
+    ])
+  })
+
+  it('wires the stored history state rule to app and lib code, tests included', () => {
+    const writesStoredState =
+      "window.history.replaceState(window.history.state, '', '/next')"
+
+    expect(
+      lintWithRepoConfig(MAIN_CONFIG, '.', {
+        'app/(timeline)/example/Example.tsx': writesStoredState,
+        'lib/client/example.ts': writesStoredState,
+        'lib/client/example.test.tsx': writesStoredState
+      })
+    ).toEqual([
+      'app/(timeline)/example/Example.tsx:1 agents(no-history-state-address-write)',
+      'lib/client/example.test.tsx:1 agents(no-history-state-address-write)',
+      'lib/client/example.ts:1 agents(no-history-state-address-write)'
     ])
   })
 

@@ -38,6 +38,9 @@
     // `lint/oxlintrc.scripts.json` for how `scripts/**` — ignored above, and where
     // the one real instance of this bug was found — is covered too.
     "agents/no-resolved-path-prefix-check": "error",
+    // An address write takes a null state: Next reads the stored
+    // `history.state` as its own write and leaves the router on the old URL.
+    "agents/no-history-state-address-write": "error",
     "constructor-super": "error",
     "for-direction": "error",
     "getter-return": "error",
