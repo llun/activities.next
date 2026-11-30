@@ -1,0 +1,88 @@
+lib/fitness/plannedRoute/gpx.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 74-84
+lib/fitness/plannedRoute/geometry.ts
+  s_df513914f9b8f7::t_1e87896834390d 33-36,44
+docs/environment-variables.md
+  s_df513914f9b8f7::t_7dff5c7d3ba8f5 481-487
+  s_8c4bd6625fc512::t_b05e1ffe072a78 488
+lib/utils/polyline.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 73-78
+lib/fitness/plannedRoute/gpx.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 4-8
+  s_df513914f9b8f7::t_35033f0bbca298 10-11,13-14
+lib/config/fitnessRouting.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 23-24,29,31
+docs/architecture.md
+  s_df513914f9b8f7::t_7dff5c7d3ba8f5 1561
+lib/client/fitnessPlannedRoutes.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 83,85
+lib/fitness/plannedRoute/elevation.ts
+  s_df513914f9b8f7::t_1e87896834390d 47-56,59,65-66,108,110-113,115,118
+lib/services/fitness-planned-routes/requests.ts
+  s_df513914f9b8f7::t_1e87896834390d 5-6,50-51
+lib/database/domains/fitnessPlannedRoute/fitnessPlannedRoute.test.ts
+  s_df513914f9b8f7::t_46866e9fadafb3 151
+  s_df513914f9b8f7::t_b0e9d18e29cff6 12,111,148,150,152-171,355-356,375-382
+  s_df513914f9b8f7::t_00f27d06af18d3 149
+lib/services/fitness-planned-routes/valhalla.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 4,93-95,109-111,113,116-117,146-159,177-184,198,222-223,257,268-271,273-286,289
+  s_df513914f9b8f7::t_e8ad4690e37bbb 245-251
+app/api/v1/fitness/routes/directions/route.test.ts
+  s_df513914f9b8f7::t_00f27d06af18d3 27,29-32,119,152,157,192-209,211-214,219,224-235,267-283
+docs/fitness-file-storage.md
+  s_df513914f9b8f7::t_7dff5c7d3ba8f5 312,325,394
+app/api/v1/fitness/routes/directions/route.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 3-6,27-30,75-77,87-88,91-93,95-101
+lib/fitness/plannedRoute/geometry.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 138-155
+lib/services/gallery/lookups/lookupRequest.ts
+  s_df513914f9b8f7::t_1e87896834390d 20-21,23,27,157-158,165-169
+lib/database/domains/fitnessPlannedRoute/rows.ts
+  s_df513914f9b8f7::t_00f27d06af18d3 18-21
+  s_df513914f9b8f7::t_28e4f9b454965e 9-10,15-17,32-39,70
+lib/client/fitnessPlannedRoutes.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 112,121,130-133
+lib/services/fitness-planned-routes/valhalla.test.ts
+  s_df513914f9b8f7::t_00f27d06af18d3 30,161-162,171,175-176,180-201,203,206-228,230-237,272,327-331,333,337-362,364-370
+  s_df513914f9b8f7::t_e8ad4690e37bbb 280-290
+  s_df513914f9b8f7::t_5a90e721521d7e 119,363
+  s_df513914f9b8f7::t_3a8c101b69b269 371
+lib/database/domains/fitnessPlannedRoute/queries.ts
+  s_df513914f9b8f7::t_28e4f9b454965e 63
+  s_df513914f9b8f7::t_fd1acc2d8a01e0 60
+lib/config/fitnessRouting.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 53-61,67-68
+lib/services/fitness-planned-routes/requests.test.ts
+  s_df513914f9b8f7::t_b0e9d18e29cff6 63-72
+lib/services/fitness-planned-routes/totals.ts
+  s_df513914f9b8f7::t_1e87896834390d 7-8,25-26
+lib/fitness/plannedRoute/elevation.test.ts
+  s_df513914f9b8f7::t_fd1acc2d8a01e0 55-73,93-103,135-146
+  s_df513914f9b8f7::t_a0ab146096ab98 147
+.env.example
+  s_df513914f9b8f7::t_bdc6ef6db21ebc 364-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9bdafd77f9a8e6621f86553204dafc86865525ab",
+  "prompts": {},
+  "sessions": {
+    "s_8c4bd6625fc512": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85772473-42f8-46bd-a45b-6ba45947e5f6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
