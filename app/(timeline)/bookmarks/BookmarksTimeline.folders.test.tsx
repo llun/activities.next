@@ -105,19 +105,22 @@ const folder = (id: string, name: string): BookmarkFolderEntity => ({
 
 const FOLDERS = [folder('f-birding', 'Birding'), folder('f-recipes', 'Recipes')]
 
+const timeline = (
+  props: Partial<Parameters<typeof BookmarksTimeline>[0]> = {}
+) => (
+  <BookmarksTimeline
+    host="activities.local"
+    currentActor={actor}
+    currentTime={currentTime}
+    statuses={[]}
+    initialNextMaxBookmarkId={null}
+    {...props}
+  />
+)
+
 const renderTimeline = (
   props: Partial<Parameters<typeof BookmarksTimeline>[0]> = {}
-) =>
-  render(
-    <BookmarksTimeline
-      host="activities.local"
-      currentActor={actor}
-      currentTime={currentTime}
-      statuses={[]}
-      initialNextMaxBookmarkId={null}
-      {...props}
-    />
-  )
+) => render(timeline(props))
 
 const folderNav = () =>
   screen.queryByRole('navigation', { name: 'Bookmark folders' })
@@ -227,7 +230,7 @@ describe('BookmarksTimeline folders', () => {
 
   it('replaces the address with a null state and adds no history entry', async () => {
     // The state the router stores on every entry, with its marker.
-    window.history.replaceState({ __NA: true }, '', '/bookmarks')
+    window.history.replaceState({ __NA: true }, '', '/bookmarks#top')
     renderTimeline({ folders: FOLDERS })
     const replaceState = vi.spyOn(window.history, 'replaceState')
     const pushState = vi.spyOn(window.history, 'pushState')
@@ -235,7 +238,10 @@ describe('BookmarksTimeline folders', () => {
 
     await pickView('Recipes')
 
-    expect(window.location.search).toBe('?folder=f-recipes')
+    // The router takes its address from this write: path and hash are kept.
+    expect(
+      window.location.pathname + window.location.search + window.location.hash
+    ).toBe('/bookmarks?folder=f-recipes#top')
     // Null, never the stored state: Next takes a state carrying its marker
     // for its own write and leaves the router on the old address.
     expect(replaceState).toHaveBeenCalledTimes(1)
@@ -391,6 +397,24 @@ describe('BookmarksTimeline folders', () => {
     renderTimeline({ folders: FOLDERS })
 
     expect(window.location.search).toBe('')
+  })
+
+  // A refresh renders the page again for the current address and can answer
+  // All bookmarks while a folder is open (deleted elsewhere, or picked while
+  // the refresh was in flight): the address keeps naming what is on screen.
+  it('keeps ?folder= when a refresh answers All bookmarks under an open folder', () => {
+    window.history.replaceState(null, '', '/bookmarks?folder=f-recipes')
+    const { rerender } = renderTimeline({
+      folders: FOLDERS,
+      initialFolder: 'f-recipes'
+    })
+
+    rerender(timeline({ folders: FOLDERS }))
+
+    expect(within(folderNav()!).getByRole('button')).toHaveTextContent(
+      'Recipes'
+    )
+    expect(window.location.search).toBe('?folder=f-recipes')
   })
 
   it('drops a page two that was in flight when the same view was read again', async () => {

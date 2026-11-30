@@ -58,14 +58,23 @@ describe('FitnessImport share intake', () => {
   // Null, never the stored state: Next takes a state carrying its marker for
   // its own write and leaves the router on the address with the parameter.
   it('strips ?share= with a null state', async () => {
-    window.history.replaceState({ __NA: true }, '', '/fitness/files?share=gone')
+    window.history.replaceState(
+      { __NA: true },
+      '',
+      '/fitness/files?share=gone&keep=1#top'
+    )
     const replaceState = vi.spyOn(window.history, 'replaceState')
 
     render(<FitnessImport />)
 
-    await waitFor(() => expect(window.location.search).toBe(''))
+    // The router takes its address from this write: the rest of it is kept.
+    await waitFor(() => expect(window.location.search).toBe('?keep=1'))
     expect(replaceState).toHaveBeenCalledTimes(1)
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/fitness/files')
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      '',
+      '/fitness/files?keep=1#top'
+    )
   })
 
   // Any site can submit a share: the preselected workouts upload only when

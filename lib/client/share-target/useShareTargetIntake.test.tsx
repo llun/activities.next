@@ -53,14 +53,18 @@ describe('useShareTargetIntake', () => {
   // Null, never the stored state: Next takes a state carrying its marker for
   // its own write and leaves the router on the address with the parameter.
   it('strips the share parameters with a null state', () => {
-    window.history.replaceState({ __NA: true }, '', '/app?shareUnavailable=1')
+    window.history.replaceState(
+      { __NA: true },
+      '',
+      '/app?shareUnavailable=1&keep=1#top'
+    )
     const replaceState = vi.spyOn(window.history, 'replaceState')
 
     renderHook(() => useShareTargetIntake({ enabled: true, limits }))
 
-    expect(window.location.search).toBe('')
+    // The router takes its address from this write: the rest of it is kept.
     expect(replaceState).toHaveBeenCalledTimes(1)
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/app')
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/app?keep=1#top')
   })
 
   it('does nothing without a share parameter', async () => {
