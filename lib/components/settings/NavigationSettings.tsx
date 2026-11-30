@@ -208,7 +208,11 @@ export const NavigationSettings: FC<Props> = ({
 
               <span
                 className={cn(
-                  'grid h-8 w-8 shrink-0 place-items-center rounded-md bg-muted',
+                  // Below 375px the row has no room for both this and the
+                  // grip without cutting the item's name, so the tile goes:
+                  // it takes more width than the grip, and the name says the
+                  // same thing.
+                  'grid h-8 w-8 shrink-0 place-items-center rounded-md bg-muted max-[374px]:hidden',
                   isHidden || isFeatureOff
                     ? 'text-muted-foreground'
                     : 'text-foreground'

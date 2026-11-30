@@ -148,6 +148,25 @@ describe('NavigationSettings', () => {
     )
   })
 
+  // The grip takes 28px of every row. At 360px wide that would cut
+  // "Notifications" short, so below 375px the row gives up its icon tile,
+  // which takes more than that, and never the name.
+  it('gives up the icon tile, not the name, where a row has no room for it and the grip', () => {
+    renderSettings(<NavigationSettings />)
+
+    const row = rowFor('Notifications')
+    const tile = row.querySelector('span.bg-muted')
+    expect(tile?.querySelector('svg')).not.toBeNull()
+    expect(tile).toHaveClass('max-[374px]:hidden')
+    const label = within(row).getByText('Notifications')
+    expect(label).toHaveClass('truncate')
+    expect(label.className).not.toContain('hidden')
+    expect(
+      within(row).getByRole('button', { name: /^Reorder Notifications/ })
+        .className
+    ).not.toContain('hidden')
+  })
+
   it('pins an item that navigation cannot do without', () => {
     renderSettings(<NavigationSettings />)
 
