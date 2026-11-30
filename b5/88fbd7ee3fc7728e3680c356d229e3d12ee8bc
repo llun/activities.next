@@ -1,0 +1,23 @@
+app/(timeline)/[actor]/FollowListPage.tsx
+  s_94a66012a9de89::t_3b2cf5d2fab321 384
+app/(timeline)/[actor]/FollowListPage.network.test.tsx
+  s_94a66012a9de89::t_3b2cf5d2fab321 5,231-237
+app/(timeline)/MainPageTimeline.networkMenu.test.tsx
+  s_94a66012a9de89::t_3b2cf5d2fab321 5,76,78-80,83-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b588fbd7ee3fc7728e3680c356d229e3d12ee8bc",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
