@@ -1,0 +1,21 @@
+lib/services/pds/xrpc.ts
+  s_f50b6d778d9f6a::t_5d7b7942ca5623 59-64,80-82
+app/xrpc/[[...nsid]]/route.test.ts
+  s_f50b6d778d9f6a::t_5d7b7942ca5623 831-843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87e4c4a5221b184dfa3e844c2bccc36e06fb8849",
+  "prompts": {},
+  "sessions": {
+    "s_f50b6d778d9f6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "31bc71c5-b050-4b83-b8e8-73ef6cf61d44",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
