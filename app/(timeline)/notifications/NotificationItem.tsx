@@ -11,7 +11,7 @@ import {
   hasStatusActor
 } from '@/app/(timeline)/notifications/types'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
-import { Badge } from '@/lib/components/ui/badge'
+import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
@@ -101,12 +101,21 @@ export const NotificationItem = ({
       const withStatus = hasStatusActor(withAccount) ? withAccount : null
       // A notification about a Bluesky post (a like or repost of the copy of
       // a post, a reply from Bluesky) came from Bluesky; it shows and opens
-      // that post, so it carries the same badge the post does.
+      // that post, so it carries the same mark the post does. The mark is
+      // held to the verb's last word: never alone on a wrapped row.
+      const lastWord = verb.lastIndexOf(' ') + 1
       line1 = (
-        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground">
-          {verb}
-          {withStatus?.status.network === 'bluesky' && (
-            <Badge className="py-0">Bluesky</Badge>
+        <span className="text-muted-foreground">
+          {withStatus?.status.network === 'bluesky' ? (
+            <>
+              {verb.slice(0, lastWord)}
+              <span className="whitespace-nowrap">
+                {verb.slice(lastWord)}{' '}
+                <BlueskyMark className="align-[-0.125em]" />
+              </span>
+            </>
+          ) : (
+            verb
           )}
         </span>
       )
