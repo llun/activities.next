@@ -168,7 +168,13 @@ const renderMap = (
   return { props, rerenderWith, ...utils }
 }
 
-const ready = () => screen.findByRole('button', { name: 'Zoom in' })
+// The fake's load event lands outside act, so the effects that follow the
+// ready state (markers, source data) are flushed here before a test reads them.
+const ready = async () => {
+  const zoomIn = await screen.findByRole('button', { name: 'Zoom in' })
+  await act(async () => {})
+  return zoomIn
+}
 
 describe('PlannedRouteMap', () => {
   afterEach(() => {

@@ -14,8 +14,10 @@ import GearLoading from './gear/[id]/loading'
 import GearListLoading from './gear/loading'
 import HeatmapLoading from './heatmap/loading'
 import PrivacyLoading from './privacy/loading'
+import EditRouteLoading from './routes/[id]/edit/loading'
 import RouteLoading from './routes/[id]/loading'
 import RoutesLoading from './routes/loading'
+import NewRouteLoading from './routes/new/loading'
 import ZonesLoading from './zones/loading'
 
 // The section layouts wrap their pages in this provider, which makes a page's
@@ -34,6 +36,8 @@ describe.each([
   ['heatmaps', HeatmapLoading],
   ['routes', RoutesLoading],
   ['a route', RouteLoading],
+  ['new route', NewRouteLoading],
+  ['edit route', EditRouteLoading],
   ['zones', ZonesLoading],
   ['privacy', PrivacyLoading],
   ['connections', ConnectionsLoading]

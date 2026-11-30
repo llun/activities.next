@@ -16,20 +16,6 @@ describe.each([
   ['new route', NewRouteLoading],
   ['edit route', EditRouteLoading]
 ])('fitness %s loading', (_screen, Loading) => {
-  it('is busy and announces one polite status', () => {
-    const { container } = render(<Loading />)
-
-    expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(screen.getByRole('status')).toHaveTextContent(/^Loading/)
-    expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument()
-  })
-
-  it('adds no heading level of its own', () => {
-    const { container } = render(<Loading />)
-
-    expect(container.querySelector('h1')).not.toBeInTheDocument()
-  })
-
   it('draws the Back link and the four totals', () => {
     render(<Loading />)
 

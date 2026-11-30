@@ -108,6 +108,9 @@ const readyMap = async (
   double: ReturnType<typeof createMapKitTestDouble>
 ): Promise<TestMap> => {
   await screen.findByRole('button', { name: 'Zoom in' })
+  // The ready state lands outside act: flush the effects that follow it
+  // (overlays, annotations) before a test reads the double.
+  await act(async () => {})
   const map = double.getMap()
   if (!map) throw new Error('map was never created')
   return map
