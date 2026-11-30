@@ -1,0 +1,57 @@
+lib/components/fitness/PlannedRouteZoomControls.tsx
+  s_df513914f9b8f7::t_cb656d7b148026 1-33
+lib/components/fitness/PlannedRouteElevationChart.test.tsx
+  s_df513914f9b8f7::t_920d14fc07c0de 1-61,65-76,80-82
+  s_df513914f9b8f7::t_83f7582265342e 62-64,77-79
+lib/components/fitness/routeLineStyle.ts
+  s_df513914f9b8f7::t_91f5d9ae9b57cd 36-49
+lib/components/fitness/PlannedRouteMapView.test.tsx
+  s_df513914f9b8f7::t_83f7582265342e 57-59,69-71
+  s_df513914f9b8f7::t_bf6e7ba8de6d11 1-56,60-68,72-144
+lib/components/fitness/PlannedRouteMapKit.test.tsx
+  s_df513914f9b8f7::t_0f552c58efd425 233-240,243-245
+  s_df513914f9b8f7::t_0102f89de7cc7e 1-221,223-232,241-242,246-562
+  s_df513914f9b8f7::t_6398f9154fb47b 222
+lib/components/fitness/PlannedRouteElevationChart.tsx
+  s_df513914f9b8f7::t_eb34fe90a1c62d 1-78
+lib/components/fitness/PlannedRouteMap.tsx
+  s_df513914f9b8f7::t_b7f511e9dfcaeb 1-368
+lib/components/fitness/plannedRouteMapTypes.ts
+  s_df513914f9b8f7::t_da0f4efb27314e 1-79
+lib/components/fitness/plannedRouteMarker.ts
+  s_df513914f9b8f7::t_d00493bbf19af9 1-36
+lib/components/fitness/PlannedRouteMapView.tsx
+  s_df513914f9b8f7::t_2543979c376954 44-45
+  s_df513914f9b8f7::t_83f7582265342e 62
+  s_df513914f9b8f7::t_5cf26173951a3e 1-43,46-61,63-64
+lib/components/fitness/RouteOutline.tsx
+  s_df513914f9b8f7::t_c23755d2e4cc17 1-64
+lib/components/fitness/PlannedRouteMapKit.tsx
+  s_df513914f9b8f7::t_ea720ca1d71c5a 1-522
+lib/components/fitness/PlannedRouteMap.test.tsx
+  s_df513914f9b8f7::t_559a8385d45ac8 1-12,14-365,368-390,393-485,488-518
+  s_df513914f9b8f7::t_02e53fa6a7fc52 391-392
+  s_df513914f9b8f7::t_75482389caa2cf 13
+  s_df513914f9b8f7::t_9d79ba4a2b1e09 366-367
+  s_df513914f9b8f7::t_91f7e814c0935a 486-487
+lib/components/fitness/RouteOutline.test.tsx
+  s_df513914f9b8f7::t_d7d3d685b92382 4
+  s_df513914f9b8f7::t_9ab3c963157f63 1-3,5-68,73-102
+  s_df513914f9b8f7::t_83f7582265342e 69-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22d0e8fb344cbc5e3559dffe5843bb4cad47ff4d",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
