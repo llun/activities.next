@@ -1,0 +1,86 @@
+lib/components/layout/sidebar.rowMenuChunkFailure.test.tsx
+  s_8c4bd6625fc512::t_6f4ed3438a3adf 1-67,70-85,87-88
+  s_8c4bd6625fc512::t_d63cfa525bba8a 68-69,86
+lib/components/layout/sidebar.rowMenuIdle.test.tsx
+  s_8c4bd6625fc512::t_6f4ed3438a3adf 1-4,6-57,60-107
+  s_8c4bd6625fc512::t_d63cfa525bba8a 5,58-59
+lib/components/layout/sidebar.test.tsx
+  s_8c4bd6625fc512::t_f68aa73ff4a127 6,32-37,543,545-546,548-549,553-557,888-891
+  s_8c4bd6625fc512::t_6f4ed3438a3adf 102-105,108-112
+  s_8c4bd6625fc512::t_fc68097a0b1bac 106-107,113-117,385,547,551,574,576,580-581,583-586,591-592
+  s_8c4bd6625fc512::t_d150e5ce23dda1 460-470,473,475-477,479-542,544,550,552,558-573,575,577-579,599-611,876-887,892
+  s_8c4bd6625fc512::t_01675e694c865a 582,587-590,593-598
+  s_8c4bd6625fc512::t_edfbde9691bead 471-472,474,478
+  s_8c4bd6625fc512::t_f22d31b7b624be 893
+lib/services/navigation/navPreferences.test.ts
+  s_8c4bd6625fc512::t_84c669479169ed 227-274
+lib/components/layout/nav-row-menu.tsx
+  s_8c4bd6625fc512::t_7033e8d4d16bfc 1-91
+lib/components/drag-reorder/dragReorder.test.tsx
+  s_8c4bd6625fc512::t_86c0ff8ae8d60c 11-396,415,430,437,443,464,476,482-483
+  s_8c4bd6625fc512::t_2b987e41bd7c55 1-10,397-414,416-429,431-436,438-442,444-463,465-475,477-481,484
+lib/components/layout/sidebar.rowMenuOnDemand.test.tsx
+  s_8c4bd6625fc512::t_6f4ed3438a3adf 1-6,8-60,63-115
+  s_8c4bd6625fc512::t_d63cfa525bba8a 7,61-62
+lib/testing/dragRows.ts
+  s_8c4bd6625fc512::t_683af34c55b126 1-68
+lib/services/navigation/navPreferences.ts
+  s_8c4bd6625fc512::t_18dc0aab60174a 177-180,185-186,188-191,193-195,197-198
+lib/components/drag-reorder/dragReorder.ts
+  s_8c4bd6625fc512::t_3b40b31298b37b 1-12,14-29,33-91,96-98,104-109,116-167,169-208,210-212,214-218,220-250,252-253,256-257,260-269,276-277,279-282
+  s_8c4bd6625fc512::t_6f12052b951382 13,92-95,99-103
+  s_8c4bd6625fc512::t_02ef5f723853d9 30-32,110-115,168,209,213,219,251,254-255,258-259,270-275,278
+docs/architecture.md
+  s_8c4bd6625fc512::t_a94e2a62524219 1598
+  s_8c4bd6625fc512::t_1fa69c82ce3a1e 1599-1601
+lib/components/settings/NavigationSettings.test.tsx
+  s_8c4bd6625fc512::t_edfbde9691bead 17-22,351-352,405-406,408-410,412-414,416-419,421,424-425,427-431,433,435-440,442-443,445,447-450,452-453,456-465,472-492,494-541,543-569
+  s_8c4bd6625fc512::t_2415a205975223 454-455
+  s_8c4bd6625fc512::t_01675e694c865a 466-470
+  s_8c4bd6625fc512::t_fc68097a0b1bac 422
+  s_8c4bd6625fc512::t_0395a7712e6ee9 471
+lib/components/settings/NavigationSettings.tsx
+  s_8c4bd6625fc512::t_9d36c9defad31d 110-111
+  s_8c4bd6625fc512::t_bd4517068836fa 11,66-68,171-180,182-186,188-191,194-195,201,206-209,211-214,217-218,220-221,223-224,227-234,236-261,263-265,268-269,271,273-287
+  s_8c4bd6625fc512::t_82906200bd1cf3 13,69-72,181,196-200
+  s_8c4bd6625fc512::t_6f12052b951382 187,192-193,202-204
+  s_1e3c10bb1bb080::t_0c332c8e01e285 205
+lib/components/layout/nav-preferences-context.tsx
+  s_8c4bd6625fc512::t_6d9600355c86bc 131-133
+  s_8c4bd6625fc512::t_896af36a2b5bc4 41-47,215-216,328-332,334
+lib/components/layout/sidebar.tsx
+  s_8c4bd6625fc512::t_6f4ed3438a3adf 122-123
+  s_8c4bd6625fc512::t_fc68097a0b1bac 139-140,142,144
+  s_8c4bd6625fc512::t_9d36c9defad31d 364,591
+  s_8c4bd6625fc512::t_9801465206a81c 8,156,169,179-186,189,191,214,270-271,289,410,557-559,561
+  s_8c4bd6625fc512::t_6f12052b951382 194-195,460,560
+  s_8c4bd6625fc512::t_7033e8d4d16bfc 11,24-27,29,120-121,124-138,141,143,145-146,154-155,158,164,166-167,170-175,178,187-188,190,196,198,201-207,217-223,295-299,409
+app/globals.dragReorder.test.ts
+  s_8c4bd6625fc512::t_01675e694c865a 1-72
+app/globals.css
+  s_8c4bd6625fc512::t_6f12052b951382 741-768
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c8a3995a034c02f9fc213bdd85e191b2d1d3869",
+  "prompts": {},
+  "sessions": {
+    "s_1e3c10bb1bb080": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bc01514d-a623-40d2-9b5f-4d863a0f8932",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_8c4bd6625fc512": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85772473-42f8-46bd-a45b-6ba45947e5f6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
