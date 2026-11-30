@@ -73,7 +73,9 @@ const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 const getPreflightAllowHeaders = (requestHeaders: Headers): string => {
   const names = (requestHeaders.get('access-control-request-headers') ?? '')
     .split(',')
-    .map((name) => name.trim())
+    // Only SP and HTAB, HTTP's optional whitespace: `trim()` would also strip
+    // U+00A0, which a header value can carry, and pass a malformed list.
+    .map((name) => name.replace(/^[ \t]+|[ \t]+$/g, ''))
     .filter(Boolean)
   return names.length > 0 &&
     names.every((name) => HEADER_NAME_PATTERN.test(name))

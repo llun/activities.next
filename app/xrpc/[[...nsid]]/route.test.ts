@@ -33,7 +33,6 @@ import {
   PDS_REPO_READ_RATE_LIMIT,
   PDS_SYNC_BLOB_RATE_LIMIT,
   PDS_SYNC_RATE_LIMIT,
-  XRPC_CORS_ALLOW_HEADERS,
   XRPC_VARY_HEADER,
   createPdsRecord,
   createPdsRepo,
@@ -808,6 +807,10 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       {
         label: 'a name with a character no header name has',
         requested: 'authorization, x-a:b'
+      },
+      {
+        label: 'a name after a no-break space',
+        requested: 'authorization,\u00a0x-demo'
       }
     ])(
       'allows the fixed header list when the preflight asks with $label',
@@ -820,10 +823,19 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
         })
         expect(optRes.status).toBe(204)
         expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
-          XRPC_CORS_ALLOW_HEADERS
+          'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
         )
       }
     )
+
+    it('allows a requested header name that has digits', async () => {
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: { 'access-control-request-headers': 'x-client-v2' }
+      })
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'x-client-v2'
+      )
+    })
 
     it('emits no-store, Vary, and HSTS on HTTPS OPTIONS and omits HSTS on HTTP or localhost', async () => {
       const optRes = await callOptions('com.atproto.server.describeServer')
