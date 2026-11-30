@@ -1,0 +1,41 @@
+lib/components/posts/actor.test.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 224-284
+lib/components/bluesky-mark.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 1-20
+docs/mastodon-api-compatibility.md
+  s_94a66012a9de89::t_adad42cc1a082f 296,1386-1387,1520,2877-2884
+lib/components/posts/actor.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 5,14,248-256,265-275,295
+lib/components/posts/post-header.test.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 10-11,73,81-88,94-100,106,109,154,173,176-177
+app/(timeline)/[actor]/(profile)/page.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 27,294-299,496-497
+docs/architecture.md
+  s_94a66012a9de89::t_adad42cc1a082f 1813
+lib/components/posts/post-header.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 8,132,168
+app/(timeline)/[actor]/(profile)/page.test.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 1096,1105-1107,1110,1117-1118
+app/(timeline)/notifications/NotificationItem.test.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 695-697,703,712,742-749,756,767-794
+app/(timeline)/notifications/NotificationItem.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 14,104-106,108-118
+lib/components/bluesky-mark.test.tsx
+  s_94a66012a9de89::t_adad42cc1a082f 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c4b30337e3c97792e02a78e49a496462e3b2629",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
