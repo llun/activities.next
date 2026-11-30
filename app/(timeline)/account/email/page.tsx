@@ -2,6 +2,7 @@ import { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
+import { ChangeBirthDateForm } from '@/app/(timeline)/account/ChangeBirthDateForm'
 import { ChangeEmailForm } from '@/app/(timeline)/account/ChangeEmailForm'
 import { ChangeNameForm } from '@/app/(timeline)/account/ChangeNameForm'
 import { PageHeader } from '@/lib/components/page-header'
@@ -46,6 +47,9 @@ const Page = async ({
   }
 
   const account = actor.account
+  const birthDate = await database.getAccountBirthDate({
+    accountId: account.id
+  })
   const { error } = await searchParams
 
   return (
@@ -84,6 +88,13 @@ const Page = async ({
         }
       >
         <ChangeNameForm currentName={account.name || ''} />
+      </Section>
+
+      <Section
+        title="Birthdate"
+        description="Never shown on a profile or shared with other servers."
+      >
+        <ChangeBirthDateForm currentBirthDate={birthDate ?? ''} />
       </Section>
 
       <Section

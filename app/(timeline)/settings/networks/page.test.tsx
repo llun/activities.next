@@ -66,7 +66,7 @@ afterAll(() => {
   vi.unstubAllGlobals()
 })
 
-const database = {}
+const database = { getAccountBirthDate: vi.fn() }
 const actor = {
   id: 'https://personal.example/users/alice',
   account: { id: 'account' }
@@ -75,6 +75,7 @@ const actor = {
 describe('/settings/networks', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    database.getAccountBirthDate.mockResolvedValue(null)
     vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
     vi.mocked(listHostedAppPasswords).mockResolvedValue({ appPasswords: [] })
     vi.mocked(getBlueskyAccountState).mockResolvedValue({
@@ -159,6 +160,38 @@ describe('/settings/networks', () => {
     expect(
       screen.getByRole('button', { name: 'Create Bluesky account' })
     ).toBeInTheDocument()
+  })
+
+  it('points at the Birthdate setting only while the account has none', async () => {
+    vi.mocked(getHostedBlueskyAccountState).mockResolvedValue({
+      available: true,
+      pdsEnabled: true,
+      pdsHostname: 'pds.example.com',
+      rotationKeyConfigured: true,
+      repo: {
+        did: 'did:plc:abc123',
+        handle: 'alice.pds.example.com',
+        status: 'active',
+        recoveryKeyDid: null
+      },
+      handleChoices: [],
+      customHandleAllowed: true,
+      movedTo: null,
+      moveOut: null,
+      clientSignIn: false
+    })
+
+    const { unmount } = render(await Page())
+    expect(
+      screen.getByText(/Bluesky apps ask for your age/)
+    ).toBeInTheDocument()
+    unmount()
+
+    database.getAccountBirthDate.mockResolvedValue('1990-02-28')
+    render(await Page())
+    expect(
+      screen.queryByText(/Bluesky apps ask for your age/)
+    ).not.toBeInTheDocument()
   })
 
   it('shows the hosted account card for an existing account the server no longer offers', async () => {

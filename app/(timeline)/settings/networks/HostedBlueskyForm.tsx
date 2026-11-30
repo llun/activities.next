@@ -1,6 +1,7 @@
 'use client'
 
 import { Check, Circle } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 
@@ -100,7 +101,8 @@ export const HostedBlueskyForm = ({
   initialState,
   linked,
   appPasswords = [],
-  hasPassword = false
+  hasPassword = false,
+  showBirthDateHint = false
 }: {
   initialState: HostedBlueskyAccountState
   linked: boolean
@@ -108,6 +110,8 @@ export const HostedBlueskyForm = ({
   appPasswords?: HostedBlueskyAppPassword[]
   /** Whether the profile has a site password to confirm app passwords with. */
   hasPassword?: boolean
+  /** Whether to point the owner at the Birthdate setting (it is empty). */
+  showBirthDateHint?: boolean
 }) => {
   const router = useRouter()
   const [state, setState] = useState(initialState)
@@ -783,6 +787,15 @@ export const HostedBlueskyForm = ({
             </div>
           </FormRow>
         </Frame>
+        {showBirthDateHint ? (
+          <p className="text-muted-foreground text-sm">
+            Bluesky apps ask for your age. Add your birthdate in{' '}
+            <Link href="/account/email" className="underline">
+              Account › Email &amp; name
+            </Link>
+            .
+          </p>
+        ) : null}
         {/* While app sign-in is off, existing app passwords stay listed so
             they can be revoked; new ones need the switch on. */}
         {editable && (state.clientSignIn || appPasswords.length > 0) ? (

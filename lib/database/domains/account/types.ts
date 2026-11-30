@@ -164,6 +164,14 @@ export type UpdateAccountImageParams = {
   accountId: string
   iconUrl: string | null
 }
+// The private birth date, as `YYYY-MM-DD` text. Deliberately not on the domain
+// `Account` type: it must never reach a profile, an API entity or a federated
+// object, so it is read and written only through these two methods.
+export type GetAccountBirthDateParams = { accountId: string }
+export type UpdateAccountBirthDateParams = {
+  accountId: string
+  birthDate: string | null
+}
 
 export interface AccountDatabase {
   isAccountExists(params: IsAccountExistsParams): Promise<boolean>
@@ -227,4 +235,6 @@ export interface AccountDatabase {
   ): Promise<Account | null>
   updateAccountName(params: UpdateAccountNameParams): Promise<void>
   updateAccountImage(params: UpdateAccountImageParams): Promise<void>
+  getAccountBirthDate(params: GetAccountBirthDateParams): Promise<string | null>
+  updateAccountBirthDate(params: UpdateAccountBirthDateParams): Promise<void>
 }

@@ -111,6 +111,33 @@ describe('HostedBlueskyForm', () => {
     })
   })
 
+  it('points the owner at the Birthdate setting only when asked', () => {
+    const { rerender } = render(
+      <HostedBlueskyForm
+        initialState={state({ repo: activeRepo })}
+        linked={false}
+        showBirthDateHint
+      />
+    )
+
+    expect(
+      screen.getByText(/Bluesky apps ask for your age/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Account › Email & name/ })
+    ).toHaveAttribute('href', '/account/email')
+
+    rerender(
+      <HostedBlueskyForm
+        initialState={state({ repo: activeRepo })}
+        linked={false}
+      />
+    )
+    expect(
+      screen.queryByText(/Bluesky apps ask for your age/)
+    ).not.toBeInTheDocument()
+  })
+
   it('asks an admin for the rotation key when the server has none', () => {
     show(state({ rotationKeyConfigured: false }))
     expect(

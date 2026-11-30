@@ -7,9 +7,12 @@ import { render, screen } from '@testing-library/react'
 import Page from './page'
 
 const getActorFromSession = vi.fn()
+const mocks = vi.hoisted(() => ({ getAccountBirthDate: vi.fn() }))
 
 vi.mock('@/lib/database', () => ({
-  getDatabase: vi.fn(() => ({}))
+  getDatabase: vi.fn(() => ({
+    getAccountBirthDate: mocks.getAccountBirthDate
+  }))
 }))
 
 vi.mock('@/lib/services/auth/getSession', () => ({
@@ -45,6 +48,7 @@ const actorWithAccount = (emailVerifiedAt: number | null) => ({
 describe('/account/email', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getAccountBirthDate.mockResolvedValue(null)
     getActorFromSession.mockResolvedValue(actorWithAccount(null))
   })
 
@@ -70,6 +74,19 @@ describe('/account/email', () => {
     expect(
       container.querySelector('form[action="/api/v1/accounts/image"]')
     ).toHaveAttribute('method', 'post')
+  })
+
+  it('renders the birthdate section with the stored date', async () => {
+    mocks.getAccountBirthDate.mockResolvedValue('1990-02-28')
+
+    render(await Page({ searchParams: Promise.resolve({}) }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Birthdate' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Birthdate', { selector: 'input' })
+    ).toHaveValue('1990-02-28')
   })
 
   it('links the profile hints to Edit profile', async () => {
