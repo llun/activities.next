@@ -9,6 +9,7 @@ import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraint
 import type { PlannedRouteDocument } from '@/lib/fitness/plannedRoute/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
+import { logger } from '@/lib/utils/logger'
 
 const route: PlannedRouteDocument = {
   version: 1,
@@ -107,7 +108,7 @@ describe('FitnessPlannedRouteDatabase', () => {
     })
 
     describe('list and count', () => {
-      it('lists summaries without the route, newest update first, within limit', async () => {
+      it('lists summaries without the route, newest update first', async () => {
         const actorId = actors.pollAuthor.id
         const first = await database.createFitnessPlannedRoute({
           actorId,
@@ -141,12 +142,31 @@ describe('FitnessPlannedRouteDatabase', () => {
         ])
         for (const item of all) expect(item).not.toHaveProperty('route')
 
-        const limited = await database.getFitnessPlannedRoutesByActor({
-          actorId,
-          limit: 2
-        })
-        expect(limited.map((item) => item.id)).toEqual([first.id, third.id])
         expect(await database.countFitnessPlannedRoutes({ actorId })).toBe(3)
+      })
+
+      it('orders routes updated at the same moment by id, so the order is stable', async () => {
+        const actorId = actors.extra.id
+        const created = await Promise.all(
+          ['a', 'b', 'c', 'd', 'e'].map((name) =>
+            database.createFitnessPlannedRoute({
+              actorId,
+              ...base,
+              name,
+              currentTime: at(90)
+            })
+          )
+        )
+
+        const listed = await database.getFitnessPlannedRoutesByActor({
+          actorId
+        })
+        expect(listed.map((item) => item.id)).toEqual(
+          created
+            .map((item) => item.id)
+            .sort()
+            .reverse()
+        )
       })
 
       it('counts zero for an actor with no routes', async () => {
@@ -332,7 +352,8 @@ describe('FitnessPlannedRoute storage details', () => {
     await database.destroy()
   })
 
-  it('maps a route column that is not a valid document to the empty document', async () => {
+  it('reads a route column that is not a document as empty, and logs it', async () => {
+    const logged = vi.spyOn(logger, 'error').mockImplementation(() => {})
     const created = await database.createFitnessPlannedRoute({
       actorId,
       ...base
@@ -351,6 +372,14 @@ describe('FitnessPlannedRoute storage details', () => {
       })
       expect(fetched?.route).toEqual(empty)
     }
+
+    expect(logged).toHaveBeenCalledTimes(3)
+    expect(logged).toHaveBeenLastCalledWith({
+      message: 'A planned route document is unreadable',
+      routeId: created.id,
+      err: expect.any(Error)
+    })
+    logged.mockRestore()
   })
 
   it('removes an actor’s routes when the actor row is deleted', async () => {

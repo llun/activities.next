@@ -1,6 +1,9 @@
 import { getConfig } from '@/lib/config'
 import { RouteDirectionsRequest } from '@/lib/services/fitness-planned-routes/requests'
-import { getRouteDirections } from '@/lib/services/fitness-planned-routes/valhalla'
+import {
+  getRouteDirections,
+  valhallaProvider
+} from '@/lib/services/fitness-planned-routes/valhalla'
 import { LookupError } from '@/lib/services/gallery/lookups/lookupRequest'
 import { createWindowCounter } from '@/lib/services/gallery/lookups/rateLimit'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
@@ -20,6 +23,10 @@ const directionsPerActor = createWindowCounter({
   limit: 120,
   windowMs: 60_000
 })
+
+// How long to wait when this server's own queue for the routing server is
+// full. An open circuit knows its own, longer, wait.
+const QUEUE_RETRY_SECONDS = 5
 
 export const POST = traceApiRoute(
   'getFitnessRouteDirections',
@@ -65,7 +72,9 @@ export const POST = traceApiRoute(
           req,
           allowedMethods: [],
           data: { error: 'No route found between these points' },
-          responseStatusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY
+          // Not 422: that is this route's answer to a body it cannot read,
+          // which the planner must not take for "no road here".
+          responseStatusCode: HTTP_STATUS.NOT_FOUND
         })
       }
       return apiResponse({
@@ -75,11 +84,21 @@ export const POST = traceApiRoute(
         responseStatusCode: HTTP_STATUS.OK
       })
     } catch (error) {
+      // Held back, not broken: this server's queue is full, the routing
+      // server answered 429, or its circuit is still open after either.
       if (
         error instanceof LookupError &&
-        (error.code === 'rate-limited' || error.code === 'circuit-open')
+        (error.code === 'rate-limited' ||
+          error.code === 'circuit-open' ||
+          (error.code === 'unavailable' && error.statusCode === 429))
       ) {
-        return apiRateLimitedResponse(req, 5)
+        return apiRateLimitedResponse(
+          req,
+          Math.max(
+            QUEUE_RETRY_SECONDS,
+            Math.ceil(valhallaProvider.breaker.remainingMs() / 1000)
+          )
+        )
       }
       // getRouteDirections strips the URL and key from its errors; the
       // coordinates are never part of the log.

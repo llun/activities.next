@@ -30,6 +30,10 @@ export const decodeLeg = (
   }))
 }
 
+/** Elevation is kept to 0.1 m: finer than any terrain model it comes from. */
+export const roundToTenth = (value: number): number =>
+  Math.round(value * 10) / 10
+
 export const encodeLeg = (
   kind: PlannedRouteLegKind,
   points: PlannedRoutePoint[]
@@ -37,7 +41,7 @@ export const encodeLeg = (
   kind,
   line: encodePolyline(points, PLANNED_ROUTE_POLYLINE_PRECISION),
   elevation: points.every((point) => Number.isFinite(point.elevation))
-    ? points.map((point) => Math.round((point.elevation as number) * 10) / 10)
+    ? points.map((point) => roundToTenth(point.elevation as number))
     : null
 })
 

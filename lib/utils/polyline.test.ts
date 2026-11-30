@@ -70,6 +70,12 @@ describe('decodePolyline', () => {
     expect(decodePolyline(input)).toBeNull()
   })
 
+  it('returns null for a number padded past seven characters', () => {
+    // Seven characters with the continuation bit, then the one that ends it.
+    expect(decodePolyline('_______??')).toBeNull()
+    expect(decodePolyline('______??')).toEqual([{ lat: 0, lng: 0 }])
+  })
+
   it('returns null when there are more points than maxPoints', () => {
     const encoded = encodePolyline([
       { lat: 1, lng: 1 },

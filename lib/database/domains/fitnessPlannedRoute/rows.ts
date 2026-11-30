@@ -6,19 +6,19 @@ import type {
   FitnessPlannedRoute,
   FitnessPlannedRouteSummary
 } from '@/lib/types/database/fitnessPlannedRoute'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export type PlannedRouteRow = Selectable<FitnessPlannedRoutes>
 export type PlannedRouteSummaryRow = Omit<PlannedRouteRow, 'route'>
 
-const EMPTY_DOCUMENT: PlannedRouteDocument = {
-  version: 1,
-  waypoints: [],
-  legs: []
-}
-
-// The column is JSON text this module wrote; a value that does not parse back
-// to a document maps to an empty one instead of making the row unreadable.
-const parseRouteDocument = (value: string): PlannedRouteDocument => {
+// The column is JSON text this module wrote, so a value that does not read
+// back as a document is corruption. It is logged, and the route reads as empty
+// so its owner can still open and delete it.
+const parseRouteDocument = (
+  id: string,
+  value: string
+): PlannedRouteDocument => {
   try {
     const parsed: unknown = JSON.parse(value)
     if (
@@ -29,10 +29,15 @@ const parseRouteDocument = (value: string): PlannedRouteDocument => {
     ) {
       return parsed as PlannedRouteDocument
     }
-  } catch {
-    // fall through
+    throw new Error('The stored value is not a route document')
+  } catch (error) {
+    logger.error({
+      message: 'A planned route document is unreadable',
+      routeId: id,
+      err: toLoggableError(error)
+    })
+    return { version: 1, waypoints: [], legs: [] }
   }
-  return { ...EMPTY_DOCUMENT, waypoints: [], legs: [] }
 }
 
 export const toFitnessPlannedRouteSummary = (
@@ -62,5 +67,5 @@ export const toFitnessPlannedRoute = (
   row: PlannedRouteRow
 ): FitnessPlannedRoute => ({
   ...toFitnessPlannedRouteSummary(row),
-  route: parseRouteDocument(row.route)
+  route: parseRouteDocument(row.id, row.route)
 })

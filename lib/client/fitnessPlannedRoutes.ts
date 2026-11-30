@@ -80,6 +80,6 @@ export const getFitnessRouteDirections = async ({
   return ((await response.json()) as { legs: PlannedRouteLeg[] }).legs
 }
 
-/** The directions route answers 422 when no road joins the points. */
+/** The directions route answers 404 when no road joins the points. */
 export const isNoRouteError = (error: unknown): boolean =>
-  error instanceof ApiRequestError && error.status === 422
+  error instanceof ApiRequestError && error.status === 404

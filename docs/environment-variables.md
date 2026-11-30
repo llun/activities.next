@@ -478,14 +478,14 @@ the basemap to re-render them; see
 
 Optional. Route snapping in Fitness > Routes is off until an endpoint is set; without it, routes can still be drawn as straight lines or imported from a file.
 
-- **Endpoint.** `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` is the base URL of a [Valhalla](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) server. The app sends `POST <endpoint>/route` with the coordinates being joined and the sport. This server's host name is sent in the `User-Agent` and `X-Client-Id` headers.
-- **API key.** An optional `ACTIVITIES_FITNESS_ROUTING_API_KEY` is sent as the `api_key` query parameter, as Stadia Maps and other hosted Valhalla services expect. It is ignored when no endpoint is set.
-- **Validation.** The endpoint must be a public `https:` URL without credentials, a query string or a fragment. An invalid value logs one warning and leaves snapping off.
+- **Endpoint.** `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` is the URL of the `route` action of a [Valhalla](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) server: `https://valhalla.example.com/route` for a server of your own, `https://api.stadiamaps.com/route/v1` for Stadia Maps. The app sends a `POST` to exactly that URL, with the coordinates being joined and the sport, and nothing is appended to its path. This server's host name is sent in the `User-Agent` and `X-Client-Id` headers.
+- **API key.** An optional `ACTIVITIES_FITNESS_ROUTING_API_KEY` is sent as the `api_key` query parameter, which is how hosted Valhalla services take it. It is ignored when no endpoint is set.
+- **Validation.** The endpoint must be an `https:` URL without credentials, a query string or a fragment; any other value logs one warning and leaves snapping off. Its host must also resolve to a public address. That is checked when a request is made, as for every outbound request, so an endpoint on a private or loopback address is accepted here and then fails each snap with a logged error.
 
-| Variable                              | Description                                                                                           |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` | Valhalla base URL, for example `https://valhalla.example.com`. Default: unset, route snapping is off. |
-| `ACTIVITIES_FITNESS_ROUTING_API_KEY`  | Sent as the `api_key` query parameter. Optional.                                                      |
+| Variable                              | Description                                                                                                                |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `ACTIVITIES_FITNESS_ROUTING_ENDPOINT` | URL of a Valhalla `route` action, for example `https://valhalla.example.com/route`. Default: unset, route snapping is off. |
+| `ACTIVITIES_FITNESS_ROUTING_API_KEY`  | Sent as the `api_key` query parameter. Optional.                                                                           |
 
 ## Account Import
 

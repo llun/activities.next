@@ -60,6 +60,16 @@ describe('PlannedRouteDocumentSchema', () => {
     expect(parsed.data).toEqual(validDocument())
   })
 
+  it('rounds elevation to 0.1 m', () => {
+    const doc = validDocument()
+    const parsed = PlannedRouteDocumentSchema.safeParse({
+      ...doc,
+      legs: [{ ...doc.legs[0], elevation: [10.123456789, 9.87] }, doc.legs[1]]
+    })
+
+    expect(parsed.data?.legs[0].elevation).toEqual([10.1, 9.9])
+  })
+
   it.each([
     {
       description: 'a version other than 1',

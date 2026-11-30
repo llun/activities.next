@@ -17,11 +17,14 @@ export type LookupErrorCode =
 
 export class LookupError extends Error {
   code: LookupErrorCode
+  // The provider's HTTP status, when the failure is an answer from it.
+  statusCode?: number
 
-  constructor(code: LookupErrorCode, message: string) {
+  constructor(code: LookupErrorCode, message: string, statusCode?: number) {
     super(message)
     this.name = 'LookupError'
     this.code = code
+    this.statusCode = statusCode
   }
 }
 
@@ -151,14 +154,19 @@ const lookupRequest = async ({
     provider.breaker.open(parseRetryAfterMs(response.headers['retry-after']))
     throw new LookupError(
       'unavailable',
-      `${provider.name} answered ${statusCode}`
+      `${provider.name} answered ${statusCode}`,
+      statusCode
     )
   }
   if (isEmptyAnswer?.({ statusCode, body: response.body })) {
     return { status: 'empty' }
   }
   if (statusCode !== 200) {
-    throw new LookupError('http', `${provider.name} answered ${statusCode}`)
+    throw new LookupError(
+      'http',
+      `${provider.name} answered ${statusCode}`,
+      statusCode
+    )
   }
 
   try {

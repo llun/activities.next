@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { haversineMeters } from '@/lib/fitness/cumulativeDistance'
-import { encodeLeg } from '@/lib/fitness/plannedRoute/geometry'
+import { encodeLeg, roundToTenth } from '@/lib/fitness/plannedRoute/geometry'
 import {
   PLANNED_ROUTE_LIMITS,
   PLANNED_ROUTE_POLYLINE_PRECISION,
@@ -70,8 +70,6 @@ export const getValhallaCosting = (sport: PlannedRouteSport) => {
   }
 }
 
-const round1 = (value: number) => Math.round(value * 10) / 10
-
 /**
  * Valhalla returns one elevation sample every `intervalMeters` along a leg,
  * starting at 0, plus a last one at the leg's end. This gives every vertex an
@@ -92,7 +90,9 @@ export const mergeLegElevation = (
       sample >= PLANNED_ROUTE_LIMITS.minElevationMeters &&
       sample <= PLANNED_ROUTE_LIMITS.maxElevationMeters
   )
-  if (samples.length < 2 || !(intervalMeters > 0) || !usable) {
+  // An interval under a metre is not an answer to the request this client
+  // sends, and would place every sample at the start of the leg.
+  if (samples.length < 2 || !(intervalMeters >= 1) || !usable) {
     return points.map(({ lat, lng }) => ({ lat, lng, elevation: null }))
   }
 
@@ -106,23 +106,15 @@ export const mergeLegElevation = (
     i === last ? length : Math.min(i * intervalMeters, length)
   )
 
-  const elevationAt = (distance: number) => {
-    let upper = 1
-    while (upper < last && positions[upper] < distance) upper += 1
-    const span = positions[upper] - positions[upper - 1]
-    const t = span > 0 ? (distance - positions[upper - 1]) / span : 0
-    const clamped = Math.min(1, Math.max(0, t))
-    return round1(
-      samples[upper - 1] + (samples[upper] - samples[upper - 1]) * clamped
-    )
-  }
-
+  // `positions` and `along` both rise, so each list is walked once, however
+  // many samples the routing server sends.
+  const half = intervalMeters / 2
   const inserted: { distance: number; lat: number; lng: number }[] = []
+  let near = 0
   let segment = 0
   for (const position of positions) {
-    if (along.some((d) => Math.abs(d - position) <= intervalMeters / 2)) {
-      continue
-    }
+    while (near < along.length && along[near] < position - half) near += 1
+    if (near < along.length && along[near] <= position + half) continue
     while (segment < along.length - 2 && along[segment + 1] < position) {
       segment += 1
     }
@@ -151,11 +143,20 @@ export const mergeLegElevation = (
   // Array.prototype.sort is stable, so a vertex stays ahead of an inserted
   // point at the same distance.
   placed.sort((a, b) => a.distance - b.distance)
-  return placed.map(({ distance, lat, lng }) => ({
-    lat,
-    lng,
-    elevation: elevationAt(distance)
-  }))
+  let upper = 1
+  return placed.map(({ distance, lat, lng }) => {
+    while (upper < last && positions[upper] < distance) upper += 1
+    const span = positions[upper] - positions[upper - 1]
+    const t = span > 0 ? (distance - positions[upper - 1]) / span : 0
+    const clamped = Math.min(1, Math.max(0, t))
+    return {
+      lat,
+      lng,
+      elevation: roundToTenth(
+        samples[upper - 1] + (samples[upper] - samples[upper - 1]) * clamped
+      )
+    }
+  })
 }
 
 export type RouteDirectionsResult =
@@ -173,6 +174,14 @@ const ValhallaAnswer = z.object({
   })
 })
 
+// Valhalla answers every request it rejects with a 400 and an error code.
+// Only these say the request was sound and no route came of it: the path is
+// longer than the server allows (154), the points lie in unconnected regions
+// (170), no road is near a point (171), or nothing joins them (441, 442). Any
+// other code is a request this client or that server got wrong, and must not
+// read as "no road here".
+const NO_ROUTE_ERROR_CODES = new Set<unknown>([154, 170, 171, 441, 442])
+
 const isNoRouteAnswer = ({
   statusCode,
   body
@@ -186,7 +195,7 @@ const isNoRouteAnswer = ({
     return (
       typeof parsed === 'object' &&
       parsed !== null &&
-      typeof (parsed as { error_code?: unknown }).error_code === 'number'
+      NO_ROUTE_ERROR_CODES.has((parsed as { error_code?: unknown }).error_code)
     )
   } catch {
     return false
@@ -210,7 +219,8 @@ export const getRouteDirections = async ({
   fetch?: LookupFetch
   provider?: LookupProvider
 }): Promise<RouteDirectionsResult> => {
-  const url = `${endpoint}/route${
+  // The configured endpoint is the route action itself, with no query string.
+  const url = `${endpoint}${
     apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ''
   }`
 
@@ -232,14 +242,19 @@ export const getRouteDirections = async ({
     })
   } catch (error) {
     if (!(error instanceof LookupError)) throw error
-    // A transport error message can echo the request URL, which carries the key.
-    let message = error.message.split(url).join('[url]')
+    // A transport error message can echo the request URL, which carries the
+    // key, or the endpoint on its own.
+    let message = error.message
+      .split(url)
+      .join('[url]')
+      .split(endpoint)
+      .join('[url]')
     if (apiKey) {
       for (const secret of [apiKey, encodeURIComponent(apiKey)]) {
         message = message.split(secret).join('[redacted]')
       }
     }
-    throw new LookupError(error.code, message)
+    throw new LookupError(error.code, message, error.statusCode)
   }
   if (response.status === 'empty') return { status: 'no-route' }
 
@@ -250,21 +265,27 @@ export const getRouteDirections = async ({
     throw unreadable()
   }
 
-  const legs = parsed.data.trip.legs.map((leg) => {
-    const decoded = decodePolyline(
-      leg.shape,
-      PLANNED_ROUTE_POLYLINE_PRECISION,
-      PLANNED_ROUTE_LIMITS.maxLegPoints
-    )
+  const legs: PlannedRouteLeg[] = []
+  for (const leg of parsed.data.trip.legs) {
+    // Decoded without a point limit: the answer's size limit bounds it.
+    const decoded = decodePolyline(leg.shape, PLANNED_ROUTE_POLYLINE_PRECISION)
     if (!decoded || decoded.length < 2) throw unreadable()
-    return encodeLeg(
-      'snapped',
-      mergeLegElevation(
-        decoded,
-        leg.elevation ?? [],
-        leg.elevation_interval ?? ELEVATION_INTERVAL_METERS
+    // shortcut: a stretch with more points than a leg can hold reads as "no
+    // route", so the planner asks for a point in between; thin the line
+    // instead if single stretches this long turn out to be common.
+    if (decoded.length > PLANNED_ROUTE_LIMITS.maxLegPoints) {
+      return { status: 'no-route' }
+    }
+    legs.push(
+      encodeLeg(
+        'snapped',
+        mergeLegElevation(
+          decoded,
+          leg.elevation ?? [],
+          leg.elevation_interval ?? ELEVATION_INTERVAL_METERS
+        )
       )
     )
-  })
+  }
   return { status: 'ok', legs }
 }

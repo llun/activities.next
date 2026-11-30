@@ -20,14 +20,15 @@ const readEndpoint = (): string | null => {
 
   try {
     const url = new URL(raw)
+    // The raw text is searched because a bare `?` or `#` leaves `url.search`
+    // and `url.hash` empty.
     if (
       url.protocol === 'https:' &&
       !url.username &&
       !url.password &&
-      !url.search &&
-      !url.hash
+      !/[?#]/.test(raw)
     ) {
-      return raw.replace(/\/+$/, '')
+      return `${url.origin}${url.pathname}`.replace(/\/+$/, '')
     }
   } catch {
     // Falls through to the warning below.

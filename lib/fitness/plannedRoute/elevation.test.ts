@@ -52,6 +52,25 @@ describe('buildElevationProfile', () => {
     unknown.forEach((point) => expect(point.elevationMeters).toBe(expected))
   })
 
+  it('fills many legs without elevation between the same known sides', () => {
+    // Ten unknown legs in a row all ramp between the one known leg before
+    // them and the one after.
+    const unknownLegs = Array.from({ length: 10 }, (_, i) =>
+      leg(0.01 + i * 0.001, 0.011 + i * 0.001)
+    )
+    const profile = buildElevationProfile(
+      doc(leg(0, 0.01, [0, 0]), ...unknownLegs, leg(0.02, 0.03, [100, 100]))
+    )
+    const filled = profile.slice(2, -2).map((point) => point.elevationMeters)
+
+    expect(filled).toHaveLength(20)
+    expect(filled[0]).toBeCloseTo(0, 0)
+    expect(filled[filled.length - 1]).toBeCloseTo(100, 0)
+    expect(filled).toEqual([...filled].sort((a, b) => a - b))
+    expect(filled[10]).toBeGreaterThan(40)
+    expect(filled[10]).toBeLessThan(60)
+  })
+
   it('gives an empty profile when no leg has elevation', () => {
     expect(buildElevationProfile(doc(leg(0, 0.01)))).toEqual([])
   })
@@ -69,6 +88,17 @@ describe('getSmoothedElevationProfile', () => {
     expect(getSmoothedElevationProfile([])).toEqual([])
     const single = [{ distanceMeters: 0, elevationMeters: 5 }]
     expect(getSmoothedElevationProfile(single)).toBe(single)
+  })
+
+  it('keeps the first and last elevations of a slope', () => {
+    const slope = Array.from({ length: 34 }, (_, i) => ({
+      distanceMeters: i * 30,
+      elevationMeters: i * 3
+    }))
+    const smoothed = getSmoothedElevationProfile(slope)
+
+    expect(smoothed[0].elevationMeters).toBe(0)
+    expect(smoothed[smoothed.length - 1].elevationMeters).toBe(99)
   })
 
   it('ends on the last distance', () => {
@@ -100,6 +130,19 @@ describe('getElevationGainLoss', () => {
     expect(result?.gainMeters).toBeGreaterThan(95)
     expect(result?.gainMeters).toBeLessThan(105)
     expect(result?.lossMeters).toBeLessThan(5)
+  })
+
+  it('counts the whole climb of a route that starts and ends on the slope', () => {
+    // 99 m up over 990 m, with no flat run-in or run-out to hide the ends in.
+    const profile = Array.from({ length: 34 }, (_, i) => ({
+      distanceMeters: i * 30,
+      elevationMeters: i * 3
+    }))
+    const result = getElevationGainLoss(profile)
+
+    expect(result?.gainMeters).toBeGreaterThan(96)
+    expect(result?.gainMeters).toBeLessThanOrEqual(99)
+    expect(result?.lossMeters).toBe(0)
   })
 
   it('returns null for a single point', () => {

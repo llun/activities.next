@@ -16,8 +16,6 @@ import type {
   FitnessPlannedRouteSummary
 } from '@/lib/types/database/fitnessPlannedRoute'
 
-const MAX_LIST_LIMIT = 200
-
 const createFitnessPlannedRoute = async (
   db: Db,
   params: CreateFitnessPlannedRouteParams
@@ -59,9 +57,10 @@ const getFitnessPlannedRoute = async (
   return row ? toFitnessPlannedRoute(row) : null
 }
 
+// Every route of the actor: the per-actor route limit is what bounds the list.
 const getFitnessPlannedRoutesByActor = async (
   db: Db,
-  { actorId, limit }: { actorId: string; limit?: number }
+  { actorId }: { actorId: string }
 ): Promise<FitnessPlannedRouteSummary[]> => {
   const rows = await db
     .selectFrom('fitness_planned_routes')
@@ -82,9 +81,6 @@ const getFitnessPlannedRoutesByActor = async (
     .where('actorId', '=', actorId)
     .orderBy('updatedAt', 'desc')
     .orderBy('id', 'desc')
-    .limit(
-      Math.min(Math.max(Math.floor(limit ?? MAX_LIST_LIMIT), 1), MAX_LIST_LIMIT)
-    )
     .execute()
   return rows.map(toFitnessPlannedRouteSummary)
 }

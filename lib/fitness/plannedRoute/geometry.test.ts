@@ -135,6 +135,24 @@ describe('buildPreviewPolyline', () => {
     expect(preview[preview.length - 1].lat).toBeCloseTo(0.4999, 5)
   })
 
+  it('samples evenly, ends included, when simplifying cannot reach the cap', () => {
+    // Swings of 55 km survive every simplification pass.
+    const wide = Array.from({ length: 400 }, (_, i) =>
+      p(0.001 * i, i % 2 === 0 ? 0 : 0.5)
+    )
+    const preview = decodePreviewPolyline(
+      buildPreviewPolyline({
+        version: 1,
+        waypoints: [],
+        legs: [encodeLeg('file', wide)]
+      })
+    )
+
+    expect(preview).toHaveLength(120)
+    expect(preview[0].lat).toBeCloseTo(0, 5)
+    expect(preview[119].lat).toBeCloseTo(0.399, 5)
+  })
+
   it('gives an empty string for fewer than two points', () => {
     expect(buildPreviewPolyline({ version: 1, waypoints: [], legs: [] })).toBe(
       ''

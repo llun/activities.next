@@ -20,7 +20,6 @@ export const buildElevationProfile = (
   doc: PlannedRouteDocument
 ): ElevationProfilePoint[] => {
   const slots: Slot[] = []
-  // Indexes of slots whose elevation is unknown, filled in below.
   let distance = 0
   let anyKnown = false
   for (const leg of doc.legs) {
@@ -45,20 +44,26 @@ export const buildElevationProfile = (
   }
   if (!anyKnown) return []
 
-  const known = slots
-    .map((slot, index) => (slot.elevationMeters === null ? -1 : index))
-    .filter((index) => index >= 0)
+  // A slot without elevation ramps between its nearest known neighbours, or
+  // stays level with the only one it has. One pass in each direction finds
+  // them, so a route of many short legs is filled in linear time.
+  const nextKnown = new Array<number>(slots.length)
+  let next = -1
+  for (let index = slots.length - 1; index >= 0; index -= 1) {
+    if (slots[index].elevationMeters !== null) next = index
+    nextKnown[index] = next
+  }
+  let previous = -1
   return slots.map((slot, index) => {
     if (slot.elevationMeters !== null) {
+      previous = index
       return {
         distanceMeters: slot.distanceMeters,
         elevationMeters: slot.elevationMeters
       }
     }
-    const before = known.filter((k) => k < index).pop()
-    const after = known.find((k) => k > index)
-    const b = before === undefined ? null : slots[before]
-    const a = after === undefined ? null : slots[after]
+    const b = previous < 0 ? null : slots[previous]
+    const a = nextKnown[index] < 0 ? null : slots[nextKnown[index]]
     let elevationMeters: number
     if (b && a) {
       const span = a.distanceMeters - b.distanceMeters
@@ -100,15 +105,17 @@ export const getSmoothedElevationProfile = (
     return a.elevationMeters + t * (b.elevationMeters - a.elevationMeters)
   })
 
-  const half = (ELEVATION_SMOOTHING_WINDOW - 1) / 2
+  const widest = (ELEVATION_SMOOTHING_WINDOW - 1) / 2
   return resampled.map((_, index) => {
-    const from = Math.max(0, index - half)
-    const to = Math.min(resampled.length - 1, index + half)
+    // The window stays centred and shrinks towards the ends, which keeps the
+    // first and last elevations: cutting it off there instead would flatten
+    // a climb that the route starts or ends on.
+    const half = Math.min(widest, index, resampled.length - 1 - index)
     let sum = 0
-    for (let i = from; i <= to; i += 1) sum += resampled[i]
+    for (let i = index - half; i <= index + half; i += 1) sum += resampled[i]
     return {
       distanceMeters: distances[index],
-      elevationMeters: sum / (to - from + 1)
+      elevationMeters: sum / (2 * half + 1)
     }
   })
 }

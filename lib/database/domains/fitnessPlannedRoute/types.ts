@@ -43,7 +43,6 @@ export interface FitnessPlannedRouteDatabase {
   }): Promise<FitnessPlannedRoute | null>
   getFitnessPlannedRoutesByActor(params: {
     actorId: string
-    limit?: number
   }): Promise<FitnessPlannedRouteSummary[]>
   countFitnessPlannedRoutes(params: { actorId: string }): Promise<number>
   updateFitnessPlannedRoute(

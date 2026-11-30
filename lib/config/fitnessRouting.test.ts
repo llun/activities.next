@@ -50,11 +50,22 @@ describe('getFitnessRoutingConfig', () => {
     expect(logger.warn).not.toHaveBeenCalled()
   })
 
+  it('normalises the host and keeps the path of the route action', () => {
+    process.env.ACTIVITIES_FITNESS_ROUTING_ENDPOINT =
+      'HTTPS://Routing.Example.com/route/v1'
+    expect(getFitnessRoutingConfig().fitnessRouting.endpoint).toBe(
+      'https://routing.example.com/route/v1'
+    )
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['http://routing.example.com'],
     ['https://user:pass@routing.example.com'],
     ['https://routing.example.com/?token=1'],
     ['https://routing.example.com/#frag'],
+    ['https://routing.example.com/route?'],
+    ['https://routing.example.com/route#'],
     ['not a url']
   ])('is off with one warning for %s', (value) => {
     process.env.ACTIVITIES_FITNESS_ROUTING_ENDPOINT = value

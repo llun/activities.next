@@ -71,6 +71,17 @@ describe('buildPlannedRouteGpx', () => {
   })
 })
 
+describe('buildPlannedRouteGpx text', () => {
+  it('removes a lone surrogate and keeps a whole astral character', () => {
+    const xml = buildPlannedRouteGpx({
+      name: 'a\ud800b\u{1f6b4}c',
+      doc: { version: 1, waypoints: [], legs: [] }
+    })
+
+    expect(xml).toContain('<name>ab\u{1f6b4}c</name>')
+  })
+})
+
 describe('getPlannedRouteGpxFileName', () => {
   it.each([
     {

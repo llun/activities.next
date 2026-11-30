@@ -109,7 +109,7 @@ describe('fitnessPlannedRoutes client module', () => {
   it('throws an error carrying the status and server message', async () => {
     fetchMock.mockResponseOnce(
       JSON.stringify({ error: 'No route found between these points' }),
-      { status: 422 }
+      { status: 404 }
     )
 
     const error = await getFitnessRouteDirections({
@@ -118,7 +118,7 @@ describe('fitnessPlannedRoutes client module', () => {
     }).catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(ApiRequestError)
-    expect((error as ApiRequestError).status).toBe(422)
+    expect((error as ApiRequestError).status).toBe(404)
     expect((error as ApiRequestError).message).toBe(
       'No route found between these points'
     )
@@ -127,6 +127,10 @@ describe('fitnessPlannedRoutes client module', () => {
 
   it.each([
     { description: 'a 503', error: new ApiRequestError('down', 503) },
+    {
+      description: 'a 422 for a body the server cannot read',
+      error: new ApiRequestError('Unprocessable Entity', 422)
+    },
     { description: 'a plain error', error: new Error('offline') }
   ])('does not treat $description as no route', ({ error }) => {
     expect(isNoRouteError(error)).toBe(false)

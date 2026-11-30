@@ -27,7 +27,7 @@ vi.mock('@/lib/config', () => ({
   getConfig: vi.fn(() => ({ host: 'llun.test', languages: ['en'] }))
 }))
 
-const ENDPOINT = 'https://valhalla.test/v1'
+const ENDPOINT = 'https://valhalla.test/route'
 const POINTS = [
   { lat: 52.358, lng: 4.8686 },
   { lat: 52.3579, lng: 4.8813 },
@@ -116,7 +116,7 @@ describe('getRouteDirections', () => {
 
       const request = vi.mocked(fetch).mock.calls[0][0]
       expect(request.method).toBe('POST')
-      expect(request.url).toBe(`${ENDPOINT}/route`)
+      expect(request.url).toBe(ENDPOINT)
       expect(JSON.parse(request.body as string)).toEqual({
         locations: POINTS.map(({ lat, lng }) => ({ lat, lon: lng })),
         ...getValhallaCosting(sport),
@@ -158,7 +158,8 @@ describe('getRouteDirections', () => {
   it('sends the api key in the URL only when given, and the client id header', async () => {
     const without = respond(200, twoLegs)
     await run(without)
-    expect(vi.mocked(without).mock.calls[0][0].url).not.toContain('api_key')
+    // The endpoint is the route action itself: nothing is appended to it.
+    expect(vi.mocked(without).mock.calls[0][0].url).toBe(ENDPOINT)
     expect(vi.mocked(without).mock.calls[0][0].headers).toMatchObject({
       'X-Client-Id': 'llun.test',
       'Content-Type': 'application/json'
@@ -167,25 +168,73 @@ describe('getRouteDirections', () => {
     const withKey = respond(200, twoLegs)
     await run(withKey, { apiKey: 'a b&c' })
     expect(vi.mocked(withKey).mock.calls[0][0].url).toBe(
-      `${ENDPOINT}/route?api_key=a%20b%26c`
+      `${ENDPOINT}?api_key=a%20b%26c`
     )
   })
 
-  it('reports no route for a Valhalla 400 with an error code', async () => {
+  it('reports no route for the recorded answer of a real server', async () => {
+    expect(noRoute.error_code).toBe(171)
     expect(await run(respond(400, noRoute))).toEqual({ status: 'no-route' })
   })
 
-  it('treats a 400 without an error code as an http failure', async () => {
-    const error = await failureOf(run(respond(400, 'bad')))
+  it.each([154, 170, 171, 441, 442])(
+    'reports no route for Valhalla error code %i',
+    async (code) => {
+      expect(await run(respond(400, { ...noRoute, error_code: code }))).toEqual(
+        { status: 'no-route' }
+      )
+    }
+  )
+
+  it.each([
+    {
+      description: 'an error code for a request the server rejects',
+      body: { ...noRoute, error_code: 125 }
+    },
+    {
+      description: 'an error code that is not a number',
+      body: { ...noRoute, error_code: '171' }
+    },
+    { description: 'no error code', body: 'bad' }
+  ])('treats a 400 with $description as an http failure', async ({ body }) => {
+    const error = await failureOf(run(respond(400, body)))
+
     expect(error.code).toBe('http')
+    expect(error.statusCode).toBe(400)
   })
 
-  it('opens the breaker on a 500', async () => {
-    const { provider } = setup()
-    const error = await failureOf(run(respond(500, 'x'), { provider }))
+  it.each([429, 500])(
+    'opens the breaker on a %i and keeps the status on the error',
+    async (statusCode) => {
+      const { provider } = setup()
+      const error = await failureOf(
+        run(respond(statusCode, 'x'), { provider, apiKey: 's3cret' })
+      )
 
-    expect(error.code).toBe('unavailable')
-    expect(provider.breaker.isOpen()).toBe(true)
+      expect(error.code).toBe('unavailable')
+      expect(error.statusCode).toBe(statusCode)
+      expect(provider.breaker.isOpen()).toBe(true)
+    }
+  )
+
+  it('reports no route for a stretch with more points than a leg can hold', async () => {
+    const shapeOf = (count: number) =>
+      encodePolyline(
+        Array.from({ length: count }, (_, i) => ({ lat: i * 0.00001, lng: 0 })),
+        6
+      )
+    const answer = (count: number) =>
+      respond(200, { trip: { legs: [{ shape: shapeOf(count) }] } })
+    const twoPoints = { points: POINTS.slice(0, 2) }
+
+    const atLimit = await run(
+      answer(PLANNED_ROUTE_LIMITS.maxLegPoints),
+      twoPoints
+    )
+    expect(atLimit.status).toBe('ok')
+    expect(
+      await run(answer(PLANNED_ROUTE_LIMITS.maxLegPoints + 1), twoPoints)
+    ).toEqual({ status: 'no-route' })
   })
 
   it.each([
@@ -220,13 +269,24 @@ describe('getRouteDirections', () => {
 
   it('keeps the key and URL out of a network failure message', async () => {
     const fetch = vi.fn(async () => {
-      throw new Error(`connect failed for ${ENDPOINT}/route?api_key=s3cret`)
+      throw new Error(`connect failed for ${ENDPOINT}?api_key=s3cret`)
     }) as unknown as LookupFetch
     const error = await failureOf(run(fetch, { apiKey: 's3cret' }))
 
     expect(error.code).toBe('network')
     expect(error.message).not.toContain('s3cret')
     expect(error.message).not.toContain(ENDPOINT)
+  })
+
+  it('keeps the endpoint out of a failure message that names it without the key', async () => {
+    const fetch = vi.fn(async () => {
+      throw new Error(`connect failed for ${ENDPOINT}`)
+    }) as unknown as LookupFetch
+    const error = await failureOf(run(fetch, { apiKey: 's3cret' }))
+
+    expect(error.message).toBe(
+      'Valhalla request failed: connect failed for [url]'
+    )
   })
 })
 
@@ -264,13 +324,49 @@ describe('mergeLegElevation', () => {
     expect(result[5].lng).toBeCloseTo(ends[1].lng / 2, 6)
   })
 
-  it('returns nulls with fewer than two samples or no interval', () => {
+  it.each([
+    { description: 'fewer than two samples', samples: [5], interval: 30 },
+    { description: 'no interval', samples: [5, 6], interval: 0 },
+    { description: 'an interval under a metre', samples: [5, 6], interval: 0.5 }
+  ])('returns nulls with $description', ({ samples, interval }) => {
     expect(
-      mergeLegElevation(line, [5], 30).map((point) => point.elevation)
+      mergeLegElevation(line, samples, interval).map((point) => point.elevation)
     ).toEqual([null, null, null])
-    expect(
-      mergeLegElevation(line, [5, 6], 0).map((point) => point.elevation)
-    ).toEqual([null, null, null])
+  })
+
+  // Points along the equator, by metres from the first.
+  const at = (meters: number) => ({ lat: 0, lng: meters / 111_195 })
+  const metersOf = (points: { lng: number }[]) =>
+    points.map((point) => Math.round(point.lng * 111_195))
+
+  it('adds no point for a sample within half an interval of a vertex', () => {
+    // Samples sit at 0, 30, 60, 90 and the end: 30 and 90 are within 15 m of
+    // the vertices at 40 and 100, 60 is not.
+    const result = mergeLegElevation(
+      [at(0), at(40), at(100)],
+      [0, 10, 20, 30, 40],
+      30
+    )
+
+    expect(metersOf(result)).toEqual([0, 40, 60, 100])
+  })
+
+  it('places the last sample at the end of the leg, not one interval on', () => {
+    // Three samples for 100 m: the last belongs at 100 m, so the vertex at
+    // 50 m lies between the samples at 30 m and 100 m.
+    const result = mergeLegElevation([at(0), at(50), at(100)], [0, 10, 20], 30)
+
+    expect(metersOf(result)).toEqual([0, 30, 50, 100])
+    expect(result.map((point) => point.elevation)).toEqual([0, 10, 12.9, 20])
+  })
+
+  it('places every sample of a long straight leg in order', () => {
+    const samples = Array.from({ length: 2_001 }, (_, i) => i % 7)
+    const result = mergeLegElevation([at(0), at(60_000)], samples, 30)
+
+    expect(result).toHaveLength(2_001)
+    expect(result.map((point) => point.elevation)).toEqual(samples)
+    expect(metersOf(result)).toEqual(samples.map((_, i) => i * 30))
   })
 
   it('inserts no sample points when they would push the leg past the point cap', () => {

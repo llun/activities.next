@@ -24,8 +24,12 @@ vi.mock('@/lib/config', () => ({
 }))
 
 const mockGetRouteDirections = vi.fn()
+const mockCircuitRemainingMs = vi.fn()
 vi.mock('@/lib/services/fitness-planned-routes/valhalla', () => ({
-  getRouteDirections: (...args: unknown[]) => mockGetRouteDirections(...args)
+  getRouteDirections: (...args: unknown[]) => mockGetRouteDirections(...args),
+  valhallaProvider: {
+    breaker: { remainingMs: () => mockCircuitRemainingMs() }
+  }
 }))
 
 const mockLoggerError = vi.fn()
@@ -112,6 +116,7 @@ describe('Fitness route directions API', () => {
     mockDb.getActorsForAccount.mockResolvedValue([mockActor])
     mockDb.getActorFromId.mockResolvedValue(mockActor)
     mockGetRouteDirections.mockResolvedValue({ status: 'ok', legs: LEGS })
+    mockCircuitRemainingMs.mockReturnValue(0)
   })
 
   // Only this route's own log lines; the session code logs unrelated ones.
@@ -144,12 +149,12 @@ describe('Fitness route directions API', () => {
     })
   })
 
-  it('answers 422 when no route joins the points', async () => {
+  it('answers 404, not the 422 of an unreadable body, when no route joins the points', async () => {
     mockGetRouteDirections.mockResolvedValue({ status: 'no-route' })
 
     const response = await post()
 
-    expect(response.status).toBe(422)
+    expect(response.status).toBe(404)
     expect(await response.json()).toEqual({
       error: 'No route found between these points'
     })
@@ -184,20 +189,49 @@ describe('Fitness route directions API', () => {
   })
 
   it.each([
-    { description: 'rate limited', code: 'rate-limited' as const },
-    { description: 'behind an open circuit', code: 'circuit-open' as const }
+    {
+      description: 'this server holds the call back in its own queue',
+      error: () => new LookupError('rate-limited', 'busy'),
+      remainingMs: 0,
+      retryAfter: '5'
+    },
+    {
+      description: 'the circuit is open, for as long as it stays open',
+      error: () => new LookupError('circuit-open', 'busy'),
+      remainingMs: 28_400,
+      retryAfter: '29'
+    },
+    {
+      description: 'the routing server itself answers 429',
+      error: () => new LookupError('unavailable', 'Valhalla answered 429', 429),
+      remainingMs: 60_000,
+      retryAfter: '60'
+    }
   ])(
-    'answers 429 when the routing service is $description',
-    async ({ code }) => {
-      mockGetRouteDirections.mockRejectedValue(new LookupError(code, 'busy'))
+    'answers 429 with a retry hint when $description',
+    async ({ error, remainingMs, retryAfter }) => {
+      mockGetRouteDirections.mockRejectedValue(error())
+      mockCircuitRemainingMs.mockReturnValue(remainingMs)
 
       const response = await post()
 
       expect(response.status).toBe(429)
-      expect(response.headers.get('Retry-After')).toBe('5')
+      expect(response.headers.get('Retry-After')).toBe(retryAfter)
       expect(routeLogs()).toHaveLength(0)
     }
   )
+
+  it('answers 502, not 429, when the routing server answers 500', async () => {
+    mockGetRouteDirections.mockRejectedValue(
+      new LookupError('unavailable', 'Valhalla answered 500', 500)
+    )
+    mockCircuitRemainingMs.mockReturnValue(30_000)
+
+    const response = await post()
+
+    expect(response.status).toBe(502)
+    expect(routeLogs()).toHaveLength(1)
+  })
 
   it('answers 502 and logs once, without the address, key or points, when the service fails', async () => {
     mockGetRouteDirections.mockRejectedValue(
@@ -229,5 +263,22 @@ describe('Fitness route directions API', () => {
     expect(response.status).toBe(429)
     expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0)
     expect(mockGetRouteDirections).toHaveBeenCalledTimes(120)
+  })
+
+  it('counts each actor on its own', async () => {
+    for (let call = 0; call < 120; call += 1) await post()
+    expect((await post()).status).toBe(429)
+
+    const otherId = 'https://llun.test/users/other'
+    const other = {
+      ...mockActor,
+      id: otherId,
+      account: { ...mockAccount, id: 'account-2', defaultActorId: otherId }
+    }
+    mockDb.getAccountFromEmail.mockResolvedValue(other.account)
+    mockDb.getActorsForAccount.mockResolvedValue([other])
+    mockDb.getActorFromId.mockResolvedValue(other)
+
+    expect((await post()).status).toBe(200)
   })
 })

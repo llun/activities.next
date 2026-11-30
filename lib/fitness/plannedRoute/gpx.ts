@@ -1,18 +1,17 @@
 import { getRoutePoints } from '@/lib/fitness/plannedRoute/geometry'
 import { PlannedRouteDocument } from '@/lib/fitness/plannedRoute/types'
 
-const isLegalXmlChar = (char: string): boolean => {
-  const code = char.charCodeAt(0)
-  return code >= 0x20
-    ? code !== 0xfffe && code !== 0xffff
-    : code === 0x09 || code === 0x0a || code === 0x0d
-}
+// XML 1.0 allows tab, line feed, carriage return and U+0020 upward, without
+// the surrogate block, U+FFFE and U+FFFF. The `u` flag makes a lone surrogate
+// a character of its own, so it is removed too.
+const ILLEGAL_XML_CHARS =
+  /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu
 
+// `&apos;`, not the `&#39;` that `escapeHtml` writes: some GPX readers decode
+// only the five named entities.
 const xmlText = (value: string): string =>
-  Array.from(value)
-    .filter(isLegalXmlChar)
-    .join('')
-
+  value
+    .replace(ILLEGAL_XML_CHARS, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

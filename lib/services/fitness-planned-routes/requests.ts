@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 import {
   decodeLeg,
-  getPointsDistanceMeters
+  getPointsDistanceMeters,
+  roundToTenth
 } from '@/lib/fitness/plannedRoute/geometry'
 import {
   PLANNED_ROUTE_LIMITS,
@@ -46,6 +47,8 @@ const LegSchema = z.object({
         .number()
         .min(PLANNED_ROUTE_LIMITS.minElevationMeters)
         .max(PLANNED_ROUTE_LIMITS.maxElevationMeters)
+        // Stored as the planner writes it, whatever precision a client sends.
+        .transform(roundToTenth)
     )
     .nullable()
 })
