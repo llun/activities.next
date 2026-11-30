@@ -1,0 +1,23 @@
+lib/components/settings/NavigationSettings.test.tsx
+  s_8c4bd6625fc512::t_5395c091170c71 473-494
+lib/components/layout/sidebar.test.tsx
+  s_8c4bd6625fc512::t_5395c091170c71 632-634
+lib/components/drag-reorder/dragReorder.test.tsx
+  s_8c4bd6625fc512::t_5395c091170c71 187-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79a1b34353dc45b14f89e40b35b9bae30e9cd4c6",
+  "prompts": {},
+  "sessions": {
+    "s_8c4bd6625fc512": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85772473-42f8-46bd-a45b-6ba45947e5f6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
