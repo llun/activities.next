@@ -353,8 +353,15 @@ export const createHostedBlueskyAgent = async (
       }
       case 'app.bsky.actor.putPreferences': {
         const { preferences } = parseInput(nsid, PutPreferencesBody, input)
+        // The age answer is computed from the account's birthdate, never
+        // stored (moveOut copies stored preferences to the next PDS).
+        const stored = preferences.filter(
+          (item) =>
+            (item as { $type?: unknown } | null)?.$type !==
+            'app.bsky.actor.defs#declaredAgePref'
+        )
         await local(nsid, () =>
-          database.putPdsPreferences({ did, preferences })
+          database.putPdsPreferences({ did, preferences: stored })
         )
         return undefined
       }

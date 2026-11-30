@@ -2,8 +2,8 @@ import type { Kysely } from 'kysely'
 
 // Adds `accounts.birthDate`: the account's private birth date, as a plain
 // `YYYY-MM-DD` text (date only, so no timezone can shift it; the same column
-// works on SQLite and PostgreSQL). It is read only by the account's own
-// settings page and by the PDS's computed `declaredAgePref`; it is never part
+// works on SQLite and PostgreSQL). It is read by the account's own settings
+// pages and by the PDS's computed `declaredAgePref`; it is never part
 // of the domain `Account` type, so it cannot reach a profile, an API entity or
 // a federated object. Null on every account until its owner sets one.
 

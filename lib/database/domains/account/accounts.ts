@@ -510,8 +510,9 @@ export const updateAccountImage = async (
     .execute()
 }
 
-// The private birth date, read and written on its own so it never rides along
-// in a `selectAll()` account row (see `toDomainAccount`, which strips it).
+// The private birth date, read and written on its own. A `selectAll()` row
+// carries it, but the domain `Account` parse drops it (`toDomainAccount`), and
+// the admin records that keep the raw row serialize fields by name.
 export const getAccountBirthDate = async (
   db: Db,
   { accountId }: GetAccountBirthDateParams

@@ -20,11 +20,17 @@ export const ChangeBirthDateForm: FC<Props> = ({ currentBirthDate }) => {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  // A half-typed date reads as '', which the route takes as "clear".
+  const [incomplete, setIncomplete] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setError('')
     setSaved(false)
+    if (incomplete) {
+      setError('Enter a full date, or clear the field to remove it.')
+      return
+    }
+    setError('')
     setIsLoading(true)
 
     try {
@@ -71,6 +77,7 @@ export const ChangeBirthDateForm: FC<Props> = ({ currentBirthDate }) => {
             value={birthDate}
             onChange={(e) => {
               setBirthDate(e.target.value)
+              setIncomplete(e.target.validity.badInput)
               setSaved(false)
             }}
           />

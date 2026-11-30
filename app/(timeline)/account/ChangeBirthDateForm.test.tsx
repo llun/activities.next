@@ -75,6 +75,24 @@ describe('ChangeBirthDateForm', () => {
     )
   })
 
+  it('refuses a half-typed date instead of clearing the stored one', () => {
+    render(<ChangeBirthDateForm currentBirthDate="1990-02-28" />)
+
+    const input = screen.getByLabelText('Birthdate')
+    // jsdom never sets badInput; a browser does while the date is incomplete.
+    Object.defineProperty(input, 'validity', {
+      configurable: true,
+      value: { badInput: true }
+    })
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(
+      screen.getByText('Enter a full date, or clear the field to remove it.')
+    ).toBeInTheDocument()
+    expect(mockUpdateAccountBirthDate).not.toHaveBeenCalled()
+  })
+
   it('shows the API error and re-enables Save on failure', async () => {
     mockUpdateAccountBirthDate.mockRejectedValueOnce(
       new Error('Enter a real date between 1900 and today')

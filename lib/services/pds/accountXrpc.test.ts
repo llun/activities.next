@@ -401,6 +401,23 @@ describe('PDS account XRPC handlers', () => {
       expect(JSON.stringify(preferences)).not.toContain('2008-11-30')
     })
 
+    it('answers each age threshold on its own', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-30T12:00:00.000Z'))
+      const account = await signIn('teen-age')
+      // 16 today, 18 not yet.
+      await setBirthDate('teen-age', '2010-11-30')
+
+      expect(await getPreferences(account.token)).toEqual([
+        {
+          $type: 'app.bsky.actor.defs#declaredAgePref',
+          isOverAge13: true,
+          isOverAge16: true,
+          isOverAge18: false
+        }
+      ])
+    })
+
     it('returns no declaredAgePref without a birthdate', async () => {
       const account = await signIn('prefs-no-age')
 
