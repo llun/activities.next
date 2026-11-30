@@ -841,6 +841,15 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       )
     })
 
+    it('allows the names of a list with spaces and empty entries', async () => {
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: { 'access-control-request-headers': ' authorization ,, x-a ,' }
+      })
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'authorization, x-a'
+      )
+    })
+
     it('allows a requested header name that has digits', async () => {
       const optRes = await callOptions('app.bsky.feed.getTimeline', {
         headers: { 'access-control-request-headers': 'x-client-v2' }
