@@ -18,6 +18,7 @@ import {
   readResponseArrayBufferWithLimit
 } from '@/lib/utils/streamLimit'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
+import { isRecord } from '@/lib/utils/typeGuards'
 
 import {
   getPdsBearerToken,
@@ -34,8 +35,9 @@ import {
 import { isPdsClientSignInEnabled } from './hostingPolicy'
 import { loadPdsSigningKey } from './keys'
 import {
-  OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
+  OUTSIDE_SERVICE_MAX_BODY_BYTES,
   OUTSIDE_SERVICE_TIMEOUT_MS,
+  outsideServiceFetch,
   resolveOutsideServiceOrigin
 } from './outsideService'
 import { handlePublicReadXrpc } from './publicRead'
@@ -245,26 +247,35 @@ const upstreamFailure = (isHead: boolean) =>
     isHead
   })
 
-// An address `safeRemoteFetch` refuses to call, or a name that does not
-// resolve: nothing was sent either way.
-const isUncallableAddressError = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return (
-    code === 'ERR_UNSAFE_REMOTE_URL' ||
-    code === 'ENOTFOUND' ||
-    (typeof code === 'string' && code.startsWith('EAI_'))
-  )
+// Refused before any connection: the address is unsafe, or (for an outside
+// service, whose fetch answers both alike) its name did not resolve.
+const isUnsafeRemoteUrlError = (error: unknown): boolean =>
+  (error as { code?: unknown } | null)?.code === 'ERR_UNSAFE_REMOTE_URL'
+
+// The two answers the official client takes as "refresh the session and try
+// again". From an outside service they say nothing about the session with
+// this server.
+const asksForSessionRefresh = (statusCode: number, body: string): boolean => {
+  if (statusCode === 401) return true
+  if (statusCode !== 400) return false
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return isRecord(parsed) && parsed.error === 'ExpiredToken'
+  } catch {
+    return false
+  }
 }
 
 /**
  * Forwards the XRPC call `nsid` to `origin` and answers with what it answered:
  * its status, body and the allowed headers. `auth` adds a service-auth token
  * for the method; a transport or SSRF refusal answers 502 `UpstreamFailure`.
- * `outside` marks a service the app named (`PdsProxyService.outside`): it gets
- * none of the app's own headers and the smaller limits of `outsideService.ts`,
- * and an address this server cannot call is the app's bad request, 400, the
- * same for a refused address and a name that does not resolve, so the answer
- * does not tell which names exist on this server's own network.
+ * `outside` marks a service the app named (`PdsProxyService.outside`). It gets
+ * none of the app's own headers, and the fetch and limits of
+ * `outsideService.ts`. An address this server cannot call is the app's bad
+ * request, 400, the same whether the address is refused or its name does not
+ * resolve, so the answer does not tell which names exist on this server's own
+ * network. Its answer cannot ask the app to refresh its session: that is 502.
  */
 export const forwardPdsXrpc = async ({
   req,
@@ -315,12 +326,16 @@ export const forwardPdsXrpc = async ({
       headers,
       ...(bodyBytes !== undefined ? { bodyBytes } : {}),
       ...(auth ? { auth } : {}),
-      maxBodyBytes: outside
-        ? OUTSIDE_SERVICE_MAX_RESPONSE_BYTES
-        : PDS_PROXY_MAX_RESPONSE_BYTES,
-      timeoutInMilliseconds: outside
-        ? OUTSIDE_SERVICE_TIMEOUT_MS
-        : PDS_PROXY_TIMEOUT_MS
+      ...(outside
+        ? {
+            fetch: outsideServiceFetch,
+            maxBodyBytes: OUTSIDE_SERVICE_MAX_BODY_BYTES,
+            timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
+          }
+        : {
+            maxBodyBytes: PDS_PROXY_MAX_RESPONSE_BYTES,
+            timeoutInMilliseconds: PDS_PROXY_TIMEOUT_MS
+          })
     })
   } catch (error) {
     // An outside service failing is the app's choice of service, and any
@@ -331,16 +346,20 @@ export const forwardPdsXrpc = async ({
       origin,
       err: toLoggableError(error)
     })
-    if (outside && isUncallableAddressError(error)) {
+    if (outside && isUnsafeRemoteUrlError(error)) {
       return invalidRequest(
-        'That service has an address this server does not call',
+        'That service has no address this server can call',
         isHead
       )
     }
     return upstreamFailure(isHead)
   }
   // A Response carries 200-599 only; anything else from upstream is a failure.
-  if (result.statusCode < 200 || result.statusCode > 599) {
+  if (
+    result.statusCode < 200 ||
+    result.statusCode > 599 ||
+    (outside && asksForSessionRefresh(result.statusCode, result.body))
+  ) {
     return upstreamFailure(isHead)
   }
   return xrpcPassThroughResponse({
@@ -420,13 +439,14 @@ const consumeLimit = async (
  * the methods `OUTSIDE_SERVICE_NSIDS` lists, each by its own HTTP method. Any
  * other header value is `refused`, an outside service whose address cannot be
  * read is `unresolved`, and `spendLookup`'s refusal comes back when the
- * address had to be looked up and the account's lookups are spent.
+ * address had to be looked up for `account` and its lookups are spent.
  */
 const resolveProxyTarget = async (
   nsid: string,
   method: 'GET' | 'POST',
   configured: PdsProxyService,
   proxyHeader: string | null,
+  account: string,
   spendLookup: () => Promise<RateLimitConsumeResult>
 ): Promise<
   PdsProxyService | 'refused' | 'unresolved' | RateLimitConsumeResult
@@ -446,7 +466,12 @@ const resolveProxyTarget = async (
     return 'refused'
   }
   // Which DIDs can be looked up at all is `resolveOutsideServiceOrigin`'s rule.
-  const found = await resolveOutsideServiceOrigin(did, serviceId, spendLookup)
+  const found = await resolveOutsideServiceOrigin(
+    did,
+    serviceId,
+    account,
+    spendLookup
+  )
   if (found === null) return 'unresolved'
   return typeof found === 'string'
     ? { ref: named, did, origin: found, privileged: false, outside: true }
@@ -468,6 +493,7 @@ const proxyForSession = async (
     method,
     configured,
     req.headers.get('atproto-proxy'),
+    session.did,
     () => consumePdsOutsideLookupRateLimit(database, session.did)
   )
   if (target === 'refused') {
@@ -478,7 +504,7 @@ const proxyForSession = async (
   }
   if (target === 'unresolved') {
     return invalidRequest(
-      'The address of that service could not be read from its DID document',
+      'The address of that service could not be read',
       isHead
     )
   }
@@ -497,11 +523,14 @@ const proxyForSession = async (
 
   let bodyBytes: Uint8Array | undefined
   if (method === 'POST') {
-    const body = await readPdsRequestBody(req)
+    const maxBytes = target.outside
+      ? OUTSIDE_SERVICE_MAX_BODY_BYTES
+      : PDS_PROXY_MAX_REQUEST_BYTES
+    const body = await readPdsRequestBody(req, maxBytes)
     if (!body) {
       return xrpcErrorResponse({
         error: 'PayloadTooLarge',
-        message: `Request body is larger than ${PDS_PROXY_MAX_REQUEST_BYTES} bytes`,
+        message: `Request body is larger than ${maxBytes} bytes`,
         status: 413
       })
     }

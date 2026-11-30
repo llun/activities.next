@@ -6,6 +6,7 @@ import { getPdsConfig } from '@/lib/config/blueskyPds'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { logger } from '@/lib/utils/logger'
 import {
   type SafeRemoteFetchOptions,
   type SafeRemoteFetchResult,
@@ -15,7 +16,7 @@ import {
 import { createAppPassword } from './appPasswords'
 import { type PdsXrpcHandler, getPdsXrpcDispatchEntry } from './dispatch'
 import {
-  OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
+  OUTSIDE_SERVICE_MAX_BODY_BYTES,
   OUTSIDE_SERVICE_TIMEOUT_MS
 } from './outsideService'
 import { PLC_DIRECTORY_MAX_BODY_BYTES } from './plc'
@@ -30,7 +31,21 @@ import { handleCreateSession } from './sessionXrpc'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
-vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
+vi.mock('@/lib/utils/safeRemoteFetch', () => {
+  const safeRemoteFetch = vi.fn()
+  return {
+    safeRemoteFetch,
+    // A fetch built with a resolver of its own (`outsideServiceFetch`, for
+    // hosts an app chose): its calls are recorded with the others, marked.
+    createSafeRemoteFetch:
+      ({ resolveHost }: { resolveHost?: unknown } = {}) =>
+      (options: object) =>
+        safeRemoteFetch({
+          ...options,
+          ...(resolveHost ? { outsideResolver: true } : {})
+        })
+  }
+})
 vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@/lib/services/auth/passwordHash')>()
@@ -298,6 +313,10 @@ describe('PDS service proxy', () => {
       timeoutInMilliseconds: 15_000
     })
     expect(profileCall.bodyBytes).toBeUndefined()
+    // Bluesky's own services are called with the default fetch.
+    for (const call of [profileCall, convosCall, reportCall]) {
+      expect(call).not.toHaveProperty('outsideResolver')
+    }
     expect(convosCall.url).toBe(
       `${CHAT}/xrpc/chat.bsky.convo.listConvos?limit=10`
     )
@@ -553,6 +572,7 @@ describe('PDS service proxy', () => {
 
   it('answers 502 UpstreamFailure when the service cannot be reached', async () => {
     const { token } = await signIn('proxy-upstream-down')
+    const warn = vi.spyOn(logger, 'warn')
     vi.mocked(safeRemoteFetch).mockRejectedValueOnce(
       Object.assign(new Error('connect ECONNREFUSED'), {
         code: 'ECONNREFUSED'
@@ -567,6 +587,12 @@ describe('PDS service proxy', () => {
       error: 'UpstreamFailure',
       message: 'The upstream service could not be reached'
     })
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nsid: 'app.bsky.actor.getProfile',
+        origin: APPVIEW
+      })
+    )
   })
 
   it('registers push only with the configured AppView', async () => {
@@ -794,17 +820,21 @@ describe('PDS service proxy', () => {
           method: 'POST',
           maxRedirects: 0,
           allowCrossHostRedirects: false,
-          maxBodyBytes: OUTSIDE_SERVICE_MAX_RESPONSE_BYTES,
-          timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
+          maxBodyBytes: OUTSIDE_SERVICE_MAX_BODY_BYTES,
+          timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS,
+          outsideResolver: true
         })
         const payload = serviceToken(options)
         expect(payload).toMatchObject({ iss: did, aud: labeler, lxm })
         expect(payload.exp - payload.iat).toBe(60)
       }
-      // One lookup serves both calls.
-      expect(
-        fetchCalls().filter(({ url }) => url === plcDataUrl(labeler))
-      ).toHaveLength(1)
+      // One lookup serves both calls, and the directory is not a host the app
+      // chose.
+      const lookups = fetchCalls().filter(
+        ({ url }) => url === plcDataUrl(labeler)
+      )
+      expect(lookups).toHaveLength(1)
+      expect(lookups[0]).not.toHaveProperty('outsideResolver')
     })
 
     it('reads a did:web service’s address from its own DID document', async () => {
@@ -837,7 +867,8 @@ describe('PDS service proxy', () => {
         maxRedirects: 0,
         allowCrossHostRedirects: false,
         maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
-        timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
+        timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS,
+        outsideResolver: true
       })
       expect(lookup.headers).not.toHaveProperty('Authorization')
       expect(forwarded.url).toBe(
@@ -1068,21 +1099,19 @@ describe('PDS service proxy', () => {
       }
     })
 
-    it('answers one 400 for an address it does not call and a name that does not resolve, and 502 for a service it cannot reach', async () => {
+    it('answers 400 when this server will not call the service’s address, and 502 when it cannot be reached', async () => {
       const { token } = await signIn('proxy-outside-unsafe')
-      const dnsError = (code: string) =>
-        Object.assign(new Error(`getaddrinfo ${code}`), { code })
-      const answers: unknown[] = []
-      for (const [name, failure, status] of [
-        ['privateaddresslabeler', unsafeUrlError(), 400],
-        ['nonamelabeler', dnsError('ENOTFOUND'), 400],
-        ['dnsdownlabeler', dnsError('EAI_AGAIN'), 400],
+      const info = vi.spyOn(logger, 'info')
+      const warn = vi.spyOn(logger, 'warn')
+      for (const [name, failure, status, error] of [
+        ['privateaddresslabeler', unsafeUrlError(), 400, 'InvalidRequest'],
         [
           'downlabeler',
           Object.assign(new Error('connect ECONNREFUSED'), {
             code: 'ECONNREFUSED'
           }),
-          502
+          502,
+          'UpstreamFailure'
         ]
       ] as const) {
         const did = plcDid(name)
@@ -1096,18 +1125,123 @@ describe('PDS service proxy', () => {
         })
         const res = await send(REPORT, token, `${did}#atproto_labeler`)
         expect([name, res.status]).toEqual([name, status])
-        answers.push(await res.json())
+        expect((await res.json()).error).toBe(error)
+        expect(info).toHaveBeenLastCalledWith(
+          expect.objectContaining({ nsid: REPORT, origin })
+        )
       }
-      // Nothing in the answer tells a private address from a name that does
-      // not exist.
-      expect(answers[0]).toMatchObject({ error: 'InvalidRequest' })
-      expect(answers[1]).toEqual(answers[0])
-      expect(answers[2]).toEqual(answers[0])
-      expect(answers[3]).toMatchObject({ error: 'UpstreamFailure' })
+      // A service the app chose failing is no warning: any account can cause it.
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('takes a smaller body for an outside service', async () => {
+      const { token } = await signIn('proxy-outside-body')
+      const feedgen = 'did:web:body.example'
+      answerByUrl({
+        'https://body.example/.well-known/did.json': answer({
+          id: feedgen,
+          service: [
+            {
+              id: '#bsky_fg',
+              type: 'BskyFeedGenerator',
+              serviceEndpoint: 'https://body.example'
+            }
+          ]
+        })
+      })
+      const sendBody = (bytes: number) =>
+        proxy(FEEDBACK, {
+          method: 'POST',
+          token,
+          body: 'x'.repeat(bytes),
+          headers: { 'atproto-proxy': `${feedgen}#bsky_fg` }
+        })
+
+      expect((await sendBody(OUTSIDE_SERVICE_MAX_BODY_BYTES)).status).toBe(200)
+      const over = await sendBody(OUTSIDE_SERVICE_MAX_BODY_BYTES + 1)
+      expect(over.status).toBe(413)
+      expect((await over.json()).error).toBe('PayloadTooLarge')
+      expect(xrpcCalls()).toHaveLength(1)
+    })
+
+    it('does not let an outside service ask the app to refresh its session', async () => {
+      const { token } = await signIn('proxy-outside-refresh')
+      const labeler = plcDid('labelerrefresh')
+      const origin = 'https://refresh.example'
+      const answered = (result: SafeRemoteFetchResult) => {
+        vi.mocked(safeRemoteFetch).mockReset()
+        answerByUrl({
+          [plcDataUrl(labeler)]: plcData(labeler, {
+            atproto_labeler: { type: 'AtprotoLabeler', endpoint: origin }
+          }),
+          [`${origin}/xrpc/${REPORT}`]: result
+        })
+        return send(REPORT, token, `${labeler}#atproto_labeler`)
+      }
+
+      // The answers the official client refreshes its session on.
+      for (const result of [
+        answer({ error: 'AuthenticationRequired' }, { statusCode: 401 }),
+        answer('', { statusCode: 401, headers: {} }),
+        answer({ error: 'ExpiredToken' }, { statusCode: 400 })
+      ]) {
+        const res = await answered(result)
+        expect(res.status).toBe(502)
+        expect((await res.json()).error).toBe('UpstreamFailure')
+      }
+
+      // Any other refusal is the labeler's own answer.
+      const refusal = { error: 'InvalidRequest', message: 'reason too long' }
+      const refused = await answered(answer(refusal, { statusCode: 400 }))
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toEqual(refusal)
+
+      // One of Bluesky's own services is passed on as it answered.
+      vi.mocked(safeRemoteFetch).mockReset()
+      vi.mocked(safeRemoteFetch).mockResolvedValue(
+        answer({ error: 'ExpiredToken' }, { statusCode: 400 })
+      )
+      const own = await proxy('app.bsky.actor.getProfile', {
+        token,
+        query: '?actor=bob.test'
+      })
+      expect(own.status).toBe(400)
+      expect((await own.json()).error).toBe('ExpiredToken')
+    })
+
+    it('remembers an address for the account that looked it up, and no other', async () => {
+      const first = await signIn('proxy-outside-own-a')
+      const second = await signIn('proxy-outside-own-b')
+      const labeler = plcDid('labelerperaccount')
+      answerByUrl({
+        [plcDataUrl(labeler)]: plcData(labeler, {
+          atproto_labeler: {
+            type: 'AtprotoLabeler',
+            endpoint: 'https://per-account.example'
+          }
+        })
+      })
+      const lookups = () =>
+        fetchCalls().filter(({ url }) => url === plcDataUrl(labeler))
+
+      await send(REPORT, first.token, `${labeler}#atproto_labeler`)
+      await send(REPORT, first.token, `${labeler}#atproto_labeler`)
+      expect(lookups()).toHaveLength(1)
+
+      // Neither the answer nor its timing tells one account which services
+      // another has used.
+      const other = await send(
+        REPORT,
+        second.token,
+        `${labeler}#atproto_labeler`
+      )
+      expect(other.status).toBe(200)
+      expect(lookups()).toHaveLength(2)
     })
 
     it('spends a small budget on address lookups and answers 429 once it is gone', async () => {
-      const { token } = await signIn('proxy-outside-budget')
+      const { did, token } = await signIn('proxy-outside-budget')
+      const consume = vi.spyOn(database, 'consumeRateLimit')
       const known = 'did:web:budget-known.example'
       vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) =>
         url === 'https://budget-known.example/.well-known/did.json'
@@ -1155,6 +1289,19 @@ describe('PDS service proxy', () => {
       expect(
         (await send(REPORT, token, `${known}#atproto_labeler`)).status
       ).toBe(200)
+
+      const spent = consume.mock.calls
+        .map(([params]) => params)
+        .filter(({ key }) => key.includes('pds-outside-lookup:'))
+      expect(spent).toHaveLength(PDS_OUTSIDE_LOOKUP_RATE_LIMIT + 1)
+      for (const params of spent) {
+        expect(params).toMatchObject({
+          limit: PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
+          windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
+        })
+        // The key is a digest, never the DID itself.
+        expect(params.key).not.toContain(did)
+      }
     })
 
     it('does not look a service that could not be found up again straight away', async () => {

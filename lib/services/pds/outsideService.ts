@@ -1,6 +1,12 @@
+import { Resolver } from 'node:dns/promises'
+
 import type { RateLimitConsumeResult } from '@/lib/database/domains/rateLimit/types'
 import { logger } from '@/lib/utils/logger'
-import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
+import {
+  type ResolvedRemoteAddress,
+  type SafeRemoteFetch,
+  createSafeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
@@ -12,11 +18,58 @@ import { PLC_DIRECTORY_MAX_BODY_BYTES, getPlcData } from './plc'
 // `safeRemoteFetch` (https, public addresses, no redirects).
 
 // The app chooses these services, so each is held to far less than Bluesky's
-// own: the largest answer any call to them returns is a page of a subject's
-// moderation history. `safeRemoteFetch` allows the time once to connect and
-// once to read.
-export const OUTSIDE_SERVICE_MAX_RESPONSE_BYTES = 256 * 1024
+// own. A call carries and answers at most this much: the largest answer any
+// of them gives is a page of a subject's moderation history, and the largest
+// body a batch of feed feedback. The time is given once to resolve the name,
+// once to connect and once to read.
+export const OUTSIDE_SERVICE_MAX_BODY_BYTES = 256 * 1024
 export const OUTSIDE_SERVICE_TIMEOUT_MS = 5_000
+
+// A host an app chose is not resolved by `dns.lookup`: that runs, with no
+// time limit, on the thread pool every other outbound request, file read and
+// password hash shares, so a slow name server an account points at would hold
+// them all up. This asks the name servers itself and stops at the deadline.
+// It reads neither the hosts file nor the search domains, so a name known
+// only inside this server's network does not resolve at all.
+const resolveOutsideHost = async (
+  hostname: string
+): Promise<ResolvedRemoteAddress[]> => {
+  const resolver = new Resolver({
+    timeout: OUTSIDE_SERVICE_TIMEOUT_MS,
+    tries: 1
+  })
+  // The resolver's own timeout is per name server.
+  const deadline = setTimeout(
+    () => resolver.cancel(),
+    OUTSIDE_SERVICE_TIMEOUT_MS
+  )
+  const [v4, v6] = await Promise.allSettled([
+    resolver.resolve4(hostname),
+    resolver.resolve6(hostname)
+  ])
+  clearTimeout(deadline)
+  return [
+    ...(v4.status === 'fulfilled'
+      ? v4.value.map((address) => ({ address, family: 4 as const }))
+      : []),
+    ...(v6.status === 'fulfilled'
+      ? v6.value.map((address) => ({ address, family: 6 as const }))
+      : [])
+  ]
+}
+
+let outsideFetch: SafeRemoteFetch | undefined
+
+/**
+ * `safeRemoteFetch` for a host an app chose: a did:web's document and every
+ * call to an outside service. A name that does not resolve in time is refused
+ * with the error an unsafe address gets.
+ */
+export const outsideServiceFetch: SafeRemoteFetch = (options) => {
+  // Built on first use, so importing this module builds nothing.
+  outsideFetch ??= createSafeRemoteFetch({ resolveHost: resolveOutsideHost })
+  return outsideFetch(options)
+}
 
 const FOUND_TTL_MS = 10 * 60 * 1000
 const MISSING_TTL_MS = 60 * 1000
@@ -61,7 +114,7 @@ const readDidWebEndpoint = async (
   host: string,
   serviceId: string
 ): Promise<unknown> => {
-  const response = await safeRemoteFetch({
+  const response = await outsideServiceFetch({
     url: `https://${host}/.well-known/did.json`,
     method: 'GET',
     headers: { accept: 'application/did+ld+json, application/json' },
@@ -89,13 +142,16 @@ const readDidWebEndpoint = async (
  * `/.well-known/did.json` for a did:web. Null when the DID is of another kind,
  * the document cannot be read, it lacks the service, or the address is not a
  * plain https origin. Found addresses are kept for 10 minutes and failed
- * lookups for one, so a repeated call asks no directory again. `spendLookup`
- * is asked before a directory or host is; when it refuses, its refusal is the
+ * lookups for one, so a repeated call asks no directory again; they are kept
+ * for `account` alone, because a shared memory would tell one account, by the
+ * answer or its timing, which services another has used. `spendLookup` is
+ * asked before a directory or host is; when it refuses, its refusal is the
  * answer and nothing is asked or kept.
  */
 export const resolveOutsideServiceOrigin = async (
   did: string,
   serviceId: string,
+  account: string,
   spendLookup: () => Promise<RateLimitConsumeResult>
 ): Promise<string | null | RateLimitConsumeResult> => {
   const webHost = did.startsWith('did:web:')
@@ -110,7 +166,7 @@ export const resolveOutsideServiceOrigin = async (
     return null
   }
 
-  const key = `${did}#${serviceId}`
+  const key = `${account} ${did}#${serviceId}`
   const now = Date.now()
   const cached = cache.get(key)
   if (cached && cached.expiresAt > now) return cached.origin

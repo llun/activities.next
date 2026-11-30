@@ -6,11 +6,20 @@ import {
 
 import { resolveOutsideServiceOrigin } from './outsideService'
 
-vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
+vi.mock('@/lib/utils/safeRemoteFetch', () => {
+  const safeRemoteFetch = vi.fn()
+  return {
+    safeRemoteFetch,
+    // The fetch built for hosts an app chose: here it is the same mock.
+    createSafeRemoteFetch: () => safeRemoteFetch
+  }
+})
 
 const FOUND_MS = 10 * 60 * 1000
 const MISSING_MS = 60 * 1000
 const CACHED_SERVICES = 500
+const ACCOUNT = `did:plc:${'a'.repeat(24)}`
+const OTHER_ACCOUNT = `did:plc:${'b'.repeat(24)}`
 
 const allowed = async () => ({ allowed: true, retryAfterSeconds: 0 })
 
@@ -44,8 +53,8 @@ const answerEveryHost = () =>
 
 const lookups = () => vi.mocked(safeRemoteFetch).mock.calls.length
 
-const labeler = (did: string, spend = allowed) =>
-  resolveOutsideServiceOrigin(did, 'atproto_labeler', spend)
+const labeler = (did: string, spend = allowed, account = ACCOUNT) =>
+  resolveOutsideServiceOrigin(did, 'atproto_labeler', account, spend)
 
 // Each test names hosts no other test uses: the remembered addresses outlive
 // a test.
@@ -68,9 +77,26 @@ describe('resolveOutsideServiceOrigin', () => {
       })
     )
     expect(await labeler(did)).toBe('https://mod.both.example')
-    expect(await resolveOutsideServiceOrigin(did, 'bsky_fg', allowed)).toBe(
-      'https://feeds.both.example'
+    expect(
+      await resolveOutsideServiceOrigin(did, 'bsky_fg', ACCOUNT, allowed)
+    ).toBe('https://feeds.both.example')
+  })
+
+  it('remembers an address for the account that asked, and no other', async () => {
+    answerEveryHost()
+    const did = 'did:web:own.example'
+    const spend = vi.fn(allowed)
+
+    await labeler(did, spend)
+    await labeler(did, spend)
+    expect(lookups()).toBe(1)
+
+    // Another account's call is neither answered nor made quicker by it.
+    expect(await labeler(did, spend, OTHER_ACCOUNT)).toBe(
+      'https://mod.own.example'
     )
+    expect(lookups()).toBe(2)
+    expect(spend).toHaveBeenCalledTimes(2)
   })
 
   it('remembers a found address for 10 minutes', async () => {
@@ -138,7 +164,10 @@ describe('resolveOutsideServiceOrigin', () => {
       `did:plc:${'a'.repeat(25)}`,
       'did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme',
       'did:web:localhost',
-      'did:web:labeler.example%3A8443'
+      'did:web:labeler.example%3A8443',
+      // A label of 64 characters, and a name of 255.
+      `did:web:${'a'.repeat(64)}.example`,
+      `did:web:${`${'a'.repeat(60)}.`.repeat(4)}example.com`
     ]
     for (let index = 0; index < CACHED_SERVICES; index += 1) {
       unusable.push(`did:plc:A${index}`)
@@ -150,6 +179,16 @@ describe('resolveOutsideServiceOrigin', () => {
     expect(lookups()).toBe(1)
     expect(spend).not.toHaveBeenCalled()
     expect(info).not.toHaveBeenCalled()
+  })
+
+  it('takes a host name of 253 characters with labels of 63', async () => {
+    const host = `${`${'a'.repeat(63)}.`.repeat(3)}${'b'.repeat(57)}.com`
+    expect(host).toHaveLength(253)
+    const did = `did:web:${host}`
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      didDocument(did, { atproto_labeler: `https://${host}` })
+    )
+    expect(await labeler(did)).toBe(`https://${host}`)
   })
 
   it('spends the caller’s lookup budget only for an address it has to ask for', async () => {
@@ -166,6 +205,21 @@ describe('resolveOutsideServiceOrigin', () => {
     expect(lookups()).toBe(1)
     // A refusal is not remembered as a missing service.
     expect(await labeler(refused)).toBe('https://mod.budget-spent.example')
+  })
+
+  it('says once, and not as a warning, that an address could not be read', async () => {
+    const info = vi.spyOn(logger, 'info')
+    const warn = vi.spyOn(logger, 'warn')
+    vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('connect ETIMEDOUT'))
+    const did = 'did:web:unreadable.example'
+
+    expect(await labeler(did)).toBeNull()
+    expect(await labeler(did)).toBeNull()
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ did, serviceId: 'atproto_labeler' })
+    )
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('takes only an https origin on a public host name and the default port', async () => {
