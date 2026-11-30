@@ -54,9 +54,12 @@ vi.mock('./ProfileNetworkMenu', () => ({
   }) => <div data-testid="network-menu">{`${path} ${active} ${tab}`}</div>
 }))
 
+// The gallery panels and the menu are loaded lazily (next/dynamic): resolve
+// them before the tests.
 beforeAll(async () => {
   await import('./ActorMediaGallery')
   await import('./ProfileGalleryTab')
+  await import('./ProfileNetworkMenu')
 })
 
 const PATH = '/@maya@example.com'
@@ -99,11 +102,11 @@ describe('ActorTimelines on a merged profile', () => {
     window.history.replaceState(null, '', PATH)
   })
 
-  it('puts the network menu on the tab row, on the open tab', () => {
+  it('puts the network menu on the tab row, on the open tab', async () => {
     renderProfile()
 
     const tabs = screen.getByRole('radiogroup', { name: 'Profile sections' })
-    const menu = screen.getByTestId('network-menu')
+    const menu = await screen.findByTestId('network-menu')
     expect(menu).toHaveTextContent(`${PATH} all posts`)
     // One row, the menu after the tabs.
     expect(tabs.nextElementSibling).toBe(menu)
@@ -116,11 +119,11 @@ describe('ActorTimelines on a merged profile', () => {
     expect(menu).toHaveTextContent(`${PATH} all media`)
   })
 
-  it('shows the menu alone when the profile has one tab', () => {
+  it('shows the menu alone when the profile has one tab', async () => {
     renderProfile(ONE_TAB)
 
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
-    expect(screen.getByTestId('network-menu')).toHaveTextContent(
+    expect(await screen.findByTestId('network-menu')).toHaveTextContent(
       `${PATH} all posts`
     )
   })
@@ -129,9 +132,11 @@ describe('ActorTimelines on a merged profile', () => {
     { name: 'no network', props: { network: undefined } },
     { name: 'no profile path', props: { profilePath: undefined } }
   ])('has no menu and full-width tab padding with $name', ({ props }) => {
-    renderProfile(props)
+    const { container } = renderProfile(props)
 
+    // Neither the menu nor the placeholder its lazy chunk shows while loading.
     expect(screen.queryByTestId('network-menu')).not.toBeInTheDocument()
+    expect(container.querySelector('.skeleton')).not.toBeInTheDocument()
     expect(
       screen.getByRole('radiogroup', { name: 'Profile sections' }).className
     ).not.toMatch(/px-3/)
@@ -146,23 +151,23 @@ describe('ActorTimelines tab in the address', () => {
   beforeEach(() => openAt(''))
   afterEach(() => vi.restoreAllMocks())
 
-  it('opens the tab the address names', () => {
+  it('opens the tab the address names', async () => {
     openAt('?network=bluesky&tab=media')
     renderProfile({ initialTab: 'media' })
 
     expect(checkedTab()).toHaveAccessibleName('Media')
-    expect(screen.getByTestId('network-menu')).toHaveTextContent(
+    expect(await screen.findByTestId('network-menu')).toHaveTextContent(
       `${PATH} all media`
     )
     expect(window.location.search).toBe('?network=bluesky&tab=media')
   })
 
-  it('opens Posts and drops a tab this profile lacks from the address', () => {
+  it('opens Posts and drops a tab this profile lacks from the address', async () => {
     openAt('?network=bluesky&tab=gallery')
     renderProfile({ initialTab: 'gallery' })
 
     expect(checkedTab()).toHaveAccessibleName('Posts')
-    expect(screen.getByTestId('network-menu')).toHaveTextContent(
+    expect(await screen.findByTestId('network-menu')).toHaveTextContent(
       `${PATH} all posts`
     )
     expect(window.location.search).toBe('?network=bluesky')

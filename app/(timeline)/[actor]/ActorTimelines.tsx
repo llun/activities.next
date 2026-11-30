@@ -66,7 +66,6 @@ import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
-import { ProfileNetworkMenu } from './ProfileNetworkMenu'
 import { getCreatedStatusTab, splitProfileFeeds } from './profileFeedTabs'
 
 const loadActorMediaGallery = () =>
@@ -86,6 +85,23 @@ const DynamicActorMediaGallery = dynamic(loadActorMediaGallery, {
 const DynamicProfileGalleryTab = dynamic(loadProfileGalleryTab, {
   loading: () => galleryFallback
 })
+
+// Only a merged profile has the network menu, so its dropdown stays out of
+// every other profile's first load. SSR stays on, so the server's row is
+// complete; after a client navigation the placeholder holds the trigger's box
+// until the chunk arrives.
+const ProfileNetworkMenu = dynamic(
+  () =>
+    import('./ProfileNetworkMenu').then((module) => module.ProfileNetworkMenu),
+  {
+    loading: () => (
+      <span
+        aria-hidden="true"
+        className="skeleton ml-auto block h-10 w-44 shrink-0 rounded-md max-sm:size-11"
+      />
+    )
+  }
+)
 
 // Render synchronously once preloaded; see `createPreloadable`. On the server
 // and during hydration nothing is preloaded, so the SSR'd dynamic path renders.
