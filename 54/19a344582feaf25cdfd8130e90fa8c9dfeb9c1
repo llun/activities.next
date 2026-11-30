@@ -1,0 +1,52 @@
+lib/components/profile/ProfileTabStrip.tsx
+  s_82eda2e1e706f6::t_e5f1eadcf87c09 7,13,20-25,31
+docs/architecture.md
+  s_82eda2e1e706f6::t_3e930a879a76ac 2552-2556
+  s_82eda2e1e706f6::t_ec67ed2090296c 1575,1643,1715
+app/(timeline)/[actor]/(profile)/page.network.test.tsx
+  s_82eda2e1e706f6::t_b3cd6eb0029531 5,144,147-156,158-165,167
+lib/types/domain/profileTabs.test.ts
+  s_82eda2e1e706f6::t_b3cd6eb0029531 4-5
+  s_82eda2e1e706f6::t_297eec8fafa916 69-84
+lib/components/section-nav-select.test.tsx
+  s_82eda2e1e706f6::t_297eec8fafa916 6,111-202
+  s_82eda2e1e706f6::t_e3525f35d28bcc 203
+app/(timeline)/[actor]/ActorTimelines.network.test.tsx
+  s_82eda2e1e706f6::t_b3cd6eb0029531 1-82,84-162
+  s_82eda2e1e706f6::t_d79b95fde4eb37 83
+lib/types/domain/profileTabs.ts
+  s_82eda2e1e706f6::t_e5f1eadcf87c09 28-33
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_82eda2e1e706f6::t_f67fc6d01fc1b6 67,164-167,169-172,179-189,237-238,348,350-353,790-802,808,816,820-824,828,850,853,863
+  s_82eda2e1e706f6::t_d79b95fde4eb37 64,803-807,809-815,817-819
+app/(timeline)/[actor]/(profile)/page.tsx
+  s_82eda2e1e706f6::t_f67fc6d01fc1b6 49,157,164,572-573
+app/(timeline)/[actor]/FollowListPage.tsx
+  s_82eda2e1e706f6::t_d00798fc430f99 335,380
+docs/mastodon-api-compatibility.md
+  s_82eda2e1e706f6::t_ec67ed2090296c 1400-1403
+lib/components/section-nav-select.tsx
+  s_82eda2e1e706f6::t_c26144aeb3add5 4,19-23,31-42,58-59,70-72,77,87-98,100-103,119,121-125,130-149,159-180
+app/(timeline)/[actor]/ProfileNetworkMenu.tsx
+  s_82eda2e1e706f6::t_c26144aeb3add5 1-49
+app/(timeline)/[actor]/ProfileNetworkSwitch.tsx
+  s_82eda2e1e706f6::t_d00798fc430f99 5,10,12,15-37
+app/(timeline)/[actor]/ProfileNetworkMenu.test.tsx
+  s_82eda2e1e706f6::t_b3cd6eb0029531 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5419a344582feaf25cdfd8130e90fa8c9dfeb9c1",
+  "prompts": {},
+  "sessions": {
+    "s_82eda2e1e706f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed5a607a-2e95-452f-975a-c7d5760e8683",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
