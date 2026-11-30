@@ -12,7 +12,7 @@ export enum Timeline {
   FEDERATED_PUBLIC = 'federated-public'
 }
 
-// The web Home's network switch: only Bluesky posts (`statuses.network =
+// The web Home's network choice: only Bluesky posts (`statuses.network =
 // 'bluesky'`) or only ActivityPub posts (`statuses.network IS NULL`). Absent
 // means the one mixed Home that Mastodon apps also get.
 export type TimelineNetwork = 'activitypub' | 'bluesky'

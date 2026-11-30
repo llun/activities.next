@@ -4,9 +4,11 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { redirect } from 'next/navigation'
+import { type ReactNode, isValidElement } from 'react'
 
 import { getProfileIdentity } from '@/app/(timeline)/[actor]/getProfileData'
 import { getBlueskyFollowListPage } from '@/lib/client/accounts'
+import { PageHeader } from '@/lib/components/page-header'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import {
   canReadBlueskyGraph,
@@ -136,6 +138,22 @@ beforeAll(async () => {
   await import('@/lib/components/network-menu')
 })
 
+const findElement = (
+  node: ReactNode,
+  type: unknown
+): { props: Record<string, unknown> } | null => {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, type)
+      if (found) return found
+    }
+    return null
+  }
+  if (!isValidElement(node)) return null
+  if (node.type === type) return node as { props: Record<string, unknown> }
+  return findElement((node.props as { children?: ReactNode }).children, type)
+}
+
 // Radix opens on a key press in jsdom (it has no pointer layout).
 const networkRows = async () => {
   const nav = await screen.findByRole('navigation', {
@@ -178,6 +196,21 @@ describe('FollowListPage on a merged profile', () => {
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(mockDatabase.getFollowers).toHaveBeenCalled()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
+  })
+
+  it('hands the menu to the header for the compact bar, not the content row', async () => {
+    mockDatabase.getActorsFromIds.mockResolvedValue([])
+    const page = await FollowListPage({
+      params: Promise.resolve({ actor: '@maya@example.com' }),
+      searchParams: Promise.resolve({}),
+      direction: 'followers'
+    })
+    const header = findElement(page, PageHeader)
+
+    // `mobileBarActions` is the bar below `md` and the title row's end above
+    // it; as `actions` the menu would drop into the content under the bar.
+    expect(header?.props.mobileBarActions).toBeTruthy()
+    expect(header?.props.actions).toBeUndefined()
   })
 
   it('lists the Bluesky followers from the AppView with the Bluesky count', async () => {
@@ -234,7 +267,11 @@ describe('FollowListPage on a merged profile', () => {
     // The menu is lazy: let a pending chunk settle before calling it absent,
     // and count its placeholder as the menu too.
     await act(async () => {})
-    expect(container.querySelector('nav, .skeleton')).toBeNull()
+    expect(
+      container.querySelector(
+        'nav[aria-label="Show this profile on"], .skeleton'
+      )
+    ).toBeNull()
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
   })

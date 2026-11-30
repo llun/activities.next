@@ -25,7 +25,7 @@ export interface GetTimelineParams {
   maxStatusId?: string
   limit?: number
   includeContext?: boolean
-  // The Home's network switch; absent reads the mixed Home.
+  // The Home's network choice; absent reads the mixed Home.
   network?: TimelineNetwork
   signal?: AbortSignal
 }

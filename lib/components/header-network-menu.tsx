@@ -32,7 +32,9 @@ const NetworkMenu = dynamic(
 export const HeaderNetworkMenu: FC<Omit<NetworkMenuProps, 'inActionRow'>> = (
   props
 ) => (
-  <span className="relative block shrink-0">
+  // `self-center`: a title row that aligns to its top (the signed-out lists)
+  // still centres the menu on the title block, as a `PageHeader` row does.
+  <span className="relative block shrink-0 self-center">
     <LazyChunkBoundary className="absolute right-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-background">
       <NetworkMenu {...props} inActionRow />
     </LazyChunkBoundary>

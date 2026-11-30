@@ -31,6 +31,15 @@ describe('ProfileNetworkMenu', () => {
     expect(trigger()).toHaveAccessibleName('Bluesky')
   })
 
+  it('sits at the end of the tab row, at the tab track height', () => {
+    renderMenu('all', 'posts')
+    expect(
+      screen.getByRole('navigation', { name: 'Show this profile on' })
+    ).toHaveClass('ml-auto')
+    expect(trigger().className).toMatch(/\bh-10\b/)
+    expect(trigger().className).toMatch(/max-sm:size-11/)
+  })
+
   it('links every network, All networks and Posts without a query', async () => {
     renderMenu('all', 'posts')
     const rows = within(await openMenu()).getAllByRole('menuitem')

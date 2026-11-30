@@ -233,6 +233,26 @@ describe('SectionNavSelect', () => {
       expect(trigger().className).toMatch(/\bh-9\b/)
       expect(trigger().className).toMatch(/max-sm:w-14/)
       expect(trigger().className).not.toMatch(/\bh-10\b|max-sm:size-11/)
+      // A chrome control like Refresh beside it: the hairline border in dark.
+      expect(trigger()).toHaveClass('dark:border-border')
+    })
+
+    it('keeps the filtered tint over the dark chrome border in an action row', () => {
+      render(
+        <SectionNavSelect
+          label="Gear sections"
+          tabs={tabs}
+          active="activities"
+          onChange={vi.fn()}
+          compact
+          inActionRow
+        />
+      )
+
+      expect(trigger()).toHaveClass(
+        'max-sm:border-primary/40',
+        'dark:max-sm:border-primary/40'
+      )
     })
 
     it('is the full labelled trigger at every width unless compact', () => {

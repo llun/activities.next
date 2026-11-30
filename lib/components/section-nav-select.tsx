@@ -95,14 +95,16 @@ export const SectionNavSelect = <Id extends string>({
             variant="outline"
             className={cn(
               'w-full justify-between',
-              inActionRow ? 'h-9' : 'h-10',
+              // Beside Refresh the trigger is a chrome control like it: the
+              // hairline border in dark, not the outline variant's input border.
+              inActionRow ? 'h-9 dark:border-border' : 'h-10',
               compact && 'max-sm:justify-center max-sm:gap-0.5 max-sm:px-0',
               // 44px square, the height of the tab track it sits beside; in
               // an action row, the icon pair at the icon buttons' height.
               compact && (inActionRow ? 'max-sm:w-14' : 'max-sm:size-11'),
               compact &&
                 activeTab !== tabs[0] &&
-                'max-sm:border-primary/40 max-sm:bg-primary/10'
+                'max-sm:border-primary/40 max-sm:bg-primary/10 dark:max-sm:border-primary/40'
             )}
           >
             <span className="flex items-center gap-2">

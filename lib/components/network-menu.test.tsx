@@ -50,6 +50,24 @@ describe('NetworkMenu', () => {
     expect(items[0]).not.toHaveAttribute('aria-current')
   })
 
+  it('is as wide as its trigger and opens from the row end it sits at', async () => {
+    render(
+      <NetworkMenu
+        label="Show posts from"
+        active="all"
+        links={HOME}
+        className="ml-auto"
+      />
+    )
+
+    // An icon below `sm`, 176px from there up; never the row's full width.
+    expect(
+      screen.getByRole('navigation', { name: 'Show posts from' })
+    ).toHaveClass('w-auto', 'shrink-0', 'sm:w-44', 'ml-auto')
+    fireEvent.keyDown(trigger(), { key: 'ArrowDown' })
+    expect(await screen.findByRole('menu')).toHaveAttribute('data-align', 'end')
+  })
+
   it('offers only the networks a list has', async () => {
     render(
       <NetworkMenu

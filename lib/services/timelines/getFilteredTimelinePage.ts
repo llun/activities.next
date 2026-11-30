@@ -233,7 +233,7 @@ interface GetFilteredTimelinePageParams {
   // Defaults to 'following'. The federated-public feed served through this
   // wrapper passes 'public' so silenced authors are hidden there too.
   surface?: TimelineSurface
-  // The web Home's network switch; absent reads every network (and groups a
+  // The web Home's network choice; absent reads every network (and groups a
   // post with its Bluesky copy).
   network?: TimelineNetwork
 }

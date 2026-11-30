@@ -12,6 +12,22 @@ beforeAll(async () => {
 })
 
 describe('HeaderNetworkMenu', () => {
+  it('holds the trigger box while the menu loads', () => {
+    const { container } = render(
+      <HeaderNetworkMenu
+        label="Show posts from"
+        active="all"
+        links={[{ id: 'all', href: '/' }]}
+      />
+    )
+
+    // 176 by 36 from `sm` up and 56 wide below it: the trigger's own box, so
+    // the header keeps its height and nothing moves when the menu arrives.
+    const placeholder = container.querySelector('.skeleton')
+    expect(placeholder).toHaveClass('h-9', 'w-44', 'max-sm:w-14', 'shrink-0')
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('shows the network menu at the size of the header action buttons', async () => {
     render(
       <HeaderNetworkMenu
