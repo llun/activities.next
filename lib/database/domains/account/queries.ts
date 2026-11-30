@@ -1,6 +1,7 @@
 import {
   createAccount,
   createActorForAccount,
+  getAccountBirthDate,
   getAccountFromEmail,
   getAccountFromId,
   getActorsForAccount,
@@ -8,6 +9,7 @@ import {
   isUsernameExists,
   setDefaultActor,
   unlinkAccountFromProvider,
+  updateAccountBirthDate,
   updateAccountImage,
   updateAccountName,
   verifyAccount
@@ -56,5 +58,7 @@ export const accountQueries = {
   changePassword,
   repointUnconfirmedAccountEmail,
   updateAccountName,
-  updateAccountImage
+  updateAccountImage,
+  getAccountBirthDate,
+  updateAccountBirthDate
 }

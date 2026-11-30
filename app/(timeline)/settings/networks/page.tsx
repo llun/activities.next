@@ -30,6 +30,10 @@ const Page = async ({
   const actor = await getActorFromSession(database, session)
   if (!actor?.account) return redirect('/auth/signin')
   const callbackResult = (await searchParams)?.bluesky
+  // Only whether the account has one: the date itself never reaches the client.
+  const birthDate = await database.getAccountBirthDate({
+    accountId: actor.account.id
+  })
 
   // The hosted state first: it writes a hosted account's `bluesky_accounts`
   // row when one is missing, which "Your Bluesky account" then shows.
@@ -83,6 +87,7 @@ const Page = async ({
             }
             appPasswords={appPasswords}
             hasPassword={Boolean(actor.account.passwordHash)}
+            showBirthDateHint={!birthDate}
           />
         </Section>
       ) : null}

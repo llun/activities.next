@@ -4,6 +4,7 @@
 import type {
   CreateAccountParams,
   CreateActorForAccountParams,
+  GetAccountBirthDateParams,
   GetAccountFromEmailParams,
   GetAccountFromIdParams,
   GetActorsForAccountParams,
@@ -11,6 +12,7 @@ import type {
   IsUsernameExistsParams,
   SetDefaultActorParams,
   UnlinkAccountFromProviderParams,
+  UpdateAccountBirthDateParams,
   UpdateAccountImageParams,
   UpdateAccountNameParams,
   VerifyAccountParams
@@ -504,6 +506,32 @@ export const updateAccountImage = async (
       image: iconUrl || null,
       updatedAt: new Date()
     })
+    .where('id', '=', accountId)
+    .execute()
+}
+
+// The private birth date, read and written on its own. A `selectAll()` row
+// carries it, but the domain `Account` parse drops it (`toDomainAccount`), and
+// the admin records that keep the raw row serialize fields by name.
+export const getAccountBirthDate = async (
+  db: Db,
+  { accountId }: GetAccountBirthDateParams
+): Promise<string | null> => {
+  const row = await db
+    .selectFrom('accounts')
+    .select('birthDate')
+    .where('id', '=', accountId)
+    .executeTakeFirst()
+  return row?.birthDate ?? null
+}
+
+export const updateAccountBirthDate = async (
+  db: Db,
+  { accountId, birthDate }: UpdateAccountBirthDateParams
+): Promise<void> => {
+  await db
+    .updateTable('accounts')
+    .set({ birthDate: birthDate || null, updatedAt: new Date() })
     .where('id', '=', accountId)
     .execute()
 }

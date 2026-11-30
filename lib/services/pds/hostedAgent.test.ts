@@ -313,7 +313,13 @@ describe('hosted Bluesky client', () => {
     const preferences = [
       { $type: 'app.bsky.actor.defs#adultContentPref', enabled: false }
     ]
-    await agent.post('app.bsky.actor.putPreferences', { preferences })
+    await agent.post('app.bsky.actor.putPreferences', {
+      preferences: [
+        ...preferences,
+        { $type: 'app.bsky.actor.defs#declaredAgePref', isOverAge18: true }
+      ]
+    })
+    // The computed age answer is never stored.
     expect(await agent.get('app.bsky.actor.getPreferences')).toEqual({
       preferences
     })

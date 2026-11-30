@@ -92,6 +92,31 @@ export const updateAccountName = async ({
   return response.json()
 }
 
+export interface UpdateAccountBirthDateParams {
+  /** `YYYY-MM-DD`, or `''` to clear it. */
+  birthDate: string
+}
+
+export interface UpdateAccountBirthDateResponse {
+  success: boolean
+}
+
+export const updateAccountBirthDate = async ({
+  birthDate
+}: UpdateAccountBirthDateParams): Promise<UpdateAccountBirthDateResponse> => {
+  const response = await fetch('/api/v1/accounts/birthdate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ birthDate })
+  })
+  if (!response.ok) {
+    await throwApiError(response, 'Failed to update birthdate')
+  }
+  return response.json()
+}
+
 export interface ChangeAccountPasswordParams {
   currentPassword: string
   newPassword: string

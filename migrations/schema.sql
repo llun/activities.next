@@ -115,7 +115,8 @@ CREATE TABLE public.accounts (
     "twoFactorEnabled" boolean DEFAULT false NOT NULL,
     "disabledAt" timestamp with time zone,
     "approvedAt" timestamp with time zone,
-    "signUpDomain" character varying(255)
+    "signUpDomain" character varying(255),
+    "birthDate" text
 );
 
 CREATE TABLE public.actor_domain_blocks (
