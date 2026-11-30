@@ -831,8 +831,6 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
     expect(toggle).toHaveAccessibleDescription(
       'Only public posts go to Bluesky.'
     )
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'a'.repeat(350) }
@@ -840,6 +838,35 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
     expect(
       screen.queryByText(BLUESKY_CROSSPOST_CUT_MESSAGE)
     ).not.toBeInTheDocument()
+  })
+
+  it('sends no cross-post choice when the greyed-out toggle is pressed', async () => {
+    setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
+
+    render(
+      <InstanceLimitsProvider maxStatusCharacters={5000}>
+        <StatusReplyBox
+          profile={viewerProfile}
+          replyStatus={ownUnlistedStatus}
+          onCancel={vi.fn()}
+          onPostCreated={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Also post to Bluesky' })
+    )
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Followers only' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+    await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
+    // A press that had flipped the default-on toggle would send `false`.
+    expect(
+      vi.mocked(createNote).mock.calls[0][0].blueskyCrosspost
+    ).toBeUndefined()
   })
 
   it('warns when a cross-posted self-reply exceeds Bluesky limits and honors content warnings', () => {
