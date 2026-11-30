@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   BASE_TIME,
-  createMockNote
+  createMockNote,
+  mockAlice
 } from '@/lib/components/posts/__fixtures__/timeline-context'
 
 import { PostHeader } from './post-header'
@@ -69,7 +70,7 @@ describe('PostHeader', () => {
     expect(button).toHaveAccessibleName(/last post about 6 hours ago/)
   })
 
-  it('tags a Bluesky post and links it to bsky.app', () => {
+  it('marks a Bluesky post with the cloud and its short handle', () => {
     const id = 'https://bsky.app/profile/did:plc:abc/post/3kxyz'
     render(
       <PostHeader
@@ -77,22 +78,35 @@ describe('PostHeader', () => {
           id,
           url: id,
           isLocalActor: false,
-          network: 'bluesky'
+          network: 'bluesky',
+          actor: {
+            ...mockAlice,
+            id: 'https://bsky.app/profile/did:plc:abc',
+            username: 'ines.bsky.social',
+            domain: 'bsky.app',
+            name: 'Ines Okafor'
+          }
         })}
         currentTime={BASE_TIME + HOUR}
       />
     )
 
-    expect(screen.getByText('Bluesky')).toHaveAttribute('data-tone', 'gray')
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
+    expect(screen.getByText('@ines.bsky.social')).toBeInTheDocument()
+    expect(screen.queryByText('@ines.bsky.social@bsky.app')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Ines Okafor' })).toHaveAttribute(
+      'href',
+      '/@ines.bsky.social@bsky.app'
+    )
     expect(
       screen.getByRole('link', { name: 'Open original post' })
     ).toHaveAttribute('href', id)
   })
 
-  it('does not tag an ActivityPub post', () => {
+  it('does not mark an ActivityPub post', () => {
     render(<PostHeader status={note(0)} currentTime={BASE_TIME + HOUR} />)
 
-    expect(screen.queryByText('Bluesky')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Bluesky')).not.toBeInTheDocument()
   })
 
   it('labels a post that is also on Bluesky, opening the copy here without prefetching', () => {
@@ -137,7 +151,7 @@ describe('PostHeader', () => {
     expect(chip).toHaveAttribute('target', '_blank')
   })
 
-  it('keeps the Bluesky badge on the copy and links back to the fediverse post', () => {
+  it('keeps the Bluesky mark on the copy and links back to the fediverse post', () => {
     const id = 'https://bsky.app/profile/did:plc:abc/post/3kxyz'
     render(
       <PostHeader
@@ -156,11 +170,11 @@ describe('PostHeader', () => {
       />
     )
 
-    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
     const chip = screen.getByRole('link', { name: 'Also on the fediverse' })
     expect(chip).toHaveAttribute('href', '/@maya@activities.local/post1')
-    // The original-post icon sits beside the badge, before the wide chip,
-    // so only the chip wraps on a phone.
+    // The original-post icon sits before the wide chip, so only the chip
+    // wraps on a phone.
     const original = screen.getByRole('link', { name: 'Open original post' })
     expect(
       original.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING

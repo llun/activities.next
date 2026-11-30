@@ -692,13 +692,15 @@ describe('NotificationItem', () => {
       status: bskyStatus
     })
 
-    expect(screen.getByText('replied to your post')).toBeInTheDocument()
+    expect(
+      screen.getByTitle('Bluesky').parentElement?.parentElement?.textContent
+    ).toBe('replied to your post Bluesky')
     expect(screen.getByRole('link', { name: 'Alice Bluesky' })).toHaveAttribute(
       'href',
       '/@alice.bsky.social@bsky.app'
     )
     expect(screen.getByText(/Nice post on Bluesky!/)).toBeInTheDocument()
-    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
     const overlay = overlayLink(container)
     expect(overlay).not.toBeNull()
     expect(overlay).toHaveAttribute(
@@ -707,7 +709,7 @@ describe('NotificationItem', () => {
     )
   })
 
-  it('shows a like of the Bluesky copy of a post with a Bluesky badge and opens the copy', () => {
+  it('shows a like of the Bluesky copy of a post with the Bluesky mark and opens the copy', () => {
     const ownDid = `did:plc:${'m'.repeat(24)}`
     const ownBlueskyId = `https://bsky.app/profile/${ownDid}`
     const copyId = `${ownBlueskyId}/post/3kcopy`
@@ -737,19 +739,21 @@ describe('NotificationItem', () => {
       status: copy
     })
 
-    expect(screen.getByText('liked your post')).toBeInTheDocument()
-    // The badge wraps flush with the verb: the row's gap spaces it, not a
-    // margin or a nudge of its own.
-    const badge = screen.getByText('Bluesky')
-    expect(badge.className).not.toMatch(/(^|\s)(ml|align)-/)
-    expect(badge.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-1.5')
+    // The mark is held to the verb's last word, so on a narrow row it wraps
+    // with that word instead of sitting alone on a line.
+    const mark = screen.getByTitle('Bluesky')
+    expect(mark.parentElement).toHaveClass('whitespace-nowrap')
+    expect(mark.parentElement?.textContent).toBe('post Bluesky')
+    expect(mark.parentElement?.parentElement?.textContent).toBe(
+      'liked your post Bluesky'
+    )
     expect(overlayLink(container)).toHaveAttribute(
       'href',
       expect.stringContaining('/@maya.bsky.social@bsky.app/')
     )
   })
 
-  it('shows a fediverse like with no Bluesky badge', () => {
+  it('shows a fediverse like with no Bluesky mark', () => {
     renderNotificationItem({
       id: 'notification-fediverse-like',
       actorId: 'https://llun.social/users/llun',
@@ -761,6 +765,6 @@ describe('NotificationItem', () => {
     })
 
     expect(screen.getByText('liked your post')).toBeInTheDocument()
-    expect(screen.queryByText('Bluesky')).toBeNull()
+    expect(screen.queryByTitle('Bluesky')).toBeNull()
   })
 })

@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { getMentionDomainFromActorID } from '@/lib/types/domain/actor'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -10,6 +11,7 @@ import {
   getActorIdUsername,
   isOpaqueActorUsernameValue
 } from '@/lib/utils/activitypubActor'
+import { isBlueskyId } from '@/lib/utils/blueskyId'
 
 interface Props {
   actor?: ActorProfile | null
@@ -243,12 +245,15 @@ export const ActorAvatar: FC<Props> = ({
   )
 }
 
-export const ActorInfo: FC<Props> = ({
-  actor,
-  actorId,
-  statusUrl,
-  className
-}) => {
+export const ActorInfo: FC<
+  Props & {
+    /**
+     * The post is on Bluesky even though its author is not a Bluesky actor: an
+     * optimistic reply posted to Bluesky carries the viewer's local actor.
+     */
+    bluesky?: boolean
+  }
+> = ({ actor, actorId, statusUrl, className, bluesky }) => {
   if (!actor && !actorId) return null
 
   const href = getActorProfileHref(actor, actorId, statusUrl)
@@ -257,7 +262,17 @@ export const ActorInfo: FC<Props> = ({
   const mention = getUsableActorMention(actor)
   const idParts = mention ? null : getActorIdParts(actorId || '', statusUrl)
   const name = getActorDisplayName(actor) || idParts?.handle || ''
-  const mutedHandle = mention ?? idParts?.domain ?? ''
+  // A Bluesky author's handle drops the `@bsky.app` suffix its mention carries:
+  // the mark before it already names the network. The href keeps the full form.
+  const isBlueskyAuthor = isBlueskyId(actor?.id ?? actorId)
+  // Without a mention the id's handle may already be the name: never twice.
+  const mutedHandle = isBlueskyAuthor
+    ? mention
+      ? `@${getDisplayUsername(actor?.username)}`
+      : idParts?.domain && idParts.handle !== name
+        ? idParts.handle
+        : ''
+    : (mention ?? idParts?.domain ?? '')
 
   return (
     <div
@@ -277,6 +292,7 @@ export const ActorInfo: FC<Props> = ({
           <ActorDisplayName name={name} tags={actor?.tags} />
         </span>
       )}
+      {isBlueskyAuthor || bluesky ? <BlueskyMark /> : null}
       {mutedHandle ? (
         <span className="min-w-0 flex-1 text-muted-foreground truncate">
           {mutedHandle}

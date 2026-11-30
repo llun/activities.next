@@ -221,6 +221,54 @@ describe('ActorInfo', () => {
   })
 })
 
+describe('ActorInfo Bluesky mark', () => {
+  const blueskyActor: ActorProfile = {
+    ...actor,
+    id: 'https://bsky.app/profile/did:plc:abc',
+    username: 'ines.bsky.social',
+    domain: 'bsky.app',
+    name: 'Ines Okafor'
+  }
+
+  it('marks a Bluesky author and shortens its handle, keeping the full link', () => {
+    const { container } = render(<ActorInfo actor={blueskyActor} />)
+
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
+    expect(screen.getByText('@ines.bsky.social')).toBeInTheDocument()
+    expect(container.textContent).not.toContain('@bsky.app')
+    expect(screen.getByRole('link', { name: 'Ines Okafor' })).toHaveAttribute(
+      'href',
+      '/@ines.bsky.social@bsky.app'
+    )
+  })
+
+  it('names a Bluesky author known only by id once, with the mark and no domain', () => {
+    const { container } = render(
+      <ActorInfo
+        actorId="https://bsky.app/profile/did:plc:abc"
+        statusUrl="https://bsky.app/profile/ines.bsky.social/post/3kxyz"
+      />
+    )
+
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
+    expect(container.textContent).toBe('@ines.bsky.socialBluesky')
+  })
+
+  it('leaves a fediverse author unmarked with its full handle', () => {
+    const { container } = render(<ActorInfo actor={actor} />)
+
+    expect(screen.queryByTitle('Bluesky')).toBeNull()
+    expect(container.textContent).toBe('Test Actor@test@llun.test')
+  })
+
+  it('marks a post on Bluesky whose author is local, keeping its handle', () => {
+    const { container } = render(<ActorInfo actor={actor} bluesky />)
+
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
+    expect(container.textContent).toBe('Test ActorBluesky@test@llun.test')
+  })
+})
+
 describe('ActorAvatar', () => {
   it.each([
     {

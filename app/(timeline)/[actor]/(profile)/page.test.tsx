@@ -1093,7 +1093,7 @@ describe('[actor] page badges and featured tags', () => {
   const renderPage = async (actor = '@river@bsky.app') =>
     render(await Page({ params: Promise.resolve({ actor }) }))
 
-  it('marks a Bluesky profile with its badge', async () => {
+  it('marks a Bluesky profile with the cloud and its short handle', async () => {
     mockGetProfileData.mockResolvedValue(
       profile(
         person('https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx')
@@ -1102,17 +1102,20 @@ describe('[actor] page badges and featured tags', () => {
 
     await renderPage()
 
-    expect(screen.getByText('Bluesky')).toBeInTheDocument()
+    expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
+    expect(screen.getByText('@river')).toBeInTheDocument()
+    expect(screen.queryByText('@river@bsky.app')).toBeNull()
   })
 
-  it('leaves the badge off a profile that is not Bluesky', async () => {
+  it('leaves the mark off a profile that is not Bluesky', async () => {
     mockGetProfileData.mockResolvedValue(
       profile(person('https://mastodon.social/users/river'))
     )
 
     await renderPage()
 
-    expect(screen.queryByText('Bluesky')).toBeNull()
+    expect(screen.queryByTitle('Bluesky')).toBeNull()
+    expect(screen.getByText('@river@bsky.app')).toBeInTheDocument()
   })
 
   it('renders the featured tags in the header', async () => {

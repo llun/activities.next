@@ -5,7 +5,7 @@ import { ArrowUpRight, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
-import { Badge, badgeVariants } from '@/lib/components/ui/badge'
+import { badgeVariants } from '@/lib/components/ui/badge'
 import { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { getActualStatus } from '@/lib/utils/text/processStatusText'
@@ -129,6 +129,7 @@ export const PostHeader: FC<PostHeaderProps> = ({
         actor={actualStatus.actor}
         actorId={actualStatus.actorId}
         statusUrl={actualStatus.url}
+        bluesky={actualStatus.network === 'bluesky'}
         // When the header wraps, the timestamp button's 32px box
         // reaches 6px up over the author link and, being later in the
         // DOM, would win the hit test there. A positioned element
@@ -163,9 +164,8 @@ export const PostHeader: FC<PostHeaderProps> = ({
           <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
         </span>
       )}
-      {actualStatus.network === 'bluesky' && <Badge>Bluesky</Badge>}
       {/* Before the chips, so a wide chip wraps alone and the icon stays
-          beside the badge. */}
+          beside the author line. */}
       {showExternalLink && (
         <a
           href={externalStatusUrl}
