@@ -70,7 +70,7 @@ describe('PostHeader', () => {
     expect(button).toHaveAccessibleName(/last post about 6 hours ago/)
   })
 
-  it('marks a Bluesky post with the cloud and its short handle', () => {
+  it('marks a Bluesky post with the butterfly and its short handle', () => {
     const id = 'https://bsky.app/profile/did:plc:abc/post/3kxyz'
     render(
       <PostHeader

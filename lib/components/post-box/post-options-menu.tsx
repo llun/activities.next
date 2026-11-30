@@ -4,7 +4,6 @@ import {
   BarChart3,
   Check,
   Eye,
-  Share2,
   SlidersHorizontal
 } from 'lucide-react'
 import { FC, ReactNode, useId } from 'react'
@@ -24,7 +23,6 @@ import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 
-import { BLUESKY_CROSSPOST_LABEL, SwitchIndicator } from './bluesky-crosspost'
 import {
   QUOTE_POLICY_OPTIONS,
   VISIBILITY_OPTIONS,
@@ -56,14 +54,6 @@ interface Props {
 
   previewShowing: boolean
   onTogglePreview: () => void
-
-  /** "Also post to Bluesky": shown only when the actor has a linked account. */
-  blueskyCrosspost?: {
-    checked: boolean
-    /** Why it cannot apply to this post (e.g. not public). */
-    disabledReason?: string
-    onToggle: () => void
-  }
 }
 
 const QUOTE_POLL_EXPLANATION = 'A quote post cannot include a poll'
@@ -97,6 +87,33 @@ const MenuRowText: FC<{
 )
 
 /**
+ * A purely visual switch indicator for the menu's `menuitemcheckbox` rows
+ * (never a nested `role="switch"`).
+ */
+const SwitchIndicator: FC<{ checked: boolean; className?: string }> = ({
+  checked,
+  className
+}) => (
+  <span
+    aria-hidden="true"
+    data-state={checked ? 'checked' : 'unchecked'}
+    className={cn(
+      'inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-sm border border-input bg-control-off transition-colors data-[state=checked]:bg-primary',
+      className
+    )}
+  >
+    <span
+      className={cn(
+        'block size-4 rounded-[1px] bg-background transition-transform dark:bg-foreground',
+        checked
+          ? 'translate-x-[calc(100%-2px)] dark:bg-primary-foreground'
+          : 'translate-x-0'
+      )}
+    />
+  </span>
+)
+
+/**
  * The composer's "Post options" button and menu: everything that shapes a post
  * beyond its text, photos and emoji, grouped behind one toolbar control so the
  * toolbar stays on a single line at every width.
@@ -116,14 +133,8 @@ export const PostOptionsMenu: FC<Props> = ({
   contentWarningVisible,
   onToggleContentWarning,
   previewShowing,
-  onTogglePreview,
-  blueskyCrosspost
+  onTogglePreview
 }) => {
-  const crosspostLabelId = useId()
-  const crosspostDescriptionId = useId()
-  const crosspostDisabledReason = blueskyCrosspost?.disabledReason
-  const crosspostChecked =
-    Boolean(blueskyCrosspost?.checked) && !crosspostDisabledReason
   const pollLabelId = useId()
   const pollDescriptionId = useId()
   const cwLabelId = useId()
@@ -307,36 +318,6 @@ export const PostOptionsMenu: FC<Props> = ({
             className="ml-auto"
           />
         </DropdownMenuItem>
-        {blueskyCrosspost ? (
-          <DropdownMenuItem
-            role="menuitemcheckbox"
-            aria-checked={crosspostChecked}
-            disabled={disabled || Boolean(crosspostDisabledReason)}
-            aria-labelledby={crosspostLabelId}
-            aria-describedby={
-              crosspostDisabledReason ? crosspostDescriptionId : undefined
-            }
-            onSelect={(event) => {
-              event.preventDefault()
-              blueskyCrosspost.onToggle()
-            }}
-            className={cn(
-              ITEM_CLASS,
-              crosspostDisabledReason && 'data-[disabled]:opacity-100'
-            )}
-          >
-            <Share2 className={cn(crosspostDisabledReason && 'opacity-50')} />
-            <MenuRowText
-              description={crosspostDisabledReason}
-              labelId={crosspostLabelId}
-              descriptionId={crosspostDescriptionId}
-              dimmed={Boolean(crosspostDisabledReason)}
-            >
-              {BLUESKY_CROSSPOST_LABEL}
-            </MenuRowText>
-            <SwitchIndicator checked={crosspostChecked} className="ml-auto" />
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuItem
           role="menuitemcheckbox"
           aria-checked={previewShowing}

@@ -989,7 +989,7 @@ describe('StatusReplyBox on-device drafts', () => {
     expect(screen.queryByText('Couldn’t save to Drafts')).toBeNull()
   })
 
-  it('saves blueskyCrosspost on a self-reply draft only after the switch is flipped', async () => {
+  it('saves blueskyCrosspost on a self-reply draft only after the toggle is flipped', async () => {
     vi.mocked(getBlueskyAccount).mockResolvedValue(null)
     setLinkedBlueskyAccount(profile.id, {
       did: 'did:plc:viewer1234567890abcdef',
@@ -1026,7 +1026,7 @@ describe('StatusReplyBox on-device drafts', () => {
       expect((await stored())[0]?.blueskyCrosspost).toBeUndefined()
 
       fireEvent.click(
-        screen.getByRole('switch', { name: 'Also post to Bluesky' })
+        screen.getByRole('button', { name: 'Also post to Bluesky' })
       )
       await waitFor(async () =>
         expect((await stored())[0]?.blueskyCrosspost).toBe(false)

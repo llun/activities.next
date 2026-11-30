@@ -116,10 +116,7 @@ const post = async () => {
   return createNoteMock.mock.calls[0][0]
 }
 
-const crosspostItem = async () => {
-  await openPostOptions()
-  return screen.queryByRole('menuitemcheckbox', { name: CROSSPOST })
-}
+const crosspostToggle = () => screen.queryByRole('button', { name: CROSSPOST })
 
 const closeMenu = () =>
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
@@ -184,12 +181,12 @@ describe('PostBox cross-posting to Bluesky', () => {
     await renderPostBox()
     await waitFor(() => expect(getBlueskyAccount).toHaveBeenCalled())
 
-    const item = await crosspostItem()
-    expect(item).toHaveAttribute('aria-checked', 'true')
-    closeMenu()
+    expect(
+      await screen.findByRole('button', { name: CROSSPOST })
+    ).toHaveAttribute('aria-pressed', 'true')
 
     type('hello')
-    // Untouched switch: the server applies the account default, so the
+    // Untouched toggle: the server applies the account default, so the
     // request (and its fingerprint) does not depend on the account load.
     expect((await post()).blueskyCrosspost).toBeUndefined()
   })
@@ -233,16 +230,12 @@ describe('PostBox cross-posting to Bluesky', () => {
     )
   })
 
-  it('sends false once the switch is turned off for this post', async () => {
+  it('sends false once the toggle is turned off for this post', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox()
 
-    const item = await crosspostItem()
-    fireEvent.click(item as HTMLElement)
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: CROSSPOST })
-    ).toHaveAttribute('aria-checked', 'false')
-    closeMenu()
+    fireEvent.click(crosspostToggle() as HTMLElement)
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'false')
 
     type('hello')
     expect(await post()).toMatchObject({ blueskyCrosspost: false })
@@ -252,23 +245,21 @@ describe('PostBox cross-posting to Bluesky', () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(false))
     await renderPostBox()
 
-    expect(await crosspostItem()).toHaveAttribute('aria-checked', 'false')
-    closeMenu()
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'false')
     type('hello')
     expect((await post()).blueskyCrosspost).toBeUndefined()
   })
 
-  it('has no switch and sends nothing without a linked account', async () => {
+  it('has no toggle and sends nothing without a linked account', async () => {
     setLinkedBlueskyAccount(profile.id, null)
     await renderPostBox()
 
-    expect(await crosspostItem()).not.toBeInTheDocument()
-    closeMenu()
+    expect(crosspostToggle()).not.toBeInTheDocument()
     type('hello')
     expect((await post()).blueskyCrosspost).toBeUndefined()
   })
 
-  it('sends the switch with a poll too', async () => {
+  it('sends the toggle with a poll too', async () => {
     // The poll editor's Radix Switch measures itself; jsdom has none.
     vi.stubGlobal(
       'ResizeObserver',
@@ -294,32 +285,49 @@ describe('PostBox cross-posting to Bluesky', () => {
     expect(createPollMock.mock.calls[0][0].blueskyCrosspost).toBeUndefined()
   })
 
-  it('is disabled with the reason when the post is not public', async () => {
+  it('stays in place, greyed out with the reason, when the post is not public', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox()
     await chooseVisibility(/unlisted/i)
 
-    const item = await crosspostItem()
-    expect(item).toHaveAttribute('aria-disabled', 'true')
-    expect(item).toHaveAttribute('aria-checked', 'false')
-    expect(item).toHaveAccessibleDescription('Only public posts go to Bluesky.')
+    const toggle = crosspostToggle()
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle).toHaveAccessibleDescription(
+      'Only public posts go to Bluesky.'
+    )
+
+    // A press changes nothing: public again, it is on as it was.
+    fireEvent.click(toggle as HTMLElement)
+    await chooseVisibility(/^public/i)
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'true')
+    expect(crosspostToggle()).not.toHaveAttribute('aria-disabled')
   })
 
-  it('offers the switch on a reply to the own post, not to someone else’s', async () => {
+  it('offers the toggle on a reply to the own post, not to someone else’s', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox({ replyStatus: ownPost })
-    expect(await crosspostItem()).toBeInTheDocument()
-    closeMenu()
+    expect(crosspostToggle()).toBeInTheDocument()
     cleanup()
 
     await renderPostBox({ replyStatus: othersPost })
-    expect(await crosspostItem()).not.toBeInTheDocument()
-    closeMenu()
+    expect(crosspostToggle()).not.toBeInTheDocument()
     type('@bob hi')
     expect((await post()).blueskyCrosspost).toBeUndefined()
   })
 
-  it('offers the switch on a self-reply only when the parent has a live Bluesky copy', async () => {
+  it('offers no toggle on a reply to a Bluesky post, even the actor’s own', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    // An optimistic reply posted to Bluesky carries the local actor, so only
+    // the post's network says this is a Bluesky reply.
+    await renderPostBox({
+      replyStatus: { ...ownPost, network: 'bluesky' } as unknown as Status
+    })
+
+    expect(crosspostToggle()).not.toBeInTheDocument()
+  })
+
+  it('offers the toggle on a self-reply only when the parent has a live Bluesky copy', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
 
     const renderReply = (blueskyCrosspost: StatusNote['blueskyCrosspost']) =>
@@ -327,16 +335,14 @@ describe('PostBox cross-posting to Bluesky', () => {
         replyStatus: { ...ownPost, blueskyCrosspost } as unknown as Status
       })
 
-    // No copy row: the server would post nothing, so no switch.
+    // No copy row: the server would post nothing, so no toggle.
     await renderReply(null)
-    expect(await crosspostItem()).not.toBeInTheDocument()
-    closeMenu()
+    expect(crosspostToggle()).not.toBeInTheDocument()
     cleanup()
 
     // A failed copy is not continued either.
     await renderReply({ state: 'failed', url: null, error: 'Nope' })
-    expect(await crosspostItem()).not.toBeInTheDocument()
-    closeMenu()
+    expect(crosspostToggle()).not.toBeInTheDocument()
     cleanup()
 
     // A posted copy continues the thread.
@@ -345,7 +351,7 @@ describe('PostBox cross-posting to Bluesky', () => {
       url: 'https://bsky.app/profile/did:plc:me/post/3k',
       error: null
     })
-    expect(await crosspostItem()).toBeInTheDocument()
+    expect(crosspostToggle()).toBeInTheDocument()
   })
 
   it('warns that a long post is cut on Bluesky, without blocking Post', async () => {
@@ -364,8 +370,7 @@ describe('PostBox cross-posting to Bluesky', () => {
     expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
 
     // Off for this post: nothing is cut.
-    fireEvent.click((await crosspostItem()) as HTMLElement)
-    closeMenu()
+    fireEvent.click(crosspostToggle() as HTMLElement)
     expect(
       screen.queryByText(BLUESKY_CROSSPOST_CUT_MESSAGE)
     ).not.toBeInTheDocument()
@@ -466,7 +471,7 @@ describe('PostBox cross-posting to Bluesky', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('reopens a draft with the switch as it was saved', async () => {
+  it('reopens a draft with the toggle as it was saved', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     const draft: DraftRecord = {
       id: 'draft-crosspost-off',
@@ -489,8 +494,7 @@ describe('PostBox cross-posting to Bluesky', () => {
       expect(screen.getByRole('textbox')).toHaveValue('Saved without Bluesky')
     )
 
-    expect(await crosspostItem()).toHaveAttribute('aria-checked', 'false')
-    closeMenu()
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'false')
     expect(await post()).toMatchObject({ blueskyCrosspost: false })
   })
 
@@ -521,9 +525,7 @@ describe('PostBox cross-posting to Bluesky', () => {
   })
 })
 
-describe('PostBox Bluesky cross-post chip', () => {
-  const CHIP = /Also on Bluesky/
-
+describe('PostBox Bluesky cross-post toggle', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBlueskyAccountStore()
@@ -543,60 +545,48 @@ describe('PostBox Bluesky cross-post chip', () => {
     resetBlueskyAccountStore()
   })
 
-  it('shows the chip while a public post will be cross-posted', async () => {
+  it('sits with the tool buttons, after Post options, as the only cross-post control', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox()
 
-    const chip = await screen.findByRole('button', { name: CHIP })
-    expect(chip).toHaveAttribute('type', 'button')
-    expect(chip).toBeEnabled()
-    // The footer row is not a query container: it also holds the emoji
-    // picker's fixed backdrop, which a container would trap in older browsers.
-    expect(chip.closest('[class~="@container"]')).toBeNull()
+    const toggle = crosspostToggle() as HTMLElement
+    const options = screen.getByRole('button', { name: 'Post options' })
+    expect(toggle.parentElement).toBe(options.parentElement)
+    expect(
+      options.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // One control: no chip beside Post, and no row for it in the menu.
+    expect(screen.queryByText('Also on Bluesky')).not.toBeInTheDocument()
+    await openPostOptions()
+    expect(
+      screen.queryByRole('menuitemcheckbox', { name: CROSSPOST })
+    ).not.toBeInTheDocument()
   })
 
-  it('turns cross-posting off for this post and keeps focus in the composer', async () => {
+  it('turns cross-posting off and back on for this post', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox()
 
-    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
-
-    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox')).toHaveFocus()
-    expect(await crosspostItem()).toHaveAttribute('aria-checked', 'false')
-    closeMenu()
+    fireEvent.click(crosspostToggle() as HTMLElement)
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(crosspostToggle() as HTMLElement)
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'true')
 
     type('hello')
-    expect(await post()).toMatchObject({ blueskyCrosspost: false })
+    // Touched, so the choice is sent whatever the account default is.
+    expect(await post()).toMatchObject({ blueskyCrosspost: true })
   })
 
-  it('is hidden without a linked account', async () => {
-    setLinkedBlueskyAccount(profile.id, null)
-    await renderPostBox()
-
-    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
-  })
-
-  it('is hidden when the default is off, and appears once turned on', async () => {
+  it('turns cross-posting on when the account default is off', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(false))
     await renderPostBox()
 
-    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+    fireEvent.click(crosspostToggle() as HTMLElement)
+    expect(crosspostToggle()).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click((await crosspostItem()) as HTMLElement)
-    closeMenu()
-    expect(
-      await screen.findByRole('button', { name: CHIP })
-    ).toBeInTheDocument()
-  })
-
-  it('is hidden when the post is not public', async () => {
-    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
-    await renderPostBox()
-    expect(await screen.findByRole('button', { name: CHIP })).toBeVisible()
-    await chooseVisibility(/unlisted/i)
-
-    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+    type('hello')
+    expect(await post()).toMatchObject({ blueskyCrosspost: true })
   })
 
   it('cannot be pressed while the post is being sent', async () => {
@@ -608,16 +598,14 @@ describe('PostBox Bluesky cross-post chip', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: CHIP })).toBeDisabled()
-    )
+    await waitFor(() => expect(crosspostToggle()).toBeDisabled())
   })
 
   it('is not shown while editing a post', async () => {
     setLinkedBlueskyAccount(profile.id, linkedAccount(true))
     await renderPostBox({ editStatus })
 
-    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+    expect(crosspostToggle()).not.toBeInTheDocument()
   })
 
   it('does not submit the form when pressed', async () => {
@@ -625,7 +613,7 @@ describe('PostBox Bluesky cross-post chip', () => {
     await renderPostBox()
     type('hello')
 
-    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+    fireEvent.click(crosspostToggle() as HTMLElement)
     // Let a submit that landed a tick later show itself before saying none did.
     await act(async () => {
       await Promise.resolve()
