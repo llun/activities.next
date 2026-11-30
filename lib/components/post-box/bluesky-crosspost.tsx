@@ -1,6 +1,6 @@
 'use client'
 
-import { Share2 } from 'lucide-react'
+import { Cloud, Share2 } from 'lucide-react'
 import { FC, useId } from 'react'
 
 import { ActorProfile, getMention } from '@/lib/types/domain/actor'
@@ -13,6 +13,7 @@ import {
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 
 export const BLUESKY_CROSSPOST_LABEL = 'Also post to Bluesky'
+export const BLUESKY_CROSSPOST_CHIP_LABEL = 'Also on Bluesky'
 export const BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON =
   'Only public posts go to Bluesky.'
 
@@ -149,6 +150,33 @@ export const BlueskyCrosspostSwitch: FC<{
     </div>
   )
 }
+
+/**
+ * Tinted chip beside Post while a public post will also go to Bluesky; pressing
+ * it turns cross-posting off for this post. Below a 23.5rem footer (the
+ * composer's `@container`) it is the cloud alone: three tool buttons, the
+ * labelled chip, a five-digit count and Post need about 375px, and the footer
+ * must not grow a second row on a phone.
+ */
+export const BlueskyCrosspostChip: FC<{
+  onTurnOff: () => void
+  disabled?: boolean
+}> = ({ onTurnOff, disabled }) => (
+  <button
+    type="button"
+    aria-pressed="true"
+    aria-label="Also on Bluesky. Turn off for this post"
+    title="Also on Bluesky. Press to turn off for this post."
+    disabled={disabled}
+    onClick={onTurnOff}
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] disabled:cursor-not-allowed disabled:opacity-50 @max-[23.5rem]:w-8 @max-[23.5rem]:justify-center @max-[23.5rem]:px-0"
+  >
+    <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="@max-[23.5rem]:sr-only">
+      {BLUESKY_CROSSPOST_CHIP_LABEL}
+    </span>
+  </button>
+)
 
 /** Non-blocking warning shown beside the counter when the Bluesky copy is cut. */
 export const BlueskyCrosspostCutNotice: FC<{ show: boolean }> = ({ show }) =>

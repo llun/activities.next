@@ -107,6 +107,7 @@ import {
 } from './OfflineSubmitButtons'
 import {
   BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
+  BlueskyCrosspostChip,
   BlueskyCrosspostCutNotice,
   isBlueskyCrosspostCut
 } from './bluesky-crosspost'
@@ -2537,7 +2538,7 @@ export const PostBox: FC<Props> = ({
           onPollTypeChange={(pollType) => dispatch(setPollType(pollType))}
           onRemove={() => dispatch(setPollVisibility(false))}
         />
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+        <div className="@container mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
           <div className="flex min-w-0 items-center gap-1">
             <UploadMediaButton
               isMediaUploadEnabled={isMediaUploadEnabled}
@@ -2609,6 +2610,18 @@ export const PostBox: FC<Props> = ({
           </div>
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {crosspostAccount &&
+            blueskyCrosspostOn &&
+            blueskyCrosspostApplies ? (
+              <BlueskyCrosspostChip
+                disabled={isPosting || draftLocked}
+                onTurnOff={() => {
+                  dispatch(setBlueskyCrosspost(false))
+                  // The chip unmounts; keep focus in the composer.
+                  postBoxRef.current?.focus()
+                }}
+              />
+            ) : null}
             {isBlueskyReply ? (
               <span className="text-xs text-muted-foreground">
                 {linkedBlueskyAccount?.handle

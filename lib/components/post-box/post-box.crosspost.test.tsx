@@ -520,3 +520,90 @@ describe('PostBox cross-posting to Bluesky', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('PostBox Bluesky cross-post chip', () => {
+  const CHIP = /Also on Bluesky/
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetBlueskyAccountStore()
+    vi.mocked(getBlueskyAccount).mockResolvedValue(null)
+    vi.mocked(useConnectionStatus).mockReturnValue({ state: 'online' } as never)
+    vi.mocked(useDrafts).mockReturnValue(null)
+    createNoteMock.mockResolvedValue({
+      status: { ...editStatus, id: 'new' },
+      attachments: []
+    })
+    createPollMock.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    resetBlueskyAccountStore()
+  })
+
+  it('shows the chip while a public post will be cross-posted', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+
+    const chip = await screen.findByRole('button', { name: CHIP })
+    expect(chip).toHaveAttribute('type', 'button')
+    expect(chip).toHaveAttribute('aria-pressed', 'true')
+    // Its narrow form is a container query on the footer row.
+    expect(chip.closest('[class~="@container"]')).not.toBeNull()
+  })
+
+  it('turns cross-posting off for this post and keeps focus in the composer', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+
+    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveFocus()
+    expect(await crosspostItem()).toHaveAttribute('aria-checked', 'false')
+    closeMenu()
+
+    type('hello')
+    expect(await post()).toMatchObject({ blueskyCrosspost: false })
+  })
+
+  it('is hidden without a linked account', async () => {
+    setLinkedBlueskyAccount(profile.id, null)
+    await renderPostBox()
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('is hidden when the default is off, and appears once turned on', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(false))
+    await renderPostBox()
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+
+    fireEvent.click((await crosspostItem()) as HTMLElement)
+    closeMenu()
+    expect(
+      await screen.findByRole('button', { name: CHIP })
+    ).toBeInTheDocument()
+  })
+
+  it('is hidden when the post is not public', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+    expect(await screen.findByRole('button', { name: CHIP })).toBeVisible()
+    await chooseVisibility(/unlisted/i)
+
+    expect(screen.queryByRole('button', { name: CHIP })).not.toBeInTheDocument()
+  })
+
+  it('does not submit the form when pressed', async () => {
+    setLinkedBlueskyAccount(profile.id, linkedAccount(true))
+    await renderPostBox()
+    type('hello')
+
+    fireEvent.click(await screen.findByRole('button', { name: CHIP }))
+    expect(createNoteMock).not.toHaveBeenCalled()
+  })
+})
