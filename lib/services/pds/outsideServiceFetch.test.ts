@@ -14,9 +14,11 @@ const dns = vi.hoisted(() => ({
 vi.mock('node:dns/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:dns/promises')>()),
   Resolver: class {
+    // Which resolver this is, in the order they were made.
+    index = dns.options.length
     resolve4 = dns.resolve4
     resolve6 = dns.resolve6
-    cancel = dns.cancel
+    cancel = () => dns.cancel(this.index)
 
     constructor(options: unknown) {
       dns.options.push(options)
@@ -137,6 +139,40 @@ describe('outsideServiceFetch', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(dns.cancel).toHaveBeenCalledTimes(1)
     await refused
+  })
+
+  it('gives each lookup a resolver and a deadline of its own', async () => {
+    // Each lookup asks twice, so resolver `index` holds two of these.
+    const rejecters: Array<() => void> = []
+    const pending = () =>
+      new Promise<string[]>((_resolve, reject) => {
+        rejecters.push(() => reject(dnsError('ECANCELLED')))
+      })
+    dns.resolve4.mockImplementation(pending)
+    dns.resolve6.mockImplementation(pending)
+    dns.cancel.mockImplementation((index: number) => {
+      rejecters[index * 2]()
+      rejecters[index * 2 + 1]()
+    })
+    const settled = (lookup: Promise<unknown>) =>
+      lookup.then(
+        () => 'answered',
+        (error: { code?: string }) => error.code
+      )
+
+    const first = settled(call())
+    await vi.advanceTimersByTimeAsync(1000)
+    const second = settled(call())
+    expect(dns.options).toHaveLength(2)
+
+    // The first lookup's deadline ends the first lookup only.
+    await vi.advanceTimersByTimeAsync(OUTSIDE_SERVICE_TIMEOUT_MS - 1000)
+    expect(dns.cancel.mock.calls).toEqual([[0]])
+    expect(await first).toBe('ERR_UNSAFE_REMOTE_URL')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(dns.cancel.mock.calls).toEqual([[0], [1]])
+    expect(await second).toBe('ERR_UNSAFE_REMOTE_URL')
   })
 
   it('leaves no timer behind once the name servers answered', async () => {

@@ -17,7 +17,7 @@ vi.mock('@/lib/utils/safeRemoteFetch', () => {
 
 const FOUND_MS = 10 * 60 * 1000
 const MISSING_MS = 60 * 1000
-const CACHED_SERVICES = 500
+const CACHED_SERVICES = 10_000
 const ACCOUNT = `did:plc:${'a'.repeat(24)}`
 const OTHER_ACCOUNT = `did:plc:${'b'.repeat(24)}`
 
@@ -133,13 +133,13 @@ describe('resolveOutsideServiceOrigin', () => {
     expect(lookups()).toBe(2)
   })
 
-  it('remembers 500 addresses and drops only the oldest for a new one', async () => {
+  it('drops only the oldest address once it remembers as many as it may', async () => {
     answerEveryHost()
     const dids = Array.from(
       { length: CACHED_SERVICES + 1 },
       (_, index) => `did:web:cap-${index}.example`
     )
-    // 500 new addresses push out whatever was remembered before them.
+    // That many new addresses push out whatever was remembered before them.
     for (const did of dids.slice(0, CACHED_SERVICES)) await labeler(did)
     const before = lookups()
 

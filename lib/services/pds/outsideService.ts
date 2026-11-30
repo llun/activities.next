@@ -29,8 +29,7 @@ export const OUTSIDE_SERVICE_TIMEOUT_MS = 5_000
 // time limit, on the thread pool every other outbound request, file read and
 // password hash shares, so a slow name server an account points at would hold
 // them all up. This asks the name servers itself and stops at the deadline.
-// It reads neither the hosts file nor the search domains, so a name known
-// only inside this server's network does not resolve at all.
+// It reads neither the hosts file nor the search domains.
 const resolveOutsideHost = async (
   hostname: string
 ): Promise<ResolvedRemoteAddress[]> => {
@@ -66,14 +65,19 @@ let outsideFetch: SafeRemoteFetch | undefined
  * with the error an unsafe address gets.
  */
 export const outsideServiceFetch: SafeRemoteFetch = (options) => {
-  // Built on first use, so importing this module builds nothing.
+  // Built on first use and not at import: the tests of modules that import
+  // this one replace `safeRemoteFetch` with a mock that has no
+  // `createSafeRemoteFetch`.
   outsideFetch ??= createSafeRemoteFetch({ resolveHost: resolveOutsideHost })
   return outsideFetch(options)
 }
 
 const FOUND_TTL_MS = 10 * 60 * 1000
 const MISSING_TTL_MS = 60 * 1000
-const MAX_CACHED_SERVICES = 500
+// More than a handful of accounts can add while an entry lasts (60 lookups per
+// 5 minutes each): entries are dropped oldest first whoever added them, so a
+// cap a few accounts could fill would let them count another's lookups.
+const MAX_CACHED_SERVICES = 10_000
 
 // shortcut: one cache per process, so each instance does its own lookups; move it to the database if lookups show up in the PLC directory's limits.
 const cache = new Map<string, { origin: string | null; expiresAt: number }>()

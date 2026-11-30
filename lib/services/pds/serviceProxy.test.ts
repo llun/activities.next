@@ -1160,7 +1160,9 @@ describe('PDS service proxy', () => {
       expect((await sendBody(OUTSIDE_SERVICE_MAX_BODY_BYTES)).status).toBe(200)
       const over = await sendBody(OUTSIDE_SERVICE_MAX_BODY_BYTES + 1)
       expect(over.status).toBe(413)
-      expect((await over.json()).error).toBe('PayloadTooLarge')
+      const refusal = (await over.json()) as { error: string; message: string }
+      expect(refusal.error).toBe('PayloadTooLarge')
+      expect(refusal.message).toContain(String(OUTSIDE_SERVICE_MAX_BODY_BYTES))
       expect(xrpcCalls()).toHaveLength(1)
     })
 
@@ -1179,11 +1181,15 @@ describe('PDS service proxy', () => {
         return send(REPORT, token, `${labeler}#atproto_labeler`)
       }
 
-      // The answers the official client refreshes its session on.
+      // The answers the official client refreshes its session on, and a 400
+      // this server cannot read: a client drops a leading byte order mark
+      // before it reads the body as JSON.
       for (const result of [
         answer({ error: 'AuthenticationRequired' }, { statusCode: 401 }),
         answer('', { statusCode: 401, headers: {} }),
-        answer({ error: 'ExpiredToken' }, { statusCode: 400 })
+        answer({ error: 'ExpiredToken' }, { statusCode: 400 }),
+        answer('\uFEFF{"error":"ExpiredToken"}', { statusCode: 400 }),
+        answer('<html>Bad Request</html>', { statusCode: 400 })
       ]) {
         const res = await answered(result)
         expect(res.status).toBe(502)
@@ -1195,6 +1201,35 @@ describe('PDS service proxy', () => {
       const refused = await answered(answer(refusal, { statusCode: 400 }))
       expect(refused.status).toBe(400)
       expect(await refused.json()).toEqual(refusal)
+      const forbidden = await answered(
+        answer({ error: 'Forbidden' }, { statusCode: 403 })
+      )
+      expect(forbidden.status).toBe(403)
+
+      // Its answer carries no rev or labeler header: those are for Bluesky's
+      // own services to set.
+      const withHeaders = await answered(
+        answer(
+          { ok: true },
+          {
+            headers: {
+              'content-type': 'application/json',
+              'content-language': 'en',
+              'atproto-repo-rev': '3kabc',
+              'atproto-content-labelers': 'did:plc:x'
+            }
+          }
+        )
+      )
+      expect(withHeaders.status).toBe(200)
+      expect(withHeaders.headers.get('content-type')).toBe('application/json')
+      for (const name of [
+        'content-language',
+        'atproto-repo-rev',
+        'atproto-content-labelers'
+      ]) {
+        expect([name, withHeaders.headers.get(name)]).toEqual([name, null])
+      }
 
       // One of Bluesky's own services is passed on as it answered.
       vi.mocked(safeRemoteFetch).mockReset()

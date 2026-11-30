@@ -217,7 +217,8 @@ const headerValue = (
 // an inert download.
 const passBackHeaders = (
   upstream: Record<string, string | string[] | undefined>,
-  hasBody: boolean
+  hasBody: boolean,
+  outside: boolean
 ): Headers => {
   const headers = new Headers()
   const contentType = headerValue(upstream, 'content-type')
@@ -232,6 +233,8 @@ const passBackHeaders = (
     headers.set('Content-Type', 'application/octet-stream')
     headers.set('Content-Security-Policy', XRPC_BLOB_CSP)
   }
+  // The rev and labeler headers are for Bluesky's own services to set.
+  if (outside) return headers
   for (const name of PDS_PROXY_RETURNED_RESPONSE_HEADERS) {
     const value = headerValue(upstream, name)?.replace(/[\r\n]+/g, '')
     if (value) headers.set(name, value)
@@ -262,7 +265,9 @@ const asksForSessionRefresh = (statusCode: number, body: string): boolean => {
     const parsed: unknown = JSON.parse(body)
     return isRecord(parsed) && parsed.error === 'ExpiredToken'
   } catch {
-    return false
+    // Not JSON as this server reads it, which a client may read differently
+    // (it drops a leading byte order mark): not passed on.
+    return true
   }
 }
 
@@ -365,14 +370,13 @@ export const forwardPdsXrpc = async ({
   return xrpcPassThroughResponse({
     status: result.statusCode,
     body: result.body,
-    headers: passBackHeaders(result.headers, result.body !== ''),
+    headers: passBackHeaders(result.headers, result.body !== '', outside),
     isHead
   })
 }
 
 /**
- * A POST body of at most `PDS_PROXY_MAX_REQUEST_BYTES`, or null when it is
- * larger.
+ * A POST body of at most `maxBytes`, or null when it is larger.
  */
 export const readPdsRequestBody = async (
   req: Request,
