@@ -352,6 +352,108 @@ const isBuiltPathExpression = (rawNode, sourceCode, depth = 0) => {
   )
 }
 
+// ---------------------------------------------------------------------------
+// The stored history state is never passed to an address write.
+//
+// Next's patched `history.replaceState` / `pushState` return before telling
+// the router about the new URL when the state carries Next's own `__NA` marker
+// (`node_modules/next/dist/client/components/app-router.js`), and
+// `history.state` always carries it after hydration. The address bar changes,
+// `useSearchParams()` does not, and the next `router.refresh()` writes the old
+// address back.
+// ---------------------------------------------------------------------------
+
+const HISTORY_WRITERS = new Set(['replaceState', 'pushState'])
+
+// The names of the object Next's patched `history` hangs off, while no
+// declaration in the file binds them (`const self = this` is someone else's).
+// An alias of it (`const w = window`) is not followed, and `window.parent` is
+// another window.
+const HISTORY_OWNERS = new Set(['window', 'globalThis', 'self'])
+
+const isHistoryOwner = (rawNode, sourceCode) => {
+  const node = unwrapWrappers(rawNode)
+  return (
+    node.type === 'Identifier' &&
+    HISTORY_OWNERS.has(node.name) &&
+    resolveIdentifierDefinition(sourceCode, node) === null
+  )
+}
+
+/**
+ * Whether an expression evaluates to the browser's History object: the global
+ * `history`, `window.history` (or `globalThis`, `self`), or a variable
+ * declared or destructured from one of those. A binding that only has the name — a
+ * parameter, a router's own history object — is someone else's.
+ */
+const isHistoryExpression = (rawNode, sourceCode, depth = 0) => {
+  if (depth > MAX_ALIAS_DEPTH) return false
+  const node = unwrapWrappers(rawNode)
+  if (node.type === 'MemberExpression') {
+    return (
+      staticPropertyName(node) === 'history' &&
+      isHistoryOwner(node.object, sourceCode)
+    )
+  }
+  if (node.type !== 'Identifier') return false
+  const definition = resolveIdentifierDefinition(sourceCode, node)
+  // The global is the one `history` no declaration in the file binds.
+  if (!definition) return node.name === 'history'
+  if (definition.type !== 'Variable' || !definition.node.init) return false
+  const { id, init } = definition.node
+  if (id.type === 'Identifier') {
+    return isHistoryExpression(init, sourceCode, depth + 1)
+  }
+  // `const { history } = window`, under any local name.
+  const property = patternPropertyFor(id, definition.name)
+  return (
+    property !== null &&
+    propertyKeyName(property) === 'history' &&
+    isHistoryOwner(init, sourceCode)
+  )
+}
+
+/**
+ * Whether an expression carries the stored state: `history.state`, an object
+ * literal that spreads it (the copy keeps the marker), or a variable declared
+ * or destructured from either.
+ *
+ * shortcut: the state is known by how it is written, so `history.state ?? {}`,
+ * a clone, a function parameter and `replaceState.call(...)` are not followed;
+ * add the form here, with a fixture, when one is found in the tree.
+ */
+const carriesStoredHistoryState = (rawNode, sourceCode, depth = 0) => {
+  if (depth > MAX_ALIAS_DEPTH) return false
+  const node = unwrapWrappers(rawNode)
+  if (node.type === 'MemberExpression') {
+    return (
+      staticPropertyName(node) === 'state' &&
+      isHistoryExpression(node.object, sourceCode, depth)
+    )
+  }
+  if (node.type === 'ObjectExpression') {
+    return node.properties.some(
+      (property) =>
+        property.type === 'SpreadElement' &&
+        carriesStoredHistoryState(property.argument, sourceCode, depth)
+    )
+  }
+  if (node.type !== 'Identifier') return false
+  const definition = resolveIdentifierDefinition(sourceCode, node)
+  if (definition?.type !== 'Variable' || !definition.node.init) return false
+  const { id, init } = definition.node
+  if (id.type === 'Identifier') {
+    return carriesStoredHistoryState(init, sourceCode, depth + 1)
+  }
+  // `const { state } = window.history`, under any local name.
+  const property = patternPropertyFor(id, definition.name)
+  return (
+    property !== null &&
+    propertyKeyName(property) === 'state' &&
+    isHistoryExpression(init, sourceCode, depth + 1)
+  )
+}
+
 export default {
   meta: { name: 'agents' },
   rules: {
@@ -429,6 +531,40 @@ export default {
               node,
               message:
                 'Comparing against a resolved path with startsWith has no separator boundary, so a sibling directory whose name the root prefixes passes it — root `/srv/uploads` accepts `/srv/uploads-backup/x`. Use resolveStorageFilePath/assertStorageFilePath from @/lib/services/medias/storagePath (docs/maintenance.md → A stored path is confined to the storage root).'
+            })
+          }
+        }
+      }
+    },
+
+    'no-history-state-address-write': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'history.replaceState/pushState takes a null state when it writes a URL, never the stored history.state (docs/architecture.md → The open tab is in the address)'
+        }
+      },
+      create(context) {
+        const { sourceCode } = context
+        return {
+          CallExpression(node) {
+            const callee = unwrapWrappers(node.callee)
+            const [state, , url] = node.arguments
+            // No URL argument is no address write: the entry keeps its
+            // address, so a caller may store its own key beside Next's.
+            if (
+              !url ||
+              !HISTORY_WRITERS.has(staticPropertyName(callee)) ||
+              !isHistoryExpression(callee.object, sourceCode) ||
+              !carriesStoredHistoryState(state, sourceCode)
+            ) {
+              return
+            }
+            context.report({
+              node,
+              message:
+                'Pass null as the state when replaceState/pushState writes a URL, never history.state or a copy of it — Next treats a state carrying its own marker as its own write and leaves the router on the old address, which the next router.refresh() puts back (docs/architecture.md → The open tab is in the address).'
             })
           }
         }

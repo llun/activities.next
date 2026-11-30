@@ -2559,7 +2559,8 @@ false`), so users who never opted in are not advertised to remote servers
   - `replaceState` takes a `null` state here, never `history.state`: Next
     treats a state that carries its own marker as its own write and leaves
     the router on the old address, which the next `router.refresh()` puts
-    back.
+    back. A `replaceState`/`pushState` that writes a URL with the stored
+    state fails lint (`agents/no-history-state-address-write`).
 - **A local profile's Posts and Replies tabs split on the first post of each
   self-reply chain, and the server decides it.** A self-reply under a
   top-level post is on Posts with that post (one combined card, see

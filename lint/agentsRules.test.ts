@@ -111,7 +111,10 @@ const lint = (files: Record<string, string>): string[] =>
         plugins: [],
         categories: { correctness: 'off' },
         jsPlugins: [PLUGIN],
-        rules: { 'agents/no-resolved-path-prefix-check': 'error' },
+        rules: {
+          'agents/no-resolved-path-prefix-check': 'error',
+          'agents/no-history-state-address-write': 'error'
+        },
         overrides: [
           {
             files: ['app/api/**/route.ts'],
@@ -558,6 +561,153 @@ describe('agents oxlint plugin', () => {
       'lib/services/medias/containment.ts:8 agents(no-resolved-path-prefix-check)'
     ])
   })
+
+  // Next's patched `replaceState` / `pushState` return before telling the
+  // router about the new address when the state carries Next's own `__NA`
+  // marker, and `history.state` always carries it after hydration.
+  it('flags the stored history state passed to an address write', () => {
+    expect(
+      lint({
+        'lib/components/address.ts': [
+          'declare const form: { state: unknown }',
+          'declare const store: { replaceState: Function }',
+          'declare const props: { history: History }',
+          '',
+          'export const forbidden = (url: URL) => {',
+          "  window.history.replaceState(window.history.state, '', url)",
+          "  window.history.pushState(window.history.state, '', url)",
+          "  history.replaceState(history.state, '', url)",
+          "  globalThis.history.replaceState(globalThis.history.state, '', url)",
+          "  self.history.replaceState(self.history.state, '', url)",
+          "  window['history']['replaceState'](window.history?.state, '', url)",
+          "  window.history.replaceState(window!.history!.state as object, '', url)",
+          "  window.history.replaceState!(window.history.state, '', url)",
+          '  // The shape prettier gives the call once the URL is long.',
+          '  window.history.replaceState(',
+          '    window.history.state,',
+          "    '',",
+          '    `${url.pathname}${url.search}${url.hash}`',
+          '  )',
+          '  // A copy spread from the stored state carries the marker with it.',
+          "  window.history.replaceState({ ...window.history.state, seen: 1 }, '', url)",
+          '}',
+          '',
+          'export const aliased = (url: URL) => {',
+          '  const stored = window.history.state',
+          "  window.history.replaceState(stored, '', url)",
+          '  const { state } = window.history',
+          "  window.history.pushState(state, '', url)",
+          '  const browserHistory = window.history',
+          "  browserHistory.replaceState(browserHistory.state, '', url)",
+          '  const { history: renamed } = window',
+          "  renamed.replaceState(renamed.state, '', url)",
+          '  const next = { ...stored, seen: 1 }',
+          "  window.history.replaceState(next, '', url)",
+          '}',
+          '',
+          '// Five renames is the cap, and each one costs one unit of it.',
+          'export const chained = (url: URL) => {',
+          '  const hop1 = window.history.state',
+          '  const hop2 = hop1',
+          '  const hop3 = hop2',
+          '  const hop4 = hop3',
+          '  const hop5 = hop4',
+          "  window.history.replaceState(hop5, '', url)",
+          '}',
+          '',
+          'export const allowed = (url: URL, given: object) => {',
+          "  window.history.replaceState(null, '', url)",
+          "  window.history.replaceState({}, '', url)",
+          '  // How the tests of each fixed call site seed the marker.',
+          "  window.history.replaceState({ __NA: true }, '', '/path')",
+          '  // No URL: the entry keeps its address, so the router misses nothing.',
+          '  // useScrollOpenedPostIntoView stores its own key this way.',
+          "  window.history.replaceState(window.history.state, '')",
+          "  window.history.replaceState({ ...window.history.state, landed: 1 }, '')",
+          '  // A state that is not the stored one.',
+          "  window.history.replaceState(given, '', url)",
+          "  window.history.replaceState({ ...given, seen: 1 }, '', url)",
+          "  window.history.replaceState(form.state, '', url)",
+          '  // An identifier nothing in the file binds, and one with no value.',
+          "  window.history.replaceState(undefined, '', url)",
+          "  window.history.replaceState(form, '', url)",
+          "  window.history.replaceState(window.history.length, '', url)",
+          '  const { length } = window.history',
+          "  window.history.replaceState(length, '', url)",
+          '  const { state } = form',
+          "  window.history.replaceState(state, '', url)",
+          '  const [entry] = window.history.state',
+          "  window.history.replaceState(entry, '', url)",
+          '  // Not one of the two writers.',
+          "  window.history.go(window.history.state, '', url)",
+          '}',
+          '',
+          '// An object that only has the name or the method is not the History',
+          '// API: a parameter, a router`s own history, another window property.',
+          'export const elsewhere = (',
+          '  url: URL,',
+          '  history: { state: unknown; replaceState: Function }',
+          ') => {',
+          "  history.replaceState(history.state, '', url)",
+          "  store.replaceState(window.history.state, '', url)",
+          "  props.history.replaceState(window.history.state, '', url)",
+          "  parent.history.replaceState(window.history.state, '', url)",
+          "  location.replaceState(window.history.state, '', url)",
+          "  window.location.replaceState(window.history.state, '', url)",
+          '  const { location: place } = window',
+          "  place.replaceState(window.history.state, '', url)",
+          '  const { history: theirs } = props',
+          "  theirs.replaceState(window.history.state, '', url)",
+          '  const [browser] = [window.history]',
+          "  browser.replaceState(window.history.state, '', url)",
+          '}',
+          '',
+          '// A local `self` or `window` is someone else`s object as well.',
+          'export class Store {',
+          '  history = { state: 1, replaceState(..._args: unknown[]) {} }',
+          '  save(url: URL, window: { history: History }) {',
+          '    const self = this',
+          "    self.history.replaceState(self.history.state, '', url)",
+          "    window.history.replaceState(window.history.state, '', url)",
+          '    const { history: theirs } = window',
+          "    theirs.replaceState(theirs.state, '', url)",
+          '  }',
+          '}',
+          '',
+          '// A declaration cycle ends at the alias cap, not at the stack.',
+          'export const cyclic = (url: URL) => {',
+          '  const first = second',
+          '  const second = first',
+          "  window.history.replaceState(first, '', url)",
+          '  const here = there',
+          '  const there = here',
+          "  here.replaceState(window.history.state, '', url)",
+          '}'
+        ].join('\n'),
+        // Tests are not exempt: nothing in one needs the stored state back.
+        'lib/components/address.test.ts':
+          "window.history.replaceState(window.history.state, '', '/next')"
+      })
+    ).toEqual([
+      'lib/components/address.test.ts:1 agents(no-history-state-address-write)',
+      'lib/components/address.ts:10 agents(no-history-state-address-write)',
+      'lib/components/address.ts:11 agents(no-history-state-address-write)',
+      'lib/components/address.ts:12 agents(no-history-state-address-write)',
+      'lib/components/address.ts:13 agents(no-history-state-address-write)',
+      'lib/components/address.ts:15 agents(no-history-state-address-write)',
+      'lib/components/address.ts:21 agents(no-history-state-address-write)',
+      'lib/components/address.ts:26 agents(no-history-state-address-write)',
+      'lib/components/address.ts:28 agents(no-history-state-address-write)',
+      'lib/components/address.ts:30 agents(no-history-state-address-write)',
+      'lib/components/address.ts:32 agents(no-history-state-address-write)',
+      'lib/components/address.ts:34 agents(no-history-state-address-write)',
+      'lib/components/address.ts:44 agents(no-history-state-address-write)',
+      'lib/components/address.ts:6 agents(no-history-state-address-write)',
+      'lib/components/address.ts:7 agents(no-history-state-address-write)',
+      'lib/components/address.ts:8 agents(no-history-state-address-write)',
+      'lib/components/address.ts:9 agents(no-history-state-address-write)'
+    ])
+  })
 })
 
 describe('repo lint configuration', () => {
@@ -618,6 +768,23 @@ describe('repo lint configuration', () => {
       'app/(timeline)/admin/example/actions.ts:1 agents(no-direct-cookie-session)',
       'app/api/v1/example/helper.ts:1 agents(no-direct-cookie-session)',
       'app/api/v1/example/route.ts:1 agents(no-direct-cookie-session)'
+    ])
+  })
+
+  it('wires the stored history state rule to app and lib code, tests included', () => {
+    const writesStoredState =
+      "window.history.replaceState(window.history.state, '', '/next')"
+
+    expect(
+      lintWithRepoConfig(MAIN_CONFIG, '.', {
+        'app/(timeline)/example/Example.tsx': writesStoredState,
+        'lib/client/example.ts': writesStoredState,
+        'lib/client/example.test.tsx': writesStoredState
+      })
+    ).toEqual([
+      'app/(timeline)/example/Example.tsx:1 agents(no-history-state-address-write)',
+      'lib/client/example.test.tsx:1 agents(no-history-state-address-write)',
+      'lib/client/example.ts:1 agents(no-history-state-address-write)'
     ])
   })
 
