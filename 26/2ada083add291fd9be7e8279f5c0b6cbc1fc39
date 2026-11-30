@@ -1,0 +1,33 @@
+lib/components/drag-reorder/dragReorder.ts
+  s_8c4bd6625fc512::t_51560627cd7eaa 245-246
+  s_8c4bd6625fc512::t_778180f87d4841 183-185
+lib/components/drag-reorder/dragReorder.test.tsx
+  s_8c4bd6625fc512::t_aaff105d2ff429 493-496
+  s_8c4bd6625fc512::t_931ddc357b2b9f 173-186,341-374,480-492,497-529
+  s_8c4bd6625fc512::t_ed2222ebbd07f5 530
+lib/components/layout/sidebar.test.tsx
+  s_8c4bd6625fc512::t_931ddc357b2b9f 460-478,609-634
+docs/architecture.md
+  s_8c4bd6625fc512::t_5276fe8016e799 1599
+lib/components/settings/NavigationSettings.test.tsx
+  s_8c4bd6625fc512::t_931ddc357b2b9f 473-478,558-560
+lib/components/settings/NavigationSettings.tsx
+  s_8c4bd6625fc512::t_4e021584ff3d10 193-194
+  s_8c4bd6625fc512::t_e8f05b6efd92ef 205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "262ada083add291fd9be7e8279f5c0b6cbc1fc39",
+  "prompts": {},
+  "sessions": {
+    "s_8c4bd6625fc512": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85772473-42f8-46bd-a45b-6ba45947e5f6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
