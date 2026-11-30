@@ -93,6 +93,28 @@ describe('ChangeBirthDateForm', () => {
     expect(mockUpdateAccountBirthDate).not.toHaveBeenCalled()
   })
 
+  it('clears once a half-typed date is fully emptied without a change event', async () => {
+    mockUpdateAccountBirthDate.mockResolvedValueOnce({ success: true })
+    render(<ChangeBirthDateForm currentBirthDate="1990-02-28" />)
+
+    const input = screen.getByLabelText('Birthdate')
+    Object.defineProperty(input, 'validity', {
+      configurable: true,
+      value: { badInput: true }
+    })
+    fireEvent.change(input, { target: { value: '' } })
+    // Emptying the remaining segments keeps the value '': no change event.
+    Object.defineProperty(input, 'validity', {
+      configurable: true,
+      value: { badInput: false }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(mockUpdateAccountBirthDate).toHaveBeenCalledWith({ birthDate: '' })
+    )
+  })
+
   it('shows the API error and re-enables Save on failure', async () => {
     mockUpdateAccountBirthDate.mockRejectedValueOnce(
       new Error('Enter a real date between 1900 and today')

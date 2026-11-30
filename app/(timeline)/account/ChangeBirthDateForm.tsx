@@ -1,6 +1,6 @@
 'use client'
 
-import { FC, useState } from 'react'
+import { FC, useRef, useState } from 'react'
 
 import { updateAccountBirthDate } from '@/lib/client'
 import { FormRow } from '@/lib/components/surface/FormRow'
@@ -20,13 +20,14 @@ export const ChangeBirthDateForm: FC<Props> = ({ currentBirthDate }) => {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  // A half-typed date reads as '', which the route takes as "clear".
-  const [incomplete, setIncomplete] = useState(false)
+  // A half-typed date reads as '', which the route takes as "clear". Read
+  // badInput at submit: clearing the rest of a half-typed date fires no change.
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaved(false)
-    if (incomplete) {
+    if (inputRef.current?.validity.badInput) {
       setError('Enter a full date, or clear the field to remove it.')
       return
     }
@@ -74,10 +75,10 @@ export const ChangeBirthDateForm: FC<Props> = ({ currentBirthDate }) => {
             name="birthDate"
             type="date"
             id="inputBirthDate"
+            ref={inputRef}
             value={birthDate}
             onChange={(e) => {
               setBirthDate(e.target.value)
-              setIncomplete(e.target.validity.badInput)
               setSaved(false)
             }}
           />
