@@ -1,0 +1,51 @@
+docs/mastodon-api-compatibility.md
+  s_6549cfd49d198f::t_6d7c57a4bda55f 1537
+lib/services/pds/serviceAuth.ts
+  s_6549cfd49d198f::t_951bed0b86934d 201-202,218-219,222
+  s_6549cfd49d198f::t_9a5d66e53b7ce9 6
+lib/services/pds/serviceProxy.test.ts
+  s_6549cfd49d198f::t_9bd71aa7977a8c 9,19,34-37,47-48,316-319,575,590-595,823-825,831-837,870-871,1102,1104-1107,1113-1114,1128-1166,1212-1232,1238-1239,1243-1244,1292-1304
+  s_6549cfd49d198f::t_950352fb5810b4 38-46
+  s_6549cfd49d198f::t_dad535b8b53a15 1167-1179,1181-1211
+  s_6549cfd49d198f::t_205bd8d4513703 1233-1237
+lib/services/pds/outsideService.test.ts
+  s_6549cfd49d198f::t_bda106fda167f1 187-191
+  s_6549cfd49d198f::t_47d2e2805cd6db 9-16,21-22,56-57,80-96,98-99,167-170,184-186,192,210-223
+  s_1e3c10bb1bb080::t_a60fffc29071a5 193,224
+docs/architecture.md
+  s_6549cfd49d198f::t_6d7c57a4bda55f 1554
+lib/services/pds/outsideService.ts
+  s_6549cfd49d198f::t_951bed0b86934d 1-2,5-6,8-9,21-25,28-60,63-67,117,145-148,154,169
+  s_6549cfd49d198f::t_5601b976932b9c 7,61-62,68-72
+  s_6549cfd49d198f::t_ff778380d61e88 73
+lib/services/pds/outsideServiceFetch.test.ts
+  s_6549cfd49d198f::t_a65e7ca5dddc67 1-39,42-99,101-151
+  s_6549cfd49d198f::t_5601b976932b9c 40-41
+  s_6549cfd49d198f::t_368cf810a7a7d1 100
+lib/services/pds/serviceProxy.ts
+  s_6549cfd49d198f::t_9a5d66e53b7ce9 21,38,40,250-266,273-278,329-338,349,351,358-362,442,449,469-474,496,507,526-529,533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48ce4e23317fff24ffc9745b515537113870b67b",
+  "prompts": {},
+  "sessions": {
+    "s_1e3c10bb1bb080": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bc01514d-a623-40d2-9b5f-4d863a0f8932",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
