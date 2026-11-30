@@ -1,6 +1,7 @@
 'use client'
 
 import { ChevronDown, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
 
 import { Button } from '@/lib/components/ui/button'
 import {
@@ -15,6 +16,11 @@ export interface SectionNavSelectTab<Id extends string> {
   id: Id
   label: string
   icon: LucideIcon
+  /**
+   * Makes the row a link: the view is another address (a profile's network),
+   * not local state. Never prefetched, since such a view is a per-user route.
+   */
+  href?: string
 }
 
 interface SectionNavSelectProps<Id extends string> {
@@ -22,7 +28,18 @@ interface SectionNavSelectProps<Id extends string> {
   label: string
   tabs: SectionNavSelectTab<Id>[]
   active: Id
-  onChange: (id: Id) => void
+  /** Called with the chosen tab; not needed when every tab has an `href`. */
+  onChange?: (id: Id) => void
+  /** The trigger's icon when it is not the active tab's (a filter's glyph). */
+  triggerIcon?: LucideIcon
+  /**
+   * Below `sm` the trigger is an icon button. Its label stays for assistive
+   * technology, and it takes the orange wash while any tab but the first (the
+   * unfiltered view) is active, since the hidden label can no longer say so.
+   */
+  compact?: boolean
+  /** The menu edge that lines up with the trigger; `end` at a row's end. */
+  align?: 'start' | 'end'
   /** Sizing for the `<nav>` wrapper. Defaults to the design's contained width. */
   className?: string
 }
@@ -38,7 +55,8 @@ interface SectionNavSelectProps<Id extends string> {
  * navigates (its tabs are `<Link>`s resolved from the pathname), while this one
  * switches a view held in local state, so its rows are menu items calling
  * `onChange` and the current one is marked with the boolean `aria-current`
- * rather than `aria-current="page"` — nothing here is a page.
+ * rather than `aria-current="page"` — nothing here is a page. The exception
+ * is a tab with an `href`: its row is a link and is marked as the page.
  *
  * Keep the two in step — including the active row's `text-primary-text`, which
  * both carry: a copy of this chrome is exactly what the fitness activity detail
@@ -49,11 +67,14 @@ export const SectionNavSelect = <Id extends string>({
   tabs,
   active,
   onChange,
+  triggerIcon,
+  compact = false,
+  align = 'start',
   className
 }: SectionNavSelectProps<Id>) => {
   const activeTab = tabs.find((tab) => tab.id === active) ?? tabs[0]
   if (!activeTab) return null
-  const ActiveIcon = activeTab.icon
+  const TriggerIcon = triggerIcon ?? activeTab.icon
 
   return (
     <nav
@@ -63,10 +84,23 @@ export const SectionNavSelect = <Id extends string>({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {/* The design's trigger is h-10 (40px) at every width; the shared Button default is 36px on fine pointers and 40px under a coarse one. */}
-          <Button variant="outline" className="h-10 w-full justify-between">
+          <Button
+            variant="outline"
+            className={cn(
+              'h-10 w-full justify-between',
+              // 44px square, the height of the tab track it sits beside.
+              compact &&
+                'max-sm:size-11 max-sm:justify-center max-sm:gap-0.5 max-sm:px-0',
+              compact &&
+                activeTab !== tabs[0] &&
+                'max-sm:border-primary/40 max-sm:bg-primary/10'
+            )}
+          >
             <span className="flex items-center gap-2">
-              <ActiveIcon className="size-4 text-primary" />
-              {activeTab.label}
+              <TriggerIcon className="size-4 text-primary" />
+              <span className={cn(compact && 'max-sm:sr-only')}>
+                {activeTab.label}
+              </span>
             </span>
             {/* Muted, unlike the label — the chevron is chrome, not content. */}
             <ChevronDown className="size-4 text-muted-foreground" />
@@ -82,39 +116,37 @@ export const SectionNavSelect = <Id extends string>({
             distance under their triggers rather than at the shared default
             of 4. */}
         <DropdownMenuContent
-          align="start"
+          align={align}
           sideOffset={6}
-          className="w-(--radix-dropdown-menu-trigger-width)"
+          className={cn(
+            'w-(--radix-dropdown-menu-trigger-width)',
+            // An icon-sized trigger is narrower than any row.
+            compact && 'min-w-44'
+          )}
         >
           {tabs.map((tab) => {
             const Icon = tab.icon
             const isActive = tab.id === activeTab.id
-            return (
-              <DropdownMenuItem
-                key={tab.id}
-                onSelect={() => onChange(tab.id)}
-                // State-driven menu (nothing navigates), so the boolean form
-                // rather than aria-current="page".
-                aria-current={isActive ? 'true' : undefined}
-                // Every style lives in this one className so tailwind-merge
-                // resolves it against the shared item defaults.
-                className={cn(
-                  'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 font-medium',
-                  isActive && [
-                    // The design system's signature active state: a 10% orange
-                    // wash plus orange text. `text-primary-text`, not
-                    // `text-primary` — `--primary` is the icon/fill orange and
-                    // is under the AA floor as a foreground.
-                    'bg-primary/10 text-primary-text focus:bg-primary/10 focus:text-primary-text dark:focus:bg-primary/10',
-                    // "Held on focus" would otherwise make the focused current
-                    // row pixel-identical to its resting state, so a keyboard
-                    // user watching the highlight move down the list would see
-                    // it vanish on exactly one row. The ring keeps focus
-                    // visible there (WCAG 2.4.7).
-                    'focus:ring-2 focus:ring-primary/50'
-                  ]
-                )}
-              >
+            // Every style lives in this one className so tailwind-merge
+            // resolves it against the shared item defaults.
+            const rowClassName = cn(
+              'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 font-medium',
+              isActive && [
+                // The design system's signature active state: a 10% orange
+                // wash plus orange text. `text-primary-text`, not
+                // `text-primary` — `--primary` is the icon/fill orange and
+                // is under the AA floor as a foreground.
+                'bg-primary/10 text-primary-text focus:bg-primary/10 focus:text-primary-text dark:focus:bg-primary/10',
+                // "Held on focus" would otherwise make the focused current
+                // row pixel-identical to its resting state, so a keyboard
+                // user watching the highlight move down the list would see
+                // it vanish on exactly one row. The ring keeps focus
+                // visible there (WCAG 2.4.7).
+                'focus:ring-2 focus:ring-primary/50'
+              ]
+            )
+            const content = (
+              <>
                 {/* Naming the colour outright opts the icon out of the shared
                     rule that greys every un-coloured icon in a menu item. */}
                 <Icon
@@ -124,6 +156,28 @@ export const SectionNavSelect = <Id extends string>({
                   )}
                 />
                 {tab.label}
+              </>
+            )
+            return tab.href ? (
+              <DropdownMenuItem key={tab.id} asChild className={rowClassName}>
+                <Link
+                  href={tab.href}
+                  prefetch={false}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {content}
+                </Link>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                key={tab.id}
+                onSelect={() => onChange?.(tab.id)}
+                // State-driven row (nothing navigates), so the boolean form
+                // rather than aria-current="page".
+                aria-current={isActive ? 'true' : undefined}
+                className={rowClassName}
+              >
+                {content}
               </DropdownMenuItem>
             )
           })}

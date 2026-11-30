@@ -61,8 +61,10 @@ import {
 } from '@/lib/types/domain/status'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
+import { ProfileNetworkMenu } from './ProfileNetworkMenu'
 import { getCreatedStatusTab, splitProfileFeeds } from './profileFeedTabs'
 
 const loadActorMediaGallery = () =>
@@ -159,13 +161,31 @@ interface Props {
   isMediaService?: boolean
   isInternalAccount?: boolean
   isMediaOnly?: boolean
-  /** A merged profile's network: later pages are read for the same one. */
+  /**
+   * A merged profile's network: later pages are read for the same one, and
+   * with `profilePath` the tab row ends in the menu that changes it.
+   */
   network?: ProfileNetwork
+  /** `/@user@domain`, where the network menu's links go. */
+  profilePath?: string
+  /** `?tab=` from the address; a tab this profile lacks opens Posts. */
+  initialTab?: ProfileTab
   /** Whose media the Media tab loads more of, when not `actorId`'s. */
   mediaActorId?: string
 }
 
 const LOAD_MORE_PAGE_LIMIT = 5
+
+// Keeps `?tab=` in step with the open tab without a navigation, so a reload, a
+// shared link and the network menu open the same tab. Posts has no entry.
+const syncTabQuery = (tab: ProfileTab) => {
+  const url = new URL(window.location.href)
+  if (tab === 'posts') url.searchParams.delete('tab')
+  else url.searchParams.set('tab', tab)
+  if (url.href !== window.location.href) {
+    window.history.replaceState(window.history.state, '', url)
+  }
+}
 
 // One shared empty list, so the default prop keeps the same identity across
 // renders and the memo below holds when no subviews are given.
@@ -214,6 +234,8 @@ export const ActorTimelines: FC<Props> = ({
   isMediaOnly: isMediaOnlyProp = false,
   hasHeaderImage = false,
   network,
+  profilePath,
+  initialTab,
   mediaActorId
 }) => {
   // A media-only profile (Pixelfed, PeerTube) is its media grid. When the
@@ -323,8 +345,12 @@ export const ActorTimelines: FC<Props> = ({
   }, [hasGalleryPanelTab, preloadGalleryPanels])
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(
-    isMediaOnly ? 'media' : 'posts'
+    isMediaOnly ? 'media' : (initialTab ?? 'posts')
   )
+  const handleTabChange = useCallback((tab: ProfileTab) => {
+    setActiveTab(tab)
+    syncTabQuery(tab)
+  }, [])
 
   const effectiveActiveTab = useMemo(() => {
     if (availableTabs.includes(activeTab)) {
@@ -761,9 +787,45 @@ export const ActorTimelines: FC<Props> = ({
     </>
   ) : null
 
+  // One row: the section tabs, then a merged profile's network menu. Either
+  // can be missing (a profile with one tab, a profile that is not merged).
+  const hasTabStrip = !isMediaOnly && availableTabs.length > 1
+  const networkMenu =
+    network && profilePath ? (
+      <ProfileNetworkMenu
+        path={profilePath}
+        active={network}
+        tab={effectiveActiveTab}
+      />
+    ) : null
+  const controlRow =
+    hasTabStrip || networkMenu ? (
+      <div
+        className="flex items-center gap-2"
+        onPointerEnter={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
+        onFocus={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
+      >
+        {hasTabStrip ? (
+          <ProfileTabStrip
+            tabs={availableTabs}
+            value={effectiveActiveTab}
+            onValueChange={handleTabChange}
+            className={cn(
+              // A phone's track takes the row's width and scrolls inside it.
+              'max-sm:min-w-0 max-sm:flex-1',
+              // Four tabs still fit a phone beside the menu's icon button.
+              networkMenu && 'max-sm:*:px-3'
+            )}
+          />
+        ) : null}
+        {networkMenu}
+      </div>
+    ) : null
+
   if (isMediaOnly) {
     return (
       <div className="space-y-4">
+        {controlRow}
         {hasLoadedMedia ? (
           <LazyChunkBoundary>
             <ActorMediaGallery
@@ -785,9 +847,10 @@ export const ActorTimelines: FC<Props> = ({
     )
   }
 
-  if (availableTabs.length <= 1) {
+  if (!hasTabStrip) {
     return (
       <div className="space-y-4">
+        {controlRow}
         {renderPostsTab()}
 
         {loadMoreControl}
@@ -797,16 +860,7 @@ export const ActorTimelines: FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div
-        onPointerEnter={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
-        onFocus={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
-      >
-        <ProfileTabStrip
-          tabs={availableTabs}
-          value={effectiveActiveTab}
-          onValueChange={setActiveTab}
-        />
-      </div>
+      {controlRow}
 
       {effectiveActiveTab === 'posts' && renderPostsTab()}
 

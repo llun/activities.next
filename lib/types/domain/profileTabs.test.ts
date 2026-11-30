@@ -1,7 +1,8 @@
 import {
   PROFILE_TAB_LABELS,
   SHOW_ALL_PROFILE_TABS,
-  getAvailableProfileTabs
+  getAvailableProfileTabs,
+  parseProfileTab
 } from '@/lib/types/domain/profileTabs'
 
 const ALL_CONTENT = { hasMedia: true, hasGallery: true, hasFitness: true }
@@ -64,4 +65,20 @@ describe('PROFILE_TAB_LABELS', () => {
       fitness: 'Fitness'
     })
   })
+})
+
+describe('parseProfileTab', () => {
+  it.each(['posts', 'replies', 'media', 'gallery', 'fitness'])(
+    'reads %s',
+    (tab) => {
+      expect(parseProfileTab(tab)).toBe(tab)
+    }
+  )
+
+  it.each([undefined, '', 'Media', 'albums', ['media'], 0])(
+    'names no tab for %j',
+    (value) => {
+      expect(parseProfileTab(value)).toBeUndefined()
+    }
+  )
 })

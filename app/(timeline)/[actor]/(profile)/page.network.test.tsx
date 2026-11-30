@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getRelationship } from '@/lib/services/accounts/relationship'
@@ -141,29 +141,30 @@ describe('[actor] page on a merged profile', () => {
     )
   })
 
-  it('shows the switch with real links, All by default', async () => {
+  it('hands the feed the network, the address its menu links to, and no bar of its own', async () => {
     vi.mocked(getProfileData).mockResolvedValue(profile())
     await renderPage()
-    const nav = screen.getByRole('navigation', {
-      name: 'Show this profile on'
-    })
-    const links = within(nav).getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual([
-      'All',
-      'Fediverse',
-      'Bluesky'
-    ])
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/@maya@example.com',
-      '/@maya@example.com?network=activitypub',
-      '/@maya@example.com?network=bluesky'
-    ])
-    expect(within(nav).getByRole('link', { name: 'All' })).toHaveAttribute(
-      'aria-current',
-      'page'
-    )
+    expect(
+      screen.queryByRole('navigation', { name: 'Show this profile on' })
+    ).not.toBeInTheDocument()
     expect(mockActorTimelines).toHaveBeenCalledWith(
-      expect.objectContaining({ network: 'all', actorId: MAYA_ID })
+      expect.objectContaining({
+        network: 'all',
+        actorId: MAYA_ID,
+        profilePath: '/@maya@example.com',
+        initialTab: undefined
+      })
+    )
+  })
+
+  it.each([
+    { tab: 'media', initialTab: 'media' },
+    { tab: 'nonsense', initialTab: undefined }
+  ])('opens ?tab=$tab on the feed', async ({ tab, initialTab }) => {
+    vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
+    await renderPage({ network: 'bluesky', tab })
+    expect(mockActorTimelines).toHaveBeenCalledWith(
+      expect.objectContaining({ network: 'bluesky', initialTab })
     )
   })
 
@@ -234,9 +235,6 @@ describe('[actor] page on a merged profile', () => {
   it('renders a profile without a merge row as before', async () => {
     vi.mocked(getProfileData).mockResolvedValue(profile(undefined, false))
     await renderPage({ network: 'bluesky' })
-    expect(
-      screen.queryByRole('navigation', { name: 'Show this profile on' })
-    ).not.toBeInTheDocument()
     expect(screen.queryByText(/Bluesky ·/)).not.toBeInTheDocument()
     expect(mockActorTimelines).toHaveBeenCalledWith(
       expect.objectContaining({ network: undefined, mediaActorId: undefined })

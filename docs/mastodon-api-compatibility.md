@@ -1397,9 +1397,10 @@ sharing. The code is in `lib/services/bluesky/`:
 - **A merged profile per network.** A profile merged with its hosted Bluesky
   account (a valid `bluesky_profile_merges` row, see Who a hosted account
   belongs to under [Embedded Bluesky PDS](#embedded-bluesky-pds-preview))
-  has an All · Fediverse · Bluesky switch between
-  the counts and the tabs (real links, `?network=activitypub|bluesky`, All by
-  default; any other profile ignores `?network=`). All is the profile's posts
+  has an All networks · Fediverse · Bluesky menu at the end of
+  its tab row (real links, `?network=activitypub|bluesky`, All by
+  default; any other profile ignores `?network=`), which keeps the open tab.
+  All is the profile's posts
   and the Bluesky account's in one newest-first list, a post and its Bluesky
   copy once (as the post); Fediverse is the profile as before the merge;
   Bluesky is the Bluesky account's posts, media and counts under the

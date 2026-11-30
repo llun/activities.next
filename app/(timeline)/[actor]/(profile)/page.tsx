@@ -18,7 +18,6 @@ import { EditOwnedProfileButton } from '@/app/(timeline)/[actor]/EditOwnedProfil
 import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
 import { ProfileMovedBanner } from '@/app/(timeline)/[actor]/ProfileMovedBanner'
-import { ProfileNetworkSwitch } from '@/app/(timeline)/[actor]/ProfileNetworkSwitch'
 import { ProfileRelationshipActions } from '@/app/(timeline)/[actor]/ProfileRelationshipActions'
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
@@ -47,6 +46,7 @@ import {
   profileNetworkQuery
 } from '@/lib/services/profiles/profileNetwork'
 import { getActorProfile } from '@/lib/types/domain/actor'
+import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
@@ -154,13 +154,14 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
     ? await database.getActorSettings({ actorId: currentActor.id })
     : undefined
 
+  const search = await searchParams
   const actorProfile = await getProfileData(
     database,
     decodedActorHandle,
     isLoggedIn,
     {
       currentActor,
-      network: parseProfileNetwork((await searchParams)?.network)
+      network: parseProfileNetwork(search?.network)
     }
   )
   if (!actorProfile) {
@@ -562,16 +563,14 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         )}
       </section>
 
-      {mergedBluesky ? (
-        <ProfileNetworkSwitch path={profilePath} active={network} />
-      ) : null}
-
       <ActorTimelines
         // Each network is its own feed: remount instead of merging into the old.
         key={`${person.id}:${network}`}
         host={host}
         actorId={person.id}
         network={mergedBluesky ? network : undefined}
+        profilePath={profilePath}
+        initialTab={parseProfileTab(search?.tab)}
         mediaActorId={onBluesky ? mergedBluesky?.actorId : undefined}
         hasHeaderImage={Boolean(headerImageUrl)}
         currentTime={Date.now()}
