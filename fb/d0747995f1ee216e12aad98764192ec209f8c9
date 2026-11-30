@@ -1,0 +1,27 @@
+lib/fitness/plannedRoute/geometry.ts
+  s_df513914f9b8f7::t_be15a1e9e21f45 14-19,23
+lib/fitness/plannedRoute/geometry.test.ts
+  s_df513914f9b8f7::t_f92d57decbebcb 11-14,41-57
+  s_df513914f9b8f7::t_a354eba50206bc 58
+lib/services/fitness-planned-routes/requests.ts
+  s_df513914f9b8f7::t_be15a1e9e21f45 5,17,39-42,73-74,76,78-81,84-85,87
+  s_df513914f9b8f7::t_f92d57decbebcb 15-16,70-72
+lib/services/fitness-planned-routes/requests.test.ts
+  s_df513914f9b8f7::t_f92d57decbebcb 1,15-22,155-156,163-189,195-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbd0747995f1ee216e12aad98764192ec209f8c9",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
