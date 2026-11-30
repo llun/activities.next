@@ -1,0 +1,19 @@
+docs/architecture.md
+  s_450fdd1c578c3c::t_db896b34600589 1635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d04dbeb22cd2af399da2cf016cb81e571748e69c",
+  "prompts": {},
+  "sessions": {
+    "s_450fdd1c578c3c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a1c8d793-aef5-4a6d-9a35-2ad13feade7b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
