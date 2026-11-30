@@ -10,6 +10,22 @@ import {
   type SectionNavSelectTab
 } from '@/lib/components/section-nav-select'
 
+// next/link swallows `prefetch` instead of reflecting it in the DOM, so the
+// mock surfaces it as a data attribute for the link rows to be checked.
+vi.mock('next/link', async () => {
+  const { forwardRef } = await import('react')
+  return {
+    default: forwardRef<
+      HTMLAnchorElement,
+      React.ComponentProps<'a'> & { prefetch?: boolean | 'auto' | null }
+    >(({ prefetch, children, ...rest }, ref) => (
+      <a ref={ref} data-prefetch={String(prefetch)} {...rest}>
+        {children}
+      </a>
+    ))
+  }
+})
+
 type View = 'components' | 'activities'
 
 const tabs: SectionNavSelectTab<View>[] = [
@@ -130,6 +146,11 @@ describe('SectionNavSelect', () => {
         '/@maya@example.com',
         '/@maya@example.com?view=activities'
       ])
+      // Each row is a per-user route: opening the menu must not fetch three.
+      expect(rows.map((row) => row.getAttribute('data-prefetch'))).toEqual([
+        'false',
+        'false'
+      ])
       expect(rows[1]).toHaveAttribute('aria-current', 'page')
       expect(rows[0]).not.toHaveAttribute('aria-current')
       expect(rows[1].className).toMatch(/text-primary-text/)
@@ -189,6 +210,10 @@ describe('SectionNavSelect', () => {
           active === 'components' ? 'Components' : 'Activities'
         )
         expect(trigger().className).toMatch(/max-sm:size-11/)
+        // An icon button below `sm`: the label is there for the name only.
+        expect(
+          within(trigger()).getByText(/Components|Activities/)
+        ).toHaveClass('max-sm:sr-only')
         expect(/max-sm:bg-primary\/10/.test(trigger().className)).toBe(tinted)
       }
     )

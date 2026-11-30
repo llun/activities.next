@@ -232,6 +232,14 @@ describe('[actor] page on a merged profile', () => {
     )
   })
 
+  it('opens ?tab= on a profile without a merge row too', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile(undefined, false))
+    await renderPage({ tab: 'replies' })
+    expect(mockActorTimelines).toHaveBeenCalledWith(
+      expect.objectContaining({ network: undefined, initialTab: 'replies' })
+    )
+  })
+
   it('renders a profile without a merge row as before', async () => {
     vi.mocked(getProfileData).mockResolvedValue(profile(undefined, false))
     await renderPage({ network: 'bluesky' })

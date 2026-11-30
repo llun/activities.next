@@ -22,7 +22,8 @@ import { ActorTimelines } from './ActorTimelines'
 
 const mockRouter = { push: vi.fn() }
 vi.mock('next/navigation', () => ({
-  useRouter: () => mockRouter
+  useRouter: () => mockRouter,
+  useSearchParams: () => null
 }))
 
 vi.mock('@/lib/client', async (importOriginal) => ({
@@ -94,6 +95,12 @@ const texts = () =>
   screen
     .getAllByText(/^Text of /)
     .map((element) => element.textContent?.replace('Text of ', ''))
+
+// The feed opens the tab the address names, and jsdom keeps one address for
+// the whole file: start every test from the bare one.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/')
+})
 
 describe('ActorTimelines self-threads', () => {
   beforeEach(() => {

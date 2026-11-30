@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import {
   FC,
   useCallback,
@@ -51,7 +52,8 @@ import {
   ProfileTab,
   ProfileTabVisibility,
   SHOW_ALL_PROFILE_TABS,
-  getAvailableProfileTabs
+  getAvailableProfileTabs,
+  parseProfileTab
 } from '@/lib/types/domain/profileTabs'
 import {
   Status,
@@ -183,9 +185,16 @@ const syncTabQuery = (tab: ProfileTab) => {
   if (tab === 'posts') url.searchParams.delete('tab')
   else url.searchParams.set('tab', tab)
   if (url.href !== window.location.href) {
-    window.history.replaceState(window.history.state, '', url)
+    // A null state, never `history.state`: Next takes a state carrying its
+    // own marker for its own write and leaves the router on the old address,
+    // which the next `router.refresh()` then puts back. It copies what it
+    // needs into a null one.
+    window.history.replaceState(null, '', url)
   }
 }
+
+const readAddressTab = () =>
+  parseProfileTab(new URLSearchParams(window.location.search).get('tab'))
 
 // One shared empty list, so the default prop keeps the same identity across
 // renders and the memo below holds when no subviews are given.
@@ -351,6 +360,26 @@ export const ActorTimelines: FC<Props> = ({
     setActiveTab(tab)
     syncTabQuery(tab)
   }, [])
+  // The address names the tab whenever it changes under the feed (a link to
+  // the bare profile from another tab) and when the feed mounts on a page the
+  // router kept, where `initialTab` can be older than the address. A tab this
+  // profile or network lacks opens Posts and leaves the address, so a tab
+  // that turns up later (a loaded page brings the first photo) is not jumped
+  // to. Read from the address itself: the hook only says that it changed.
+  const hasTabStrip = !isMediaOnly && availableTabs.length > 1
+  const addressSearch = useSearchParams()
+  const availableTabsKey = availableTabs.join()
+  useEffect(() => {
+    const requested = readAddressTab()
+    const tab =
+      hasTabStrip &&
+      requested &&
+      availableTabsKey.split(',').includes(requested)
+        ? requested
+        : 'posts'
+    if (hasTabStrip) setActiveTab(tab)
+    syncTabQuery(tab)
+  }, [addressSearch, availableTabsKey, hasTabStrip])
 
   const effectiveActiveTab = useMemo(() => {
     if (availableTabs.includes(activeTab)) {
@@ -789,7 +818,6 @@ export const ActorTimelines: FC<Props> = ({
 
   // One row: the section tabs, then a merged profile's network menu. Either
   // can be missing (a profile with one tab, a profile that is not merged).
-  const hasTabStrip = !isMediaOnly && availableTabs.length > 1
   const networkMenu =
     network && profilePath ? (
       <ProfileNetworkMenu

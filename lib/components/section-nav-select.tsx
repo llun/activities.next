@@ -83,7 +83,7 @@ export const SectionNavSelect = <Id extends string>({
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          {/* The design's trigger is h-10 (40px) at every width; the shared Button default is 36px on fine pointers and 40px under a coarse one. */}
+          {/* The design's trigger is h-10 (40px) at every width (44px square below `sm` when compact); the shared Button default is 36px on fine pointers and 40px under a coarse one. */}
           <Button
             variant="outline"
             className={cn(

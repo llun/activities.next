@@ -30,6 +30,16 @@ vi.mock('./ActorMediaGallery', async () => ({
     .MockActorMediaGallery
 }))
 
+// What `useSearchParams` hands the feed: a new object whenever the router's
+// address changes. Null without a router, as in every other test of the feed.
+const addressSearch = vi.hoisted(() => ({
+  current: null as URLSearchParams | null
+}))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useSearchParams: () => addressSearch.current
+}))
+
 // The menu itself is covered by ProfileNetworkMenu.test.tsx; here it shows
 // what the feed hands it.
 vi.mock('./ProfileNetworkMenu', () => ({
@@ -51,23 +61,38 @@ beforeAll(async () => {
 
 const PATH = '/@maya@example.com'
 
-const renderProfile = (
-  props: Partial<ComponentProps<typeof ActorTimelines>> = {}
-) =>
-  render(
-    <ActorTimelines
-      host="example.com"
-      actorId="https://example.com/users/maya"
-      statuses={[]}
-      attachments={[sampleAttachment]}
-      currentTime={FIXED_CURRENT_TIME}
-      currentActor={currentActorProfile}
-      statusPagination={{ nextPageUrl: null, prevPageUrl: null }}
-      network="all"
-      profilePath={PATH}
-      {...props}
-    />
-  )
+type Props = Partial<ComponentProps<typeof ActorTimelines>>
+
+const profile = (props: Props = {}) => (
+  <ActorTimelines
+    host="example.com"
+    actorId="https://example.com/users/maya"
+    statuses={[]}
+    attachments={[sampleAttachment]}
+    currentTime={FIXED_CURRENT_TIME}
+    currentActor={currentActorProfile}
+    statusPagination={{ nextPageUrl: null, prevPageUrl: null }}
+    network="all"
+    profilePath={PATH}
+    {...props}
+  />
+)
+
+const renderProfile = (props: Props = {}) => render(profile(props))
+
+const ONE_TAB = {
+  attachments: [],
+  tabVisibility: {
+    replies: false,
+    media: false,
+    gallery: false,
+    fitness: false
+  }
+}
+
+beforeEach(() => {
+  addressSearch.current = null
+})
 
 describe('ActorTimelines on a merged profile', () => {
   beforeEach(() => {
@@ -80,7 +105,8 @@ describe('ActorTimelines on a merged profile', () => {
     const tabs = screen.getByRole('radiogroup', { name: 'Profile sections' })
     const menu = screen.getByTestId('network-menu')
     expect(menu).toHaveTextContent(`${PATH} all posts`)
-    expect(tabs.parentElement).toBe(menu.parentElement)
+    // One row, the menu after the tabs.
+    expect(tabs.nextElementSibling).toBe(menu)
     // Four tabs fit a phone beside the menu's icon button.
     expect(tabs.className).toMatch(/max-sm:\*:px-3/)
 
@@ -89,15 +115,7 @@ describe('ActorTimelines on a merged profile', () => {
   })
 
   it('shows the menu alone when the profile has one tab', () => {
-    renderProfile({
-      attachments: [],
-      tabVisibility: {
-        replies: false,
-        media: false,
-        gallery: false,
-        fitness: false
-      }
-    })
+    renderProfile(ONE_TAB)
 
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
     expect(screen.getByTestId('network-menu')).toHaveTextContent(
@@ -119,29 +137,74 @@ describe('ActorTimelines on a merged profile', () => {
 })
 
 describe('ActorTimelines tab in the address', () => {
-  beforeEach(() => {
-    window.history.replaceState(null, '', `${PATH}?network=bluesky`)
-  })
+  const openAt = (search: string) =>
+    window.history.replaceState(null, '', `${PATH}${search}`)
+  const checkedTab = () => screen.getByRole('radio', { checked: true })
 
   it('opens the tab the address names', () => {
+    openAt('?network=bluesky&tab=media')
     renderProfile({ initialTab: 'media' })
 
-    expect(screen.getByRole('radio', { name: 'Media' })).toBeChecked()
+    expect(checkedTab()).toHaveAccessibleName('Media')
     expect(screen.getByTestId('network-menu')).toHaveTextContent(
       `${PATH} all media`
     )
+    expect(window.location.search).toBe('?network=bluesky&tab=media')
   })
 
-  it('opens Posts when the address names a tab this profile lacks', () => {
+  it('opens Posts and drops a tab this profile lacks from the address', () => {
+    openAt('?network=bluesky&tab=gallery')
     renderProfile({ initialTab: 'gallery' })
 
-    expect(screen.getByRole('radio', { name: 'Posts' })).toBeChecked()
+    expect(checkedTab()).toHaveAccessibleName('Posts')
     expect(screen.getByTestId('network-menu')).toHaveTextContent(
       `${PATH} all posts`
     )
+    expect(window.location.search).toBe('?network=bluesky')
+  })
+
+  it('does not jump to a tab that turns up after the page opened without it', () => {
+    openAt('?tab=media')
+    const { rerender } = renderProfile({ initialTab: 'media', attachments: [] })
+    expect(checkedTab()).toHaveAccessibleName('Posts')
+    expect(window.location.search).toBe('')
+
+    rerender(profile({ initialTab: 'media' }))
+    expect(screen.getByRole('radio', { name: 'Media' })).toBeInTheDocument()
+    expect(checkedTab()).toHaveAccessibleName('Posts')
+  })
+
+  it('opens the tab of the address on a page the router kept from before it', () => {
+    openAt('?tab=media')
+    renderProfile({ initialTab: undefined })
+
+    expect(checkedTab()).toHaveAccessibleName('Media')
+  })
+
+  it('follows the address when a navigation changes it under the feed', () => {
+    addressSearch.current = new URLSearchParams()
+    const { rerender } = renderProfile()
+    fireEvent.click(screen.getByRole('radio', { name: 'Media' }))
+    expect(window.location.search).toBe('?tab=media')
+
+    // The sidebar's Profile link: the same page, without the tab.
+    openAt('')
+    addressSearch.current = new URLSearchParams()
+    rerender(profile())
+
+    expect(checkedTab()).toHaveAccessibleName('Posts')
+    expect(window.location.search).toBe('')
+  })
+
+  it('drops the tab from the address of a profile with no tab strip', () => {
+    openAt('?network=bluesky&tab=media')
+    renderProfile({ ...ONE_TAB, initialTab: 'media' })
+
+    expect(window.location.search).toBe('?network=bluesky')
   })
 
   it('writes the open tab to the address and keeps the other parameters', () => {
+    openAt('?network=bluesky')
     renderProfile({ network: undefined })
 
     fireEvent.click(screen.getByRole('radio', { name: 'Media' }))
@@ -151,12 +214,24 @@ describe('ActorTimelines tab in the address', () => {
     expect(window.location.search).toBe('?network=bluesky')
   })
 
-  it('keeps the history state the router stored', () => {
-    window.history.replaceState({ tree: 'kept' }, '', PATH)
+  it('replaces the address with a null state and adds no history entry', () => {
+    // The state the router stores on every entry, with its marker.
+    window.history.replaceState({ __NA: true }, '', PATH)
     renderProfile()
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    const pushState = vi.spyOn(window.history, 'pushState')
+    const entries = window.history.length
 
     fireEvent.click(screen.getByRole('radio', { name: 'Replies' }))
+
     expect(window.location.search).toBe('?tab=replies')
-    expect(window.history.state).toEqual({ tree: 'kept' })
+    // Null, never the stored state: Next takes a state carrying its marker
+    // for its own write and leaves the router on the old address.
+    expect(replaceState).toHaveBeenCalledTimes(1)
+    expect(replaceState).toHaveBeenCalledWith(null, '', expect.any(URL))
+    expect(pushState).not.toHaveBeenCalled()
+    expect(window.history.length).toBe(entries)
+    replaceState.mockRestore()
+    pushState.mockRestore()
   })
 })
