@@ -603,9 +603,6 @@ describe('Sidebar', () => {
         release(2)
       })
 
-      // `data-drag-handle` is what turns the browser's own touch gestures off
-      // there (app/globals.css), and only the grip may have it: a swipe
-      // anywhere else on a row has to scroll the list.
       // Lists is the one row whose grip sits inline, beside its chevron.
       it('moves the Lists row by its grip as well', async () => {
         renderSidebar(<Sidebar lists={lists} />)
@@ -632,6 +629,9 @@ describe('Sidebar', () => {
         expect(screen.getByRole('menu')).toBeInTheDocument()
       })
 
+      // `data-drag-handle` is what turns the browser's own touch gestures off
+      // there (app/globals.css), and only the grip may have it: a swipe
+      // anywhere else on a row has to scroll the list.
       it('marks the grip, and nothing else in the row, as what a finger drags by', () => {
         renderSidebar(<Sidebar variant="drawer" lists={[]} />)
 

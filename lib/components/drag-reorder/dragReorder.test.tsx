@@ -184,6 +184,17 @@ describe('startDragReorder', () => {
     expect(rowOrder()).toEqual(['c', 'a', 'b', 'd'])
   })
 
+  // A quick flick ends further on than the last move the page was told of.
+  it('lands the row where the pointer was let go, not where it last moved', () => {
+    const onReorder = vi.fn()
+    render(<List onReorder={onReorder} />)
+
+    pressAndMove(grip('a'), 1)
+    release(2)
+
+    expect(onReorder).toHaveBeenCalledWith('a', 'c')
+  })
+
   it.each([
     ['just short of the slop is a click', DRAG_SLOP_PX - 1, false],
     ['at the slop is a drag', DRAG_SLOP_PX, true]

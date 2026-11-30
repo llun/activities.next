@@ -470,12 +470,28 @@ describe('NavigationSettings', () => {
 
     it('reorders a row dragged by its grip with a finger', async () => {
       renderSettings(<NavigationSettings />)
-      // Nothing in a row keys on a pointer that cannot hover, so a phone has
-      // the grip (which used to be hidden there) and keeps the arrows.
-      expect(rowFor('Search').outerHTML).not.toContain('hover:none')
-      expect(
-        within(rowFor('Search')).getByRole('button', { name: 'Move Search up' })
-      ).toBeInTheDocument()
+      // A phone has the grip (which used to be hidden where a pointer cannot
+      // hover) and keeps the arrows: neither they nor what holds them is
+      // hidden for any width or kind of pointer, and nothing in the row keys
+      // on a pointer that cannot hover.
+      const row = rowFor('Search')
+      const controls = [
+        gripFor('Search'),
+        within(row).getByRole('button', { name: 'Move Search up' }),
+        within(row).getByRole('button', { name: 'Move Search down' })
+      ]
+      for (const control of controls) {
+        for (
+          let el: Element | null = control;
+          el !== row;
+          el = el.parentElement
+        ) {
+          expect(el?.className).not.toMatch(
+            /(?:^|\s)(?:\S+:)?(?:hidden|invisible)(?=\s|$)/
+          )
+        }
+      }
+      expect(row.outerHTML).not.toContain('hover:none')
 
       dragRows(gripFor('Search'), 1, { pointerType: 'touch' })
 
