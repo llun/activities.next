@@ -1,0 +1,19 @@
+lib/components/posts/status-reply-box.bluesky.test.tsx
+  s_d1ebcbd4fb2c15::t_d02c0b656da039 841-869
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c11d6e2148923ae6f211eb3a905d5acc166a3a4c",
+  "prompts": {},
+  "sessions": {
+    "s_d1ebcbd4fb2c15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "039c3ca8-751a-4659-be33-1116e33ef5b5",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
