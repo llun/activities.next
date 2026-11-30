@@ -1,0 +1,24 @@
+lint/agentsRules.mjs
+  s_a333d176232144::t_3d042fabb7bb4f 368-375,377-380,386,390-398,400-402,409,412-413,435-436,438-439,441-443,542
+lint/agentsRules.test.ts
+  s_a333d176232144::t_18b0df28c7c861 582,640-641
+  s_a333d176232144::t_3d042fabb7bb4f 567,574,583,601-602,625-637,639,642-657,667,669-670,674-675
+docs/architecture.md
+  s_a333d176232144::t_3d042fabb7bb4f 2562-2563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2423e9c6950f00270f2203584f3974a2a7ba15e",
+  "prompts": {},
+  "sessions": {
+    "s_a333d176232144": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a77bcb-e78e-46db-b4f9-f3967883aa32",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
