@@ -1,0 +1,19 @@
+lib/components/post-box/post-box.crosspost.test.tsx
+  s_94a66012a9de89::t_4ca3cc84997b80 628-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "083793cf0351eb41fea8dcbc55ca144eb145afce",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
