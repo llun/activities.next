@@ -1397,14 +1397,15 @@ sharing. The code is in `lib/services/bluesky/`:
 - **A merged profile per network.** A profile merged with its hosted Bluesky
   account (a valid `bluesky_profile_merges` row, see Who a hosted account
   belongs to under [Embedded Bluesky PDS](#embedded-bluesky-pds-preview))
-  has an All · Fediverse · Bluesky switch between
-  the counts and the tabs (real links, `?network=activitypub|bluesky`, All by
-  default; any other profile ignores `?network=`). All is the profile's posts
+  has an All networks · Fediverse · Bluesky menu at the end of
+  its tab row (real links, `?network=activitypub|bluesky`, All by
+  default; any other profile ignores `?network=`), which keeps the open tab.
+  All is the profile's posts
   and the Bluesky account's in one newest-first list, a post and its Bluesky
   copy once (as the post); Fediverse is the profile as before the merge;
   Bluesky is the Bluesky account's posts, media and counts under the
   profile's header, without Gallery, Fitness and pinned posts. The Media tab
-  follows the switch: under All it lists both accounts' media newest first,
+  follows the menu: under All it lists both accounts' media newest first,
   a copy's media once (as its post's), and its Load more pages both through
   `GET /api/v1/accounts/:id/media?network=all` (a `max_created_at` time
   cursor; this route is the app's own, so it takes `network` without a
@@ -1425,7 +1426,7 @@ sharing. The code is in `lib/services/bluesky/`:
   profile's Bluesky view with a temporary redirect, decided from stored rows
   before any AppView read. For a signed-in viewer the merge shows while
   neither half is suspended and the account is not disabled; a signed-out
-  visitor sees it (the switch, the header line, both Bluesky views, the
+  visitor sees it (the menu, the header line, both Bluesky views, the
   redirect and the field) only while the hosted account is active (see
   Signed-in viewers only, apart from accounts hosted here, below), and otherwise the profile as it was before
   the merge. The Bluesky view of a merged profile is never indexed. Code:

@@ -25,6 +25,12 @@ export const PROFILE_TAB_LABELS: Record<ProfileTab, string> = {
   fitness: 'Fitness'
 }
 
+const PROFILE_TABS = Object.keys(PROFILE_TAB_LABELS) as ProfileTab[]
+
+/** `?tab=` on a profile address; anything else names no tab. */
+export const parseProfileTab = (value: unknown): ProfileTab | undefined =>
+  PROFILE_TABS.find((tab) => tab === value)
+
 // Whether there is anything behind each optional tab for the viewer it is
 // resolved for. Posts is always offered, so it has no entry.
 export type ProfileTabContent = {

@@ -3,12 +3,28 @@
  */
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { Activity, Wrench } from 'lucide-react'
+import { Activity, ListFilter, Wrench } from 'lucide-react'
 
 import {
   SectionNavSelect,
   type SectionNavSelectTab
 } from '@/lib/components/section-nav-select'
+
+// next/link swallows `prefetch` instead of reflecting it in the DOM, so the
+// mock surfaces it as a data attribute for the link rows to be checked.
+vi.mock('next/link', async () => {
+  const { forwardRef } = await import('react')
+  return {
+    default: forwardRef<
+      HTMLAnchorElement,
+      React.ComponentProps<'a'> & { prefetch?: boolean | 'auto' | null }
+    >(({ prefetch, children, ...rest }, ref) => (
+      <a ref={ref} data-prefetch={String(prefetch)} {...rest}>
+        {children}
+      </a>
+    ))
+  }
+})
 
 type View = 'components' | 'activities'
 
@@ -106,6 +122,108 @@ describe('SectionNavSelect', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Activities' }))
 
     expect(onChange).toHaveBeenCalledWith('activities')
+  })
+
+  describe('with link rows', () => {
+    const linkTabs: SectionNavSelectTab<View>[] = [
+      { ...tabs[0], href: '/@maya@example.com' },
+      { ...tabs[1], href: '/@maya@example.com?view=activities' }
+    ]
+
+    it('makes each row a link that is never prefetched and marks the current page', async () => {
+      render(
+        <SectionNavSelect
+          label="Gear sections"
+          tabs={linkTabs}
+          active="activities"
+        />
+      )
+
+      const menu = await openMenu()
+      const rows = within(menu).getAllByRole('menuitem')
+      expect(rows.map((row) => row.tagName)).toEqual(['A', 'A'])
+      expect(rows.map((row) => row.getAttribute('href'))).toEqual([
+        '/@maya@example.com',
+        '/@maya@example.com?view=activities'
+      ])
+      // Each row is a per-user route: opening the menu must not fetch three.
+      expect(rows.map((row) => row.getAttribute('data-prefetch'))).toEqual([
+        'false',
+        'false'
+      ])
+      expect(rows[1]).toHaveAttribute('aria-current', 'page')
+      expect(rows[0]).not.toHaveAttribute('aria-current')
+      expect(rows[1].className).toMatch(/text-primary-text/)
+    })
+  })
+
+  describe('trigger', () => {
+    const trigger = () =>
+      within(
+        screen.getByRole('navigation', { name: 'Gear sections' })
+      ).getByRole('button')
+
+    it('shows the given icon in place of the active tab icon', () => {
+      const { rerender } = render(
+        <SectionNavSelect
+          label="Gear sections"
+          tabs={tabs}
+          active="activities"
+          onChange={vi.fn()}
+        />
+      )
+      expect(trigger().querySelector('.lucide-activity')).toBeInTheDocument()
+
+      rerender(
+        <SectionNavSelect
+          label="Gear sections"
+          tabs={tabs}
+          active="activities"
+          onChange={vi.fn()}
+          triggerIcon={ListFilter}
+        />
+      )
+      expect(trigger().querySelector('.lucide-list-filter')).toBeInTheDocument()
+      expect(
+        trigger().querySelector('.lucide-activity')
+      ).not.toBeInTheDocument()
+    })
+
+    it.each([
+      { active: 'components' as View, tinted: false },
+      { active: 'activities' as View, tinted: true }
+    ])(
+      'compact keeps the name below sm and tints only a filtered view ($active)',
+      ({ active, tinted }) => {
+        render(
+          <SectionNavSelect
+            label="Gear sections"
+            tabs={tabs}
+            active={active}
+            onChange={vi.fn()}
+            compact
+          />
+        )
+
+        // The label is hidden visually, never removed: it is the button's name.
+        expect(trigger()).toHaveAccessibleName(
+          active === 'components' ? 'Components' : 'Activities'
+        )
+        expect(trigger().className).toMatch(/max-sm:size-11/)
+        // An icon button below `sm`: the label is there for the name only.
+        expect(
+          within(trigger()).getByText(/Components|Activities/)
+        ).toHaveClass('max-sm:sr-only')
+        expect(/max-sm:bg-primary\/10/.test(trigger().className)).toBe(tinted)
+      }
+    )
+
+    it('is the full labelled trigger at every width unless compact', () => {
+      renderSelect({ active: 'activities' })
+
+      expect(trigger().className).not.toMatch(/max-sm:/)
+      expect(trigger().innerHTML).not.toMatch(/sr-only/)
+    })
   })
 
   it('renders nothing when it has no tabs to offer', () => {

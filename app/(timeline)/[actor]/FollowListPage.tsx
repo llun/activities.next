@@ -332,11 +332,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     <PageSubnavProvider
       subnav={
         blueskyActor ? (
-          <ProfileNetworkSwitch
-            path={listHref}
-            active={network}
-            withAll={false}
-          />
+          <ProfileNetworkSwitch path={listHref} active={network} />
         ) : undefined
       }
     >
@@ -381,11 +377,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
         )}
         {/* Signed out there is no page header to carry the switch. */}
         {!isLoggedIn && blueskyActor ? (
-          <ProfileNetworkSwitch
-            path={listHref}
-            active={network}
-            withAll={false}
-          />
+          <ProfileNetworkSwitch path={listHref} active={network} />
         ) : null}
 
         {content}

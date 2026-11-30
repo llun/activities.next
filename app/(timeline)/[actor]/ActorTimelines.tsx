@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import {
   FC,
   useCallback,
@@ -51,7 +52,8 @@ import {
   ProfileTab,
   ProfileTabVisibility,
   SHOW_ALL_PROFILE_TABS,
-  getAvailableProfileTabs
+  getAvailableProfileTabs,
+  parseProfileTab
 } from '@/lib/types/domain/profileTabs'
 import {
   Status,
@@ -61,6 +63,7 @@ import {
 } from '@/lib/types/domain/status'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
 import { getCreatedStatusTab, splitProfileFeeds } from './profileFeedTabs'
@@ -82,6 +85,23 @@ const DynamicActorMediaGallery = dynamic(loadActorMediaGallery, {
 const DynamicProfileGalleryTab = dynamic(loadProfileGalleryTab, {
   loading: () => galleryFallback
 })
+
+// Only a merged profile has the network menu, so its dropdown stays out of
+// every other profile's first load. SSR stays on, so the server's row is
+// complete; after a client navigation the placeholder holds the trigger's box
+// until the chunk arrives.
+const ProfileNetworkMenu = dynamic(
+  () =>
+    import('./ProfileNetworkMenu').then((module) => module.ProfileNetworkMenu),
+  {
+    loading: () => (
+      <span
+        aria-hidden="true"
+        className="skeleton ml-auto block h-10 w-44 shrink-0 rounded-md max-sm:size-11"
+      />
+    )
+  }
+)
 
 // Render synchronously once preloaded; see `createPreloadable`. On the server
 // and during hydration nothing is preloaded, so the SSR'd dynamic path renders.
@@ -159,13 +179,38 @@ interface Props {
   isMediaService?: boolean
   isInternalAccount?: boolean
   isMediaOnly?: boolean
-  /** A merged profile's network: later pages are read for the same one. */
+  /**
+   * A merged profile's network: later pages are read for the same one, and
+   * with `profilePath` the tab row ends in the menu that changes it.
+   */
   network?: ProfileNetwork
+  /** `/@user@domain`, where the network menu's links go. */
+  profilePath?: string
+  /** `?tab=` from the address; a tab this profile lacks opens Posts. */
+  initialTab?: ProfileTab
   /** Whose media the Media tab loads more of, when not `actorId`'s. */
   mediaActorId?: string
 }
 
 const LOAD_MORE_PAGE_LIMIT = 5
+
+// Keeps `?tab=` in step with the open tab without a navigation, so a reload, a
+// shared link and the network menu open the same tab. Posts has no entry.
+const syncTabQuery = (tab: ProfileTab) => {
+  const url = new URL(window.location.href)
+  if (tab === 'posts') url.searchParams.delete('tab')
+  else url.searchParams.set('tab', tab)
+  if (url.href !== window.location.href) {
+    // A null state, never `history.state`: Next takes a state carrying its
+    // own marker for its own write and leaves the router on the old address,
+    // which the next `router.refresh()` then puts back. It copies what it
+    // needs into a null one.
+    window.history.replaceState(null, '', url)
+  }
+}
+
+const readAddressTab = () =>
+  parseProfileTab(new URLSearchParams(window.location.search).get('tab'))
 
 // One shared empty list, so the default prop keeps the same identity across
 // renders and the memo below holds when no subviews are given.
@@ -214,6 +259,8 @@ export const ActorTimelines: FC<Props> = ({
   isMediaOnly: isMediaOnlyProp = false,
   hasHeaderImage = false,
   network,
+  profilePath,
+  initialTab,
   mediaActorId
 }) => {
   // A media-only profile (Pixelfed, PeerTube) is its media grid. When the
@@ -323,8 +370,32 @@ export const ActorTimelines: FC<Props> = ({
   }, [hasGalleryPanelTab, preloadGalleryPanels])
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(
-    isMediaOnly ? 'media' : 'posts'
+    isMediaOnly ? 'media' : (initialTab ?? 'posts')
   )
+  const handleTabChange = useCallback((tab: ProfileTab) => {
+    setActiveTab(tab)
+    syncTabQuery(tab)
+  }, [])
+  // The address names the tab whenever it changes under the feed (a link to
+  // the bare profile from another tab) and when the feed mounts on a page the
+  // router kept, where `initialTab` can be older than the address. A tab this
+  // profile or network lacks opens Posts and leaves the address, so a tab
+  // that turns up later (a loaded page brings the first photo) is not jumped
+  // to. Read from the address itself: the hook only says that it changed.
+  const hasTabStrip = !isMediaOnly && availableTabs.length > 1
+  const addressSearch = useSearchParams()
+  const availableTabsKey = availableTabs.join()
+  useEffect(() => {
+    const requested = readAddressTab()
+    const tab =
+      hasTabStrip &&
+      requested &&
+      availableTabsKey.split(',').includes(requested)
+        ? requested
+        : 'posts'
+    if (hasTabStrip) setActiveTab(tab)
+    syncTabQuery(tab)
+  }, [addressSearch, availableTabsKey, hasTabStrip])
 
   const effectiveActiveTab = useMemo(() => {
     if (availableTabs.includes(activeTab)) {
@@ -761,9 +832,48 @@ export const ActorTimelines: FC<Props> = ({
     </>
   ) : null
 
+  // One row: the section tabs, then a merged profile's network menu. Either
+  // can be missing (a profile with one tab, a profile that is not merged).
+  // A menu chunk that fails to load says so on a line above the row (the
+  // alert makes the row wrap) instead of taking the whole profile down.
+  const networkMenu =
+    network && profilePath ? (
+      <LazyChunkBoundary className="order-first basis-full">
+        <ProfileNetworkMenu
+          path={profilePath}
+          active={network}
+          tab={effectiveActiveTab}
+        />
+      </LazyChunkBoundary>
+    ) : null
+  const controlRow =
+    hasTabStrip || networkMenu ? (
+      <div
+        className="flex items-center gap-2 has-data-[slot=alert]:flex-wrap"
+        onPointerEnter={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
+        onFocus={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
+      >
+        {hasTabStrip ? (
+          <ProfileTabStrip
+            tabs={availableTabs}
+            value={effectiveActiveTab}
+            onValueChange={handleTabChange}
+            className={cn(
+              // A phone's track takes the row's width and scrolls inside it.
+              'max-sm:min-w-0 max-sm:flex-1',
+              // Four tabs still fit a phone beside the menu's icon button.
+              networkMenu && 'max-sm:*:px-3'
+            )}
+          />
+        ) : null}
+        {networkMenu}
+      </div>
+    ) : null
+
   if (isMediaOnly) {
     return (
       <div className="space-y-4">
+        {controlRow}
         {hasLoadedMedia ? (
           <LazyChunkBoundary>
             <ActorMediaGallery
@@ -785,9 +895,10 @@ export const ActorTimelines: FC<Props> = ({
     )
   }
 
-  if (availableTabs.length <= 1) {
+  if (!hasTabStrip) {
     return (
       <div className="space-y-4">
+        {controlRow}
         {renderPostsTab()}
 
         {loadMoreControl}
@@ -797,16 +908,7 @@ export const ActorTimelines: FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div
-        onPointerEnter={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
-        onFocus={hasGalleryPanelTab ? preloadGalleryPanels : undefined}
-      >
-        <ProfileTabStrip
-          tabs={availableTabs}
-          value={effectiveActiveTab}
-          onValueChange={setActiveTab}
-        />
-      </div>
+      {controlRow}
 
       {effectiveActiveTab === 'posts' && renderPostsTab()}
 
