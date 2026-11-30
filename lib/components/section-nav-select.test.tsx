@@ -218,6 +218,23 @@ describe('SectionNavSelect', () => {
       }
     )
 
+    it('matches a header action row: 36px, and a padded icon pair when compact', () => {
+      render(
+        <SectionNavSelect
+          label="Gear sections"
+          tabs={tabs}
+          active="components"
+          onChange={vi.fn()}
+          compact
+          inActionRow
+        />
+      )
+
+      expect(trigger().className).toMatch(/\bh-9\b/)
+      expect(trigger().className).toMatch(/max-sm:w-14/)
+      expect(trigger().className).not.toMatch(/\bh-10\b|max-sm:size-11/)
+    })
+
     it('is the full labelled trigger at every width unless compact', () => {
       renderSelect({ active: 'activities' })
 

@@ -131,6 +131,20 @@ const renderPage = async (
     })
   )
 
+// The network menu is loaded lazily (next/dynamic): resolve it before the tests.
+beforeAll(async () => {
+  await import('@/lib/components/network-menu')
+})
+
+// Radix opens on a key press in jsdom (it has no pointer layout).
+const networkRows = async () => {
+  const nav = await screen.findByRole('navigation', {
+    name: 'Show this profile on'
+  })
+  fireEvent.keyDown(within(nav).getByRole('button'), { key: 'ArrowDown' })
+  return within(await screen.findByRole('menu')).getAllByRole('menuitem')
+}
+
 describe('FollowListPage on a merged profile', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -153,17 +167,14 @@ describe('FollowListPage on a merged profile', () => {
   it('offers Fediverse · Bluesky, Fediverse by default, with the fediverse list', async () => {
     mockDatabase.getActorsFromIds.mockResolvedValue([])
     await renderPage('@maya@example.com')
-    const nav = screen.getByRole('navigation', {
-      name: 'Show this profile on'
-    })
+    const rows = await networkRows()
     expect(
-      within(nav)
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href')])
+      rows.map((row) => [row.textContent, row.getAttribute('href')])
     ).toEqual([
       ['Fediverse', '/@maya@example.com/followers'],
       ['Bluesky', '/@maya@example.com/followers?network=bluesky']
     ])
+    expect(rows[0]).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('300 accounts')).toBeInTheDocument()
     expect(mockDatabase.getFollowers).toHaveBeenCalled()
     expect(getBlueskyGraphPage).not.toHaveBeenCalled()
@@ -357,10 +368,10 @@ describe('FollowListPage on a merged profile', () => {
         'https://bsky.app/profile/maya.pds.example.com/followers'
       )
       expect(open.getAttribute('target')).toBe('_blank')
-      // The switch sits under the heading signed out.
-      expect(
-        screen.getByRole('link', { name: 'Fediverse' }).getAttribute('href')
-      ).toBe('/@maya@example.com/followers')
+      // Signed out, the menu ends the title row.
+      const rows = await networkRows()
+      expect(rows[0].getAttribute('href')).toBe('/@maya@example.com/followers')
+      expect(rows[1]).toHaveAttribute('aria-current', 'page')
       expect(canReadBlueskyGraph).not.toHaveBeenCalled()
       expect(getBlueskyGraphPage).not.toHaveBeenCalled()
       expect(mockDatabase.getFollowers).not.toHaveBeenCalled()

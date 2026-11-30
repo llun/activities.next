@@ -14,9 +14,9 @@ export const TimelineLoading: FC = () => {
       <span role="status" className="sr-only">
         Loading timeline
       </span>
-      {/* No All / Fediverse / Bluesky switch here: whether the actor has a
-          linked Bluesky account is unknown at load time, so a linked actor's
-          header grows by the switch row when the page arrives. */}
+      {/* No network menu here: whether the actor has a linked Bluesky account
+          is unknown at load time. The menu arrives beside Refresh, in the same
+          row, so the header keeps this height. */}
       <PageHeader
         flushOnMobile
         actionsInMobileBar
