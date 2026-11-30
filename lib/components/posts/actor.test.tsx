@@ -254,6 +254,19 @@ describe('ActorInfo Bluesky mark', () => {
     expect(container.textContent).toBe('@ines.bsky.socialBluesky')
   })
 
+  it('takes a named Bluesky author with no usable username from its id', () => {
+    const { container } = render(
+      <ActorInfo
+        actor={{ ...blueskyActor, username: '@' }}
+        actorId={blueskyActor.id}
+        statusUrl="https://bsky.app/profile/ines.bsky.social/post/3kxyz"
+      />
+    )
+
+    // The handle the id gives, never the `@bsky.app` the mark already says.
+    expect(container.textContent).toBe('Ines OkaforBluesky@ines.bsky.social')
+  })
+
   it('leaves a fediverse author unmarked with its full handle', () => {
     const { container } = render(<ActorInfo actor={actor} />)
 

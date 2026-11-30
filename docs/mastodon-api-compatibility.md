@@ -1383,7 +1383,8 @@ sharing. The code is in `lib/services/bluesky/`:
   local username still finds the local account, and lookup reads a bare name
   as a local username only. A stored `<handle>@bsky.app` is found without
   contacting Bluesky. The profile page `/@<handle>@bsky.app` shows the stored
-  account and posts with the Bluesky cloud mark and a short handle; for a viewer with a linked account it
+  account and posts with the Bluesky cloud mark and a short handle; for a
+  viewer with a linked account it
   also refreshes the account and stores its newest posts (the AppView's
   `app.bsky.feed.getAuthorFeed`), each at most once per account per window
   whoever views it, and otherwise (or when Bluesky fails) shows what is
@@ -2871,16 +2872,16 @@ consistency is enforced by keeping the wiring in one place rather than per page.
   named from the actor-id handle too. Before this was shared, the avatar
   linked to `/@booster@domain` while the display name right next to it linked
   to `/@@domain` — a 404 — with **empty** link text, because
-  `name || getDisplayUsername(username)` is `''` for the same actor. A Bluesky
+  `name || getDisplayUsername(username)` is `''` for the same actor. Covered
+  by the matrix in `lib/components/posts/actor.test.tsx`; every case there
+  passes against the old code except the degenerate-username ones. A Bluesky
   author is the one exception to the full mention: `ActorInfo` puts the cloud
   mark (`BlueskyMark`, `lib/components/bluesky-mark.tsx`) before the muted
   handle and shows only `@handle`, without the `@bsky.app` suffix the mention
   carries, while the link's href keeps `/@handle@bsky.app`. A post on Bluesky
   whose author is not a Bluesky actor (an optimistic reply posted to Bluesky
   carries the viewer's local actor) gets the mark through `ActorInfo`'s
-  `bluesky` prop, with its own handle unchanged. Covered
-  by the matrix in `lib/components/posts/actor.test.tsx`; every case there
-  passes against the old code except the degenerate-username ones.
+  `bluesky` prop, with its own handle unchanged.
 
 #### Post media layout (`attachments.tsx`)
 

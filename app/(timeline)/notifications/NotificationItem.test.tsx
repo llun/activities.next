@@ -764,7 +764,33 @@ describe('NotificationItem', () => {
       status
     })
 
-    expect(screen.getByText('liked your post')).toBeInTheDocument()
+    // The whole first line, with nothing after the verb.
+    expect(screen.getByText('liked your post').textContent).toBe(
+      'liked your post'
+    )
     expect(screen.queryByTitle('Bluesky')).toBeNull()
+  })
+
+  it('keeps the reaction in the verb of a Bluesky notification', () => {
+    const bluesky = 'https://bsky.app/profile/did:plc:abc'
+    renderNotificationItem({
+      id: 'notification-bluesky-reaction',
+      type: 'emoji_reaction',
+      reactionName: ':tada:',
+      statusId: `${bluesky}/post/3kxyz`,
+      status: {
+        ...status,
+        id: `${bluesky}/post/3kxyz`,
+        actorId: bluesky,
+        network: 'bluesky'
+      }
+    })
+
+    const mark = screen.getByTitle('Bluesky')
+    expect(mark.parentElement?.parentElement?.textContent).toBe(
+      'reacted with :tada: to your post Bluesky'
+    )
+    // Held to the last word of the verb on screen, not of the type's default.
+    expect(mark.parentElement?.textContent).toBe('post Bluesky')
   })
 })
