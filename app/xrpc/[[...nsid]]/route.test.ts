@@ -777,6 +777,88 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
   })
 
   describe('CORS, HSTS, Cache-Control, and Vary headers', () => {
+    // The Bluesky web app sends `x-atproto-session-id` on every call once
+    // signed in. A fixed allow list did not name it, so the browser blocked
+    // each call at its preflight and the app showed "Unable to connect".
+    it('allows the request headers a browser preflight asks for', async () => {
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: {
+          origin: 'https://bsky.app',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers':
+            'atproto-accept-labelers,authorization,x-atproto-bsky-topics,x-atproto-session-id'
+        }
+      })
+      expect(optRes.status).toBe(204)
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'atproto-accept-labelers, authorization, x-atproto-bsky-topics, x-atproto-session-id'
+      )
+      expect(optRes.headers.get('Access-Control-Allow-Origin')).toBe('*')
+      expect(optRes.headers.get('Access-Control-Allow-Credentials')).toBeNull()
+      expect(optRes.headers.get('Vary')).toBe(
+        `${XRPC_VARY_HEADER}, Access-Control-Request-Headers`
+      )
+    })
+
+    it.each([
+      { label: 'no header', requested: undefined },
+      { label: 'only separators', requested: ' , ,' },
+      { label: 'a name with a space', requested: 'authorization, x bad' },
+      {
+        label: 'a name with a character no header name has',
+        requested: 'authorization, x-a:b'
+      },
+      {
+        label: 'a name after a no-break space',
+        requested: 'authorization,\u00a0x-demo'
+      }
+    ])(
+      'allows the fixed header list when the preflight asks with $label',
+      async ({ requested }) => {
+        const optRes = await callOptions('app.bsky.feed.getTimeline', {
+          headers:
+            requested === undefined
+              ? {}
+              : { 'access-control-request-headers': requested }
+        })
+        expect(optRes.status).toBe(204)
+        expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+          'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
+        )
+      }
+    )
+
+    it('falls back in linear time on a name with a long run of spaces inside', async () => {
+      const start = performance.now()
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: {
+          'access-control-request-headers': `a${' '.repeat(200_000)}b`
+        }
+      })
+      expect(performance.now() - start).toBeLessThan(500)
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
+      )
+    })
+
+    it('allows the names of a list with spaces and empty entries', async () => {
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: { 'access-control-request-headers': ' authorization ,, x-a ,' }
+      })
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'authorization, x-a'
+      )
+    })
+
+    it('allows a requested header name that has digits', async () => {
+      const optRes = await callOptions('app.bsky.feed.getTimeline', {
+        headers: { 'access-control-request-headers': 'x-client-v2' }
+      })
+      expect(optRes.headers.get('Access-Control-Allow-Headers')).toBe(
+        'x-client-v2'
+      )
+    })
+
     it('emits no-store, Vary, and HSTS on HTTPS OPTIONS and omits HSTS on HTTP or localhost', async () => {
       const optRes = await callOptions('com.atproto.server.describeServer')
       expect(optRes.status).toBe(204)
@@ -785,7 +867,9 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
         'POST'
       )
       expect(optRes.headers.get('Cache-Control')).toBe('no-store')
-      expect(optRes.headers.get('Vary')).toBe(XRPC_VARY_HEADER)
+      expect(optRes.headers.get('Vary')).toBe(
+        `${XRPC_VARY_HEADER}, Access-Control-Request-Headers`
+      )
       expect(optRes.headers.get(STRICT_TRANSPORT_SECURITY_HEADER.key)).toBe(
         STRICT_TRANSPORT_SECURITY_HEADER.value
       )
