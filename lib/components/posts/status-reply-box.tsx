@@ -37,7 +37,7 @@ import {
 import {
   BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
   BlueskyCrosspostCutNotice,
-  BlueskyCrosspostSwitch,
+  BlueskyCrosspostToggle,
   isBlueskyCrosspostCut
 } from '@/lib/components/post-box/bluesky-crosspost'
 import {
@@ -127,7 +127,7 @@ export const StatusReplyBox: FC<Props> = ({
   // A reply to one's own non-Bluesky post may also go to Bluesky, but only when
   // the server would continue the thread: the parent must have a cross-post row
   // that is posted or still on its way. A parent with no row (null) or a failed
-  // one is not cross-posted, so the switch would promise nothing. `undefined`
+  // one is not cross-posted, so the toggle would promise nothing. `undefined`
   // means this caller did not hydrate the parent's row; keep offering it.
   // Hydration reports an active 'posting' attempt as 'pending'.
   const parentCrosspost = actualReplyStatus.blueskyCrosspost
@@ -1129,7 +1129,7 @@ export const StatusReplyBox: FC<Props> = ({
                 onUploadStart={() => setWarningMsg(null)}
               />
               {crosspostAccount ? (
-                <BlueskyCrosspostSwitch
+                <BlueskyCrosspostToggle
                   checked={blueskyCrosspostOn}
                   disabled={isPosting || draftLocked}
                   disabledReason={

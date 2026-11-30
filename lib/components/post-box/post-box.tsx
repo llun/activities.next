@@ -107,8 +107,8 @@ import {
 } from './OfflineSubmitButtons'
 import {
   BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
-  BlueskyCrosspostChip,
   BlueskyCrosspostCutNotice,
+  BlueskyCrosspostToggle,
   isBlueskyCrosspostCut
 } from './bluesky-crosspost'
 import {
@@ -294,7 +294,7 @@ export const PostBox: FC<Props> = ({
   // A new post, or a reply to one's own post, may also go to Bluesky, but a
   // reply only when the server would continue the thread: the parent must have
   // a cross-post row that is posted or still on its way. A parent with no row
-  // (null) or a failed one is not cross-posted, so the switch would promise
+  // (null) or a failed one is not cross-posted, so the toggle would promise
   // nothing. `undefined` means this caller did not hydrate the parent's row;
   // keep offering it. Hydration reports an active 'posting' attempt as
   // 'pending'.
@@ -318,7 +318,7 @@ export const PostBox: FC<Props> = ({
     }
   }, [needsBlueskyAccount, profile.id])
   const crosspostAccount = canCrosspost ? linkedBlueskyAccount : null
-  // What the switch shows: the account's default until the user toggles it.
+  // What the toggle shows: the account's default until the user presses it.
   // What `bluesky_crosspost` SENDS is the explicit toggle alone
   // (`postExtension.blueskyCrosspost`), so the server applies the default and
   // the Idempotency-Key fingerprint never depends on the account having
@@ -2587,19 +2587,21 @@ export const PostBox: FC<Props> = ({
               onToggleContentWarning={onToggleContentWarning}
               previewShowing={showPreview}
               onTogglePreview={() => setShowPreview((value) => !value)}
-              blueskyCrosspost={
-                crosspostAccount
-                  ? {
-                      checked: blueskyCrosspostOn,
-                      disabledReason: blueskyCrosspostApplies
-                        ? undefined
-                        : BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
-                      onToggle: () =>
-                        dispatch(setBlueskyCrosspost(!blueskyCrosspostOn))
-                    }
-                  : undefined
-              }
             />
+            {crosspostAccount ? (
+              <BlueskyCrosspostToggle
+                checked={blueskyCrosspostOn}
+                disabled={isPosting || draftLocked}
+                disabledReason={
+                  blueskyCrosspostApplies
+                    ? undefined
+                    : BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON
+                }
+                onToggle={() =>
+                  dispatch(setBlueskyCrosspost(!blueskyCrosspostOn))
+                }
+              />
+            ) : null}
             {!replyStatus && !editStatus ? (
               <FitnessFileInput
                 ref={fitnessFileInputRef}
@@ -2610,18 +2612,6 @@ export const PostBox: FC<Props> = ({
           </div>
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {crosspostAccount &&
-            blueskyCrosspostOn &&
-            blueskyCrosspostApplies ? (
-              <BlueskyCrosspostChip
-                disabled={isPosting || draftLocked}
-                onTurnOff={() => {
-                  dispatch(setBlueskyCrosspost(false))
-                  // The chip unmounts; keep focus in the composer.
-                  postBoxRef.current?.focus()
-                }}
-              />
-            ) : null}
             {isBlueskyReply ? (
               <span className="text-xs text-muted-foreground">
                 {linkedBlueskyAccount?.handle

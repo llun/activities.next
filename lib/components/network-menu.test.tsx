@@ -50,6 +50,14 @@ describe('NetworkMenu', () => {
     expect(items[0]).not.toHaveAttribute('aria-current')
   })
 
+  it('marks the Bluesky row with the butterfly', async () => {
+    render(<NetworkMenu label="Show posts from" active="all" links={HOME} />)
+
+    expect(
+      (await rows())[2].querySelector('.lucide-bluesky')
+    ).toBeInTheDocument()
+  })
+
   it('is as wide as its trigger and opens from the row end it sits at', async () => {
     render(
       <NetworkMenu

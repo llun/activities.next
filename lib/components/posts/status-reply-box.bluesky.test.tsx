@@ -609,10 +609,10 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
     )
 
     await waitFor(() => expect(getBlueskyAccount).toHaveBeenCalled())
-    const toggle = await screen.findByRole('switch', {
+    const toggle = await screen.findByRole('button', {
       name: 'Also post to Bluesky'
     })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Continuing my thread' }
@@ -666,10 +666,10 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       account: linkedCrosspostAccount(true),
       instanceHandle: null
     })
-    const toggle = await screen.findByRole('switch', {
+    const toggle = await screen.findByRole('button', {
       name: 'Also post to Bluesky'
     })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(2))
@@ -680,9 +680,9 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       vi.mocked(createNote).mock.calls[1][0].blueskyCrosspost
     ).toBeUndefined()
 
-    // Flipping the switch changes the fingerprint (new key) and sends false.
+    // Flipping the toggle changes the fingerprint (new key) and sends false.
     fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(3))
@@ -706,11 +706,11 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
 
-    const toggle = screen.getByRole('switch', { name: 'Also post to Bluesky' })
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    const toggle = screen.getByRole('button', { name: 'Also post to Bluesky' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Opt-in reply' }
@@ -723,7 +723,7 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
     })
   })
 
-  it('offers the switch on a self-reply only when the parent has a live Bluesky copy', () => {
+  it('offers the toggle on a self-reply only when the parent has a live Bluesky copy', () => {
     setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
 
     const renderReply = (blueskyCrosspost: StatusNote['blueskyCrosspost']) =>
@@ -738,17 +738,17 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
         </InstanceLimitsProvider>
       )
 
-    // No copy row: the server would post nothing, so no switch.
+    // No copy row: the server would post nothing, so no toggle.
     renderReply(null)
     expect(
-      screen.queryByRole('switch', { name: 'Also post to Bluesky' })
+      screen.queryByRole('button', { name: 'Also post to Bluesky' })
     ).not.toBeInTheDocument()
     cleanup()
 
     // A failed copy is not continued either.
     renderReply({ state: 'failed', url: null, error: 'Nope' })
     expect(
-      screen.queryByRole('switch', { name: 'Also post to Bluesky' })
+      screen.queryByRole('button', { name: 'Also post to Bluesky' })
     ).not.toBeInTheDocument()
     cleanup()
 
@@ -759,11 +759,11 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       error: null
     })
     expect(
-      screen.getByRole('switch', { name: 'Also post to Bluesky' })
+      screen.getByRole('button', { name: 'Also post to Bluesky' })
     ).toBeInTheDocument()
   })
 
-  it('does not show the switch for replies to other people, Bluesky posts, or when unlinked', () => {
+  it('does not show the toggle for replies to other people, Bluesky posts, or when unlinked', () => {
     setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
 
     const { rerender } = render(
@@ -777,7 +777,7 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
     expect(
-      screen.queryByRole('switch', { name: 'Also post to Bluesky' })
+      screen.queryByRole('button', { name: 'Also post to Bluesky' })
     ).not.toBeInTheDocument()
 
     rerender(
@@ -791,7 +791,7 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
     expect(
-      screen.queryByRole('switch', { name: 'Also post to Bluesky' })
+      screen.queryByRole('button', { name: 'Also post to Bluesky' })
     ).not.toBeInTheDocument()
 
     setLinkedBlueskyAccount(viewerProfile.id, null)
@@ -806,11 +806,11 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
     expect(
-      screen.queryByRole('switch', { name: 'Also post to Bluesky' })
+      screen.queryByRole('button', { name: 'Also post to Bluesky' })
     ).not.toBeInTheDocument()
   })
 
-  it('disables the switch with the public-only reason and hides the cut warning on a non-public self-reply', () => {
+  it('greys the toggle out with the public-only reason and hides the cut warning on a non-public self-reply', () => {
     setLinkedBlueskyAccount(viewerProfile.id, linkedCrosspostAccount(true))
 
     render(
@@ -824,12 +824,15 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
 
-    const toggle = screen.getByRole('switch', { name: 'Also post to Bluesky' })
-    expect(toggle).toBeDisabled()
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    const toggle = screen.getByRole('button', { name: 'Also post to Bluesky' })
+    // Still focusable, so the reason can be reached and read.
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(toggle).toHaveAccessibleDescription(
       'Only public posts go to Bluesky.'
     )
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'a'.repeat(350) }
@@ -880,7 +883,7 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
 
     // Turning cross-post off clears the warning.
     fireEvent.click(
-      screen.getByRole('switch', { name: 'Also post to Bluesky' })
+      screen.getByRole('button', { name: 'Also post to Bluesky' })
     )
     expect(
       screen.queryByText(BLUESKY_CROSSPOST_CUT_MESSAGE)
@@ -919,8 +922,8 @@ describe('StatusReplyBox cross-posting self-replies to Bluesky', () => {
       </InstanceLimitsProvider>
     )
 
-    const toggle = screen.getByRole('switch', { name: 'Also post to Bluesky' })
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    const toggle = screen.getByRole('button', { name: 'Also post to Bluesky' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
