@@ -1189,7 +1189,8 @@ describe('PDS service proxy', () => {
         answer('', { statusCode: 401, headers: {} }),
         answer({ error: 'ExpiredToken' }, { statusCode: 400 }),
         answer('\uFEFF{"error":"ExpiredToken"}', { statusCode: 400 }),
-        answer('<html>Bad Request</html>', { statusCode: 400 })
+        answer('<html>Bad Request</html>', { statusCode: 400 }),
+        answer('', { statusCode: 400 })
       ]) {
         const res = await answered(result)
         expect(res.status).toBe(502)
@@ -1205,6 +1206,26 @@ describe('PDS service proxy', () => {
         answer({ error: 'Forbidden' }, { statusCode: 403 })
       )
       expect(forbidden.status).toBe(403)
+      // So is a 400 whose JSON names no error, and any other status, JSON
+      // or not.
+      expect((await answered(answer([], { statusCode: 400 }))).status).toBe(400)
+      const html = { 'content-type': 'text/html' }
+      const missing = await answered(
+        answer('<html>Not Found</html>', { statusCode: 404, headers: html })
+      )
+      expect(missing.status).toBe(404)
+
+      // A body that is not JSON comes back as a download a browser will not
+      // render, whatever type the service gave it.
+      const page = await answered(
+        answer('<script>alert(1)</script>', { headers: html })
+      )
+      expect(page.status).toBe(200)
+      expect(page.headers.get('content-type')).toBe('application/octet-stream')
+      expect(page.headers.get('content-security-policy')).toContain(
+        "default-src 'none'"
+      )
+      expect(page.headers.get('x-content-type-options')).toBe('nosniff')
 
       // Its answer carries no rev or labeler header: those are for Bluesky's
       // own services to set.
