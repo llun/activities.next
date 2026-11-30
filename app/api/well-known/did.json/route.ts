@@ -53,7 +53,10 @@ export const OPTIONS = async (req: NextRequest): Promise<Response> => {
   if (!pdsDomain) {
     return withXrpcHsts(xrpcNotFoundResponse(), req)
   }
-  return withXrpcHsts(xrpcOptionsResponse(DID_DOC_ALLOW_METHODS), req)
+  return withXrpcHsts(
+    xrpcOptionsResponse(req.headers, DID_DOC_ALLOW_METHODS),
+    req
+  )
 }
 
 export const GET = traceApiRoute('wellKnownDidJson', (req: NextRequest) =>

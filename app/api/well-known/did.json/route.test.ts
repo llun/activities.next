@@ -135,12 +135,26 @@ describe('GET /.well-known/did.json', () => {
     )
 
     const optionsResponse = await OPTIONS(
-      makeRequest({ host: 'pds.social.example' }, 'OPTIONS')
+      makeRequest(
+        {
+          host: 'pds.social.example',
+          'access-control-request-headers': 'x-atproto-session-id'
+        },
+        'OPTIONS'
+      )
     )
     expect(optionsResponse.status).toBe(204)
     expect(optionsResponse.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(optionsResponse.headers.get('Access-Control-Allow-Methods')).toBe(
+      'GET, HEAD, OPTIONS'
+    )
+    expect(optionsResponse.headers.get('Access-Control-Allow-Headers')).toBe(
+      'x-atproto-session-id'
+    )
     expect(optionsResponse.headers.get('Cache-Control')).toBe('no-store')
-    expect(optionsResponse.headers.get('Vary')).toBe(XRPC_VARY_HEADER)
+    expect(optionsResponse.headers.get('Vary')).toBe(
+      `${XRPC_VARY_HEADER}, Access-Control-Request-Headers`
+    )
     expect(
       optionsResponse.headers.get(STRICT_TRANSPORT_SECURITY_HEADER.key)
     ).toBe(STRICT_TRANSPORT_SECURITY_HEADER.value)

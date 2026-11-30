@@ -89,7 +89,7 @@ export const OPTIONS = async (
   if (!getSingleNsid(segments)) {
     return withXrpcHsts(xrpcInvalidPathResponse(), req)
   }
-  return withXrpcHsts(xrpcOptionsResponse(), req)
+  return withXrpcHsts(xrpcOptionsResponse(req.headers), req)
 }
 
 export const GET = traceApiRoute<Params>(

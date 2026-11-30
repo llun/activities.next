@@ -8,6 +8,8 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { PdsError } from './errors'
 
 export const XRPC_CORS_ALLOW_METHODS = 'GET, POST, HEAD, OPTIONS'
+// What a preflight that names no request headers is allowed; one that names
+// some gets those back (`getPreflightAllowHeaders`).
 export const XRPC_CORS_ALLOW_HEADERS =
   'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
 export const XRPC_CORS_EXPOSE_HEADERS =
@@ -52,6 +54,31 @@ export const getSafePdsBlobContentHeaders = (
     contentType: 'application/octet-stream',
     contentDisposition: 'attachment'
   }
+}
+
+// RFC 9110 `token`, the only shape a header name has.
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+
+/**
+ * `Access-Control-Allow-Headers` for a preflight: the header names it asks for
+ * in `Access-Control-Request-Headers`, which is what the reference PDS's
+ * `cors()` answers. A fixed list cannot keep up: Bluesky's web app sends
+ * headers of its own (`x-atproto-session-id`, `x-atproto-bsky-topics`, …) and
+ * adds more over time, and one name missing here fails every call it makes.
+ * No answer allows credentials, so a request that needs this preflight never
+ * carries the browser's cookies, and a client outside a browser sends any
+ * header it likes anyway. A value that is not a list of header names gets
+ * `XRPC_CORS_ALLOW_HEADERS`.
+ */
+const getPreflightAllowHeaders = (requestHeaders: Headers): string => {
+  const names = (requestHeaders.get('access-control-request-headers') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+  return names.length > 0 &&
+    names.every((name) => HEADER_NAME_PATTERN.test(name))
+    ? names.join(', ')
+    : XRPC_CORS_ALLOW_HEADERS
 }
 
 const baseCorsHeaders = (): Headers =>
@@ -106,7 +133,13 @@ export const xrpcNotFoundResponse = (isHead = false): Response => {
   return new Response(body, { status: 404, headers })
 }
 
+/**
+ * The answer to a CORS preflight. `requestHeaders` are the preflight's own:
+ * the request headers it asks for are the ones allowed, so the answer varies
+ * on `Access-Control-Request-Headers` too.
+ */
 export const xrpcOptionsResponse = (
+  requestHeaders: Headers,
   allowMethods: string = XRPC_CORS_ALLOW_METHODS
 ): Response =>
   new Response(null, {
@@ -114,11 +147,14 @@ export const xrpcOptionsResponse = (
     headers: new Headers([
       ['Access-Control-Allow-Origin', '*'],
       ['Access-Control-Allow-Methods', allowMethods],
-      ['Access-Control-Allow-Headers', XRPC_CORS_ALLOW_HEADERS],
+      [
+        'Access-Control-Allow-Headers',
+        getPreflightAllowHeaders(requestHeaders)
+      ],
       ['Access-Control-Expose-Headers', XRPC_CORS_EXPOSE_HEADERS],
       ['Access-Control-Max-Age', '86400'],
       ['Cache-Control', 'no-store'],
-      ['Vary', XRPC_VARY_HEADER]
+      ['Vary', `${XRPC_VARY_HEADER}, Access-Control-Request-Headers`]
     ])
   })
 
