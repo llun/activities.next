@@ -1,4 +1,4 @@
-import { encodePolyline } from './polyline'
+import { decodePolyline, encodePolyline } from './polyline'
 
 describe('encodePolyline', () => {
   it('matches the canonical Google polyline example', () => {
@@ -22,7 +22,7 @@ describe('encodePolyline', () => {
       { lat: 52.37, lng: 4.9 },
       { lat: 52.36, lng: 4.91 }
     ]
-    const decoded = decodePolyline(encodePolyline(points))
+    const decoded = decodePolyline(encodePolyline(points)) ?? []
 
     expect(decoded).toHaveLength(points.length)
     decoded.forEach((point, index) => {
@@ -32,34 +32,51 @@ describe('encodePolyline', () => {
   })
 })
 
-// Minimal decoder kept local to the test to verify the encoder round-trips.
-const decodePolyline = (
-  encoded: string,
-  precision = 5
-): Array<{ lat: number; lng: number }> => {
-  const factor = 10 ** precision
-  const points: Array<{ lat: number; lng: number }> = []
-  let index = 0
-  let lat = 0
-  let lng = 0
+describe('decodePolyline', () => {
+  it.each([5, 6])('round-trips at precision %i', (precision) => {
+    const points = [
+      { lat: -33.868819, lng: 151.209296 },
+      { lat: 40.7128, lng: -74.006 },
+      { lat: -0.000001, lng: -179.999999 },
+      { lat: 90, lng: 180 }
+    ]
+    const decoded = decodePolyline(encodePolyline(points, precision), precision)
 
-  const readValue = () => {
-    let shift = 0
-    let result = 0
-    let byte: number
-    do {
-      byte = encoded.charCodeAt(index++) - 63
-      result |= (byte & 0x1f) << shift
-      shift += 5
-    } while (byte >= 0x20)
-    return result & 1 ? ~(result >> 1) : result >> 1
-  }
+    expect(decoded).toHaveLength(points.length)
+    decoded?.forEach((point, index) => {
+      expect(point.lat).toBeCloseTo(points[index].lat, precision)
+      expect(point.lng).toBeCloseTo(points[index].lng, precision)
+    })
+  })
 
-  while (index < encoded.length) {
-    lat += readValue()
-    lng += readValue()
-    points.push({ lat: lat / factor, lng: lng / factor })
-  }
+  it('decodes an empty string to no points', () => {
+    expect(decodePolyline('')).toEqual([])
+  })
 
-  return points
-}
+  it.each([
+    { description: 'a character below the alphabet', input: '_p~iF ~ps|U' },
+    { description: 'a character above the alphabet', input: '_p~iF\u007fps' },
+    { description: 'a string ending mid-number', input: '_p~iF~ps|' },
+    { description: 'a latitude without a longitude', input: '_p~iF' },
+    {
+      description: 'a latitude off the globe',
+      input: encodePolyline([{ lat: 91, lng: 0 }])
+    },
+    {
+      description: 'a longitude off the globe',
+      input: encodePolyline([{ lat: 0, lng: 181 }])
+    }
+  ])('returns null for $description', ({ input }) => {
+    expect(decodePolyline(input)).toBeNull()
+  })
+
+  it('returns null when there are more points than maxPoints', () => {
+    const encoded = encodePolyline([
+      { lat: 1, lng: 1 },
+      { lat: 2, lng: 2 },
+      { lat: 3, lng: 3 }
+    ])
+    expect(decodePolyline(encoded, 5, 3)).toHaveLength(3)
+    expect(decodePolyline(encoded, 5, 2)).toBeNull()
+  })
+})

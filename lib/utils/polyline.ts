@@ -49,3 +49,57 @@ export const encodePolyline = (points: LatLng[], precision = 5): string => {
 
   return result
 }
+
+/**
+ * Inverse of {@link encodePolyline}. Returns null for malformed input (a
+ * character outside the polyline alphabet, a truncated number or a latitude
+ * without a longitude, a coordinate off the globe, or more than `maxPoints`
+ * points). An empty string decodes to no points.
+ */
+export const decodePolyline = (
+  encoded: string,
+  precision = 5,
+  maxPoints = Infinity
+): LatLng[] | null => {
+  const factor = 10 ** precision
+  const points: LatLng[] = []
+  let index = 0
+  let lat = 0
+  let lng = 0
+
+  const readValue = (): number | null => {
+    let shift = 0
+    let result = 0
+    let byte: number
+    do {
+      if (index >= encoded.length || shift > 30) return null
+      const code = encoded.charCodeAt(index++)
+      if (code < 63 || code > 126) return null
+      byte = code - 63
+      result |= (byte & 0x1f) << shift
+      shift += 5
+    } while (byte >= 0x20)
+    return result & 1 ? ~(result >> 1) : result >> 1
+  }
+
+  while (index < encoded.length) {
+    const dLat = readValue()
+    const dLng = readValue()
+    if (dLat === null || dLng === null) return null
+    lat += dLat
+    lng += dLng
+    const point = { lat: lat / factor, lng: lng / factor }
+    if (
+      point.lat < -90 ||
+      point.lat > 90 ||
+      point.lng < -180 ||
+      point.lng > 180 ||
+      points.length >= maxPoints
+    ) {
+      return null
+    }
+    points.push(point)
+  }
+
+  return points
+}
