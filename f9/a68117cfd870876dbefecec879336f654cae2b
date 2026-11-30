@@ -1,0 +1,43 @@
+app/(timeline)/[actor]/ActorTimelines.test.tsx
+  s_82eda2e1e706f6::t_c13b27902033a0 55-60
+app/(timeline)/[actor]/ActorTimelines.pinned.test.tsx
+  s_82eda2e1e706f6::t_c13b27902033a0 48-53
+app/(timeline)/[actor]/(profile)/page.network.test.tsx
+  s_82eda2e1e706f6::t_c17412facf7e11 235-242
+lib/components/section-nav-select.tsx
+  s_82eda2e1e706f6::t_1fdff7a756a875 86
+lib/components/section-nav-select.test.tsx
+  s_82eda2e1e706f6::t_1aebba8c347f87 214-216
+  s_82eda2e1e706f6::t_c17412facf7e11 13-28,149-153,213
+app/(timeline)/[actor]/ActorTimelines.selfThreads.test.tsx
+  s_82eda2e1e706f6::t_c13b27902033a0 99-104
+  s_82eda2e1e706f6::t_09e68187216e1e 25-26
+app/(timeline)/[actor]/ActorTimelines.tabs.test.tsx
+  s_82eda2e1e706f6::t_c13b27902033a0 45-50
+docs/architecture.md
+  s_82eda2e1e706f6::t_1aebba8c347f87 1643,1715,1717,1813,2556-2562
+app/(timeline)/[actor]/ActorTimelines.tsx
+  s_82eda2e1e706f6::t_1fdff7a756a875 12,55-56,188-192,196-198,363-382
+app/(timeline)/[actor]/ActorTimelines.network.test.tsx
+  s_82eda2e1e706f6::t_b66dd655edee00 218-219
+  s_82eda2e1e706f6::t_cb705ab4e5afbf 33-42,64-84,91-95,108-109,118,140-142,145,148,152,155-156,159,163-203,207,217,221-223,226,228-235
+  s_82eda2e1e706f6::t_1aebba8c347f87 85-90
+docs/mastodon-api-compatibility.md
+  s_82eda2e1e706f6::t_1aebba8c347f87 1408,1429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9a68117cfd870876dbefecec879336f654cae2b",
+  "prompts": {},
+  "sessions": {
+    "s_82eda2e1e706f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed5a607a-2e95-452f-975a-c7d5760e8683",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
