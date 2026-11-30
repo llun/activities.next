@@ -260,6 +260,8 @@ describe('SectionNavSelect', () => {
 
       expect(trigger().className).not.toMatch(/max-sm:/)
       expect(trigger().innerHTML).not.toMatch(/sr-only/)
+      // Outside a header it keeps the outline button's own border in dark.
+      expect(trigger()).not.toHaveClass('dark:border-border')
     })
   })
 
