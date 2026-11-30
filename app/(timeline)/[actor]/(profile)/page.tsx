@@ -24,6 +24,7 @@ import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolve
 import { getActorEmojiTags } from '@/lib/actions/utils'
 import { getUrl } from '@/lib/activities/note'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import { MobileNavigationTrigger } from '@/lib/components/layout/mobile-navigation-trigger'
 import { FeaturedTagsBlock } from '@/lib/components/profile/FeaturedTagsBlock'
 import {
@@ -32,7 +33,6 @@ import {
 } from '@/lib/components/profile/ProfileHeaderBlock'
 import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
-import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
@@ -291,6 +291,12 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
   // multi-domain instance — and spelled the way the follower and following
   // links below and the relationship actions' `targetHandle` already are.
   const profileHandle = `@${person.preferredUsername}@${actorDomain}`
+  // A Bluesky profile's own header shows the short handle: the mark before it
+  // names the network the `@bsky.app` suffix would repeat.
+  const isBlueskyProfile = isBlueskyId(person.id)
+  const headerHandle = isBlueskyProfile
+    ? `@${person.preferredUsername}`
+    : profileHandle
 
   // Surface the account's featured hashtags inside the profile card. Only local
   // actors have stored featured tags; remote profiles resolve to an empty list,
@@ -487,14 +493,10 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
                 className="inline-flex max-w-full items-center gap-1 hover:underline hover:text-foreground"
                 title="Open profile page"
               >
-                <span className="min-w-0 truncate">{profileHandle}</span>
+                {isBlueskyProfile ? <BlueskyMark /> : null}
+                <span className="min-w-0 truncate">{headerHandle}</span>
                 <ExternalLink className="size-3.5 shrink-0" />
               </a>
-              {isBlueskyId(person.id) ? (
-                <Badge tone="gray" className="ml-2 align-middle">
-                  Bluesky
-                </Badge>
-              ) : null}
               {mergedBluesky ? (
                 <Link
                   href={`${profilePath}?network=bluesky`}
