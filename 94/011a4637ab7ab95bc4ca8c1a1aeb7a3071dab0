@@ -1,0 +1,21 @@
+lib/components/fitness/PlannedRouteMap.test.tsx
+  s_df513914f9b8f7::t_d4dc98303b3ea2 366-390
+lib/components/fitness/PlannedRouteMap.tsx
+  s_df513914f9b8f7::t_5d520ce67077f2 40,144,306-308,312,322-324,326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94011a4637ab7ab95bc4ca8c1a1aeb7a3071dab0",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

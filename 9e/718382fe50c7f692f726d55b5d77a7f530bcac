@@ -1,0 +1,23 @@
+app/(timeline)/fitness/routes/[id]/edit/page.tsx
+  s_df513914f9b8f7::t_6e695f80eccf0d 10,36-42
+app/(timeline)/fitness/routes/[id]/page.test.tsx
+  s_df513914f9b8f7::t_48a3817eb9b7f4 36,39,74,99,150-166
+app/(timeline)/fitness/routes/[id]/page.tsx
+  s_df513914f9b8f7::t_e34ac97a2edfc3 11,37-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e718382fe50c7f692f726d55b5d77a7f530bcac",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

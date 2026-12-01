@@ -1,0 +1,21 @@
+app/u/routes/[token]/sharedRouteView.test.ts
+  s_df513914f9b8f7::t_2b839b784d0282 54,85-96
+app/u/routes/[token]/sharedRouteView.ts
+  s_df513914f9b8f7::t_e9c1a7dac40b0e 26-30,63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb004f4ff014fdec78527abe9367eb12477f4a68",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
