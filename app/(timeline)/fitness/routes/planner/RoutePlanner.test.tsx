@@ -140,6 +140,16 @@ describe('RoutePlanner', () => {
     ])
   })
 
+  it('shows the estimate in hours and minutes, as the route pages do', async () => {
+    answerDirections()
+    renderPlanner()
+    await tap(A)
+    await tap(B)
+
+    expect(screen.getByText(/^\d+h(\s\d+m)?$|^\d+m$/)).toBeInTheDocument()
+    expect(screen.queryByText(/^\d+:\d{2}(:\d{2})?$/)).toBeNull()
+  })
+
   it('inserts a point where the line is tapped without asking again', async () => {
     answerDirections()
     renderPlanner()

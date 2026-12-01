@@ -72,6 +72,7 @@ import {
   encodeLeg,
   getPointsDistanceMeters
 } from '@/lib/fitness/plannedRoute/geometry'
+import { formatPlannedRouteSeconds } from '@/lib/fitness/plannedRoute/summary'
 import {
   PlannedRouteDocument,
   PlannedRouteSport,
@@ -79,7 +80,6 @@ import {
 } from '@/lib/fitness/plannedRoute/types'
 import {
   formatFitnessDistance,
-  formatFitnessDuration,
   formatFitnessElevation
 } from '@/lib/utils/fitness'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
@@ -490,11 +490,7 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
           <StatCell
             label="Est. moving time"
             icon={Clock}
-            value={
-              totals.seconds === null
-                ? null
-                : formatFitnessDuration(totals.seconds)
-            }
+            value={formatPlannedRouteSeconds(totals.seconds)}
           />
         </StatStrip>
         <PlannedRouteElevationChart
