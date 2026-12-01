@@ -62,7 +62,6 @@ describe('OfflineSubmitButtons', () => {
           onQueue={onQueue}
         />
         <OfflineSubmitCaption
-          state="offline"
           hasPoll={false}
           queueDisabledReason={REASON}
           reasonId="reason"
@@ -99,30 +98,20 @@ describe('OfflineSubmitButtons', () => {
 })
 
 describe('OfflineSubmitCaption', () => {
-  it('says the app is offline and that queued posts go out while it is open', () => {
-    render(<OfflineSubmitCaption state="offline" hasPoll={false} />)
+  it('says queued posts go out while the app is open, leaving "offline" to the status strip', () => {
+    render(<OfflineSubmitCaption hasPoll={false} />)
 
     expect(
       screen.getByText(
-        "You're offline. Posts you choose to send will go out when you're back online, while this app is open."
+        "Posts you choose to send will go out when you're back online, while this app is open."
       )
     ).toBeInTheDocument()
-  })
-
-  it('says the server cannot be reached when the state is unreachable', () => {
-    render(<OfflineSubmitCaption state="unreachable" hasPoll={false} />)
-
-    expect(
-      screen.getByText(
-        "Can't reach the server. Posts you choose to send will go out when you're back online, while this app is open."
-      )
-    ).toBeInTheDocument()
+    expect(screen.queryByText(/You're offline|Can't reach/)).toBeNull()
   })
 
   it('shows the reason the queue is unavailable', () => {
     render(
       <OfflineSubmitCaption
-        state="offline"
         hasPoll={false}
         queueDisabledReason={REASON}
         reasonId="reason"

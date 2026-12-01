@@ -224,22 +224,24 @@ describe('PostBox offline hand-off', () => {
       expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
     })
 
-    it.each([
-      ['unreachable', "Can't reach the server."],
-      ['offline', "You're offline."]
-    ])('swaps Post for the split while %s', async (state, caption) => {
-      if (state === 'offline') {
-        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    it.each([['unreachable'], ['offline']])(
+      'swaps Post for the split while %s',
+      async (state) => {
+        if (state === 'offline') {
+          vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+        }
+        render(composer())
+
+        await goOffline()
+
+        expect(screen.queryByRole('button', { name: 'Post' })).toBeNull()
+        expect(saveDraftButton()).toBeInTheDocument()
+        expect(queueButton()).toBeInTheDocument()
+        expect(
+          screen.getByText(/Posts you choose to send will go out/)
+        ).toBeInTheDocument()
       }
-      render(composer())
-
-      await goOffline()
-
-      expect(screen.queryByRole('button', { name: 'Post' })).toBeNull()
-      expect(saveDraftButton()).toBeInTheDocument()
-      expect(queueButton()).toBeInTheDocument()
-      expect(screen.getByText(new RegExp(caption))).toBeInTheDocument()
-    })
+    )
 
     it('goes back to Post when the connection returns', async () => {
       render(composer())

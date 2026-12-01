@@ -13,6 +13,7 @@ import {
 
 import { type GetTimelineResult, getTimeline } from '@/lib/client'
 import { clearAllOfflineData, getOfflineTimeline } from '@/lib/client/offline'
+import { useSavedFeedUpdatedAt } from '@/lib/components/connection/headerSlot'
 import { Timeline } from '@/lib/services/timelines/types'
 import { createDeferred } from '@/lib/testing/deferred'
 import { Attachment } from '@/lib/types/domain/attachment'
@@ -2671,7 +2672,7 @@ describe('MainPageTimeline', () => {
       )
     })
 
-    it('uses the held page fetch time in the offline freshness line when tapped', async () => {
+    it("hands the held page's fetch time to the status strip when tapped", async () => {
       vi.useFakeTimers({ now: FIXED_CURRENT_TIME })
       const current = createStatus(
         'https://activities.local/users/llun/s/current'
@@ -2679,17 +2680,24 @@ describe('MainPageTimeline', () => {
       const held = createStatus('https://activities.local/users/llun/s/held')
       const deferred = createDeferred<GetTimelineResult>()
       vi.mocked(getTimeline).mockReturnValueOnce(deferred.promise)
-      const { rerender } = render(
-        <MainPageTimeline
-          host="activities.local"
-          currentTime={FIXED_CURRENT_TIME}
-          profile={profile}
-          isMediaUploadEnabled={false}
-          statuses={[current]}
-          initialLastRefreshedAt={FIXED_CURRENT_TIME - 5 * 60 * 1000}
-          refreshOnMount
-        />
+      const SavedAtProbe = () => (
+        <span data-testid="saved-at">{String(useSavedFeedUpdatedAt())}</span>
       )
+      const timeline = (currentTime: number) => (
+        <>
+          <MainPageTimeline
+            host="activities.local"
+            currentTime={currentTime}
+            profile={profile}
+            isMediaUploadEnabled={false}
+            statuses={[current]}
+            initialLastRefreshedAt={FIXED_CURRENT_TIME - 5 * 60 * 1000}
+            refreshOnMount
+          />
+          <SavedAtProbe />
+        </>
+      )
+      const { rerender } = render(timeline(FIXED_CURRENT_TIME))
       fireEvent.scroll(window)
       await act(async () => {
         deferred.resolve({
@@ -2703,20 +2711,13 @@ describe('MainPageTimeline', () => {
       await screen.findByRole('button', { name: '1 new post' })
       await simulateOffline()
       await act(async () => vi.advanceTimersByTimeAsync(60_000))
-      rerender(
-        <MainPageTimeline
-          host="activities.local"
-          currentTime={FIXED_CURRENT_TIME + 60_000}
-          profile={profile}
-          isMediaUploadEnabled={false}
-          statuses={[current]}
-          initialLastRefreshedAt={FIXED_CURRENT_TIME - 5 * 60 * 1000}
-          refreshOnMount
-        />
-      )
+      rerender(timeline(FIXED_CURRENT_TIME + 60_000))
       fireEvent.click(screen.getByRole('button', { name: '1 new post' }))
       expect(await screen.findByTestId(`post-${held.id}`)).toBeInTheDocument()
-      expect(screen.getByText('Updated 1m ago')).toBeInTheDocument()
+      // The strip turns this into "updated 1m ago".
+      expect(screen.getByTestId('saved-at')).toHaveTextContent(
+        String(FIXED_CURRENT_TIME)
+      )
       vi.useRealTimers()
     })
 

@@ -710,7 +710,7 @@ export const GalleryAllMediaView: FC<Props> = ({
             onSelectDay={day.selectDay}
             onDeselectDay={day.deselectDay}
             surface="page"
-            className="top-[calc(56px+env(safe-area-inset-top,0px)+var(--status-strip-h,0px))] md:top-[79px]"
+            className="top-[calc(56px+env(safe-area-inset-top,0px)+var(--status-strip-h,0px))] md:top-[calc(79px+var(--status-strip-h,0px))]"
           />
         )
       })),

@@ -32,6 +32,7 @@ import {
   getStatusIfReadable,
   reconcileCachedStatuses
 } from '@/lib/client/statuses'
+import { useSavedFeedUpdatedAt } from '@/lib/components/connection/headerSlot'
 import { Timeline } from '@/lib/services/timelines/types'
 import { createDeferred } from '@/lib/testing/deferred'
 import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
@@ -1594,34 +1595,44 @@ describe('MainPageTimeline', () => {
       })
     })
 
-    it('shows the "Updated …" freshness line only while not online, with no status pill of its own', async () => {
+    it("hands the saved posts' age to the status strip, with no line or status pill of its own", async () => {
       const post1 = createStatus('https://activities.local/users/llun/s/1')
-
-      render(
-        <MainPageTimeline
-          host="activities.local"
-          currentTime={FIXED_CURRENT_TIME}
-          profile={profile}
-          isMediaUploadEnabled={false}
-          statuses={[post1]}
-          initialLastRefreshedAt={FIXED_CURRENT_TIME - 2 * 60 * 1000}
-        />
+      const savedAt = FIXED_CURRENT_TIME - 2 * 60 * 1000
+      const SavedAtProbe = () => (
+        <span data-testid="saved-at">{String(useSavedFeedUpdatedAt())}</span>
       )
 
+      const { unmount } = render(
+        <>
+          <MainPageTimeline
+            host="activities.local"
+            currentTime={FIXED_CURRENT_TIME}
+            profile={profile}
+            isMediaUploadEnabled={false}
+            statuses={[post1]}
+            initialLastRefreshedAt={savedAt}
+          />
+          <SavedAtProbe />
+        </>
+      )
+
+      expect(screen.getByTestId('saved-at')).toHaveTextContent(String(savedAt))
       expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 
       await simulateOffline()
-      expect(screen.getByText('Updated 2m ago')).toBeInTheDocument()
+      // The strip says "Showing saved posts · updated 2m ago" itself.
+      expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
       // The connection bar and strip own the announcement; the timeline adds
       // no live region of its own.
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
       expect(screen.queryByText(/Offline/)).not.toBeInTheDocument()
 
-      await simulateBackOnline()
-      expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
+      unmount()
+      render(<SavedAtProbe />)
+      expect(screen.getByTestId('saved-at')).toHaveTextContent('null')
     })
 
-    it('shows the freshness line when the server is unreachable too', async () => {
+    it('shows no "Updated …" line when the server is unreachable either: the strip carries the age', async () => {
       render(
         <MainPageTimeline
           host="activities.local"
@@ -1635,7 +1646,7 @@ describe('MainPageTimeline', () => {
 
       await simulateServerUnreachable()
 
-      expect(screen.getByText('Updated 2m ago')).toBeInTheDocument()
+      expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
     })
 
     it('hands a failed load-more to the connection store, so a network error triggers a probe', async () => {

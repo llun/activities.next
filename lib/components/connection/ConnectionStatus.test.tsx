@@ -16,8 +16,10 @@ import type { SendQueueStatus } from '@/lib/components/drafts/DraftsProvider'
 import {
   ConnectionAnnouncer,
   ConnectionStatusBar,
+  ConnectionStatusHeaderStrip,
   ConnectionStatusStrip
 } from './ConnectionStatus'
+import { setSavedFeedUpdatedAt } from './headerSlot'
 
 vi.mock('@/lib/client/health', () => ({ checkServerHealth: vi.fn() }))
 
@@ -30,6 +32,18 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
 }))
 
 const mockHealth = vi.mocked(checkServerHealth)
+
+// The detail splits its timings and counts into monospace spans, so match the
+// whole detail by its text content rather than one text node.
+const isDetail =
+  (text: string | RegExp) => (_content: string, element: Element | null) =>
+    element?.hasAttribute('data-slot-detail') === true &&
+    (typeof text === 'string'
+      ? element.textContent === text
+      : text.test(element.textContent ?? ''))
+const getDetail = (text: string | RegExp) => screen.getByText(isDetail(text))
+const getAllDetails = (text: string | RegExp) =>
+  screen.getAllByText(isDetail(text))
 
 describe('ConnectionAnnouncer', () => {
   beforeEach(() => {
@@ -165,7 +179,7 @@ describe('ConnectionStatusBar and ConnectionStatusStrip', () => {
     await goUnreachable()
 
     expect(screen.getAllByText(`Can't reach ${host}.`)).toHaveLength(2)
-    expect(screen.getAllByText(/Trying again in \d+ s/)).toHaveLength(2)
+    expect(getAllDetails(/Trying again in \d+ s/)).toHaveLength(2)
     expect(
       container.querySelectorAll('svg.lucide-triangle-alert')
     ).toHaveLength(2)
@@ -192,14 +206,14 @@ describe('ConnectionStatusBar and ConnectionStatusStrip', () => {
     render(<ConnectionStatusBar />)
     await goUnreachable()
 
-    const countdown = screen.getByText('Trying again in 5 s')
+    const countdown = getDetail('Trying again in 5 s')
     expect(countdown).toHaveAttribute('aria-hidden', 'true')
     expect(countdown).toHaveClass('tabular-nums')
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000)
     })
-    expect(screen.getByText('Trying again in 3 s')).toBeInTheDocument()
+    expect(getDetail('Trying again in 3 s')).toBeInTheDocument()
   })
 
   it('never add a second live region: only the announcer is a status or alert', async () => {
@@ -226,9 +240,9 @@ describe('ConnectionStatusBar and ConnectionStatusStrip', () => {
     )
     await goUnreachable()
 
-    expect(container.querySelector('[data-slot="alert"]')).toHaveClass(
-      'max-md:hidden'
-    )
+    expect(
+      container.querySelector('[data-connection-fallback-strip]')
+    ).toHaveClass('max-md:hidden', 'sticky', 'top-0', 'bg-info-surface')
     const strip = container.querySelector('[data-connection-strip]')
     expect(strip).toHaveClass('md:hidden', 'sticky', 'bg-info-surface')
   })
@@ -294,6 +308,145 @@ describe('ConnectionStatusBar and ConnectionStatusStrip', () => {
   })
 })
 
+describe('ConnectionStatusHeaderStrip', () => {
+  const goOffline = async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    mockHealth.mockRejectedValue(new TypeError('Failed to fetch'))
+    await act(async () => {
+      await probeNow()
+    })
+  }
+
+  beforeEach(() => {
+    resetConnectionForTesting()
+    mockHealth.mockReset()
+    mockPathname = '/notifications'
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    setSavedFeedUpdatedAt(null)
+    resetConnectionForTesting()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('takes over from the layout card while a header carries it, and gives it back when the header goes', async () => {
+    const { container, rerender } = render(
+      <>
+        <ConnectionStatusBar />
+        <ConnectionStatusHeaderStrip />
+      </>
+    )
+    await goOffline()
+
+    expect(screen.getAllByText("You're offline.")).toHaveLength(1)
+    expect(
+      container.querySelector('[data-connection-fallback-strip]')
+    ).toBeNull()
+    const strip = container.querySelector('[data-connection-header-strip]')
+    expect(strip).toHaveClass('max-md:hidden', 'border-t', 'bg-info-surface')
+    // Purely visual: the announcer is the one live region.
+    expect(screen.queryByRole('status')).toBeNull()
+
+    rerender(<ConnectionStatusBar />)
+    expect(
+      container.querySelector('[data-connection-fallback-strip]')
+    ).not.toBeNull()
+  })
+
+  it("puts the saved posts' age on the same line on Home", async () => {
+    mockPathname = '/'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    render(<ConnectionStatusHeaderStrip />)
+    await goOffline()
+
+    expect(
+      getDetail('Showing saved posts · updated 5m ago')
+    ).toBeInTheDocument()
+  })
+
+  it("follows the countdown with the saved posts' age on Home when the server cannot be reached", async () => {
+    vi.useFakeTimers()
+    mockPathname = '/'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    render(<ConnectionStatusHeaderStrip />)
+    mockHealth.mockResolvedValue(false)
+    await act(async () => {
+      await probeNow()
+    })
+
+    expect(
+      getDetail('Trying again in 5 s · updated 5m ago')
+    ).toBeInTheDocument()
+  })
+
+  it('sets the numbers in monospace and the words around them in the text face', async () => {
+    mockPathname = '/'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    render(<ConnectionStatusHeaderStrip />)
+    await goOffline()
+
+    const detail = getDetail('Showing saved posts · updated 5m ago')
+    expect(detail).not.toHaveClass('font-mono')
+    expect(
+      Array.from(
+        detail.querySelectorAll('.font-mono'),
+        (span) => span.textContent
+      )
+    ).toEqual(['5m'])
+  })
+
+  it('offers Retry when the server cannot be reached', async () => {
+    render(<ConnectionStatusHeaderStrip />)
+    mockHealth.mockResolvedValue(false)
+    await act(async () => {
+      await probeNow()
+    })
+
+    expect(
+      screen.getByText(`Can't reach ${window.location.host}.`)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('never lets the hidden strip wipe the height the visible one wrote', async () => {
+    const reports: Array<() => void> = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          reports.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        // Desktop width: the phone strip is `md:hidden`.
+        const height = this.hasAttribute('data-connection-header-strip')
+          ? 44
+          : 0
+        return { height } as DOMRect
+      }
+    )
+    const root = document.documentElement
+    render(
+      <>
+        <ConnectionStatusStrip />
+        <ConnectionStatusHeaderStrip />
+      </>
+    )
+    await goOffline()
+
+    act(() => reports.forEach((report) => report()))
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('44px')
+  })
+})
+
 describe('the send queue in the status slot', () => {
   const pause = vi.fn()
   const setQueue = (patch: Partial<SendQueueStatus>) => {
@@ -334,7 +487,7 @@ describe('the send queue in the status slot', () => {
     const { container } = render(<ConnectionStatusBar />)
 
     expect(screen.getByText('Back online')).toBeInTheDocument()
-    const detail = screen.getByText('Sending 2 of 5 posts')
+    const detail = getDetail('Sending 2 of 5 posts')
     expect(detail).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute(
@@ -374,7 +527,9 @@ describe('the send queue in the status slot', () => {
     expect(screen.getAllByText("Couldn't pause sending.")).toHaveLength(3)
     expect(screen.getAllByRole('button', { name: 'Pause' })).toHaveLength(2)
     // Drawn as a failure: error tone, and no spinner implying progress.
-    expect(document.querySelector('[data-tone="error"]')).not.toBeNull()
+    expect(
+      document.querySelector('[data-connection-fallback-strip]')
+    ).toHaveClass('bg-destructive-surface')
     expect(document.querySelector('[data-connection-strip]')).toHaveClass(
       'bg-destructive-surface'
     )
@@ -425,7 +580,7 @@ describe('the send queue in the status slot', () => {
 
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Review' })).toBeInTheDocument()
-    expect(screen.getByText('Sending 1 of 3 posts')).toHaveAttribute(
+    expect(getDetail('Sending 1 of 3 posts')).toHaveAttribute(
       'aria-hidden',
       'true'
     )
