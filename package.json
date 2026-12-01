@@ -60,7 +60,7 @@
     "@atproto/crypto": "^0.5.7",
     "@atproto/lex-cbor": "^0.1.10",
     "@atproto/lex-data": "^0.1.10",
-    "@atproto/lex-json": "^0.1.9",
+    "@atproto/lex-json": "^0.1.11",
     "@atproto/oauth-client-node": "^0.5.17",
     "@atproto/repo": "^0.11.5",
     "@atproto/syntax": "^0.7.7",
