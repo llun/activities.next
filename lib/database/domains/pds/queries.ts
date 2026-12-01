@@ -1946,8 +1946,8 @@ export const rotatePdsSessionRefresh = async (
       .executeTakeFirst()
     if (Number(result.numUpdatedRows) === 0) return false
     if (slot?.previousRefreshJti && slot.previousRefreshGraceExpiresAt) {
-      // Only a rotation moves the slot, and it also replaced `expectedJti`,
-      // so the slot's token was replaced by `expectedJti`.
+      // Only a rotation fills the slot, and it made `expectedJti` current, so
+      // `expectedJti` is the token that replaced the slot's.
       await trx
         .insertInto('pds_session_refresh_tokens')
         .values({

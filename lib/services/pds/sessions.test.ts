@@ -497,6 +497,12 @@ describe('PDS app sessions', () => {
     // A tab still holding R2 gets R3, the token that replaced it.
     const tab = await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
     expect(decodePart(tab.refreshJwt, 1).jti).toBe('old-release-r3')
+    // R2 keeps its own grace from the previous release's rotation, no more.
+    vi.setSystemTime(start + 60 * 1000 + PDS_REFRESH_GRACE_MS + 1)
+    await expectCode(
+      refreshPdsSession(database, r2.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
 
     // A slot naming a token with no grace answers nothing.
     await testDb.db
@@ -513,6 +519,22 @@ describe('PDS app sessions', () => {
         jti: 'no-grace'
       })
     ).resolves.toBeNull()
+    // ... and a rotation does not carry it over.
+    await expect(
+      database.rotatePdsSessionRefresh({
+        id: tokens.sid,
+        expectedJti: 'new-release-r4',
+        nextJti: 'new-release-r5',
+        graceExpiresAt: Date.now() + PDS_REFRESH_GRACE_MS,
+        expiresAt: Date.now() + PDS_REFRESH_TOKEN_TTL_SECONDS * 1000
+      })
+    ).resolves.toBe(true)
+    const carried = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('jti', '=', 'no-grace')
+      .execute()
+    expect(carried).toEqual([])
   })
 
   it('answers a replaced token at exactly the end of its grace, and refuses it a millisecond later', async () => {

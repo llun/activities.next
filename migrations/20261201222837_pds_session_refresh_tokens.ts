@@ -9,9 +9,9 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 //   refused and the session goes on. Rows go with their session (on delete
 //   cascade) and expired ones are tidied on each rotation.
 // - `pds_sessions.previousRefreshJti` / `previousRefreshGraceExpiresAt` are
-//   copied into the new table and kept: this release still writes them (and
-//   no longer reads them), so the previous release keeps refreshing while a
-//   deploy rolls out, and `down` needs only drop the new table.
+//   copied into the new table and kept: while a deploy rolls out this release
+//   still writes them, and reads them for a token the previous release
+//   replaced, so `down` needs only drop the new table.
 //
 // `up` is safe to run twice: the copy skips jtis already present.
 
