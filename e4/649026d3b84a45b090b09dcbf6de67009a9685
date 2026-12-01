@@ -1,0 +1,55 @@
+lib/utils/polyline.test.ts
+  s_df513914f9b8f7::t_deea4096020890 1,89-106
+  s_df513914f9b8f7::t_4fbbc30f23ba41 107-108
+lib/fitness/plannedRoute/elevation.ts
+  s_df513914f9b8f7::t_1539762e146e2b 16-17,88-93,95
+lib/services/fitness-planned-routes/requests.ts
+  s_df513914f9b8f7::t_1539762e146e2b 12,24,52-54,65,97
+lib/services/fitness-planned-routes/valhalla.ts
+  s_df513914f9b8f7::t_1539762e146e2b 5-8,26,116-120,127-130,150,232-236,257-259,265,282-287,289-290,292-295,297-309,311-313
+  s_df513914f9b8f7::t_a772e75c249370 4
+lib/fitness/plannedRoute/elevation.test.ts
+  s_df513914f9b8f7::t_deea4096020890 104-122
+app/api/v1/fitness/routes/route.ts
+  s_df513914f9b8f7::t_f077acf193f29f 28-29,35-36,38-44
+lib/utils/polyline.ts
+  s_df513914f9b8f7::t_1539762e146e2b 106-118
+docs/fitness-file-storage.md
+  s_df513914f9b8f7::t_deea4096020890 325,394
+lib/database/domains/fitnessPlannedRoute/fitnessPlannedRoute.test.ts
+  s_df513914f9b8f7::t_ccdcf2d1bff4ad 189-193,201,207-209,214
+  s_df513914f9b8f7::t_deea4096020890 14-15,174-187,432-449
+  s_df513914f9b8f7::t_88d1125e23b791 194-200,202-206,210-213,215-218
+  s_df513914f9b8f7::t_94d63d880581f4 188,450-451
+lib/services/fitness-planned-routes/requests.test.ts
+  s_df513914f9b8f7::t_deea4096020890 63-91,292-305
+  s_df513914f9b8f7::t_4ad0c148dfdd7c 306
+lib/services/fitness-planned-routes/valhalla.test.ts
+  s_df513914f9b8f7::t_cbcd5bf9e6c4ec 337,454-477
+  s_df513914f9b8f7::t_deea4096020890 171,240-284,326-336
+  s_df513914f9b8f7::t_c0f087bdd85630 338,453
+lib/database/domains/fitnessPlannedRoute/types.ts
+  s_df513914f9b8f7::t_f077acf193f29f 40-43
+app/api/v1/fitness/routes/route.test.ts
+  s_df513914f9b8f7::t_ccdcf2d1bff4ad 116-121
+  s_df513914f9b8f7::t_88d1125e23b791 28,73,114-115,146,173,187,190-191,197-202
+lib/database/domains/fitnessPlannedRoute/queries.ts
+  s_df513914f9b8f7::t_1539762e146e2b 193-195
+  s_df513914f9b8f7::t_f077acf193f29f 12,14,204-229,232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4649026d3b84a45b090b09dcbf6de67009a9685",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
