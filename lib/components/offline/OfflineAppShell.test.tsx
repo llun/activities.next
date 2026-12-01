@@ -97,22 +97,31 @@ vi.mock('@/lib/components/layout/mobile-nav', () => ({
   )
 }))
 
-vi.mock('@/app/(timeline)/MainPageTimeline', () => ({
-  MainPageTimeline: (props: any) => (
-    <div
-      data-testid="main-timeline"
-      data-network-menu={String(Boolean(props.hasNetworkMenu))}
-      data-network={props.network ?? 'all'}
-      data-statuses={props.statuses.length}
-      data-segments={props.initialSegments?.length ?? 0}
-    >
-      <span>Timeline for {props.profile?.username}</span>
-      {props.composerNotice}
-      {props.emptyState}
-      <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
-    </div>
-  )
-}))
+vi.mock('@/app/(timeline)/MainPageTimeline', async () => {
+  const { useState } = await import('react')
+  let mounts = 0
+  const MainPageTimeline = (props: any) => {
+    // Counts mounts, so a remount (a new `key`) shows as a new instance.
+    const [instance] = useState(() => ++mounts)
+    return (
+      <div
+        data-testid="main-timeline"
+        data-instance={instance}
+        data-network-menu={String(Boolean(props.hasNetworkMenu))}
+        data-network={props.network ?? 'all'}
+        data-statuses={props.statuses.length}
+        data-segments={props.initialSegments?.length ?? 0}
+        data-first-status={props.statuses[0]?.text ?? ''}
+      >
+        <span>Timeline for {props.profile?.username}</span>
+        {props.composerNotice}
+        {props.emptyState}
+        <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
+      </div>
+    )
+  }
+  return { MainPageTimeline }
+})
 
 vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   ConnectionAnnouncer: () => <div data-testid="connection-announcer" />,
@@ -349,7 +358,29 @@ describe('OfflineAppShell', () => {
     )
   })
 
-  it('hands the network `?network=` names to the timeline without the mixed feed, for an actor with a linked Bluesky account', async () => {
+  // The device's offline caches, by timeline key (`home`, `home:bluesky`).
+  const mockOfflineFeeds = (feeds: Record<string, unknown>) =>
+    mockGetOfflineTimeline.mockImplementation(
+      async ({ timeline }: { timeline: string }) => feeds[timeline] ?? null
+    )
+  const blueskyStatus = {
+    ...dummyTimeline.statuses[0],
+    text: 'Saved Bluesky post'
+  }
+  const blueskyTimeline = {
+    ...dummyTimeline,
+    timeline: 'home:bluesky',
+    statuses: [blueskyStatus],
+    segments: [
+      {
+        statuses: [blueskyStatus],
+        nextMaxStatusId: null,
+        prevMinStatusId: blueskyStatus.id
+      }
+    ]
+  }
+
+  it('shows the saved feed of the network `?network=` names, with the menu, for an actor with a linked Bluesky account', async () => {
     mockPathname = '/'
     mockSearch = 'network=bluesky'
     mockGetActiveOfflineSession.mockResolvedValue({
@@ -360,16 +391,21 @@ describe('OfflineAppShell', () => {
       ...dummyBootstrap,
       hasBlueskyAccount: true
     })
-    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockOfflineFeeds({ home: dummyTimeline, 'home:bluesky': blueskyTimeline })
     mockGetAccountBootstrap.mockResolvedValue(null)
 
     render(<OfflineAppShell />)
 
-    // The timeline reads the filtered feed's own cache (`home:bluesky`).
     const timeline = await screen.findByTestId('main-timeline')
     expect(timeline).toHaveAttribute('data-network', 'bluesky')
-    expect(timeline).toHaveAttribute('data-statuses', '0')
-    expect(timeline).toHaveAttribute('data-segments', '0')
+    expect(timeline).toHaveAttribute('data-network-menu', 'true')
+    expect(timeline).toHaveAttribute('data-first-status', 'Saved Bluesky post')
+    expect(timeline).toHaveAttribute('data-segments', '1')
+    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      timeline: 'home:bluesky',
+      filterKey: 'all'
+    })
   })
 
   it('honours `?network=` on the first-load path too, when nothing is cached yet', async () => {
@@ -380,16 +416,17 @@ describe('OfflineAppShell', () => {
       ...dummyBootstrap,
       hasBlueskyAccount: true
     })
-    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockOfflineFeeds({ home: dummyTimeline })
 
     render(<OfflineAppShell />)
 
+    // No `home:activitypub` saved: the mixed feed is never shown in its place.
     const timeline = await screen.findByTestId('main-timeline')
     expect(timeline).toHaveAttribute('data-network', 'activitypub')
     expect(timeline).toHaveAttribute('data-statuses', '0')
   })
 
-  it('drops the filter when the background refresh finds the Bluesky account gone', async () => {
+  it('drops the filter, and remounts the feed, when the background refresh finds the Bluesky account gone', async () => {
     mockPathname = '/'
     mockSearch = 'network=bluesky'
     mockGetActiveOfflineSession.mockResolvedValue({
@@ -400,16 +437,16 @@ describe('OfflineAppShell', () => {
       ...dummyBootstrap,
       hasBlueskyAccount: true
     })
-    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockOfflineFeeds({ home: dummyTimeline, 'home:bluesky': blueskyTimeline })
     const refresh = createDeferred<unknown>()
     mockGetAccountBootstrap.mockReturnValue(refresh.promise)
 
     render(<OfflineAppShell />)
 
-    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
-      'data-network',
-      'bluesky'
-    )
+    const filtered = await screen.findByTestId('main-timeline')
+    expect(filtered).toHaveAttribute('data-network', 'bluesky')
+    expect(filtered).toHaveAttribute('data-first-status', 'Saved Bluesky post')
+    const filteredInstance = filtered.getAttribute('data-instance')
 
     await act(async () => {
       refresh.resolve({ ...dummyBootstrap, hasBlueskyAccount: false })
@@ -418,7 +455,8 @@ describe('OfflineAppShell', () => {
     const timeline = screen.getByTestId('main-timeline')
     expect(timeline).toHaveAttribute('data-network', 'all')
     expect(timeline).toHaveAttribute('data-network-menu', 'false')
-    expect(timeline).toHaveAttribute('data-statuses', '1')
+    expect(timeline).toHaveAttribute('data-first-status', 'Cached post')
+    expect(timeline.getAttribute('data-instance')).not.toBe(filteredInstance)
     expect(mockGetAccountBootstrap).toHaveBeenCalledTimes(1)
   })
 

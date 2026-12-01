@@ -52,7 +52,10 @@ import { ShareTargetIntake } from '@/lib/components/share-target/ShareTargetInta
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
-import { parseTimelineNetwork } from '@/lib/services/timelines/types'
+import {
+  homeOfflineTimelineKey,
+  parseTimelineNetwork
+} from '@/lib/services/timelines/types'
 import { cn } from '@/lib/utils'
 import { isRealAvatar } from '@/lib/utils/isRealAvatar'
 
@@ -62,6 +65,8 @@ type ShellState =
       status: 'ready'
       bootstrap: ClientBootstrapSnapshot
       timeline: HydratedOfflineTimeline | null
+      /** The `?network=` feed's own cache, when the address names one. */
+      filteredTimeline: HydratedOfflineTimeline | null
     }
   | { status: 'empty-cache-offline' }
   | { status: 'empty-cache-unauthorized' }
@@ -106,6 +111,25 @@ export function OfflineAppShell() {
   useEffect(() => {
     let mounted = true
 
+    // Both feeds the address may need, read once (the shell is a full page
+    // load per address): the bootstrap refresh can still turn the filter off. A filtered Home handed no posts would leave
+    // `MainPageTimeline` to read its cache after a failed refresh had already
+    // drawn the "not saved" panel.
+    const loadFeeds = async (actorId: string) => ({
+      timeline: await getOfflineTimeline({
+        actorId,
+        timeline: 'home',
+        filterKey: 'all'
+      }),
+      filteredTimeline: requestedNetwork
+        ? await getOfflineTimeline({
+            actorId,
+            timeline: homeOfflineTimelineKey(requestedNetwork),
+            filterKey: 'all'
+          })
+        : null
+    })
+
     async function init() {
       try {
         const session = await getActiveOfflineSession()
@@ -114,17 +138,13 @@ export function OfflineAppShell() {
             session.actorId
           )
           if (cachedBootstrap) {
-            const cachedTimeline = await getOfflineTimeline({
-              actorId: session.actorId,
-              timeline: 'home',
-              filterKey: 'all'
-            })
+            const feeds = await loadFeeds(session.actorId)
 
             if (!mounted) return
             setShellState({
               status: 'ready',
               bootstrap: cachedBootstrap,
-              timeline: cachedTimeline
+              ...feeds
             })
 
             // A refresh that never settles (a connection that accepts and
@@ -171,16 +191,12 @@ export function OfflineAppShell() {
         if (!mounted) return
         if (fresh) {
           await saveClientBootstrapSnapshot(fresh)
-          const cachedTimeline = await getOfflineTimeline({
-            actorId: fresh.actorId,
-            timeline: 'home',
-            filterKey: 'all'
-          })
+          const feeds = await loadFeeds(fresh.actorId)
           if (!mounted) return
           setShellState({
             status: 'ready',
             bootstrap: fresh,
-            timeline: cachedTimeline
+            ...feeds
           })
           setSessionConfirmed(true)
           return
@@ -429,9 +445,7 @@ export function OfflineAppShell() {
   // As on the server Home, the filter exists only with a linked Bluesky
   // account; read from the live bootstrap, so its refresh can turn it off.
   const network = bootstrap.hasBlueskyAccount ? requestedNetwork : undefined
-  // The loaded feed is the mixed Home's; a filtered Home reads its own cache
-  // (`home:<network>`) in `MainPageTimeline`.
-  const timeline = network ? null : shellState.timeline
+  const timeline = network ? shellState.filteredTimeline : shellState.timeline
 
   const user = {
     name: bootstrap.user.name || bootstrap.user.username,

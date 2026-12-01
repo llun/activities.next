@@ -90,7 +90,9 @@ describe('MainPageTimeline empty feed', () => {
     )
 
     expect(await screen.findByText('Failed to load posts')).toBeInTheDocument()
-    expect(screen.getByText('Bluesky posts not saved')).toBeInTheDocument()
+    const panel = screen.getByText('Bluesky posts not saved')
+    // An inset panel keeps the normal gap; only a full-bleed feed is pulled up.
+    expect(panel.closest('section')).not.toHaveClass('max-md:-mt-6')
     expect(
       screen.queryByRole('heading', { name: 'Your timeline is empty' })
     ).not.toBeInTheDocument()
