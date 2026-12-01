@@ -22,13 +22,14 @@ import {
 import { withPdsRepoLock } from './lock'
 import { requireActiveHostedPrincipal } from './principal'
 
-export const PDS_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
-/** Renewed on each refresh, as the reference PDS does. */
-export const PDS_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+/** An access token's lifetime (120 minutes, as Bluesky's PDS). */
+export const PDS_ACCESS_TOKEN_TTL_SECONDS = 120 * 60
+/** A refresh token's lifetime (90 days), renewed on each refresh as the reference PDS does. */
+export const PDS_REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60
 /**
- * How long a just-replaced refresh token still gets an answer (the session's
- * current tokens, without rotating) instead of counting as a replay (2 hours,
- * matching Bluesky's PDS).
+ * How long a replaced refresh token still gets an answer (a new access token
+ * and the refresh token that replaced it, without rotating) instead of
+ * `ExpiredToken` (2 hours, matching Bluesky's PDS).
  */
 export const PDS_REFRESH_GRACE_MS = 2 * 60 * 60 * 1000
 
@@ -222,10 +223,19 @@ const requireLiveSession = async (
   return session
 }
 
-const isWithinGrace = (session: PdsSession, jti: string, now: number) =>
-  jti === session.previousRefreshJti &&
-  session.previousRefreshGraceExpiresAt !== null &&
-  now <= session.previousRefreshGraceExpiresAt
+// The replaced refresh token `jti` of `session` while it is inside its grace.
+const getReplacedWithinGrace = async (
+  database: Database,
+  session: PdsSession,
+  jti: string,
+  now: number
+) => {
+  const replaced = await database.getPdsReplacedRefreshToken({
+    sessionId: session.id,
+    jti
+  })
+  return replaced && now <= replaced.graceExpiresAt ? replaced : null
+}
 
 /**
  * Signs an app session in with an app password row from `verifyAppPassword`.
@@ -311,8 +321,9 @@ export const verifyPdsAccessToken = async (
 
 /**
  * The session a refresh token belongs to, without rotating it: the session's
- * current refresh token, or the one it just replaced within the grace. For
- * signing out, so it needs no live account check.
+ * current refresh token, or one it replaced that is still within its grace.
+ * For signing out, so it needs no live account check; deleting the session
+ * ends every one of its tokens.
  */
 export const verifyPdsRefreshToken = async (
   database: Database,
@@ -327,7 +338,7 @@ export const verifyPdsRefreshToken = async (
   const session = await requireLiveSession(database, claims)
   if (
     claims.jti !== session.currentRefreshJti &&
-    !isWithinGrace(session, claims.jti, Date.now())
+    !(await getReplacedWithinGrace(database, session, claims.jti, Date.now()))
   ) {
     throw new PdsInvalidTokenError()
   }
@@ -335,11 +346,14 @@ export const verifyPdsRefreshToken = async (
 }
 
 /**
- * Exchanges the session's current refresh token for a new pair, single use;
- * the refresh expiry is renewed on each refresh, as the reference PDS does.
- * The token just replaced still gets an answer for `PDS_REFRESH_GRACE_MS` (two
- * tabs, a retry racing, an app that was offline): a new access token and the session's current refresh
- * token, without rotating. Any other jti is a replay and ends the session.
+ * Exchanges a refresh token for a new pair, as Bluesky's reference PDS does.
+ * The session's current refresh token rotates (single use; the refresh expiry
+ * is renewed). A token it replaced still gets an answer for
+ * `PDS_REFRESH_GRACE_MS` from its rotation (two tabs, a retry racing, an app
+ * that was offline): a new access token and the refresh token that replaced
+ * it, every time, without rotating again or extending the grace. Past that, a
+ * replaced token is `ExpiredToken` and the session goes on; nothing but
+ * signing out, revoking the app password or the account ending ends it.
  */
 export const refreshPdsSession = async (
   database: Database,
@@ -356,17 +370,17 @@ export const refreshPdsSession = async (
   const session = await requireLiveSession(database, claims)
   const now = Date.now()
 
-  if (
-    claims.jti !== session.currentRefreshJti &&
-    !isWithinGrace(session, claims.jti, now)
-  ) {
-    await database.deletePdsSession({ id: session.id, did: session.did })
-    logger.warn({
-      message: 'PDS refresh token reused; session revoked',
+  const replaced =
+    claims.jti === session.currentRefreshJti
+      ? null
+      : await getReplacedWithinGrace(database, session, claims.jti, now)
+  if (claims.jti !== session.currentRefreshJti && !replaced) {
+    logger.info({
+      message: 'PDS refresh token replaced and past its grace; refused',
       did: session.did,
       sid: session.id
     })
-    throw new PdsInvalidTokenError()
+    throw new PdsExpiredTokenError()
   }
 
   await requireActiveHostedPrincipal(database, { did: session.did, domain })
@@ -377,9 +391,10 @@ export const refreshPdsSession = async (
   if (!appPassword) throw new PdsInvalidTokenError()
 
   const nowSeconds = Math.floor(now / 1000)
-  const reissue = (current: PdsSession) => {
+  const reissue = (nextJti: string, current: PdsSession) => {
     logger.info({
-      message: 'PDS refresh token reused within grace; current tokens reissued',
+      message:
+        'PDS refresh token reused within grace; its replacement reissued',
       did: current.did,
       sid: current.id
     })
@@ -389,12 +404,12 @@ export const refreshPdsSession = async (
       sid: current.id,
       aud,
       privileged: appPassword.privileged,
-      refreshJti: current.currentRefreshJti,
+      refreshJti: nextJti,
       refreshExpSeconds: Math.floor(current.expiresAt / 1000),
       nowSeconds
     })
   }
-  if (claims.jti !== session.currentRefreshJti) return reissue(session)
+  if (replaced) return reissue(replaced.nextJti, session)
 
   const refreshJti = newJti()
   const refreshExpSeconds = nowSeconds + PDS_REFRESH_TOKEN_TTL_SECONDS
@@ -406,17 +421,15 @@ export const refreshPdsSession = async (
     expiresAt: refreshExpSeconds * 1000
   })
   if (!rotated) {
-    // A concurrent refresh with the same token rotated first: answer as the
-    // grace does, from the row it wrote.
+    // A concurrent refresh with the same token rotated first: answer as a
+    // reuse within grace, from the row it wrote.
     const latest = await database.getPdsSession({ id: session.id })
-    if (
+    const raced =
       latest &&
       latest.did === session.did &&
-      isWithinGrace(latest, claims.jti, now)
-    ) {
-      return reissue(latest)
-    }
-    throw new PdsInvalidTokenError()
+      (await getReplacedWithinGrace(database, latest, claims.jti, now))
+    if (!latest || !raced) throw new PdsInvalidTokenError()
+    return reissue(raced.nextJti, latest)
   }
   return issueTokens({
     keys,

@@ -1419,6 +1419,14 @@ CREATE TABLE public.pds_repos (
     "plcOperation" text
 );
 
+CREATE TABLE public.pds_session_refresh_tokens (
+    jti character varying(64) NOT NULL,
+    "sessionId" character varying(36) NOT NULL,
+    "nextJti" character varying(64) NOT NULL,
+    "graceExpiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.pds_sessions (
     id character varying(36) NOT NULL,
     did character varying(255) NOT NULL,
@@ -2330,6 +2338,9 @@ ALTER TABLE ONLY public.pds_repos
 ALTER TABLE ONLY public.pds_repos
     ADD CONSTRAINT pds_repos_pkey PRIMARY KEY (did);
 
+ALTER TABLE ONLY public.pds_session_refresh_tokens
+    ADD CONSTRAINT pds_session_refresh_tokens_pkey PRIMARY KEY (jti);
+
 ALTER TABLE ONLY public.pds_sessions
     ADD CONSTRAINT "pds_sessions_currentRefreshJti_key" UNIQUE ("currentRefreshJti");
 
@@ -2725,6 +2736,8 @@ CREATE INDEX pds_repos_domain_idx ON public.pds_repos USING btree (domain);
 
 CREATE UNIQUE INDEX pds_repos_handle_live_unique ON public.pds_repos USING btree (handle) WHERE (((status)::text <> 'deleted'::text) AND (handle IS NOT NULL));
 
+CREATE INDEX pds_session_refresh_tokens_session_id_idx ON public.pds_session_refresh_tokens USING btree ("sessionId");
+
 CREATE INDEX pds_sessions_app_password_id_idx ON public.pds_sessions USING btree ("appPasswordId");
 
 CREATE INDEX pds_sessions_did_idx ON public.pds_sessions USING btree (did);
@@ -2974,6 +2987,9 @@ ALTER TABLE ONLY public."oauthRefreshToken"
 
 ALTER TABLE ONLY public.passkey
     ADD CONSTRAINT passkey_userid_foreign FOREIGN KEY ("userId") REFERENCES public.accounts(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pds_session_refresh_tokens
+    ADD CONSTRAINT "pds_session_refresh_tokens_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES public.pds_sessions(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.status_pins
     ADD CONSTRAINT status_pins_actorid_foreign FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
