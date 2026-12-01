@@ -77,9 +77,8 @@ export interface ClientBootstrapSnapshot {
   readingAutoplayGifs: boolean
   postLineLimit?: PostLineLimit
   readingGroupBoosts: boolean
-  // Home's network menu needs a linked Bluesky account. Absent from a copy
-  // cached before the shell drew the menu, and from a third-party (bearer)
-  // response; read it as none.
+  // Absent from a bearer (third-party) response and an older cached copy;
+  // read it as none.
   hasBlueskyAccount?: boolean
   savedAt: number
 }

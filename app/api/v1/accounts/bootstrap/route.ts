@@ -70,8 +70,7 @@ export const GET = traceApiRoute(
               : Promise.resolve(0),
           database.getLists({ actorId: currentActor.id }),
           database.getActorSettings({ actorId: currentActor.id }),
-          // For the offline shell's Home network menu. The linked account is
-          // first-party data (its own route is session only).
+          // First-party only: the linked account's own route is session only.
           isFirstParty
             ? database.getBlueskyAccount({ actorId: currentActor.id })
             : Promise.resolve(undefined)

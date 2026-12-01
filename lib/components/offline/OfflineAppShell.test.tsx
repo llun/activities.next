@@ -304,8 +304,6 @@ describe('OfflineAppShell', () => {
     )
   })
 
-  // The worker serves this shell for `/`, so its Home must offer the network
-  // menu the server Home offers to an actor with a linked Bluesky account.
   it('offers the network menu when the snapshot has a linked Bluesky account, reading a snapshot without it as none', async () => {
     mockGetActiveOfflineSession.mockResolvedValue({
       actorId: 'actor-1',

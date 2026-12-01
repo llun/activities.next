@@ -313,8 +313,6 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(mockDatabase.countOpenReports).not.toHaveBeenCalled()
   })
 
-  // The offline shell draws Home from this snapshot, so it needs what the
-  // server Home reads to offer the header network menu.
   it('says whether the actor has a linked Bluesky account', async () => {
     mockDatabase.getBlueskyAccount.mockResolvedValueOnce({
       actorId: 'https://llun.test/users/alice',
