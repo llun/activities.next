@@ -412,11 +412,12 @@ The member then:
 
 The app password is shown once. Revoking it signs out every app it signed in. The site password is never accepted by the PDS, and an app password cannot list, create or revoke app passwords.
 
-Signed in, the app can browse: timelines, profiles, notifications, search, settings and, for an app password with **Allow direct messages**, chats. The PDS forwards those calls only to the services configured below, never to a service an app or a DID document names. The app can also post, reply, quote, like, repost, follow, block, manage lists and starter packs, edit the profile and upload images and video; those records go into the hosted repo and out on the firehose, but they do not show in activities.next itself yet. Account settings (email, handle, password, deleting or moving the account) stay in **Settings › Other networks** on the website.
+Signed in, the app can browse: timelines, profiles, notifications, search, settings and, for an app password with **Allow direct messages**, chats. The PDS forwards those calls to the services configured below, and a few moderation and feed-feedback calls to the labeler or feed generator the app names (see [Embedded Bluesky PDS](mastodon-api-compatibility.md#embedded-bluesky-pds-preview)). The app can also post, reply, quote, like, repost, follow, block, manage lists and starter packs, edit the profile and upload images and video; those records go into the hosted repo and out on the firehose, but they do not show in activities.next itself yet. Account settings (email, handle, password, deleting or moving the account) stay in **Settings › Other networks** on the website.
 
 Limits per account (media storage and the 24-hour clean-up apply to the website's own uploads too):
 
 - Writes cost points (a create 3, an update 2, a delete 1): 5,000 points an hour and 35,000 a day. Uploads: 100 an hour and 500 a day. Record writes also share the 3,000 calls per 5 minutes the app's other calls use. Over a limit the app gets `429` with `Retry-After`.
+- Addresses of labelers and feed generators the app names: 60 lookups per 5 minutes (an address is remembered for 10 minutes); past that the app gets `429`.
 - One upload is at most 50 MiB; one request body of records at most 2 MiB. Uploads running at once may declare 200 MiB together (one without a `Content-Length` counts as 50 MiB); past that the app gets `429`.
 - Media storage: 10 GiB of blobs in all, of which at most 1 GiB may be uploads no post uses yet. An upload past either is refused.
 - An upload no record uses is private (never served) and is deleted with its file after 24 hours by the retention sweep that also prunes old firehose events.
@@ -437,13 +438,13 @@ Losing it means this server can no longer update the DIDs it hosts; the owner's 
 
 #### PLC directory, AppView and other Bluesky services
 
-- `ACTIVITIES_BLUESKY_PLC_DIRECTORY_URL` is the PLC directory the PDS submits `did:plc` operations to (an https origin with no path, query, fragment or credentials; default `https://plc.directory`).
+- `ACTIVITIES_BLUESKY_PLC_DIRECTORY_URL` is the PLC directory the PDS submits `did:plc` operations to and reads the address of a `did:plc` labeler or feed generator from (an https origin with no path, query, fragment or credentials; default `https://plc.directory`).
 - `ACTIVITIES_BLUESKY_APPVIEW_URL` and `ACTIVITIES_BLUESKY_APPVIEW_DID` are the AppView a hosted account's `app.bsky.*` calls go to (default `https://api.bsky.app` and `did:web:api.bsky.app#bsky_appview`). Set both together: another AppView refuses tokens addressed to Bluesky's.
 - `ACTIVITIES_BLUESKY_CHAT_URL` and `ACTIVITIES_BLUESKY_CHAT_DID` are the chat service a signed-in app's direct messages go to (default `https://api.bsky.chat` and `did:web:api.bsky.chat#bsky_chat`).
-- `ACTIVITIES_BLUESKY_MODERATION_URL` and `ACTIVITIES_BLUESKY_MODERATION_DID` are the moderation service an app's reports go to (default `https://mod.bsky.app` and `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler`).
+- `ACTIVITIES_BLUESKY_MODERATION_URL` and `ACTIVITIES_BLUESKY_MODERATION_DID` are the moderation service an app's reports and moderation inbox go to (default `https://mod.bsky.app` and `did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler`); a report, and a read or an appeal of a labeler's decision, that the app addresses to another labeler goes to that labeler instead.
 - `ACTIVITIES_BLUESKY_VIDEO_DID` is the video service an app may get an upload token for (default `did:web:video.bsky.app`).
 
-These are the only services apps reach through the PDS. Each URL is an https origin with no path, query, fragment or credentials; an invalid value warns once and uses the default. Set each URL together with its DID (an overridden URL without its DID warns once), or leave both unset to use Bluesky's.
+Besides these, an app reaches through the PDS only a labeler or a feed generator it names, at the address that service's DID document gives. Each URL is an https origin with no path, query, fragment or credentials; an invalid value warns once and uses the default. Set each URL together with its DID (an overridden URL without its DID warns once), or leave both unset to use Bluesky's.
 
 #### DNS
 

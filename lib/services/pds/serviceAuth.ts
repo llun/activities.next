@@ -3,6 +3,7 @@ import { isValidDid } from '@atproto/syntax'
 import crypto from 'node:crypto'
 
 import {
+  type SafeRemoteFetch,
   type SafeRemoteFetchResult,
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
@@ -197,7 +198,8 @@ export const fetchAtprotoService = async ({
   bodyBytes,
   auth,
   maxBodyBytes,
-  timeoutInMilliseconds
+  timeoutInMilliseconds,
+  fetch = safeRemoteFetch
 }: {
   origin: string
   path: string
@@ -213,9 +215,11 @@ export const fetchAtprotoService = async ({
   }
   maxBodyBytes: number
   timeoutInMilliseconds: number
+  /** `safeRemoteFetch`, unless the host is one an app chose. */
+  fetch?: SafeRemoteFetch
 }): Promise<SafeRemoteFetchResult> => {
   const token = auth ? await createServiceAuthToken(auth) : null
-  return safeRemoteFetch({
+  return fetch({
     url: new URL(path, origin).href,
     method,
     headers: token ? { ...headers, Authorization: `Bearer ${token}` } : headers,

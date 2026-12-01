@@ -38,8 +38,9 @@ import {
  * - `authed-read`: session-only methods served locally
  *   (`identity.resolveHandle`, `app.bsky.actor.getPreferences` and
  *   `putPreferences`).
- * - `proxy`: calls forwarded to a configured service: `app.bsky.*` to the
- *   AppView, `chat.bsky.*` to the chat service, `createReport` to moderation.
+ * - `proxy`: calls forwarded to another service: `app.bsky.*` to the AppView,
+ *   `chat.bsky.*` to the chat service, `createReport` and the moderation inbox
+ *   (`tools.ozone.inbox.*`) to moderation.
  * - `write`: repo and blob writes (`com.atproto.repo.*`).
  */
 export type PdsXrpcCategory =
@@ -191,10 +192,16 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
 ]
 
 /**
- * `app.bsky.*` (to the AppView) and `chat.bsky.*` (to the chat service): one
- * entry covers each whole namespace.
+ * `app.bsky.*` (to the AppView), `chat.bsky.*` (to the chat service) and the
+ * app's moderation inbox `tools.ozone.inbox.*` (to the moderation service):
+ * one entry covers each whole namespace. The rest of `tools.ozone.*` is a
+ * moderator's own tooling and is not answered.
  */
-export const PDS_XRPC_PROXY_NSID_PREFIXES = ['app.bsky.', 'chat.bsky.'] as const
+export const PDS_XRPC_PROXY_NSID_PREFIXES = [
+  'app.bsky.',
+  'chat.bsky.',
+  'tools.ozone.inbox.'
+] as const
 
 const dispatchIndex = new Map(
   PDS_XRPC_DISPATCH.map((entry) => [`${entry.method} ${entry.nsid}`, entry])

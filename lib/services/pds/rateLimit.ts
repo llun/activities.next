@@ -297,6 +297,24 @@ export const consumePdsProxyRateLimit = (
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
   })
 
+// Reading the address of a labeler or feed generator an app names asks the
+// PLC directory or the service's own host. Counted per account on top of the
+// proxy budget, and only when the address is not remembered, so one account
+// cannot get this server throttled by the directory.
+export const PDS_OUTSIDE_LOOKUP_RATE_LIMIT = 60
+
+/** Consumes one address lookup for the signed-in account `did`. */
+export const consumePdsOutsideLookupRateLimit = (
+  database: Database,
+  did: string
+): Promise<RateLimitConsumeResult> =>
+  database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-outside-lookup:${digestClientKey(did)}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
+    windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
+  })
+
 // Repo writes and uploads from a signed-in Bluesky app, per account, as the
 // reference PDS counts them: a create costs 3 points, an update 2 and a delete
 // 1 (applyWrites adds its writes up), checked before any work.

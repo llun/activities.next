@@ -271,6 +271,7 @@ export const handleResolveHandle: PdsXrpcHandler = (context) =>
       nsid: 'com.atproto.identity.resolveHandle',
       method: 'GET',
       search: `?${new URLSearchParams({ handle })}`,
+      outside: false,
       isHead
     })
   })
