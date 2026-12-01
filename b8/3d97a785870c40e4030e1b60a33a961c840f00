@@ -1,0 +1,28 @@
+app/(timeline)/fitness/routes/[id]/RouteDetailView.test.tsx
+  s_df513914f9b8f7::t_756dd7c98930c7 128-135
+app/(timeline)/fitness/routes/new/loading.test.tsx
+  s_df513914f9b8f7::t_756dd7c98930c7 16-18,34-47
+  s_df513914f9b8f7::t_ade2206d6639a0 48
+app/(timeline)/fitness/routes/[id]/edit/loading.tsx
+  s_df513914f9b8f7::t_aeeaa3c2b5a2dd 5
+app/(timeline)/fitness/routes/[id]/RouteDetailView.tsx
+  s_df513914f9b8f7::t_6451d642d5438a 133-134
+app/(timeline)/fitness/routes/planner/RoutePlannerSkeleton.tsx
+  s_df513914f9b8f7::t_dff9f3aeb5a99a 5-6,8-9,19-22,24-27,41,43,45-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b83d97a785870c40e4030e1b60a33a961c840f00",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
