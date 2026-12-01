@@ -43,6 +43,7 @@ import * as addBlueskyProfileMerges from './20261129002420_add_bluesky_profile_m
 import * as migrateHostedBlueskyOwnership from './20261129020255_migrate_hosted_bluesky_ownership'
 import * as addBlueskyRecordTombstones from './20261129035547_add_bluesky_record_tombstones'
 import * as addAccountBirthDate from './20261130140638_add_account_birth_date'
+import * as addFitnessPlannedRoutes from './20261130223002_add_fitness_planned_routes'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -98,5 +99,6 @@ export const migrations: MigrationRegistry = {
   '20261129020255_migrate_hosted_bluesky_ownership':
     migrateHostedBlueskyOwnership,
   '20261129035547_add_bluesky_record_tombstones': addBlueskyRecordTombstones,
-  '20261130140638_add_account_birth_date': addAccountBirthDate
+  '20261130140638_add_account_birth_date': addAccountBirthDate,
+  '20261130223002_add_fitness_planned_routes': addFitnessPlannedRoutes
 } satisfies Record<MigrationName, MigrationModule>

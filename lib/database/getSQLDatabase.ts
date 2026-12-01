@@ -32,6 +32,7 @@ import { fitnessFileQueries } from '@/lib/database/domains/fitnessFile/queries'
 import { fitnessFileRouteQueries } from '@/lib/database/domains/fitnessFileRoute/queries'
 import { fitnessFileRouteDataQueries } from '@/lib/database/domains/fitnessFileRouteData/queries'
 import { fitnessGearQueries } from '@/lib/database/domains/fitnessGear/queries'
+import { fitnessPlannedRouteQueries } from '@/lib/database/domains/fitnessPlannedRoute/queries'
 import { fitnessRouteHeatmapQueries } from '@/lib/database/domains/fitnessRouteHeatmap/queries'
 import { fitnessRouteHeatmapTileQueries } from '@/lib/database/domains/fitnessRouteHeatmapTile/queries'
 import { fitnessSettingsQueries } from '@/lib/database/domains/fitnessSettings/queries'
@@ -139,6 +140,7 @@ export const getSQLDatabase = (
     ...bindDb(kysely, fitnessFileRouteQueries),
     ...bindDb(kysely, fitnessFileRouteDataQueries),
     ...bindDb(kysely, fitnessGearQueries),
+    ...bindDb(kysely, fitnessPlannedRouteQueries),
     ...bindDb(kysely, fitnessRouteHeatmapQueries),
     ...bindDb(kysely, fitnessRouteHeatmapTileQueries),
     ...bindDb(kysely, fitnessSettingsQueries),

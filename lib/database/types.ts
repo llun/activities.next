@@ -12,6 +12,7 @@ import { FitnessFileDatabase } from '@/lib/database/domains/fitnessFile/types'
 import { FitnessFileRouteDatabase } from '@/lib/database/domains/fitnessFileRoute/types'
 import { FitnessFileRouteDataDatabase } from '@/lib/database/domains/fitnessFileRouteData/types'
 import { FitnessGearDatabase } from '@/lib/database/domains/fitnessGear/types'
+import { FitnessPlannedRouteDatabase } from '@/lib/database/domains/fitnessPlannedRoute/types'
 import { FitnessRouteHeatmapDatabase } from '@/lib/database/domains/fitnessRouteHeatmap/types'
 import { FitnessRouteHeatmapTileDatabase } from '@/lib/database/domains/fitnessRouteHeatmapTile/types'
 import { FitnessSettingsDatabase } from '@/lib/database/domains/fitnessSettings/types'
@@ -96,6 +97,7 @@ export type Database = AccountDatabase &
   FitnessFileRouteDatabase &
   FitnessFileRouteDataDatabase &
   FitnessGearDatabase &
+  FitnessPlannedRouteDatabase &
   FitnessRouteHeatmapDatabase &
   FitnessRouteHeatmapTileDatabase &
   FitnessSettingsDatabase &

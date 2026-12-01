@@ -775,6 +775,22 @@ CREATE TABLE public.fitness_import_locks (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE public.fitness_planned_routes (
+    id character varying(255) NOT NULL,
+    "actorId" character varying(255) NOT NULL,
+    name character varying(255) NOT NULL,
+    description text,
+    sport character varying(64) NOT NULL,
+    "distanceMeters" double precision NOT NULL,
+    "elevationGainMeters" double precision,
+    "elevationLossMeters" double precision,
+    "previewPolyline" text NOT NULL,
+    route text NOT NULL,
+    "shareToken" character varying(255),
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.fitness_route_heatmap_pyramids (
     id character varying(255) NOT NULL,
     "actorId" character varying(255) NOT NULL,
@@ -2125,6 +2141,9 @@ ALTER TABLE ONLY public.fitness_gears
 ALTER TABLE ONLY public.fitness_import_locks
     ADD CONSTRAINT fitness_import_locks_pkey PRIMARY KEY ("lockKey");
 
+ALTER TABLE ONLY public.fitness_planned_routes
+    ADD CONSTRAINT fitness_planned_routes_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.fitness_route_heatmap_pyramids
     ADD CONSTRAINT fitness_route_heatmap_pyramids_actor_unique UNIQUE ("actorId");
 
@@ -2606,6 +2625,10 @@ CREATE INDEX fitness_gears_actor_id_idx ON public.fitness_gears USING btree ("ac
 
 CREATE INDEX fitness_import_locks_expiresat_index ON public.fitness_import_locks USING btree ("expiresAt");
 
+CREATE INDEX fitness_planned_routes_actor_updated_idx ON public.fitness_planned_routes USING btree ("actorId", "updatedAt");
+
+CREATE UNIQUE INDEX fitness_planned_routes_sharetoken_unique ON public.fitness_planned_routes USING btree ("shareToken");
+
 CREATE INDEX fitness_route_heatmap_tiles_actor_version_idx ON public.fitness_route_heatmap_tiles USING btree ("actorId", version);
 
 CREATE INDEX fitness_route_heatmap_tiles_actor_z_x_y_idx ON public.fitness_route_heatmap_tiles USING btree ("actorId", z, x, y);
@@ -2876,6 +2899,9 @@ ALTER TABLE ONLY public.fitness_gear_components
 
 ALTER TABLE ONLY public.fitness_gears
     ADD CONSTRAINT fitness_gears_actorid_foreign FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.fitness_planned_routes
+    ADD CONSTRAINT "fitness_planned_routes_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.fitness_route_heatmap_pyramids
     ADD CONSTRAINT fitness_route_heatmap_pyramids_actorid_foreign FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;

@@ -25,6 +25,7 @@ import {
   UnsupportedEmailProviderError,
   getEmailConfig
 } from './email'
+import { FitnessRoutingConfig, getFitnessRoutingConfig } from './fitnessRouting'
 import { FitnessStorageConfig, getFitnessStorageConfig } from './fitnessStorage'
 import { GalleryLookupConfig, getGalleryConfig } from './gallery'
 import { getHostConfigFromEnvironment } from './host'
@@ -88,7 +89,9 @@ const Config = z.object({
   bluesky: BlueskyConfig.optional(),
   blueskyPds: BlueskyPdsConfig.optional(),
   // Always present, defaults applied; see lib/config/gallery.ts.
-  gallery: GalleryLookupConfig
+  gallery: GalleryLookupConfig,
+  // Always present; endpoint is null while route snapping is off.
+  fitnessRouting: FitnessRoutingConfig
 })
 export type Config = z.infer<typeof Config>
 
@@ -178,7 +181,8 @@ const getConfigFromEnvironment = () => {
       ...altTextConfig,
       ...getBlueskyConfig(),
       ...getBlueskyPdsConfig(),
-      ...getGalleryConfig(altTextConfig?.altText)
+      ...getGalleryConfig(altTextConfig?.altText),
+      ...getFitnessRoutingConfig()
     })
   } catch (error) {
     if (error instanceof UnsupportedEmailProviderError) throw error
