@@ -1,6 +1,7 @@
 // Credential-bearing dynamic app routes. The route-walking test guards additions.
 export const CLIENT_ERROR_SECRET_ROUTES = [
   '/u/heatmaps/[token]',
+  '/u/routes/[token]',
   '/embed/heatmap/[token]',
   '/api/v1/webhooks/strava/[webhookToken]'
 ] as const

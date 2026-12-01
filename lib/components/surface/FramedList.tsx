@@ -45,6 +45,8 @@ export const FramedList: FC<FramedListProps> = ({
 interface FramedListItemProps {
   /** Turns the whole row into a link with a hover state. */
   href?: string
+  /** Passed to the link; `false` for a row repeated per item (see architecture). */
+  prefetch?: boolean
   className?: string
   children: ReactNode
 }
@@ -52,6 +54,7 @@ interface FramedListItemProps {
 /** One row of a `FramedList`. */
 export const FramedListItem: FC<FramedListItemProps> = ({
   href,
+  prefetch,
   className,
   children
 }) => (
@@ -59,6 +62,7 @@ export const FramedListItem: FC<FramedListItemProps> = ({
     {href ? (
       <Link
         href={href}
+        prefetch={prefetch}
         className={cn(
           'hover:bg-muted focus-visible:ring-ring/50 block outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-inset',
           FRAMED_LIST_ITEM_CLASS,

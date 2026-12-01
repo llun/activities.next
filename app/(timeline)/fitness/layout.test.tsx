@@ -27,6 +27,10 @@ describe('Fitness Layout', () => {
     ['/fitness/records', 'Records'],
     ['/fitness/gear', 'Gear'],
     ['/fitness/heatmap', 'Heatmaps'],
+    ['/fitness/routes', 'Routes'],
+    ['/fitness/routes/new', 'Routes'],
+    ['/fitness/routes/abc', 'Routes'],
+    ['/fitness/routes/abc/edit', 'Routes'],
     ['/fitness/files', 'Files'],
     ['/fitness/zones', 'Zones'],
     ['/fitness/privacy', 'Privacy'],
@@ -72,20 +76,22 @@ describe('Fitness Layout', () => {
     fireEvent.keyDown(within(nav).getByRole('button'), { key: 'ArrowDown' })
 
     const menu = await screen.findByRole('menu')
-    for (const label of [
+    // In this order: Routes right after Heatmaps.
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual([
       'Overview',
       'Records',
       'Gear',
       'Heatmaps',
+      'Routes',
       'Files',
       'Zones',
       'Privacy',
       'Connections'
-    ]) {
-      expect(
-        within(menu).getByRole('menuitem', { name: label })
-      ).toBeInTheDocument()
-    }
+    ])
   })
 
   it('links Records to its page', async () => {
