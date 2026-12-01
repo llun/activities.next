@@ -1,0 +1,29 @@
+app/(timeline)/fitness/routes/planner/RoutePlanner.test.tsx
+  s_df513914f9b8f7::t_4a2f50d67e9709 143-152
+app/(timeline)/fitness/routes/planner/RoutePlanner.tsx
+  s_1e3c10bb1bb080::t_2fa8849af443b6 75,493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "249667fd5d27a0f92bb6b5b44a80dd6de65854ec",
+  "prompts": {},
+  "sessions": {
+    "s_1e3c10bb1bb080": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bc01514d-a623-40d2-9b5f-4d863a0f8932",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
