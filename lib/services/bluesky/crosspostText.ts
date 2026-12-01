@@ -20,7 +20,8 @@ import {
 
 // Turning a local post into a Bluesky post: its Markdown text as plain text,
 // the text cut to Bluesky's limits with a link back to the original, and an
-// image re-encoded to fit Bluesky's 1 MB blob limit.
+// image re-encoded to fit Bluesky's blob limit (2 MB for a post image, 1 MB
+// for a thumbnail, avatar or banner).
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, {
   granularity: 'grapheme'
@@ -610,7 +611,7 @@ export type FittedBlueskyImage = {
   height: number
 }
 
-/** The image cannot be made to fit Bluesky's 1 MB limit. */
+/** The image cannot be made to fit the byte limit it was given. */
 export class BlueskyImageTooLargeError extends Error {
   constructor(message = 'The image is too large for Bluesky') {
     super(message)

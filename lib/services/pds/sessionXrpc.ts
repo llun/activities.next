@@ -46,7 +46,7 @@ import {
 
 // The `com.atproto.server.*` session methods the Bluesky apps sign in with:
 // app passwords only (the site password is never a PDS password), handle or
-// DID on this PDS domain only, no email.
+// DID on this PDS domain only (never an email address).
 
 const CreateSessionBody = z.object({
   identifier: z.string().trim().min(1).max(512),

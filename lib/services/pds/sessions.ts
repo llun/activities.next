@@ -337,8 +337,8 @@ export const verifyPdsRefreshToken = async (
 /**
  * Exchanges the session's current refresh token for a new pair, single use;
  * the refresh expiry is renewed on each refresh, as the reference PDS does.
- * The token just replaced still gets an answer for a short grace (two tabs or
- * a retry racing): a new access token and the session's current refresh
+ * The token just replaced still gets an answer for `PDS_REFRESH_GRACE_MS` (two
+ * tabs, a retry racing, an app that was offline): a new access token and the session's current refresh
  * token, without rotating. Any other jti is a replay and ends the session.
  */
 export const refreshPdsSession = async (
