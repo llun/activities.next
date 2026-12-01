@@ -1,0 +1,61 @@
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_b700d7a12c1511 3,392-422
+  s_3c5ce75a7f4f0b::t_b9c984e7e83502 445
+  s_3c5ce75a7f4f0b::t_1a69e29faead14 359-391,423-425,429-430,440-443,446-452,454-455,459,461-467,470-471,473-477,479,484-485,487-502,516-524
+  s_3c5ce75a7f4f0b::t_5a6b9a2e8da145 435-439,444
+  s_3c5ce75a7f4f0b::t_6568d97f741d4a 603,605,609,613-618
+migrations/20261201222837_pds_session_refresh_tokens.ts
+  s_3c5ce75a7f4f0b::t_b8dfda523b15fa 1,3-11,17-19,22-52,54-88,91-93
+  s_3c5ce75a7f4f0b::t_4f2cc05b781a73 12-14,89
+  s_3c5ce75a7f4f0b::t_2631b60629ff7a 16
+  s_3c5ce75a7f4f0b::t_71b35fad26b5c2 90
+  s_3c5ce75a7f4f0b::t_75c64e94897262 2,15,20-21,53
+migrations/index.ts
+  s_3c5ce75a7f4f0b::t_a2bef38633c4b5 47,104-105
+lib/services/pds/sessions.ts
+  s_3c5ce75a7f4f0b::t_4fcc56b7a9b483 25-28,30-32,226-238,324-326,341,349-356,373-379,383,396-397,407,424-425
+  s_3c5ce75a7f4f0b::t_e286a1fe9ae813 394,412,427,430-432
+lib/database/domains/pds/sessionRefreshTokensMigration.test.ts
+  s_3c5ce75a7f4f0b::t_b9c984e7e83502 122-125
+  s_3c5ce75a7f4f0b::t_18b13b3268756a 1-52,59-121,126-129
+  s_3c5ce75a7f4f0b::t_9c49c34134451d 53-58
+docs/environment-variables.md
+  s_3c5ce75a7f4f0b::t_6126291cc0a352 537
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_59dca4ef3780b2 1536
+lib/database/domains/pds/appPasswordsMigration.test.ts
+  s_3c5ce75a7f4f0b::t_81d266535206a1 3,23-24,31
+lib/database/domains/pds/types.ts
+  s_3c5ce75a7f4f0b::t_98d92cf6a0129a 356-363,534-538,542-545
+lib/database/kysely/db.ts
+  s_3c5ce75a7f4f0b::t_b719a52764436e 1363-1370,1862
+migrations/schema.sqlite.sql
+  s_3c5ce75a7f4f0b::t_b719a52764436e 399-400
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_b9c984e7e83502 41
+  s_3c5ce75a7f4f0b::t_98d92cf6a0129a 1921-1927,1933-1949,1954,1957,1971-1982,1984-1991,2088
+  s_3c5ce75a7f4f0b::t_4f2cc05b781a73 1905-1911,1928-1932,1950-1953,1955-1956,1958-1970
+migrations/schema.sql
+  s_3c5ce75a7f4f0b::t_7cb96543e3cf7b 1422-1429,2341-2343,2739-2740,2991-2993
+lib/services/pds/sessionXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_b9c984e7e83502 33,739
+  s_3c5ce75a7f4f0b::t_5a6b9a2e8da145 783,801-802,808-809
+migrations/names.ts
+  s_3c5ce75a7f4f0b::t_a2bef38633c4b5 47-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c8f047e3c68d4fee7ae4f55a2078285f6c850ea7",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
