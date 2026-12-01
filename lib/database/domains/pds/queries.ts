@@ -1921,6 +1921,14 @@ export const rotatePdsSessionRefresh = async (
 ): Promise<boolean> =>
   inTransaction(db, async (trx) => {
     const now = new Date()
+    // The old slot as this rotation found it, to keep below: the previous
+    // release may have rotated into it alone during a rolling deploy.
+    const slot = await trx
+      .selectFrom('pds_sessions')
+      .select(['previousRefreshJti', 'previousRefreshGraceExpiresAt'])
+      .where('id', '=', id)
+      .where('currentRefreshJti', '=', expectedJti)
+      .executeTakeFirst()
     const result = await trx
       .updateTable('pds_sessions')
       .set({
@@ -1937,6 +1945,23 @@ export const rotatePdsSessionRefresh = async (
       .where('currentRefreshJti', '=', expectedJti)
       .executeTakeFirst()
     if (Number(result.numUpdatedRows) === 0) return false
+    if (slot?.previousRefreshJti && slot.previousRefreshGraceExpiresAt) {
+      // Only a rotation moves the slot, and it also replaced `expectedJti`,
+      // so the slot's token was replaced by `expectedJti`.
+      await trx
+        .insertInto('pds_session_refresh_tokens')
+        .values({
+          jti: slot.previousRefreshJti,
+          sessionId: id,
+          nextJti: expectedJti,
+          graceExpiresAt: toDate(
+            getCompatibleTime(slot.previousRefreshGraceExpiresAt)
+          ),
+          createdAt: now
+        })
+        .onConflict((oc) => oc.column('jti').doNothing())
+        .execute()
+    }
     await trx
       .insertInto('pds_session_refresh_tokens')
       .values({

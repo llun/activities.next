@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 
 import { MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION } from '@/lib/database/domains/pds/queries'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { logger } from '@/lib/utils/logger'
 
@@ -404,12 +405,21 @@ describe('PDS app sessions', () => {
     }
     const session = await testDb.db
       .selectFrom('pds_sessions')
-      .select(['currentRefreshJti', 'previousRefreshJti'])
+      .select([
+        'currentRefreshJti',
+        'previousRefreshJti',
+        'previousRefreshGraceExpiresAt'
+      ])
       .where('id', '=', tokens.sid)
       .executeTakeFirstOrThrow()
     // The previous release reads only this slot while a deploy rolls out.
     expect(session.currentRefreshJti).toBe(decodePart(current, 1).jti)
     expect(session.previousRefreshJti).not.toBeNull()
+    expect(getCompatibleTime(session.previousRefreshGraceExpiresAt!)).toBe(
+      start +
+        MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION * 1000 +
+        PDS_REFRESH_GRACE_MS
+    )
     const kept = await testDb.db
       .selectFrom('pds_session_refresh_tokens')
       .select('jti')
@@ -453,6 +463,73 @@ describe('PDS app sessions', () => {
       'ExpiredToken'
     )
     expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+  })
+
+  it('keeps a token the previous release replaced when this release rotates next, and refuses a slot without a grace', async () => {
+    const { tokens } = await signIn('session-legacy-carry')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
+    const r2 = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    const r2Jti = decodePart(r2.refreshJwt, 1).jti
+    // The previous release rotates R2 -> R3 into the old slot alone.
+    vi.setSystemTime(start + 60 * 1000)
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        currentRefreshJti: 'old-release-r3',
+        previousRefreshJti: r2Jti,
+        previousRefreshGraceExpiresAt: new Date(
+          start + 60 * 1000 + PDS_REFRESH_GRACE_MS
+        )
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+    // This release rotates R3 -> R4, moving the slot on.
+    vi.setSystemTime(start + 2 * 60 * 1000)
+    await database.rotatePdsSessionRefresh({
+      id: tokens.sid,
+      expectedJti: 'old-release-r3',
+      nextJti: 'new-release-r4',
+      graceExpiresAt: Date.now() + PDS_REFRESH_GRACE_MS,
+      expiresAt: Date.now() + PDS_REFRESH_TOKEN_TTL_SECONDS * 1000
+    })
+
+    // A tab still holding R2 gets R3, the token that replaced it.
+    const tab = await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
+    expect(decodePart(tab.refreshJwt, 1).jti).toBe('old-release-r3')
+
+    // A slot naming a token with no grace answers nothing.
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        previousRefreshJti: 'no-grace',
+        previousRefreshGraceExpiresAt: null
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+    await expect(
+      database.getPdsReplacedRefreshToken({
+        sessionId: tokens.sid,
+        jti: 'no-grace'
+      })
+    ).resolves.toBeNull()
+  })
+
+  it('answers a replaced token at exactly the end of its grace, and refuses it a millisecond later', async () => {
+    const { tokens } = await signIn('session-grace-edge')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const rotatedAt = Date.now()
+    const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS)
+    const atEdge = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(atEdge.refreshJwt, 1).jti).toBe(
+      decodePart(first.refreshJwt, 1).jti
+    )
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1)
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
   })
 
   it("tidies a session's replaced tokens past their grace, and finds a replaced token only in its own session", async () => {
