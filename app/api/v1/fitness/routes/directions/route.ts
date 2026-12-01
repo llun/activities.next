@@ -28,6 +28,11 @@ const directionsPerActor = createWindowCounter({
 // full. An open circuit knows its own, longer, wait.
 const QUEUE_RETRY_SECONDS = 5
 
+// Why the routing server's circuit last opened. The breaker does not keep it,
+// and an open circuit answers like its cause: a rate limit stays a 429 and an
+// outage a 502 for as long as the circuit is open.
+let circuitCause: 'rate-limited' | 'outage' = 'outage'
+
 export const POST = traceApiRoute(
   'getFitnessRouteDirections',
   AuthenticatedGuard(async (req, { currentActor }) => {
@@ -84,21 +89,42 @@ export const POST = traceApiRoute(
         responseStatusCode: HTTP_STATUS.OK
       })
     } catch (error) {
-      // Held back, not broken: this server's queue is full, the routing
-      // server answered 429, or its circuit is still open after either.
-      if (
-        error instanceof LookupError &&
-        (error.code === 'rate-limited' ||
-          error.code === 'circuit-open' ||
-          (error.code === 'unavailable' && error.statusCode === 429))
-      ) {
-        return apiRateLimitedResponse(
-          req,
-          Math.max(
-            QUEUE_RETRY_SECONDS,
-            Math.ceil(valhallaProvider.breaker.remainingMs() / 1000)
-          )
+      const retryAfter = () =>
+        Math.max(
+          QUEUE_RETRY_SECONDS,
+          Math.ceil(valhallaProvider.breaker.remainingMs() / 1000)
         )
+      const outage = (retryAfterSeconds?: number) =>
+        apiResponse({
+          req,
+          allowedMethods: [],
+          data: { error: 'The routing service did not answer' },
+          responseStatusCode: HTTP_STATUS.BAD_GATEWAY,
+          additionalHeaders:
+            retryAfterSeconds === undefined
+              ? []
+              : [['Retry-After', String(retryAfterSeconds)]]
+        })
+
+      if (error instanceof LookupError) {
+        // Held back by this server's own queue: never an outage.
+        if (error.code === 'rate-limited') {
+          return apiRateLimitedResponse(req, QUEUE_RETRY_SECONDS)
+        }
+        // No request went out; the failure that opened the circuit was
+        // answered, and logged, when it happened.
+        if (error.code === 'circuit-open') {
+          return circuitCause === 'rate-limited'
+            ? apiRateLimitedResponse(req, retryAfter())
+            : outage(retryAfter())
+        }
+        // The failures that open the circuit.
+        if (error.code === 'unavailable' || error.code === 'network') {
+          circuitCause = error.statusCode === 429 ? 'rate-limited' : 'outage'
+        }
+        if (error.code === 'unavailable' && error.statusCode === 429) {
+          return apiRateLimitedResponse(req, retryAfter())
+        }
       }
       // getRouteDirections strips the URL and key from its errors; the
       // coordinates are never part of the log.
@@ -106,12 +132,7 @@ export const POST = traceApiRoute(
         message: 'Route directions lookup failed',
         err: toLoggableError(error)
       })
-      return apiResponse({
-        req,
-        allowedMethods: [],
-        data: { error: 'The routing service did not answer' },
-        responseStatusCode: HTTP_STATUS.BAD_GATEWAY
-      })
+      return outage()
     }
   })
 )

@@ -188,36 +188,69 @@ describe('Fitness route directions API', () => {
     expect(response.status).toBe(400)
   })
 
+  it('answers 429 with a 5 s hint when this server holds the call back in its own queue', async () => {
+    mockGetRouteDirections.mockRejectedValue(
+      new LookupError('rate-limited', 'busy')
+    )
+    mockCircuitRemainingMs.mockReturnValue(0)
+
+    const response = await post()
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('Retry-After')).toBe('5')
+    expect(routeLogs()).toHaveLength(0)
+  })
+
+  it('answers 429 while the circuit a rate limit opened stays open, for as long as it does', async () => {
+    mockGetRouteDirections.mockRejectedValueOnce(
+      new LookupError('unavailable', 'Valhalla answered 429', 429)
+    )
+    mockCircuitRemainingMs.mockReturnValue(60_000)
+
+    const first = await post()
+    expect(first.status).toBe(429)
+    expect(first.headers.get('Retry-After')).toBe('60')
+
+    mockGetRouteDirections.mockRejectedValueOnce(
+      new LookupError('circuit-open', 'busy')
+    )
+    mockCircuitRemainingMs.mockReturnValue(28_400)
+    const second = await post()
+
+    expect(second.status).toBe(429)
+    expect(second.headers.get('Retry-After')).toBe('29')
+    expect(routeLogs()).toHaveLength(0)
+  })
+
   it.each([
     {
-      description: 'this server holds the call back in its own queue',
-      error: () => new LookupError('rate-limited', 'busy'),
-      remainingMs: 0,
-      retryAfter: '5'
+      description: 'answers 500',
+      error: () => new LookupError('unavailable', 'Valhalla answered 500', 500)
     },
     {
-      description: 'the circuit is open, for as long as it stays open',
-      error: () => new LookupError('circuit-open', 'busy'),
-      remainingMs: 28_400,
-      retryAfter: '29'
-    },
-    {
-      description: 'the routing server itself answers 429',
-      error: () => new LookupError('unavailable', 'Valhalla answered 429', 429),
-      remainingMs: 60_000,
-      retryAfter: '60'
+      description: 'does not answer',
+      error: () => new LookupError('network', 'Valhalla request failed')
     }
   ])(
-    'answers 429 with a retry hint when $description',
-    async ({ error, remainingMs, retryAfter }) => {
-      mockGetRouteDirections.mockRejectedValue(error())
-      mockCircuitRemainingMs.mockReturnValue(remainingMs)
+    'answers 502 while the circuit stays open after the routing server $description',
+    async ({ error }) => {
+      mockGetRouteDirections.mockRejectedValueOnce(error())
+      mockCircuitRemainingMs.mockReturnValue(30_000)
+      expect((await post()).status).toBe(502)
 
+      mockGetRouteDirections.mockRejectedValueOnce(
+        new LookupError('circuit-open', 'busy')
+      )
+      mockCircuitRemainingMs.mockReturnValue(28_400)
       const response = await post()
 
-      expect(response.status).toBe(429)
-      expect(response.headers.get('Retry-After')).toBe(retryAfter)
-      expect(routeLogs()).toHaveLength(0)
+      expect(response.status).toBe(502)
+      expect(response.headers.get('Retry-After')).toBe('29')
+      expect(await response.json()).toEqual({
+        error: 'The routing service did not answer'
+      })
+      // Logged once, when the circuit opened.
+      expect(routeLogs()).toHaveLength(1)
     }
   )
 
