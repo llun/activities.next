@@ -363,6 +363,31 @@ describe('PlannedRouteMap', () => {
     ])
   })
 
+  it('keeps a held marker while the markers change mid-drag, then rebuilds after the drop', async () => {
+    const fake = createFakeGl()
+    const onMarkerDragEnd = vi.fn()
+    const { rerenderWith } = renderMap(fake, {
+      editable: true,
+      onMarkerDragEnd
+    })
+    await ready()
+    const held = fake.markers[1]
+
+    held.handlers.dragstart()
+    // A snap answer lands while the marker is held.
+    rerenderWith({ editable: true, onMarkerDragEnd, markers: [...MARKERS] })
+    expect(held.remove).not.toHaveBeenCalled()
+    expect(fake.markers).toHaveLength(3)
+
+    held.lngLat = [6, 51]
+    held.handlers.dragend()
+    expect(onMarkerDragEnd).toHaveBeenCalledWith(1, { lat: 51, lng: 6 })
+    // The drop's own update rebuilds the markers.
+    rerenderWith({ editable: true, onMarkerDragEnd, markers: [...MARKERS] })
+    expect(held.remove).toHaveBeenCalledTimes(1)
+    expect(fake.markers).toHaveLength(6)
+  })
+
   it('reports the index and coordinate of a dragged marker', async () => {
     const fake = createFakeGl()
     const onMarkerDragEnd = vi.fn()

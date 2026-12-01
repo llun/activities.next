@@ -37,7 +37,7 @@ interface GlMarker {
   setLngLat: (lngLat: [number, number]) => GlMarker
   addTo: (map: GlMap) => GlMarker
   remove: () => void
-  on: (event: 'dragend', listener: () => void) => GlMarker
+  on: (event: 'dragstart' | 'dragend', listener: () => void) => GlMarker
   getLngLat: () => RouteMapPoint
 }
 
@@ -141,6 +141,7 @@ export const PlannedRouteMap: FC<
   const mapRef = useRef<GlMap | null>(null)
   const glRef = useRef<PlannedRouteGlModule | null>(null)
   const markerInstancesRef = useRef<GlMarker[]>([])
+  const isDraggingRef = useRef(false)
   const [isReady, setIsReady] = useState(false)
 
   // Latest props for the handlers and the mount-once create effect.
@@ -302,12 +303,13 @@ export const PlannedRouteMap: FC<
     mapRef.current?.getSource(SOURCE_ID)?.setData(toFeatureCollection(lines))
   }, [lines, isReady])
 
-  // Markers are rebuilt, not moved: by the time `markers` changes after a drag,
-  // the drag has finished.
+  // Markers are rebuilt, not moved, but never mid-drag: `markers` can change
+  // while a marker is held (a snap answer lands), and removing the held marker
+  // loses the drop. The drag's own update rebuilds them once it ends.
   useEffect(() => {
     const map = mapRef.current
     const gl = glRef.current
-    if (!isReady || !map || !gl) return
+    if (!isReady || !map || !gl || isDraggingRef.current) return
 
     for (const marker of markerInstancesRef.current) marker.remove()
     markerInstancesRef.current = markers.map((point, index) => {
@@ -317,7 +319,11 @@ export const PlannedRouteMap: FC<
       })
         .setLngLat([point.lng, point.lat])
         .addTo(map)
+      marker.on('dragstart', () => {
+        isDraggingRef.current = true
+      })
       marker.on('dragend', () => {
+        isDraggingRef.current = false
         const { lat, lng } = marker.getLngLat()
         onMarkerDragEndRef.current?.(index, { lat, lng })
       })
