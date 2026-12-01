@@ -1,0 +1,21 @@
+lib/components/fitness/PlannedRouteElevationChart.test.tsx
+  s_df513914f9b8f7::t_3bf55764b8993d 68-96
+lib/components/fitness/PlannedRouteElevationChart.tsx
+  s_df513914f9b8f7::t_b9852d1f074438 30-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58ae6c149b6a23f0fbd0ef74ced6c3b91d6acbbd",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
