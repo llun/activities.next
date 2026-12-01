@@ -103,6 +103,9 @@ const accountView = async (database: Database, repo: PdsRepo) => {
     handle: validHandle ?? INVALID_HANDLE,
     did: repo.did,
     didDoc: buildPdsDidDoc(repo, validHandle),
+    // Always confirmed: an account still waiting on its confirmation code is
+    // refused before any session, and the app could not confirm or change the
+    // email here anyway (those methods answer 403).
     ...(email ? { email, emailConfirmed: true } : {}),
     active: true
   }
