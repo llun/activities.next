@@ -51,7 +51,7 @@ describe('buildSharedRouteView', () => {
       elevationLossMeters: 38,
       // 22 km at the default 22 km/h ride speed.
       movingSeconds: 3600,
-      doc: route.route,
+      doc: { ...route.route, waypoints: [] },
       owner: {
         name: 'Alice Rider',
         handle: '@alice@llun.test',
@@ -80,6 +80,18 @@ describe('buildSharedRouteView', () => {
       expect(view).not.toHaveProperty(key)
     }
     expect(JSON.stringify(view)).not.toContain('/users/alice')
+  })
+
+  it('publishes no waypoints, only the legs', () => {
+    const view = buildSharedRouteView({
+      route,
+      owner,
+      origin: 'https://llun.test',
+      token: 'tok123'
+    })
+
+    expect(view.doc.waypoints).toEqual([])
+    expect(view.doc.legs).toEqual(route.route.legs)
   })
 
   it('falls back to the username and nulls for missing fields', () => {

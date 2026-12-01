@@ -23,7 +23,11 @@ export interface SharedRouteView {
   elevationLossMeters: number | null
   /** At the default speed for the sport, never the owner's own. */
   movingSeconds: number | null
-  /** The whole line, as the owner planned it. */
+  /**
+   * The whole line, as the owner planned it, without the waypoints: those are
+   * the points the owner clicked before snapping (a home inside a privacy zone
+   * can sit there while the snapped legs pass the privacy check).
+   */
   doc: PlannedRouteDocument
   owner: SharedRouteOwner
   publicUrl: string
@@ -56,7 +60,7 @@ export const buildSharedRouteView = ({
       route.distanceMeters,
       route.sport
     ),
-    doc: route.route,
+    doc: { ...route.route, waypoints: [] },
     owner: {
       name: ownerName,
       handle: `@${owner.username}@${owner.domain}`,
