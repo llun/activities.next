@@ -1,0 +1,63 @@
+app/(timeline)/fitness/routes/planner/usePlannerLegs.ts
+  s_df513914f9b8f7::t_639e4f05663bf9 1-150,152-154,156-157
+  s_df513914f9b8f7::t_2ca69a399fc13c 151,155
+lib/services/fitness-planned-routes/speeds.test.ts
+  s_df513914f9b8f7::t_7429c141aca2b3 1-27
+app/(timeline)/fitness/routes/planner/PlannerToolbar.test.tsx
+  s_df513914f9b8f7::t_df39713de349b6 1-97
+app/(timeline)/fitness/routes/planner/SaveRouteDialog.test.tsx
+  s_df513914f9b8f7::t_fbad32059d8ae1 1-88
+app/(timeline)/fitness/routes/planner/RoutePlanner.tsx
+  s_df513914f9b8f7::t_90b0fbaffe4b71 3,11-14,465,470,481,492,500-503
+  s_df513914f9b8f7::t_4e514d2490af3e 525,528,530-532
+  s_df513914f9b8f7::t_35323489b5e310 35-38,164-171,250-251
+  s_df513914f9b8f7::t_bc16d80507499d 1-2,4-10,15-34,39-163,172-183,208-249,252-464,466-469,471-480,482-491,493-499,504-524,526-527,529,533-596
+  s_df513914f9b8f7::t_f4c062f332be63 184-207
+app/(timeline)/fitness/routes/new/page.tsx
+  s_df513914f9b8f7::t_71a9cd24cbf97d 1-39
+app/(timeline)/fitness/routes/planner/WaypointList.test.tsx
+  s_df513914f9b8f7::t_35323489b5e310 79-84
+  s_df513914f9b8f7::t_9ffdc389b9202d 1-78,85-105
+app/(timeline)/fitness/routes/[id]/edit/loading.tsx
+  s_df513914f9b8f7::t_c456b9bb6d70e7 1-7
+lib/services/fitness-planned-routes/speeds.ts
+  s_df513914f9b8f7::t_2195151525d7b7 1-19
+app/(timeline)/fitness/routes/planner/PlannerToolbar.tsx
+  s_df513914f9b8f7::t_70497e31ba5b50 1-179
+app/(timeline)/fitness/routes/planner/RoutePlannerSkeleton.tsx
+  s_df513914f9b8f7::t_b26e2b6e5c1d17 1-45
+app/(timeline)/fitness/routes/planner/usePlannerLegs.test.ts
+  s_df513914f9b8f7::t_056716a3736722 1-226
+app/(timeline)/fitness/routes/[id]/edit/page.tsx
+  s_df513914f9b8f7::t_5b13020e12d5cb 1-36,41-62
+  s_df513914f9b8f7::t_35323489b5e310 37-40
+app/(timeline)/fitness/routes/new/loading.test.tsx
+  s_df513914f9b8f7::t_f83eade9912763 1-48
+app/(timeline)/fitness/routes/planner/RoutePlanner.test.tsx
+  s_df513914f9b8f7::t_39cb7f5be789c1 1-103,106-131,136-164,168-296,300-327,331-374,378-432,436-441
+  s_df513914f9b8f7::t_af90692a61a6df 104-105
+  s_df513914f9b8f7::t_35323489b5e310 132-135,165-167,297-299,328-330,375-377,433-435
+app/(timeline)/fitness/routes/planner/SaveRouteDialog.tsx
+  s_df513914f9b8f7::t_35323489b5e310 29-32,69-72,78-83
+  s_df513914f9b8f7::t_81358f20e4fd4f 1-28,33-68,73-77,84-131
+app/(timeline)/fitness/routes/new/loading.tsx
+  s_df513914f9b8f7::t_5898ca058c81b7 1-7
+app/(timeline)/fitness/routes/planner/WaypointList.tsx
+  s_df513914f9b8f7::t_d53ef8f4c53150 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b76df03ede495994cc0a4dadb1080cba3838753",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

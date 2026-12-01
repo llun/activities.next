@@ -1,0 +1,99 @@
+lib/components/fitness/DownloadRouteGpxButton.tsx
+  s_df513914f9b8f7::t_06061da68ad3ca 1-48
+app/u/routes/[token]/page.tsx
+  s_df513914f9b8f7::t_a79a1f963e2ebf 1-48
+app/(timeline)/fitness/routes/[id]/page.tsx
+  s_df513914f9b8f7::t_70ee5761fbc00b 1-74
+app/(timeline)/fitness/routes/[id]/loading.tsx
+  s_df513914f9b8f7::t_69548d0714c16a 1-29,37-47
+  s_df513914f9b8f7::t_206a7cdf7a8acb 30-36
+lib/components/fitness/PlannedRouteOverview.tsx
+  s_df513914f9b8f7::t_206a7cdf7a8acb 131-133
+  s_df513914f9b8f7::t_5a5910c3e62721 1-130,134-136
+lib/components/fitness/PlannedRouteOverview.test.tsx
+  s_df513914f9b8f7::t_43e0977d9c57db 1-92
+app/(timeline)/fitness/routes/page.tsx
+  s_df513914f9b8f7::t_7d25990eba4e38 102
+  s_df513914f9b8f7::t_79019177c18bb4 1-101,103-117
+app/(timeline)/fitness/routes/[id]/RouteDetailView.test.tsx
+  s_df513914f9b8f7::t_fe94e66f681af2 1-4,12-153,157-206,212-219,223-237,241,243-263
+  s_df513914f9b8f7::t_bf35cdaa3a8734 242
+  s_df513914f9b8f7::t_206a7cdf7a8acb 5-11,154-156,207-211,220-222,238-240
+lib/components/surfaceChromeUsage.test.ts
+  s_df513914f9b8f7::t_fa98dab7c25b14 28
+app/(timeline)/fitness/routes/page.test.tsx
+  s_df513914f9b8f7::t_9ce2740f58030a 1-118
+lib/services/fitness-planned-routes/privacyCheck.ts
+  s_df513914f9b8f7::t_6c4e8f091731d5 1-22
+app/(timeline)/fitness/routes/[id]/RouteDetailView.tsx
+  s_df513914f9b8f7::t_ceb563af39bc62 1-7,13-135,139-190,196-281
+  s_df513914f9b8f7::t_206a7cdf7a8acb 8-12,136-138,191-195
+app/u/routes/[token]/loadSharedRoute.ts
+  s_df513914f9b8f7::t_237a9d9afa1509 1-75
+docs/architecture.md
+  s_df513914f9b8f7::t_59265d00b607ef 1354,1760,3561
+lib/services/fitness-planned-routes/speeds.ts
+  s_df513914f9b8f7::t_8989d2374bed3a 1-19
+app/u/routes/[token]/sharedRouteMetadata.test.ts
+  s_df513914f9b8f7::t_ce639158738ad6 1-71
+app/(timeline)/fitness/layout.tsx
+  s_df513914f9b8f7::t_8e1e3f7c7aad73 10,34
+lib/fitness/plannedRoute/summary.ts
+  s_df513914f9b8f7::t_49a68d1f14c151 1-49
+lib/services/fitness-planned-routes/privacyCheck.test.ts
+  s_df513914f9b8f7::t_249605a406f656 26
+  s_df513914f9b8f7::t_37c2e1c206735e 1-25,27-55
+app/(timeline)/fitness/routes/loading.tsx
+  s_df513914f9b8f7::t_fec0633ab5d24e 1-34
+app/(timeline)/fitness/loading.test.tsx
+  s_df513914f9b8f7::t_2dd56d5125c289 17-18,35-36
+app/(timeline)/fitness/layout.test.tsx
+  s_df513914f9b8f7::t_8e1e3f7c7aad73 30-33,84
+app/u/routes/[token]/sharedRouteView.test.ts
+  s_df513914f9b8f7::t_66e2e352006af1 1-54,60-108
+  s_df513914f9b8f7::t_206a7cdf7a8acb 55-59
+app/u/routes/[token]/SharedRoutePage.test.tsx
+  s_df513914f9b8f7::t_9e2098a3adaafa 1-133
+app/u/routes/[token]/page.test.tsx
+  s_df513914f9b8f7::t_2dbe55ba6a261a 1-195
+lib/components/surface/FramedList.tsx
+  s_df513914f9b8f7::t_24175241ffc540 48-49,57,65
+app/(timeline)/fitness/routes/[id]/page.test.tsx
+  s_df513914f9b8f7::t_4d4d9428d450c0 1-148
+lib/services/clientErrors/sanitize.ts
+  s_df513914f9b8f7::t_fa98dab7c25b14 4
+app/u/routes/[token]/SharedRoutePage.tsx
+  s_df513914f9b8f7::t_206a7cdf7a8acb 5,143-144
+  s_df513914f9b8f7::t_901eafc7ef036a 1-4,6-142,145-177
+lib/fitness/plannedRoute/summary.test.ts
+  s_df513914f9b8f7::t_c226d8780c7215 1-43,45-58
+  s_df513914f9b8f7::t_206a7cdf7a8acb 44
+docs/fitness-file-storage.md
+  s_df513914f9b8f7::t_e1a5594cd49f47 319-325
+  s_df513914f9b8f7::t_59265d00b607ef 451
+app/u/routes/[token]/sharedRouteMetadata.ts
+  s_df513914f9b8f7::t_29bd62f310f20e 1-45
+app/u/routes/[token]/sharedRouteView.ts
+  s_df513914f9b8f7::t_7e35580e13901d 1-68
+lib/services/fitness-planned-routes/speeds.test.ts
+  s_df513914f9b8f7::t_09fb23cee6a4f5 1-37
+lib/components/fitness/DownloadRouteGpxButton.test.tsx
+  s_df513914f9b8f7::t_206a7cdf7a8acb 43-47
+  s_df513914f9b8f7::t_17c94056e8fcda 1-42,48-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fba1a4a06f3db76ea327a47252cda58bdb0fac6b",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
