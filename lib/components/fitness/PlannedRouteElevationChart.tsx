@@ -27,8 +27,13 @@ export const PlannedRouteElevationChart: FC<{
   if (profile.length < 2) return null
 
   const elevations = profile.map((point) => point.elevationMeters)
-  const min = Math.min(...elevations)
-  const max = Math.max(...elevations)
+  // A loop, not a spread: a profile can outgrow Safari's 65,536 arguments.
+  let min = Infinity
+  let max = -Infinity
+  for (const elevation of elevations) {
+    if (elevation < min) min = elevation
+    if (elevation > max) max = elevation
+  }
   const totalKilometres = profile[profile.length - 1].distanceMeters / 1000
   const paths = buildGappedChartPaths(
     elevations,

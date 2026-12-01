@@ -65,6 +65,35 @@ describe('PlannedRouteElevationChart', () => {
     ).toEqual(['0 km', '1.5 km', '3.0 km', '4.5 km', '6.0 km'])
   })
 
+  it('draws a 100,001-point profile where spreading it would throw', () => {
+    // Safari refuses more than 65,536 arguments to one call.
+    const { min, max } = Math
+    const refuseLongCalls =
+      (fn: (...values: number[]) => number) =>
+      (...values: number[]) => {
+        if (values.length > 65_536) throw new RangeError('Too many arguments')
+        return fn(...values)
+      }
+    vi.spyOn(Math, 'min').mockImplementation(refuseLongCalls(min))
+    vi.spyOn(Math, 'max').mockImplementation(refuseLongCalls(max))
+    const elevations = Array.from(
+      { length: 100_001 },
+      (_, index) => 100 + (index % 50)
+    )
+
+    try {
+      render(<PlannedRouteElevationChart profile={profileOf(1, elevations)} />)
+    } finally {
+      vi.restoreAllMocks()
+    }
+
+    expect(
+      screen.getByRole('img', {
+        name: 'Elevation profile, from 100 m to 149 m over 100 km'
+      })
+    ).toBeVisible()
+  })
+
   it('drops the decimal from distances of 10 km and more', () => {
     render(<PlannedRouteElevationChart profile={profileOf(12000, [5, 6, 7])} />)
 
