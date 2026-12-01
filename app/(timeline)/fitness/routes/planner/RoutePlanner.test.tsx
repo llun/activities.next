@@ -98,6 +98,21 @@ const tap = (point: { lat: number; lng: number }) =>
     })
   })
 
+const gpxFile = (name: string, trackName: string) =>
+  new File(
+    [
+      `<?xml version="1.0"?><gpx version="1.1"><trk><name>${trackName}</name><trkseg><trkpt lat="52" lon="5"><ele>1</ele></trkpt><trkpt lat="52.001" lon="5.001"><ele>2</ele></trkpt><trkpt lat="52.002" lon="5.002"><ele>3</ele></trkpt></trkseg></trk></gpx>`
+    ],
+    name,
+    { type: 'application/gpx+xml' }
+  )
+
+const straight = (from: typeof A, to: typeof A): PlannedRouteLeg =>
+  encodeLeg('straight', [
+    { ...from, elevation: null },
+    { ...to, elevation: null }
+  ])
+
 const waypoints = () =>
   within(screen.getByRole('list', { name: 'Waypoints' }))
     .getAllByRole('listitem')
@@ -248,26 +263,96 @@ describe('RoutePlanner', () => {
   })
 
   it('replaces the route with an uploaded GPX file and fits the map', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
     renderPlanner()
-    const file = new File(
-      [
-        `<?xml version="1.0"?><gpx version="1.1"><trk><name>River loop</name><trkseg><trkpt lat="52" lon="5"><ele>1</ele></trkpt><trkpt lat="52.001" lon="5.001"><ele>2</ele></trkpt><trkpt lat="52.002" lon="5.002"><ele>3</ele></trkpt></trkseg></trk></gpx>`
-      ],
-      'loop.gpx',
-      { type: 'application/gpx+xml' }
-    )
 
     const input = screen.getByLabelText('Upload GPX or TCX')
-    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.change(input, {
+      target: { files: [gpxFile('loop.gpx', 'River loop')] }
+    })
     await screen.findByText('End')
 
     expect(waypoints()).toEqual(['Start', 'End'])
+    // The file is read in the browser: nothing is sent anywhere.
+    expect(fetch).not.toHaveBeenCalled()
     expect(mockDirections).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
     expect(map.props?.lines[0].points).toHaveLength(3)
     expect(map.props?.focus).toEqual({ type: 'fit', nonce: 2 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Save route' }))
     expect(screen.getByLabelText('Route name')).toHaveValue('River loop')
+  })
+
+  it('names the route after the latest uploaded file', async () => {
+    renderPlanner()
+    const input = screen.getByLabelText('Upload GPX or TCX')
+
+    fireEvent.change(input, {
+      target: { files: [gpxFile('loop.gpx', 'River loop')] }
+    })
+    await screen.findByText('End')
+    fireEvent.change(input, {
+      target: { files: [gpxFile('hill.gpx', 'Hill climb')] }
+    })
+    await act(async () => {})
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save route' }))
+    expect(screen.getByLabelText('Route name')).toHaveValue('Hill climb')
+  })
+
+  it('keeps a saved route’s name when a file is uploaded', async () => {
+    renderPlanner({
+      routingEnabled: false,
+      initial: {
+        id: 'route-9',
+        name: 'Commute',
+        description: null,
+        sport: 'ride',
+        route: { version: 1, waypoints: [A, B], legs: [straight(A, B)] }
+      }
+    })
+
+    fireEvent.change(screen.getByLabelText('Upload GPX or TCX'), {
+      target: { files: [gpxFile('loop.gpx', 'River loop')] }
+    })
+    await act(async () => {})
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save route' }))
+    expect(screen.getByLabelText('Route name')).toHaveValue('Commute')
+  })
+
+  it('says which limit a route breaks and keeps Save off', () => {
+    // 201 points, one over the limit.
+    const points = Array.from({ length: 201 }, (_, i) => ({
+      lat: 52 + i * 0.001,
+      lng: 5
+    }))
+    renderPlanner({
+      routingEnabled: false,
+      initial: {
+        id: 'route-9',
+        name: 'Long',
+        description: null,
+        sport: 'ride',
+        route: {
+          version: 1,
+          waypoints: points,
+          legs: points.slice(1).map((to, i) => straight(points[i], to))
+        }
+      }
+    })
+
+    expect(
+      screen.getByText(
+        'A route can have at most 200 points. Remove some to save it.'
+      )
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save route' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+    expect(screen.queryByText(/Remove some to save it/)).toBeNull()
   })
 
   it('shows why an uploaded file was refused', async () => {

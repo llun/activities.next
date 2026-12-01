@@ -204,6 +204,39 @@ describe('parseRouteFile', () => {
       result.ok && result.points.length <= PLANNED_ROUTE_LIMITS.maxRoutePoints
     ).toBe(true)
   })
+
+  it('leaves room for the points the stretches of a long track repeat', () => {
+    // A winding track of exactly the point limit: 10 m steps that turn up to
+    // about 115 degrees each, from a fixed seed.
+    let seed = 1
+    const random = () =>
+      (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647
+    let lat = 0
+    let lng = 0
+    let heading = 0
+    const points: string[] = []
+    while (points.length < PLANNED_ROUTE_LIMITS.maxRoutePoints) {
+      points.push(trkpt(lat.toFixed(6), lng.toFixed(6)))
+      heading += (random() - 0.5) * 4
+      lat += (Math.cos(heading) * 10) / 110_540
+      lng += (Math.sin(heading) * 10) / 111_320
+    }
+    const result = parseRouteFile(
+      gpx(`<trk><trkseg>${points.join('')}</trkseg></trk>`),
+      'a.gpx'
+    )
+    if (!result.ok) throw new Error(result.error)
+    // Simplified, but not to a handful of points.
+    expect(result.points.length).toBeGreaterThan(40_000)
+
+    const { route, files } = buildRouteFromFile(result.points, 'ride', 'up')
+    expect(route.legs.length).toBeGreaterThan(1)
+    const stored = [...files.values()].reduce(
+      (sum, slice) => sum + slice.length,
+      0
+    )
+    expect(stored).toBeLessThanOrEqual(PLANNED_ROUTE_LIMITS.maxRoutePoints)
+  })
 })
 
 describe('readRouteFile', () => {
@@ -281,7 +314,8 @@ describe('buildRouteFromFile', () => {
   })
 
   it('keeps the last waypoint at least half a spacing from the end', () => {
-    const points = line(30_000)
+    // A waypoint every 2 km would put one 500 m from the end.
+    const points = line(28_500)
     const { route } = buildRouteFromFile(points, 'ride', 'up')
     const beforeEnd = route.points[route.points.length - 2]
     expect(
@@ -302,9 +336,9 @@ describe('buildRouteFromFile', () => {
 
   it('splits a leg that would exceed the point limit', () => {
     const count = PLANNED_ROUTE_LIMITS.maxLegPoints * 2 + 10
-    // 1 m apart, so distance alone gives one leg.
+    // 4 cm apart: 1.6 km in all, so distance alone gives one leg.
     const points = Array.from({ length: count }, (_, i) => ({
-      lat: i / 110_540,
+      lat: (i * 0.04) / 110_540,
       lng: 0,
       elevation: null
     }))

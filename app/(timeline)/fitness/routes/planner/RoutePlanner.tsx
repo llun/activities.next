@@ -72,6 +72,10 @@ import {
   encodeLeg,
   getPointsDistanceMeters
 } from '@/lib/fitness/plannedRoute/geometry'
+import {
+  getPlannedRouteLimit,
+  getPlannedRouteLimitMessage
+} from '@/lib/fitness/plannedRoute/limits'
 import { formatPlannedRouteSeconds } from '@/lib/fitness/plannedRoute/summary'
 import {
   PlannedRouteDocument,
@@ -225,6 +229,15 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
       seconds: estimateMovingSeconds(distance, route.sport, speeds)
     }
   }, [resolved, route.sport, speeds])
+  // The API refuses a route over a limit; say which one before Save is tried.
+  const limit = useMemo(
+    () =>
+      getPlannedRouteLimit({
+        waypoints: route.points,
+        legs: resolved.map((leg) => leg.points)
+      }),
+    [route.points, resolved]
+  )
 
   const applySport = (sport: PlannedRouteSport) => {
     if (!routingEnabled) {
@@ -327,7 +340,9 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
     const built = buildRouteFromFile(result.points, route.sport, nextId('file'))
     for (const [id, points] of built.files) addFile(id, points)
     dispatch({ type: 'replace', route: built.route })
-    if (result.name && !suggestedName) setSuggestedName(result.name)
+    // The name goes with the route the upload replaces, so a later file's name
+    // (or none) replaces an earlier one. A saved route keeps its own name.
+    setSuggestedName(result.name)
     setFocus({ type: 'fit', nonce: nextNonce() })
   }
 
@@ -397,7 +412,7 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
             </Button>
             <Button
               type="button"
-              disabled={count < 2 || isPending}
+              disabled={count < 2 || isPending || limit !== null}
               onClick={() => {
                 setSaveError(null)
                 setIsSaveOpen(true)
@@ -415,6 +430,7 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
         </Alert>
       ) : null}
       {uploadError ? <Alert title={uploadError} /> : null}
+      {limit ? <Alert title={getPlannedRouteLimitMessage(limit)} /> : null}
       {saveError && !isSaveOpen ? <Alert title={saveError} /> : null}
       {locationError ? (
         <Alert tone="warning" title="Your location is not available." />

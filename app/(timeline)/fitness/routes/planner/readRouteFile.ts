@@ -140,8 +140,13 @@ export const parseRouteFile = (
   let points = cleanPoints(raw)
   if (points.length < 2) return { ok: false, error: 'no-track' }
 
+  // Each stretch repeats the point it shares with the next one, so leave room
+  // for one repeat per inner waypoint (`buildRouteFromFile`).
+  const maxPoints =
+    PLANNED_ROUTE_LIMITS.maxRoutePoints -
+    (PLANNED_ROUTE_LIMITS.maxWaypoints - 2)
   let tolerance = 2
-  while (points.length > PLANNED_ROUTE_LIMITS.maxRoutePoints) {
+  while (points.length > maxPoints) {
     points = simplifyPoints(points, tolerance)
     tolerance *= 2
   }
