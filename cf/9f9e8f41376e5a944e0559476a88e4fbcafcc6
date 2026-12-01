@@ -1,0 +1,23 @@
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_711b39f3ab034b 5,408-412,418-422,468-533
+  s_3c5ce75a7f4f0b::t_e6ace6cde84891 534
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_c0005aad880e3a 1957-1959
+  s_3c5ce75a7f4f0b::t_7d4b38913db202 1924-1931,1948-1956,1960-1964
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf9f9e8f41376e5a944e0559476a88e4fbcafcc6",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
