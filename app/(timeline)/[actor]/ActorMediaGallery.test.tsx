@@ -131,6 +131,10 @@ describe('ActorMediaGallery', () => {
 
     const overlay = screen.getByTestId('media-overlay-attachment-1')
     expect(overlay).toBeInTheDocument()
+    // Its z-20 stays inside the tile, under the pinned connection status strip.
+    expect(screen.getByRole('button', { name: /^Open media/ })).toHaveClass(
+      'isolate'
+    )
     expect(screen.getByTitle('42 favorites')).toBeInTheDocument()
     expect(screen.getByTitle('14 comments')).toBeInTheDocument()
     expect(screen.getByTitle('7 reposts')).toBeInTheDocument()
