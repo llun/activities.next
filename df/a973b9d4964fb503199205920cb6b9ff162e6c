@@ -1,0 +1,38 @@
+lib/services/bluesky/crosspostText.ts
+  s_6549cfd49d198f::t_c01a66401971b7 23-24,614
+docs/mastodon-api-compatibility.md
+  s_6549cfd49d198f::t_c01a66401971b7 1536,1538
+lib/services/pds/lexicons.test.ts
+  s_6549cfd49d198f::t_c01a66401971b7 189-211,220,223,229-230,232,235,241-242,246-249
+  s_6549cfd49d198f::t_97297c139fddb3 212-214,217-219
+  s_6549cfd49d198f::t_26b8540548f027 221-222
+  s_6549cfd49d198f::t_e02c6f4ee67fac 224-228
+  s_6549cfd49d198f::t_c7c3b061e97206 231
+  s_6549cfd49d198f::t_6d562b320401d0 233-234
+  s_6549cfd49d198f::t_3f429b1a7c8732 236-240
+  s_6549cfd49d198f::t_5c4a6be3e0fb04 243-245
+  s_6549cfd49d198f::t_f9a1786e52847c 250
+  s_6549cfd49d198f::t_0fc3053f347f61 215-216
+lib/services/pds/sessions.ts
+  s_6549cfd49d198f::t_c01a66401971b7 340-341
+lib/services/pds/sessionXrpc.ts
+  s_6549cfd49d198f::t_c01a66401971b7 49
+lib/services/pds/profile.test.ts
+  s_6549cfd49d198f::t_484d9ef55c83eb 45-59,150,355-381,520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dfa973b9d4964fb503199205920cb6b9ff162e6c",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
