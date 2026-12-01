@@ -1,0 +1,33 @@
+app/(timeline)/fitness/layout.test.tsx
+  s_df513914f9b8f7::t_52852e370e5fa1 79-84,94
+app/(timeline)/fitness/routes/planner/usePlannerLegs.test.ts
+  s_df513914f9b8f7::t_52852e370e5fa1 155-179
+app/(timeline)/fitness/routes/planner/RoutePlanner.test.tsx
+  s_df513914f9b8f7::t_790a061c8ed857 555-559,577-580,604-606
+  s_df513914f9b8f7::t_3130c384d472c0 533-554,560-576,581-603,607-654
+app/(timeline)/fitness/routes/page.test.tsx
+  s_df513914f9b8f7::t_424b06ba98e80a 116-119,123
+  s_df513914f9b8f7::t_1d6aa43664767a 24-28,94,126-134
+app/(timeline)/fitness/routes/[id]/edit/page.test.tsx
+  s_df513914f9b8f7::t_dc35daa219b838 1-141
+app/(timeline)/fitness/routes/planner/routeHitTest.test.ts
+  s_df513914f9b8f7::t_52852e370e5fa1 68-87
+app/(timeline)/fitness/routes/[id]/page.test.tsx
+  s_df513914f9b8f7::t_1d6aa43664767a 118-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aeaefa83cd94d6dae5a8f420ceb8a89c7b9937b5",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
