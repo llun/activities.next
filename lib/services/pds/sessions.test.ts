@@ -395,7 +395,11 @@ describe('PDS app sessions', () => {
     const { tokens } = await signIn('session-cap')
     const firstJti = decodePart(tokens.refreshJwt, 1).jti
     let current = tokens.refreshJwt
+    // A second apart, so each replaced token's grace ends after the last one's.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
     for (let i = 0; i <= MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION; i++) {
+      vi.setSystemTime(start + i * 1000)
       current = (await refreshPdsSession(database, current, OPTIONS)).refreshJwt
     }
     const session = await testDb.db
@@ -420,6 +424,60 @@ describe('PDS app sessions', () => {
     )
     expect(kept.map((row) => row.jti)).not.toContain(firstJti)
     expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+  })
+
+  it('answers a token the previous release replaced into the old slot, during a rolling deploy', async () => {
+    const { tokens } = await signIn('session-legacy-slot')
+    const replacedJti = decodePart(tokens.refreshJwt, 1).jti
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const rotatedAt = Date.now()
+    // What the previous release writes when it rotates: the old slot only.
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        currentRefreshJti: 'legacy-next-jti',
+        previousRefreshJti: replacedJti,
+        previousRefreshGraceExpiresAt: new Date(
+          rotatedAt + PDS_REFRESH_GRACE_MS
+        )
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+
+    const again = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(again.refreshJwt, 1).jti).toBe('legacy-next-jti')
+
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1000)
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
+    expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+  })
+
+  it("tidies a session's replaced tokens past their grace, and finds a replaced token only in its own session", async () => {
+    const { tokens } = await signIn('session-tidy')
+    const { tokens: other } = await signIn('session-tidy-other')
+    const firstJti = decodePart(tokens.refreshJwt, 1).jti
+    const r2 = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    await expect(
+      database.getPdsReplacedRefreshToken({
+        sessionId: other.sid,
+        jti: firstJti
+      })
+    ).resolves.toBeNull()
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + PDS_REFRESH_GRACE_MS + 1000)
+    await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
+    const kept = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(kept.map((row) => row.jti)).toEqual([
+      decodePart(r2.refreshJwt, 1).jti
+    ])
   })
 
   it('answers a replaced token of any generation with the same next token, without rotating', async () => {

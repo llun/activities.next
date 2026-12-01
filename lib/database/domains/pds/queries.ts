@@ -1981,12 +1981,29 @@ export const getPdsReplacedRefreshToken = async (
     .where('jti', '=', jti)
     .where('sessionId', '=', sessionId)
     .executeTakeFirst()
-  return row
+  if (row) {
+    return {
+      jti: row.jti,
+      sessionId: row.sessionId,
+      nextJti: row.nextJti,
+      graceExpiresAt: getCompatibleTime(row.graceExpiresAt)
+    }
+  }
+  // shortcut: the previous release rotates into the old single slot only, so
+  // during a rolling deploy its replaced token is found there; drop with the
+  // columns in a later release.
+  const legacy = await db
+    .selectFrom('pds_sessions')
+    .select(['currentRefreshJti', 'previousRefreshGraceExpiresAt'])
+    .where('id', '=', sessionId)
+    .where('previousRefreshJti', '=', jti)
+    .executeTakeFirst()
+  return legacy && legacy.previousRefreshGraceExpiresAt !== null
     ? {
-        jti: row.jti,
-        sessionId: row.sessionId,
-        nextJti: row.nextJti,
-        graceExpiresAt: getCompatibleTime(row.graceExpiresAt)
+        jti,
+        sessionId,
+        nextJti: legacy.currentRefreshJti,
+        graceExpiresAt: getCompatibleTime(legacy.previousRefreshGraceExpiresAt)
       }
     : null
 }

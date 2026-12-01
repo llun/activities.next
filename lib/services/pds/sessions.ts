@@ -7,6 +7,7 @@ import {
 } from '@/lib/config/blueskyPds'
 import type {
   PdsAppPassword,
+  PdsReplacedRefreshToken,
   PdsSession
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
@@ -352,8 +353,8 @@ export const verifyPdsRefreshToken = async (
  * `PDS_REFRESH_GRACE_MS` from its rotation (two tabs, a retry racing, an app
  * that was offline): a new access token and the refresh token that replaced
  * it, every time, without rotating again or extending the grace. Past that, a
- * replaced token is `ExpiredToken` and the session goes on; nothing but
- * signing out, revoking the app password or the account ending ends it.
+ * replaced token is `ExpiredToken` and the session goes on: reusing a token
+ * never ends the session.
  */
 export const refreshPdsSession = async (
   database: Database,
@@ -370,17 +371,17 @@ export const refreshPdsSession = async (
   const session = await requireLiveSession(database, claims)
   const now = Date.now()
 
-  const replaced =
-    claims.jti === session.currentRefreshJti
-      ? null
-      : await getReplacedWithinGrace(database, session, claims.jti, now)
-  if (claims.jti !== session.currentRefreshJti && !replaced) {
-    logger.info({
-      message: 'PDS refresh token replaced and past its grace; refused',
-      did: session.did,
-      sid: session.id
-    })
-    throw new PdsExpiredTokenError()
+  let replaced: PdsReplacedRefreshToken | null = null
+  if (claims.jti !== session.currentRefreshJti) {
+    replaced = await getReplacedWithinGrace(database, session, claims.jti, now)
+    if (!replaced) {
+      logger.info({
+        message: 'PDS refresh token replaced and past its grace; refused',
+        did: session.did,
+        sid: session.id
+      })
+      throw new PdsExpiredTokenError()
+    }
   }
 
   await requireActiveHostedPrincipal(database, { did: session.did, domain })

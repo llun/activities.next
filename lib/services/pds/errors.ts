@@ -401,7 +401,10 @@ export class PdsAuthenticationRequiredError extends PdsError {
   }
 }
 
-/** A correctly signed session token whose `exp` has passed. */
+/**
+ * A correctly signed session token whose `exp` has passed, or a replaced
+ * refresh token past its grace.
+ */
 export class PdsExpiredTokenError extends PdsError {
   constructor() {
     super('Token has expired', 'ExpiredToken', 400)
