@@ -133,6 +133,8 @@ describe('RoutePlanner', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    // @ts-expect-error remove a geolocation stub a test may have defined
+    delete navigator.geolocation
   })
 
   it('adds two points from two map taps and asks for one stretch', async () => {
@@ -675,8 +677,6 @@ describe('RoutePlanner', () => {
       point: { lat: 51.5, lng: -0.1 },
       nonce: 2
     })
-    // @ts-expect-error remove the stub again
-    delete navigator.geolocation
   })
 
   it('says when the location is not available', () => {
@@ -692,8 +692,6 @@ describe('RoutePlanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'My location' }))
 
     expect(screen.getByText('Your location is not available.')).toBeVisible()
-    // @ts-expect-error remove the stub again
-    delete navigator.geolocation
   })
 
   it('asks before leaving with unsaved changes', async () => {
