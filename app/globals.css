@@ -738,6 +738,34 @@ html:has([data-gallery-wide]) {
       display: none;
     }
   }
+
+  /* A list reordered by dragging (`startDragReorder` in
+     lib/components/drag-reorder). The drag marks its rows with `data-drag` and
+     nothing re-renders, so their look mid-drag lives here instead of in the
+     components: the dragged row floats over the others, which slide out of its
+     way. Like a toast it floats with no scrim, hence the shadow
+     (app/globals.dragReorder.test.ts). */
+  [data-drag-id][data-drag='lifted'] {
+    @apply relative z-10 bg-popover shadow-lg ring-1 ring-input;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-drag-id][data-drag='sliding'] {
+      transition: transform 150ms;
+    }
+  }
+
+  /* What a row is picked up by. Without `touch-action: none` the browser
+     takes a finger's drag for a scroll and cancels the pointer. */
+  [data-drag-handle] {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  [data-drag-id][data-drag='lifted'],
+  [data-drag-handle][data-drag='lifted'] {
+    cursor: grabbing;
+  }
 }
 
 /* The compact bar's overlay slot (the home "N new posts" pill) hangs at

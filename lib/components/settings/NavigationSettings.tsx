@@ -8,8 +8,9 @@ import {
   Lock,
   PanelLeft
 } from 'lucide-react'
-import { FC, useEffect, useMemo, useRef, useState } from 'react'
+import { FC, useEffect, useMemo, useState } from 'react'
 
+import { startDragReorder } from '@/lib/components/drag-reorder/dragReorder'
 import {
   type BuildNavItemsParams,
   availableNavIds,
@@ -62,17 +63,13 @@ export const NavigationSettings: FC<Props> = ({
   isAdmin = false,
   features
 }) => {
-  const {
-    order,
-    hidden,
-    hideItem,
-    showItem,
-    moveTo,
-    restoreOrder,
-    commit,
-    reset
-  } = useNavPreferences()
-  const [dragId, setDragId] = useState<NavItemId | null>(null)
+  const { order, hidden, hideItem, showItem, moveTo, commit, reset } =
+    useNavPreferences()
+  // A drop splices within this list, hidden rows included, as the arrows do.
+  const reorderRow = (dragId: NavItemId, overId: NavItemId) => {
+    moveTo(dragId, overId)
+    commit()
+  }
   // Carries a sequence number because the same sentence gets announced twice in
   // a row: a live region whose text is unchanged is not a DOM change, so
   // holding "Move down" against the bottom of the list would say "already last"
@@ -81,20 +78,6 @@ export const NavigationSettings: FC<Props> = ({
   const [announcement, setAnnouncement] = useState({ text: '', seq: 0 })
   const announce = (text: string) =>
     setAnnouncement((current) => ({ text, seq: current.seq + 1 }))
-  // A drag reorders the list as it goes, so an abandoned one has to be undone.
-  const orderBeforeDragRef = useRef<NavItemId[] | null>(null)
-  const droppedRef = useRef(false)
-  const lastOverRef = useRef<NavItemId | null>(null)
-
-  // Only one drag can be live, so a single set of refs serves every row. They
-  // are cleared here rather than left for the next drag to overwrite: a stale
-  // "order before" would otherwise revert a later, unrelated gesture.
-  const endDrag = () => {
-    setDragId(null)
-    orderBeforeDragRef.current = null
-    lastOverRef.current = null
-  }
-
   // A feature the admin turned off still gets a row — greyed out, with the chip
   // that explains why it vanished from the sidebar. Items this account simply
   // does not have (Admin for a regular user) are a permission rather than a
@@ -124,8 +107,8 @@ export const NavigationSettings: FC<Props> = ({
   }, [features, fitnessUrl, galleryUrl, hidden, isAdmin, order, profileUrl])
 
   // Moves a row to the next position *in this list*, which is what dragging
-  // does — the sidebar's ⋯ menu skips over hidden items instead, because there
-  // they are not on screen to move past. Here they are.
+  // does here. The sidebar's own moves skip over hidden items instead, because
+  // there they are not on screen to move past. Here they are.
   const moveRow = (id: NavItemId, label: string, direction: -1 | 1) => {
     const position = rows.findIndex((row) => row.item.id === id)
     const target = rows[position + direction]
@@ -185,169 +168,128 @@ export const NavigationSettings: FC<Props> = ({
       >
         <SaveFailure onRetrySaved={() => announce('Your changes are saved')} />
         <FramedList aria-label="Sidebar items">
-          {rows.map(({ item, isHidden, isFeatureOff }, index) => {
-            const draggable = !isFeatureOff
-            return (
-              <li
-                key={item.id}
-                draggable={draggable}
-                onDragStart={(event) => {
-                  if (!draggable) return
-                  setDragId(item.id)
-                  // Where to put the list back if the drag is abandoned.
-                  orderBeforeDragRef.current = order
-                  droppedRef.current = false
-                  // Firefox abandons a drag whose data store was left empty on
-                  // dragstart, so the row would simply refuse to move there.
-                  event.dataTransfer?.setData('text/plain', item.id)
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault()
-                  if (!dragId) return
-                  if (dragId === item.id) {
-                    // After a move the dragged row sits under the pointer, so
-                    // this fires constantly mid-drag. Recording it is what lets
-                    // the row it just passed be crossed again, which is how the
-                    // user takes an overshoot back.
-                    lastOverRef.current = item.id
-                    return
-                  }
-                  // Move once per row crossed. `dragover` repeats for as long as
-                  // the pointer rests on a row, and each one is a move, so
-                  // without this the dragged row swaps back and forth under a
-                  // cursor that is standing still.
-                  if (lastOverRef.current === item.id) return
-                  lastOverRef.current = item.id
-                  // Reorder as the row is dragged across, so the list shows the
-                  // result before the drop. Only the drop is persisted.
-                  moveTo(dragId, item.id)
-                }}
-                onDrop={(event) => {
-                  event.preventDefault()
-                  droppedRef.current = true
-                  endDrag()
-                  commit()
-                }}
-                onDragEnd={() => {
-                  const before = orderBeforeDragRef.current
-                  const wasDragging = Boolean(dragId)
-                  const dropped = droppedRef.current
-                  endDrag()
-                  // Escape, or a release outside the list, ends the drag without
-                  // a drop: put the rows back where they were rather than
-                  // saving a reorder the user just cancelled. `wasDragging`
-                  // keeps a stray dragend — one a non-draggable row can still
-                  // fire from a text selection — from replaying an older drag.
-                  if (dropped || !wasDragging || !before) return
-                  restoreOrder(before)
-                  // Anything that saved mid-drag left the account holding the
-                  // cancelled order; this puts it back. It is a no-op when
-                  // nothing diverged.
-                  commit()
-                }}
+          {rows.map(({ item, isHidden, isFeatureOff }, index) => (
+            <li
+              key={item.id}
+              data-drag-id={item.id}
+              // A mouse picks the row up anywhere that is not one of its
+              // controls. A finger has to use the grip, so that a swipe
+              // across the row still scrolls the page.
+              onPointerDown={(event) => {
+                if (isFeatureOff || event.pointerType !== 'mouse') return
+                if ((event.target as Element).closest('button')) return
+                startDragReorder(event, reorderRow)
+              }}
+              className={cn(
+                'flex items-center gap-3 transition-colors',
+                FRAMED_LIST_ITEM_CLASS,
+                // select-none: dragging the row must not select its text.
+                isFeatureOff ? 'opacity-55' : 'cursor-grab select-none'
+              )}
+            >
+              <button
+                type="button"
+                // A finger here moves the row, not the page (app/globals.css).
+                // Not on a row that cannot move: a swipe there still scrolls.
+                data-drag-handle={isFeatureOff ? undefined : ''}
+                aria-label={`Reorder ${item.label}: use arrow up and arrow down keys to move`}
+                disabled={isFeatureOff}
+                onPointerDown={
+                  isFeatureOff
+                    ? undefined
+                    : (event) => startDragReorder(event, reorderRow)
+                }
+                onKeyDown={(event) => handleKeyDown(event, item.id, item.label)}
+                // The pseudo-element makes the 16px glyph a target a finger
+                // can hit, out to the row's edges.
+                className="relative shrink-0 text-muted-foreground after:absolute after:-inset-y-5 after:-right-3 after:-left-4"
+              >
+                <GripVertical className="h-4 w-4" />
+              </button>
+
+              <span
                 className={cn(
-                  'flex items-center gap-3 transition-colors',
-                  FRAMED_LIST_ITEM_CLASS,
-                  dragId === item.id && 'bg-primary/5',
-                  isFeatureOff ? 'opacity-55' : 'cursor-grab'
+                  // Below 375px the row has no room for both this and the
+                  // grip without cutting the item's name, so the tile goes:
+                  // it takes more width than the grip, and the name says the
+                  // same thing.
+                  'grid h-8 w-8 shrink-0 place-items-center rounded-md bg-muted max-[374px]:hidden',
+                  isHidden || isFeatureOff
+                    ? 'text-muted-foreground'
+                    : 'text-foreground'
                 )}
               >
-                <button
-                  type="button"
-                  aria-label={`Reorder ${item.label}: use arrow up and arrow down keys to move`}
-                  disabled={isFeatureOff}
-                  onKeyDown={(event) =>
-                    handleKeyDown(event, item.id, item.label)
-                  }
-                  // A pointer that cannot hover cannot drag either, so the grip
-                  // is only taking width from the label there. The arrows below
-                  // keep the row reorderable, keyboard included.
-                  className="shrink-0 cursor-grab text-muted-foreground/70 disabled:cursor-default [@media(hover:none)]:hidden"
-                >
-                  <GripVertical className="h-4 w-4" />
-                </button>
+                <item.icon className="h-4 w-4" />
+              </span>
 
-                <span
+              <div className="min-w-0 flex-1">
+                <div
                   className={cn(
-                    'grid h-8 w-8 shrink-0 place-items-center rounded-md bg-muted',
-                    isHidden || isFeatureOff
-                      ? 'text-muted-foreground'
-                      : 'text-foreground'
+                    'flex items-center gap-2 text-sm font-medium',
+                    isHidden && 'text-muted-foreground'
                   )}
                 >
-                  <item.icon className="h-4 w-4" />
-                </span>
+                  <span className="truncate">{item.label}</span>
+                  {isHidden && !isFeatureOff && <Chip>under More</Chip>}
+                  {isFeatureOff && <Chip>off for this server</Chip>}
+                </div>
+                <p className="truncate text-xs text-muted-foreground">
+                  {item.blurb}
+                </p>
+              </div>
 
-                <div className="min-w-0 flex-1">
-                  <div
+              {/* The way to reorder without dragging: the same two moves
+                  the sidebar's own row menu offers. */}
+              {!isFeatureOff && (
+                <div className="flex shrink-0 items-center gap-1">
+                  {/* aria-disabled, not disabled: a browser blurs a focused
+                      element the moment it is disabled, so pressing a row to
+                      the end of the list would drop a keyboard user back to
+                      the top of the document. Pressing it here says the row
+                      is already there instead. */}
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.label} up`}
+                    aria-disabled={index === 0}
+                    onClick={() => moveRow(item.id, item.label, -1)}
                     className={cn(
-                      'flex items-center gap-2 text-sm font-medium',
-                      isHidden && 'text-muted-foreground'
+                      'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+                      index === 0 && 'opacity-40 hover:bg-transparent'
                     )}
                   >
-                    <span className="truncate">{item.label}</span>
-                    {isHidden && !isFeatureOff && <Chip>under More</Chip>}
-                    {isFeatureOff && <Chip>off for this server</Chip>}
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {item.blurb}
-                  </p>
+                    <ChevronUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.label} down`}
+                    aria-disabled={index === rows.length - 1}
+                    onClick={() => moveRow(item.id, item.label, 1)}
+                    className={cn(
+                      'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+                      index === rows.length - 1 &&
+                        'opacity-40 hover:bg-transparent'
+                    )}
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </button>
                 </div>
+              )}
 
-                {/* Dragging needs a mouse and the grip's arrow keys need a
-                    keyboard, so on a phone or tablet neither exists. These are
-                    the same two moves the sidebar's own ⋯ menu offers. */}
-                {!isFeatureOff && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    {/* aria-disabled, not disabled: a browser blurs a focused
-                        element the moment it is disabled, so pressing a row to
-                        the end of the list would drop a keyboard user back to
-                        the top of the document. Pressing it here says the row
-                        is already there instead. */}
-                    <button
-                      type="button"
-                      aria-label={`Move ${item.label} up`}
-                      aria-disabled={index === 0}
-                      onClick={() => moveRow(item.id, item.label, -1)}
-                      className={cn(
-                        'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
-                        index === 0 && 'opacity-40 hover:bg-transparent'
-                      )}
-                    >
-                      <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Move ${item.label} down`}
-                      aria-disabled={index === rows.length - 1}
-                      onClick={() => moveRow(item.id, item.label, 1)}
-                      className={cn(
-                        'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
-                        index === rows.length - 1 &&
-                          'opacity-40 hover:bg-transparent'
-                      )}
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
-
-                {isFeatureOff ? (
-                  <StatusCaption>Admin</StatusCaption>
-                ) : item.locked ? (
-                  <StatusCaption>Pinned</StatusCaption>
-                ) : (
-                  <Switch
-                    checked={!isHidden}
-                    aria-label={`Show ${item.label}`}
-                    onCheckedChange={(checked) =>
-                      checked ? showItem(item.id) : hideItem(item.id)
-                    }
-                  />
-                )}
-              </li>
-            )
-          })}
+              {isFeatureOff ? (
+                <StatusCaption>Admin</StatusCaption>
+              ) : item.locked ? (
+                <StatusCaption>Pinned</StatusCaption>
+              ) : (
+                <Switch
+                  checked={!isHidden}
+                  aria-label={`Show ${item.label}`}
+                  onCheckedChange={(checked) =>
+                    checked ? showItem(item.id) : hideItem(item.id)
+                  }
+                />
+              )}
+            </li>
+          ))}
         </FramedList>
         <p className="text-xs text-muted-foreground">
           Account &amp; security and Sign out are in the account menu at the

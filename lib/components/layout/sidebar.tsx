@@ -5,10 +5,10 @@ import {
   ChevronRight,
   ChevronUp,
   Eye,
-  EyeOff,
-  Lock,
+  GripVertical,
   MoreHorizontal
 } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -21,14 +21,18 @@ import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
 import { Logo } from '@/lib/components/layout/logo'
 import { type NavItem, buildNavLayout } from '@/lib/components/layout/nav-items'
 import { useNavPreferences } from '@/lib/components/layout/nav-preferences-context'
+import {
+  createPreloadable,
+  runWhenIdle
+} from '@/lib/components/lazy/createPreloadable'
 import { NotificationBadge } from '@/lib/components/notification-badge/NotificationBadge'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
 import { Badge } from '@/lib/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
 import {
@@ -113,6 +117,33 @@ const hoverControlClassName = cn(
   touchAlwaysVisibleClassName
 )
 
+// What a grip opens, and the drag it starts, are code only someone rearranging
+// their navigation needs, so they are one chunk that stays out of every page's
+// first load (see the route JS budgets). It loads once the sidebar is idle, or
+// at the first press of a grip if that comes sooner.
+const loadNavRowMenu = () => import('@/lib/components/layout/nav-row-menu')
+const loadNavRowMenuContent = () =>
+  loadNavRowMenu().then((mod) => mod.NavRowMenuContent)
+const DynamicNavRowMenuContent = dynamic(loadNavRowMenuContent, { ssr: false })
+const { Component: NavRowMenuContent, preload: preloadNavRowMenuContent } =
+  createPreloadable(loadNavRowMenuContent, DynamicNavRowMenuContent)
+
+type StartDragReorder = Awaited<
+  ReturnType<typeof loadNavRowMenu>
+>['startDragReorder']
+// Null until the chunk is here. A press before that cannot become a drag; it
+// still opens the menu.
+let startDragReorder: StartDragReorder | null = null
+const preloadNavRowMenu = () => {
+  void preloadNavRowMenuContent()
+  void loadNavRowMenu()
+    .then((mod) => {
+      startDragReorder = mod.startDragReorder
+    })
+    // Opening the menu is what reports a chunk that cannot load.
+    .catch(() => undefined)
+}
+
 interface NavRowMenuProps {
   item: NavItem
   canMoveUp: boolean
@@ -120,84 +151,76 @@ interface NavRowMenuProps {
   onMoveUp: () => void
   onMoveDown: () => void
   onHide: () => void
+  // The grip is what the row is dragged by: called once, on the drop.
+  onReorder: (dragId: NavItemId, overId: NavItemId) => void
+  onNavigate?: () => void
   // The Lists row lays its controls out in flow next to the collapse chevron;
-  // every other row has no such neighbour and pins the trigger to the right.
+  // every other row has no such neighbour and pins the grip to the right.
   inline?: boolean
   isDrawer?: boolean
 }
 
 const NavRowMenu = ({
-  item,
-  canMoveUp,
-  canMoveDown,
-  onMoveUp,
-  onMoveDown,
-  onHide,
+  onReorder,
   inline = false,
-  isDrawer = false
+  isDrawer = false,
+  ...content
 }: NavRowMenuProps) => {
-  // Hiding takes this row out of the navigation, and this trigger with it, so
-  // the menu's own restore would put focus on a detached node — which lands the
-  // user on <body>. The sidebar focuses the row's new home instead; this gets
-  // out of its way. Every other close keeps the default restore, which is right
-  // because the trigger is still there: Escape, a click outside, or a move.
-  const isHidingRef = useRef(false)
+  const [isOpen, setOpen] = useState(false)
+  // The contents mount on the first open and stay, so the menu animates out.
+  const [isMounted, setMounted] = useState(false)
+  const setMenuOpen = (open: boolean) => {
+    if (open) setMounted(true)
+    setOpen(open)
+  }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu open={isOpen} onOpenChange={setMenuOpen}>
+      <DropdownMenuTrigger
+        asChild
+        // Radix opens the menu on pointer down, which leaves no way to tell a
+        // press that becomes a drag from one that asks for the menu. The grip
+        // gives the press to the drag and opens the menu on the click, which
+        // no longer comes once the row has moved.
+        onPointerDown={(event) => {
+          event.preventDefault()
+          preloadNavRowMenu()
+          startDragReorder?.(event, onReorder)
+        }}
+        onClick={() => setMenuOpen(true)}
+      >
         <button
           type="button"
-          aria-label={`Customize ${item.label} navigation`}
+          // A finger here moves the row, not the list (app/globals.css).
+          data-drag-handle=""
+          aria-label={`Customize ${content.item.label} navigation`}
           className={cn(
-            'grid shrink-0 place-items-center rounded-none text-muted-foreground hover:bg-muted hover:text-foreground',
+            'grid shrink-0 select-none place-items-center rounded-none text-muted-foreground hover:bg-muted hover:text-foreground',
             isDrawer
               ? 'h-11 w-11 opacity-100'
-              : cn('h-7 w-7', hoverControlClassName),
+              : cn(
+                  'h-7 w-7',
+                  hoverControlClassName,
+                  // The row stops at the list's edge, so hover alone would
+                  // let the grip fade under a pointer that went further.
+                  'data-[drag=lifted]:opacity-100'
+                ),
             !inline &&
               (isDrawer
                 ? 'absolute right-1 top-1/2 -translate-y-1/2'
                 : 'absolute right-1.5 top-1/2 -translate-y-1/2')
           )}
         >
-          <MoreHorizontal className="h-4 w-4" />
+          <GripVertical className="h-4 w-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-56"
-        onCloseAutoFocus={(event) => {
-          if (!isHidingRef.current) return
-          isHidingRef.current = false
-          event.preventDefault()
-        }}
-      >
-        <DropdownMenuItem disabled={!canMoveUp} onSelect={onMoveUp}>
-          <ChevronUp className="h-4 w-4" />
-          Move up
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!canMoveDown} onSelect={onMoveDown}>
-          <ChevronDown className="h-4 w-4" />
-          Move down
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {item.locked ? (
-          <DropdownMenuItem disabled>
-            <Lock className="h-4 w-4" />
-            Always shown
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem
-            onSelect={() => {
-              isHidingRef.current = true
-              onHide()
-            }}
-          >
-            <EyeOff className="h-4 w-4" />
-            Hide from navigation
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
+      {isMounted ? (
+        // A chunk that cannot load (a deploy under an open tab, or offline)
+        // says so under the row instead of replacing the page with its error.
+        <LazyChunkBoundary className="absolute right-0 top-full z-50 mt-1 w-56 bg-background">
+          <NavRowMenuContent {...content} />
+        </LazyChunkBoundary>
+      ) : null}
     </DropdownMenu>
   )
 }
@@ -244,7 +267,8 @@ export function Sidebar({
   const isDrawer = variant === 'drawer'
   const pathname = usePathname()
   const draftsCount = useDrafts()?.count ?? 0
-  const { order, hidden, hideItem, showItem, move } = useNavPreferences()
+  const { order, hidden, hideItem, showItem, move, moveTo, commit } =
+    useNavPreferences()
   const profileUrl = currentActor
     ? `/@${currentActor.username}@${currentActor.domain}`
     : user
@@ -262,12 +286,17 @@ export function Sidebar({
       }),
     [features, fitnessUrl, galleryUrl, hidden, isAdmin, order, profileUrl]
   )
-  // Reordering swaps with the nearest neighbour that is actually on screen, so
+  // Reordering moves a row among the ones that are actually on screen, so
   // hidden and unavailable items keep their slot.
   const visibleIds = useMemo(
     () => new Set<NavItemId>(shown.map((item) => item.id)),
     [shown]
   )
+  const reorderRow = (dragId: NavItemId, overId: NavItemId) => {
+    moveTo(dragId, overId, visibleIds)
+    commit()
+  }
+  useEffect(() => runWhenIdle(preloadNavRowMenu), [])
 
   // The proxy rewrites a bare `/@user` to `/@user@host` without changing the
   // browser URL, so the Profile href (the long form) never equals the
@@ -332,7 +361,7 @@ export function Sidebar({
   }, [isMoreSectionActive])
 
   // Hiding a row and putting it back both unmount the control that did it: the
-  // row moves between the navigation and the More group, taking the ⋯ menu or
+  // row moves between the navigation and the More group, taking its menu or
   // the eye with it. A browser hands focus to the document body when a focused
   // element goes away, so without this a keyboard user tidying their sidebar
   // starts again from the top of the document after every item. Focus follows
@@ -377,6 +406,8 @@ export function Sidebar({
       onMoveUp={() => move(item.id, -1, visibleIds)}
       onMoveDown={() => move(item.id, 1, visibleIds)}
       onHide={() => hideRow(item.id)}
+      onReorder={reorderRow}
+      onNavigate={onNavigate}
     />
   )
 
@@ -426,7 +457,7 @@ export function Sidebar({
                   isListsSectionActive &&
                   !lists.some((list) => pathname === `/lists/${list.id}`)
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} data-drag-id={item.id} className="relative">
                     <div
                       className={cn(
                         'group flex items-center rounded-none text-sm font-medium transition-colors',
@@ -523,7 +554,11 @@ export function Sidebar({
               }
 
               return (
-                <li key={item.id} className="group relative">
+                <li
+                  key={item.id}
+                  data-drag-id={item.id}
+                  className="group relative"
+                >
                   <Link
                     href={item.href}
                     onClick={handleNavClick(item.href)}
@@ -553,7 +588,7 @@ export function Sidebar({
                         <NotificationBadge
                           count={unreadCount}
                           aria-hidden="true"
-                          // The badge and the ⋯ share the right edge, so it
+                          // The badge and the grip share the right edge, so it
                           // steps aside while the row is hovered on desktop;
                           // in drawer mode it stays visible.
                           className={cn(

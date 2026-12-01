@@ -15,6 +15,15 @@ describe('BlueskyMark', () => {
     expect(screen.getByTitle('Bluesky')).toBeInTheDocument()
   })
 
+  it('draws the butterfly, hidden from assistive technology', () => {
+    render(<BlueskyMark />)
+
+    // Named once, by the hidden text: the drawing itself says nothing.
+    expect(
+      screen.getByTitle('Bluesky').querySelector('.lucide-bluesky')
+    ).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('merges a caller class with its own', () => {
     render(<BlueskyMark className="ml-1" />)
 
