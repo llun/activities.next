@@ -1,0 +1,44 @@
+app/(timeline)/fitness/routes/planner/readRouteFile.ts
+  s_df513914f9b8f7::t_37a05e02504272 143-145,149
+  s_df513914f9b8f7::t_8a578a4f83554e 146-147
+lib/fitness/plannedRoute/limits.ts
+  s_df513914f9b8f7::t_414ea3723d9bd5 1-16,18-25,27-48
+  s_df513914f9b8f7::t_0db6a3fe46c4c1 17,26
+app/(timeline)/fitness/routes/planner/RoutePlanner.tsx
+  s_df513914f9b8f7::t_05cd1912952fae 75-78,232-240,345,415,433
+  s_df513914f9b8f7::t_21cda1943075e0 343-344
+app/(timeline)/fitness/routes/planner/readRouteFile.test.ts
+  s_df513914f9b8f7::t_c4046916eb39af 207-208,217,223-228,231-239,317-318,339,341
+  s_df513914f9b8f7::t_a7d5f60b065275 210,229-230
+  s_df513914f9b8f7::t_4466727c588514 209,211,214-216,218-219,221-222
+  s_df513914f9b8f7::t_8a578a4f83554e 212-213
+  s_df513914f9b8f7::t_67e9bc9609c6a8 220
+lib/fitness/plannedRoute/limits.test.ts
+  s_df513914f9b8f7::t_d0ea9300448270 44,51
+  s_df513914f9b8f7::t_326437612dc174 43
+  s_df513914f9b8f7::t_9c867b69c0178e 56-57
+  s_df513914f9b8f7::t_8a578a4f83554e 10-13,46-48
+  s_df513914f9b8f7::t_3469df86f55c99 1-9,14-42,45,49-50,52-55,58-95
+app/(timeline)/fitness/routes/planner/RoutePlanner.test.tsx
+  s_df513914f9b8f7::t_27ad55b4af8253 355
+  s_df513914f9b8f7::t_977e747c1fac82 101-115,266-267,271-273,277-278,280,288-354,356
+  s_df513914f9b8f7::t_d2e0ba646fe0e6 357
+docs/fitness-file-storage.md
+  s_df513914f9b8f7::t_59e9384877e54b 314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cd694a456be430dd92b55d23fa50782ae130df5",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
