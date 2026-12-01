@@ -1,0 +1,21 @@
+lib/services/pds/readAfterWrite.test.ts
+  s_6549cfd49d198f::t_e79a798bf8f867 1087-1140
+lib/services/pds/readAfterWrite.ts
+  s_6549cfd49d198f::t_2d2343ca71d0ff 136-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3185b0c2c59910f5e4b109b1709d90354967dc2c",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
