@@ -356,11 +356,15 @@ describe('PDS app sessions', () => {
   })
 
   it('answers the replaced token in the grace with the current tokens, and revokes it after', async () => {
+    expect(PDS_REFRESH_GRACE_MS).toBe(2 * 60 * 60 * 1000)
     const { did, tokens } = await signIn('session-grace')
     const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
     const info = vi.spyOn(logger, 'info')
 
-    // Inside the grace: a new access token and the current refresh token.
+    // Inside the 2-hour grace (1 hour later): a new access token and the
+    // current refresh token, without rotating.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
     const again = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
     expect(again.sid).toBe(tokens.sid)
     expect(decodePart(again.refreshJwt, 1).jti).toBe(
@@ -377,9 +381,8 @@ describe('PDS app sessions', () => {
     // It did not rotate: the token handed back still refreshes.
     const second = await refreshPdsSession(database, again.refreshJwt, OPTIONS)
 
-    // After the grace, the replaced token is a replay: the session ends.
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + PDS_REFRESH_GRACE_MS + 1000)
+    // After the 2-hour grace, the replaced token is a replay: the session ends.
+    vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000 + 1000)
     const warn = vi.spyOn(logger, 'warn')
     await expectCode(
       refreshPdsSession(database, first.refreshJwt, OPTIONS),
@@ -397,10 +400,12 @@ describe('PDS app sessions', () => {
     )
   })
 
-  it('treats a refresh older than the previous one as a replay', async () => {
+  it('treats a refresh older than the previous one as a replay even inside the 2-hour grace', async () => {
     const { tokens } = await signIn('session-older')
     const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
     await refreshPdsSession(database, first.refreshJwt, OPTIONS)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
     await expectCode(
       refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
       'InvalidToken'

@@ -45,6 +45,7 @@ import {
 import { getPublicPosts } from './appview'
 import { BlueskyLockTimeoutError, createBlueskyLock } from './client'
 import {
+  BLUESKY_MAX_POST_IMAGE_BYTES,
   BlueskyImageFormatError,
   BlueskyImageTooLargeError,
   buildCrosspostText,
@@ -221,7 +222,10 @@ const uploadImage = async (
   if (media.original.metaData.upload?.state === 'pending') return null
   const stored = await readStoredImage(database, media.original.path)
   if (!stored) return null
-  const fitted = await fitImageForBluesky(stored.buffer)
+  const fitted = await fitImageForBluesky(
+    stored.buffer,
+    BLUESKY_MAX_POST_IMAGE_BYTES
+  )
   const blob = await agent.uploadBlob(fitted.bytes, fitted.mimeType)
   return {
     image: blob,

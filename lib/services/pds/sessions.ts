@@ -27,9 +27,10 @@ export const PDS_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 export const PDS_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 /**
  * How long a just-replaced refresh token still gets an answer (the session's
- * current tokens, without rotating) instead of counting as a replay.
+ * current tokens, without rotating) instead of counting as a replay (2 hours,
+ * matching Bluesky's PDS).
  */
-export const PDS_REFRESH_GRACE_MS = 15_000
+export const PDS_REFRESH_GRACE_MS = 2 * 60 * 60 * 1000
 
 const ACCESS_TYP = 'at+jwt'
 const REFRESH_TYP = 'refresh+jwt'
@@ -336,8 +337,8 @@ export const verifyPdsRefreshToken = async (
 /**
  * Exchanges the session's current refresh token for a new pair, single use;
  * the refresh expiry is renewed on each refresh, as the reference PDS does.
- * The token just replaced still gets an answer for a short grace (two tabs or
- * a retry racing): a new access token and the session's current refresh
+ * The token just replaced still gets an answer for `PDS_REFRESH_GRACE_MS` (two
+ * tabs, a retry racing, an app that was offline): a new access token and the session's current refresh
  * token, without rotating. Any other jti is a replay and ends the session.
  */
 export const refreshPdsSession = async (

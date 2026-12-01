@@ -42,6 +42,21 @@ vi.mock('@/lib/services/domains/servedDomainSnapshot', async (original) => ({
 
 const PROFILE_URL = `https://${TEST_DOMAIN}/@profile-sync`
 
+// Deterministic noise, so a re-encode test does not flake on a lucky seed.
+const noise = (width: number, height: number, channels: number) => {
+  const buffer = Buffer.alloc(width * height * channels)
+  let state = 0x9e3779b9
+  for (let index = 0; index < buffer.length; index += 1) {
+    state ^= state << 13
+    state >>>= 0
+    state ^= state >>> 17
+    state ^= state << 5
+    state >>>= 0
+    buffer[index] = state & 0xff
+  }
+  return buffer
+}
+
 describe('buildHostedBlueskyProfileRecord', () => {
   it('cuts the display name to the lexicon limits', () => {
     const record = buildHostedBlueskyProfileRecord({
@@ -132,6 +147,7 @@ describe('syncHostedBlueskyProfile', () => {
           'profile-inactive',
           'profile-plain',
           'profile-webp',
+          'profile-large-avatar',
           'profile-disabled',
           'profile-overlap',
           'profile-stale-image',
@@ -336,6 +352,33 @@ describe('syncHostedBlueskyProfile', () => {
     expect(avatar.size).toBeLessThanOrEqual(1_000_000)
   })
 
+  it('fits an avatar between 1 MB and 2 MB down to 1,000,000 bytes', async () => {
+    const { actor, did } = await createHosted('profile-large-avatar')
+    const png = await sharp(noise(700, 700, 3), {
+      raw: { width: 700, height: 700, channels: 3 }
+    })
+      .png()
+      .toBuffer()
+    expect(png.byteLength).toBeGreaterThan(1_000_000)
+    expect(png.byteLength).toBeLessThanOrEqual(2_000_000)
+    vi.mocked(readStoredImage).mockResolvedValue({
+      buffer: png,
+      mimeType: 'image/png'
+    })
+    vi.spyOn(database, 'ownsAccountExportMediaPath').mockResolvedValue(true)
+    await database.updateActor({
+      actorId: actor.id,
+      iconUrl: `https://${TEST_DOMAIN}/api/v1/files/avatar-large.png`
+    })
+
+    await syncHostedBlueskyProfile(database, actor.id)
+
+    const [, uploaded] = vi.mocked(uploadPdsBlob).mock.calls[0]
+    expect(uploaded.bytes.byteLength).toBeLessThanOrEqual(1_000_000)
+    const avatar = (await readProfile(did))?.value?.avatar as { size: number }
+    expect(avatar.size).toBeLessThanOrEqual(1_000_000)
+  })
+
   it('skips a repo whose domain PDS is disabled', async () => {
     const { actor, did } = await createHosted('profile-disabled')
     await database.updateActor({ actorId: actor.id, name: 'Alice' })
@@ -474,6 +517,7 @@ describe('backfillHostedBlueskyProfile', () => {
           'profile-inactive',
           'profile-plain',
           'profile-webp',
+          'profile-large-avatar',
           'profile-disabled',
           'profile-overlap',
           'backfill-missing',

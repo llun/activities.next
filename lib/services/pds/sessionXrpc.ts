@@ -46,7 +46,7 @@ import {
 
 // The `com.atproto.server.*` session methods the Bluesky apps sign in with:
 // app passwords only (the site password is never a PDS password), handle or
-// DID on this PDS domain only, no email.
+// DID on this PDS domain only (never an email address).
 
 const CreateSessionBody = z.object({
   identifier: z.string().trim().min(1).max(512),
@@ -92,15 +92,21 @@ const findLoginRepo = async (
   return database.getPdsRepoByHandle({ handle: identifier, domain })
 }
 
-// What the official app reads after signing in: who the account is and where
-// its PDS lives (the DID document's service endpoint). Email is omitted.
-const accountView = (repo: PdsRepo) => {
+// What the official app reads after signing in: who the account is, its email,
+// and where its PDS lives (the DID document's service endpoint).
+const accountView = async (database: Database, repo: PdsRepo) => {
   const validHandle =
     repo.handle && isValidHandle(repo.handle) ? repo.handle : undefined
+  const actor = await database.getActorFromId({ id: repo.actorId })
+  const email = actor?.account?.email
   return {
     handle: validHandle ?? INVALID_HANDLE,
     did: repo.did,
     didDoc: buildPdsDidDoc(repo, validHandle),
+    // Always confirmed: an account still waiting on its confirmation code is
+    // refused before any session, and the app could not confirm or change the
+    // email here anyway (those methods answer 403).
+    ...(email ? { email, emailConfirmed: true } : {}),
     active: true
   }
 }
@@ -139,7 +145,7 @@ const sessionResponse = async (
   return xrpcJsonResponse({
     accessJwt: tokens.accessJwt,
     refreshJwt: tokens.refreshJwt,
-    ...accountView(repo)
+    ...(await accountView(database, repo))
   })
 }
 
@@ -266,7 +272,7 @@ export const handleGetSession: PdsXrpcHandler = async ({
     })
     const repo = await database.getPdsRepo({ did })
     if (!repo) throw new PdsInvalidTokenError()
-    return xrpcJsonResponse(accountView(repo), { isHead })
+    return xrpcJsonResponse(await accountView(database, repo), { isHead })
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)
   }

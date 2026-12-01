@@ -2,6 +2,7 @@ import sharp from 'sharp'
 
 import {
   BLUESKY_MAX_IMAGE_BYTES,
+  BLUESKY_MAX_POST_IMAGE_BYTES,
   BlueskyImageFormatError,
   buildCrosspostText,
   fitImageForBluesky,
@@ -684,6 +685,26 @@ describe('fitImageForBluesky', () => {
     expect(result.bytes.byteLength).toBeLessThanOrEqual(BLUESKY_MAX_IMAGE_BYTES)
     expect(result.width).toBeLessThanOrEqual(1400)
     expect(result.height).toBeLessThanOrEqual(1400)
+  })
+
+  it('keeps an image between 1 MB and 2 MB unchanged with BLUESKY_MAX_POST_IMAGE_BYTES, and re-encodes it with the default limit', async () => {
+    const png = await sharp(noise(700, 700, 3), {
+      raw: { width: 700, height: 700, channels: 3 }
+    })
+      .png()
+      .toBuffer()
+    expect(png.byteLength).toBeGreaterThan(BLUESKY_MAX_IMAGE_BYTES)
+    expect(png.byteLength).toBeLessThanOrEqual(BLUESKY_MAX_POST_IMAGE_BYTES)
+
+    const forPost = await fitImageForBluesky(png, BLUESKY_MAX_POST_IMAGE_BYTES)
+    expect(forPost.mimeType).toBe('image/png')
+    expect(forPost.bytes.equals(png)).toBe(true)
+
+    const forThumb = await fitImageForBluesky(png)
+    expect(forThumb.mimeType).toBe('image/jpeg')
+    expect(forThumb.bytes.byteLength).toBeLessThanOrEqual(
+      BLUESKY_MAX_IMAGE_BYTES
+    )
   })
 
   it('flattens a transparent image onto white when re-encoding', async () => {

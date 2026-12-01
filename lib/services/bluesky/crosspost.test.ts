@@ -692,6 +692,82 @@ describe('Bluesky cross-post', () => {
       })
     })
 
+    it('keeps a 1–2 MB post image unchanged while re-encoding a link preview thumbnail of the same size to at most 1 MB', async () => {
+      const raw = Buffer.alloc(700 * 700 * 3)
+      let state = 0x9e3779b9
+      for (let i = 0; i < raw.length; i += 1) {
+        state ^= state << 13
+        state >>>= 0
+        state ^= state >>> 17
+        state ^= state << 5
+        state >>>= 0
+        raw[i] = state & 0xff
+      }
+      const midPng = await sharp(raw, {
+        raw: { width: 700, height: 700, channels: 3 }
+      })
+        .png()
+        .toBuffer()
+      expect(midPng.byteLength).toBeGreaterThan(1_000_000)
+      expect(midPng.byteLength).toBeLessThanOrEqual(2_000_000)
+
+      // Post image path: up to 2,000,000 bytes passes unchanged.
+      const photoStatus = await createNote({ text: 'Big photo' })
+      await createImageAttachment({ status: photoStatus, index: 0 })
+      await claim(photoStatus)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: midPng,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      answerCreate('3kbigphoto')
+      await crosspostStatus(database, photoStatus.id)
+
+      expect(uploadBlob).toHaveBeenCalledTimes(1)
+      const [postBytes, postMime] = uploadBlob.mock.calls[0]
+      expect(postMime).toBe('image/png')
+      expect((postBytes as Buffer).equals(midPng)).toBe(true)
+
+      // Link preview thumbnail path: stays capped at 1,000,000 bytes.
+      uploadBlob.mockClear()
+      const cardStatus = await claim(
+        await createNote({ text: 'Read https://news.test/big-thumb' })
+      )
+      const getStatus = database.getStatus.bind(database)
+      const spy = vi
+        .spyOn(database, 'getStatus')
+        .mockImplementation(async (params) => {
+          const found = await getStatus(params)
+          return found?.id === cardStatus.id
+            ? {
+                ...found,
+                linkPreview: {
+                  url: 'https://news.test/big-thumb',
+                  title: 'Big thumb',
+                  description: 'Over 1 MB',
+                  imageUrl: 'https://news.test/big-thumb.png'
+                }
+              }
+            : found
+        })
+      vi.mocked(safeImageFetch).mockResolvedValue(
+        new Response(new Uint8Array(midPng), {
+          headers: { 'content-type': 'image/png' }
+        })
+      )
+      answerCreate('3kbigthumb')
+
+      try {
+        await crosspostStatus(database, cardStatus.id)
+      } finally {
+        spy.mockRestore()
+      }
+
+      expect(uploadBlob).toHaveBeenCalledTimes(1)
+      const [thumbBytes, thumbMime] = uploadBlob.mock.calls[0]
+      expect(thumbMime).toBe('image/jpeg')
+      expect((thumbBytes as Buffer).byteLength).toBeLessThanOrEqual(1_000_000)
+    })
+
     it('resolves and embeds a cached link preview before acquiring the per-actor lock', async () => {
       const url = 'https://cached.test/article'
       await database.upsertLinkPreview({

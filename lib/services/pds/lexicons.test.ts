@@ -185,4 +185,130 @@ describe('validatePdsRecord', () => {
       })
     ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
   })
+
+  it('keeps a profile avatar and banner at 1,000,000 bytes', () => {
+    const profile = (field: 'avatar' | 'banner', size: number) => () =>
+      validatePdsRecord({
+        collection: 'app.bsky.actor.profile',
+        rkey: 'self',
+        record: {
+          $type: 'app.bsky.actor.profile',
+          [field]: {
+            $type: 'blob',
+            ref: { $link: CID },
+            mimeType: 'image/jpeg',
+            size
+          }
+        }
+      })
+    for (const field of ['avatar', 'banner'] as const) {
+      expect(profile(field, 1_000_000)()).toBe('valid')
+      expect(profile(field, 1_000_001)).toThrow(
+        expect.objectContaining({ code: 'InvalidRecord' })
+      )
+    }
+  })
+
+  it('keeps a feed generator and list avatar at 1,000,000 bytes', () => {
+    const avatar = (size: number) => ({
+      $type: 'blob',
+      ref: { $link: CID },
+      mimeType: 'image/jpeg',
+      size
+    })
+    const generator = (size: number) => () =>
+      validatePdsRecord({
+        collection: 'app.bsky.feed.generator',
+        rkey: '3kgen00000001',
+        record: {
+          $type: 'app.bsky.feed.generator',
+          did: 'did:plc:alice',
+          displayName: 'Feed',
+          avatar: avatar(size),
+          createdAt
+        }
+      })
+    const list = (size: number) => () =>
+      validatePdsRecord({
+        collection: 'app.bsky.graph.list',
+        rkey: '3klist0000001',
+        record: {
+          $type: 'app.bsky.graph.list',
+          purpose: 'app.bsky.graph.defs#curatelist',
+          name: 'List',
+          avatar: avatar(size),
+          createdAt
+        }
+      })
+    for (const record of [generator, list]) {
+      expect(record(1_000_000)()).toBe('valid')
+      expect(record(1_000_001)).toThrow(
+        expect.objectContaining({ code: 'InvalidRecord' })
+      )
+    }
+  })
+
+  it('enforces blob size limits on post images, videos and external thumbnails', () => {
+    const blob = (mimeType: string, size: number) => ({
+      $type: 'blob',
+      ref: { $link: CID },
+      mimeType,
+      size
+    })
+    const withEmbed = (embed: Record<string, unknown>) =>
+      check({ $type: POST, text: 'x', createdAt, embed })
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.images',
+        images: [{ alt: '', image: blob('image/jpeg', 2_000_000) }]
+      })()
+    ).toBe('valid')
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.images',
+        images: [{ alt: '', image: blob('image/jpeg', 2_000_001) }]
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/images/0/image')
+      })
+    )
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.video',
+        video: blob('video/mp4', 300_000_000)
+      })()
+    ).toBe('valid')
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.video',
+        video: blob('video/mp4', 300_000_001)
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/video')
+      })
+    )
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.external',
+        external: {
+          uri: 'https://example.com',
+          title: 'Example',
+          description: '',
+          thumb: blob('image/jpeg', 1_000_001)
+        }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/external/thumb')
+      })
+    )
+  })
 })
