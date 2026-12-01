@@ -115,6 +115,24 @@ describe('Route page', () => {
     })
   })
 
+  it('hands the view the owner’s own speeds', async () => {
+    // Four weeks at 10 m/s on the bike.
+    mockDb.getFitnessActivitySummary.mockResolvedValue([
+      {
+        activityType: 'Ride',
+        totalDistanceMeters: 36_000,
+        totalDurationSeconds: 3600
+      }
+    ])
+
+    const { props } = await renderPage()
+
+    expect(props.speeds).toEqual({ ride: 10 })
+    expect(mockDb.getFitnessActivitySummary).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: ACTOR_ID })
+    )
+  })
+
   it.each([
     {
       description: 'starts inside a privacy location',

@@ -152,6 +152,31 @@ describe('usePlannerLegs', () => {
     expect(result.current.failedCount).toBe(0)
   })
 
+  it('asks again on retry only for the stretches that failed', async () => {
+    mockDirections
+      .mockRejectedValueOnce(new NoRoute())
+      .mockResolvedValueOnce([snappedLeg(0, 1)])
+      .mockRejectedValueOnce(new NoRoute())
+    const { result } = renderHook(() =>
+      usePlannerLegs({ route: route(3), routingEnabled: true })
+    )
+    await flush()
+    expect(result.current.resolved.map((leg) => leg.state)).toEqual([
+      'ready',
+      'failed'
+    ])
+    mockDirections.mockClear()
+
+    answerAll()
+    act(() => result.current.retryFailed())
+    await flush()
+
+    expect(mockDirections.mock.calls.map(([input]) => input.points)).toEqual([
+      [wp(1), wp(2)]
+    ])
+    expect(result.current.failedCount).toBe(0)
+  })
+
   it('asks nothing when routing is off but still resolves cached stretches', () => {
     const two = route(3)
     const points: PlannedRoutePoint[] = [

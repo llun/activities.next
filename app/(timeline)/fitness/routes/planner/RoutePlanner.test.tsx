@@ -530,6 +530,128 @@ describe('RoutePlanner', () => {
     })
   })
 
+  it('clears the route from the toolbar', async () => {
+    renderPlanner({ routingEnabled: false })
+    await tap(A)
+    await tap(B)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+
+    expect(screen.queryByRole('list', { name: 'Waypoints' })).toBeNull()
+    expect(map.props?.markers).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(waypoints()).toEqual(['Start', 'End'])
+  })
+
+  it('moves the dragged point and only that one', async () => {
+    renderPlanner({ routingEnabled: false })
+    await tap(A)
+    await tap(B)
+    await tap(C)
+    const D = { lat: 52.015, lng: 5.02 }
+
+    await act(async () => map.props?.onMarkerDragEnd?.(1, D))
+
+    expect(map.props?.markers.map(({ lat, lng }) => ({ lat, lng }))).toEqual([
+      A,
+      D,
+      C
+    ])
+  })
+
+  it('ends the route at a point from its menu', async () => {
+    renderPlanner({ routingEnabled: false })
+    await tap(A)
+    await tap(B)
+    await tap(C)
+
+    await tap(B)
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Waypoint 1' })).getByRole(
+        'menuitem',
+        { name: 'End route here' }
+      )
+    )
+
+    expect(waypoints()).toEqual(['Start', 'End'])
+    expect(map.props?.markers.map(({ lat, lng }) => ({ lat, lng }))).toEqual([
+      A,
+      B
+    ])
+  })
+
+  it('draws a straight line to a point from its menu', async () => {
+    answerDirections()
+    renderPlanner()
+    await tap(A)
+    await tap(B)
+    await tap(C)
+    expect(map.props?.lines.map((line) => line.points.length)).toEqual([3, 3])
+
+    await tap(C)
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'End' })).getByRole(
+        'menuitemcheckbox',
+        { name: 'Straight line to here' }
+      )
+    )
+
+    // Only the stretch into the End is straight now.
+    expect(map.props?.lines.map((line) => line.points.length)).toEqual([3, 2])
+    const switches = screen.getAllByRole('switch', {
+      name: 'Straight line to here'
+    })
+    expect(
+      switches.map((control) => control.getAttribute('aria-checked'))
+    ).toEqual(['false', 'true'])
+  })
+
+  it('times the estimate with the owner’s speed for the route’s sport', () => {
+    // About 1,000 m along a meridian.
+    const from = { lat: 0, lng: 0 }
+    const to = { lat: 0.009, lng: 0 }
+    renderPlanner({
+      routingEnabled: false,
+      // A ride speed that would give a few seconds, and the default walk
+      // speed (5 km/h) would give 12m.
+      speeds: { walk: 0.5, ride: 100 },
+      initial: {
+        id: 'route-9',
+        name: 'Stroll',
+        description: null,
+        sport: 'walk',
+        route: { version: 1, waypoints: [from, to], legs: [straight(from, to)] }
+      }
+    })
+
+    expect(screen.getByText('33m')).toBeVisible()
+  })
+
+  it('centres the map on the location from the toolbar', () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (
+          success: (position: GeolocationPosition) => void
+        ) =>
+          success({
+            coords: { latitude: 51.5, longitude: -0.1 }
+          } as GeolocationPosition)
+      }
+    })
+    renderPlanner()
+
+    fireEvent.click(screen.getByRole('button', { name: 'My location' }))
+
+    expect(map.props?.focus).toEqual({
+      type: 'center',
+      point: { lat: 51.5, lng: -0.1 },
+      nonce: 2
+    })
+    // @ts-expect-error remove the stub again
+    delete navigator.geolocation
+  })
+
   it('says when the location is not available', () => {
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,

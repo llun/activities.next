@@ -21,6 +21,11 @@ vi.mock('@/lib/database', () => ({ getDatabase: () => mockDb }))
 vi.mock('@/lib/services/auth/getSession', () => ({
   getServerAuthSession: vi.fn(async () => ({ user: { id: 'user-1' } }))
 }))
+vi.mock('@/lib/components/fitness/RouteOutline', () => ({
+  RouteOutline: ({ polyline }: { polyline: string }) => (
+    <span data-testid="outline" data-polyline={polyline} />
+  )
+}))
 const mockGetActorFromSession = vi.fn()
 vi.mock('@/lib/utils/getActorFromSession', () => ({
   getActorFromSession: () => mockGetActorFromSession()
@@ -86,6 +91,7 @@ describe('Routes page', () => {
         sport: 'kayak',
         distanceMeters: 22_000,
         elevationGainMeters: undefined,
+        previewPolyline: 'commute-line',
         updatedAt: NOW - 3 * DAY
       })
     ])
@@ -107,12 +113,24 @@ describe('Routes page', () => {
     const [first, second] = within(list).getAllByRole('link')
     expect(first).toHaveAttribute('href', '/fitness/routes/route-1')
     expect(first).toHaveTextContent('Sunday Loop')
-    expect(first).toHaveTextContent('Ride · 36.0 km · 40 m gain · 1h')
+    // The whole line, so "1h 38m" at the default speed would not match.
+    expect(
+      within(first).getByText('Ride · 36.0 km · 40 m gain · 1h')
+    ).toBeInTheDocument()
     expect(first).toHaveTextContent('Edited 2d ago')
     expect(within(first).getByText('Shared')).toBeInTheDocument()
     // Not a planner sport: the raw label, no gain, and the default ride speed.
-    expect(second).toHaveTextContent('kayak · 22.0 km · 1h')
+    expect(within(second).getByText('kayak · 22.0 km · 1h')).toBeInTheDocument()
     expect(second).toHaveTextContent('Edited 3d ago')
     expect(within(second).queryByText('Shared')).not.toBeInTheDocument()
+    // Each row draws its own route's outline.
+    expect(within(first).getByTestId('outline')).toHaveAttribute(
+      'data-polyline',
+      '_p~iF~ps|U_ulLnnqC'
+    )
+    expect(within(second).getByTestId('outline')).toHaveAttribute(
+      'data-polyline',
+      'commute-line'
+    )
   })
 })

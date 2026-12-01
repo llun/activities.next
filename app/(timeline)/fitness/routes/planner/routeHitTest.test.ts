@@ -65,6 +65,26 @@ describe('findTapTarget', () => {
     expect(result).toEqual({ type: 'map' })
   })
 
+  it('narrows longitude by the latitude, so a tap far north still hits', () => {
+    // At 60 degrees a degree of longitude is half as long: 0.0004 degrees
+    // east of a north-south line is about 22 m, not 45 m.
+    const result = findTapTarget({
+      tap: at(60, 0.0004),
+      toleranceMeters: 30,
+      markers: [],
+      legs: [{ points: [at(59.99, 0), at(60.01, 0)] }]
+    })
+    expect(result.type).toBe('leg')
+    expect(
+      findTapTarget({
+        tap: at(60, 0.0006),
+        toleranceMeters: 30,
+        markers: [],
+        legs: [{ points: [at(59.99, 0), at(60.01, 0)] }]
+      })
+    ).toEqual({ type: 'map' })
+  })
+
   it('picks the nearer of two legs', () => {
     const result = findTapTarget({
       tap: at(0.0007, 0.01),
