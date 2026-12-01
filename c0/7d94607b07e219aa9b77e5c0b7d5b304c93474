@@ -1,0 +1,28 @@
+lib/services/pds/errors.ts
+  s_3c5ce75a7f4f0b::t_bfa4e05b1910e3 404-407
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_14b5725e2c82d3 398-400,402
+  s_3c5ce75a7f4f0b::t_c42636287dba8c 429-482
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_bfa4e05b1910e3 1984-2001,2003-2006
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_bfa4e05b1910e3 1536
+lib/services/pds/sessions.ts
+  s_3c5ce75a7f4f0b::t_bfa4e05b1910e3 10,356-357,374-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c07d94607b07e219aa9b77e5c0b7d5b304c93474",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
