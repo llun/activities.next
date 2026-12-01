@@ -1,0 +1,59 @@
+lib/client/offline/types.ts
+  s_b60d4241d99117::t_aa54f1ddf4df7f 82
+  s_b60d4241d99117::t_678969701b2a95 80-81
+lib/components/offline/OfflineAppShell.tsx
+  s_b60d4241d99117::t_e1a7237eb8e3d6 590-592
+  s_585f4ed1fd1e0f::t_6827f2afc0ce52 5,53-55,57-58,68,82-84,92-97,125-127,130,138-139,186,189,196-197,223,442,535-555
+  s_585f4ed1fd1e0f::t_ffd58be5fdae2e 56
+app/api/v1/accounts/bootstrap/route.test.ts
+  s_b60d4241d99117::t_80fce464b79ffd 64
+  s_b60d4241d99117::t_f5f7ebd305c685 171-172
+  s_b60d4241d99117::t_4dd14088374e95 316-351
+lib/components/offline/OfflineAppShell.test.tsx
+  s_b60d4241d99117::t_e15bb301b8e6b6 101-103,105
+  s_b60d4241d99117::t_ba225915282699 322-348
+  s_585f4ed1fd1e0f::t_1bff15d67b624f 43
+  s_585f4ed1fd1e0f::t_25b39b98e3495d 24,27-28,45,104,108,216-217,349-478
+  s_585f4ed1fd1e0f::t_23339979b35220 36-41,44
+  s_585f4ed1fd1e0f::t_377f0ff0e5ab95 479
+app/api/v1/accounts/bootstrap/route.ts
+  s_b60d4241d99117::t_fd314ae7dfd760 72,74-76
+  s_b60d4241d99117::t_44bda6544c1710 168
+  s_b60d4241d99117::t_69da2b2929b2b1 54-55
+  s_b60d4241d99117::t_d086719ae64564 73
+app/(timeline)/MainPageTimeline.tsx
+  s_585f4ed1fd1e0f::t_ffd58be5fdae2e 65-69
+  s_585f4ed1fd1e0f::t_6827f2afc0ce52 274
+  s_585f4ed1fd1e0f::t_63230f34670030 144-148,271-272,1678,1809-1810
+app/(timeline)/MainPageTimeline.empty.test.tsx
+  s_585f4ed1fd1e0f::t_f22bce9f971b92 7-8,75-96
+  s_585f4ed1fd1e0f::t_b70ed237b6c31e 97
+docs/architecture.md
+  s_585f4ed1fd1e0f::t_bff259c8523d47 3818
+lib/services/timelines/types.ts
+  s_585f4ed1fd1e0f::t_ffd58be5fdae2e 25-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1de04b528f057b5a61403fd7f62c8a0941feb4da",
+  "prompts": {},
+  "sessions": {
+    "s_585f4ed1fd1e0f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1fee0945-1484-4465-b85f-92bc6734ba55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_b60d4241d99117": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa1505dc-2e44-4d6b-8f63-3b8fc1b9f291",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
