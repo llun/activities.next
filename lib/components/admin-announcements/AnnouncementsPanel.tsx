@@ -465,7 +465,7 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
                 <FramedListItem key={announcement.id} className="space-y-3">
                   <div
                     id={`announcement-${announcement.id}`}
-                    className="flex scroll-mt-20 flex-wrap items-center gap-x-4 gap-y-1"
+                    className="flex scroll-mt-20 flex-wrap md:scroll-mt-[calc(5rem+var(--status-strip-h,0px))] items-center gap-x-4 gap-y-1"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={STATUS_TONES[status.tone]}>

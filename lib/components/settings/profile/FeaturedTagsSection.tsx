@@ -424,7 +424,7 @@ export const FeaturedTagsSection: FC<{
       title="Featured hashtags"
       description="Tags you post about most, shown under your bio. Adding or removing one saves at once."
       meta={countMeta}
-      className="scroll-mt-24"
+      className="scroll-mt-24 md:scroll-mt-[calc(6rem+var(--status-strip-h,0px))]"
     >
       <div className="space-y-3">
         {addBar}
