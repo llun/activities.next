@@ -9,6 +9,7 @@ import {
   waitFor,
   within
 } from '@testing-library/react'
+import type { ReactElement } from 'react'
 
 import {
   deleteFitnessPlannedRoute,
@@ -16,10 +17,12 @@ import {
   unshareFitnessPlannedRoute
 } from '@/lib/client'
 import type { PlannedRouteMapProps } from '@/lib/components/fitness/plannedRouteMapTypes'
+import { PageHeaderSectionProvider } from '@/lib/components/page-header'
 import { encodeLeg } from '@/lib/fitness/plannedRoute/geometry'
 import type { PlannedRouteEntity } from '@/lib/services/fitness-planned-routes/entities'
 
 import { RouteDetailView } from './RouteDetailView'
+import Loading from './loading'
 
 const mockPush = vi.fn()
 const mockRefresh = vi.fn()
@@ -267,5 +270,32 @@ describe('RouteDetailView', () => {
       await screen.findByText('Failed to delete the route.')
     ).toBeInTheDocument()
     expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('has the loading screen stack its header actions as the loaded page does', () => {
+    // The title row and the actions box around it, as the section layout
+    // draws them.
+    const header = (ui: ReactElement) => {
+      const { container, unmount } = render(
+        <PageHeaderSectionProvider>{ui}</PageHeaderSectionProvider>
+      )
+      const row = container.querySelector('h2')?.parentElement?.parentElement
+      const classes = [row?.className, row?.lastElementChild?.className]
+      unmount()
+      return classes
+    }
+
+    const loaded = header(
+      <RouteDetailView
+        route={createRoute()}
+        mapProvider={{ type: 'osm' }}
+        speeds={{ ride: 10 }}
+        currentTime={NOW}
+        touchesPrivacyLocation={false}
+        shareOrigin="https://llun.test"
+      />
+    )
+    expect(loaded[0]).toContain('flex-col')
+    expect(header(<Loading />)).toEqual(loaded)
   })
 })
