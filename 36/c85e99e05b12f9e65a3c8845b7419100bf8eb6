@@ -1,0 +1,32 @@
+lib/client/offline/types.ts
+  s_b60d4241d99117::t_aa54f1ddf4df7f 80-83
+lib/components/offline/OfflineAppShell.tsx
+  s_b60d4241d99117::t_e1a7237eb8e3d6 547-549
+app/api/v1/accounts/bootstrap/route.test.ts
+  s_b60d4241d99117::t_80fce464b79ffd 64
+  s_b60d4241d99117::t_f5f7ebd305c685 171-172
+  s_b60d4241d99117::t_4dd14088374e95 316-353
+lib/components/offline/OfflineAppShell.test.tsx
+  s_b60d4241d99117::t_e15bb301b8e6b6 90-93
+  s_b60d4241d99117::t_ba225915282699 307-335
+app/api/v1/accounts/bootstrap/route.ts
+  s_b60d4241d99117::t_fd314ae7dfd760 72-77
+  s_b60d4241d99117::t_44bda6544c1710 169
+  s_b60d4241d99117::t_69da2b2929b2b1 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36c85e99e05b12f9e65a3c8845b7419100bf8eb6",
+  "prompts": {},
+  "sessions": {
+    "s_b60d4241d99117": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa1505dc-2e44-4d6b-8f63-3b8fc1b9f291",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
