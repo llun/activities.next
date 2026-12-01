@@ -117,7 +117,7 @@ export const ActorMediaGallery: FC<Props> = ({
               <button
                 key={attachment.id}
                 type="button"
-                className="group relative aspect-square overflow-hidden bg-muted/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                className="group relative isolate aspect-square overflow-hidden bg-muted/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
                 onClick={() => setModalIndex(index)}
                 aria-label={
                   attachment.name
@@ -168,7 +168,8 @@ export const ActorMediaGallery: FC<Props> = ({
                   </span>
                 ) : null}
 
-                {/* Engagement counts overlay on hover/focus */}
+                {/* Engagement counts overlay on hover/focus. Its z-20 stays
+                    inside the tile (`isolate`), under the pinned status strip. */}
                 <div
                   className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
                   data-testid={`media-overlay-${attachment.id}`}

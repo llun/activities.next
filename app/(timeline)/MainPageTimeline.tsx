@@ -36,6 +36,7 @@ import { reconcileCachedStatuses } from '@/lib/client/statuses'
 import { TimelineRequestError } from '@/lib/client/timelines'
 import { AnnouncementIconButton } from '@/lib/components/announcements/AnnouncementBanner'
 import { useAnnouncements } from '@/lib/components/announcements/useAnnouncements'
+import { setSavedFeedUpdatedAt } from '@/lib/components/connection/headerSlot'
 import { HeaderNetworkMenu } from '@/lib/components/header-network-menu'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
@@ -61,7 +62,6 @@ import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPag
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
-import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import {
   Timeline,
   type TimelineNetwork,
@@ -154,17 +154,6 @@ const HOME_NETWORK_LINKS = [
   { id: 'activitypub', href: '/?network=activitypub' },
   { id: 'bluesky', href: '/?network=bluesky' }
 ] as const
-
-const formatLastUpdated = (timestamp: number, current: number): string => {
-  const diffSec = Math.max(0, Math.floor((current - timestamp) / 1000))
-  if (diffSec < 60) return 'just now'
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}m ago`
-  const diffHours = Math.floor(diffMin / 60)
-  if (diffHours < 24) return `${diffHours}h ago`
-  const diffDays = Math.floor(diffHours / 24)
-  return `${diffDays}d ago`
-}
 
 const isUnauthorizedError = (error: unknown): boolean => {
   if (
@@ -383,7 +372,12 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   const [hydratedActorId, setHydratedActorId] = useState<string | null>(() =>
     initialSegments && initialSegments.length > 0 ? profile.id : null
   )
-  const connection = useConnectionStatus()
+  // The status strip says how old the saved posts are on its own line
+  // ("Showing saved posts · updated 5m ago"), so publish it there.
+  useEffect(() => {
+    setSavedFeedUpdatedAt(lastRefreshedAt)
+    return () => setSavedFeedUpdatedAt(null)
+  }, [lastRefreshedAt])
 
   const isLoadingRef = useRef<boolean>(false)
   const isPollingRef = useRef<boolean>(false)
@@ -1735,12 +1729,6 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
           </div>
         }
       />
-
-      {connection.state !== 'online' && lastRefreshedAt ? (
-        <p className="text-xs text-muted-foreground">
-          Updated {formatLastUpdated(lastRefreshedAt, currentTime)}
-        </p>
-      ) : null}
 
       {/* The home timeline keeps a top composer for brand-new posts. Reply,
           quote, and edit happen inline in the feed via the shared composer,

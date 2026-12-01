@@ -99,25 +99,24 @@ describe('OfflineSubmitButtons', () => {
 })
 
 describe('OfflineSubmitCaption', () => {
-  it('says the app is offline and that queued posts go out while it is open', () => {
-    render(<OfflineSubmitCaption state="offline" hasPoll={false} />)
+  it.each([
+    ['offline', "You're offline."],
+    ['unreachable', "Can't reach the server."]
+  ] as const)(
+    'leads with the %s state in a part the status strip hides',
+    (state, prefix) => {
+      render(<OfflineSubmitCaption state={state} hasPoll={false} />)
 
-    expect(
-      screen.getByText(
-        "You're offline. Posts you choose to send will go out when you're back online, while this app is open."
+      const lead = screen.getByText(prefix)
+      // globals.css hides it wherever a status strip says the same thing:
+      // md+ through the utility, a phone page with the strip by the marker.
+      expect(lead).toHaveAttribute('data-offline-caption-state')
+      expect(lead).toHaveClass('md:hidden')
+      expect(lead.parentElement).toHaveTextContent(
+        `${prefix} Posts you choose to send will go out when you're back online, while this app is open.`
       )
-    ).toBeInTheDocument()
-  })
-
-  it('says the server cannot be reached when the state is unreachable', () => {
-    render(<OfflineSubmitCaption state="unreachable" hasPoll={false} />)
-
-    expect(
-      screen.getByText(
-        "Can't reach the server. Posts you choose to send will go out when you're back online, while this app is open."
-      )
-    ).toBeInTheDocument()
-  })
+    }
+  )
 
   it('shows the reason the queue is unavailable', () => {
     render(

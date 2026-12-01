@@ -921,8 +921,12 @@ export const HostedBlueskyForm = ({
           </>
         ) : null}
         {moveFormOpen && !moving && !moved && error ? (
-          // scroll-mt clears the sticky page header the alert scrolls under.
-          <div ref={moveErrorRef} className="scroll-mt-20">
+          // scroll-mt clears the sticky page header the alert scrolls under, and its
+          // connection status strip while one shows (md+).
+          <div
+            ref={moveErrorRef}
+            className="scroll-mt-20 md:scroll-mt-[calc(5rem+var(--status-strip-h,0px))]"
+          >
             <Alert title={error} />
           </div>
         ) : null}

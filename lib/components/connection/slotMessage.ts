@@ -10,6 +10,21 @@ export interface SlotMessage {
   retry?: boolean
 }
 
+/** "just now", "5m ago", "2h ago", "3d ago": how old the saved posts are. */
+export const formatLastUpdated = (
+  timestamp: number,
+  current: number
+): string => {
+  const diffSec = Math.max(0, Math.floor((current - timestamp) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHours = Math.floor(diffMin / 60)
+  if (diffHours < 24) return `${diffHours}h ago`
+  const diffDays = Math.floor(diffHours / 24)
+  return `${diffDays}d ago`
+}
+
 const count = (n: number, one: string, many: string = one) =>
   `${n} ${n === 1 ? one : many}`
 

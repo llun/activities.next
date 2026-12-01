@@ -102,7 +102,10 @@ vi.mock('@/lib/components/layout/nav-preferences-context', () => ({
 vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   ConnectionAnnouncer: () => <div data-testid="connection-announcer" />,
   ConnectionStatusBar: () => <div data-testid="connection-bar" />,
-  ConnectionStatusStrip: () => <div data-testid="connection-strip" />
+  ConnectionStatusStrip: () => <div data-testid="connection-strip" />,
+  ConnectionStatusHeaderStrip: () => (
+    <div data-testid="connection-header-strip" />
+  )
 }))
 vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({

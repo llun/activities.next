@@ -463,8 +463,11 @@ describe('GalleryAllMediaView', () => {
       expect(scrollIntoView).toHaveBeenCalledWith(
         expect.objectContaining({ block: 'start' })
       )
-      expect(scrollIntoView.mock.instances[0]).toBe(
-        screen.getByTestId('filter-bar').parentElement
+      const bar = screen.getByTestId('filter-bar').parentElement
+      expect(scrollIntoView.mock.instances[0]).toBe(bar)
+      // Lands below the sticky header and, while it shows, the status strip.
+      expect(bar).toHaveClass(
+        'md:scroll-mt-[calc(6rem+var(--status-strip-h,0px))]'
       )
     } finally {
       rectSpy.mockRestore()
@@ -588,7 +591,7 @@ describe('GalleryAllMediaView', () => {
     expect(header).toHaveClass(
       'sticky',
       'top-[calc(56px+env(safe-area-inset-top,0px)+var(--status-strip-h,0px))]',
-      'md:top-[79px]'
+      'md:top-[calc(79px+var(--status-strip-h,0px))]'
     )
     expect(header.style.marginLeft).toBe(breakoutStyle.marginLeft)
     expect(header.style.marginRight).toBe(breakoutStyle.marginRight)

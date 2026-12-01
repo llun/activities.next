@@ -3,6 +3,7 @@
 import { ReactNode, createContext, useContext } from 'react'
 
 import { BackLink } from '@/lib/components/back-link'
+import { ConnectionStatusHeaderStrip } from '@/lib/components/connection/ConnectionStatus'
 import { breakoutStyle } from '@/lib/components/layout/chromeLayout'
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
 import { useMobileNavigation } from '@/lib/components/layout/mobile-navigation-context'
@@ -372,6 +373,9 @@ export const PageHeader = ({
           </div>
           {subnav && <div className="mt-3">{subnav}</div>}
         </div>
+        {/* Signed in, the connection status runs along the header's bottom
+            edge from `md` up (below `md` it is under the compact bar). */}
+        {hasMobileBar ? <ConnectionStatusHeaderStrip /> : null}
         {bottomSlot && (
           <div
             className={cn(

@@ -73,7 +73,12 @@ interface CaptionProps {
   reasonId?: string
 }
 
-/** Rendered under the toolbar row, not inside the button group. */
+/**
+ * Rendered under the toolbar row, not inside the button group. The state
+ * ("You're offline." or "Can't reach the server.") is hidden wherever a
+ * connection status strip already says it: at md+ always, and on a phone
+ * page that shows the strip (globals.css keys on `data-offline-caption-state`).
+ */
 export const OfflineSubmitCaption: FC<CaptionProps> = ({
   state,
   hasPoll,
@@ -82,7 +87,11 @@ export const OfflineSubmitCaption: FC<CaptionProps> = ({
 }) => (
   <div className="mt-2 space-y-1 text-xs text-muted-foreground">
     <p>
-      {state === 'unreachable' ? "Can't reach the server." : "You're offline."}{' '}
+      <span data-offline-caption-state="" className="md:hidden">
+        {state === 'unreachable'
+          ? "Can't reach the server. "
+          : "You're offline. "}
+      </span>
       Posts you choose to send will go out when you&apos;re back online, while
       this app is open.
       {hasPoll ? " The poll's duration starts when it's sent." : ''}

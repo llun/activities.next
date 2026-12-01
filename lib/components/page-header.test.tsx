@@ -29,10 +29,43 @@ vi.mock('next/link', () => ({
   )
 }))
 
+vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
+  ConnectionStatusStrip: () => null,
+  ConnectionStatusHeaderStrip: () => <div data-testid="header-strip" />
+}))
+
 const getBar = (container: HTMLElement) =>
   container.querySelector('[data-mobile-compact-header]') as HTMLElement
 
 describe('PageHeader', () => {
+  it('carries the connection status strip inside its sticky box when signed in', () => {
+    render(
+      <MobileNavigationProvider>
+        <PageHeader title="Timeline" />
+      </MobileNavigationProvider>
+    )
+
+    const strip = screen.getByTestId('header-strip')
+    expect(strip.parentElement).toHaveClass('md:sticky')
+  })
+
+  it.each([
+    { name: 'signed out', node: <PageHeader title="Timeline" /> },
+    {
+      name: 'in section mode',
+      node: (
+        <MobileNavigationProvider>
+          <PageHeaderSectionProvider>
+            <PageHeader title="Appearance" />
+          </PageHeaderSectionProvider>
+        </MobileNavigationProvider>
+      )
+    }
+  ])('has no connection status strip $name', ({ node }) => {
+    render(node)
+    expect(screen.queryByTestId('header-strip')).toBeNull()
+  })
+
   it.each([
     {
       mode: 'sticky',

@@ -10,7 +10,8 @@ import { MobileNavigationProvider } from './mobile-navigation-context'
 vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   ConnectionStatusStrip: ({ className }: { className?: string }) => (
     <div data-testid="connection-strip" className={className} />
-  )
+  ),
+  ConnectionStatusHeaderStrip: () => null
 }))
 
 describe('MobileCompactHeader', () => {
