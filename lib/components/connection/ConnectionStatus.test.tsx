@@ -482,18 +482,33 @@ describe('ConnectionStatusHeaderStrip', () => {
   it("keeps the saved posts' age current, every 30 seconds", async () => {
     vi.useFakeTimers()
     mockPathname = '/'
-    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    // 31 s short of five minutes: one 30 s tick crosses it, a 60 s one would not.
+    setSavedFeedUpdatedAt(Date.now() - (4 * 60 + 31) * 1000)
     render(<ConnectionStatusHeaderStrip />)
     await goOffline()
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing saved posts · updated 4m ago')
     ).toBeInTheDocument()
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.advanceTimersByTimeAsync(30_000)
     })
     expect(
-      getDetail('Showing saved posts · updated 6m ago')
+      getDetail('Showing saved posts · updated 5m ago')
+    ).toBeInTheDocument()
+  })
+
+  it('re-reads the clock when the strip appears after the tab sat online', async () => {
+    vi.useFakeTimers()
+    mockPathname = '/'
+    render(<ConnectionStatusHeaderStrip />)
+    // An hour online with nothing ticking, then the saved posts and the drop.
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    await goOffline()
+
+    expect(
+      getDetail('Showing saved posts · updated 5m ago')
     ).toBeInTheDocument()
   })
 
