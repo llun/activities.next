@@ -112,7 +112,8 @@ export function OfflineAppShell() {
     let mounted = true
 
     // Both feeds the address may need, read once (the shell is a full page
-    // load per address): the bootstrap refresh can still turn the filter off. A filtered Home handed no posts would leave
+    // load per address), since the bootstrap refresh can still turn the
+    // filter on or off. A filtered Home handed no posts would leave
     // `MainPageTimeline` to read its cache after a failed refresh had already
     // drawn the "not saved" panel.
     const loadFeeds = async (actorId: string) => ({
