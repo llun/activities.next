@@ -1,0 +1,19 @@
+lib/components/offline/OfflineAppShell.tsx
+  s_585f4ed1fd1e0f::t_fd9b51314edc45 115-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2c7a6da2f59ed009a8ddd643c0b31b3aadaa088",
+  "prompts": {},
+  "sessions": {
+    "s_585f4ed1fd1e0f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1fee0945-1484-4465-b85f-92bc6734ba55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
