@@ -1093,7 +1093,7 @@ describe('[actor] page badges and featured tags', () => {
   const renderPage = async (actor = '@river@bsky.app') =>
     render(await Page({ params: Promise.resolve({ actor }) }))
 
-  it('marks a Bluesky profile with the cloud and its short handle', async () => {
+  it('marks a Bluesky profile with the butterfly and its short handle', async () => {
     mockGetProfileData.mockResolvedValue(
       profile(
         person('https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx')
