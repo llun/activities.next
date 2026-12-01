@@ -14,6 +14,8 @@ import { fetchAtprotoService } from './serviceAuth'
 const PROFILE_COLLECTION = 'app.bsky.actor.profile'
 const POST_COLLECTION = 'app.bsky.feed.post'
 const MAX_LOCAL_RECORDS = 10
+const MAX_LOCAL_RECORD_BYTES = 2 * 1024 * 1024
+const MAX_QUOTED_POST_URIS = 25
 const RECORD_EMBED_MAX_BYTES = 1024 * 1024
 const RECORD_EMBED_TIMEOUT_MS = 10_000
 
@@ -76,10 +78,55 @@ const extractBlobCid = (blob: unknown): string | undefined => {
   return undefined
 }
 
-const decodeRecordBlock = (bytes: Buffer): JsonRecord | null => {
-  const decoded = lexToJson(cborToLexRecord(bytes))
-  return isRecord(decoded) ? decoded : null
+const decodeRecordBlock = (
+  did: string,
+  cid: string,
+  bytes: Buffer
+): JsonRecord | null => {
+  try {
+    const decoded = lexToJson(cborToLexRecord(bytes))
+    return isRecord(decoded) ? decoded : null
+  } catch {
+    logger.info({
+      message: 'Skipping unreadable PDS record block during read-after-write',
+      did,
+      cid
+    })
+    return null
+  }
 }
+
+const extractQuotedPostUri = (record: JsonRecord): string | null => {
+  const embed = record.embed
+  if (!isRecord(embed) || typeof embed.$type !== 'string') return null
+  let uri: unknown
+  if (embed.$type === 'app.bsky.embed.record' && isRecord(embed.record)) {
+    uri = embed.record.uri
+  } else if (
+    embed.$type === 'app.bsky.embed.recordWithMedia' &&
+    isRecord(embed.record) &&
+    isRecord(embed.record.record)
+  ) {
+    uri = embed.record.record.uri
+  }
+  if (typeof uri !== 'string') return null
+  try {
+    return new AtUri(uri).collection === POST_COLLECTION ? uri : null
+  } catch {
+    return null
+  }
+}
+
+const toRecordEmbedPostView = (post: JsonRecord): JsonRecord => ({
+  $type: 'app.bsky.embed.record#viewRecord',
+  uri: post.uri,
+  cid: post.cid,
+  author: post.author,
+  value: post.record,
+  ...(post.labels !== undefined ? { labels: post.labels } : {}),
+  ...(post.embed !== undefined ? { embeds: [post.embed] } : {}),
+  indexedAt: post.indexedAt
+})
 
 const loadLocalRecordsSinceRev = async (
   database: Database,
@@ -101,19 +148,39 @@ const loadLocalRecordsSinceRev = async (
   )
   if (relevant.length === 0) return { profile: null, posts: [] }
 
-  const blocks = await database.getPdsBlocks({
+  const sizeRows = await database.getPdsBlockSizes({
     did,
     cids: relevant.map((row) => row.cid)
+  })
+  const sizeByCid = new Map(sizeRows.map((row) => [row.cid, row.byteLength]))
+
+  // Walk newest-first so the latest records stay within the 2 MiB budget.
+  const selected: typeof relevant = []
+  let plannedBytes = 0
+  for (let i = relevant.length - 1; i >= 0; i--) {
+    const row = relevant[i]
+    const blockBytes = sizeByCid.get(row.cid)
+    if (blockBytes === undefined) continue
+    if (plannedBytes + blockBytes > MAX_LOCAL_RECORD_BYTES) continue
+    selected.push(row)
+    plannedBytes += blockBytes
+  }
+  if (selected.length === 0) return { profile: null, posts: [] }
+  selected.reverse()
+
+  const blocks = await database.getPdsBlocks({
+    did,
+    cids: selected.map((row) => row.cid)
   })
   const blockByCid = new Map(blocks.map((block) => [block.cid, block.bytes]))
 
   let profile: LocalRecordDescript | null = null
   const posts: LocalRecordDescript[] = []
 
-  for (const row of relevant) {
+  for (const row of selected) {
     const bytes = blockByCid.get(row.cid)
     if (!bytes) continue
-    const record = decodeRecordBlock(bytes)
+    const record = decodeRecordBlock(did, row.cid, bytes)
     if (!record) continue
     const descript: LocalRecordDescript = {
       uri: AtUri.make(did, row.collection, row.rkey).toString(),
@@ -146,6 +213,8 @@ const getLocalLag = (local: LocalRecords, now: number): number => {
 class LocalViewer {
   private profileBasicPromise: Promise<JsonRecord | null> | null = null
   private repoHandlePromise: Promise<string | null> | null = null
+  private quotedPostViews = new Map<string, JsonRecord | null>()
+  private quotedPostsPrefetched = false
 
   constructor(
     private readonly database: Database,
@@ -193,7 +262,7 @@ class LocalViewer {
           cids: [row.cid]
         })
         if (blocks[0]) {
-          profileRecord = decodeRecordBlock(blocks[0].bytes)
+          profileRecord = decodeRecordBlock(this.did, row.cid, blocks[0].bytes)
         }
       }
     }
@@ -352,11 +421,39 @@ class LocalViewer {
         maxBodyBytes: RECORD_EMBED_MAX_BYTES,
         timeoutInMilliseconds: RECORD_EMBED_TIMEOUT_MS
       })
-      if (res.statusCode !== 200) return null
+      if (res.statusCode !== 200 || res.bodyTruncated) return null
       const parsed: unknown = JSON.parse(res.body)
       return isRecord(parsed) ? parsed : null
     } catch {
       return null
+    }
+  }
+
+  async prefetchQuotedPosts(posts: LocalRecordDescript[]): Promise<void> {
+    this.quotedPostsPrefetched = true
+    const uris: string[] = []
+    const seen = new Set<string>()
+    for (const post of posts) {
+      const uri = extractQuotedPostUri(post.record)
+      if (!uri || seen.has(uri) || this.quotedPostViews.has(uri)) continue
+      seen.add(uri)
+      uris.push(uri)
+      if (uris.length >= MAX_QUOTED_POST_URIS) break
+    }
+    if (uris.length === 0) return
+
+    const query = `?${uris.map((uri) => `uris=${encodeURIComponent(uri)}`).join('&')}`
+    const data = await this.fetchAppViewJson('app.bsky.feed.getPosts', query)
+    const returned = new Map<string, JsonRecord>()
+    if (data && Array.isArray(data.posts)) {
+      for (const post of data.posts) {
+        if (isRecord(post) && typeof post.uri === 'string') {
+          returned.set(post.uri, toRecordEmbedPostView(post))
+        }
+      }
+    }
+    for (const uri of uris) {
+      this.quotedPostViews.set(uri, returned.get(uri) ?? null)
     }
   }
 
@@ -369,6 +466,10 @@ class LocalViewer {
     }
 
     if (collection === POST_COLLECTION) {
+      if (this.quotedPostViews.has(uri)) {
+        return this.quotedPostViews.get(uri) ?? null
+      }
+      if (this.quotedPostsPrefetched) return null
       const data = await this.fetchAppViewJson(
         'app.bsky.feed.getPosts',
         `?uris=${encodeURIComponent(uri)}`
@@ -377,17 +478,7 @@ class LocalViewer {
         data && Array.isArray(data.posts) && isRecord(data.posts[0])
           ? data.posts[0]
           : null
-      if (!post) return null
-      return {
-        $type: 'app.bsky.embed.record#viewRecord',
-        uri: post.uri,
-        cid: post.cid,
-        author: post.author,
-        value: post.record,
-        ...(post.labels !== undefined ? { labels: post.labels } : {}),
-        ...(post.embed !== undefined ? { embeds: [post.embed] } : {}),
-        indexedAt: post.indexedAt
-      }
+      return post ? toRecordEmbedPostView(post) : null
     }
 
     if (collection === 'app.bsky.feed.generator') {
@@ -469,6 +560,7 @@ class LocalViewer {
     if (inFeed.length === 0) return { feed, changed: false }
 
     const newestToOldest = [...inFeed].reverse()
+    await this.prefetchQuotedPosts(newestToOldest)
     const formatted = (
       await Promise.all(newestToOldest.map((post) => this.getPost(post)))
     ).filter((post): post is JsonRecord => post !== null)
@@ -526,25 +618,15 @@ const updateFeedAuthorProfiles = (
   return { feed: changed ? nextFeed : feed, changed }
 }
 
-const isUsersFeed = (feed: unknown[], requester: string): boolean => {
-  const first = feed.at(0)
-  if (!isRecord(first) || !isRecord(first.post)) return false
-  if (
-    !first.reason &&
-    isRecord(first.post.author) &&
-    first.post.author.did === requester
-  ) {
-    return true
-  }
-  if (
-    isRecord(first.reason) &&
-    first.reason.$type === 'app.bsky.feed.defs#reasonRepost' &&
-    isRecord(first.reason.by) &&
-    first.reason.by.did === requester
-  ) {
-    return true
-  }
-  return false
+const isRequesterActor = async (
+  actor: string | undefined,
+  requester: string,
+  localViewer: LocalViewer
+): Promise<boolean> => {
+  if (!actor) return false
+  if (actor === requester) return true
+  const handle = await localViewer.getRepoHandle()
+  return Boolean(handle && actor.toLowerCase() === handle.toLowerCase())
 }
 
 const isThreadViewPost = (
@@ -695,6 +777,7 @@ const addPostsToThread = async (
   })
   if (inThread.length === 0) return { view: original, changed: false }
 
+  await localViewer.prefetchQuotedPosts(inThread)
   let view = original
   let changed = false
   for (const record of inThread) {
@@ -741,6 +824,7 @@ const mungeResponse = async ({
 
     case 'app.bsky.feed.getTimeline': {
       if (!Array.isArray(original.feed)) return null
+      const hasCursor = Boolean(new URLSearchParams(search).get('cursor'))
       let feed = original.feed
       let changed = false
       if (local.profile) {
@@ -753,34 +837,25 @@ const mungeResponse = async ({
         feed = updated.feed
         changed = updated.changed
       }
-      const inserted = await localViewer.formatAndInsertPostsInFeed(
-        feed,
-        local.posts
-      )
-      if (inserted.changed) {
-        feed = inserted.feed
-        changed = true
+      if (!hasCursor) {
+        const inserted = await localViewer.formatAndInsertPostsInFeed(
+          feed,
+          local.posts
+        )
+        if (inserted.changed) {
+          feed = inserted.feed
+          changed = true
+        }
       }
       return changed ? { ...original, feed } : null
     }
 
     case 'app.bsky.feed.getAuthorFeed': {
       if (!Array.isArray(original.feed)) return null
-      let ownFeed = isUsersFeed(original.feed, requester)
-      if (!ownFeed && original.feed.length === 0) {
-        const actor = new URLSearchParams(search).get('actor')?.trim()
-        if (actor) {
-          if (actor === requester) {
-            ownFeed = true
-          } else {
-            const handle = await localViewer.getRepoHandle()
-            if (handle && actor.toLowerCase() === handle.toLowerCase()) {
-              ownFeed = true
-            }
-          }
-        }
-      }
-      if (!ownFeed) return null
+      const params = new URLSearchParams(search)
+      const actor = params.get('actor')?.trim()
+      if (!(await isRequesterActor(actor, requester, localViewer))) return null
+      const hasCursor = Boolean(params.get('cursor'))
 
       let feed = original.feed
       let changed = false
@@ -794,13 +869,15 @@ const mungeResponse = async ({
         feed = updated.feed
         changed = updated.changed
       }
-      const inserted = await localViewer.formatAndInsertPostsInFeed(
-        feed,
-        local.posts
-      )
-      if (inserted.changed) {
-        feed = inserted.feed
-        changed = true
+      if (!hasCursor) {
+        const inserted = await localViewer.formatAndInsertPostsInFeed(
+          feed,
+          local.posts
+        )
+        if (inserted.changed) {
+          feed = inserted.feed
+          changed = true
+        }
       }
       return changed ? { ...original, feed } : null
     }
@@ -874,7 +951,18 @@ export const patchReadAfterWriteResponse = async ({
     const local = await loadLocalRecordsSinceRev(database, did, rev)
     if (!local.profile && local.posts.length === 0) return null
 
-    const parsed: unknown = JSON.parse(body)
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(body)
+    } catch (error) {
+      logger.warn({
+        message: 'Failed to parse AppView response for read-after-write patch',
+        did,
+        nsid,
+        errorName: error instanceof Error ? error.name : 'UnknownError'
+      })
+      return null
+    }
     if (!isRecord(parsed)) return null
 
     const localViewer = new LocalViewer(

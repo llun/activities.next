@@ -383,7 +383,12 @@ export const forwardPdsXrpc = async ({
     outside
   )
   let responseBody = result.body
-  if (patchResponse && !outside && result.statusCode === 200) {
+  if (
+    patchResponse &&
+    !outside &&
+    result.statusCode === 200 &&
+    !result.bodyTruncated
+  ) {
     const rev = responseHeaders.get('atproto-repo-rev')
     const contentType = responseHeaders
       .get('content-type')
@@ -579,6 +584,7 @@ const proxyForSession = async (
   const keypair = await loadPdsRepoKeypair(database, session.did)
   const appView = getPdsAppViewService()
   const shouldPatch =
+    !isHead &&
     !target.outside &&
     target.ref === appView.ref &&
     method === 'GET' &&
