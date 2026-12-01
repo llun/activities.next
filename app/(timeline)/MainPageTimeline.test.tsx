@@ -1565,6 +1565,44 @@ describe('MainPageTimeline', () => {
       })
     })
 
+    it('reads a filtered Home from its own offline cache', async () => {
+      const post1 = createStatus('https://activities.local/users/llun/s/1')
+      vi.mocked(getOfflineTimeline).mockResolvedValueOnce({
+        actorId: profile.id,
+        timeline: 'home:bluesky',
+        filterKey: 'all',
+        statuses: [post1],
+        segments: [
+          {
+            statuses: [post1],
+            nextMaxStatusId: null,
+            prevMinStatusId: post1.id
+          }
+        ],
+        ancestorsById: {},
+        nextMaxStatusId: null,
+        lastRefreshedAt: FIXED_CURRENT_TIME,
+        scrollAnchor: null
+      })
+
+      render(
+        <MainPageTimeline
+          host="activities.local"
+          currentTime={FIXED_CURRENT_TIME}
+          profile={profile}
+          isMediaUploadEnabled={false}
+          statuses={[]}
+          network="bluesky"
+        />
+      )
+
+      expect(await screen.findByTestId(`post-${post1.id}`)).toBeInTheDocument()
+      expect(getOfflineTimeline).toHaveBeenCalledWith({
+        actorId: profile.id,
+        timeline: 'home:bluesky'
+      })
+    })
+
     it('uses partition key timeline: "home" when loading and persisting offline timeline', async () => {
       const post1 = createStatus('https://activities.local/users/llun/s/1')
 
