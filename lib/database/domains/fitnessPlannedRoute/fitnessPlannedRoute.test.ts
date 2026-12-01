@@ -455,16 +455,32 @@ describe('FitnessPlannedRoute storage details', () => {
     if (process.env.TEST_DATABASE_TYPE !== 'pg') {
       await sql`PRAGMA foreign_keys = ON`.execute(db)
     }
+    // An actor of its own: the other tests here keep using the shared one,
+    // whichever order they run in.
+    const leaving = 'https://planned-routes.test/users/leaving'
+    await db
+      .insertInto('actors')
+      .values({
+        id: leaving,
+        username: 'leaving',
+        domain: 'planned-routes.test'
+      })
+      .execute()
     const created = await database.createFitnessPlannedRoute({
-      actorId,
+      actorId: leaving,
       ...base
     })
 
-    await db.deleteFrom('actors').where('id', '=', actorId).execute()
+    await db.deleteFrom('actors').where('id', '=', leaving).execute()
 
     expect(
-      await database.getFitnessPlannedRoute({ id: created.id, actorId })
+      await database.getFitnessPlannedRoute({
+        id: created.id,
+        actorId: leaving
+      })
     ).toBeNull()
-    expect(await database.countFitnessPlannedRoutes({ actorId })).toBe(0)
+    expect(await database.countFitnessPlannedRoutes({ actorId: leaving })).toBe(
+      0
+    )
   })
 })
