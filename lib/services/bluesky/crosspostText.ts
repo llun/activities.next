@@ -599,6 +599,7 @@ export const buildCrosspostText = ({
 }
 
 export const BLUESKY_MAX_IMAGE_BYTES = 1_000_000
+export const BLUESKY_MAX_POST_IMAGE_BYTES = 2_000_000
 
 export type BlueskyImageMimeType = 'image/jpeg' | 'image/png' | 'image/webp'
 
@@ -732,21 +733,22 @@ const encodeJpeg = async (
 
 /**
  * Returns the image as it is when it is already a JPEG, PNG or WebP under
- * Bluesky's 1 MB limit, else re-encodes it to JPEG (alpha flattened onto
+ * `maxBytes` (default 1 MB), else re-encodes it to JPEG (alpha flattened onto
  * white), stepping the quality down and then the size, until it fits. Only the
  * first frame of an animated image is kept. The format is sniffed from the
  * bytes, never taken from a caller's Content-Type, and only the formats Bluesky
  * accepts are decoded; anything else throws `BlueskyImageFormatError`.
  */
 export const fitImageForBluesky = async (
-  buffer: Buffer
+  buffer: Buffer,
+  maxBytes = BLUESKY_MAX_IMAGE_BYTES
 ): Promise<FittedBlueskyImage> => {
   const image = await sniffImage(buffer)
   const isAnimated = image.pages > 1
   if (
     image.mimeType &&
     !isAnimated &&
-    buffer.byteLength <= BLUESKY_MAX_IMAGE_BYTES &&
+    buffer.byteLength <= maxBytes &&
     image.width &&
     image.height
   ) {
@@ -762,7 +764,7 @@ export const fitImageForBluesky = async (
     const pipeline = resizedPipeline(buffer, image, longestSide)
     for (const quality of JPEG_QUALITIES) {
       const { data, width, height } = await encodeJpeg(pipeline, quality)
-      if (data.byteLength <= BLUESKY_MAX_IMAGE_BYTES) {
+      if (data.byteLength <= maxBytes) {
         return { bytes: data, mimeType: 'image/jpeg', width, height }
       }
     }

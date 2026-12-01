@@ -154,7 +154,7 @@ const embedImages = z.looseObject({
   images: z
     .array(
       z.looseObject({
-        image: blob(['image/*'], 1_000_000),
+        image: blob(['image/*'], 2_000_000),
         alt: z.string(),
         aspectRatio: aspectRatio.optional()
       })
@@ -163,7 +163,7 @@ const embedImages = z.looseObject({
 })
 
 const embedVideo = z.looseObject({
-  video: blob(['video/mp4'], 100_000_000),
+  video: blob(['video/mp4'], 300_000_000),
   captions: z
     .array(z.looseObject({ lang: language, file: blob(['text/vtt'], 20_000) }))
     .max(20)

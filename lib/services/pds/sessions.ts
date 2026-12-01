@@ -27,9 +27,10 @@ export const PDS_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 export const PDS_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 /**
  * How long a just-replaced refresh token still gets an answer (the session's
- * current tokens, without rotating) instead of counting as a replay.
+ * current tokens, without rotating) instead of counting as a replay (2 hours,
+ * matching Bluesky's PDS).
  */
-export const PDS_REFRESH_GRACE_MS = 15_000
+export const PDS_REFRESH_GRACE_MS = 2 * 60 * 60 * 1000
 
 const ACCESS_TYP = 'at+jwt'
 const REFRESH_TYP = 'refresh+jwt'

@@ -211,7 +211,7 @@ describe('PDS session XRPC handlers', () => {
 
   describe('createSession', () => {
     it('signs in with a handle or the DID and answers what the app reads', async () => {
-      const { did, handle, password } = await hosted('xrpc-ok')
+      const { actor, did, handle, password } = await hosted('xrpc-ok')
 
       const byHandle = await createSession({ identifier: handle, password })
       expect(byHandle.status).toBe(200)
@@ -231,8 +231,8 @@ describe('PDS session XRPC handlers', () => {
           ]
         }
       })
-      expect(byHandle.body).not.toHaveProperty('email')
-      expect(byHandle.body).not.toHaveProperty('emailConfirmed')
+      expect(byHandle.body.email).toBe(actor.account!.email)
+      expect(byHandle.body.emailConfirmed).toBe(true)
 
       // A DID, an @-handle in another case, and the password's display form
       // in capitals all name the same account.
@@ -651,10 +651,14 @@ describe('PDS session XRPC handlers', () => {
     }
 
     it('signs in while the profile may host on the repo’s domain', async () => {
-      const { did, handle, password } = await merged('xrpc-merged-ok')
+      const { actor, did, handle, password } = await merged('xrpc-merged-ok')
       const res = await createSession({ identifier: handle, password })
       expect(res.status).toBe(200)
-      expect(res.body.did).toBe(did)
+      expect(res.body).toMatchObject({
+        did,
+        email: actor.account!.email,
+        emailConfirmed: true
+      })
     })
 
     it('refuses once the profile is renamed off the repo’s domain', async () => {
@@ -698,7 +702,7 @@ describe('PDS session XRPC handlers', () => {
 
   describe('getSession', () => {
     it('answers who the access token signs in as', async () => {
-      const { did, handle, accessJwt } = await signIn('xrpc-get')
+      const { actor, did, handle, accessJwt } = await signIn('xrpc-get')
       const res = await call(
         handleGetSession,
         'com.atproto.server.getSession',
@@ -708,7 +712,13 @@ describe('PDS session XRPC handlers', () => {
         }
       )
       expect(res.status).toBe(200)
-      expect(res.body).toMatchObject({ did, handle, active: true })
+      expect(res.body).toMatchObject({
+        did,
+        handle,
+        email: actor.account!.email,
+        emailConfirmed: true,
+        active: true
+      })
       expect(res.body).not.toHaveProperty('accessJwt')
     })
 
@@ -757,15 +767,23 @@ describe('PDS session XRPC handlers', () => {
       })
 
     it('rotates the refresh token and answers the session shape', async () => {
-      const { did, handle, refreshJwt } = await signIn('xrpc-refresh')
+      const { actor, did, handle, refreshJwt } = await signIn('xrpc-refresh')
       const res = await refresh(refreshJwt)
       expect(res.status).toBe(200)
-      expect(res.body).toMatchObject({ did, handle, active: true })
+      expect(res.body).toMatchObject({
+        did,
+        handle,
+        email: actor.account!.email,
+        emailConfirmed: true,
+        active: true
+      })
       expect(res.body.refreshJwt).not.toBe(refreshJwt)
     })
 
     it('answers the replaced token within the grace and ends the session on a replay after it', async () => {
-      const { refreshJwt, accessJwt } = await signIn('xrpc-replay')
+      const { refreshJwt } = await signIn('xrpc-replay')
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const rotatedAt = Date.now()
       const first = await refresh(refreshJwt)
       expect(first.status).toBe(200)
 
@@ -773,8 +791,13 @@ describe('PDS session XRPC handlers', () => {
       expect(raced.status).toBe(200)
       expect(raced.body.refreshJwt).toBe(first.body.refreshJwt)
 
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(Date.now() + PDS_REFRESH_GRACE_MS + 1000)
+      // Mint a fresh access token just before grace ends so it is still
+      // unexpired when the post-grace replay revokes the session.
+      vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS - 1000)
+      const lateGrace = await refresh(refreshJwt)
+      expect(lateGrace.status).toBe(200)
+
+      vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1000)
       const replay = await refresh(refreshJwt)
       expect(replay.status).toBe(400)
       expect(replay.body.error).toBe('InvalidToken')
@@ -785,7 +808,7 @@ describe('PDS session XRPC handlers', () => {
       const get = await call(
         handleGetSession,
         'com.atproto.server.getSession',
-        { method: 'GET', token: accessJwt }
+        { method: 'GET', token: lateGrace.body.accessJwt }
       )
       expect(get.body.error).toBe('InvalidToken')
     })

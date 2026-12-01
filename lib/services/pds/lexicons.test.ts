@@ -185,4 +185,68 @@ describe('validatePdsRecord', () => {
       })
     ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
   })
+
+  it('enforces blob size limits on post images, videos and external thumbnails', () => {
+    const blob = (mimeType: string, size: number) => ({
+      $type: 'blob',
+      ref: { $link: CID },
+      mimeType,
+      size
+    })
+    const withEmbed = (embed: Record<string, unknown>) =>
+      check({ $type: POST, text: 'x', createdAt, embed })
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.images',
+        images: [{ alt: '', image: blob('image/jpeg', 2_000_000) }]
+      })()
+    ).toBe('valid')
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.images',
+        images: [{ alt: '', image: blob('image/jpeg', 2_000_001) }]
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/images/0/image')
+      })
+    )
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.video',
+        video: blob('video/mp4', 300_000_000)
+      })()
+    ).toBe('valid')
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.video',
+        video: blob('video/mp4', 300_000_001)
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/video')
+      })
+    )
+
+    expect(
+      withEmbed({
+        $type: 'app.bsky.embed.external',
+        external: {
+          uri: 'https://example.com',
+          title: 'Example',
+          description: '',
+          thumb: blob('image/jpeg', 1_000_001)
+        }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRecord',
+        message: expect.stringContaining('Record/embed/external/thumb')
+      })
+    )
+  })
 })
