@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react'
 
 // Two tiny page-wide stores the connection slot reads, kept outside React
-// context so the layout's fallback card and the page's header (siblings far
+// context so the layout's fallback strip and the page's header (siblings far
 // apart in the tree) agree without a provider.
 
 const createStore = <T>(initial: T) => {
@@ -26,11 +26,11 @@ const createStore = <T>(initial: T) => {
 }
 
 // How many sticky page headers are mounted to carry the status strip. While
-// one is, the layout's fallback card stays hidden: the header shows the
+// one is, the layout's fallback strip stays hidden: the header shows the
 // message instead.
 const hosts = createStore(0)
 
-/** Called by the sticky `PageHeader` on mount; returns the unregister. */
+/** Called by `ConnectionStatusHeaderStrip` on mount; returns the unregister. */
 export const registerHeaderStripHost = () => {
   hosts.set(hosts.get() + 1)
   return () => hosts.set(hosts.get() - 1)

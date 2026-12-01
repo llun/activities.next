@@ -1210,6 +1210,7 @@ export const StatusReplyBox: FC<Props> = ({
             </div>
             {offlineSplit ? (
               <OfflineSubmitCaption
+                state={offlineSplit}
                 hasPoll={false}
                 queueDisabledReason={queueDisabledReason}
                 reasonId={reasonId}

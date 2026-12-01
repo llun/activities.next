@@ -2,6 +2,7 @@
 
 import { FC } from 'react'
 
+import type { ConnectionState } from '@/lib/client/connection'
 import { Button } from '@/lib/components/ui/button'
 import { BLUESKY_REPLY_QUEUE_DISABLED_REASON } from '@/lib/utils/blueskyText'
 
@@ -66,23 +67,31 @@ export const OfflineSubmitButtons: FC<ButtonsProps> = ({
 )
 
 interface CaptionProps {
+  state: Exclude<ConnectionState, 'online'>
   hasPoll: boolean
   queueDisabledReason?: string
   reasonId?: string
 }
 
 /**
- * Rendered under the toolbar row, not inside the button group. It does not
- * repeat "You're offline." or "Can't reach the server.": the connection
- * status strip already says that on every signed-in page.
+ * Rendered under the toolbar row, not inside the button group. The state
+ * ("You're offline." or "Can't reach the server.") is hidden wherever a
+ * connection status strip already says it: at md+ always, and on a phone
+ * page that shows the strip (globals.css keys on `data-offline-caption-state`).
  */
 export const OfflineSubmitCaption: FC<CaptionProps> = ({
+  state,
   hasPoll,
   queueDisabledReason,
   reasonId
 }) => (
   <div className="mt-2 space-y-1 text-xs text-muted-foreground">
     <p>
+      <span data-offline-caption-state="" className="md:hidden">
+        {state === 'unreachable'
+          ? "Can't reach the server. "
+          : "You're offline. "}
+      </span>
       Posts you choose to send will go out when you&apos;re back online, while
       this app is open.
       {hasPoll ? " The poll's duration starts when it's sent." : ''}

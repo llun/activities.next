@@ -289,28 +289,26 @@ export function ConnectionStatusBar() {
 // real height goes in `--status-strip-h` while it shows, for whatever is
 // pinned under the bar or header; globals.css keeps the minimum as the
 // fallback until the first measurement. The phone and desktop strips are both
-// mounted and one is `display: none` (zero high), so a strip clears the
-// variable only while it still holds the height that strip wrote: the hidden
-// one never wipes the visible one's.
+// mounted and one is `display: none` (zero high), and during a navigation the
+// outgoing strip can briefly share the page with the incoming one, so a strip
+// clears the variable only while it is still the last strip that wrote it
+// (the same height from another strip does not count): the hidden or
+// outgoing one never wipes the visible one's.
 const STRIP_HEIGHT = '--status-strip-h'
+let stripHeightOwner: HTMLDivElement | null = null
 const trackStripHeight = (strip: HTMLDivElement | null) => {
   if (!strip || typeof ResizeObserver === 'undefined') return
   const root = document.documentElement
-  let written: string | null = null
   const release = () => {
-    if (
-      written !== null &&
-      root.style.getPropertyValue(STRIP_HEIGHT) === written
-    ) {
-      root.style.removeProperty(STRIP_HEIGHT)
-    }
-    written = null
+    if (stripHeightOwner !== strip) return
+    root.style.removeProperty(STRIP_HEIGHT)
+    stripHeightOwner = null
   }
   const observer = new ResizeObserver(() => {
     const height = strip.getBoundingClientRect().height
     if (height > 0) {
-      written = `${height}px`
-      root.style.setProperty(STRIP_HEIGHT, written)
+      stripHeightOwner = strip
+      root.style.setProperty(STRIP_HEIGHT, `${height}px`)
     } else {
       // Zero while hidden at this width: leave the variable to the stylesheet
       // or to the strip that is showing.
@@ -367,14 +365,15 @@ export function ConnectionStatusStrip({ className }: { className?: string }) {
  * From `md` up: the strip along the bottom of the sticky `PageHeader`, the
  * desktop twin of the phone strip, so the message scrolls with the header and
  * never sits on top of it. Mounting registers the header as the slot's host,
- * which hides the layout's fallback card; it registers while online too, so
- * the card never flashes before the header mounts its strip.
+ * which hides the layout's fallback strip; it registers while online too, and
+ * in a layout effect, so neither an online change nor a navigation paints the
+ * two strips together (or neither) for a frame.
  * `data-connection-header-strip` is what globals.css keys the desktop
  * `--status-strip-h` fallback on.
  */
 export function ConnectionStatusHeaderStrip() {
   const message = useSlotMessage()
-  useEffect(() => registerHeaderStripHost(), [])
+  useLayoutEffect(() => registerHeaderStripHost(), [])
   if (!message) return null
   return (
     <div

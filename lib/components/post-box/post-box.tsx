@@ -2696,6 +2696,7 @@ export const PostBox: FC<Props> = ({
         </div>
         {offlineSplit ? (
           <OfflineSubmitCaption
+            state={offlineSplit}
             hasPoll={postExtension.poll.showing}
             queueDisabledReason={queueDisabledReason}
             reasonId={reasonId}

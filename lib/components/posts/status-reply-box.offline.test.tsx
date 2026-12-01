@@ -252,26 +252,24 @@ describe('StatusReplyBox offline hand-off', () => {
       expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
     })
 
-    it.each([['unreachable'], ['offline']])(
-      'swaps Post for the split while %s',
-      async (state) => {
-        if (state === 'offline') {
-          vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-        }
-        render(box(replyStatus))
-
-        await goOffline()
-
-        expect(screen.queryByRole('button', { name: 'Post' })).toBeNull()
-        expect(saveDraftButton()).toBeInTheDocument()
-        expect(queueButton()).toBeInTheDocument()
-        expect(
-          screen.getByText(/Posts you choose to send will go out/)
-        ).toBeInTheDocument()
-        // No poll in a reply.
-        expect(screen.queryByText(/The poll's duration/)).toBeNull()
+    it.each([
+      ['unreachable', "Can't reach the server."],
+      ['offline', "You're offline."]
+    ])('swaps Post for the split while %s', async (state, caption) => {
+      if (state === 'offline') {
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
       }
-    )
+      render(box(replyStatus))
+
+      await goOffline()
+
+      expect(screen.queryByRole('button', { name: 'Post' })).toBeNull()
+      expect(saveDraftButton()).toBeInTheDocument()
+      expect(queueButton()).toBeInTheDocument()
+      expect(screen.getByText(new RegExp(caption))).toBeInTheDocument()
+      // No poll in a reply.
+      expect(screen.queryByText(/The poll's duration/)).toBeNull()
+    })
 
     it('goes back to Post when the connection returns', async () => {
       render(box(replyStatus))

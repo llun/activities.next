@@ -791,6 +791,13 @@ html:has([data-gallery-wide]) {
   html:has([data-connection-strip]) [data-compact-header-overlay] {
     top: calc(100% + var(--status-strip-h, 0px));
   }
+
+  /* The composer's offline caption leads with the state ("You're offline.")
+     only where no strip says it: a phone page with no compact bar (the
+     profile) has none. */
+  html:has([data-connection-strip]) [data-offline-caption-state] {
+    display: none;
+  }
 }
 
 /* Markdown content styles for PostBox preview and Status display */

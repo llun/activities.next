@@ -87,6 +87,14 @@ describe('mobile scroll-padding for fixed chrome', () => {
     expect(css).not.toMatch(/\[data-mobile-compact-header\]\s*>\s*\.top-full/)
   })
 
+  it("hides the composer caption's offline word under the phone strip", () => {
+    // The strip already says "You're offline."; at md+ the caption's own
+    // `md:hidden` does the same, so this rule only needs the phone strip.
+    expect(css).toMatch(
+      /html:has\(\[data-connection-strip\]\)\s+\[data-offline-caption-state\]\s*\{\s*display\s*:\s*none/
+    )
+  })
+
   it('applies both blocks only below the md breakpoint', () => {
     // Outside the media query the same selectors must not pad the page: the
     // chrome is `md:hidden`, so a desktop offset would be dead space.

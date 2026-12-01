@@ -449,6 +449,37 @@ describe('ConnectionStatusHeaderStrip', () => {
     expect(root.style.getPropertyValue('--status-strip-h')).toBe('44px')
   })
 
+  it('leaves the height to the incoming strip when the outgoing one, at the same height, goes', async () => {
+    const reports: Array<() => void> = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          reports.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      height: 45
+    } as DOMRect)
+    const root = document.documentElement
+    // A navigation: the outgoing page's header strip and the incoming one's
+    // share the document for a moment, both 45px high.
+    const outgoing = render(<ConnectionStatusHeaderStrip />)
+    await goOffline()
+    act(() => reports.forEach((report) => report()))
+    const incoming = render(<ConnectionStatusHeaderStrip />)
+    act(() => reports.at(-1)?.())
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('45px')
+
+    outgoing.unmount()
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('45px')
+    incoming.unmount()
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('')
+  })
+
   it('has the fallback strip publish its height too, and drop it when it goes', async () => {
     const reports: Array<() => void> = []
     vi.stubGlobal(
