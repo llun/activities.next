@@ -1,0 +1,34 @@
+lib/components/network-labels.ts
+  s_585f4ed1fd1e0f::t_a3c64fdbd08f1c 1-9
+lib/components/network-menu.tsx
+  s_585f4ed1fd1e0f::t_a3c64fdbd08f1c 6,12-14
+app/(timeline)/MainPageTimeline.test.tsx
+  s_585f4ed1fd1e0f::t_9f333515512bc5 1575-1579,1598
+  s_585f4ed1fd1e0f::t_ed6e5ea0e0195c 1567-1574,1580-1597,1599-1604
+lib/components/offline/OfflineAppShell.test.tsx
+  s_585f4ed1fd1e0f::t_9f333515512bc5 21,404
+  s_585f4ed1fd1e0f::t_ed6e5ea0e0195c 106-107,352,368-372,375,383-403,405,411,413-415,417-422,439-441
+app/(timeline)/MainPageTimeline.tsx
+  s_585f4ed1fd1e0f::t_a3c64fdbd08f1c 65,270
+lib/components/offline/OfflineAppShell.tsx
+  s_585f4ed1fd1e0f::t_2dc508b43a760c 55,85,119,127,176,183,209,428-434,535,542
+  s_585f4ed1fd1e0f::t_9f333515512bc5 47
+docs/architecture.md
+  s_585f4ed1fd1e0f::t_a2caadd4b3e221 3818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ccc380f390bb804a98a450a47e338076ee24eb0a",
+  "prompts": {},
+  "sessions": {
+    "s_585f4ed1fd1e0f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1fee0945-1484-4465-b85f-92bc6734ba55",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
