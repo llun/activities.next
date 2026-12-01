@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
+import { getTimeline } from '@/lib/client'
+
 import { MainPageTimeline } from './MainPageTimeline'
 import {
   FIXED_CURRENT_TIME,
@@ -69,5 +71,30 @@ describe('MainPageTimeline empty feed', () => {
     expect(
       screen.getByRole('link', { name: 'Find people to follow' })
     ).toHaveAttribute('href', '/explore')
+  })
+
+  it('draws the given empty state in place of the default one, also after a failed load', async () => {
+    vi.mocked(getTimeline).mockRejectedValueOnce(new TypeError('offline'))
+
+    render(
+      <MainPageTimeline
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        profile={profile}
+        isMediaUploadEnabled={false}
+        statuses={[]}
+        initialNextMaxStatusId={null}
+        refreshOnMount
+        emptyState={<p>Bluesky posts not saved</p>}
+      />
+    )
+
+    expect(await screen.findByText('Failed to load posts')).toBeInTheDocument()
+    const panel = screen.getByText('Bluesky posts not saved')
+    // An inset panel keeps the normal gap; only a full-bleed feed is pulled up.
+    expect(panel.closest('section')).not.toHaveClass('max-md:-mt-6')
+    expect(
+      screen.queryByRole('heading', { name: 'Your timeline is empty' })
+    ).not.toBeInTheDocument()
   })
 })

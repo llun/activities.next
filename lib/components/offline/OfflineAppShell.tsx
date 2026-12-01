@@ -2,7 +2,7 @@
 
 import { CloudOff, UserX, WifiOff } from 'lucide-react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   type UIEvent,
   useCallback,
@@ -44,12 +44,18 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { PageHeader } from '@/lib/components/page-header'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { SessionKeepAlive } from '@/lib/components/session-keep-alive'
 import { ShareTargetIntake } from '@/lib/components/share-target/ShareTargetIntake'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
+import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
+import {
+  homeOfflineTimelineKey,
+  parseTimelineNetwork
+} from '@/lib/services/timelines/types'
 import { cn } from '@/lib/utils'
 import { isRealAvatar } from '@/lib/utils/isRealAvatar'
 
@@ -59,6 +65,8 @@ type ShellState =
       status: 'ready'
       bootstrap: ClientBootstrapSnapshot
       timeline: HydratedOfflineTimeline | null
+      /** The `?network=` feed's own cache, when the address names one. */
+      filteredTimeline: HydratedOfflineTimeline | null
     }
   | { status: 'empty-cache-offline' }
   | { status: 'empty-cache-unauthorized' }
@@ -79,6 +87,11 @@ export const SHARE_SESSION_CONFIRM_TIMEOUT_MS = 8_000
 export function OfflineAppShell() {
   const router = useRouter()
   const view = getShellView(usePathname())
+  // The worker serves this shell for `/?network=` too (offline only).
+  const requestedNetwork = parseTimelineNetwork(
+    useSearchParams()?.get('network')
+  )
+  const connection = useConnectionStatus()
   // The Drafts page measures "Queued … ago" against now: posts queued offline
   // are newer than the cached bootstrap's server time.
   const [openedAt] = useState(() => Date.now())
@@ -98,6 +111,26 @@ export function OfflineAppShell() {
   useEffect(() => {
     let mounted = true
 
+    // Both feeds the address may need, read once (the shell is a full page
+    // load per address), since the bootstrap refresh can still turn the
+    // filter on or off. A filtered Home handed no posts would leave
+    // `MainPageTimeline` to read its cache after a failed refresh had already
+    // drawn the "not saved" panel.
+    const loadFeeds = async (actorId: string) => ({
+      timeline: await getOfflineTimeline({
+        actorId,
+        timeline: 'home',
+        filterKey: 'all'
+      }),
+      filteredTimeline: requestedNetwork
+        ? await getOfflineTimeline({
+            actorId,
+            timeline: homeOfflineTimelineKey(requestedNetwork),
+            filterKey: 'all'
+          })
+        : null
+    })
+
     async function init() {
       try {
         const session = await getActiveOfflineSession()
@@ -106,17 +139,13 @@ export function OfflineAppShell() {
             session.actorId
           )
           if (cachedBootstrap) {
-            const cachedTimeline = await getOfflineTimeline({
-              actorId: session.actorId,
-              timeline: 'home',
-              filterKey: 'all'
-            })
+            const feeds = await loadFeeds(session.actorId)
 
             if (!mounted) return
             setShellState({
               status: 'ready',
               bootstrap: cachedBootstrap,
-              timeline: cachedTimeline
+              ...feeds
             })
 
             // A refresh that never settles (a connection that accepts and
@@ -163,16 +192,12 @@ export function OfflineAppShell() {
         if (!mounted) return
         if (fresh) {
           await saveClientBootstrapSnapshot(fresh)
-          const cachedTimeline = await getOfflineTimeline({
-            actorId: fresh.actorId,
-            timeline: 'home',
-            filterKey: 'all'
-          })
+          const feeds = await loadFeeds(fresh.actorId)
           if (!mounted) return
           setShellState({
             status: 'ready',
             bootstrap: fresh,
-            timeline: cachedTimeline
+            ...feeds
           })
           setSessionConfirmed(true)
           return
@@ -417,7 +442,11 @@ export function OfflineAppShell() {
     )
   }
 
-  const { bootstrap, timeline } = shellState
+  const { bootstrap } = shellState
+  // As on the server Home, the filter exists only with a linked Bluesky
+  // account; read from the live bootstrap, so its refresh can turn it off.
+  const network = bootstrap.hasBlueskyAccount ? requestedNetwork : undefined
+  const timeline = network ? shellState.filteredTimeline : shellState.timeline
 
   const user = {
     name: bootstrap.user.name || bootstrap.user.username,
@@ -510,6 +539,27 @@ export function OfflineAppShell() {
                         <ConnectionStatusBar />
                         {view === 'timeline' && (
                           <MainPageTimeline
+                            // A new filter is a new feed, as on the server Home.
+                            key={`${bootstrap.actorId}:${network ?? 'all'}`}
+                            network={network}
+                            emptyState={
+                              network && connection.state !== 'online' ? (
+                                <EmptyState
+                                  icon={CloudOff}
+                                  titleAs="h2"
+                                  title={`${NETWORK_LABELS[network]} posts not saved`}
+                                  action={
+                                    <Button asChild variant="outline" size="sm">
+                                      <Link href="/">Show all networks</Link>
+                                    </Button>
+                                  }
+                                >
+                                  Your {NETWORK_LABELS[network]} feed isn&apos;t
+                                  saved on this device yet. Connect to the
+                                  internet to load it.
+                                </EmptyState>
+                              ) : undefined
+                            }
                             host={bootstrap.host}
                             currentTime={
                               bootstrap.currentTime || bootstrap.savedAt

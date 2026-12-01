@@ -18,12 +18,15 @@ import {
   OfflineAppShell,
   SHARE_SESSION_CONFIRM_TIMEOUT_MS
 } from '@/lib/components/offline/OfflineAppShell'
+import { createDeferred } from '@/lib/testing/deferred'
 
 const mockPush = vi.fn()
 let mockPathname = '/app'
+let mockSearch = ''
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
-  usePathname: () => mockPathname
+  usePathname: () => mockPathname,
+  useSearchParams: () => new URLSearchParams(mockSearch)
 }))
 
 const mockUnsubscribe = vi.fn()
@@ -31,7 +34,16 @@ const mockOnConnectionRestored = vi.fn(
   (_listener: () => void) => mockUnsubscribe
 )
 const mockProbeNow = vi.fn(async () => {})
+let mockConnectionState: 'online' | 'offline' = 'online'
+// One object per state: `useSyncExternalStore` needs a stable snapshot.
+const mockConnectionSnapshots = {
+  online: { state: 'online' },
+  offline: { state: 'offline' }
+}
 vi.mock('@/lib/client/connection', () => ({
+  ONLINE_CONNECTION_SNAPSHOT: { state: 'online' },
+  getConnectionSnapshot: () => mockConnectionSnapshots[mockConnectionState],
+  subscribeConnection: () => () => {},
   onConnectionRestored: (listener: () => void) =>
     mockOnConnectionRestored(listener),
   probeNow: () => mockProbeNow()
@@ -85,18 +97,31 @@ vi.mock('@/lib/components/layout/mobile-nav', () => ({
   )
 }))
 
-vi.mock('@/app/(timeline)/MainPageTimeline', () => ({
-  MainPageTimeline: (props: any) => (
-    <div
-      data-testid="main-timeline"
-      data-network-menu={String(Boolean(props.hasNetworkMenu))}
-    >
-      <span>Timeline for {props.profile?.username}</span>
-      {props.composerNotice}
-      <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
-    </div>
-  )
-}))
+vi.mock('@/app/(timeline)/MainPageTimeline', async () => {
+  const { useState } = await import('react')
+  let mounts = 0
+  const MainPageTimeline = (props: any) => {
+    // Counts mounts, so a remount (a new `key`) shows as a new instance.
+    const [instance] = useState(() => ++mounts)
+    return (
+      <div
+        data-testid="main-timeline"
+        data-instance={instance}
+        data-network-menu={String(Boolean(props.hasNetworkMenu))}
+        data-network={props.network ?? 'all'}
+        data-statuses={props.statuses.length}
+        data-segments={props.initialSegments?.length ?? 0}
+        data-first-status={props.statuses[0]?.text ?? ''}
+      >
+        <span>Timeline for {props.profile?.username}</span>
+        {props.composerNotice}
+        {props.emptyState}
+        <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
+      </div>
+    )
+  }
+  return { MainPageTimeline }
+})
 
 vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   ConnectionAnnouncer: () => <div data-testid="connection-announcer" />,
@@ -200,6 +225,8 @@ describe('OfflineAppShell', () => {
     vi.clearAllMocks()
     mockPush.mockReset()
     mockPathname = '/app'
+    mockSearch = ''
+    mockConnectionState = 'online'
     mockOnConnectionRestored.mockClear()
     mockUnsubscribe.mockClear()
     mockGetActiveOfflineSession.mockReset()
@@ -329,6 +356,182 @@ describe('OfflineAppShell', () => {
       'data-network-menu',
       'true'
     )
+  })
+
+  // The device's offline caches, by timeline key (`home`, `home:bluesky`).
+  const mockOfflineFeeds = (feeds: Record<string, unknown>) =>
+    mockGetOfflineTimeline.mockImplementation(
+      async ({ timeline }: { timeline: string }) => feeds[timeline] ?? null
+    )
+  const blueskyStatus = {
+    ...dummyTimeline.statuses[0],
+    text: 'Saved Bluesky post'
+  }
+  const blueskyTimeline = {
+    ...dummyTimeline,
+    timeline: 'home:bluesky',
+    statuses: [blueskyStatus],
+    segments: [
+      {
+        statuses: [blueskyStatus],
+        nextMaxStatusId: null,
+        prevMinStatusId: blueskyStatus.id
+      }
+    ]
+  }
+
+  it('shows the saved feed of the network `?network=` names, with the menu, for an actor with a linked Bluesky account', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockOfflineFeeds({ home: dummyTimeline, 'home:bluesky': blueskyTimeline })
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'bluesky')
+    expect(timeline).toHaveAttribute('data-network-menu', 'true')
+    expect(timeline).toHaveAttribute('data-first-status', 'Saved Bluesky post')
+    expect(timeline).toHaveAttribute('data-segments', '1')
+    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      timeline: 'home:bluesky',
+      filterKey: 'all'
+    })
+  })
+
+  it('honours `?network=` on the first-load path too, when nothing is cached yet', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=activitypub'
+    mockGetActiveOfflineSession.mockResolvedValue(null)
+    mockGetAccountBootstrap.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockOfflineFeeds({ home: dummyTimeline })
+
+    render(<OfflineAppShell />)
+
+    // No `home:activitypub` saved: the mixed feed is never shown in its place.
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'activitypub')
+    expect(timeline).toHaveAttribute('data-statuses', '0')
+  })
+
+  it('drops the filter, and remounts the feed, when the background refresh finds the Bluesky account gone', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockOfflineFeeds({ home: dummyTimeline, 'home:bluesky': blueskyTimeline })
+    const refresh = createDeferred<unknown>()
+    mockGetAccountBootstrap.mockReturnValue(refresh.promise)
+
+    render(<OfflineAppShell />)
+
+    const filtered = await screen.findByTestId('main-timeline')
+    expect(filtered).toHaveAttribute('data-network', 'bluesky')
+    expect(filtered).toHaveAttribute('data-first-status', 'Saved Bluesky post')
+    const filteredInstance = filtered.getAttribute('data-instance')
+
+    await act(async () => {
+      refresh.resolve({ ...dummyBootstrap, hasBlueskyAccount: false })
+    })
+
+    const timeline = screen.getByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'all')
+    expect(timeline).toHaveAttribute('data-network-menu', 'false')
+    expect(timeline).toHaveAttribute('data-first-status', 'Cached post')
+    expect(timeline.getAttribute('data-instance')).not.toBe(filteredInstance)
+    expect(mockGetAccountBootstrap).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores `?network=` for an actor without a linked Bluesky account', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockConnectionState = 'offline'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue(dummyBootstrap)
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'all')
+    expect(timeline).toHaveAttribute('data-statuses', '1')
+    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['bluesky', 'Bluesky'],
+    ['activitypub', 'Fediverse']
+  ])(
+    'offline, offers the %s feed a "not saved" panel with a way back to all networks',
+    async (network, name) => {
+      mockPathname = '/'
+      mockSearch = `network=${network}`
+      mockConnectionState = 'offline'
+      mockGetActiveOfflineSession.mockResolvedValue({
+        actorId: 'actor-1',
+        accountId: 'account-1'
+      })
+      mockGetClientBootstrapSnapshot.mockResolvedValue({
+        ...dummyBootstrap,
+        hasBlueskyAccount: true
+      })
+      mockGetOfflineTimeline.mockResolvedValue(null)
+      mockGetAccountBootstrap.mockResolvedValue(null)
+
+      render(<OfflineAppShell />)
+
+      expect(
+        await screen.findByRole('heading', { name: `${name} posts not saved` })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(new RegExp(`Your ${name} feed isn.t saved`))
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'Show all networks' })
+      ).toHaveAttribute('href', '/')
+    }
+  )
+
+  it('leaves the empty feed to the timeline while online', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockGetOfflineTimeline.mockResolvedValue(null)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    await screen.findByTestId('main-timeline')
+    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
   })
 
   it('mounts the drafts provider, the status bar and the announcer once the shell is ready', async () => {

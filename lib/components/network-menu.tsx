@@ -3,14 +3,15 @@
 import { Globe, Layers, ListFilter } from 'lucide-react'
 
 import { BlueskyIcon } from '@/lib/components/bluesky-mark'
+import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { SectionNavSelect } from '@/lib/components/section-nav-select'
 import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import { cn } from '@/lib/utils'
 
 const NETWORKS = {
-  all: { label: 'All networks', icon: Layers },
-  activitypub: { label: 'Fediverse', icon: Globe },
-  bluesky: { label: 'Bluesky', icon: BlueskyIcon }
+  all: { label: NETWORK_LABELS.all, icon: Layers },
+  activitypub: { label: NETWORK_LABELS.activitypub, icon: Globe },
+  bluesky: { label: NETWORK_LABELS.bluesky, icon: BlueskyIcon }
 } as const
 
 export interface NetworkMenuProps {
