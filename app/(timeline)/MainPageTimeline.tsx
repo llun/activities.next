@@ -62,7 +62,11 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
-import { Timeline, type TimelineNetwork } from '@/lib/services/timelines/types'
+import {
+  Timeline,
+  type TimelineNetwork,
+  homeOfflineTimelineKey
+} from '@/lib/services/timelines/types'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { PostBoxAttachment } from '@/lib/types/domain/attachment'
@@ -137,6 +141,11 @@ export interface MainPageTimelineProps {
    * menu. Without one Home is always mixed and has nothing to choose.
    */
   hasNetworkMenu?: boolean
+  /**
+   * Drawn in place of the default empty panel while the feed has no posts,
+   * also after a failed load (the offline shell's unsaved filtered feed).
+   */
+  emptyState?: ReactNode
 }
 
 // All networks is the default view, so it is not in the address.
@@ -259,9 +268,10 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   refreshOnMount = false,
   onUnauthorized,
   network,
-  hasNetworkMenu = false
+  hasNetworkMenu = false,
+  emptyState
 }) => {
-  const offlineTimeline = network ? `home:${network}` : 'home'
+  const offlineTimeline = homeOfflineTimelineKey(network)
   const openStatusPath = useOpenStatusPath()
   // One announcements state for every copy the header renders (desktop box and
   // mobile bar), so there is one fetch, one timer and one open state.
@@ -1665,7 +1675,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     currentStatuses.length === 0 &&
     !isLoadingMoreStatuses &&
     !isRefreshing &&
-    !fetchError
+    (!fetchError || Boolean(emptyState))
 
   return (
     <div className="space-y-6">
@@ -1796,6 +1806,8 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
             <span className="sr-only">Loading timeline</span>
             <PostListSkeleton />
           </div>
+        ) : emptyState ? (
+          emptyState
         ) : fetchError ? null : (
           <EmptyState
             icon={Home}

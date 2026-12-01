@@ -21,9 +21,11 @@ import {
 
 const mockPush = vi.fn()
 let mockPathname = '/app'
+let mockSearch = ''
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
-  usePathname: () => mockPathname
+  usePathname: () => mockPathname,
+  useSearchParams: () => new URLSearchParams(mockSearch)
 }))
 
 const mockUnsubscribe = vi.fn()
@@ -31,7 +33,16 @@ const mockOnConnectionRestored = vi.fn(
   (_listener: () => void) => mockUnsubscribe
 )
 const mockProbeNow = vi.fn(async () => {})
+let mockConnectionState: 'online' | 'offline' = 'online'
+// One object per state: `useSyncExternalStore` needs a stable snapshot.
+const mockConnectionSnapshots = {
+  online: { state: 'online' },
+  offline: { state: 'offline' }
+}
 vi.mock('@/lib/client/connection', () => ({
+  ONLINE_CONNECTION_SNAPSHOT: { state: 'online' },
+  getConnectionSnapshot: () => mockConnectionSnapshots[mockConnectionState],
+  subscribeConnection: () => () => {},
   onConnectionRestored: (listener: () => void) =>
     mockOnConnectionRestored(listener),
   probeNow: () => mockProbeNow()
@@ -90,9 +101,11 @@ vi.mock('@/app/(timeline)/MainPageTimeline', () => ({
     <div
       data-testid="main-timeline"
       data-network-menu={String(Boolean(props.hasNetworkMenu))}
+      data-network={props.network ?? 'all'}
     >
       <span>Timeline for {props.profile?.username}</span>
       {props.composerNotice}
+      {props.emptyState}
       <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
     </div>
   )
@@ -200,6 +213,8 @@ describe('OfflineAppShell', () => {
     vi.clearAllMocks()
     mockPush.mockReset()
     mockPathname = '/app'
+    mockSearch = ''
+    mockConnectionState = 'online'
     mockOnConnectionRestored.mockClear()
     mockUnsubscribe.mockClear()
     mockGetActiveOfflineSession.mockReset()
@@ -329,6 +344,137 @@ describe('OfflineAppShell', () => {
       'data-network-menu',
       'true'
     )
+  })
+
+  it('loads the saved feed of the network `?network=` names, for an actor with a linked Bluesky account', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
+      'data-network',
+      'bluesky'
+    )
+    expect(mockGetOfflineTimeline).toHaveBeenCalledTimes(1)
+    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      timeline: 'home:bluesky',
+      filterKey: 'all'
+    })
+  })
+
+  it('loads the filtered feed on the first-load path too, when nothing is cached yet', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=activitypub'
+    mockGetActiveOfflineSession.mockResolvedValue(null)
+    mockGetAccountBootstrap.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockGetOfflineTimeline.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
+      'data-network',
+      'activitypub'
+    )
+    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      timeline: 'home:activitypub',
+      filterKey: 'all'
+    })
+  })
+
+  it('ignores `?network=` for an actor without a linked Bluesky account', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockConnectionState = 'offline'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue(dummyBootstrap)
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
+      'data-network',
+      'all'
+    )
+    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      timeline: 'home',
+      filterKey: 'all'
+    })
+    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['bluesky', 'Bluesky'],
+    ['activitypub', 'Fediverse']
+  ])(
+    'offline, offers the %s feed a "not saved" panel with a way back to all networks',
+    async (network, name) => {
+      mockPathname = '/'
+      mockSearch = `network=${network}`
+      mockConnectionState = 'offline'
+      mockGetActiveOfflineSession.mockResolvedValue({
+        actorId: 'actor-1',
+        accountId: 'account-1'
+      })
+      mockGetClientBootstrapSnapshot.mockResolvedValue({
+        ...dummyBootstrap,
+        hasBlueskyAccount: true
+      })
+      mockGetOfflineTimeline.mockResolvedValue(null)
+      mockGetAccountBootstrap.mockResolvedValue(null)
+
+      render(<OfflineAppShell />)
+
+      expect(
+        await screen.findByRole('heading', { name: `${name} posts not saved` })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(new RegExp(`Your ${name} feed isn.t saved`))
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'Show all networks' })
+      ).toHaveAttribute('href', '/')
+    }
+  )
+
+  it('leaves the empty feed to the timeline while online', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockGetOfflineTimeline.mockResolvedValue(null)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    render(<OfflineAppShell />)
+
+    await screen.findByTestId('main-timeline')
+    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
   })
 
   it('mounts the drafts provider, the status bar and the announcer once the shell is ready', async () => {
