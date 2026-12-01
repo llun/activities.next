@@ -1,0 +1,21 @@
+app/api/v1/accounts/bootstrap/route.ts
+  s_b60d4241d99117::t_d086719ae64564 73
+lib/client/offline/types.ts
+  s_b60d4241d99117::t_678969701b2a95 80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90bd159575409cc2030a34473c1ce306088787e9",
+  "prompts": {},
+  "sessions": {
+    "s_b60d4241d99117": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa1505dc-2e44-4d6b-8f63-3b8fc1b9f291",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
