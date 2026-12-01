@@ -39,8 +39,22 @@ export const RoutePlannerSkeleton: FC<{ label: string; saved?: boolean }> = ({
       }
     >
       <Frame className="overflow-hidden">
+        {/* `PlannerToolbar`'s parts, wrapping as it does on a phone: sport
+            and Manual mode, Upload, then the icon buttons. */}
         <div className="border-b px-3 py-2">
-          <SkeletonBar className="h-(--control-h) w-full" />
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBar className="h-(--control-h) w-24" />
+            <div className="flex items-center gap-2 px-1">
+              <SkeletonBar className="h-[1.15rem] w-8" />
+              <SkeletonBar className="h-4 w-20" />
+            </div>
+            <SkeletonBar className="h-8 w-44" />
+            <div className="ml-auto flex items-center gap-1">
+              {Array.from({ length: 5 }, (_, index) => (
+                <SkeletonBar key={index} className="size-8" />
+              ))}
+            </div>
+          </div>
         </div>
         <SkeletonBar className="h-[500px] rounded-none" />
         {/* The map's resize handle. */}

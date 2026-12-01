@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
 import { PlannerToolbar } from '@/app/(timeline)/fitness/routes/planner/PlannerToolbar'
+import { RoutePlannerSkeleton } from '@/app/(timeline)/fitness/routes/planner/RoutePlannerSkeleton'
 
 class ResizeObserverStub {
   observe() {}
@@ -93,5 +94,43 @@ describe('PlannerToolbar', () => {
     ).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear route' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'My location' })).toBeEnabled()
+  })
+
+  it('is drawn by the planner skeleton as the same wrapping row', () => {
+    // The toolbar's row: its classes, and those of the icon group at its end
+    // with how many buttons it holds.
+    const row = (container: HTMLElement) => {
+      const element = container.querySelector('.flex-wrap')
+      const group = element?.lastElementChild
+      return [element?.className, group?.className, group?.children.length]
+    }
+
+    const { container: toolbar, unmount } = render(
+      <PlannerToolbar
+        sport="ride"
+        manual={false}
+        routingEnabled
+        canUndo
+        canRedo
+        canReverse
+        canClear
+        onSportChange={vi.fn()}
+        onManualChange={vi.fn()}
+        onUpload={vi.fn()}
+        onUndo={vi.fn()}
+        onRedo={vi.fn()}
+        onReverse={vi.fn()}
+        onClear={vi.fn()}
+        onLocate={vi.fn()}
+      />
+    )
+    const loaded = row(toolbar)
+    unmount()
+    const { container: skeleton } = render(
+      <RoutePlannerSkeleton label="Loading planner" />
+    )
+
+    expect(loaded[2]).toBe(5)
+    expect(row(skeleton)).toEqual(loaded)
   })
 })
