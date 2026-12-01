@@ -51,7 +51,8 @@ export const GET = traceApiRoute(
           unreadCount,
           openReportCount,
           lists,
-          actorSettings
+          actorSettings,
+          blueskyAccount
         ] = await Promise.all([
           getResolvedServerSettings(database),
           database.getActorsForAccount({
@@ -68,7 +69,12 @@ export const GET = traceApiRoute(
               ? database.countOpenReports({ limit: 100 })
               : Promise.resolve(0),
           database.getLists({ actorId: currentActor.id }),
-          database.getActorSettings({ actorId: currentActor.id })
+          database.getActorSettings({ actorId: currentActor.id }),
+          // For the offline shell's Home network menu. The linked account is
+          // first-party data (its own route is session only).
+          isFirstParty
+            ? database.getBlueskyAccount({ actorId: currentActor.id })
+            : Promise.resolve(undefined)
         ])
 
         const { posts, media, polls } = serverSettings
@@ -160,6 +166,7 @@ export const GET = traceApiRoute(
           readingAutoplayGifs: actorSettings?.readingAutoplayGifs ?? false,
           postLineLimit: actorSettings?.postLineLimit,
           readingGroupBoosts: settingsWithOptional?.readingGroupBoosts ?? true,
+          hasBlueskyAccount: isFirstParty ? Boolean(blueskyAccount) : undefined,
           savedAt: now
         }
 

@@ -544,6 +544,9 @@ export function OfflineAppShell() {
                             refreshOnMount={true}
                             readingGroupBoosts={bootstrap.readingGroupBoosts}
                             postLineLimit={bootstrap.postLineLimit}
+                            // The worker serves this shell for `/`, so it must
+                            // draw what the server Home draws.
+                            hasNetworkMenu={bootstrap.hasBlueskyAccount}
                             onUnauthorized={handleUnauthorized}
                           />
                         )}

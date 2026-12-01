@@ -87,7 +87,10 @@ vi.mock('@/lib/components/layout/mobile-nav', () => ({
 
 vi.mock('@/app/(timeline)/MainPageTimeline', () => ({
   MainPageTimeline: (props: any) => (
-    <div data-testid="main-timeline">
+    <div
+      data-testid="main-timeline"
+      data-network-menu={String(Boolean(props.hasNetworkMenu))}
+    >
       <span>Timeline for {props.profile?.username}</span>
       {props.composerNotice}
       <button onClick={() => props.onUnauthorized?.()}>Trigger 401</button>
@@ -298,6 +301,35 @@ describe('OfflineAppShell', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '6'
+    )
+  })
+
+  // The worker serves this shell for `/`, so its Home must offer the network
+  // menu the server Home offers to an actor with a linked Bluesky account.
+  it('offers the network menu when the snapshot has a linked Bluesky account, reading a snapshot without it as none', async () => {
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    mockGetClientBootstrapSnapshot.mockResolvedValueOnce(dummyBootstrap)
+    const { unmount } = render(<OfflineAppShell />)
+    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
+      'data-network-menu',
+      'false'
+    )
+    unmount()
+
+    mockGetClientBootstrapSnapshot.mockResolvedValueOnce({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    render(<OfflineAppShell />)
+    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
+      'data-network-menu',
+      'true'
     )
   })
 
