@@ -509,6 +509,33 @@ describe('RoutePlanner', () => {
     expect(screen.getByRole('button', { name: 'Save route' })).toBeEnabled()
   })
 
+  it('routes a reversed snapped route again when routing is on', async () => {
+    answerDirections()
+    renderPlanner({
+      initial: {
+        id: 'route-9',
+        name: 'Commute',
+        description: null,
+        sport: 'ride',
+        route: {
+          version: 1,
+          waypoints: [A, B, C],
+          legs: [snapped(A, B), snapped(B, C)]
+        }
+      }
+    })
+    expect(mockDirections).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reverse direction' }))
+    })
+
+    expect(mockDirections).toHaveBeenCalledWith({
+      sport: 'ride',
+      points: [C, B, A]
+    })
+  })
+
   it('asks before routing snapped stretches again for another sport', async () => {
     answerDirections()
     renderPlanner()

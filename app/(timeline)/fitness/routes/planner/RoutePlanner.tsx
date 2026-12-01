@@ -261,15 +261,18 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
   }
 
   const reverse = () => {
-    // The snap key has a direction: keep each drawn stretch for the way back,
-    // so nothing is asked again (and nothing is left pending without routing).
-    resolved.forEach((leg, index) => {
-      if (leg.state !== 'ready') return
-      setSnap(
-        getSnapKey(route.sport, route.points[index + 1], route.points[index]),
-        [...leg.points].reverse()
-      )
-    })
+    if (!routingEnabled) {
+      // The snap key has a direction. Nothing can be routed the way back, so
+      // keep each drawn stretch for it; with routing on it is asked for again,
+      // as a one-way street may not run backwards.
+      resolved.forEach((leg, index) => {
+        if (leg.state !== 'ready') return
+        setSnap(
+          getSnapKey(route.sport, route.points[index + 1], route.points[index]),
+          [...leg.points].reverse()
+        )
+      })
+    }
     dispatch({ type: 'reverse' })
   }
 
