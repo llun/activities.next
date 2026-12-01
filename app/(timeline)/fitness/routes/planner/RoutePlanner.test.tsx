@@ -396,6 +396,34 @@ describe('RoutePlanner', () => {
     expect(router.push).toHaveBeenCalledWith('/fitness/routes/route-9')
   })
 
+  it('reverses a saved snapped route without routing, keeping the stretches drawn', async () => {
+    renderPlanner({
+      routingEnabled: false,
+      initial: {
+        id: 'route-9',
+        name: 'Commute',
+        description: null,
+        sport: 'ride',
+        route: {
+          version: 1,
+          waypoints: [A, B, C],
+          legs: [snapped(A, B), snapped(B, C)]
+        }
+      }
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse direction' }))
+
+    expect(map.props?.lines.map((line) => line.style)).toEqual([
+      'solid',
+      'solid'
+    ])
+    expect(map.props?.lines.map((line) => line.points.length)).toEqual([3, 3])
+    expect(map.props?.lines[0].points[0]).toMatchObject(C)
+    expect(map.props?.lines[1].points[2]).toMatchObject(A)
+    expect(screen.getByRole('button', { name: 'Save route' })).toBeEnabled()
+  })
+
   it('asks before routing snapped stretches again for another sport', async () => {
     answerDirections()
     renderPlanner()

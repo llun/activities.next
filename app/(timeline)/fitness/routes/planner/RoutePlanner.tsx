@@ -247,6 +247,19 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
     }
   }
 
+  const reverse = () => {
+    // The snap key has a direction: keep each drawn stretch for the way back,
+    // so nothing is asked again (and nothing is left pending without routing).
+    resolved.forEach((leg, index) => {
+      if (leg.state !== 'ready') return
+      setSnap(
+        getSnapKey(route.sport, route.points[index + 1], route.points[index]),
+        [...leg.points].reverse()
+      )
+    })
+    dispatch({ type: 'reverse' })
+  }
+
   const deletePoint = (index: number) =>
     dispatch({ type: 'deletePoint', index })
   const endAt = (index: number) => dispatch({ type: 'endAt', index })
@@ -428,7 +441,7 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
           onUpload={(file) => void handleUpload(file)}
           onUndo={() => dispatch({ type: 'undo' })}
           onRedo={() => dispatch({ type: 'redo' })}
-          onReverse={() => dispatch({ type: 'reverse' })}
+          onReverse={reverse}
           onClear={() => dispatch({ type: 'clear' })}
           onLocate={handleLocate}
         />
