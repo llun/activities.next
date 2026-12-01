@@ -125,6 +125,14 @@ describe('RouteDetailView', () => {
     ).toBeInTheDocument()
   })
 
+  it('puts the three actions under the title on a phone', () => {
+    renderView()
+
+    const actions = screen.getByRole('link', { name: 'Edit' }).parentElement
+    expect(actions).toHaveClass('self-start')
+    expect(actions).toHaveClass('sm:self-center')
+  })
+
   it('creates a share link straight away when no end is in a privacy location', async () => {
     mockShare.mockResolvedValue('tok-1')
     renderView()

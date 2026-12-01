@@ -130,6 +130,8 @@ export const RouteDetailView: FC<Props> = ({
       <PageHeader
         title={route.name}
         description={`${getSportLabel(route.sport)} · Edited ${formatRelativeTime(currentTime - route.updatedAt)}`}
+        // Three actions beside the title would squeeze it on a phone.
+        stackActionsOnMobile
         actions={
           <>
             <Button asChild variant="outline" size="sm">
