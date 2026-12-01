@@ -1,0 +1,22 @@
+app/(timeline)/fitness/routes/planner/RoutePlannerSkeleton.tsx
+  s_df513914f9b8f7::t_7ba23cb324ca93 42-43,45-57
+app/(timeline)/fitness/routes/planner/PlannerToolbar.test.tsx
+  s_df513914f9b8f7::t_5c731c38abf348 8,98-134
+  s_df513914f9b8f7::t_367f06e3b385d5 135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57d431118ca2a6fa3483a09033db85ccc967b867",
+  "prompts": {},
+  "sessions": {
+    "s_df513914f9b8f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d160e85a-3a6b-4288-ae7d-5cd9b00155e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
