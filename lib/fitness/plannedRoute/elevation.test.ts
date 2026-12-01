@@ -101,6 +101,25 @@ describe('getSmoothedElevationProfile', () => {
     expect(smoothed[smoothed.length - 1].elevationMeters).toBe(99)
   })
 
+  it('resamples a profile longer than any route coarsely, not without end', () => {
+    const smoothed = getSmoothedElevationProfile([
+      { distanceMeters: 0, elevationMeters: 0 },
+      { distanceMeters: 4e11, elevationMeters: 100 }
+    ])
+
+    expect(smoothed.length).toBeLessThanOrEqual(100_002)
+    expect(smoothed[smoothed.length - 1].distanceMeters).toBe(4e11)
+  })
+
+  it('keeps the 30 m step for the longest route allowed', () => {
+    const smoothed = getSmoothedElevationProfile([
+      { distanceMeters: 0, elevationMeters: 0 },
+      { distanceMeters: 2_000_000, elevationMeters: 100 }
+    ])
+
+    expect(smoothed[1].distanceMeters).toBe(30)
+  })
+
   it('ends on the last distance', () => {
     const smoothed = getSmoothedElevationProfile([
       { distanceMeters: 0, elevationMeters: 0 },

@@ -9,8 +9,9 @@ import type {
   CreateFitnessPlannedRouteParams,
   UpdateFitnessPlannedRouteParams
 } from '@/lib/database/domains/fitnessPlannedRoute/types'
-import type { Db } from '@/lib/database/kysely'
+import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { EpochMs, FitnessPlannedRoutes } from '@/lib/database/kysely/db'
+import { acquirePostgresAdvisoryXactLock } from '@/lib/database/kysely/dialect'
 import type {
   FitnessPlannedRoute,
   FitnessPlannedRouteSummary
@@ -189,7 +190,9 @@ const getFitnessPlannedRouteByShareToken = async (
   db: Db,
   { shareToken }: { shareToken: string }
 ): Promise<FitnessPlannedRoute | null> => {
-  if (!shareToken) return null
+  // The token comes straight from a public URL. No stored token holds a NUL,
+  // and PostgreSQL would refuse one as a parameter instead of matching nothing.
+  if (!shareToken || shareToken.includes('\u0000')) return null
   const row = await db
     .selectFrom('fitness_planned_routes')
     .selectAll()
@@ -198,8 +201,35 @@ const getFitnessPlannedRouteByShareToken = async (
   return row ? toFitnessPlannedRoute(row) : null
 }
 
+// Creates the route unless the actor already holds `maxRoutes`, and answers
+// null then. The count and the insert run under one lock per actor (an
+// advisory lock on PostgreSQL; SQLite runs one writer at a time), so creates
+// in flight together cannot pass the limit and exactly as many as fit succeed.
+const createFitnessPlannedRouteWithinLimit = (
+  db: Db,
+  {
+    maxRoutes,
+    ...params
+  }: CreateFitnessPlannedRouteParams & { maxRoutes: number }
+): Promise<FitnessPlannedRoute | null> =>
+  inTransaction(db, async (trx) => {
+    await acquirePostgresAdvisoryXactLock(
+      trx,
+      crypto
+        .createHash('sha256')
+        .update(`fitness-planned-routes:${params.actorId}`)
+        .digest()
+        .readBigInt64BE()
+    )
+    const count = await countFitnessPlannedRoutes(trx, {
+      actorId: params.actorId
+    })
+    return count >= maxRoutes ? null : createFitnessPlannedRoute(trx, params)
+  })
+
 export const fitnessPlannedRouteQueries = {
   createFitnessPlannedRoute,
+  createFitnessPlannedRouteWithinLimit,
   getFitnessPlannedRoute,
   getFitnessPlannedRoutesByActor,
   countFitnessPlannedRoutes,

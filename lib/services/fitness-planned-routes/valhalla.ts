@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
 import { haversineMeters } from '@/lib/fitness/cumulativeDistance'
-import { encodeLeg, roundToTenth } from '@/lib/fitness/plannedRoute/geometry'
+import {
+  encodeLeg,
+  getPointsDistanceMeters,
+  roundToTenth
+} from '@/lib/fitness/plannedRoute/geometry'
 import {
   PLANNED_ROUTE_LIMITS,
   PLANNED_ROUTE_POLYLINE_PRECISION,
@@ -19,7 +23,7 @@ import {
   createCircuitBreaker,
   createLimiter
 } from '@/lib/services/gallery/lookups/rateLimit'
-import { decodePolyline } from '@/lib/utils/polyline'
+import { countPolylinePoints, decodePolyline } from '@/lib/utils/polyline'
 
 const ELEVATION_INTERVAL_METERS = 30
 
@@ -109,12 +113,21 @@ export const mergeLegElevation = (
   // `positions` and `along` both rise, so each list is walked once, however
   // many samples the routing server sends.
   const half = intervalMeters / 2
+  // Inserting past the per-leg limit would make the leg undecodable, so a leg
+  // that would overflow keeps only its vertices, and stops collecting points
+  // as soon as that is known.
+  const room = PLANNED_ROUTE_LIMITS.maxLegPoints - points.length
+  let overflows = false
   const inserted: { distance: number; lat: number; lng: number }[] = []
   let near = 0
   let segment = 0
   for (const position of positions) {
     while (near < along.length && along[near] < position - half) near += 1
     if (near < along.length && along[near] <= position + half) continue
+    if (inserted.length >= room) {
+      overflows = true
+      break
+    }
     while (segment < along.length - 2 && along[segment + 1] < position) {
       segment += 1
     }
@@ -134,11 +147,7 @@ export const mergeLegElevation = (
     lat: point.lat,
     lng: point.lng
   }))
-  // Inserting past the per-leg cap would make the leg undecodable, so a leg
-  // that would overflow keeps only its vertices.
-  if (placed.length + inserted.length <= PLANNED_ROUTE_LIMITS.maxLegPoints) {
-    placed.push(...inserted)
-  }
+  if (!overflows) placed.push(...inserted)
 
   // Array.prototype.sort is stable, so a vertex stays ahead of an inserted
   // point at the same distance.
@@ -220,9 +229,11 @@ export const getRouteDirections = async ({
   provider?: LookupProvider
 }): Promise<RouteDirectionsResult> => {
   // The configured endpoint is the route action itself, with no query string.
-  const url = `${endpoint}${
-    apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ''
-  }`
+  // Built with URL so the string is already in the form the request is sent
+  // in, which is the form an error message would echo.
+  const target = new URL(endpoint)
+  if (apiKey) target.searchParams.set('api_key', apiKey)
+  const url = target.toString()
 
   let response
   try {
@@ -243,12 +254,15 @@ export const getRouteDirections = async ({
   } catch (error) {
     if (!(error instanceof LookupError)) throw error
     // A transport error message can echo the request URL, which carries the
-    // key, or the endpoint on its own.
+    // key, or the endpoint on its own. The key is also removed by pattern: a
+    // redirect or another encoder can spell it differently from every form
+    // listed below.
     let message = error.message
       .split(url)
       .join('[url]')
       .split(endpoint)
       .join('[url]')
+      .replace(/([?&]api_key=)[^&\s'"]+/gi, '$1[redacted]')
     if (apiKey) {
       for (const secret of [apiKey, encodeURIComponent(apiKey)]) {
         message = message.split(secret).join('[redacted]')
@@ -265,27 +279,38 @@ export const getRouteDirections = async ({
     throw unreadable()
   }
 
+  // shortcut: an answer the planner could not hold reads as "no route": a
+  // stretch with more points than a leg may have, or legs that together have
+  // more points or distance than a whole route. The planner then asks leg by
+  // leg, and for a single long stretch asks the user for a point in between.
+  // Thin the line instead if stretches this long turn out to be common.
+  const tooLarge: RouteDirectionsResult = { status: 'no-route' }
   const legs: PlannedRouteLeg[] = []
+  let pointCount = 0
+  let distanceMeters = 0
   for (const leg of parsed.data.trip.legs) {
-    // Decoded without a point limit: the answer's size limit bounds it.
-    const decoded = decodePolyline(leg.shape, PLANNED_ROUTE_POLYLINE_PRECISION)
-    if (!decoded || decoded.length < 2) throw unreadable()
-    // shortcut: a stretch with more points than a leg can hold reads as "no
-    // route", so the planner asks for a point in between; thin the line
-    // instead if single stretches this long turn out to be common.
-    if (decoded.length > PLANNED_ROUTE_LIMITS.maxLegPoints) {
-      return { status: 'no-route' }
+    // Counted before decoding, so an over-long line costs one pass over its
+    // characters and allocates nothing.
+    if (countPolylinePoints(leg.shape) > PLANNED_ROUTE_LIMITS.maxLegPoints) {
+      return tooLarge
     }
-    legs.push(
-      encodeLeg(
-        'snapped',
-        mergeLegElevation(
-          decoded,
-          leg.elevation ?? [],
-          leg.elevation_interval ?? ELEVATION_INTERVAL_METERS
-        )
-      )
+    const decoded = decodePolyline(
+      leg.shape,
+      PLANNED_ROUTE_POLYLINE_PRECISION,
+      PLANNED_ROUTE_LIMITS.maxLegPoints
     )
+    if (!decoded || decoded.length < 2) throw unreadable()
+    distanceMeters += getPointsDistanceMeters(decoded)
+    if (distanceMeters > PLANNED_ROUTE_LIMITS.maxDistanceMeters) return tooLarge
+
+    const points = mergeLegElevation(
+      decoded,
+      leg.elevation ?? [],
+      leg.elevation_interval ?? ELEVATION_INTERVAL_METERS
+    )
+    pointCount += points.length
+    if (pointCount > PLANNED_ROUTE_LIMITS.maxRoutePoints) return tooLarge
+    legs.push(encodeLeg('snapped', points))
   }
   return { status: 'ok', legs }
 }

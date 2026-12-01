@@ -25,9 +25,7 @@ vi.mock('@/lib/config', () => ({
 
 type MockDatabase = Pick<
   Database,
-  | 'countFitnessPlannedRoutes'
-  | 'createFitnessPlannedRoute'
-  | 'deleteFitnessPlannedRoute'
+  | 'createFitnessPlannedRouteWithinLimit'
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
@@ -72,9 +70,7 @@ const storedRoute = (
 
 describe('Fitness planned routes collection API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
-    countFitnessPlannedRoutes: vi.fn(),
-    createFitnessPlannedRoute: vi.fn(),
-    deleteFitnessPlannedRoute: vi.fn(),
+    createFitnessPlannedRouteWithinLimit: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     getActorFromId: vi.fn()
@@ -115,15 +111,14 @@ describe('Fitness planned routes collection API', () => {
     mockDb.getAccountFromEmail.mockResolvedValue(mockAccount)
     mockDb.getActorsForAccount.mockResolvedValue([mockActor])
     mockDb.getActorFromId.mockResolvedValue(mockActor)
-    // Reset, not only cleared: a queued once-value must not reach the next test.
-    mockDb.countFitnessPlannedRoutes.mockReset().mockResolvedValue(0)
-    mockDb.createFitnessPlannedRoute.mockImplementation(async (params) =>
-      storedRoute({
-        name: params.name,
-        description: params.description ?? undefined,
-        distanceMeters: params.distanceMeters,
-        previewPolyline: params.previewPolyline
-      })
+    mockDb.createFitnessPlannedRouteWithinLimit.mockImplementation(
+      async (params) =>
+        storedRoute({
+          name: params.name,
+          description: params.description ?? undefined,
+          distanceMeters: params.distanceMeters,
+          previewPolyline: params.previewPolyline
+        })
     )
   })
 
@@ -148,7 +143,7 @@ describe('Fitness planned routes collection API', () => {
     const data = await response.json()
 
     expect(response.status).toBe(200)
-    const params = mockDb.createFitnessPlannedRoute.mock.calls[0][0]
+    const params = mockDb.createFitnessPlannedRouteWithinLimit.mock.calls[0][0]
     expect(params).toMatchObject({
       actorId: ACTOR1_ID,
       name: 'Loop',
@@ -175,7 +170,7 @@ describe('Fitness planned routes collection API', () => {
     })
 
     expect(response.status).toBe(400)
-    expect(mockDb.createFitnessPlannedRoute).not.toHaveBeenCalled()
+    expect(mockDb.createFitnessPlannedRouteWithinLimit).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -189,50 +184,22 @@ describe('Fitness planned routes collection API', () => {
     const response = await post(body)
 
     expect(response.status).toBe(422)
-    expect(mockDb.createFitnessPlannedRoute).not.toHaveBeenCalled()
+    expect(mockDb.createFitnessPlannedRouteWithinLimit).not.toHaveBeenCalled()
   })
 
-  it('answers 422 once the actor holds the route limit', async () => {
-    mockDb.countFitnessPlannedRoutes.mockResolvedValue(
-      PLANNED_ROUTE_LIMITS.maxRoutesPerActor
+  it('answers 422 when the database refuses the route at the limit', async () => {
+    mockDb.createFitnessPlannedRouteWithinLimit.mockResolvedValue(null)
+
+    const response = await post(validBody)
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ error: 'Route limit reached' })
+    expect(mockDb.createFitnessPlannedRouteWithinLimit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: ACTOR1_ID,
+        maxRoutes: PLANNED_ROUTE_LIMITS.maxRoutesPerActor
+      })
     )
-
-    const response = await post(validBody)
-
-    expect(response.status).toBe(422)
-    expect(await response.json()).toEqual({ error: 'Route limit reached' })
-    expect(mockDb.countFitnessPlannedRoutes).toHaveBeenCalledWith({
-      actorId: ACTOR1_ID
-    })
-    expect(mockDb.createFitnessPlannedRoute).not.toHaveBeenCalled()
-  })
-
-  it('takes its route back when creates in flight together went over the limit', async () => {
-    // Under the limit before the insert, over it after: another create landed.
-    mockDb.countFitnessPlannedRoutes
-      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor - 1)
-      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor + 1)
-
-    const response = await post(validBody)
-
-    expect(response.status).toBe(422)
-    expect(await response.json()).toEqual({ error: 'Route limit reached' })
-    const created = await mockDb.createFitnessPlannedRoute.mock.results[0].value
-    expect(mockDb.deleteFitnessPlannedRoute).toHaveBeenCalledWith({
-      id: created.id,
-      actorId: ACTOR1_ID
-    })
-  })
-
-  it('keeps the route that fills the last place', async () => {
-    mockDb.countFitnessPlannedRoutes
-      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor - 1)
-      .mockResolvedValueOnce(PLANNED_ROUTE_LIMITS.maxRoutesPerActor)
-
-    const response = await post(validBody)
-
-    expect(response.status).toBe(200)
-    expect(mockDb.deleteFitnessPlannedRoute).not.toHaveBeenCalled()
   })
 
   it('rejects a cross-site request with 403', async () => {

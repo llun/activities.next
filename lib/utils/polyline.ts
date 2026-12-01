@@ -103,3 +103,16 @@ export const decodePolyline = (
 
   return points
 }
+
+/**
+ * How many points an encoded polyline holds, without decoding it: every number
+ * ends on a character without the continuation bit, and a point is two
+ * numbers. Exact for a line `decodePolyline` accepts.
+ */
+export const countPolylinePoints = (encoded: string): number => {
+  let numbers = 0
+  for (let index = 0; index < encoded.length; index += 1) {
+    if (encoded.charCodeAt(index) - 63 < 0x20) numbers += 1
+  }
+  return numbers / 2
+}

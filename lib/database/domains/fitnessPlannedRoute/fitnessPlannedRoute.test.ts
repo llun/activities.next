@@ -11,6 +11,8 @@ import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
 import { logger } from '@/lib/utils/logger'
 
+import { fitnessPlannedRouteQueries } from './queries'
+
 const route: PlannedRouteDocument = {
   version: 1,
   waypoints: [
@@ -167,6 +169,51 @@ describe('FitnessPlannedRouteDatabase', () => {
             .sort()
             .reverse()
         )
+      })
+
+      it('lists every route of an actor holding more than two hundred', async () => {
+        const actorId = actors.followRequester.id
+        for (let index = 0; index < 201; index += 1) {
+          await database.createFitnessPlannedRoute({
+            actorId,
+            ...base,
+            name: `route ${index}`
+          })
+        }
+
+        expect(
+          await database.getFitnessPlannedRoutesByActor({ actorId })
+        ).toHaveLength(201)
+      })
+
+      it('lets one of five creates in flight together take the last place', async () => {
+        // Whatever this actor already holds, one more is allowed.
+        const actorId = other
+        const maxRoutes =
+          (await database.countFitnessPlannedRoutes({ actorId })) + 1
+
+        const results = await Promise.all(
+          Array.from({ length: 5 }, (_, index) =>
+            database.createFitnessPlannedRouteWithinLimit({
+              actorId,
+              ...base,
+              name: `racer ${index}`,
+              maxRoutes
+            })
+          )
+        )
+
+        expect(results.filter(Boolean)).toHaveLength(1)
+        expect(await database.countFitnessPlannedRoutes({ actorId })).toBe(
+          maxRoutes
+        )
+        expect(
+          await database.createFitnessPlannedRouteWithinLimit({
+            actorId,
+            ...base,
+            maxRoutes
+          })
+        ).toBeNull()
       })
 
       it('counts zero for an actor with no routes', async () => {
@@ -380,6 +427,26 @@ describe('FitnessPlannedRoute storage details', () => {
       err: expect.any(Error)
     })
     logged.mockRestore()
+  })
+
+  it('finds nothing for a token holding a NUL, without asking the database', async () => {
+    // PostgreSQL refuses a NUL in a parameter, so the lookup must not send one.
+    const untouched = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('the database was queried')
+        }
+      }
+    ) as Parameters<
+      typeof fitnessPlannedRouteQueries.getFitnessPlannedRouteByShareToken
+    >[0]
+
+    await expect(
+      fitnessPlannedRouteQueries.getFitnessPlannedRouteByShareToken(untouched, {
+        shareToken: 'abc\u0000def'
+      })
+    ).resolves.toBeNull()
   })
 
   it('removes an actor’s routes when the actor row is deleted', async () => {

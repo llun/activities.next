@@ -168,7 +168,7 @@ describe('getRouteDirections', () => {
     const withKey = respond(200, twoLegs)
     await run(withKey, { apiKey: 'a b&c' })
     expect(vi.mocked(withKey).mock.calls[0][0].url).toBe(
-      `${ENDPOINT}?api_key=a%20b%26c`
+      `${ENDPOINT}?api_key=a+b%26c`
     )
   })
 
@@ -237,6 +237,51 @@ describe('getRouteDirections', () => {
     ).toEqual({ status: 'no-route' })
   })
 
+  it('reports no route for legs that together have more points than a route can hold', async () => {
+    const shape = encodePolyline(
+      Array.from({ length: PLANNED_ROUTE_LIMITS.maxLegPoints }, (_, i) => ({
+        lat: i * 0.00001,
+        lng: 0
+      })),
+      6
+    )
+    const answer = (legs: number) =>
+      respond(200, {
+        trip: { legs: Array.from({ length: legs }, () => ({ shape })) }
+      })
+    const pointsFor = (legs: number) => ({
+      points: Array.from({ length: legs + 1 }, () => POINTS[0])
+    })
+
+    // 40,000 points fit under the 50,000 of a route; 60,000 do not.
+    expect((await run(answer(2), pointsFor(2))).status).toBe('ok')
+    expect(await run(answer(3), pointsFor(3))).toEqual({ status: 'no-route' })
+  })
+
+  it('reports no route for a stretch longer than any route may be', async () => {
+    const answer = (degrees: number) =>
+      respond(200, {
+        trip: {
+          legs: [
+            {
+              shape: encodePolyline(
+                [
+                  { lat: 0, lng: 0 },
+                  { lat: 0, lng: degrees }
+                ],
+                6
+              )
+            }
+          ]
+        }
+      })
+    const twoPoints = { points: POINTS.slice(0, 2) }
+
+    // About 1,890 km and 3,000 km along the equator; a route may have 2,000.
+    expect((await run(answer(17), twoPoints)).status).toBe('ok')
+    expect(await run(answer(27), twoPoints)).toEqual({ status: 'no-route' })
+  })
+
   it.each([
     { description: 'invalid JSON', body: 'not json' },
     {
@@ -276,6 +321,19 @@ describe('getRouteDirections', () => {
     expect(error.code).toBe('network')
     expect(error.message).not.toContain('s3cret')
     expect(error.message).not.toContain(ENDPOINT)
+  })
+
+  it('keeps a key out of a failure message that spells it another way', async () => {
+    // The key as another encoder writes it: the apostrophe escaped, the space
+    // as %20. Neither form is one the client itself produced.
+    const fetch = vi.fn(async () => {
+      throw new Error(`connect failed for ${ENDPOINT}?api_key=it%27s%20mine`)
+    }) as unknown as LookupFetch
+    const error = await failureOf(run(fetch, { apiKey: "it's mine" }))
+
+    expect(error.message).toBe(
+      'Valhalla request failed: connect failed for [url]?api_key=[redacted]'
+    )
   })
 
   it('keeps the endpoint out of a failure message that names it without the key', async () => {
@@ -390,6 +448,31 @@ describe('mergeLegElevation', () => {
     expect(result).toHaveLength(vertices.length)
     expect(result.every((point) => point.elevation === 10)).toBe(true)
     expect(decodeLeg(encodeLeg('snapped', result))).not.toBeNull()
+  })
+
+  it.each([
+    { description: 'exactly fill the leg', spare: 3, inserted: 3 },
+    { description: 'are one too many for it', spare: 2, inserted: 0 }
+  ])('keeps the sample points that $description', ({ spare, inserted }) => {
+    // A cluster of vertices 1 cm apart, then one 130 m further on. Samples
+    // every 30 m leave exactly three positions away from every vertex.
+    const cluster = PLANNED_ROUTE_LIMITS.maxLegPoints - spare - 1
+    const clusterEnd = (cluster - 1) * 0.01
+    const vertices = [
+      ...Array.from({ length: cluster }, (_, i) => ({
+        lat: 0,
+        lng: (i * 0.01) / 111_195
+      })),
+      { lat: 0, lng: (clusterEnd + 130) / 111_195 }
+    ]
+    const samples = Array.from(
+      { length: Math.floor((clusterEnd + 130) / 30) + 2 },
+      () => 10
+    )
+
+    expect(mergeLegElevation(vertices, samples, 30)).toHaveLength(
+      vertices.length + inserted
+    )
   })
 
   it.each([

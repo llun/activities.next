@@ -1,4 +1,4 @@
-import { decodePolyline, encodePolyline } from './polyline'
+import { countPolylinePoints, decodePolyline, encodePolyline } from './polyline'
 
 describe('encodePolyline', () => {
   it('matches the canonical Google polyline example', () => {
@@ -84,5 +84,25 @@ describe('decodePolyline', () => {
     ])
     expect(decodePolyline(encoded, 5, 3)).toHaveLength(3)
     expect(decodePolyline(encoded, 5, 2)).toBeNull()
+  })
+})
+
+describe('countPolylinePoints', () => {
+  it.each([5, 6])(
+    'counts the points of a line at precision %i',
+    (precision) => {
+      const points = [
+        { lat: -33.868819, lng: 151.209296 },
+        { lat: 40.7128, lng: -74.006 },
+        { lat: 0, lng: 0 },
+        { lat: 90, lng: 180 }
+      ]
+
+      expect(countPolylinePoints(encodePolyline(points, precision))).toBe(4)
+    }
+  )
+
+  it('counts none in an empty line', () => {
+    expect(countPolylinePoints('')).toBe(0)
   })
 })

@@ -37,6 +37,10 @@ export interface FitnessPlannedRouteDatabase {
   createFitnessPlannedRoute(
     params: CreateFitnessPlannedRouteParams
   ): Promise<FitnessPlannedRoute>
+  /** Null when the actor already holds `maxRoutes` routes. */
+  createFitnessPlannedRouteWithinLimit(
+    params: CreateFitnessPlannedRouteParams & { maxRoutes: number }
+  ): Promise<FitnessPlannedRoute | null>
   getFitnessPlannedRoute(params: {
     id: string
     actorId: string

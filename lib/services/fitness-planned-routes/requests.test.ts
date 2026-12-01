@@ -60,6 +60,35 @@ describe('PlannedRouteDocumentSchema', () => {
     expect(parsed.data).toEqual(validDocument())
   })
 
+  it('refuses an over-long elevation array before it checks a single number', () => {
+    const doc = validDocument()
+    const elevation = Array.from(
+      { length: PLANNED_ROUTE_LIMITS.maxLegPoints + 1 },
+      () => 99_999
+    )
+    const parsed = PlannedRouteDocumentSchema.safeParse({
+      ...doc,
+      legs: [{ ...doc.legs[0], elevation }, doc.legs[1]]
+    })
+
+    // One issue for the array, none for the out-of-range numbers inside it.
+    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([
+      ['legs', 0, 'elevation']
+    ])
+  })
+
+  it('refuses more legs than a route can have before it checks any of them', () => {
+    const parsed = PlannedRouteDocumentSchema.safeParse({
+      ...validDocument(),
+      legs: Array.from(
+        { length: PLANNED_ROUTE_LIMITS.maxWaypoints },
+        () => ({})
+      )
+    })
+
+    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([['legs']])
+  })
+
   it('rounds elevation to 0.1 m', () => {
     const doc = validDocument()
     const parsed = PlannedRouteDocumentSchema.safeParse({
@@ -259,6 +288,21 @@ describe('CreatePlannedRouteRequest', () => {
       sport: 'ride'
     })
   })
+
+  it.each([
+    { field: 'name', value: 'Loop\u0000' },
+    { field: 'description', value: 'Flat\u0000and fast' }
+  ])(
+    'refuses a NUL character in the $field, which PostgreSQL cannot store',
+    ({ field, value }) => {
+      expect(
+        CreatePlannedRouteRequest.safeParse({ ...body, [field]: value }).success
+      ).toBe(false)
+      expect(
+        UpdatePlannedRouteRequest.safeParse({ [field]: value }).success
+      ).toBe(false)
+    }
+  )
 
   it('turns an empty description into null', () => {
     const parsed = CreatePlannedRouteRequest.safeParse({

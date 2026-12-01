@@ -13,6 +13,8 @@ export interface ElevationProfilePoint {
 export const ELEVATION_RESAMPLE_STEP_METERS = 30
 export const ELEVATION_SMOOTHING_WINDOW = 13
 export const ELEVATION_HYSTERESIS_METERS = 2
+// More than a route of the longest allowed distance needs at 30 m a step.
+const MAX_RESAMPLE_STEPS = 100_000
 
 type Slot = { distanceMeters: number; elevationMeters: number | null }
 
@@ -83,10 +85,14 @@ export const getSmoothedElevationProfile = (
 ): ElevationProfilePoint[] => {
   if (profile.length <= 1) return profile
   const last = profile[profile.length - 1].distanceMeters
+  // A longer profile than any route may have (a line nothing has validated
+  // yet) is resampled more coarsely, not without end.
+  const step = Math.max(
+    ELEVATION_RESAMPLE_STEP_METERS,
+    last / MAX_RESAMPLE_STEPS
+  )
   const distances: number[] = []
-  for (let d = 0; d < last; d += ELEVATION_RESAMPLE_STEP_METERS) {
-    distances.push(d)
-  }
+  for (let d = 0; d < last; d += step) distances.push(d)
   distances.push(last)
 
   let cursor = 0

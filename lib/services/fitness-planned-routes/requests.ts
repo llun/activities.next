@@ -9,6 +9,7 @@ import {
   PLANNED_ROUTE_LIMITS,
   PLANNED_ROUTE_SPORT_KEYS
 } from '@/lib/fitness/plannedRoute/types'
+import { NulFreeString } from '@/lib/services/fitness-files/queryParams'
 
 const VARCHAR_MAX = 255
 const DESCRIPTION_MAX = 2000
@@ -20,9 +21,7 @@ const MAX_LINE_CHARS_PER_POINT = 12
 // `.nullish()` LAST: an absent key must stay absent so the update leaves the
 // column alone (see `optionalText` in gearRequests.ts).
 const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
+  NulFreeString.trim()
     .max(max)
     .transform((value) => value || null)
     .nullish()
@@ -50,6 +49,9 @@ const LegSchema = z.object({
         // Stored as the planner writes it, whatever precision a client sends.
         .transform(roundToTenth)
     )
+    // zod refuses an array over its `.max()` before it looks at an element,
+    // so a hostile body is not validated number by number first.
+    .max(PLANNED_ROUTE_LIMITS.maxLegPoints)
     .nullable()
 })
 
@@ -60,7 +62,7 @@ export const PlannedRouteDocumentSchema = z
       .array(LatLngSchema)
       .min(2)
       .max(PLANNED_ROUTE_LIMITS.maxWaypoints),
-    legs: z.array(LegSchema)
+    legs: z.array(LegSchema).max(PLANNED_ROUTE_LIMITS.maxWaypoints - 1)
   })
   .superRefine((doc, ctx) => {
     if (doc.legs.length !== doc.waypoints.length - 1) {
@@ -92,7 +94,7 @@ export const PlannedRouteDocumentSchema = z
     }
   })
 
-const NameSchema = z.string().trim().min(1).max(VARCHAR_MAX)
+const NameSchema = NulFreeString.trim().min(1).max(VARCHAR_MAX)
 
 export const CreatePlannedRouteRequest = z.object({
   name: NameSchema,
