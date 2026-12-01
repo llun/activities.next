@@ -25,8 +25,12 @@ import {
   PDS_PROXY_RATE_LIMIT,
   PDS_PROXY_RATE_LIMIT_WINDOW_MS
 } from './rateLimit'
-import { createPdsRepo } from './repo'
-import { PDS_PROXY_MAX_REQUEST_BYTES, handleServiceProxy } from './serviceProxy'
+import { createPdsRecord, createPdsRepo } from './repo'
+import {
+  PDS_PROXY_MAX_REQUEST_BYTES,
+  forwardPdsXrpc,
+  handleServiceProxy
+} from './serviceProxy'
 import { handleCreateSession } from './sessionXrpc'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
@@ -204,7 +208,7 @@ describe('PDS service proxy', () => {
       body,
       headers = {}
     }: {
-      method?: 'GET' | 'POST'
+      method?: 'GET' | 'POST' | 'HEAD'
       token?: string
       query?: string
       body?: string
@@ -222,7 +226,7 @@ describe('PDS service proxy', () => {
       }),
       pdsDomain: getPdsConfig()![TEST_DOMAIN],
       nsid,
-      isHead: false
+      isHead: method === 'HEAD'
     })
 
   const proxy = (nsid: string, options: Parameters<typeof call>[2]) =>
@@ -1598,6 +1602,362 @@ describe('PDS service proxy', () => {
       expect(res.status).toBe(429)
       expect(lookups).not.toHaveBeenCalledWith({ did: foreign })
       expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('read-after-write patching', () => {
+    it('patches a configured AppView answer with an older atproto-repo-rev and sets Atproto-Upstream-Lag', async () => {
+      const { did, handle, token } = await signIn('proxy-raw-timeline')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: {
+            uri: 'at://did:plc:baselineaaaaaaaaaaaaaaaa/app.bsky.feed.post/0',
+            cid: 'bafybaseline'
+          },
+          createdAt: '2026-11-01T00:00:00.000Z'
+        }
+      })
+      const olderRev = base.commit.rev
+
+      const newPost = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Just posted from PDS',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const appViewBody = JSON.stringify({
+        feed: [
+          {
+            post: {
+              uri: 'at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/1',
+              cid: 'bafyexisting',
+              author: {
+                did: 'did:plc:otheraaaaaaaaaaaaaaaaaaa',
+                handle: 'other.bsky.social'
+              },
+              record: { $type: 'app.bsky.feed.post', text: 'Earlier post' },
+              indexedAt: '2026-11-30T10:00:00.000Z'
+            }
+          }
+        ]
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(appViewBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': olderRev
+          }
+        })
+      )
+
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('atproto-upstream-lag')).toMatch(/^\d+$/)
+      const body = (await res.json()) as {
+        feed: Array<{ post: { uri: string; author: { handle: string } } }>
+      }
+      expect(body.feed.map((item) => item.post.uri)).toEqual([
+        newPost.uri,
+        'at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/1'
+      ])
+      expect(body.feed[0].post.author.handle).toBe(handle)
+    })
+
+    it('passes through AppView answers unchanged without atproto-repo-rev or with no newer writes', async () => {
+      const { did, token } = await signIn('proxy-raw-passthrough')
+      const newPost = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Indexed post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const rawBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(answer(rawBody))
+      const noRev = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(await noRev.text()).toBe(rawBody)
+      expect(noRev.headers.get('atproto-upstream-lag')).toBeNull()
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(rawBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': newPost.commit.rev
+          }
+        })
+      )
+      const currentRev = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(await currentRev.text()).toBe(rawBody)
+      expect(currentRev.headers.get('atproto-upstream-lag')).toBeNull()
+    })
+
+    it('never patches an outside service answer', async () => {
+      const { did, token } = await signIn('proxy-raw-outside')
+      const repoBefore = (await database.getPdsRepo({ did }))!
+      const olderRev = repoBefore.rev!
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const feedGen = plcDid('feedgenraw')
+      const rawBody = '{"feed":[  ]}'
+      answerByUrl({
+        [plcDataUrl(feedGen)]: plcData(feedGen, {
+          bsky_fg: {
+            type: 'BskyFeedGenerator',
+            endpoint: 'https://feed.example'
+          }
+        }),
+        'https://feed.example/xrpc/app.bsky.feed.sendInteractions': answer(
+          rawBody,
+          {
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'atproto-repo-rev': olderRev
+            }
+          }
+        )
+      })
+
+      const res = await proxy('app.bsky.feed.sendInteractions', {
+        method: 'POST',
+        token,
+        body: '{}',
+        headers: {
+          'content-type': 'application/json',
+          'atproto-proxy': `${feedGen}#bsky_fg`
+        }
+      })
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe(rawBody)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+    })
+
+    it('does not patch or read records for a HEAD request', async () => {
+      const { did, token } = await signIn('proxy-raw-head')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Baseline post',
+          createdAt: '2026-12-01T10:00:00.000Z'
+        }
+      })
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(JSON.stringify({ feed: [] }), {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        })
+      )
+
+      const listSpy = vi.spyOn(database, 'listPdsRecordsSinceRev')
+      const res = await proxy('app.bsky.feed.getTimeline', {
+        method: 'HEAD',
+        token
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+      expect(listSpy).not.toHaveBeenCalled()
+    })
+
+    it('skips patching when the upstream response body was truncated', async () => {
+      const { did, token } = await signIn('proxy-raw-truncated')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Baseline post',
+          createdAt: '2026-12-01T10:00:00.000Z'
+        }
+      })
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce({
+        ...answer('{"feed":[{"text":"SECRET_TRUNCATED_BODY', {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        }),
+        bodyTruncated: true
+      })
+
+      const listSpy = vi.spyOn(database, 'listPdsRecordsSinceRev')
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+      expect(listSpy).not.toHaveBeenCalled()
+    })
+
+    it('never patches when forwardPdsXrpc is called with outside: true even when patchResponse is provided', async () => {
+      const rawBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(rawBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': 'rev-1'
+          }
+        })
+      )
+      const patchResponse = vi.fn(async () => ({
+        body: '{"feed":["patched"]}',
+        lag: 5
+      }))
+
+      const res = await forwardPdsXrpc({
+        req: new NextRequest(
+          `https://pds.${TEST_DOMAIN}/xrpc/app.bsky.feed.getTimeline`
+        ),
+        origin: 'https://feed.example',
+        nsid: 'app.bsky.feed.getTimeline',
+        method: 'GET',
+        search: '',
+        outside: true,
+        isHead: false,
+        patchResponse
+      })
+
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe(rawBody)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+      expect(patchResponse).not.toHaveBeenCalled()
+    })
+
+    it('passes through non-200 answers, POST requests, and non-JSON content types byte for byte', async () => {
+      const { did, token } = await signIn('proxy-raw-gates')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: {
+            uri: 'at://did:plc:baselineaaaaaaaaaaaaaaaa/app.bsky.feed.post/0',
+            cid: 'bafybaseline'
+          },
+          createdAt: '2026-11-01T00:00:00.000Z'
+        }
+      })
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const errBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(errBody, {
+          statusCode: 500,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        })
+      )
+      const non200 = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(non200.status).toBe(500)
+      expect(await non200.text()).toBe(errBody)
+      expect(non200.headers.get('atproto-upstream-lag')).toBeNull()
+
+      const rawBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(rawBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        })
+      )
+      const postRes = await proxy('app.bsky.feed.getTimeline', {
+        method: 'POST',
+        token,
+        body: '{}'
+      })
+      expect(postRes.status).toBe(200)
+      expect(await postRes.text()).toBe(rawBody)
+      expect(postRes.headers.get('atproto-upstream-lag')).toBeNull()
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(rawBody, {
+          headers: {
+            'content-type': 'text/plain; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        })
+      )
+      const nonJson = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(nonJson.status).toBe(200)
+      expect(await nonJson.text()).toBe(rawBody)
+      expect(nonJson.headers.get('atproto-upstream-lag')).toBeNull()
+    })
+
+    it('does not invoke patchResponse when atproto-repo-rev is absent', async () => {
+      const rawBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(answer(rawBody))
+      const patchResponse = vi.fn(async () => ({
+        body: '{"feed":["patched"]}',
+        lag: 5
+      }))
+
+      const res = await forwardPdsXrpc({
+        req: new NextRequest(
+          `https://pds.${TEST_DOMAIN}/xrpc/app.bsky.feed.getTimeline`
+        ),
+        origin: 'https://api.bsky.app',
+        nsid: 'app.bsky.feed.getTimeline',
+        method: 'GET',
+        search: '',
+        outside: false,
+        isHead: false,
+        patchResponse
+      })
+
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe(rawBody)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+      expect(patchResponse).not.toHaveBeenCalled()
     })
   })
 })

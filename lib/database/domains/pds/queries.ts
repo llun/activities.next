@@ -26,6 +26,7 @@ import type {
   ListPdsBlocksParams,
   ListPdsEventsParams,
   ListPdsRecordsParams,
+  ListPdsRecordsSinceRevParams,
   ListPdsReposParams,
   PdsAppPassword,
   PdsAppPasswordSummary,
@@ -805,6 +806,27 @@ export const listPdsRecords = async (
     records: slice.map(toRecord),
     cursor: hasMore ? slice[slice.length - 1]?.rkey : undefined
   }
+}
+
+export const listPdsRecordsSinceRev = async (
+  db: Db,
+  { did, sinceRev, collections, limit = 10 }: ListPdsRecordsSinceRevParams
+): Promise<PdsRecord[]> => {
+  const pageSize = clampLimit(limit, 10)
+  let query = db
+    .selectFrom('pds_records')
+    .selectAll()
+    .where('did', '=', did)
+    .where('repoRev', '>', sinceRev)
+  if (collections && collections.length > 0) {
+    query = query.where('collection', 'in', collections)
+  }
+  const rows = await query
+    .orderBy('repoRev', 'desc')
+    .orderBy('rkey', 'desc')
+    .limit(pageSize)
+    .execute()
+  return rows.reverse().map(toRecord)
 }
 
 export const MAX_PDS_COLLECTIONS_LIMIT = MAX_LIST_LIMIT
@@ -1970,6 +1992,7 @@ export const pdsQueries = {
   deletePdsRecord,
   getPdsRecord,
   listPdsRecords,
+  listPdsRecordsSinceRev,
   listPdsCollections,
   appendPdsEvent,
   listPdsEvents,

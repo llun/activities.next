@@ -45,6 +45,11 @@ import {
   consumePdsOutsideLookupRateLimit,
   consumePdsProxyRateLimit
 } from './rateLimit'
+import {
+  type PatchReadAfterWriteResult,
+  isReadAfterWriteNsid,
+  patchReadAfterWriteResponse
+} from './readAfterWrite'
 import { resolvePdsRepoDidForDomain } from './reads'
 import { fetchAtprotoService } from './serviceAuth'
 import {
@@ -291,7 +296,8 @@ export const forwardPdsXrpc = async ({
   bodyBytes,
   auth,
   outside,
-  isHead
+  isHead,
+  patchResponse
 }: {
   req: Request
   origin: string
@@ -308,6 +314,10 @@ export const forwardPdsXrpc = async ({
   }
   outside: boolean
   isHead: boolean
+  patchResponse?: (input: {
+    body: string
+    rev: string
+  }) => Promise<PatchReadAfterWriteResult | null>
 }): Promise<Response> => {
   const headers: Record<string, string> = {}
   for (const name of PDS_PROXY_FORWARDED_REQUEST_HEADERS) {
@@ -367,10 +377,36 @@ export const forwardPdsXrpc = async ({
   ) {
     return upstreamFailure(isHead)
   }
+  const responseHeaders = passBackHeaders(
+    result.headers,
+    result.body !== '',
+    outside
+  )
+  let responseBody = result.body
+  if (
+    patchResponse &&
+    !outside &&
+    result.statusCode === 200 &&
+    !result.bodyTruncated
+  ) {
+    const rev = responseHeaders.get('atproto-repo-rev')
+    const contentType = responseHeaders
+      .get('content-type')
+      ?.split(';')[0]
+      .trim()
+      .toLowerCase()
+    if (rev && contentType === 'application/json') {
+      const patched = await patchResponse({ body: result.body, rev })
+      if (patched) {
+        responseBody = patched.body
+        responseHeaders.set('Atproto-Upstream-Lag', String(patched.lag))
+      }
+    }
+  }
   return xrpcPassThroughResponse({
     status: result.statusCode,
-    body: result.body,
-    headers: passBackHeaders(result.headers, result.body !== '', outside),
+    body: responseBody,
+    headers: responseHeaders,
     isHead
   })
 }
@@ -545,6 +581,14 @@ const proxyForSession = async (
   }
 
   const url = req.nextUrl ?? new URL(req.url)
+  const keypair = await loadPdsRepoKeypair(database, session.did)
+  const appView = getPdsAppViewService()
+  const shouldPatch =
+    !isHead &&
+    !target.outside &&
+    target.ref === appView.ref &&
+    method === 'GET' &&
+    isReadAfterWriteNsid(nsid)
   return forwardPdsXrpc({
     req,
     origin: target.origin,
@@ -554,13 +598,29 @@ const proxyForSession = async (
     search: url.search,
     ...(bodyBytes !== undefined ? { bodyBytes } : {}),
     auth: {
-      keypair: await loadPdsRepoKeypair(database, session.did),
+      keypair,
       iss: session.did,
       aud: target.did,
       lxm: nsid
     },
     outside: target.outside,
-    isHead
+    isHead,
+    ...(shouldPatch
+      ? {
+          patchResponse: ({ body, rev }) =>
+            patchReadAfterWriteResponse({
+              database,
+              did: session.did,
+              nsid,
+              search: url.search,
+              pdsHostname: pdsDomain.hostname,
+              rev,
+              body,
+              appView,
+              keypair
+            })
+        }
+      : {})
   })
 }
 
