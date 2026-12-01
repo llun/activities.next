@@ -182,6 +182,13 @@ export type ListPdsRecordsParams = {
   reverse?: boolean
 }
 
+export type ListPdsRecordsSinceRevParams = {
+  did: string
+  sinceRev: string
+  collections?: string[]
+  limit?: number
+}
+
 export type AppendPdsEventParams = {
   did: string
   type: PdsEventType
@@ -419,6 +426,9 @@ export interface PdsDatabase {
   listPdsRecords(
     params: ListPdsRecordsParams
   ): Promise<{ records: PdsRecord[]; cursor?: string }>
+  listPdsRecordsSinceRev(
+    params: ListPdsRecordsSinceRevParams
+  ): Promise<PdsRecord[]>
   listPdsCollections(params: { did: string; limit?: number }): Promise<string[]>
 
   appendPdsEvent(params: AppendPdsEventParams): Promise<PdsEvent>

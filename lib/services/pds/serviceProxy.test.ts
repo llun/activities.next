@@ -25,7 +25,7 @@ import {
   PDS_PROXY_RATE_LIMIT,
   PDS_PROXY_RATE_LIMIT_WINDOW_MS
 } from './rateLimit'
-import { createPdsRepo } from './repo'
+import { createPdsRecord, createPdsRepo } from './repo'
 import { PDS_PROXY_MAX_REQUEST_BYTES, handleServiceProxy } from './serviceProxy'
 import { handleCreateSession } from './sessionXrpc'
 
@@ -1598,6 +1598,141 @@ describe('PDS service proxy', () => {
       expect(res.status).toBe(429)
       expect(lookups).not.toHaveBeenCalledWith({ did: foreign })
       expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('read-after-write patching', () => {
+    it('patches a configured AppView answer with an older atproto-repo-rev and sets Atproto-Upstream-Lag', async () => {
+      const { did, handle, token } = await signIn('proxy-raw-timeline')
+      const repoBefore = (await database.getPdsRepo({ did }))!
+      const olderRev = repoBefore.rev!
+
+      const newPost = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Just posted from PDS',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const appViewBody = JSON.stringify({
+        feed: [
+          {
+            post: {
+              uri: 'at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/1',
+              cid: 'bafyexisting',
+              author: {
+                did: 'did:plc:otheraaaaaaaaaaaaaaaaaaa',
+                handle: 'other.bsky.social'
+              },
+              record: { $type: 'app.bsky.feed.post', text: 'Earlier post' },
+              indexedAt: '2026-11-30T10:00:00.000Z'
+            }
+          }
+        ]
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(appViewBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': olderRev
+          }
+        })
+      )
+
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('atproto-upstream-lag')).toMatch(/^\d+$/)
+      const body = (await res.json()) as {
+        feed: Array<{ post: { uri: string; author: { handle: string } } }>
+      }
+      expect(body.feed.map((item) => item.post.uri)).toEqual([
+        newPost.uri,
+        'at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/1'
+      ])
+      expect(body.feed[0].post.author.handle).toBe(handle)
+    })
+
+    it('passes through AppView answers unchanged without atproto-repo-rev or with no newer writes', async () => {
+      const { did, token } = await signIn('proxy-raw-passthrough')
+      const newPost = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Indexed post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const rawBody = '{"feed":[  ]}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(answer(rawBody))
+      const noRev = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(await noRev.text()).toBe(rawBody)
+      expect(noRev.headers.get('atproto-upstream-lag')).toBeNull()
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(rawBody, {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': newPost.commit.rev
+          }
+        })
+      )
+      const currentRev = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(await currentRev.text()).toBe(rawBody)
+      expect(currentRev.headers.get('atproto-upstream-lag')).toBeNull()
+    })
+
+    it('never patches an outside service answer', async () => {
+      const { did, token } = await signIn('proxy-raw-outside')
+      const repoBefore = (await database.getPdsRepo({ did }))!
+      const olderRev = repoBefore.rev!
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const feedGen = plcDid('feedgenraw')
+      const rawBody = '{"feed":[  ]}'
+      answerByUrl({
+        [plcDataUrl(feedGen)]: plcData(feedGen, {
+          bsky_fg: {
+            type: 'BskyFeedGenerator',
+            endpoint: 'https://feed.example'
+          }
+        }),
+        'https://feed.example/xrpc/app.bsky.feed.sendInteractions': answer(
+          rawBody,
+          {
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'atproto-repo-rev': olderRev
+            }
+          }
+        )
+      })
+
+      const res = await proxy('app.bsky.feed.sendInteractions', {
+        method: 'POST',
+        token,
+        body: '{}',
+        headers: {
+          'content-type': 'application/json',
+          'atproto-proxy': `${feedGen}#bsky_fg`
+        }
+      })
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe(rawBody)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
     })
   })
 })
