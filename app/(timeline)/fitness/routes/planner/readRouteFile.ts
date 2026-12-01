@@ -1,3 +1,5 @@
+import { XMLParser, XMLValidator } from 'fast-xml-parser'
+
 import type {
   PlannerLeg,
   PlannerRoute
@@ -24,14 +26,59 @@ const MAX_NAME_LENGTH = 255
 const MIN_WAYPOINT_SPACING_METERS = 2000
 const TARGET_LEG_COUNT = 20
 
-const byName = (root: Element | Document, name: string) =>
-  Array.from(root.getElementsByTagNameNS('*', name))
+// The upload is parsed as data, never as a DOM: `preserveOrder` gives each
+// node one key, its tag (holding its children) or `#text`, and `:@` for its
+// attributes. Entities are decoded, as DOMParser did, so `Ring &amp; dunes`
+// reads `Ring & dunes`; `htmlEntities` adds numeric references (`&#39;`), and
+// the parser caps DOCTYPE entity expansion and nesting depth.
+const xmlParser = new XMLParser({
+  preserveOrder: true,
+  removeNSPrefix: true,
+  ignoreAttributes: false,
+  attributeNamePrefix: '',
+  parseTagValue: false,
+  trimValues: false,
+  processEntities: true,
+  htmlEntities: true
+})
 
-const childByName = (element: Element, name: string) =>
-  Array.from(element.children).find((child) => child.localName === name)
+type XmlNode = Record<string, unknown>
 
-const descendantText = (element: Element, name: string) =>
-  byName(element, name)[0]?.textContent ?? null
+const tagOf = (node: XmlNode) => Object.keys(node).find((key) => key !== ':@')
+
+const childrenOf = (node: XmlNode) => {
+  const children = node[tagOf(node) ?? '']
+  return Array.isArray(children) ? (children as XmlNode[]) : []
+}
+
+// Descendants in document order, like `getElementsByTagNameNS('*', name)`.
+const byName = (
+  nodes: XmlNode[],
+  name: string,
+  found: XmlNode[] = []
+): XmlNode[] => {
+  for (const node of nodes) {
+    if (tagOf(node) === name) found.push(node)
+    byName(childrenOf(node), name, found)
+  }
+  return found
+}
+
+const childByName = (node: XmlNode, name: string) =>
+  childrenOf(node).find((child) => tagOf(child) === name)
+
+const textOf = (node: XmlNode): string =>
+  '#text' in node
+    ? String(node['#text'])
+    : childrenOf(node).map(textOf).join('')
+
+const attributeOf = (node: XmlNode, name: string) =>
+  (node[':@'] as Record<string, string> | undefined)?.[name]
+
+const descendantText = (node: XmlNode, name: string) => {
+  const found = byName(childrenOf(node), name)[0]
+  return found ? textOf(found) : null
+}
 
 const numberOrNaN = (value: string | null | undefined) =>
   value === null || value === undefined || value.trim() === ''
@@ -45,33 +92,35 @@ const cleanName = (value: string | null | undefined) => {
 
 type RawPoint = { lat: number; lng: number; elevation: number }
 
-const readGpx = (doc: Document) => {
-  const toRaw = (element: Element): RawPoint => ({
-    lat: numberOrNaN(element.getAttribute('lat')),
-    lng: numberOrNaN(element.getAttribute('lon')),
-    elevation: numberOrNaN(descendantText(element, 'ele'))
+const nameOf = (nodes: XmlNode[], parent: string, child: string) =>
+  byName(nodes, parent)
+    .map((node) => {
+      const name = childByName(node, child)
+      return name && textOf(name)
+    })
+    .find(Boolean)
+
+const readGpx = (doc: XmlNode[]) => {
+  const toRaw = (node: XmlNode): RawPoint => ({
+    lat: numberOrNaN(attributeOf(node, 'lat')),
+    lng: numberOrNaN(attributeOf(node, 'lon')),
+    elevation: numberOrNaN(descendantText(node, 'ele'))
   })
   const trackPoints = byName(doc, 'trkpt')
   const raw = (trackPoints.length > 0 ? trackPoints : byName(doc, 'rtept')).map(
     toRaw
   )
   const name =
-    byName(doc, 'trk')
-      .map((trk) => childByName(trk, 'name')?.textContent)
-      .find(Boolean) ??
-    byName(doc, 'metadata')
-      .map((metadata) => childByName(metadata, 'name')?.textContent)
-      .find(Boolean) ??
-    byName(doc, 'rte')
-      .map((rte) => childByName(rte, 'name')?.textContent)
-      .find(Boolean)
+    nameOf(doc, 'trk', 'name') ??
+    nameOf(doc, 'metadata', 'name') ??
+    nameOf(doc, 'rte', 'name')
   return { raw, name }
 }
 
-const readTcx = (doc: Document) => {
+const readTcx = (doc: XmlNode[]) => {
   const raw: RawPoint[] = []
   for (const trackpoint of byName(doc, 'Trackpoint')) {
-    const position = byName(trackpoint, 'Position')[0]
+    const position = byName(childrenOf(trackpoint), 'Position')[0]
     if (!position) continue
     const lat = descendantText(position, 'LatitudeDegrees')
     const lng = descendantText(position, 'LongitudeDegrees')
@@ -82,9 +131,7 @@ const readTcx = (doc: Document) => {
       elevation: numberOrNaN(descendantText(trackpoint, 'AltitudeMeters'))
     })
   }
-  const name = byName(doc, 'Course')
-    .map((course) => childByName(course, 'Name')?.textContent)
-    .find(Boolean)
+  const name = nameOf(doc, 'Course', 'Name')
   return { raw, name }
 }
 
@@ -126,13 +173,13 @@ export const parseRouteFile = (
     return { ok: false, error: 'unsupported' }
   }
 
-  let doc: Document
+  let doc: XmlNode[]
   try {
-    doc = new DOMParser().parseFromString(text, 'application/xml')
+    if (XMLValidator.validate(text) !== true) {
+      return { ok: false, error: 'unreadable' }
+    }
+    doc = xmlParser.parse(text)
   } catch {
-    return { ok: false, error: 'unreadable' }
-  }
-  if (byName(doc, 'parsererror').length > 0) {
     return { ok: false, error: 'unreadable' }
   }
 

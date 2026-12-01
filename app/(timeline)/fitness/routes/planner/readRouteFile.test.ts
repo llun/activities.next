@@ -66,6 +66,42 @@ describe('parseRouteFile', () => {
     expect(result.ok && result.name).toBe('Route')
   })
 
+  it('decodes entities in a name', () => {
+    const result = parseRouteFile(
+      gpx(
+        `<trk><name>Ring &amp; dunes&#33;</name><trkseg>${trkpt(1, 2)}${trkpt(1.01, 2)}</trkseg></trk>`
+      ),
+      'a.gpx'
+    )
+    expect(result.ok && result.name).toBe('Ring & dunes!')
+  })
+
+  it('reads elements under a namespace prefix', () => {
+    const result = parseRouteFile(
+      `<g:gpx xmlns:g="http://www.topografix.com/GPX/1/1"><g:trk><g:name>Prefixed</g:name><g:trkseg><g:trkpt lat="1" lon="2"><g:ele>4</g:ele></g:trkpt><g:trkpt lat="1.01" lon="2"/></g:trkseg></g:trk></g:gpx>`,
+      'a.gpx'
+    )
+    expect(result).toEqual({
+      ok: true,
+      name: 'Prefixed',
+      points: [
+        { lat: 1, lng: 2, elevation: 4 },
+        { lat: 1.01, lng: 2, elevation: null }
+      ]
+    })
+  })
+
+  it('parses without the DOM', () => {
+    const domParser = vi.spyOn(globalThis, 'DOMParser')
+    const result = parseRouteFile(
+      gpx(`<trk><trkseg>${trkpt(1, 2)}${trkpt(1.01, 2)}</trkseg></trk>`),
+      'a.gpx'
+    )
+    expect(result.ok).toBe(true)
+    expect(domParser).not.toHaveBeenCalled()
+    domParser.mockRestore()
+  })
+
   it('reads a GPX that declares a default namespace', () => {
     const result = parseRouteFile(
       gpx(
