@@ -4095,7 +4095,7 @@ __metadata:
     kysely: "npm:0.29.9"
     lint-staged: "npm:^17.6.1"
     lodash: "npm:^4.18.1"
-    lucide-react: "npm:1.76.0"
+    lucide-react: "npm:1.78.0"
     marked: "npm:^18.2.1"
     mime-types: "npm:^3.0.2"
     next: "npm:16.4.6"
@@ -5980,16 +5980,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lucide-react@npm:1.76.0":
-  version: 1.76.0
-  resolution: "lucide-react@npm:1.76.0"
+"lucide-react@npm:1.78.0":
+  version: 1.78.0
+  resolution: "lucide-react@npm:1.78.0"
   peerDependencies:
     "@types/react": "*"
     react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/73d734d1e256eebd7e3306f3411b0db25d9a7552982d2f2d449fbab1257f9637cb82053af5dfc4c8679c1676da8e4f5190f34e74770d29b6eef796f6104d45d0
+  checksum: 10c0/1bdff1fdfc09a2da9ba67eed9b6a0a8ef8112ab01a44a5d4e4347c40190910190f0f1ca12bdc4c4795527047b4c09e92941141e08063180a20e324bab55afc62
   languageName: node
   linkType: hard
 
