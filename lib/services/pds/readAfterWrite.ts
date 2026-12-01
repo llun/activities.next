@@ -133,19 +133,26 @@ const loadLocalRecordsSinceRev = async (
   did: string,
   sinceRev: string
 ): Promise<LocalRecords> => {
-  const rows = await database.listPdsRecordsSinceRev({
-    did,
-    sinceRev,
-    collections: [PROFILE_COLLECTION, POST_COLLECTION],
-    limit: MAX_LOCAL_RECORDS
-  })
-  if (rows.length === 0) return { profile: null, posts: [] }
+  const [profileCandidate, postRows] = await Promise.all([
+    database.getPdsRecord({
+      did,
+      collection: PROFILE_COLLECTION,
+      rkey: 'self'
+    }),
+    database.listPdsRecordsSinceRev({
+      did,
+      sinceRev,
+      collections: [POST_COLLECTION],
+      limit: MAX_LOCAL_RECORDS
+    })
+  ])
 
-  const relevant = rows.filter(
-    (row) =>
-      row.collection === POST_COLLECTION ||
-      (row.collection === PROFILE_COLLECTION && row.rkey === 'self')
-  )
+  const profileRow =
+    profileCandidate && profileCandidate.repoRev > sinceRev
+      ? profileCandidate
+      : null
+  // Append profile last so the reverse budget walk counts it before posts.
+  const relevant = profileRow ? [...postRows, profileRow] : postRows
   if (relevant.length === 0) return { profile: null, posts: [] }
 
   const sizeRows = await database.getPdsBlockSizes({

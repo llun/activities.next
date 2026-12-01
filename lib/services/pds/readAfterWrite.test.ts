@@ -1084,6 +1084,60 @@ describe('PDS read-after-write', () => {
     expect(body.feed[0].post.uri).toBe(newestUri)
   })
 
+  it('patches getProfile when a profile edit is followed by 11 posts after rev', async () => {
+    const { did, handle, keypair, initRev } = await createHostedRepo(
+      'raw-profile-many-posts'
+    )
+
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      record: {
+        $type: 'app.bsky.actor.profile',
+        displayName: 'Edited Name',
+        description: 'Edited bio'
+      }
+    })
+
+    for (let i = 1; i <= 11; i++) {
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: `Post ${i}`,
+          createdAt: `2026-12-01T11:${String(i).padStart(2, '0')}:00.000Z`
+        }
+      })
+    }
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.actor.getProfile',
+      search: `?actor=${encodeURIComponent(did)}`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({
+        did,
+        handle,
+        displayName: 'Old Name',
+        description: 'Old bio'
+      }),
+      appView: APPVIEW,
+      keypair
+    })
+
+    expect(patched).not.toBeNull()
+    const body = JSON.parse(patched!.body) as {
+      displayName?: string
+      description?: string
+    }
+    expect(body.displayName).toBe('Edited Name')
+    expect(body.description).toBe('Edited bio')
+  })
+
   it('patches a new account first post when the AppView is at the empty initial commit rev', async () => {
     const username = 'raw-first-post'
     await database.createAccount({
