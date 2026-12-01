@@ -1,0 +1,31 @@
+docs/mastodon-api-compatibility.md
+  s_6549cfd49d198f::t_c213c4d2bc0e5d 1537
+lib/database/domains/pds/queries.ts
+  s_6549cfd49d198f::t_fdb6a9ebbffa2c 29,811-831,1995
+lib/database/domains/pds/types.ts
+  s_6549cfd49d198f::t_512f1140575e04 185-191,429-431
+lib/services/pds/readAfterWrite.test.ts
+  s_6549cfd49d198f::t_43097a28a9a60c 1-1022
+lib/services/pds/readAfterWrite.ts
+  s_6549cfd49d198f::t_418d79b1980c00 1-912
+lib/services/pds/serviceProxy.test.ts
+  s_6549cfd49d198f::t_d055f0ad705ddc 28,1603-1737
+lib/services/pds/serviceProxy.ts
+  s_6549cfd49d198f::t_54ceea0dc22fcd 48-52,299-300,317-320,380-400,403-404,579-585,595,601-617
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b80500cf719d2f2446de04205ed56c028401f162",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
