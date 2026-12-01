@@ -261,6 +261,27 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@atproto/lex-data@npm:^0.1.11":
+  version: 0.1.11
+  resolution: "@atproto/lex-data@npm:0.1.11"
+  dependencies:
+    multiformats: "npm:^13.0.0"
+    tslib: "npm:^2.8.1"
+    unicode-segmenter: "npm:^0.14.0"
+  checksum: 10c0/90955607b7d99dd678310ed5dc007ef1608e4b769dbc54de1207665d7d9682d5bb404db91c52bad67ba74d1c72d0794fb5a0b5a2e7542f620077709de7baa538
+  languageName: node
+  linkType: hard
+
+"@atproto/lex-json@npm:^0.1.11":
+  version: 0.1.11
+  resolution: "@atproto/lex-json@npm:0.1.11"
+  dependencies:
+    "@atproto/lex-data": "npm:^0.1.11"
+    tslib: "npm:^2.8.1"
+  checksum: 10c0/b2529a9ab715a5ce6828a2bd456f764056871e1dbcf814e10e19abb99501482a8b16bbb6f0fe29e7a5c3599c2b6f326f4aa146f8b272bc77bcfc06e7365b708d
+  languageName: node
+  linkType: hard
+
 "@atproto/lex-json@npm:^0.1.9":
   version: 0.1.9
   resolution: "@atproto/lex-json@npm:0.1.9"
@@ -4016,7 +4037,7 @@ __metadata:
     "@atproto/crypto": "npm:^0.5.7"
     "@atproto/lex-cbor": "npm:^0.1.10"
     "@atproto/lex-data": "npm:^0.1.10"
-    "@atproto/lex-json": "npm:^0.1.9"
+    "@atproto/lex-json": "npm:^0.1.11"
     "@atproto/oauth-client-node": "npm:^0.5.17"
     "@atproto/repo": "npm:^0.11.5"
     "@atproto/syntax": "npm:^0.7.7"
