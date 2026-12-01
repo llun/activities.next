@@ -1,0 +1,29 @@
+lib/database/domains/pds/pds.test.ts
+  s_6549cfd49d198f::t_10ced3a9b6dc3c 2137-2245
+lib/database/domains/pds/queries.ts
+  s_6549cfd49d198f::t_52ad757e06131a 825-826,829-839
+lib/services/pds/readAfterWrite.test.ts
+  s_6549cfd49d198f::t_98f4f10b0961e2 101-120,1041-2030
+lib/services/pds/readAfterWrite.ts
+  s_6549cfd49d198f::t_433f0feba9a633 17-18,81-96,99-130,151,155-174,180,183,216-217,265,424,432-459,469-472,481,563,621-629,780,827,840-848,855-858,872-880,954-965
+lib/services/pds/serviceProxy.test.ts
+  s_6549cfd49d198f::t_a4324163e1c8ca 29-33,211,229,1611-1623,1752-1961
+lib/services/pds/serviceProxy.ts
+  s_6549cfd49d198f::t_349de53ff9f27f 386-391,587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07af8ec21c3e410173d6831767a79e99aa496807",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
