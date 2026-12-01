@@ -7,6 +7,7 @@ import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { toPlannedRouteEntity } from '@/lib/services/fitness-planned-routes/entities'
+import { PlannedRouteIdSchema } from '@/lib/services/fitness-planned-routes/requests'
 import { getPlannedRouteSpeeds } from '@/lib/services/fitness-planned-routes/speeds'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -32,7 +33,13 @@ const Page = async ({ params }: PageProps) => {
     return redirect('/auth/signin')
   }
 
-  const { id } = await params
+  // A route id is a UUID, as the API checks: anything else (a NUL byte that
+  // PostgreSQL would refuse, among others) is a 404 before any query.
+  const parsedId = PlannedRouteIdSchema.safeParse((await params).id)
+  if (!parsedId.success) {
+    return notFound()
+  }
+  const id = parsedId.data
   // Scoped to the actor, so another person's route id is a 404.
   const stored = await database.getFitnessPlannedRoute({
     id,

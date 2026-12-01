@@ -33,9 +33,10 @@ vi.mock('@/lib/utils/getActorFromSession', () => ({
 vi.mock('./RouteDetailView', () => ({ RouteDetailView: () => null }))
 
 const ACTOR_ID = 'https://llun.test/users/alice'
+const ROUTE_ID = '3f1c9a52-6d1e-4b8a-9c2d-7e5f4a1b0c9d'
 
 const row = {
-  id: 'route-1',
+  id: ROUTE_ID,
   actorId: ACTOR_ID,
   name: 'Sunday Loop',
   sport: 'ride',
@@ -70,7 +71,7 @@ type DetailProps = {
 }
 
 const renderPage = async () =>
-  (await Page({ params: Promise.resolve({ id: 'route-1' }) })) as unknown as {
+  (await Page({ params: Promise.resolve({ id: ROUTE_ID }) })) as unknown as {
     props: DetailProps
   }
 
@@ -95,7 +96,7 @@ describe('Route page', () => {
 
     await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND')
     expect(mockDb.getFitnessPlannedRoute).toHaveBeenCalledWith({
-      id: 'route-1',
+      id: ROUTE_ID,
       actorId: ACTOR_ID
     })
   })
@@ -143,6 +144,23 @@ describe('Route page', () => {
       expect(props.touchesPrivacyLocation).toBe(expected)
       // The locations themselves never cross to the client.
       expect(JSON.stringify(props)).not.toContain('latitude')
+    }
+  )
+})
+
+describe('Route page id', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetActorFromSession.mockResolvedValue({ id: ACTOR_ID })
+  })
+
+  it.each(['route-1', 'abc\u0000def'])(
+    'answers not found for %j without asking the database',
+    async (id) => {
+      await expect(Page({ params: Promise.resolve({ id }) })).rejects.toThrow(
+        'NEXT_NOT_FOUND'
+      )
+      expect(mockDb.getFitnessPlannedRoute).not.toHaveBeenCalled()
     }
   )
 })
