@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -28,6 +29,12 @@ import {
 import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import {
+  dragRows,
+  layOutRows,
+  pressAndMove,
+  release
+} from '@/lib/testing/dragRows'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 
 vi.mock('next/link', () => ({
@@ -92,6 +99,22 @@ const lists = [
 ]
 
 describe('Sidebar', () => {
+  // What a grip opens, and the drag it starts, load lazily: once the sidebar
+  // is idle, or at the first press of a grip. Have them here before the tests,
+  // as they are for anyone a second into a page. The `sidebar.rowMenu*` test
+  // files cover the time before they arrive.
+  beforeAll(async () => {
+    const { unmount } = renderSidebar(<Sidebar lists={[]} />)
+    const grip = screen.getAllByRole('button', {
+      name: /^Customize .+ navigation$/
+    })[0]
+    fireEvent.pointerDown(grip, { pointerId: 1 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    await vi.dynamicImportSettled()
+    await act(async () => {})
+    unmount()
+  })
+
   beforeEach(() => {
     mockPathname.mockReturnValue('/lists')
   })
@@ -359,7 +382,7 @@ describe('Sidebar', () => {
         screen.getByRole('menuitem', { name: 'Hide from navigation' })
       )
 
-      // Hiding takes the ⋯ that did it out of the navigation, so the menu's own
+      // Hiding takes the grip that did it out of the navigation, so the menu's own
       // restore would leave focus on a detached node — and the user on <body>,
       // tabbing from the top of the document for every item they tidy away.
       const nav = screen.getAllByRole('navigation')[0]
@@ -432,6 +455,203 @@ describe('Sidebar', () => {
       )
       const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
       expect(navOrder.slice(0, 2)).toEqual(['search', 'timeline'])
+    })
+
+    it('moves a row down past a hidden item, to the next row on screen', async () => {
+      renderSidebar(<Sidebar lists={[]} />, { hidden: ['explore'] })
+
+      openRowMenu('Search')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }))
+
+      await waitFor(() =>
+        expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+      )
+      const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
+      // Search and Messages trade places; hidden Explore keeps its slot.
+      expect(navOrder.slice(0, 4)).toEqual([
+        'timeline',
+        'messages',
+        'explore',
+        'search'
+      ])
+    })
+
+    describe('the grip', () => {
+      const gripFor = (label: string) =>
+        within(screen.getAllByRole('navigation')[0]).getByRole('button', {
+          name: `Customize ${label} navigation`
+        })
+
+      const navLabels = () =>
+        within(screen.getAllByRole('navigation')[0])
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+
+      let layout: ReturnType<typeof layOutRows>
+
+      beforeEach(() => {
+        layout = layOutRows()
+      })
+
+      afterEach(() => {
+        layout.mockRestore()
+      })
+
+      // The press may be the start of a drag, so it must not open the menu
+      // the way a Radix trigger otherwise does.
+      it('opens the row menu on the click, not on the press', () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+
+        fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientY: 0 })
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+        fireEvent.pointerUp(window, { pointerId: 1, clientY: 0 })
+        fireEvent.click(grip)
+
+        expect(
+          screen.getByRole('menuitem', { name: 'Move up' })
+        ).toBeInTheDocument()
+      })
+
+      it('moves a row dragged by its grip, and saves once on the drop', async () => {
+        renderSidebar(<Sidebar lists={[]} />)
+
+        dragRows(gripFor('Search'), 2)
+
+        expect(navLabels().slice(0, 4)).toEqual([
+          'Timeline',
+          'Explore',
+          'Messages',
+          'Search'
+        ])
+        await waitFor(() =>
+          expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+        )
+        const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
+        expect(navOrder.slice(0, 4)).toEqual([
+          'timeline',
+          'explore',
+          'messages',
+          'search'
+        ])
+      })
+
+      it('leaves a hidden item in its slot when a row is dragged past it', async () => {
+        renderSidebar(<Sidebar lists={[]} />, { hidden: ['explore'] })
+
+        // Explore is not on screen, so one row down is past Messages.
+        dragRows(gripFor('Search'), 1)
+
+        await waitFor(() =>
+          expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+        )
+        const [{ navOrder, navHidden }] =
+          mockUpdateNavigationPreferences.mock.calls[0]
+        expect(navOrder.slice(0, 4)).toEqual([
+          'timeline',
+          'messages',
+          'explore',
+          'search'
+        ])
+        expect(navHidden).toEqual(['explore'])
+      })
+
+      it('saves nothing for a row dropped where it started', async () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+
+        // Far enough to be a drag, not far enough to pass a row.
+        pressAndMove(grip, 0.25)
+        expect(grip).toHaveAttribute('data-drag', 'lifted')
+        release(0.25)
+        await act(async () => {})
+
+        expect(grip).not.toHaveAttribute('data-drag')
+        expect(mockUpdateNavigationPreferences).not.toHaveBeenCalled()
+        expect(navLabels().slice(0, 3)).toEqual([
+          'Timeline',
+          'Search',
+          'Explore'
+        ])
+      })
+
+      it('does not open the menu on the click that ends a drag', () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+
+        dragRows(grip, 2)
+        fireEvent.click(gripFor('Search'))
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      })
+
+      it('keeps the grip of the row being dragged in view', () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+        expect(grip).toHaveClass('opacity-0')
+        expect(grip).not.toHaveAttribute('data-drag')
+
+        pressAndMove(grip, 2)
+
+        // The row follows the pointer but stops at the list's edge, so hover
+        // alone would let the grip fade under a pointer that went further.
+        // The drag marks the grip, and the mark is what holds it in view.
+        expect(grip).toHaveAttribute('data-drag', 'lifted')
+        expect(grip).toHaveClass('data-[drag=lifted]:opacity-100')
+        expect(grip.closest('li')).toHaveAttribute('data-drag', 'lifted')
+        release(2)
+      })
+
+      // Lists is the one row whose grip sits inline, beside its chevron.
+      it('moves the Lists row by its grip as well', async () => {
+        renderSidebar(<Sidebar lists={lists} />)
+
+        dragRows(gripFor('Lists'), -1)
+
+        await waitFor(() =>
+          expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
+        )
+        const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
+        expect(navOrder.slice(6, 8)).toEqual(['lists', 'bookmarks'])
+      })
+
+      // A click only ever opens the menu. One that follows the key which
+      // opened it must not close it again.
+      it('keeps the menu open when a click follows the key that opened it', () => {
+        renderSidebar(<Sidebar lists={[]} />)
+        const grip = gripFor('Search')
+
+        fireEvent.keyDown(grip, { key: 'Enter' })
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+
+        fireEvent.click(grip)
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+      })
+
+      // `data-drag-handle` is what turns the browser's own touch gestures off
+      // there (app/globals.css), and only the grip may have it: a swipe
+      // anywhere else on a row has to scroll the list.
+      it('marks the grip, and nothing else in the row, as what a finger drags by', () => {
+        renderSidebar(<Sidebar variant="drawer" lists={[]} />)
+
+        const grip = gripFor('Search')
+        expect(grip).toHaveAttribute('data-drag-handle')
+        const row = grip.closest('li')
+        expect(row).toHaveAttribute('data-drag-id', 'search')
+        expect(row?.querySelectorAll('[data-drag-handle]')).toHaveLength(1)
+        expect(row).not.toHaveAttribute('data-drag-handle')
+      })
+    })
+
+    it('links to the sidebar settings from the row menu', () => {
+      renderSidebar(<Sidebar lists={[]} />)
+
+      openRowMenu('Search')
+
+      const link = screen.getByRole('menuitem', { name: 'Customize sidebar' })
+      expect(link).toHaveAttribute('href', '/settings/sidebar')
+      expect(link).toHaveAttribute('data-prefetch', 'false')
     })
 
     // The rail (md–xl) has no room for per-row menus, so hidden items live in a
@@ -697,6 +917,24 @@ describe('Sidebar', () => {
       )
 
       fireEvent.click(screen.getByRole('link', { name: 'Timeline' }))
+      expect(onNavigate).toHaveBeenCalledTimes(1)
+    })
+
+    it('closes the drawer when the row menu leads to the sidebar settings', () => {
+      const onNavigate = vi.fn()
+      renderSidebar(
+        <Sidebar variant="drawer" lists={[]} onNavigate={onNavigate} />
+      )
+
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: 'Customize Search navigation' }),
+        { key: 'ArrowDown' }
+      )
+      const link = screen.getByRole('menuitem', { name: 'Customize sidebar' })
+      // jsdom cannot follow a link, and says so on every attempt.
+      link.addEventListener('click', (event) => event.preventDefault())
+      fireEvent.click(link)
+
       expect(onNavigate).toHaveBeenCalledTimes(1)
     })
 

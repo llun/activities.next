@@ -224,6 +224,54 @@ describe('moveNavItemTo', () => {
       ...DEFAULT_NAV_ORDER
     ])
   })
+
+  describe('among the visible items', () => {
+    // Explore is hidden: it is not on screen in the sidebar to be moved past.
+    const visible = new Set(
+      [...DEFAULT_NAV_ORDER].filter((id) => id !== 'explore')
+    )
+
+    it('moves an item down and leaves the hidden one in its slot', () => {
+      const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'search', 'drafts', visible)
+      expect(next.slice(0, 6)).toEqual([
+        'timeline',
+        'messages',
+        'explore',
+        'drafts',
+        'search',
+        'favorites'
+      ])
+    })
+
+    it('moves an item up and leaves the hidden one in its slot', () => {
+      const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'drafts', 'search', visible)
+      expect(next.slice(0, 6)).toEqual([
+        'timeline',
+        'drafts',
+        'explore',
+        'search',
+        'messages',
+        'favorites'
+      ])
+    })
+
+    it('lands where the same number of single moves would', () => {
+      const once = moveNavItem(DEFAULT_NAV_ORDER, visible, 'search', 1)
+      const twice = moveNavItem(once, visible, 'search', 1)
+      expect(
+        moveNavItemTo(DEFAULT_NAV_ORDER, 'search', 'drafts', visible)
+      ).toEqual(twice)
+    })
+
+    it.each([
+      ['the dragged item', 'explore' as NavItemId, 'search' as NavItemId],
+      ['the target', 'search' as NavItemId, 'explore' as NavItemId]
+    ])('leaves the order untouched when %s is not visible', (_, drag, over) => {
+      expect(moveNavItemTo(DEFAULT_NAV_ORDER, drag, over, visible)).toEqual([
+        ...DEFAULT_NAV_ORDER
+      ])
+    })
+  })
 })
 
 describe('sanitizeNavOrder', () => {
