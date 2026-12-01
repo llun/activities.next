@@ -826,16 +826,6 @@ export const listPdsRecordsSinceRev = async (
     .orderBy('rkey', 'desc')
     .limit(pageSize)
     .execute()
-  if (rows.length === 0) return []
-  // Match Bluesky PDS: ignore revs older than every record in the repo.
-  const hasPrior = await db
-    .selectFrom('pds_records')
-    .select('rkey')
-    .where('did', '=', did)
-    .where('repoRev', '<=', sinceRev)
-    .limit(1)
-    .executeTakeFirst()
-  if (!hasPrior) return []
   return rows.reverse().map(toRecord)
 }
 

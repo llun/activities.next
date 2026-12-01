@@ -99,7 +99,7 @@ describe('PDS read-after-write', () => {
       signingKey: keypair
     })
     // Seed a baseline record so `initRev` represents a rev the AppView has
-    // already indexed (revs older than every record are ignored).
+    // already indexed.
     const baseline = await createPdsRecord(database, {
       did,
       collection: 'app.bsky.feed.like',
@@ -1084,14 +1084,40 @@ describe('PDS read-after-write', () => {
     expect(body.feed[0].post.uri).toBe(newestUri)
   })
 
-  it('patches nothing when rev is older than every record in the repo', async () => {
-    const { did, keypair } = await createHostedRepo('raw-old-rev')
-    await createPdsRecord(database, {
+  it('patches a new account first post when the AppView is at the empty initial commit rev', async () => {
+    const username = 'raw-first-post'
+    await database.createAccount({
+      email: `${username}@${TEST_DOMAIN}`,
+      username,
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: `priv-${username}`,
+      publicKey: `pub-${username}`
+    })
+    const actor = (await database.getActorFromUsername({
+      username,
+      domain: TEST_DOMAIN
+    }))!
+    const did = `did:plc:${username
+      .replace(/[^a-z]/g, '')
+      .padEnd(24, 'a')
+      .slice(0, 24)}`
+    const handle = `${username}.${PDS_HOSTNAME}`
+    const keypair = await Secp256k1Keypair.create({ exportable: true })
+    const created = await createPdsRepo(database, {
+      did,
+      actorId: actor.id,
+      domain: TEST_DOMAIN,
+      handle,
+      signingKey: keypair
+    })
+
+    const firstPost = await createPdsRecord(database, {
       did,
       collection: 'app.bsky.feed.post',
       record: {
         $type: 'app.bsky.feed.post',
-        text: 'Only post',
+        text: 'Hello from a brand new account',
         createdAt: '2026-12-01T11:00:00.000Z'
       }
     })
@@ -1102,13 +1128,87 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: '0000000000000',
+      rev: created.commit.rev,
       body: JSON.stringify({ feed: [] }),
       appView: APPVIEW,
       keypair
     })
 
-    expect(patched).toBeNull()
+    expect(patched).not.toBeNull()
+    const body = JSON.parse(patched!.body) as {
+      feed: Array<{ post: { uri: string; record: { text: string } } }>
+    }
+    expect(body.feed.map((item) => item.post.uri)).toEqual([firstPost.uri])
+    expect(body.feed[0].post.record.text).toBe('Hello from a brand new account')
+  })
+
+  it('patches a profile edit when the profile is the only record in the repo', async () => {
+    const username = 'raw-only-profile'
+    await database.createAccount({
+      email: `${username}@${TEST_DOMAIN}`,
+      username,
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: `priv-${username}`,
+      publicKey: `pub-${username}`
+    })
+    const actor = (await database.getActorFromUsername({
+      username,
+      domain: TEST_DOMAIN
+    }))!
+    const did = `did:plc:${username
+      .replace(/[^a-z]/g, '')
+      .padEnd(24, 'a')
+      .slice(0, 24)}`
+    const handle = `${username}.${PDS_HOSTNAME}`
+    const keypair = await Secp256k1Keypair.create({ exportable: true })
+    await createPdsRepo(database, {
+      did,
+      actorId: actor.id,
+      domain: TEST_DOMAIN,
+      handle,
+      signingKey: keypair
+    })
+
+    const initialProfile = await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      record: {
+        $type: 'app.bsky.actor.profile',
+        displayName: 'Initial Name'
+      }
+    })
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      record: {
+        $type: 'app.bsky.actor.profile',
+        displayName: 'Edited Name'
+      }
+    })
+
+    expect(initialProfile.commit).not.toBeNull()
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.actor.getProfile',
+      search: `?actor=${encodeURIComponent(did)}`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initialProfile.commit!.rev,
+      body: JSON.stringify({
+        did,
+        handle,
+        displayName: 'Initial Name'
+      }),
+      appView: APPVIEW,
+      keypair
+    })
+
+    expect(patched).not.toBeNull()
+    const body = JSON.parse(patched!.body) as { displayName: string }
+    expect(body.displayName).toBe('Edited Name')
   })
 
   it('does not insert new posts on paged getTimeline or getAuthorFeed requests with a cursor, but still updates own author profile', async () => {

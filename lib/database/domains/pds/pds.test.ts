@@ -2135,7 +2135,7 @@ describe('PDS database domain', () => {
     expect(await database.getPdsPendingAccount({ actorId: rival })).toBeNull()
   })
 
-  it('listPdsRecordsSinceRev returns the newest records up to limit and nothing when no record is at or before sinceRev', async () => {
+  it('listPdsRecordsSinceRev returns the newest records up to limit even when no record is at or before sinceRev', async () => {
     const did = 'did:web:since-rev.pds.example'
     for (let i = 1; i <= 12; i++) {
       const rev = `rev-${String(i).padStart(2, '0')}`
@@ -2149,15 +2149,25 @@ describe('PDS database domain', () => {
       })
     }
 
-    // Rev older than every record returns nothing.
-    expect(
-      await database.listPdsRecordsSinceRev({
-        did,
-        sinceRev: 'rev-00',
-        collections: ['app.bsky.feed.post'],
-        limit: 10
-      })
-    ).toEqual([])
+    // Rev older than every record still returns up to limit newest records.
+    const fromBeforeAll = await database.listPdsRecordsSinceRev({
+      did,
+      sinceRev: 'rev-00',
+      collections: ['app.bsky.feed.post'],
+      limit: 10
+    })
+    expect(fromBeforeAll.map((row) => row.rkey)).toEqual([
+      'rk-03',
+      'rk-04',
+      'rk-05',
+      'rk-06',
+      'rk-07',
+      'rk-08',
+      'rk-09',
+      'rk-10',
+      'rk-11',
+      'rk-12'
+    ])
 
     // Rev at record 1 returns the newest 10 records (3..12), not the oldest 10 (2..11).
     const recent = await database.listPdsRecordsSinceRev({
@@ -2178,6 +2188,54 @@ describe('PDS database domain', () => {
       'rk-11',
       'rk-12'
     ])
+  })
+
+  it('listPdsRecordsSinceRev returns a new account first post after the empty init rev', async () => {
+    const did = 'did:web:since-rev-first-post.pds.example'
+    await database.upsertPdsRecord({
+      did,
+      collection: 'app.bsky.feed.post',
+      rkey: 'rk-01',
+      cid: 'bafy-first-post',
+      repoRev: 'rev-01',
+      indexedAt: 1_700_000_001_000
+    })
+
+    const rows = await database.listPdsRecordsSinceRev({
+      did,
+      sinceRev: 'rev-00',
+      collections: ['app.bsky.feed.post']
+    })
+    expect(rows.map((row) => row.rkey)).toEqual(['rk-01'])
+  })
+
+  it('listPdsRecordsSinceRev returns an edited profile when it is the only record in the repo', async () => {
+    const did = 'did:web:since-rev-profile-edit.pds.example'
+    await database.upsertPdsRecord({
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      cid: 'bafy-profile-v1',
+      repoRev: 'rev-01',
+      indexedAt: 1_700_000_001_000
+    })
+    await database.upsertPdsRecord({
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      cid: 'bafy-profile-v2',
+      repoRev: 'rev-02',
+      indexedAt: 1_700_000_002_000
+    })
+
+    const rows = await database.listPdsRecordsSinceRev({
+      did,
+      sinceRev: 'rev-01',
+      collections: ['app.bsky.actor.profile', 'app.bsky.feed.post']
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0].cid).toBe('bafy-profile-v2')
+    expect(rows[0].repoRev).toBe('rev-02')
   })
 
   it('listPdsRecordsSinceRev scopes to did and collections and defaults to 10 records', async () => {
