@@ -62,11 +62,7 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
-import {
-  Timeline,
-  type TimelineNetwork,
-  homeOfflineTimelineKey
-} from '@/lib/services/timelines/types'
+import { Timeline, type TimelineNetwork } from '@/lib/services/timelines/types'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { PostBoxAttachment } from '@/lib/types/domain/attachment'
@@ -271,7 +267,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   hasNetworkMenu = false,
   emptyState
 }) => {
-  const offlineTimeline = homeOfflineTimelineKey(network)
+  const offlineTimeline = network ? `home:${network}` : 'home'
   const openStatusPath = useOpenStatusPath()
   // One announcements state for every copy the header renders (desktop box and
   // mobile bar), so there is one fetch, one timer and one open state.

@@ -18,6 +18,7 @@ import {
   OfflineAppShell,
   SHARE_SESSION_CONFIRM_TIMEOUT_MS
 } from '@/lib/components/offline/OfflineAppShell'
+import { createDeferred } from '@/lib/testing/deferred'
 
 const mockPush = vi.fn()
 let mockPathname = '/app'
@@ -102,6 +103,8 @@ vi.mock('@/app/(timeline)/MainPageTimeline', () => ({
       data-testid="main-timeline"
       data-network-menu={String(Boolean(props.hasNetworkMenu))}
       data-network={props.network ?? 'all'}
+      data-statuses={props.statuses.length}
+      data-segments={props.initialSegments?.length ?? 0}
     >
       <span>Timeline for {props.profile?.username}</span>
       {props.composerNotice}
@@ -346,7 +349,7 @@ describe('OfflineAppShell', () => {
     )
   })
 
-  it('loads the saved feed of the network `?network=` names, for an actor with a linked Bluesky account', async () => {
+  it('hands the network `?network=` names to the timeline without the mixed feed, for an actor with a linked Bluesky account', async () => {
     mockPathname = '/'
     mockSearch = 'network=bluesky'
     mockGetActiveOfflineSession.mockResolvedValue({
@@ -362,19 +365,14 @@ describe('OfflineAppShell', () => {
 
     render(<OfflineAppShell />)
 
-    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
-      'data-network',
-      'bluesky'
-    )
-    expect(mockGetOfflineTimeline).toHaveBeenCalledTimes(1)
-    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
-      actorId: 'actor-1',
-      timeline: 'home:bluesky',
-      filterKey: 'all'
-    })
+    // The timeline reads the filtered feed's own cache (`home:bluesky`).
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'bluesky')
+    expect(timeline).toHaveAttribute('data-statuses', '0')
+    expect(timeline).toHaveAttribute('data-segments', '0')
   })
 
-  it('loads the filtered feed on the first-load path too, when nothing is cached yet', async () => {
+  it('honours `?network=` on the first-load path too, when nothing is cached yet', async () => {
     mockPathname = '/'
     mockSearch = 'network=activitypub'
     mockGetActiveOfflineSession.mockResolvedValue(null)
@@ -382,19 +380,46 @@ describe('OfflineAppShell', () => {
       ...dummyBootstrap,
       hasBlueskyAccount: true
     })
-    mockGetOfflineTimeline.mockResolvedValue(null)
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+
+    render(<OfflineAppShell />)
+
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'activitypub')
+    expect(timeline).toHaveAttribute('data-statuses', '0')
+  })
+
+  it('drops the filter when the background refresh finds the Bluesky account gone', async () => {
+    mockPathname = '/'
+    mockSearch = 'network=bluesky'
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValue({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true
+    })
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    const refresh = createDeferred<unknown>()
+    mockGetAccountBootstrap.mockReturnValue(refresh.promise)
 
     render(<OfflineAppShell />)
 
     expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
       'data-network',
-      'activitypub'
+      'bluesky'
     )
-    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
-      actorId: 'actor-1',
-      timeline: 'home:activitypub',
-      filterKey: 'all'
+
+    await act(async () => {
+      refresh.resolve({ ...dummyBootstrap, hasBlueskyAccount: false })
     })
+
+    const timeline = screen.getByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'all')
+    expect(timeline).toHaveAttribute('data-network-menu', 'false')
+    expect(timeline).toHaveAttribute('data-statuses', '1')
+    expect(mockGetAccountBootstrap).toHaveBeenCalledTimes(1)
   })
 
   it('ignores `?network=` for an actor without a linked Bluesky account', async () => {
@@ -411,15 +436,9 @@ describe('OfflineAppShell', () => {
 
     render(<OfflineAppShell />)
 
-    expect(await screen.findByTestId('main-timeline')).toHaveAttribute(
-      'data-network',
-      'all'
-    )
-    expect(mockGetOfflineTimeline).toHaveBeenCalledWith({
-      actorId: 'actor-1',
-      timeline: 'home',
-      filterKey: 'all'
-    })
+    const timeline = await screen.findByTestId('main-timeline')
+    expect(timeline).toHaveAttribute('data-network', 'all')
+    expect(timeline).toHaveAttribute('data-statuses', '1')
     expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
   })
 

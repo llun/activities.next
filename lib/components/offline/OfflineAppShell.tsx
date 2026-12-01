@@ -44,6 +44,7 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { PageHeader } from '@/lib/components/page-header'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { SessionKeepAlive } from '@/lib/components/session-keep-alive'
@@ -51,11 +52,7 @@ import { ShareTargetIntake } from '@/lib/components/share-target/ShareTargetInta
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
-import {
-  type TimelineNetwork,
-  homeOfflineTimelineKey,
-  parseTimelineNetwork
-} from '@/lib/services/timelines/types'
+import { parseTimelineNetwork } from '@/lib/services/timelines/types'
 import { cn } from '@/lib/utils'
 import { isRealAvatar } from '@/lib/utils/isRealAvatar'
 
@@ -65,7 +62,6 @@ type ShellState =
       status: 'ready'
       bootstrap: ClientBootstrapSnapshot
       timeline: HydratedOfflineTimeline | null
-      network?: TimelineNetwork
     }
   | { status: 'empty-cache-offline' }
   | { status: 'empty-cache-unauthorized' }
@@ -79,9 +75,6 @@ const getShellView = (pathname: string | null): ShellView => {
   return 'unavailable'
 }
 
-const networkName = (network: TimelineNetwork) =>
-  network === 'bluesky' ? 'Bluesky' : 'Fediverse'
-
 // How long a share waits for the background bootstrap refresh to confirm the
 // cached session before it is shown anyway (as offline).
 export const SHARE_SESSION_CONFIRM_TIMEOUT_MS = 8_000
@@ -89,8 +82,7 @@ export const SHARE_SESSION_CONFIRM_TIMEOUT_MS = 8_000
 export function OfflineAppShell() {
   const router = useRouter()
   const view = getShellView(usePathname())
-  // The worker serves this shell for `/?network=` too (offline only). As on
-  // the server Home, the filter exists only with a linked Bluesky account.
+  // The worker serves this shell for `/?network=` too (offline only).
   const requestedNetwork = parseTimelineNetwork(
     useSearchParams()?.get('network')
   )
@@ -122,12 +114,9 @@ export function OfflineAppShell() {
             session.actorId
           )
           if (cachedBootstrap) {
-            const network = cachedBootstrap.hasBlueskyAccount
-              ? requestedNetwork
-              : undefined
             const cachedTimeline = await getOfflineTimeline({
               actorId: session.actorId,
-              timeline: homeOfflineTimelineKey(network),
+              timeline: 'home',
               filterKey: 'all'
             })
 
@@ -135,8 +124,7 @@ export function OfflineAppShell() {
             setShellState({
               status: 'ready',
               bootstrap: cachedBootstrap,
-              timeline: cachedTimeline,
-              network
+              timeline: cachedTimeline
             })
 
             // A refresh that never settles (a connection that accepts and
@@ -183,18 +171,16 @@ export function OfflineAppShell() {
         if (!mounted) return
         if (fresh) {
           await saveClientBootstrapSnapshot(fresh)
-          const network = fresh.hasBlueskyAccount ? requestedNetwork : undefined
           const cachedTimeline = await getOfflineTimeline({
             actorId: fresh.actorId,
-            timeline: homeOfflineTimelineKey(network),
+            timeline: 'home',
             filterKey: 'all'
           })
           if (!mounted) return
           setShellState({
             status: 'ready',
             bootstrap: fresh,
-            timeline: cachedTimeline,
-            network
+            timeline: cachedTimeline
           })
           setSessionConfirmed(true)
           return
@@ -220,7 +206,7 @@ export function OfflineAppShell() {
     return () => {
       mounted = false
     }
-  }, [requestedNetwork])
+  }, [])
 
   // The shell stands in for a route it cannot draw: once back online, load the
   // real page over it. The timeline and Drafts views are drawn here in full
@@ -439,7 +425,13 @@ export function OfflineAppShell() {
     )
   }
 
-  const { bootstrap, timeline, network } = shellState
+  const { bootstrap } = shellState
+  // As on the server Home, the filter exists only with a linked Bluesky
+  // account; read from the live bootstrap, so its refresh can turn it off.
+  const network = bootstrap.hasBlueskyAccount ? requestedNetwork : undefined
+  // The loaded feed is the mixed Home's; a filtered Home reads its own cache
+  // (`home:<network>`) in `MainPageTimeline`.
+  const timeline = network ? null : shellState.timeline
 
   const user = {
     name: bootstrap.user.name || bootstrap.user.username,
@@ -540,14 +532,14 @@ export function OfflineAppShell() {
                                 <EmptyState
                                   icon={CloudOff}
                                   titleAs="h2"
-                                  title={`${networkName(network)} posts not saved`}
+                                  title={`${NETWORK_LABELS[network]} posts not saved`}
                                   action={
                                     <Button asChild variant="outline" size="sm">
                                       <Link href="/">Show all networks</Link>
                                     </Button>
                                   }
                                 >
-                                  Your {networkName(network)} feed isn&apos;t
+                                  Your {NETWORK_LABELS[network]} feed isn&apos;t
                                   saved on this device yet. Connect to the
                                   internet to load it.
                                 </EmptyState>

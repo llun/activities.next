@@ -22,11 +22,6 @@ export const parseTimelineNetwork = (
 ): TimelineNetwork | undefined =>
   value === 'activitypub' || value === 'bluesky' ? value : undefined
 
-// The device's offline cache of the web Home: a filtered Home has its own, so
-// it never overwrites the mixed one.
-export const homeOfflineTimelineKey = (network?: TimelineNetwork): string =>
-  network ? `home:${network}` : 'home'
-
 // List feeds are materialized into the same `timelines` table as the fixed feeds
 // above so the read is a single indexed partition scan (the shape that makes the
 // home feed fast) rather than a live statuses⋈list_accounts join. The `timeline`
