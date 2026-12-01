@@ -442,8 +442,85 @@ describe('ConnectionStatusHeaderStrip', () => {
     )
     await goOffline()
 
+    // In both orders: the hidden strip reporting last must not wipe it.
     act(() => reports.forEach((report) => report()))
     expect(root.style.getPropertyValue('--status-strip-h')).toBe('44px')
+    act(() => [...reports].reverse().forEach((report) => report()))
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('44px')
+  })
+
+  it('has the fallback strip publish its height too, and drop it when it goes', async () => {
+    const reports: Array<() => void> = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          reports.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const height = this.hasAttribute('data-connection-fallback-strip')
+          ? 45
+          : 0
+        return { height } as DOMRect
+      }
+    )
+    const root = document.documentElement
+    const { unmount } = render(<ConnectionStatusBar />)
+    await goOffline()
+
+    act(() => reports.forEach((report) => report()))
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('45px')
+    unmount()
+    expect(root.style.getPropertyValue('--status-strip-h')).toBe('')
+  })
+
+  it("keeps the saved posts' age current, every 30 seconds", async () => {
+    vi.useFakeTimers()
+    mockPathname = '/'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    render(<ConnectionStatusHeaderStrip />)
+    await goOffline()
+    expect(
+      getDetail('Showing saved posts · updated 5m ago')
+    ).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(
+      getDetail('Showing saved posts · updated 6m ago')
+    ).toBeInTheDocument()
+  })
+
+  it("adds the age in the installed app's /app launch shell, which shows the same feed", async () => {
+    mockPathname = '/app'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    render(<ConnectionStatusHeaderStrip />)
+    await goOffline()
+
+    expect(
+      getDetail('Showing saved posts · updated 5m ago')
+    ).toBeInTheDocument()
+  })
+
+  it('says what is showing when the server is unreachable with no countdown (a hidden tab)', async () => {
+    mockPathname = '/'
+    setSavedFeedUpdatedAt(Date.now() - 5 * 60 * 1000)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    render(<ConnectionStatusHeaderStrip />)
+    mockHealth.mockResolvedValue(false)
+    await act(async () => {
+      await probeNow()
+    })
+
+    expect(
+      getDetail('Showing saved posts · updated 5m ago')
+    ).toBeInTheDocument()
   })
 })
 

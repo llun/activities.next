@@ -582,11 +582,11 @@ html:has([data-gallery-wide]) {
 
     /* The connection status strip along the bottom of the sticky page header
        (or, on a page without one, pinned to the top of the content) only
-       exists while the app is not online. 44px is its minimum height; the
+       exists while the app is not online. 45px is its minimum height; the
        strip sets its measured height on <html> inline, which wins. */
     html:has([data-connection-header-strip]),
     html:has([data-connection-fallback-strip]) {
-      --status-strip-h: 44px;
+      --status-strip-h: 45px;
     }
 
     /* The pinned fallback strip sits over the content: pad the scroll

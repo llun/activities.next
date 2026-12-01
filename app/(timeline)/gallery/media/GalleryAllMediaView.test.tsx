@@ -463,8 +463,11 @@ describe('GalleryAllMediaView', () => {
       expect(scrollIntoView).toHaveBeenCalledWith(
         expect.objectContaining({ block: 'start' })
       )
-      expect(scrollIntoView.mock.instances[0]).toBe(
-        screen.getByTestId('filter-bar').parentElement
+      const bar = screen.getByTestId('filter-bar').parentElement
+      expect(scrollIntoView.mock.instances[0]).toBe(bar)
+      // Lands below the sticky header and, while it shows, the status strip.
+      expect(bar).toHaveClass(
+        'md:scroll-mt-[calc(6rem+var(--status-strip-h,0px))]'
       )
     } finally {
       rectSpy.mockRestore()

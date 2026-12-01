@@ -115,3 +115,37 @@ describe('mobile scroll-padding for fixed chrome', () => {
     expect(Number(match?.[1])).toBeGreaterThanOrEqual(65)
   })
 })
+
+// From md up the connection status strip rides along the bottom of the sticky
+// page header (`data-connection-header-strip`), or is pinned at the top of the
+// content on a page without one (`data-connection-fallback-strip`).
+const desktopQuery = bodyOf(css, /@media\s*\(width\s*>=\s*48rem\)\s*\{/)
+
+describe('desktop connection status strip', () => {
+  it('gives both strips a fallback height until the strip measures itself', () => {
+    const body = bodyOf(
+      desktopQuery,
+      /html:has\(\[data-connection-header-strip\]\),\s*html:has\(\[data-connection-fallback-strip\]\)\s*\{/
+    )
+    const match = body.match(/--status-strip-h\s*:\s*(\d+)px\s*;/)
+    expect(match).not.toBeNull()
+    // `min-h-11` (44px) plus the strip's 1px border.
+    expect(Number(match?.[1])).toBe(45)
+  })
+
+  it('starts the backdrop below the header and its strip', () => {
+    const body = bodyOf(desktopQuery, /html:has\(\[data-app-shell\]\)\s*\{/)
+    expect(body).toMatch(
+      /--backdrop-top\s*:\s*calc\(\s*79px\s*\+\s*var\(--status-strip-h,\s*0px\)\s*\)/
+    )
+  })
+
+  it('pads the scroll snapport under the pinned fallback strip', () => {
+    const body = bodyOf(
+      desktopQuery,
+      // Its own block, after the shared height block's closing brace.
+      /\}\s*html:has\(\[data-connection-fallback-strip\]\)\s*\{/
+    )
+    expect(body).toMatch(/scroll-padding-top\s*:\s*var\(--status-strip-h\)/)
+  })
+})

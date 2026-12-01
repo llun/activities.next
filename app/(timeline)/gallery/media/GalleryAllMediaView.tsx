@@ -798,7 +798,10 @@ export const GalleryAllMediaView: FC<Props> = ({
         className="sm:absolute sm:right-0 sm:top-0 md:top-4"
         actions={actions}
       />
-      <div ref={filterBarRef} className="md:scroll-mt-24">
+      <div
+        ref={filterBarRef}
+        className="md:scroll-mt-[calc(6rem+var(--status-strip-h,0px))]"
+      >
         <GalleryMediaFilterBar
           idPrefix="all-media"
           filtersInSheet

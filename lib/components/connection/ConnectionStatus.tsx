@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 
 import { probeNow } from '@/lib/client/connection'
 import {
@@ -60,6 +60,10 @@ export function ConnectionAnnouncer() {
   )
 }
 
+// The home feed is `/`, and `/app` is the installed app's launch shell, which
+// renders the same timeline from the offline cache.
+const HOME_PATHS = new Set(['/', '/app'])
+
 // What the bar and the strips show: the shared message, plus, on home (the
 // one page that renders from the offline cache), how old the saved posts are:
 // "Showing saved posts · updated 5m ago" offline, and "Trying again in 12 s ·
@@ -69,7 +73,7 @@ export function ConnectionAnnouncer() {
 const useSlotMessage = (): SlotMessage | null => {
   const snapshot = useConnectionStatus()
   const queue = useSendQueueStatus()
-  const isHome = usePathname() === '/'
+  const isHome = HOME_PATHS.has(usePathname() ?? '')
   const savedAt = useSavedFeedUpdatedAt()
   // `now` is state, not a `Date.now()` read inside `getSlotMessage`: the React
   // Compiler caches that call on its (unchanged) arguments, so the countdown
@@ -79,9 +83,14 @@ const useSlotMessage = (): SlotMessage | null => {
   const aging = snapshot.state !== 'online' && isHome && savedAt !== null
   const tick = counting ? 1_000 : aging ? 30_000 : null
   const [now, setNow] = useState(() => Date.now())
+  // Catch `now` up before the first offline or unreachable frame paints, so a
+  // tab that sat online for an hour never shows "updated just now" or a huge
+  // countdown for a frame.
+  useLayoutEffect(() => {
+    if (tick !== null) setNow(Date.now())
+  }, [tick])
   useEffect(() => {
     if (tick === null) return
-    setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), tick)
     return () => clearInterval(id)
   }, [tick])
@@ -101,9 +110,8 @@ const useSlotMessage = (): SlotMessage | null => {
     const age = formatLastUpdated(savedAt, now)
     return {
       ...message,
-      detail: message.detail
-        ? `${message.detail} · updated ${age}`
-        : `Updated ${age}`
+      // No countdown while the tab is hidden: say what is showing instead.
+      detail: `${message.detail ?? 'Showing saved posts'} · updated ${age}`
     }
   }
   return message
@@ -127,6 +135,12 @@ const ICONS = {
 // A failure stops the spinner: nothing is progressing as it was.
 const iconOf = (message: SlotMessage) =>
   message.tone === 'error' ? AlertTriangle : ICONS[message.kind]
+
+// Every strip's fill and icon colour: info, or destructive for a failure.
+const surfaceOf = (message: SlotMessage) =>
+  message.tone === 'error' ? 'bg-destructive-surface' : 'bg-info-surface'
+const iconToneOf = (message: SlotMessage) =>
+  message.tone === 'error' ? 'text-destructive-text' : 'text-info-text'
 
 // The numbers in the detail ("12" s, "5m" ago, "2" of "5") are monospace and
 // the words around them stay in the text face (docs/architecture.md: dates
@@ -229,10 +243,7 @@ const DesktopStripRow = ({ message }: { message: SlotMessage }) => {
   return (
     <div className="mx-auto flex min-h-11 max-w-content items-center gap-3 px-4 py-1.5">
       <Icon
-        className={cn(
-          'size-4 shrink-0',
-          message.tone === 'error' ? 'text-destructive-text' : 'text-info-text'
-        )}
+        className={cn('size-4 shrink-0', iconToneOf(message))}
         aria-hidden="true"
       />
       <p className="min-w-0 flex-1 text-sm break-words">
@@ -265,7 +276,7 @@ export function ConnectionStatusBar() {
       data-connection-fallback-strip=""
       className={cn(
         'sticky top-0 z-20 border-b max-md:hidden',
-        message.tone === 'error' ? 'bg-destructive-surface' : 'bg-info-surface'
+        surfaceOf(message)
       )}
       style={breakoutStyle}
     >
@@ -322,7 +333,6 @@ export function ConnectionStatusStrip({ className }: { className?: string }) {
   const message = useSlotMessage()
   if (!message) return null
   const Icon = iconOf(message)
-  const error = message.tone === 'error'
   return (
     <div
       ref={trackStripHeight}
@@ -330,17 +340,14 @@ export function ConnectionStatusStrip({ className }: { className?: string }) {
       className={cn(
         'sticky top-[calc(56px+env(safe-area-inset-top,0px))] z-30 md:hidden',
         'flex min-h-[52px] items-center gap-3 border-b px-4',
-        error ? 'bg-destructive-surface' : 'bg-info-surface',
+        surfaceOf(message),
         // The compact header's spacing: it continues the bar.
         className
       )}
       style={breakoutStyle}
     >
       <Icon
-        className={cn(
-          'size-4 shrink-0',
-          error ? 'text-destructive-text' : 'text-info-text'
-        )}
+        className={cn('size-4 shrink-0', iconToneOf(message))}
         aria-hidden="true"
       />
       <div className="min-w-0 flex-1">
@@ -373,10 +380,7 @@ export function ConnectionStatusHeaderStrip() {
     <div
       ref={trackStripHeight}
       data-connection-header-strip=""
-      className={cn(
-        'border-t max-md:hidden',
-        message.tone === 'error' ? 'bg-destructive-surface' : 'bg-info-surface'
-      )}
+      className={cn('border-t max-md:hidden', surfaceOf(message))}
     >
       <DesktopStripRow message={message} />
     </div>
