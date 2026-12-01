@@ -61,6 +61,7 @@ let mockDatabase: {
   countOpenReports: ReturnType<typeof vi.fn>
   getLists: ReturnType<typeof vi.fn>
   getActorSettings: ReturnType<typeof vi.fn>
+  getBlueskyAccount: ReturnType<typeof vi.fn>
 }
 
 vi.mock('@/lib/services/guards/OAuthGuard', async () => ({
@@ -167,7 +168,8 @@ describe('GET /api/v1/accounts/bootstrap', () => {
         readingAutoplayGifs: true,
         postLineLimit: 12,
         readingGroupBoosts: false
-      })
+      }),
+      getBlueskyAccount: vi.fn().mockResolvedValue(null)
     }
   })
 
@@ -309,6 +311,42 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data.isAdmin).toBe(true)
     expect(data).not.toHaveProperty('openReportCount')
     expect(mockDatabase.countOpenReports).not.toHaveBeenCalled()
+  })
+
+  it('says whether the actor has a linked Bluesky account', async () => {
+    mockDatabase.getBlueskyAccount.mockResolvedValueOnce({
+      actorId: 'https://llun.test/users/alice',
+      did: 'did:plc:alice'
+    })
+    const linked = await GET(
+      new NextRequest('https://llun.test/api/v1/accounts/bootstrap'),
+      { params: Promise.resolve({}) }
+    )
+    expect((await linked.json()).hasBlueskyAccount).toBe(true)
+    expect(mockDatabase.getBlueskyAccount).toHaveBeenCalledWith({
+      actorId: 'https://llun.test/users/alice'
+    })
+
+    const unlinked = await GET(
+      new NextRequest('https://llun.test/api/v1/accounts/bootstrap'),
+      { params: Promise.resolve({}) }
+    )
+    expect((await unlinked.json()).hasBlueskyAccount).toBe(false)
+  })
+
+  it('leaves the linked Bluesky account out of a bearer-token (third-party) request', async () => {
+    mockDatabase.getBlueskyAccount.mockResolvedValue({
+      actorId: 'https://llun.test/users/alice',
+      did: 'did:plc:alice'
+    })
+    const req = new NextRequest('https://llun.test/api/v1/accounts/bootstrap', {
+      headers: { Authorization: 'Bearer some-token' }
+    })
+    const res = await GET(req, { params: Promise.resolve({}) })
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).not.toHaveProperty('hasBlueskyAccount')
+    expect(mockDatabase.getBlueskyAccount).not.toHaveBeenCalled()
   })
 
   it('drops fitness from the bootstrap when the visited domain turns it off', async () => {

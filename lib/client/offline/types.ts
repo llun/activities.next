@@ -77,6 +77,9 @@ export interface ClientBootstrapSnapshot {
   readingAutoplayGifs: boolean
   postLineLimit?: PostLineLimit
   readingGroupBoosts: boolean
+  // Absent from a bearer (third-party) response and an older cached copy;
+  // read it as none.
+  hasBlueskyAccount?: boolean
   savedAt: number
 }
 
