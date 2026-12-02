@@ -282,6 +282,21 @@ describe('GET /.well-known/atproto-did', () => {
     }
   })
 
+  it('keeps answering a PDS hostname that is itself a served domain as that domain', async () => {
+    // A misconfiguration the PDS refuses, but the domain's own handle still
+    // verifies: here the PDS hostname is the primary served host.
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'pds.social.example'
+    } as never)
+    requestHost = 'pds.social.example'
+    vi.mocked(headerHost).mockReturnValue('pds.social.example')
+    getBlueskyAccountByInstanceHandle.mockResolvedValue(linkedClaim)
+
+    const response = await call()
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('did:plc:linkedoutside')
+  })
+
   it('answers any origin with Access-Control-Allow-Origin *, on a DID and on 404', async () => {
     requestHost = subdomainHandle.handle
     getPdsRepoByHandle.mockResolvedValue(hostedRepo(subdomainHandle.handle))

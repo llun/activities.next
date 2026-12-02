@@ -220,6 +220,20 @@ export const isAtOrBelowPdsHostname = (
 }
 
 /**
+ * Whether this server is the handle authority for `hostname` as a PDS name: at
+ * or below a configured PDS hostname, except a PDS hostname that is itself a
+ * served domain (a misconfiguration the PDS refuses), which stays a served
+ * domain so its own atproto-did keeps answering.
+ */
+export const isPdsAuthorityName = (
+  hostname: string,
+  config: BlueskyPdsConfig,
+  isServedDomain: (host: string) => boolean
+): boolean =>
+  isAtOrBelowPdsHostname(hostname, config) &&
+  !(isConfiguredPdsHostname(hostname, config) && isServedDomain(hostname))
+
+/**
  * When `hostname` (any case) is `<username>.<PDS hostname>` for an enabled PDS
  * domain, returns the username, the served domain it belongs to and the
  * handle, lower-cased. A handle that names a served domain or another
@@ -275,9 +289,10 @@ export const getHostedHandleAnswer = async (
   config: BlueskyPdsConfig | null = getPdsConfig()
 ): Promise<{ did: string | null } | null> => {
   const handle = rawHandle.toLowerCase()
-  const pdsName = config !== null && isAtOrBelowPdsHostname(handle, config)
-  if (pdsName && !parsePdsSubdomainHandle(handle, config)) return { did: null }
   const isServedDomain = await getLocalDomainMatcher(database)
+  const pdsName =
+    config !== null && isPdsAuthorityName(handle, config, isServedDomain)
+  if (pdsName && !parsePdsSubdomainHandle(handle, config)) return { did: null }
   const servedDomain =
     !pdsName && (!isServedDomainSnapshotFresh() || isServedDomain(handle))
 

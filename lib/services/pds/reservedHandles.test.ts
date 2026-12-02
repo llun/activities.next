@@ -26,6 +26,8 @@ describe('isReservedHostedHandle', () => {
     for (const label of ['pds', 'admin', 'support', 'bsky', 'handle']) {
       expect(RESERVED_HOSTED_HANDLE_LABELS.has(label)).toBe(true)
     }
+    // The reference's distinct names; a change to the copied list shows here.
+    expect(RESERVED_HOSTED_HANDLE_LABELS.size).toBe(1029)
   })
 
   it('reserves a reserved label on every configured PDS hostname, enabled or not', () => {

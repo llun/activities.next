@@ -2,12 +2,13 @@ import { NextRequest } from 'next/server'
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
+import { getLocalDomainMatcher } from '@/lib/services/domains/localDomains'
 import { isServedDomainSnapshotFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import {
   getHostedHandleAnswer,
   getPdsRequestHost,
-  isAtOrBelowPdsHostname,
+  isPdsAuthorityName,
   stripHostPort
 } from '@/lib/services/pds/host'
 import { xrpcOptionsResponse } from '@/lib/services/pds/xrpc'
@@ -51,7 +52,15 @@ export const GET = traceApiRoute('atprotoDid', async (req: NextRequest) => {
 
   const config = getPdsConfig()
   const requestHost = getPdsRequestHost(req.headers)
-  if (config && requestHost && isAtOrBelowPdsHostname(requestHost, config)) {
+  if (
+    config &&
+    requestHost &&
+    isPdsAuthorityName(
+      stripHostPort(requestHost),
+      config,
+      await getLocalDomainMatcher(database)
+    )
+  ) {
     const answer = await getHostedHandleAnswer(
       database,
       stripHostPort(requestHost),
