@@ -1,0 +1,52 @@
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 1536
+lib/database/domains/pds/appPasswordsMigration.test.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 3,23-24,31
+lib/database/domains/pds/types.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 356-363,539-543,547-550
+lib/database/kysely/db.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 1363-1370,1862
+lib/database/domains/pds/sessionRefreshTokensMigration.test.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 1-129
+lib/services/pds/sessionXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 33,739,783,801-802,808-809
+migrations/20261201222837_pds_session_refresh_tokens.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 1-93
+docs/environment-variables.md
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 537
+migrations/names.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 47-48
+migrations/schema.sql
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 1422-1429,2341-2343,2739-2740,2991-2992
+  s_3c5ce75a7f4f0b::t_89da6e9b037176 2993
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 3,5,360-366,368-369,371-383,386,388,390-430,432-433,435-494,496-501,503-553,557-584,587-589,592-625,628-636,639-659,673-681,760,762,766,770-775
+package.json
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 3
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 41,1922-1928,1938-2024,2026-2050,2147
+lib/services/pds/errors.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 404-407
+migrations/index.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 47,104-105
+migrations/schema.sqlite.sql
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 399-400
+lib/services/pds/sessions.ts
+  s_3c5ce75a7f4f0b::t_f112ed8a2b61e2 10,26-29,31-33,227-239,325-327,342,350-357,374-384,395,397-398,408,413,425-426,428,431-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e75750cf3d7d5fc21231f004b2cbf0aafd28de56",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
