@@ -728,6 +728,30 @@ describe('PDS service proxy', () => {
           }
         ],
         // Not an error and not a record: an upstream failure, not the feed.
+        // An error that is not a JSON XRPC error, and a JSON record that is
+        // not labelled JSON: as the reference's client, 502.
+        [
+          answer('<html>busy</html>', {
+            statusCode: 503,
+            headers: { 'content-type': 'text/html' }
+          }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer(
+            { value: { did: generator } },
+            { headers: { 'content-type': 'text/plain' } }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
         [
           answer('', { statusCode: 204 }),
           502,
@@ -776,6 +800,20 @@ describe('PDS service proxy', () => {
       expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({ statusCode: 200, bodyTruncated: true })
       )
+    })
+
+    it('takes any 2xx JSON record answer, as the reference client does', async () => {
+      const { token } = await signIn('proxy-getfeed-created')
+      answerByUrl({
+        [recordUrl]: answer({ value: { did: generator } }, { statusCode: 201 })
+      })
+      const res = await proxy('app.bsky.feed.getFeed', { token, query })
+      expect(res.status).toBe(200)
+      const [, feedCall] = fetchCalls()
+      expect(serviceToken(feedCall)).toMatchObject({
+        aud: generator,
+        lxm: 'app.bsky.feed.getFeedSkeleton'
+      })
     })
 
     it('refuses a missing or malformed feed before any upstream call', async () => {

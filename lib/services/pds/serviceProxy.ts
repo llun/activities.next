@@ -597,9 +597,28 @@ const resolveFeedGeneratorDid = async ({
   // A 401 or ExpiredToken here would make the app refresh its session with
   // this server, which is not what happened.
   if (asksForSessionRefresh(statusCode, body)) return upstreamFailure(isHead)
-  // Only an upstream error passes through (500 as 502, as the reference
-  // does); any other status is not an answer for getFeed.
-  if (statusCode >= 400 && statusCode <= 599) {
+  // As the reference's XRPC client reads it: a JSON answer, whose error
+  // passes through (500 as 502) and whose 2xx is the record. Anything else
+  // (another status, another media type, a body cut off or not JSON, an
+  // error without its name) is an upstream failure.
+  const isJson =
+    headerValue(result.headers, 'content-type')
+      ?.split(';')[0]
+      .trim()
+      .toLowerCase() === 'application/json'
+  let value: unknown
+  try {
+    if (!isJson || result.bodyTruncated) throw new Error()
+    value = JSON.parse(body)
+  } catch {
+    value = undefined
+  }
+  if (
+    statusCode >= 400 &&
+    statusCode <= 599 &&
+    isRecord(value) &&
+    typeof value.error === 'string'
+  ) {
     return xrpcPassThroughResponse({
       status: statusCode === 500 ? 502 : statusCode,
       body,
@@ -607,11 +626,7 @@ const resolveFeedGeneratorDid = async ({
       isHead
     })
   }
-  let value: unknown
-  try {
-    if (statusCode !== 200 || result.bodyTruncated) throw new Error()
-    value = JSON.parse(body)
-  } catch {
+  if (statusCode < 200 || statusCode > 299 || value === undefined) {
     logger.warn({
       message: 'Bluesky app feed generator record answer was not readable',
       origin: target.origin,
