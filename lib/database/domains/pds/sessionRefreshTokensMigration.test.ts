@@ -50,7 +50,7 @@ describe('pds_session_refresh_tokens migration', () => {
     await refreshTokensMigration.up(db)
     await refreshTokensMigration.up(db)
     expect(await tableNames()).toContain(TABLE)
-    // The old slot stays (unused) so the previous release keeps working.
+    // The old slot stays: this release still writes and reads it while a deploy rolls out.
     expect(await sessionColumns()).toEqual(
       expect.arrayContaining([
         'previousRefreshJti',
