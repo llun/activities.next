@@ -408,7 +408,7 @@ export const consumePdsServiceAuthJti = async (
     key: serviceAuthJtiKey('pds-service-jti', { iss, jti }),
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: 1,
-    // An hour past exp: the jti is spent after the body is read, so a request
+    // An hour past exp: the jti is spent after the blob is stored, so a request
     // accepted before exp can still be open long after it, and an expired row
     // would let a second upload spend the same token.
     windowMs: Math.max(0, exp * 1000 - Date.now()) + 60 * 60_000
