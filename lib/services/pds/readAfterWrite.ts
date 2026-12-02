@@ -872,12 +872,11 @@ const filterAuthorFeedPosts = (
     for (const post of posts) {
       parentByUri.set(post.uri, getReplyParentUri(post.record) ?? null)
     }
+    // A chain longer than the map has posts is a reply cycle: not a thread.
     const inSelfThread = (uri: string): boolean => {
-      const seen = new Set<string>()
       let current = parentByUri.get(uri)
-      while (current) {
-        if (seen.has(current)) return false
-        seen.add(current)
+      for (let steps = 0; current; steps++) {
+        if (steps >= parentByUri.size) return false
         if (!parentByUri.has(current)) return false
         current = parentByUri.get(current)
       }

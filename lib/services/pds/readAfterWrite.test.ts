@@ -2999,7 +2999,15 @@ describe('PDS read-after-write', () => {
     const packUri =
       'at://did:plc:packaaaaaaaaaaaaaaaaaaaa/app.bsky.graph.starterpack/p'
     const longUri = `at://did:plc:packaaaaaaaaaaaaaaaaaaaa/app.bsky.graph.starterpack/${'x'.repeat(9000)}`
-    for (const [i, uri] of [packUri, packUri, packUri, longUri].entries()) {
+    // An over-long quoted post never reaches the batched getPosts either.
+    const longPostUri = `at://did:plc:packaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/${'x'.repeat(9000)}`
+    for (const [i, uri] of [
+      packUri,
+      packUri,
+      packUri,
+      longUri,
+      longPostUri
+    ].entries()) {
       await createPdsRecord(database, {
         did,
         collection: 'app.bsky.feed.post',
@@ -3034,6 +3042,47 @@ describe('PDS read-after-write', () => {
     expect(urls).toHaveLength(1)
     expect(urls[0].pathname).toBe('/xrpc/app.bsky.graph.getStarterPack')
     expect(urls[0].searchParams.get('starterPack')).toBe(packUri)
+  })
+
+  it('never asks the AppView about an over-long parent uri of a NotFound thread', async () => {
+    const { did, keypair, initRev } = await createHostedRepo('raw-long-parent')
+    const longParentUri = `at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/${'x'.repeat(9000)}`
+    const requested = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Reply to a long uri',
+        reply: {
+          root: { uri: longParentUri, cid: 'bafylong' },
+          parent: { uri: longParentUri, cid: 'bafylong' }
+        },
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+    vi.mocked(safeRemoteFetch).mockResolvedValue(appViewAnswer({}))
+
+    const answered = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getPostThread',
+      search: `?uri=${encodeURIComponent(requested.uri)}`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ error: 'NotFound' }),
+      appView: APPVIEW,
+      keypair,
+      status: 400
+    })
+    expect(answered).not.toBeNull()
+    const thread = (
+      JSON.parse(answered!.body) as {
+        thread: { post: { uri: string }; parent?: unknown }
+      }
+    ).thread
+    expect(thread.post.uri).toBe(requested.uri)
+    expect(thread.parent).toBeUndefined()
+    expect(vi.mocked(safeRemoteFetch)).not.toHaveBeenCalled()
   })
 
   it('answers a NotFound thread only for exactly a post uri, and stops a reply cycle at the requested post', async () => {
