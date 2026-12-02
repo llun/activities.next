@@ -1,0 +1,24 @@
+lib/services/pds/serviceProxy.ts
+  s_3c5ce75a7f4f0b::t_a6f7c981b2e02d 600-621,629
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_a6f7c981b2e02d 1537
+lib/services/pds/serviceProxy.test.ts
+  s_3c5ce75a7f4f0b::t_4901a179e32b71 731-754,805-816
+  s_3c5ce75a7f4f0b::t_208bf2efd8f35d 817-818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ab2676514f8a5fd4cc5f3f0caf5d1b61716230f",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
