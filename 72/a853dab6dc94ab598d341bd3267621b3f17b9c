@@ -1,0 +1,50 @@
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_d5a2d329a29fb2 1538
+  s_3c5ce75a7f4f0b::t_ab75b6d53d4664 1537
+lib/services/pds/accountXrpc.ts
+  s_3c5ce75a7f4f0b::t_432ee093ee1a0a 285
+  s_3c5ce75a7f4f0b::t_c36e10d46f9b0a 39-41
+lib/services/pds/writeXrpc.ts
+  s_3c5ce75a7f4f0b::t_432ee093ee1a0a 35,71-72,387,473-479
+  s_3c5ce75a7f4f0b::t_04b136eb1c1287 480,505-512
+lib/services/pds/lexicons.ts
+  s_3c5ce75a7f4f0b::t_432ee093ee1a0a 176-189
+  s_3c5ce75a7f4f0b::t_e23cb1d253df26 171,175,190-192,207
+lib/services/pds/lexicons.test.ts
+  s_3c5ce75a7f4f0b::t_5997df0941493e 373-375
+  s_3c5ce75a7f4f0b::t_eb0e514dbb305e 314-372,376-402
+lib/services/pds/rateLimit.ts
+  s_3c5ce75a7f4f0b::t_432ee093ee1a0a 403-427
+lib/services/pds/writeXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_271ecca82ccebd 730-731,737,742,748,938,941-942,944,948-949,962-963,965,967-1001,1004-1005,1010-1011,1016-1017,1021-1022,1025
+  s_3c5ce75a7f4f0b::t_9378d7515b20c7 18,20,111-113
+  s_3c5ce75a7f4f0b::t_45649925e71fda 114,708-729,732-736,738-741,743-747,749-750,936-937,939-940,943,945-947,950-961,964,966,1002-1003,1006-1009,1012-1015,1018-1020,1023-1024,1026,1041
+lib/services/pds/accountXrpc.test.ts
+  s_4fb28ab57323fe::t_34613b8e458712 689,717-721,778,789,799,805
+docs/setup.md
+  s_3c5ce75a7f4f0b::t_06f7e2855a159d 425
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72a853dab6dc94ab598d341bd3267621b3f17b9c",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_4fb28ab57323fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "143ac5cb-61e1-4174-a644-dcb4b80dc66b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
