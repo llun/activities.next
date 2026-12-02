@@ -1091,7 +1091,8 @@ export const RESERVED_HOSTED_HANDLE_LABELS: ReadonlySet<string> = new Set([
  * Whether `handle` is `<label>.<hostname>` for the hostname of any configured
  * PDS entry, enabled or not, with `<label>` one reserved DNS label. Such a
  * handle is never offered or accepted for a new or changed hosted handle; an
- * account that already holds one keeps it and is still answered.
+ * account that already holds one keeps it, answered wherever a
+ * `<username>.<PDS hostname>` is (`getHostedHandleAnswer`).
  */
 export const isReservedHostedHandle = (
   handle: string,
