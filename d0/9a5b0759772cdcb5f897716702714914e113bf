@@ -1,0 +1,118 @@
+lib/services/altText/openai.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 98
+lib/activities/getWebfingerSelf.redirect.test.ts
+  s_3c5ce75a7f4f0b::t_2255ccff3a7ac0 66-68,73
+docs/architecture.md
+  s_3c5ce75a7f4f0b::t_1153e9560ed1ea 1555,1557
+  s_3c5ce75a7f4f0b::t_639152153f9f1d 1550-1551
+lib/services/bluesky/fetch.test.ts
+  s_3c5ce75a7f4f0b::t_7e8941e67e7ca5 46-61
+lib/utils/safeRemoteFetch.pinnedLookup.test.ts
+  s_3c5ce75a7f4f0b::t_7fa5f597f24389 144-148
+  s_3c5ce75a7f4f0b::t_647646c625da5c 13-15,74,77-78,82-85,90-94,104-106,108-110,112-128,130
+  s_3c5ce75a7f4f0b::t_752610f635b91a 16-17,41-42,45-56,63,129,131-143,149-151
+lib/utils/safeRemoteFetch.ts
+  s_3c5ce75a7f4f0b::t_7fa5f597f24389 514-516
+  s_3c5ce75a7f4f0b::t_22da9f1edd2bcd 132-133
+  s_3c5ce75a7f4f0b::t_f6f22a32d4ade9 19-24,155,312-314,323,325,327-331,343-349,354-363,365-370,372,406,412,416-419,509-513,517-530,552-554,874-876,906,927,982
+  s_3c5ce75a7f4f0b::t_f5f32ebcc8a69a 295-304,315-318,381-398
+  s_3c5ce75a7f4f0b::t_39e008f1b921e9 2-4,17-18,85-86,127-131,134-135,153-154,156,305-311,319-322,324,326,332,334-340,350-353,364,373-380,399-400,407,413,540,557-569,838,856,907-908
+  s_3c5ce75a7f4f0b::t_cd070464c67488 531
+lib/utils/safeImageDownload.ts
+  s_3c5ce75a7f4f0b::t_4590f22c46681f 8-9
+  s_3c5ce75a7f4f0b::t_6272ba50d47aa0 2,158-162
+  s_3c5ce75a7f4f0b::t_a161493259e07f 42-43,45-49,73-74,105-112,251
+  s_3c5ce75a7f4f0b::t_89b0ba481a07ad 123
+lib/utils/request.test.ts
+  s_3c5ce75a7f4f0b::t_e2c2e9b0a80712 610-611
+  s_3c5ce75a7f4f0b::t_1f60bcf9e4fbcd 6,604-609,612
+  s_3c5ce75a7f4f0b::t_172d59869ceb56 104-106
+lib/services/translation/openai.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 44
+test/setup/vitest.setup.ts
+  s_3c5ce75a7f4f0b::t_cc9ffa4f0ffd84 288-306
+lib/services/pds/plc.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 363
+lib/services/search/semantic/gemini.ts
+  s_3c5ce75a7f4f0b::t_8541bd4db4d0f9 101
+lib/services/pds/outsideService.ts
+  s_3c5ce75a7f4f0b::t_f5f32ebcc8a69a 40-41,46
+  s_3c5ce75a7f4f0b::t_a161493259e07f 42,44
+  s_3c5ce75a7f4f0b::t_0f44da22316826 5-6,30-33,39,43,45,47-48
+lib/services/pds/serviceAuth.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 231-232
+lib/services/search/semantic/openai.ts
+  s_3c5ce75a7f4f0b::t_8541bd4db4d0f9 76
+lib/services/translation/gemini.ts
+  s_3c5ce75a7f4f0b::t_8541bd4db4d0f9 52
+lib/activities/signedRequest.redirect.test.ts
+  s_3c5ce75a7f4f0b::t_69dfb7436c62cb 111-114
+lib/activities/getWebfingerDocument.redirect.test.ts
+  s_3c5ce75a7f4f0b::t_2255ccff3a7ac0 50-52,57
+lib/services/domains/domainCheck.test.ts
+  s_3c5ce75a7f4f0b::t_ec1b0d65de9c07 186-191
+  s_3c5ce75a7f4f0b::t_31c0495192f873 184-185
+lib/services/notifications/pushEndpoint.ts
+  s_3c5ce75a7f4f0b::t_1317c6f9b642d7 8,57-59,65-70,73,83-84,88-94
+lib/services/gallery/lookups/lookupRequest.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 115
+lib/services/notifications/pushEndpoint.test.ts
+  s_3c5ce75a7f4f0b::t_5aa7b1461f173d 175-188,193-195
+  s_3c5ce75a7f4f0b::t_64ba3c650872f5 2-4,27-36,72,75,88-89,91,155-174,189-192,196-203,210-216
+app/api/v1/push/subscription/route.test.ts
+  s_3c5ce75a7f4f0b::t_2255ccff3a7ac0 102-104,114-115
+  s_3c5ce75a7f4f0b::t_28c01f4000744d 116-117
+lib/utils/safeImageDownload.test.ts
+  s_3c5ce75a7f4f0b::t_7fa5f597f24389 66-76
+  s_3c5ce75a7f4f0b::t_6272ba50d47aa0 423,425-439
+  s_3c5ce75a7f4f0b::t_f3711a3398b259 2,6-7,81-85,391-422
+  s_3c5ce75a7f4f0b::t_a7358451cb91f6 424
+lib/services/translation/deepl.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 44,85
+lib/services/pds/requestCrawl.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 77
+lib/services/domains/domainCheck.ts
+  s_3c5ce75a7f4f0b::t_ec1b0d65de9c07 152-155
+lib/services/pds/plc.test.ts
+  s_3c5ce75a7f4f0b::t_25cb8f2b289f94 199,276
+lib/services/pds/requestCrawl.test.ts
+  s_3c5ce75a7f4f0b::t_25cb8f2b289f94 92-93
+lib/utils/safeRemoteFetch.test.ts
+  s_3c5ce75a7f4f0b::t_931ff4638c562c 1755-1865
+  s_3c5ce75a7f4f0b::t_4017c576bc6d4d 1122-1123,1126
+  s_3c5ce75a7f4f0b::t_5ddd528dbb74ea 1047-1052,1054,1060,1114-1121,1127-1128,1130-1178
+  s_3c5ce75a7f4f0b::t_bceeabd7e12504 1606-1610,1740
+  s_3c5ce75a7f4f0b::t_ecac6b51c08c31 2-3,1053,1055,1066-1085,1091-1097,1103-1106,1111-1113
+  s_3c5ce75a7f4f0b::t_539b3cc2ca86e4 1086-1090
+  s_3c5ce75a7f4f0b::t_7fa5f597f24389 8
+  s_3c5ce75a7f4f0b::t_122d66aee2ba69 1124-1125
+  s_3c5ce75a7f4f0b::t_02befe19806cb9 1643-1644,1646,1650-1679
+  s_3c5ce75a7f4f0b::t_cb8c2b4b65fb53 1,12-13,1569-1605,1611-1642,1645,1647-1649,1680-1739,1741-1754
+  s_3c5ce75a7f4f0b::t_8356051836c564 1866
+lib/services/bluesky/appview.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 30
+lib/services/wahoo/api.ts
+  s_3c5ce75a7f4f0b::t_bf7b1cb18829cc 53,104
+app/api/v1/push/subscribe/route.test.ts
+  s_3c5ce75a7f4f0b::t_f48bfab245885b 80-89
+lib/services/pds/outsideServiceFetch.test.ts
+  s_3c5ce75a7f4f0b::t_7e8941e67e7ca5 1-3,190-212,215-218
+  s_3c5ce75a7f4f0b::t_6714f22cb79019 213-214
+  s_3c5ce75a7f4f0b::t_6f0f3f564335c0 219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d09a5b0759772cdcb5f897716702714914e113bf",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
