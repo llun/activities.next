@@ -1,0 +1,31 @@
+app/api/well-known/atproto-did/route.ts
+  s_3c5ce75a7f4f0b::t_a44a9724afc27b 11,55-63
+  s_3c5ce75a7f4f0b::t_34ff8e19a23dad 5
+lib/services/pds/host.ts
+  s_3c5ce75a7f4f0b::t_127d2352d4b377 234
+  s_3c5ce75a7f4f0b::t_a44a9724afc27b 223-233,235,293-295
+  s_3c5ce75a7f4f0b::t_19f42bbc4b7791 222
+docs/setup.md
+  s_3c5ce75a7f4f0b::t_258a2a66af774b 486
+lib/services/pds/reservedHandles.test.ts
+  s_3c5ce75a7f4f0b::t_717aaf5cc02418 29
+  s_3c5ce75a7f4f0b::t_82ac59ad1ed5e6 30
+app/api/well-known/atproto-did/route.test.ts
+  s_3c5ce75a7f4f0b::t_abfc9397ea9009 285-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe43ef039d2df25f444d7c2b730e9c54f330fcb1",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
