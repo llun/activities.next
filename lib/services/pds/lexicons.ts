@@ -168,8 +168,24 @@ const embedVideo = z.looseObject({
     .array(z.looseObject({ lang: language, file: blob(['text/vtt'], 20_000) }))
     .max(20)
     .optional(),
-  alt: text({ maxLength: 10_000, maxGraphemes: 1000 }).optional(),
+  alt: z.string().optional(),
   aspectRatio: aspectRatio.optional()
+})
+
+// zod checks the item count before any item (pinned in lexicons.test.ts), so
+// an oversized list is refused without reading it.
+const embedGallery = z.looseObject({
+  items: z
+    .array(
+      openUnion({
+        'app.bsky.embed.gallery#image': z.looseObject({
+          image: blob(['image/*'], 2_000_000),
+          alt: z.string(),
+          aspectRatio
+        })
+      })
+    )
+    .max(20)
 })
 
 const embedExternal = z.looseObject({
@@ -186,6 +202,7 @@ const embedRecord = z.looseObject({ record: strongRef })
 const media = {
   'app.bsky.embed.images': embedImages,
   'app.bsky.embed.video': embedVideo,
+  'app.bsky.embed.gallery': embedGallery,
   'app.bsky.embed.external': embedExternal
 }
 

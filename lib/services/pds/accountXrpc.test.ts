@@ -686,7 +686,7 @@ describe('PDS account XRPC handlers', () => {
       }
     })
 
-    it('caps exp at 60 seconds, and at 30 minutes for a video upload', async () => {
+    it('caps exp at 60 seconds, and at an hour for a video upload', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date('2026-11-28T12:00:00.000Z'))
       const now = Math.floor(Date.now() / 1000)
@@ -714,7 +714,11 @@ describe('PDS account XRPC handlers', () => {
         'BadExpiration'
       )
       expect(await exp(video, upload, 1800)).toBe(1800)
-      expect(await exp(video, upload, 1801)).toBe('BadExpiration')
+      // The app sends exp = its own clock + 1,800 s, so a device a few
+      // seconds ahead must still be issued a token.
+      expect(await exp(video, upload, 1830)).toBe(1830)
+      expect(await exp(video, upload, 3600)).toBe(3600)
+      expect(await exp(video, upload, 3601)).toBe('BadExpiration')
       expect(await exp(appView, upload, 120)).toBe('BadExpiration')
       expect(await exp(video, 'app.bsky.video.getJobStatus', 120)).toBe(
         'BadExpiration'
@@ -771,7 +775,7 @@ describe('PDS account XRPC handlers', () => {
       expect(payload.lxm).toBe('app.bsky.actor.getProfile')
     })
 
-    it('issues an upload token for this PDS itself, only for uploadBlob and for up to 30 minutes', async () => {
+    it('issues an upload token for this PDS itself, only for uploadBlob and for up to an hour', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date('2026-11-28T12:00:00.000Z'))
       const now = Math.floor(Date.now() / 1000)
@@ -782,7 +786,7 @@ describe('PDS account XRPC handlers', () => {
       const ok = await serviceAuth(token, {
         aud: own,
         lxm: 'com.atproto.repo.uploadBlob',
-        exp: String(now + 1800)
+        exp: String(now + 3600)
       })
       expect(ok.status).toBe(200)
       const { payload } = decodeJwt(
@@ -792,13 +796,13 @@ describe('PDS account XRPC handlers', () => {
         iss: did,
         aud: own,
         lxm: 'com.atproto.repo.uploadBlob',
-        exp: now + 1800
+        exp: now + 3600
       })
 
       const tooLong = await serviceAuth(token, {
         aud: own,
         lxm: 'com.atproto.repo.uploadBlob',
-        exp: String(now + 1801)
+        exp: String(now + 3601)
       })
       expect((await tooLong.json()).error).toBe('BadExpiration')
       for (const lxm of [
