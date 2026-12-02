@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 
+import { MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION } from '@/lib/database/domains/pds/queries'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { logger } from '@/lib/utils/logger'
 
@@ -355,62 +357,306 @@ describe('PDS app sessions', () => {
     expect(after!.expiresAt).toBe(decodePart(rotated.refreshJwt, 1).exp * 1000)
   })
 
-  it('answers the replaced token in the grace with the current tokens, and revokes it after', async () => {
+  it('lasts 120 minutes for an access token and 90 days for a refresh token', async () => {
+    const { tokens } = await signIn('session-lifetimes')
+    const access = decodePart(tokens.accessJwt, 1)
+    const refresh = decodePart(tokens.refreshJwt, 1)
+    expect(access.exp - access.iat).toBe(7200)
+    expect(refresh.exp - refresh.iat).toBe(90 * 24 * 60 * 60)
+  })
+
+  it('keeps both tabs signed in: a token replaced two rotations ago still refreshes in its grace', async () => {
+    const { tokens } = await signIn('session-two-tabs')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
+
+    // Tab A refreshes R1 -> R2 at 15 minutes and R2 -> R3 at 30 minutes.
+    vi.setSystemTime(start + 15 * 60 * 1000)
+    const r2 = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    vi.setSystemTime(start + 30 * 60 * 1000)
+    const r3 = await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
+
+    // Tab B wakes with R1 at 31 minutes: it gets R2, the token R1's first use got.
+    vi.setSystemTime(start + 31 * 60 * 1000)
+    const tabB = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(tabB.refreshJwt, 1).jti).toBe(
+      decodePart(r2.refreshJwt, 1).jti
+    )
+    await expect(
+      verifyPdsAccessToken(database, tabB.accessJwt, OPTIONS)
+    ).resolves.toMatchObject({ sid: tokens.sid })
+    expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+
+    // Tab A's R3 still refreshes.
+    const r4 = await refreshPdsSession(database, r3.refreshJwt, OPTIONS)
+    expect(r4.sid).toBe(tokens.sid)
+  })
+
+  it('still writes the old single slot, and keeps at most the cap of replaced tokens per session', async () => {
+    const { tokens } = await signIn('session-cap')
+    const firstJti = decodePart(tokens.refreshJwt, 1).jti
+    let current = tokens.refreshJwt
+    // A second apart, so each replaced token's grace ends after the last one's.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
+    for (let i = 0; i <= MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION; i++) {
+      vi.setSystemTime(start + i * 1000)
+      current = (await refreshPdsSession(database, current, OPTIONS)).refreshJwt
+    }
+    const session = await testDb.db
+      .selectFrom('pds_sessions')
+      .select([
+        'currentRefreshJti',
+        'previousRefreshJti',
+        'previousRefreshGraceExpiresAt'
+      ])
+      .where('id', '=', tokens.sid)
+      .executeTakeFirstOrThrow()
+    // The previous release reads only this slot while a deploy rolls out.
+    expect(session.currentRefreshJti).toBe(decodePart(current, 1).jti)
+    expect(session.previousRefreshJti).not.toBeNull()
+    expect(getCompatibleTime(session.previousRefreshGraceExpiresAt!)).toBe(
+      start +
+        MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION * 1000 +
+        PDS_REFRESH_GRACE_MS
+    )
+    const kept = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(kept).toHaveLength(MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION)
+    expect(kept.map((row) => row.jti)).toContain(session.previousRefreshJti)
+    // The oldest replaced token went past the cap: refused, session kept.
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
+    expect(kept.map((row) => row.jti)).not.toContain(firstJti)
+    expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+  })
+
+  it('answers a token the previous release replaced into the old slot, during a rolling deploy', async () => {
+    const { tokens } = await signIn('session-legacy-slot')
+    const replacedJti = decodePart(tokens.refreshJwt, 1).jti
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const rotatedAt = Date.now()
+    // What the previous release writes when it rotates: the old slot only.
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        currentRefreshJti: 'legacy-next-jti',
+        previousRefreshJti: replacedJti,
+        previousRefreshGraceExpiresAt: new Date(
+          rotatedAt + PDS_REFRESH_GRACE_MS
+        )
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+
+    const again = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(again.refreshJwt, 1).jti).toBe('legacy-next-jti')
+
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1000)
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
+    expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+  })
+
+  it('keeps a token the previous release replaced when this release rotates next, and refuses a slot without a grace', async () => {
+    const { tokens } = await signIn('session-legacy-carry')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
+    const r2 = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    const r2Jti = decodePart(r2.refreshJwt, 1).jti
+    // The previous release rotates R2 -> R3 into the old slot alone.
+    vi.setSystemTime(start + 60 * 1000)
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        currentRefreshJti: 'old-release-r3',
+        previousRefreshJti: r2Jti,
+        previousRefreshGraceExpiresAt: new Date(
+          start + 60 * 1000 + PDS_REFRESH_GRACE_MS
+        )
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+    // This release rotates R3 -> R4, moving the slot on.
+    vi.setSystemTime(start + 2 * 60 * 1000)
+    await database.rotatePdsSessionRefresh({
+      id: tokens.sid,
+      expectedJti: 'old-release-r3',
+      nextJti: 'new-release-r4',
+      graceExpiresAt: Date.now() + PDS_REFRESH_GRACE_MS,
+      expiresAt: Date.now() + PDS_REFRESH_TOKEN_TTL_SECONDS * 1000
+    })
+
+    // A tab still holding R2 gets R3, the token that replaced it.
+    const tab = await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
+    expect(decodePart(tab.refreshJwt, 1).jti).toBe('old-release-r3')
+    // R2 keeps its own grace from the previous release's rotation, no more.
+    vi.setSystemTime(start + 60 * 1000 + PDS_REFRESH_GRACE_MS + 1)
+    await expectCode(
+      refreshPdsSession(database, r2.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
+
+    // A slot naming a token with no grace answers nothing.
+    await testDb.db
+      .updateTable('pds_sessions')
+      .set({
+        previousRefreshJti: 'no-grace',
+        previousRefreshGraceExpiresAt: null
+      })
+      .where('id', '=', tokens.sid)
+      .execute()
+    await expect(
+      database.getPdsReplacedRefreshToken({
+        sessionId: tokens.sid,
+        jti: 'no-grace'
+      })
+    ).resolves.toBeNull()
+    // ... and a rotation does not carry it over.
+    await expect(
+      database.rotatePdsSessionRefresh({
+        id: tokens.sid,
+        expectedJti: 'new-release-r4',
+        nextJti: 'new-release-r5',
+        graceExpiresAt: Date.now() + PDS_REFRESH_GRACE_MS,
+        expiresAt: Date.now() + PDS_REFRESH_TOKEN_TTL_SECONDS * 1000
+      })
+    ).resolves.toBe(true)
+    const carried = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('jti', '=', 'no-grace')
+      .execute()
+    expect(carried).toEqual([])
+  })
+
+  it('answers a replaced token at exactly the end of its grace, and refuses it a millisecond later', async () => {
+    const { tokens } = await signIn('session-grace-edge')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const rotatedAt = Date.now()
+    const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS)
+    const atEdge = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(atEdge.refreshJwt, 1).jti).toBe(
+      decodePart(first.refreshJwt, 1).jti
+    )
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1)
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
+    )
+  })
+
+  it("tidies a session's replaced tokens past their grace, and finds a replaced token only in its own session", async () => {
+    const { tokens } = await signIn('session-tidy')
+    const { tokens: other } = await signIn('session-tidy-other')
+    const firstJti = decodePart(tokens.refreshJwt, 1).jti
+    const r2 = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    await expect(
+      database.getPdsReplacedRefreshToken({
+        sessionId: other.sid,
+        jti: firstJti
+      })
+    ).resolves.toBeNull()
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + PDS_REFRESH_GRACE_MS + 1000)
+    await refreshPdsSession(database, r2.refreshJwt, OPTIONS)
+    const kept = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(kept.map((row) => row.jti)).toEqual([
+      decodePart(r2.refreshJwt, 1).jti
+    ])
+  })
+
+  it('answers a replaced token of any generation with the same next token, without rotating', async () => {
     expect(PDS_REFRESH_GRACE_MS).toBe(2 * 60 * 60 * 1000)
     const { did, tokens } = await signIn('session-grace')
     const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    await refreshPdsSession(database, first.refreshJwt, OPTIONS)
+    const before = await database.getPdsSession({ id: tokens.sid })
     const info = vi.spyOn(logger, 'info')
 
-    // Inside the 2-hour grace (1 hour later): a new access token and the
-    // current refresh token, without rotating.
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + 60 * 60 * 1000)
-    const again = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
-    expect(again.sid).toBe(tokens.sid)
-    expect(decodePart(again.refreshJwt, 1).jti).toBe(
-      decodePart(first.refreshJwt, 1).jti
-    )
-    await expect(
-      verifyPdsAccessToken(database, again.accessJwt, OPTIONS)
-    ).resolves.toMatchObject({ sid: tokens.sid })
+    const firstJti = decodePart(first.refreshJwt, 1).jti
+    // Each replaced token twice: its next token both times.
+    for (const [replaced, nextJti] of [
+      [tokens.refreshJwt, firstJti],
+      [tokens.refreshJwt, firstJti],
+      [first.refreshJwt, before!.currentRefreshJti],
+      [first.refreshJwt, before!.currentRefreshJti]
+    ]) {
+      const again = await refreshPdsSession(database, replaced, OPTIONS)
+      expect(decodePart(again.refreshJwt, 1).jti).toBe(nextJti)
+      expect(decodePart(again.refreshJwt, 1).exp * 1000).toBe(before!.expiresAt)
+      await expect(
+        verifyPdsAccessToken(database, again.accessJwt, OPTIONS)
+      ).resolves.toMatchObject({ sid: tokens.sid })
+    }
+    expect(
+      (await database.getPdsSession({ id: tokens.sid }))!.currentRefreshJti
+    ).toBe(before!.currentRefreshJti)
     expect(info).toHaveBeenCalledWith({
-      message: 'PDS refresh token reused within grace; current tokens reissued',
+      message:
+        'PDS refresh token reused within grace; its replacement reissued',
       did,
       sid: tokens.sid
     })
-    // It did not rotate: the token handed back still refreshes.
-    const second = await refreshPdsSession(database, again.refreshJwt, OPTIONS)
+  })
 
-    // After the 2-hour grace, the replaced token is a replay: the session ends.
-    vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000 + 1000)
+  it('answers ExpiredToken for a replaced token past its grace, and keeps the session', async () => {
+    const { tokens } = await signIn('session-past-grace')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const rotatedAt = Date.now()
+    const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+
+    vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1000)
     const warn = vi.spyOn(logger, 'warn')
     await expectCode(
-      refreshPdsSession(database, first.refreshJwt, OPTIONS),
-      'InvalidToken'
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'ExpiredToken'
     )
-    expect(warn).toHaveBeenCalledWith({
-      message: 'PDS refresh token reused; session revoked',
-      did,
-      sid: tokens.sid
-    })
-    expect(await database.getPdsSession({ id: tokens.sid })).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+    expect(await database.getPdsSession({ id: tokens.sid })).not.toBeNull()
+    const next = await refreshPdsSession(database, first.refreshJwt, OPTIONS)
+    expect(next.sid).toBe(tokens.sid)
+    // Signing out with a replaced token past its grace is refused too.
     await expectCode(
-      refreshPdsSession(database, second.refreshJwt, OPTIONS),
+      verifyPdsRefreshToken(database, tokens.refreshJwt, OPTIONS),
       'InvalidToken'
     )
   })
 
-  it('treats a refresh older than the previous one as a replay even inside the 2-hour grace', async () => {
-    const { tokens } = await signIn('session-older')
+  it('signs out with a replaced token in its grace, ending every token of the session', async () => {
+    const { did, tokens } = await signIn('session-signout-replaced')
     const first = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
-    await refreshPdsSession(database, first.refreshJwt, OPTIONS)
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
-    await expectCode(
-      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
-      'InvalidToken'
-    )
-    expect(await database.getPdsSession({ id: tokens.sid })).toBeNull()
+    await expect(
+      verifyPdsRefreshToken(database, tokens.refreshJwt, OPTIONS)
+    ).resolves.toEqual({ did, sid: tokens.sid })
+    await deletePdsSession(database, { did, sid: tokens.sid })
+    for (const token of [tokens.refreshJwt, first.refreshJwt]) {
+      await expectCode(
+        refreshPdsSession(database, token, OPTIONS),
+        'InvalidToken'
+      )
+    }
+    const replaced = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .selectAll()
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(replaced).toEqual([])
   })
 
   it('rotates once for two concurrent refreshes with the same token, and keeps the session', async () => {
@@ -424,8 +670,15 @@ describe('PDS app sessions', () => {
 
     const session = await database.getPdsSession({ id: tokens.sid })
     expect(session).not.toBeNull()
-    // Exactly one rotation: the original token is the previous one.
-    expect(session!.previousRefreshJti).toBe(originalJti)
+    // Exactly one rotation: the original token is the only one replaced.
+    const replaced = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select(['jti', 'nextJti'])
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(replaced).toEqual([
+      { jti: originalJti, nextJti: session!.currentRefreshJti }
+    ])
     const fulfilled = results.flatMap((result) =>
       result.status === 'fulfilled' ? [result.value] : []
     )
@@ -504,14 +757,21 @@ describe('PDS app sessions', () => {
     )
   })
 
-  it('prunes sessions whose refresh token has expired', async () => {
+  it('prunes sessions whose refresh token has expired, with their replaced tokens', async () => {
     const { tokens } = await signIn('session-prune')
+    await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
     expect(await pruneExpiredPdsSessions(database)).toBe(0)
     expect(
       await pruneExpiredPdsSessions(database, {
-        now: Date.now() + 31 * 24 * 60 * 60 * 1000
+        now: Date.now() + (PDS_REFRESH_TOKEN_TTL_SECONDS + 86400) * 1000
       })
     ).toBeGreaterThanOrEqual(1)
     expect(await database.getPdsSession({ id: tokens.sid })).toBeNull()
+    const replaced = await testDb.db
+      .selectFrom('pds_session_refresh_tokens')
+      .select('jti')
+      .where('sessionId', '=', tokens.sid)
+      .execute()
+    expect(replaced).toEqual([])
   })
 })

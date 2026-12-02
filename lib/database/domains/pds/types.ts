@@ -331,8 +331,6 @@ export interface PdsSession {
   did: string
   appPasswordId: string
   currentRefreshJti: string
-  previousRefreshJti: string | null
-  previousRefreshGraceExpiresAt: number | null
   createdAt: number
   refreshedAt: number | null
   expiresAt: number
@@ -353,6 +351,14 @@ export type RotatePdsSessionRefreshParams = {
   nextJti: string
   graceExpiresAt: Date | number
   expiresAt: Date | number
+}
+
+/** A refresh token a rotation replaced, and the token that replaced it. */
+export interface PdsReplacedRefreshToken {
+  jti: string
+  sessionId: string
+  nextJti: string
+  graceExpiresAt: number
 }
 
 export interface PdsDatabase {
@@ -530,10 +536,18 @@ export interface PdsDatabase {
 
   createPdsSession(params: CreatePdsSessionParams): Promise<PdsSession>
   getPdsSession(params: { id: string }): Promise<PdsSession | null>
-  /** Compare-and-set on `currentRefreshJti`; false when it no longer matches. */
+  /**
+   * Compare-and-set on `currentRefreshJti`; false when it no longer matches.
+   * Keeps the replaced jti (with `nextJti` until `graceExpiresAt`) and tidies
+   * the session's replaced tokens past their grace.
+   */
   rotatePdsSessionRefresh(
     params: RotatePdsSessionRefreshParams
   ): Promise<boolean>
+  getPdsReplacedRefreshToken(params: {
+    sessionId: string
+    jti: string
+  }): Promise<PdsReplacedRefreshToken | null>
   /** Deletes the session only when it belongs to `did`. */
   deletePdsSession(params: { id: string; did: string }): Promise<boolean>
   deletePdsSessionsByAppPassword(params: {

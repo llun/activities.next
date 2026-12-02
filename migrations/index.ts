@@ -44,6 +44,7 @@ import * as migrateHostedBlueskyOwnership from './20261129020255_migrate_hosted_
 import * as addBlueskyRecordTombstones from './20261129035547_add_bluesky_record_tombstones'
 import * as addAccountBirthDate from './20261130140638_add_account_birth_date'
 import * as addFitnessPlannedRoutes from './20261130223002_add_fitness_planned_routes'
+import * as pdsSessionRefreshTokens from './20261201222837_pds_session_refresh_tokens'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -100,5 +101,6 @@ export const migrations: MigrationRegistry = {
     migrateHostedBlueskyOwnership,
   '20261129035547_add_bluesky_record_tombstones': addBlueskyRecordTombstones,
   '20261130140638_add_account_birth_date': addAccountBirthDate,
-  '20261130223002_add_fitness_planned_routes': addFitnessPlannedRoutes
+  '20261130223002_add_fitness_planned_routes': addFitnessPlannedRoutes,
+  '20261201222837_pds_session_refresh_tokens': pdsSessionRefreshTokens
 } satisfies Record<MigrationName, MigrationModule>

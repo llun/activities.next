@@ -1,5 +1,6 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import * as appPasswordsMigration from '@/migrations/20261128160000_add_pds_app_passwords_and_sessions'
+import * as refreshTokensMigration from '@/migrations/20261201222837_pds_session_refresh_tokens'
 
 const TABLES = ['pds_app_passwords', 'pds_sessions']
 
@@ -19,12 +20,15 @@ describe('add_pds_app_passwords_and_sessions migration', () => {
     (await db.introspection.getTables()).map((table) => table.name)
 
   it('rolls down and up cleanly, and up() is idempotent', async () => {
+    // The later migration's table references pds_sessions: roll it down first.
+    await refreshTokensMigration.down(db)
     await appPasswordsMigration.down(db)
     const afterDown = await tableNames()
     for (const table of TABLES) expect(afterDown).not.toContain(table)
 
     await appPasswordsMigration.up(db)
     await appPasswordsMigration.up(db)
+    await refreshTokensMigration.up(db)
     const afterUp = await tableNames()
     for (const table of TABLES) expect(afterUp).toContain(table)
   })
