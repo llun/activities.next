@@ -11,6 +11,7 @@ import {
 } from '@atproto/repo'
 import { trace } from '@opentelemetry/api'
 import { NextRequest } from 'next/server'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -30,9 +31,9 @@ import {
 } from '@/lib/services/domains/servedDomainSnapshot'
 import {
   FilePdsBlobObjectStore,
-  PDS_REPO_READ_RATE_LIMIT,
-  PDS_SYNC_BLOB_RATE_LIMIT,
-  PDS_SYNC_RATE_LIMIT,
+  PDS_GET_REPO_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   XRPC_VARY_HEADER,
   createPdsRecord,
   createPdsRepo,
@@ -1350,120 +1351,116 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect((await emptyCids.json()).error).toBe('InvalidRequest')
     })
 
-    it('enforces per-client rate limits on sync and getBlob endpoints with 429 RateLimitExceeded and Retry-After', async () => {
+    it('enforces the shared per-client public read limit with 429 RateLimitExceeded and Retry-After', async () => {
       process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
       resetTrustProxyIpHeadersConfigCacheForTests()
       await database.deleteRateLimits({ keyPrefix: APP_RATE_LIMIT_KEY_PREFIX })
 
+      const digest = (ip: string) =>
+        createHash('sha256').update(ip).digest('hex')
+      const fillBucket = (key: string, limit: number) =>
+        database.consumeRateLimit({
+          key,
+          keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+          limit,
+          windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
+          cost: limit
+        })
+
       try {
-        // Exhaust the sync bucket for client 203.0.113.10
-        for (let i = 0; i < PDS_SYNC_RATE_LIMIT; i += 1) {
-          const ok = await callGet('com.atproto.sync.getLatestCommit', {
-            query: `did=${encodeURIComponent(DID_A)}`,
+        // Every public read but getRepo shares one bucket per client.
+        await fillBucket(
+          `${APP_RATE_LIMIT_KEY_PREFIX}pds-read:${digest('203.0.113.10')}`,
+          PDS_PUBLIC_READ_RATE_LIMIT
+        )
+
+        for (const [nsid, query] of [
+          [
+            'com.atproto.sync.getLatestCommit',
+            `did=${encodeURIComponent(DID_A)}`
+          ],
+          [
+            'com.atproto.sync.getBlob',
+            new URLSearchParams({ did: DID_A, cid: pngBlobCid }).toString()
+          ],
+          [
+            'com.atproto.repo.describeRepo',
+            `repo=${encodeURIComponent(DID_A)}`
+          ],
+          [
+            'com.atproto.repo.getRecord',
+            new URLSearchParams({
+              repo: DID_A,
+              collection: 'app.bsky.feed.post',
+              rkey: post1Rkey
+            }).toString()
+          ],
+          [
+            'com.atproto.repo.listRecords',
+            new URLSearchParams({
+              repo: DID_A,
+              collection: 'app.bsky.feed.post'
+            }).toString()
+          ]
+        ] as const) {
+          const limited = await callGet(nsid, {
+            query,
             headers: { 'x-forwarded-for': '203.0.113.10' }
           })
-          expect(ok.status).toBe(200)
+          expect(limited.status).toBe(429)
+          expect(limited.headers.get('Cache-Control')).toBe('no-store')
+          expect(limited.headers.get('Vary')).toBe(XRPC_VARY_HEADER)
+          expect(
+            Number(limited.headers.get('Retry-After'))
+          ).toBeGreaterThanOrEqual(1)
+          expect(await limited.json()).toEqual({
+            error: 'RateLimitExceeded',
+            message: 'Rate limit exceeded'
+          })
         }
 
-        const limitedSync = await callGet('com.atproto.sync.getRepo', {
+        const limitedHead = await callHead('com.atproto.sync.getBlob', {
+          query: new URLSearchParams({
+            did: DID_A,
+            cid: pngBlobCid
+          }).toString(),
+          headers: { 'x-forwarded-for': '203.0.113.10' }
+        })
+        expect(limitedHead.status).toBe(429)
+
+        // getRepo does not consume the shared bucket.
+        const getRepo = await callGet('com.atproto.sync.getRepo', {
           query: `did=${encodeURIComponent(DID_A)}`,
           headers: { 'x-forwarded-for': '203.0.113.10' }
         })
-        expect(limitedSync.status).toBe(429)
-        expect(limitedSync.headers.get('Cache-Control')).toBe('no-store')
-        expect(limitedSync.headers.get('Vary')).toBe(XRPC_VARY_HEADER)
-        expect(
-          Number(limitedSync.headers.get('Retry-After'))
-        ).toBeGreaterThanOrEqual(1)
-        expect(await limitedSync.json()).toEqual({
-          error: 'RateLimitExceeded',
-          message: 'Rate limit exceeded'
-        })
+        expect(getRepo.status).toBe(200)
 
-        // Another client IP is unaffected
+        // Another client IP is unaffected.
         const otherClient = await callGet('com.atproto.sync.getLatestCommit', {
           query: `did=${encodeURIComponent(DID_A)}`,
           headers: { 'x-forwarded-for': '203.0.113.11' }
         })
         expect(otherClient.status).toBe(200)
 
-        // Exhaust the getBlob bucket for client 203.0.113.20
-        for (let i = 0; i < PDS_SYNC_BLOB_RATE_LIMIT; i += 1) {
-          const okBlob = await callHead('com.atproto.sync.getBlob', {
-            query: new URLSearchParams({
-              did: DID_A,
-              cid: pngBlobCid
-            }).toString(),
-            headers: { 'x-forwarded-for': '203.0.113.20' }
-          })
-          expect(okBlob.status).toBe(200)
-        }
-
-        const limitedBlob = await callGet('com.atproto.sync.getBlob', {
-          query: new URLSearchParams({
-            did: DID_A,
-            cid: pngBlobCid
-          }).toString(),
-          headers: { 'x-forwarded-for': '203.0.113.20' }
+        // getRepo has its own 6,000 per 5 minutes bucket.
+        await fillBucket(
+          `${APP_RATE_LIMIT_KEY_PREFIX}pds-get-repo:${digest('203.0.113.40')}`,
+          PDS_GET_REPO_RATE_LIMIT
+        )
+        const limitedGetRepo = await callGet('com.atproto.sync.getRepo', {
+          query: `did=${encodeURIComponent(DID_A)}`,
+          headers: { 'x-forwarded-for': '203.0.113.40' }
         })
-        expect(limitedBlob.status).toBe(429)
-        expect(
-          Number(limitedBlob.headers.get('Retry-After'))
-        ).toBeGreaterThanOrEqual(1)
-        expect((await limitedBlob.json()).error).toBe('RateLimitExceeded')
-
-        // Exhaust the repo-read bucket for client 203.0.113.30 across describeRepo/getRecord/listRecords.
-        for (let i = 0; i < PDS_REPO_READ_RATE_LIMIT; i += 1) {
-          const okRepo = await callGet('com.atproto.repo.describeRepo', {
-            query: `repo=${encodeURIComponent(DID_A)}`,
-            headers: { 'x-forwarded-for': '203.0.113.30' }
-          })
-          expect(okRepo.status).toBe(200)
-        }
-
-        for (const check of [
-          callGet('com.atproto.repo.describeRepo', {
-            query: `repo=${encodeURIComponent(DID_A)}`,
-            headers: { 'x-forwarded-for': '203.0.113.30' }
-          }),
-          callGet('com.atproto.repo.getRecord', {
-            query: new URLSearchParams({
-              repo: DID_A,
-              collection: 'app.bsky.feed.post',
-              rkey: post1Rkey
-            }).toString(),
-            headers: { 'x-forwarded-for': '203.0.113.30' }
-          }),
-          callGet('com.atproto.repo.listRecords', {
-            query: new URLSearchParams({
-              repo: DID_A,
-              collection: 'app.bsky.feed.post'
-            }).toString(),
-            headers: { 'x-forwarded-for': '203.0.113.30' }
-          })
-        ]) {
-          const limitedRepo = await check
-          expect(limitedRepo.status).toBe(429)
-          expect(
-            Number(limitedRepo.headers.get('Retry-After'))
-          ).toBeGreaterThanOrEqual(1)
-          expect((await limitedRepo.json()).error).toBe('RateLimitExceeded')
-        }
-
-        // Another client IP and the sync bucket remain unaffected.
-        const otherRepoClient = await callGet('com.atproto.repo.describeRepo', {
-          query: `repo=${encodeURIComponent(DID_A)}`,
-          headers: { 'x-forwarded-for': '203.0.113.31' }
-        })
-        expect(otherRepoClient.status).toBe(200)
-        const syncSameClient = await callGet(
+        expect(limitedGetRepo.status).toBe(429)
+        expect((await limitedGetRepo.json()).error).toBe('RateLimitExceeded')
+        const sharedStillOpen = await callGet(
           'com.atproto.sync.getLatestCommit',
           {
             query: `did=${encodeURIComponent(DID_A)}`,
-            headers: { 'x-forwarded-for': '203.0.113.30' }
+            headers: { 'x-forwarded-for': '203.0.113.40' }
           }
         )
-        expect(syncSameClient.status).toBe(200)
+        expect(sharedStillOpen.status).toBe(200)
       } finally {
         await database.deleteRateLimits({
           keyPrefix: APP_RATE_LIMIT_KEY_PREFIX

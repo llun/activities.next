@@ -2068,6 +2068,71 @@ describe('PDS database domain', () => {
     expect(await database.getPdsRepo({ did })).toBeNull()
   })
 
+  it('keeps the newest event when deleting a repo whose event is the newest', async () => {
+    const did = 'did:web:newest-kept.pds.test'
+    await database.createPdsRepo({
+      did,
+      actorId: 'https://newest.example/users/alice',
+      domain: 'newest.example',
+      signingKey: 'v1:encrypted-newest',
+      signingKeyDid: 'did:key:zQ3shNewest'
+    })
+    const event = await database.appendPdsEvent({
+      did,
+      type: 'account',
+      payload: Buffer.from([0xa0])
+    })
+
+    await database.deletePdsRepoData({ did })
+
+    expect(await database.getPdsRepo({ did })).toBeNull()
+    expect((await database.listPdsEvents({ did })).map((e) => e.seq)).toEqual([
+      event.seq
+    ])
+    expect((await database.getPdsEventSeqBounds()).newest).toBe(event.seq)
+  })
+
+  it('changes a repo status and appends its events in one transaction', async () => {
+    const did = 'did:web:status-events.pds.test'
+    await database.createPdsRepo({
+      did,
+      actorId: 'https://status-events.example/users/alice',
+      domain: 'status-events.example',
+      signingKey: 'v1:encrypted-status-events',
+      signingKeyDid: 'did:key:zQ3shStatusEvents',
+      status: 'deactivated'
+    })
+
+    // A failing second event rolls back the status change and the first event.
+    await expect(
+      database.updatePdsRepoStatus({
+        did,
+        status: 'active',
+        events: [
+          { type: 'account', payload: Buffer.from([0xa0]) },
+          { type: 'sync', payload: null as unknown as Uint8Array }
+        ]
+      })
+    ).rejects.toThrow()
+    expect((await database.getPdsRepo({ did }))?.status).toBe('deactivated')
+    expect(await database.listPdsEvents({ did })).toEqual([])
+
+    await expect(
+      database.updatePdsRepoStatus({
+        did,
+        status: 'active',
+        events: [
+          { type: 'account', payload: Buffer.from([0xa0]) },
+          { type: 'sync', payload: Buffer.from([0xa0]) }
+        ]
+      })
+    ).resolves.toBe(true)
+    expect((await database.getPdsRepo({ did }))?.status).toBe('active')
+    expect(
+      (await database.listPdsEvents({ did })).map((event) => event.type)
+    ).toEqual(['account', 'sync'])
+  })
+
   it('reserves a pending account’s handle against live repos, other pending accounts and gone actors', async () => {
     const owner = await createLocalActor('pending-owner')
     const rival = await createLocalActor('pending-rival')

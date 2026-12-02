@@ -275,15 +275,17 @@ describe('PDS repository service', () => {
     })
     expect(reloadedKey.did()).toBe(fixedKey.did())
 
-    // Initial events: #identity, #account (active), #commit in strictly increasing seq order.
+    // Initial events: #identity, #account (active), #commit, #sync in strictly increasing seq order.
     const initEvents = await database.listPdsEvents({ afterSeq: 0, did })
     expect(initEvents.map((e) => e.type)).toEqual([
       'identity',
       'account',
-      'commit'
+      'commit',
+      'sync'
     ])
     expect(initEvents[0].seq).toBeLessThan(initEvents[1].seq)
     expect(initEvents[1].seq).toBeLessThan(initEvents[2].seq)
+    expect(initEvents[2].seq).toBeLessThan(initEvents[3].seq)
 
     const idEvt = decodePdsEvent(initEvents[0])
     expect(idEvt).toMatchObject({
@@ -299,13 +301,23 @@ describe('PDS repository service', () => {
     })
     await verifyCommitEventInversion(initEvents[2], did, fixedKey.did())
 
+    const commitEvt = decodePdsEvent(initEvents[2])
+    const syncEvt = decodePdsEvent(initEvents[3])
+    expect(syncEvt).toMatchObject({ type: 'sync', did })
+    if (commitEvt.type !== 'commit' || syncEvt.type !== 'sync') {
+      throw new Error('Expected commit and sync events')
+    }
+    expect(syncEvt.rev).toBe(commitEvt.rev)
+    const syncCar = await readCarWithRoot(syncEvt.blocks)
+    expect(syncCar.root.toString()).toBe(commitEvt.commit.toString())
+
     // Initial empty repo CAR verifies cleanly.
     const emptyCar = await getPdsRepoCar(database, { did })
     const verifiedEmpty = await verifyRepoCar(emptyCar, did, fixedKey.did())
     expect(verifiedEmpty.creates).toEqual([])
     expect(verifiedEmpty.commit.cid.toString()).toBe(created.commit.cid)
 
-    let lastSeq = initEvents[2].seq
+    let lastSeq = initEvents[3].seq
     const collection = 'app.bsky.feed.post'
 
     // 1. Create a record with generated TID rkey.
@@ -345,7 +357,7 @@ describe('PDS repository service', () => {
 
     // Verify #commit event inversion against prevData.
     const eventsAfterCreate1 = await database.listPdsEvents({
-      afterSeq: initEvents[2].seq,
+      afterSeq: initEvents[3].seq,
       did
     })
     expect(eventsAfterCreate1).toHaveLength(1)
@@ -977,6 +989,32 @@ describe('PDS repository service', () => {
     const remaining = await database.listPdsEvents({ afterSeq: 0, did })
     expect(remaining.map((e) => e.seq)).toEqual([recentEvt.seq])
     expect(remaining.map((e) => e.seq)).not.toContain(oldEvt.seq)
+  })
+
+  it('keeps the newest event when every event is older than the retention window', async () => {
+    const did = 'did:web:quiet.pds.test'
+    const now = Date.UTC(2026, 10, 25, 12, 0, 0)
+    const dayMs = 24 * 60 * 60 * 1000
+
+    const olderEvt = await database.appendPdsEvent({
+      did,
+      type: 'identity',
+      payload: Buffer.from([0xa0]),
+      createdAt: now - 9 * dayMs
+    })
+    const newestEvt = await database.appendPdsEvent({
+      did,
+      type: 'identity',
+      payload: Buffer.from([0xa0]),
+      createdAt: now - 8 * dayMs
+    })
+
+    await pruneExpiredPdsEvents(database, { now })
+
+    const remaining = await database.listPdsEvents({ afterSeq: 0, did })
+    expect(remaining.map((e) => e.seq)).toEqual([newestEvt.seq])
+    expect(remaining.map((e) => e.seq)).not.toContain(olderEvt.seq)
+    expect((await database.getPdsEventSeqBounds()).newest).toBe(newestEvt.seq)
   })
 
   it('rejects transplanting an encrypted signing key to another DID and runs describePdsRepo without ACTIVITIES_SECRET_PHASE', async () => {

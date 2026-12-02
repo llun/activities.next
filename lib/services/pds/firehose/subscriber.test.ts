@@ -7,6 +7,7 @@ import {
   formatPdsAccountEvent,
   formatPdsIdentityEvent
 } from '@/lib/services/pds/events'
+import { pruneExpiredPdsEvents } from '@/lib/services/pds/retention'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import type { PdsEventSource } from './source'
@@ -195,6 +196,43 @@ describe('PDS firehose subscriber', () => {
 
     subscriber.stop()
     expect(source.listenerCount()).toBe(0)
+  })
+
+  it('accepts a cursor equal to the newest event kept after pruning and streams a later event live', async () => {
+    const now = Date.UTC(2026, 10, 25, 12, 0, 0)
+    const dayMs = 24 * 60 * 60 * 1000
+    await appendIdentityEvent(didA, 'old-1.alpha.example', now - 9 * dayMs)
+    const newest = await appendIdentityEvent(
+      didA,
+      'old-2.alpha.example',
+      now - 8 * dayMs
+    )
+
+    await pruneExpiredPdsEvents(database, { now })
+    expect((await database.getPdsEventSeqBounds()).newest).toBe(newest.seq)
+
+    const source = new ManualEventSource()
+    const { transport, frames, closed } = createMockTransport()
+    const subscriber = createPdsFirehoseSubscriber({
+      database,
+      domain: domainA,
+      cursor: newest.seq,
+      source,
+      transport
+    })
+
+    await subscriber.start()
+    expect(closed).toHaveLength(0)
+    expect(frames).toHaveLength(0)
+
+    const live = await appendIdentityEvent(didA, 'live.alpha.example')
+    source.emit()
+    await flush()
+
+    expect(frames).toHaveLength(1)
+    expect(frames[0].body).toMatchObject({ seq: live.seq, did: didA })
+
+    subscriber.stop()
   })
 
   it('backfills in pages then transitions to live with a wake-up mid-page without gaps or duplicates', async () => {

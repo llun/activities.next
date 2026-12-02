@@ -157,6 +157,26 @@ export const formatPdsAccountEvent = ({
 }
 
 /**
+ * Formats a sync-1.1 `#sync` event payload as strict ATProto DAG-CBOR. `blocks`
+ * is the CAR whose root is the commit CID and which contains the signed commit
+ * block, as the reference PDS's `formatSeqSyncEvt` builds it.
+ */
+export const formatPdsSyncEvent = ({
+  did,
+  rev,
+  blocks,
+  time = new Date().toISOString()
+}: {
+  did: string
+  rev: string
+  blocks: Uint8Array
+  time?: string
+}): Uint8Array => {
+  const payload: LexMap = { did, blocks, rev, time }
+  return cborEncode(payload)
+}
+
+/**
  * Decodes a stored `pds_events` row into a typed sync-1.1 event with its
  * assigned sequence number and ISO timestamp.
  */

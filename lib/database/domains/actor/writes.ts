@@ -39,6 +39,7 @@ import {
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { forUpdate } from '@/lib/database/kysely/dialect'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
+import type { PdsAccountEventStatus } from '@/lib/services/pds/accountEvents'
 import type {
   NotificationPolicy,
   UpdateNotificationPolicyParams
@@ -754,13 +755,20 @@ export const deleteActor = async (
 }
 
 // Sets the deletion columns and re-indexes the actor, whose search document
-// leaves the index while a deletion is pending.
+// leaves the index while a deletion is pending. A scheduled or cancelled
+// deletion also announces the actor's hosted repo to relays, in the same
+// transaction as the status write.
 const setDeletionState = (
   db: Db,
   actorId: string,
   values: {
     deletionStatus: 'scheduled' | 'deleting' | null
     deletionScheduledAt?: Date | null
+  },
+  pdsAccountEvent?: {
+    active: boolean
+    status?: PdsAccountEventStatus
+    requireEffectiveActive?: boolean
   }
 ) =>
   inTransaction(db, async (trx) => {
@@ -770,25 +778,42 @@ const setDeletionState = (
       .where('id', '=', actorId)
       .execute()
     await indexActorSearchDocument(trx, { id: actorId })
+    if (pdsAccountEvent) {
+      // Loaded on use: a static import would close an import cycle through
+      // the PDS queries back to this module.
+      const { appendPdsAccountStatusEvent } =
+        await import('@/lib/services/pds/accountEvents')
+      await appendPdsAccountStatusEvent(trx, { actorId, ...pdsAccountEvent })
+    }
   })
 
 export const scheduleActorDeletion = (
   db: Db,
   { actorId, scheduledAt }: ScheduleActorDeletionParams
 ): Promise<void> =>
-  setDeletionState(db, actorId, {
-    deletionStatus: 'scheduled',
-    deletionScheduledAt: scheduledAt
-  })
+  setDeletionState(
+    db,
+    actorId,
+    {
+      deletionStatus: 'scheduled',
+      deletionScheduledAt: scheduledAt
+    },
+    { active: false, status: 'deactivated' }
+  )
 
 export const cancelActorDeletion = (
   db: Db,
   { actorId }: CancelActorDeletionParams
 ): Promise<void> =>
-  setDeletionState(db, actorId, {
-    deletionStatus: null,
-    deletionScheduledAt: null
-  })
+  setDeletionState(
+    db,
+    actorId,
+    {
+      deletionStatus: null,
+      deletionScheduledAt: null
+    },
+    { active: true, requireEffectiveActive: true }
+  )
 
 export const startActorDeletion = (
   db: Db,

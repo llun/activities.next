@@ -396,6 +396,11 @@ export interface PdsDatabase {
     status: PdsRepoStatus
     /** Also deletes the DID's app sessions, or its app passwords too, atomically. */
     revokeCredentials?: 'sessions' | 'all'
+    /**
+     * Sequenced in the same transaction, when a row was updated (a missing
+     * repo or a tombstone appends none; the same status still counts).
+     */
+    events?: Omit<AppendPdsEventParams, 'did'>[]
   }): Promise<boolean>
 
   getPdsPreferences(

@@ -11,6 +11,7 @@ import {
 } from '@/lib/database/testUtils'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CounterKey } from '@/lib/database/utils/counter'
+import { decodePdsEvent } from '@/lib/services/pds/events'
 import { listTimelineKey } from '@/lib/services/timelines/types'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { type StatusPoll } from '@/lib/types/domain/status'
@@ -120,6 +121,118 @@ describe('ActorDatabase deletion', () => {
         await database.startActorDeletion({ actorId })
         const status = await database.getActorDeletionStatus({ id: actorId })
         expect(status?.status).toEqual('deleting')
+      })
+    })
+
+    describe('hosted repo account events', () => {
+      const createHostedActor = async (prefix: string) => {
+        const suffix = crypto.randomUUID().slice(0, 8)
+        const username = `${prefix}-${suffix}`
+        const actorId = `https://${TEST_DOMAIN}/users/${username}`
+        await database.createAccount({
+          email: `${username}@${TEST_DOMAIN}`,
+          username,
+          passwordHash: TEST_PASSWORD_HASH,
+          domain: TEST_DOMAIN,
+          privateKey: `privateKey-${suffix}`,
+          publicKey: `publicKey-${suffix}`
+        })
+        const did = `did:web:${username}.pds.${TEST_DOMAIN}`
+        await database.createPdsRepo({
+          did,
+          actorId,
+          domain: TEST_DOMAIN,
+          signingKey: `v1:key-${suffix}`,
+          signingKeyDid: `did:key:zQ3sh${suffix}`
+        })
+        return { actorId, did }
+      }
+
+      it('announces a scheduled deletion as #account active false deactivated', async () => {
+        const { actorId, did } = await createHostedActor('schedule-hosted')
+
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+
+        const events = (await database.listPdsEvents({ did })).map(
+          decodePdsEvent
+        )
+        expect(events).toHaveLength(1)
+        expect(events[0]).toMatchObject({
+          type: 'account',
+          did,
+          active: false,
+          status: 'deactivated'
+        })
+      })
+
+      it('keeps a taken-down repo announced as taken down when its deletion is scheduled', async () => {
+        const { actorId, did } = await createHostedActor('schedule-takendown')
+        await database.updatePdsRepoStatus({ did, status: 'takendown' })
+
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+
+        const events = (await database.listPdsEvents({ did })).map(
+          decodePdsEvent
+        )
+        expect(events.at(-1)).toMatchObject({
+          type: 'account',
+          did,
+          active: false,
+          status: 'takendown'
+        })
+      })
+
+      it('announces a cancelled deletion as #account active true', async () => {
+        const { actorId, did } = await createHostedActor('cancel-hosted')
+
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+        await database.cancelActorDeletion({ actorId })
+
+        const events = (await database.listPdsEvents({ did })).map(
+          decodePdsEvent
+        )
+        expect(events.map((event) => event.type)).toEqual([
+          'account',
+          'account'
+        ])
+        expect(events[1]).toMatchObject({
+          type: 'account',
+          did,
+          active: true
+        })
+      })
+
+      it('does not announce active when the repo is still turned off', async () => {
+        const { actorId, did } = await createHostedActor('cancel-off-hosted')
+
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+        await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+        await database.cancelActorDeletion({ actorId })
+
+        const events = (await database.listPdsEvents({ did })).map(
+          decodePdsEvent
+        )
+        expect(
+          events.filter((event) => event.type === 'account' && event.active)
+        ).toEqual([])
+      })
+
+      it('appends no event for an actor with no hosted repo', async () => {
+        const suffix = crypto.randomUUID().slice(0, 8)
+        const username = `no-repo-${suffix}`
+        const actorId = `https://${TEST_DOMAIN}/users/${username}`
+        await database.createAccount({
+          email: `${username}@${TEST_DOMAIN}`,
+          username,
+          passwordHash: TEST_PASSWORD_HASH,
+          domain: TEST_DOMAIN,
+          privateKey: `privateKey-${suffix}`,
+          publicKey: `publicKey-${suffix}`
+        })
+
+        const before = (await database.getPdsEventSeqBounds()).newest
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+        expect((await database.getPdsEventSeqBounds()).newest).toBe(before)
       })
     })
 

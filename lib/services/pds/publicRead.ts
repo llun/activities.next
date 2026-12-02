@@ -183,6 +183,7 @@ const requireDatabase = (isHead: boolean): Database | Response => {
 }
 
 const getRateLimitBucket = (nsid: string): PdsRateLimitBucket | null => {
+  if (nsid === 'com.atproto.sync.getRepo') return 'getRepo'
   if (nsid === 'com.atproto.sync.getBlob') return 'blob'
   if (nsid.startsWith('com.atproto.sync.')) return 'sync'
   if (nsid.startsWith('com.atproto.repo.')) return 'repo'
