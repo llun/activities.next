@@ -1,0 +1,75 @@
+lib/services/pds/accounts.ts
+  s_3c5ce75a7f4f0b::t_b5f007d234f1c2 1061
+  s_3c5ce75a7f4f0b::t_c035a47a4d2842 95
+  s_3c5ce75a7f4f0b::t_a3b574d354184d 1039,1051
+  s_3c5ce75a7f4f0b::t_3ee35d4b27231a 275,1044-1050,1052-1060,1062-1065
+  s_3c5ce75a7f4f0b::t_9ffc277aef7416 215-217,221-222,241,270-271,276-278,290-291,294-299,620-625,776-783
+app/api/well-known/atproto-did/route.test.ts
+  s_3c5ce75a7f4f0b::t_51f74a3368fc76 8,270-317
+lib/services/pds/dispatch.test.ts
+  s_3c5ce75a7f4f0b::t_a41fc8e03c19cf 25-26
+lib/services/pds/accountXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_8076cb7e630e44 8-11,105-106,132,523-524,549-562,577-591,595,597,601-630,632-634,636-647,649-657,659-674,683-686
+  s_3c5ce75a7f4f0b::t_c2ba4cc7445a6d 592-594,596,598-600,631,635
+  s_3c5ce75a7f4f0b::t_cee3ed1eed3ec5 648,658
+  s_3c5ce75a7f4f0b::t_ae6929096de708 724-775,1059
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_07928018425afc 1531
+  s_3c5ce75a7f4f0b::t_6d0e65c4a0b6f7 1535
+  s_3c5ce75a7f4f0b::t_89daa8d272fa77 1537
+docs/setup.md
+  s_3c5ce75a7f4f0b::t_95de61c8daea0f 478,482,486
+  s_3c5ce75a7f4f0b::t_f7cc39ce2d38d1 479-481,483-485
+lib/services/pds/dispatch.ts
+  s_3c5ce75a7f4f0b::t_a4c7a861540ace 36-37,40,132
+lib/services/pds/pdsProcessGrants.test.ts
+  s_3c5ce75a7f4f0b::t_7e03ceed4aadc0 19,30,128-151,202-206,219,260
+  s_3c5ce75a7f4f0b::t_c2ba4cc7445a6d 250-259,261
+  s_3c5ce75a7f4f0b::t_b869758ddc94a3 1-18,20-29,31-109,111-127,152-201,207-218,220-249,262-306
+  s_3c5ce75a7f4f0b::t_c9c31398233c8b 110
+lib/services/pds/rateLimit.ts
+  s_3c5ce75a7f4f0b::t_5c582b0f472143 30-36,81-98
+  s_3c5ce75a7f4f0b::t_12a99e021fe87f 99-100
+lib/services/pds/reservedHandles.test.ts
+  s_3c5ce75a7f4f0b::t_68fb6c725a194c 1-47
+lib/services/pds/accountXrpc.ts
+  s_3c5ce75a7f4f0b::t_5cbbb40c4433fa 3,5,11,14-18,246-248,251-252,267-269,271-278,294-295,297-299,308
+  s_3c5ce75a7f4f0b::t_a4c7a861540ace 245,254-261,301,311-314
+  s_3c5ce75a7f4f0b::t_c2ba4cc7445a6d 249-250
+  s_3c5ce75a7f4f0b::t_b3b5a7e913f1d4 291-293
+lib/services/pds/serviceProxy.ts
+  s_3c5ce75a7f4f0b::t_5c582b0f472143 314,333-334,349
+lib/services/pds/host.ts
+  s_3c5ce75a7f4f0b::t_426c372a26b4bc 9,203-214,235-239,241-243,268-309
+  s_3c5ce75a7f4f0b::t_e919b33100d197 310
+lib/services/pds/accounts.test.ts
+  s_3c5ce75a7f4f0b::t_2f619582ea0b58 1700-1704
+  s_3c5ce75a7f4f0b::t_1b73cae37cfd50 195-197,1659-1674,1709-1769
+  s_3c5ce75a7f4f0b::t_a5026fe22b47cd 198-201,1058-1082,1675-1699,1705-1708
+  s_3c5ce75a7f4f0b::t_b13ef31c2c3169 1770-1771
+lib/services/pds/reservedHandles.ts
+  s_3c5ce75a7f4f0b::t_b6228275578db1 46,891,1078
+  s_3c5ce75a7f4f0b::t_490adde9c6883c 1-45,47-890,892-1077,1079-1105
+app/xrpc/[[...nsid]]/route.test.ts
+  s_3c5ce75a7f4f0b::t_a2fcc15e887d5d 1869-1898
+  s_3c5ce75a7f4f0b::t_95625a0a39aeba 1899-1900
+app/api/well-known/atproto-did/route.ts
+  s_3c5ce75a7f4f0b::t_2c1b723d2a35bf 14,20-24,27-28,32-34,97-102
+  s_3c5ce75a7f4f0b::t_20f23061e0113e 11,82-83,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e11f101c9de84c1f7f4c61d23941d9b657d4a0a",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
