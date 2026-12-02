@@ -1,0 +1,58 @@
+lib/services/pds/reservedHandles.ts
+  s_3c5ce75a7f4f0b::t_11a19052e0eefc 32
+  s_3c5ce75a7f4f0b::t_69a694c500b911 1102
+  s_3c5ce75a7f4f0b::t_d5d0fcd5925742 33
+lib/services/pds/host.test.ts
+  s_3c5ce75a7f4f0b::t_77605f734a485a 14-15,838,845,855-862,894,898-913
+  s_3c5ce75a7f4f0b::t_e5ac8297f0dd10 1
+  s_3c5ce75a7f4f0b::t_7cf7e0e295daa5 914
+lib/services/pds/pdsProcessGrants.test.ts
+  s_3c5ce75a7f4f0b::t_04999cd65d7044 45-46,52-56,59-69,239-245,295-302,330
+lib/services/pds/accountXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_45e48f47ffa36b 28,597-600
+  s_3c5ce75a7f4f0b::t_b1147890de91af 6,526,551,555,559-562,633-636,647,654,661-737,766-814
+  s_3c5ce75a7f4f0b::t_bb6ba35cb0f67b 815
+lib/services/pds/accounts.ts
+  s_3c5ce75a7f4f0b::t_11a19052e0eefc 64-68
+  s_3c5ce75a7f4f0b::t_1636f136b01b7c 1074-1083
+  s_3c5ce75a7f4f0b::t_69a694c500b911 233-235,246,1055-1056
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_0fbfb8a8aee37e 1535
+  s_3c5ce75a7f4f0b::t_8a2462e1a5977c 1537
+app/api/well-known/atproto-did/route.ts
+  s_3c5ce75a7f4f0b::t_107bcddf91f2c5 3,8,10-11,37-39,41-47,52-60,67,69-70
+lib/services/pds/accounts.test.ts
+  s_3c5ce75a7f4f0b::t_390a68db307e53 201-203,205,1715-1718,1720-1767,1788-1810
+  s_3c5ce75a7f4f0b::t_ee09d74dd7adac 204,1768-1787
+  s_3c5ce75a7f4f0b::t_1bc95be604da63 1719
+  s_3c5ce75a7f4f0b::t_6fb1f9fae0372e 1811
+lib/services/pds/accountXrpc.ts
+  s_3c5ce75a7f4f0b::t_6cb38e8fee510c 286-289
+  s_3c5ce75a7f4f0b::t_5719f896a006e0 3,10,244-252,254-258,271-279,282-285,290-292
+docs/setup.md
+  s_3c5ce75a7f4f0b::t_8a2462e1a5977c 486
+lib/services/pds/hostedOwnerShapes.test.ts
+  s_3c5ce75a7f4f0b::t_971d82d82a9483 29-39
+app/api/well-known/atproto-did/route.test.ts
+  s_3c5ce75a7f4f0b::t_d482872a9b9f3f 271-284
+lib/services/pds/host.ts
+  s_3c5ce75a7f4f0b::t_4e784f98cdf5ea 11-13,29,35,207-210,215,217,223-224,234,237,258-270,272-274,276-287,289-297,299
+  s_3c5ce75a7f4f0b::t_8a21de7a3ac158 225-227
+  s_3c5ce75a7f4f0b::t_0bb2311b60c26c 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57662dff55e0d8919172e0786675dcbd0c20684e",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
