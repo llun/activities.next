@@ -422,7 +422,7 @@ Limits per account (media storage and the 24-hour clean-up apply to the website'
 - Media storage: 10 GiB of blobs in all, of which at most 1 GiB may be uploads no post uses yet. An upload past either is refused.
 - An upload no record uses is private (never served) and is deleted with its file after 24 hours by the retention sweep that also prunes old firehose events.
 - No writes are accepted while a move out is under way or after it.
-- An upload token the app got for the video service (`getServiceAuth`) keeps working until it expires, at most 30 minutes, even if the app password that asked for it is revoked first, as on Bluesky's own PDS.
+- An upload token the app got for the video service (`getServiceAuth`) keeps working until it expires, at most an hour, even if the app password that asked for it is revoked first, as on Bluesky's own PDS.
 
 The profile's display name, bio, avatar and banner still follow the fediverse profile: a profile edit on the website replaces those four fields of the Bluesky profile and keeps everything else the app set (pinned post, pronouns, website, labels).
 

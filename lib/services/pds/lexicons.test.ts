@@ -311,4 +311,93 @@ describe('validatePdsRecord', () => {
       })
     )
   })
+
+  it('takes a video alt text of any length, as the app sends', () => {
+    const video = {
+      $type: 'blob',
+      ref: { $link: CID },
+      mimeType: 'video/mp4',
+      size: 1000
+    }
+    const withAlt = (alt: unknown) =>
+      check({
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: { $type: 'app.bsky.embed.video', video, alt }
+      })
+
+    expect(withAlt('a'.repeat(2000))()).toBe('valid')
+    expect(withAlt('a'.repeat(5000))()).toBe('valid')
+    expect(withAlt(42)).toThrow(
+      expect.objectContaining({ code: 'InvalidRecord' })
+    )
+  })
+
+  it('checks gallery embeds: 20 images, their blobs and aspect ratios', () => {
+    const blob = (mimeType = 'image/jpeg', size = 1000) => ({
+      $type: 'blob',
+      ref: { $link: CID },
+      mimeType,
+      size
+    })
+    const image = (overrides: Record<string, unknown> = {}) => ({
+      $type: 'app.bsky.embed.gallery#image',
+      image: blob(),
+      alt: '',
+      aspectRatio: { width: 1, height: 1 },
+      ...overrides
+    })
+    const gallery = (items: unknown[]) =>
+      check({
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: { $type: 'app.bsky.embed.gallery', items }
+      })
+    const quoted = (media: Record<string, unknown>) =>
+      check({
+        $type: POST,
+        text: 'x',
+        createdAt,
+        embed: {
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: {
+            record: { uri: 'at://did:plc:bob/app.bsky.feed.post/3k', cid: CID }
+          },
+          media
+        }
+      })
+
+    expect(gallery(Array.from({ length: 20 }, () => image()))()).toBe('valid')
+    // Counted before any item is checked: an oversized list of invalid
+    // items is refused for its length, not item by item.
+    expect(gallery(Array.from({ length: 50_000 }, () => ({})))).toThrow(/20/)
+    expect(gallery(Array.from({ length: 21 }, () => image()))).toThrow(
+      expect.objectContaining({ code: 'InvalidRecord' })
+    )
+    expect(gallery([image({ image: blob('image/jpeg', 2_000_001) })])).toThrow(
+      expect.objectContaining({ code: 'InvalidRecord' })
+    )
+    expect(gallery([image({ image: blob('video/mp4', 1000) })])).toThrow(
+      expect.objectContaining({ code: 'InvalidRecord' })
+    )
+    expect(gallery([image({ aspectRatio: undefined })])).toThrow(
+      expect.objectContaining({ code: 'InvalidRecord' })
+    )
+    // An unknown item type passes, as lexicon unions are open.
+    expect(
+      gallery([{ $type: 'com.example.gallery#item', whatever: 1 }])()
+    ).toBe('valid')
+
+    expect(
+      quoted({ $type: 'app.bsky.embed.gallery', items: [image()] })()
+    ).toBe('valid')
+    expect(
+      quoted({
+        $type: 'app.bsky.embed.gallery',
+        items: [image({ image: blob('image/jpeg', 2_000_001) })]
+      })
+    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+  })
 })

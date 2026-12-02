@@ -32,6 +32,7 @@ import {
   consumePdsBlobUploadRateLimit,
   consumePdsServiceAuthClientLimit,
   consumePdsServiceAuthJti,
+  consumePdsServiceAuthUploadAttempt,
   consumePdsWriteRateLimit,
   isPdsServiceAuthJtiUsed
 } from './rateLimit'
@@ -67,8 +68,8 @@ import {
 // own repo only, lexicon validation and per-account write limits.
 
 const UPLOAD_BLOB_NSID = 'com.atproto.repo.uploadBlob'
-// getServiceAuth issues an uploadBlob token to this PDS for up to 30 minutes.
-const UPLOAD_SERVICE_AUTH_MAX_SECONDS = 30 * 60
+// getServiceAuth issues an uploadBlob token to this PDS for up to an hour.
+const UPLOAD_SERVICE_AUTH_MAX_SECONDS = 60 * 60
 
 const Nsid = z
   .string()
@@ -383,7 +384,7 @@ const invalidServiceToken = (message: string) =>
 // the free checks (`parseServiceAuthToken`) and spent the client limiter; this
 // checks the signature against the repo's stored public key (never a DID
 // document, never the private key), then the account's live state. The jti
-// is spent later, just before the body is read.
+// is spent later, after the blob is stored.
 const authenticateServiceUpload = async (
   database: Database,
   parsed: ParsedServiceAuthToken,
@@ -469,6 +470,14 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     ) {
       throw invalidServiceToken('Service token was already used')
     }
+    // A failed upload leaves the token usable, but only for a few tries,
+    // spent before it reserves bytes or the account's upload limits.
+    if (
+      serviceClaims &&
+      !(await consumePdsServiceAuthUploadAttempt(database, serviceClaims))
+    ) {
+      throw invalidServiceToken('Service token was tried too many times')
+    }
     const mimeType = req.headers.get('content-type')
     if (!mimeType) return invalidRequest('Content-Type is required')
     await refuseWhileMoving(database, did)
@@ -493,17 +502,20 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     if (!limit.allowed) {
       return xrpcRateLimitExceededResponse(limit.retryAfterSeconds)
     }
-    // Spent only now, so a token refused above can be sent again.
+    // At most what the request declared: a longer body is refused.
+    const bytes = await readPdsRequestBody(req, declaredBytes)
+    if (!bytes) return blobTooLarge()
+    const blob = await uploadPdsBlob(database, { did, bytes, mimeType })
+    // Spent only after the blob is stored, so a dropped connection or a
+    // storage failure leaves the token usable for the video service's retry.
+    // Two racing uploads with one token: the loser's staged blob is unused and
+    // the retention sweep removes it.
     if (
       serviceClaims &&
       !(await consumePdsServiceAuthJti(database, serviceClaims))
     ) {
       throw invalidServiceToken('Service token was already used')
     }
-    // At most what the request declared: a longer body is refused.
-    const bytes = await readPdsRequestBody(req, declaredBytes)
-    if (!bytes) return blobTooLarge()
-    const blob = await uploadPdsBlob(database, { did, bytes, mimeType })
     return xrpcJsonResponse({
       blob: {
         $type: 'blob',

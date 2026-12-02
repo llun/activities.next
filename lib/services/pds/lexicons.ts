@@ -168,8 +168,26 @@ const embedVideo = z.looseObject({
     .array(z.looseObject({ lang: language, file: blob(['text/vtt'], 20_000) }))
     .max(20)
     .optional(),
-  alt: text({ maxLength: 10_000, maxGraphemes: 1000 }).optional(),
+  alt: z.string().optional(),
   aspectRatio: aspectRatio.optional()
+})
+
+const embedGallery = z.looseObject({
+  // The count is checked before any item, so an oversized list costs nothing.
+  items: z
+    .array(z.unknown())
+    .max(20)
+    .pipe(
+      z.array(
+        openUnion({
+          'app.bsky.embed.gallery#image': z.looseObject({
+            image: blob(['image/*'], 2_000_000),
+            alt: z.string(),
+            aspectRatio
+          })
+        })
+      )
+    )
 })
 
 const embedExternal = z.looseObject({
@@ -186,6 +204,7 @@ const embedRecord = z.looseObject({ record: strongRef })
 const media = {
   'app.bsky.embed.images': embedImages,
   'app.bsky.embed.video': embedVideo,
+  'app.bsky.embed.gallery': embedGallery,
   'app.bsky.embed.external': embedExternal
 }
 

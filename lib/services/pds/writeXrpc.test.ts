@@ -15,7 +15,9 @@ import { createAppPassword } from './appPasswords'
 import { readPdsBlob } from './blobs'
 import type { PdsXrpcHandler } from './dispatch'
 import {
+  PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS,
   consumePdsBlobUploadRateLimit,
+  consumePdsServiceAuthJti,
   consumePdsWriteRateLimit
 } from './rateLimit'
 import { getPdsRecordValue } from './reads'
@@ -105,6 +107,10 @@ const imageEmbed = (blob: unknown) => ({
     images: [{ alt: 'a picture', image: blob }]
   }
 })
+
+// The jti of a service-auth token, from its payload.
+const decodeJti = (token: string): string =>
+  JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).jti
 
 describe('PDS write XRPC handlers', () => {
   const testDb = createTestDatabase()
@@ -699,6 +705,49 @@ describe('PDS write XRPC handlers', () => {
       })
       expect(ok.status).toBe(200)
     })
+
+    it('checks every blob a gallery names, as it does an image', async () => {
+      const { did, token } = await signIn('blob-gallery')
+      const uploaded = await upload(token, bytesOf(100, 1))
+      expect(uploaded.status).toBe(200)
+      const phantom = {
+        $type: 'blob',
+        ref: { $link: (await cidForRawBytes(bytesOf(100, 2))).toString() },
+        mimeType: 'image/png',
+        size: 100
+      }
+      const gallery = (blob: unknown) => ({
+        embed: {
+          $type: 'app.bsky.embed.gallery',
+          items: [
+            {
+              $type: 'app.bsky.embed.gallery#image',
+              image: blob,
+              alt: '',
+              aspectRatio: { width: 1, height: 1 }
+            }
+          ]
+        }
+      })
+
+      const refused = await createRecord(token, {
+        repo: did,
+        collection: POST,
+        record: post('gallery', gallery(phantom))
+      })
+      expect(refused.status).toBe(400)
+      expect(refused.body).toEqual({
+        error: 'InvalidRequest',
+        message: `Could not find blob: ${phantom.ref.$link}`
+      })
+
+      const ok = await createRecord(token, {
+        repo: did,
+        collection: POST,
+        record: post('gallery', gallery(uploaded.body.blob))
+      })
+      expect(ok.status).toBe(200)
+    })
   })
 
   describe('lifecycle', () => {
@@ -884,6 +933,97 @@ describe('PDS write XRPC handlers', () => {
         expect(replay.body.error).toBe('InvalidToken')
       })
 
+      it('accepts a token whose exp is 1,800 s plus a clock skew ahead', async () => {
+        const account = await hosted('service-skew')
+        const now = Math.floor(Date.now() / 1000)
+        const token = await serviceToken(account, { exp: now + 1800 + 30 })
+        const res = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(res.status).toBe(200)
+      })
+
+      it('keeps a token usable after a body read failure', async () => {
+        const account = await hosted('service-body-retry')
+        const now = Math.floor(Date.now() / 1000)
+        const token = await serviceToken(account, { exp: now + 25 * 60 })
+        const tooLong = await upload(
+          token,
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytesOf(20, 1))
+              controller.close()
+            }
+          }),
+          { 'content-type': 'video/mp4', 'content-length': '10' }
+        )
+        expect(tooLong.status).toBe(413)
+        const retried = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(retried.status).toBe(200)
+      })
+
+      it('lets one token try at most five uploads, failed ones included', async () => {
+        const account = await hosted('service-attempt-cap')
+        const now = Math.floor(Date.now() / 1000)
+        const token = await serviceToken(account, { exp: now + 25 * 60 })
+        for (let i = 0; i < PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS; i += 1) {
+          const tooLong = await upload(token, bytesOf(20, 1), {
+            'content-type': 'video/mp4',
+            'content-length': '10'
+          })
+          expect(tooLong.status).toBe(413)
+        }
+        const sixth = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(sixth.status).toBe(401)
+        expect(sixth.body.error).toBe('InvalidToken')
+      })
+
+      it('keeps a spent token spent after its exp, for any upload still open', async () => {
+        const account = await hosted('service-spent-past-exp')
+        const now = Math.floor(Date.now() / 1000)
+        const exp = now + 60
+        const token = await serviceToken(account, { exp })
+        const first = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(first.status).toBe(200)
+        // An upload accepted before exp that finishes two minutes after it.
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime((exp + 120) * 1000)
+        const claims = { iss: account.did, jti: decodeJti(token), exp }
+        expect(await consumePdsServiceAuthJti(database, claims)).toBe(false)
+        vi.useRealTimers()
+      })
+
+      it('keeps a token usable after a storage failure and refuses it once spent', async () => {
+        const account = await hosted('service-storage-retry')
+        const now = Math.floor(Date.now() / 1000)
+        const token = await serviceToken(account, { exp: now + 25 * 60 })
+        const create = vi
+          .spyOn(database, 'createPdsBlob')
+          .mockRejectedValueOnce(new Error('storage down'))
+        const failed = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(failed.status).toBe(500)
+        create.mockRestore()
+
+        const retried = await upload(token, bytesOf(20, 1), {
+          'content-type': 'video/mp4'
+        })
+        expect(retried.status).toBe(200)
+
+        const replay = await upload(token, bytesOf(20, 2), {
+          'content-type': 'video/mp4'
+        })
+        expect(replay.status).toBe(401)
+        expect(replay.body.error).toBe('InvalidToken')
+      })
+
       it('refuses tokens with the wrong claims, issuer or signature', async () => {
         const account = await hosted('service-bad')
         const now = Math.floor(Date.now() / 1000)
@@ -898,7 +1038,7 @@ describe('PDS write XRPC handlers', () => {
             now: (now - 120) * 1000,
             exp: now - 60
           }),
-          await serviceToken(account, { exp: now + 31 * 60 }),
+          await serviceToken(account, { exp: now + 61 * 60 }),
           await serviceToken(account, { now: (now + 120) * 1000 }),
           await serviceToken(elsewhere),
           await serviceToken(account, {

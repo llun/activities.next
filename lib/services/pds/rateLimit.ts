@@ -400,7 +400,31 @@ export const consumePdsServiceAuthJti = async (
     key: serviceAuthJtiKey({ iss, jti }),
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: 1,
-    // Past exp by the clock skew allowed, so no accepted token outlives its row.
+    // An hour past exp: the jti is spent after the body is read, so a request
+    // accepted before exp can still be open long after it, and an expired row
+    // would let a second upload spend the same token.
+    windowMs: Math.max(0, exp * 1000 - Date.now()) + 60 * 60_000
+  })
+  return result.allowed
+}
+
+/** The most upload attempts one service-auth token may make. */
+export const PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS = 5
+
+/**
+ * Spends one of a service-auth token's upload attempts. The jti is spent only
+ * once a blob is stored (so the video service can retry a failed upload), so
+ * without this one token could repeat failing uploads and use up the
+ * account's upload limits and in-flight bytes until it expires.
+ */
+export const consumePdsServiceAuthUploadAttempt = async (
+  database: Database,
+  { iss, jti, exp }: { iss: string; jti: string; exp: number }
+): Promise<boolean> => {
+  const result = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-jti-tries:${digestClientKey(`${iss} ${jti}`)}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS,
     windowMs: Math.max(0, exp * 1000 - Date.now()) + 60_000
   })
   return result.allowed

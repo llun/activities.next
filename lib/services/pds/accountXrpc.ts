@@ -36,7 +36,9 @@ export const PDS_PREFERENCES_MAX_ITEMS = 200
 export const PDS_PREFERENCES_MAX_BYTES = 256 * 1024
 
 const SERVICE_AUTH_MAX_SECONDS = 60
-const VIDEO_UPLOAD_SERVICE_AUTH_MAX_SECONDS = 30 * 60
+// The app asks for an upload token with `exp` = its own clock + 1,800 s, so a
+// device a few seconds ahead needs the hour the reference PDS allows.
+const VIDEO_UPLOAD_SERVICE_AUTH_MAX_SECONDS = 60 * 60
 const UPLOAD_BLOB_NSID = 'com.atproto.repo.uploadBlob'
 
 // Methods a service-auth token may never be bound to: they act on the account
@@ -280,7 +282,7 @@ export const handleResolveHandle: PdsXrpcHandler = (context) =>
  * `com.atproto.server.getServiceAuth`: a token from the account to one of the
  * configured services (AppView, chat for a privileged app password,
  * moderation, video) or, for `uploadBlob` only, this PDS itself; always bound
- * to a method, for at most 60 seconds, or 30 minutes for a video upload
+ * to a method, for at most 60 seconds, or an hour for a video upload
  * (`uploadBlob` for the video service or this PDS).
  */
 export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
