@@ -5,7 +5,7 @@ import { getDatabase } from '@/lib/database'
 import { isServedDomainSnapshotFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { headerHost } from '@/lib/services/guards/headerHost'
 
-import { GET } from './route'
+import { GET, OPTIONS } from './route'
 
 vi.mock('@/lib/database', () => ({ getDatabase: vi.fn() }))
 vi.mock('@/lib/services/guards/headerHost', () => ({ headerHost: vi.fn() }))
@@ -266,5 +266,53 @@ describe('GET /.well-known/atproto-did', () => {
     expect(response.status).toBe(404)
     expect(getPdsRepoByHandle).not.toHaveBeenCalled()
     expect(getBlueskyAccountByInstanceHandle).not.toHaveBeenCalled()
+  })
+
+  it('answers any origin with Access-Control-Allow-Origin *, on a DID and on 404', async () => {
+    requestHost = subdomainHandle.handle
+    getPdsRepoByHandle.mockResolvedValue(hostedRepo(subdomainHandle.handle))
+    const found = await call()
+    expect(found.status).toBe(200)
+    expect(found.headers.get('Access-Control-Allow-Origin')).toBe('*')
+
+    getPdsRepoByHandle.mockResolvedValue(null)
+    const missing = await call()
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get('Access-Control-Allow-Origin')).toBe('*')
+  })
+
+  it('answers the CORS preflight with 204 and the requested headers', async () => {
+    const response = await OPTIONS(
+      new NextRequest(`https://${requestHost}/.well-known/atproto-did`, {
+        method: 'OPTIONS',
+        headers: {
+          host: requestHost,
+          origin: 'https://app.example',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'x-custom'
+        }
+      }),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(204)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(response.headers.get('Access-Control-Allow-Methods')).toBe(
+      'GET, HEAD, OPTIONS'
+    )
+    expect(response.headers.get('Access-Control-Allow-Headers')).toContain(
+      'x-custom'
+    )
+    expect(response.headers.get('Access-Control-Max-Age')).toBe('86400')
+    expect(getDatabase).not.toHaveBeenCalled()
+  })
+
+  it('still answers an existing holder of a reserved <name>.<PDS host> handle', async () => {
+    requestHost = 'admin.pds.social.example'
+    getPdsRepoByHandle.mockResolvedValue(hostedRepo(requestHost))
+
+    const response = await call()
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('did:plc:hostedalice')
   })
 })

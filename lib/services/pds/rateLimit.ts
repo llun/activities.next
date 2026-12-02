@@ -27,6 +27,13 @@ export const PDS_SYNC_ANONYMOUS_RATE_LIMIT = 15_000
 export const PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT = 30_000
 export const PDS_REPO_READ_ANONYMOUS_RATE_LIMIT = 30_000
 
+// resolveHandle's lookups at the AppView: a smaller per-address budget spent
+// on top of the public read limit, so anonymous callers cannot turn this
+// server into an AppView client at the public-read rate.
+export const PDS_RESOLVE_HANDLE_FORWARD_LIMIT = 300
+export const PDS_RESOLVE_HANDLE_FORWARD_ANONYMOUS_LIMIT = 1_500
+export const PDS_RESOLVE_HANDLE_FORWARD_WINDOW_MS = 5 * 60_000
+
 export type PdsRateLimitBucket = 'sync' | 'blob' | 'repo' | 'getRepo'
 
 const ANONYMOUS_RATE_LIMIT_BY_BUCKET: Record<PdsRateLimitBucket, number> = {
@@ -69,6 +76,26 @@ export const getPdsClientRateLimitKey = (
     })
   }
   return getTrustedClientRateLimitKey(req)
+}
+
+/**
+ * Spends one of the request client's resolveHandle AppView lookups, keyed as
+ * the public reads are (`getPdsClientRateLimitKey`), with one shared bucket
+ * when there is no trusted client address.
+ */
+export const consumePdsResolveHandleForwardLimit = (
+  database: Database,
+  req: NextRequest | Request
+): Promise<RateLimitConsumeResult> => {
+  const clientKey = getPdsClientRateLimitKey(req)
+  return database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-resolve-forward:${clientKey ? digestClientKey(clientKey) : 'anonymous'}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey
+      ? PDS_RESOLVE_HANDLE_FORWARD_LIMIT
+      : PDS_RESOLVE_HANDLE_FORWARD_ANONYMOUS_LIMIT,
+    windowMs: PDS_RESOLVE_HANDLE_FORWARD_WINDOW_MS
+  })
 }
 
 /**

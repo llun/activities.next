@@ -475,7 +475,15 @@ docker run -p 3000:3000 \
 
 #### Production routing: the PDS gateway
 
-A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a read-only database role, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. Give that role `SELECT` on every table the public reads and the firehose read, `bluesky_profile_merges` included: a repo's status is read through it (the hosted account's owner and its merged profile), and a missing grant fails those reads. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
+A deployment can split the PDS: the PDS hostname points at a host running `node pds-server.js` with a database role that can read but write only rate limits, which serves the public reads and the firehose, while its reverse proxy (the gateway) forwards every XRPC request that writes or signs in to the web app, which has write access. Give that role `SELECT` on every table the public reads and the firehose read, `bluesky_profile_merges` included: a repo's status is read through it (the hosted account's owner and its merged profile), and a missing grant fails those reads. It also needs `SELECT, INSERT, UPDATE, DELETE` on `"rateLimit"`, where the public reads and the firehose spend their per-address limits (and expired rows are deleted as they go). `"rateLimit"` also holds the sign-in throttles and spent service-token markers, so this is the one write the role has, and the whole-table `SELECT` on `accounts` and `actors` today's queries need lets it read password hashes and actor private keys: keep its credential as secret as the web app's. For a role named `pds_reader`:
+
+```sql
+GRANT USAGE ON SCHEMA public TO pds_reader;
+GRANT SELECT ON domains, server_settings, kysely_migration, kysely_migration_lock, actors, actor_handles, accounts, counters, follows, pds_repos, pds_blocks, pds_records, pds_blobs, pds_record_blobs, pds_events, bluesky_profile_merges TO pds_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "rateLimit" TO pds_reader;
+```
+
+It needs no `pds_preferences` (the session methods that read it go to the web app), so a deployment that granted it may revoke it. On the PDS hostname the process answers `/.well-known/atproto-did` only for `<name>.<PDS hostname>` hosts; a served domain's is answered by the web app, which may read `bluesky_accounts` for it, a table this role does not need. The background sweeps the process starts like every runner (delayed actor deletion, the Bluesky Home sync) need more than these grants and fail harmlessly without them, logging an error each round; the web app runs them with its own access. The gateway sends the web app any XRPC request that carries an `Authorization` header, plus `com.atproto.server.createSession`; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
 
 Set the same `ACTIVITIES_PDS_GATEWAY_SECRET` (at least 32 characters, for example `openssl rand -hex 32`; never commit or log it) on the web app, and have the gateway, on each request it forwards:
 

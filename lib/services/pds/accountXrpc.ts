@@ -1,15 +1,21 @@
 import { isValidDid, isValidHandle, isValidNsid } from '@atproto/syntax'
 
-import { getBlueskyVideoDid } from '@/lib/config/blueskyPds'
+import { getBlueskyVideoDid, getPdsConfig } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
+import { getLocalDomainMatcher } from '@/lib/services/domains/localDomains'
 import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 
 import { pdsAuthErrorResponse, requirePdsAccessAuth } from './bearerAuth'
 import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
 import { PdsError, PdsInvalidTokenError } from './errors'
+import { isAnsweredHostedHandle, isAtOrBelowPdsHostname } from './host'
 import { withPdsRepoLock } from './lock'
 import { requireActiveHostedPrincipal } from './principal'
-import { consumePdsProxyRateLimit } from './rateLimit'
+import {
+  checkPdsSyncRateLimit,
+  consumePdsProxyRateLimit,
+  consumePdsResolveHandleForwardLimit
+} from './rateLimit'
 import { createServiceAuthToken } from './serviceAuth'
 import {
   forwardPdsXrpc,
@@ -236,20 +242,40 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
   )
 
 /**
- * `com.atproto.identity.resolveHandle`: a handle a live, active repo on this
- * server holds (any domain) answers here; any other goes to the AppView, a
- * public method that needs no service auth.
+ * `com.atproto.identity.resolveHandle`, a public read as on the reference PDS
+ * (a token is ignored) under the shared per-address public-read limit. A
+ * handle a live, active repo on this server holds answers here when
+ * `/.well-known/atproto-did` would answer it (`isAnsweredHostedHandle`). Any
+ * other name at or below a PDS hostname is `Unable to resolve handle`, never
+ * asked elsewhere; the rest, served domains included, go to the AppView (a public method: no service auth and
+ * none of the app's headers) under their own smaller per-address budget.
+ * It writes nothing but rate-limit rows, so the PDS process may serve it.
  */
-export const handleResolveHandle: PdsXrpcHandler = (context) =>
-  withSession(context, async (database, { did: sessionDid }) => {
-    const { req, isHead } = context
+export const handleResolveHandle: PdsXrpcHandler = async ({ req, isHead }) => {
+  const database = getDatabase()
+  if (!database) return xrpcInternalErrorResponse(isHead)
+  try {
+    const limit = await checkPdsSyncRateLimit(database, req, 'repo')
+    if (!limit.allowed) {
+      return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+    }
     const handle = searchParamsOf(req).get('handle')?.trim().toLowerCase()
     if (!handle || !isValidHandle(handle)) {
       return invalidRequest('Invalid handle', isHead)
     }
 
+    const config = getPdsConfig()
+    const isServedDomain = await getLocalDomainMatcher(database)
+    const servedDomain = isServedDomain(handle)
     const repo = await database.getPdsRepoByHandle({ handle })
-    if (repo) {
+    if (
+      repo &&
+      (await isAnsweredHostedHandle(
+        database,
+        { handle, actorId: repo.actorId, servedDomain },
+        config
+      ))
+    ) {
       try {
         await requireActiveHostedPrincipal(database, {
           did: repo.did,
@@ -262,21 +288,30 @@ export const handleResolveHandle: PdsXrpcHandler = (context) =>
         if (!(error instanceof PdsError)) throw error
       }
     }
-
-    const limit = await consumePdsProxyRateLimit(database, sessionDid)
-    if (!limit.allowed) {
-      return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+    // A served domain can be a linked outside account's handle, answered by
+    // the web app's atproto-did: the AppView's view of it stands.
+    if (config && isAtOrBelowPdsHostname(handle, config)) {
+      return invalidRequest('Unable to resolve handle', isHead)
     }
-    return forwardPdsXrpc({
+
+    const forward = await consumePdsResolveHandleForwardLimit(database, req)
+    if (!forward.allowed) {
+      return xrpcRateLimitExceededResponse(forward.retryAfterSeconds, isHead)
+    }
+    return await forwardPdsXrpc({
       req,
       origin: getPdsAppViewService().origin,
       nsid: 'com.atproto.identity.resolveHandle',
       method: 'GET',
       search: `?${new URLSearchParams({ handle })}`,
       outside: false,
+      appHeaders: false,
       isHead
     })
-  })
+  } catch (error) {
+    return xrpcErrorFromThrown(error, isHead)
+  }
+}
 
 /**
  * `com.atproto.server.getServiceAuth`: a token from the account to one of the

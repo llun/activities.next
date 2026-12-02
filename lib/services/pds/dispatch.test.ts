@@ -22,7 +22,8 @@ const PUBLIC_READ_NSIDS = [
   'com.atproto.sync.getRepoStatus',
   'com.atproto.sync.listRepos',
   'com.atproto.sync.listBlobs',
-  'com.atproto.sync.getBlob'
+  'com.atproto.sync.getBlob',
+  'com.atproto.identity.resolveHandle'
 ]
 
 const SESSION_METHODS: Array<[PdsXrpcHttpMethod, string]> = [
@@ -42,7 +43,6 @@ const SERVED_METHODS: Array<[PdsXrpcHttpMethod, string, PdsXrpcCategory]> = [
   ['POST', 'com.atproto.server.deactivateAccount', 'session'],
   ['POST', 'com.atproto.identity.updateHandle', 'session'],
   ['GET', 'com.atproto.identity.getRecommendedDidCredentials', 'session'],
-  ['GET', 'com.atproto.identity.resolveHandle', 'authed-read'],
   ['GET', 'app.bsky.actor.getPreferences', 'authed-read'],
   ['POST', 'app.bsky.actor.putPreferences', 'authed-read'],
   ['POST', 'com.atproto.moderation.createReport', 'proxy'],

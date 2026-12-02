@@ -33,11 +33,11 @@ import {
 /**
  * What a dispatched method may do, and therefore what gates it:
  *
- * - `public-read`: anonymous reads a relay, AppView or client makes today.
+ * - `public-read`: anonymous reads a relay, AppView or client makes today,
+ *   `identity.resolveHandle` among them.
  * - `session`: sign-in and session management (`com.atproto.server.*`).
  * - `authed-read`: session-only methods served locally
- *   (`identity.resolveHandle`, `app.bsky.actor.getPreferences` and
- *   `putPreferences`).
+ *   (`app.bsky.actor.getPreferences` and `putPreferences`).
  * - `proxy`: calls forwarded to another service: `app.bsky.*` to the AppView,
  *   `chat.bsky.*` to the chat service, `createReport` and the moderation inbox
  *   (`tools.ozone.inbox.*`) to moderation.
@@ -129,6 +129,7 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   publicRead('com.atproto.sync.listRepos'),
   publicRead('com.atproto.sync.listBlobs'),
   publicRead('com.atproto.sync.getBlob'),
+  publicRead('com.atproto.identity.resolveHandle', handleResolveHandle),
 
   session('POST', 'com.atproto.server.createSession', handleCreateSession),
   session('POST', 'com.atproto.server.refreshSession', handleRefreshSession),
@@ -159,12 +160,6 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
     session(method, nsid, handleAccountManagement)
   ),
 
-  {
-    method: 'GET',
-    nsid: 'com.atproto.identity.resolveHandle',
-    category: 'authed-read',
-    handler: handleResolveHandle
-  },
   {
     method: 'GET',
     nsid: 'app.bsky.actor.getPreferences',

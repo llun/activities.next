@@ -6,6 +6,7 @@ import {
   isPdsGatewayConfigured
 } from '@/lib/config/blueskyPds'
 import { ACTIVITIES_HOST, FORWARDED_HOST } from '@/lib/constants'
+import type { Database } from '@/lib/database/types'
 import { createLocalDomainMatcher } from '@/lib/services/domains/localDomains'
 import {
   getServedHostConfig,
@@ -199,6 +200,18 @@ export const isReservedPdsSubdomainHandle = (
   config: BlueskyPdsConfig
 ): boolean => isServedDomain(handle) || isConfiguredPdsHostname(handle, config)
 
+/** Whether `hostname` (port stripped) is a configured PDS hostname or below one, enabled or not. */
+export const isAtOrBelowPdsHostname = (
+  hostname: string,
+  config: BlueskyPdsConfig
+): boolean => {
+  const target = stripHostPort(hostname)
+  return Object.values(config).some((entry) => {
+    const pdsHost = stripHostPort(entry.hostname)
+    return target === pdsHost || target.endsWith(`.${pdsHost}`)
+  })
+}
+
 /**
  * Whether the request host (port stripped) is below any configured PDS
  * hostname, enabled or not. Such a host is only ever a hosted account's
@@ -219,24 +232,17 @@ export const isPdsSubdomainHost = (
 }
 
 /**
- * When the request host is `<username>.<PDS hostname>` for an enabled PDS
- * domain, returns the username, the served domain it belongs to and the
- * handle (the host without a port). Uses the same strict raw-host parsing as
- * `getPdsDomainForRequest`, so a comma list or an unnormalisable Host answers
- * null rather than a guess. A handle that names a served domain or another
- * configured PDS hostname answers null, and so does any handle until the
- * served-domain snapshot is fresh (fail closed, as `getPdsDomainForRequest`).
+ * When `hostname` is `<username>.<PDS hostname>` for an enabled PDS domain,
+ * returns the username, the served domain it belongs to and the handle. A
+ * handle that names a served domain or another configured PDS hostname
+ * answers null, and so does any handle until the served-domain snapshot is
+ * fresh (fail closed, as `getPdsDomainForRequest`).
  */
-export const getPdsSubdomainHandle = (
-  headers: HostHeaders,
-  config: BlueskyPdsConfig | null = getPdsConfig(),
+export const parsePdsSubdomainHandle = (
+  hostname: string,
+  config: BlueskyPdsConfig,
   servedHostConfig?: ReturnType<typeof getServedHostConfig>
 ): { username: string; domain: string; handle: string } | null => {
-  if (!config) return null
-  const host = getPdsRequestHost(headers)
-  if (!host) return null
-  const hostname = stripHostPort(host)
-
   for (const entry of Object.values(config)) {
     if (!entry.enabled) continue
     const pdsHost = stripHostPort(entry.hostname)
@@ -257,6 +263,49 @@ export const getPdsSubdomainHandle = (
     return { username, domain: entry.domain, handle: hostname }
   }
   return null
+}
+
+/**
+ * `parsePdsSubdomainHandle` for the request host, with the same strict
+ * raw-host parsing as `getPdsDomainForRequest`, so a comma list or an
+ * unnormalisable Host answers null rather than a guess.
+ */
+export const getPdsSubdomainHandle = (
+  headers: HostHeaders,
+  config: BlueskyPdsConfig | null = getPdsConfig(),
+  servedHostConfig?: ReturnType<typeof getServedHostConfig>
+): { username: string; domain: string; handle: string } | null => {
+  if (!config) return null
+  const host = getPdsRequestHost(headers)
+  if (!host) return null
+  return parsePdsSubdomainHandle(stripHostPort(host), config, servedHostConfig)
+}
+
+/**
+ * Whether this server answers `handle` with the hosted repo of `actorId` that
+ * holds it, the one rule `/.well-known/atproto-did` and
+ * `com.atproto.identity.resolveHandle` share (the repo's status is the
+ * caller's check): a name at or below a PDS hostname only as a
+ * `parsePdsSubdomainHandle` handle, a served domain (`servedDomain`) only
+ * while the actor may hold it, any other name (a custom domain) always.
+ */
+export const isAnsweredHostedHandle = async (
+  database: Pick<Database, 'isEligibleInstanceHandleHolder'>,
+  {
+    handle,
+    actorId,
+    servedDomain
+  }: { handle: string; actorId: string; servedDomain: boolean },
+  config: BlueskyPdsConfig | null = getPdsConfig()
+): Promise<boolean> => {
+  if (config && isAtOrBelowPdsHostname(handle, config)) {
+    return parsePdsSubdomainHandle(handle, config) !== null
+  }
+  if (servedDomain) {
+    // Judged by the repo's hosting profile (blueskyAccount/owner.ts).
+    return database.isEligibleInstanceHandleHolder({ actorId, host: handle })
+  }
+  return true
 }
 
 /**

@@ -5,6 +5,10 @@ import crypto from 'node:crypto'
 import { getPdsConfig } from '@/lib/config/blueskyPds'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
@@ -98,6 +102,8 @@ describe('PDS account XRPC handlers', () => {
         blueskyClientSignIn: true
       })
     }
+    // resolveHandle answers a hosted handle only from a fresh snapshot.
+    setServedDomainsForTests([TEST_DOMAIN, OTHER_DOMAIN])
   })
 
   beforeEach(() => {
@@ -123,6 +129,7 @@ describe('PDS account XRPC handlers', () => {
       if (value === undefined) delete process.env[name]
       else process.env[name] = value
     }
+    resetServedDomainsForTests()
     await testDb.destroy()
   })
 
@@ -513,7 +520,8 @@ describe('PDS account XRPC handlers', () => {
       expect(safeRemoteFetch).not.toHaveBeenCalled()
     })
 
-    it('asks the AppView for a handle held by a repo that is off, moved or blocked, and for any other handle', async () => {
+    // Its own names are never asked elsewhere (they were forwarded before).
+    it('refuses its own name a repo that is off, moved or blocked holds, and asks the AppView for any other', async () => {
       const { token } = await signIn('resolve-asker')
       const off = await hosted('resolve-off')
       await database.updatePdsRepoStatus({
@@ -538,12 +546,20 @@ describe('PDS account XRPC handlers', () => {
         suspended: true
       })
 
-      for (const handle of [
-        off.handle,
-        moved.handle,
-        suspended.handle,
-        'alice.bsky.social'
-      ]) {
+      for (const handle of [off.handle, moved.handle, suspended.handle]) {
+        const res = await resolve(token, handle)
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({
+          error: 'InvalidRequest',
+          message: 'Unable to resolve handle'
+        })
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+
+      // A custom handle an off repo holds is not this server's name.
+      const custom = 'resolve-off.example.net'
+      await database.updatePdsRepoIdentity({ did: off.did, handle: custom })
+      for (const handle of [custom, 'alice.bsky.social']) {
         vi.mocked(safeRemoteFetch).mockClear()
         const res = await resolve(token, handle)
         expect(res.status).toBe(200)
@@ -558,6 +574,104 @@ describe('PDS account XRPC handlers', () => {
       }
     })
 
+    it('answers a bare served domain only for a holder that may still hold it, as atproto-did', async () => {
+      const { did, actor } = await hosted('resolve-bare')
+      await database.updatePdsRepoIdentity({ did, handle: TEST_DOMAIN })
+      const setRole = (role: 'admin' | 'user') =>
+        testDb.db
+          .updateTable('accounts')
+          .set({ role })
+          .where('id', '=', actor.account!.id)
+          .execute()
+      try {
+        await setRole('admin')
+        const held = await resolve('', TEST_DOMAIN)
+        expect(held.status).toBe(200)
+        expect(await held.json()).toEqual({ did })
+
+        // Demoted: passed over, so the AppView's view of the domain stands
+        // (a linked outside account may hold it through the web app's
+        // atproto-did).
+        await setRole('user')
+        vi.mocked(safeRemoteFetch).mockClear()
+        const demoted = await resolve('', TEST_DOMAIN)
+        expect(demoted.status).toBe(200)
+        expect(await demoted.json()).toEqual({ did: 'did:plc:fromappview' })
+        expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+      } finally {
+        await database.updatePdsRepoIdentity({ did, handle: null })
+      }
+    })
+
+    it('answers a <name>.<PDS host> handle only when atproto-did would', async () => {
+      const deeper = await hosted('resolve-deeper')
+      const served = await hosted('resolve-served')
+      const servedName = `served.${PDS_HOSTNAME}`
+      await database.updatePdsRepoIdentity({
+        did: deeper.did,
+        handle: `a.b.${PDS_HOSTNAME}`
+      })
+      await database.updatePdsRepoIdentity({
+        did: served.did,
+        handle: servedName
+      })
+      setServedDomainsForTests([TEST_DOMAIN, OTHER_DOMAIN, servedName])
+      try {
+        for (const handle of [`a.b.${PDS_HOSTNAME}`, servedName]) {
+          const res = await resolve('', handle)
+          expect(res.status, handle).toBe(400)
+          expect((await res.json()).message).toBe('Unable to resolve handle')
+        }
+        expect(safeRemoteFetch).not.toHaveBeenCalled()
+      } finally {
+        setServedDomainsForTests([TEST_DOMAIN, OTHER_DOMAIN])
+      }
+    })
+
+    it('never asks the AppView for a name at or below a PDS hostname', async () => {
+      for (const handle of [
+        `nobody.${PDS_HOSTNAME}`,
+        PDS_HOSTNAME,
+        `deep.nobody.pds.${OTHER_DOMAIN}`
+      ]) {
+        const res = await resolve('', handle)
+        expect(res.status, handle).toBe(400)
+        expect(await res.json()).toEqual({
+          error: 'InvalidRequest',
+          message: 'Unable to resolve handle'
+        })
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('spends its own smaller per-address budget before asking the AppView', async () => {
+      const real = database.consumeRateLimit.bind(database)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        // A local answer spends only the public-read limit.
+        const { handle } = await hosted('resolve-forward-budget')
+        expect((await resolve('', handle)).status).toBe(200)
+        expect(consume).toHaveBeenCalledTimes(1)
+
+        consume.mockClear()
+        consume
+          .mockImplementationOnce(real)
+          .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 11 })
+        const res = await resolve('', 'alice.bsky.social')
+        expect(res.status).toBe(429)
+        expect(res.headers.get('Retry-After')).toBe('11')
+        expect((await res.json()).error).toBe('RateLimitExceeded')
+        expect(consume).toHaveBeenCalledTimes(2)
+        expect(consume.mock.calls[1][0]).toMatchObject({
+          key: expect.stringContaining('pds-resolve-forward:anonymous'),
+          limit: 1_500
+        })
+        expect(safeRemoteFetch).not.toHaveBeenCalled()
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
     it('sends the AppView no gateway header, credential or header outside the allowlist', async () => {
       const { token } = await signIn('resolve-gateway')
       const gateway = {
@@ -566,7 +680,10 @@ describe('PDS account XRPC handlers', () => {
         'x-activity-next-client-ip': '198.51.100.7',
         cookie: 'site=secret',
         'x-forwarded-for': '198.51.100.7',
-        'atproto-proxy': 'did:web:api.bsky.app#bsky_appview'
+        'atproto-proxy': 'did:web:api.bsky.app#bsky_appview',
+        // The app's own headers go with a proxied call, never with this one.
+        'x-atproto-session-id': 'app-session-value',
+        'x-bsky-topics': 'app-topics-value'
       }
       const res = await call(
         handleResolveHandle,
@@ -602,6 +719,58 @@ describe('PDS account XRPC handlers', () => {
       })
       const res = await resolve(token, 'alice.bsky.social')
       expect(res.status).toBe(401)
+    })
+
+    it('answers without a session, as the reference PDS does', async () => {
+      const { did, handle } = await hosted('resolve-anonymous')
+      const local = await call(
+        handleResolveHandle,
+        'com.atproto.identity.resolveHandle',
+        { query: `?handle=${handle}` }
+      )
+      expect(local.status).toBe(200)
+      expect(await local.json()).toEqual({ did })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+
+      const outside = await call(
+        handleResolveHandle,
+        'com.atproto.identity.resolveHandle',
+        { query: '?handle=alice.bsky.social' }
+      )
+      expect(outside.status).toBe(200)
+      expect(await outside.json()).toEqual({ did: 'did:plc:fromappview' })
+      const [options] = vi.mocked(safeRemoteFetch).mock.calls[0]
+      expect(options.url).toBe(
+        `${APPVIEW}/xrpc/com.atproto.identity.resolveHandle?handle=alice.bsky.social`
+      )
+      expect(options.headers).not.toHaveProperty('Authorization')
+    })
+
+    it('ignores a token that is not a live session', async () => {
+      const { did, handle } = await hosted('resolve-badtoken')
+      const res = await resolve('not-a-token', handle)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ did })
+    })
+
+    it('spends the shared public-read limit first and answers 429 once it is spent', async () => {
+      const { handle } = await hosted('resolve-limited')
+      const consume = vi
+        .spyOn(database, 'consumeRateLimit')
+        .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 7 })
+      const res = await call(
+        handleResolveHandle,
+        'com.atproto.identity.resolveHandle',
+        { query: `?handle=${handle}` }
+      )
+      const [{ key }] = consume.mock.calls[0]
+      consume.mockRestore()
+      expect(res.status).toBe(429)
+      expect(res.headers.get('Retry-After')).toBe('7')
+      expect((await res.json()).error).toBe('RateLimitExceeded')
+      // The public reads' bucket (no trusted client address here).
+      expect(key).toContain('pds:repo:anonymous')
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
     })
 
     it('refuses an invalid handle', async () => {
@@ -887,11 +1056,11 @@ describe('PDS account XRPC handlers', () => {
     }
   })
 
+  // resolveHandle is a public read and answers without one (above).
   it('needs an access token for every account read and write', async () => {
     for (const [handler, nsid, method] of [
       [handleGetPreferences, 'app.bsky.actor.getPreferences', 'GET'],
       [handlePutPreferences, 'app.bsky.actor.putPreferences', 'POST'],
-      [handleResolveHandle, 'com.atproto.identity.resolveHandle', 'GET'],
       [handleGetServiceAuth, 'com.atproto.server.getServiceAuth', 'GET'],
       [handleCheckAccountStatus, 'com.atproto.server.checkAccountStatus', 'GET']
     ] as const) {

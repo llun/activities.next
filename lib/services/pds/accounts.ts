@@ -92,6 +92,7 @@ import { syncHostedBlueskyProfile } from './profile'
 import { enqueueHostedBlueskyProfileSync } from './profileQueue'
 import { consumeHostedBlueskyRateLimit } from './rateLimit'
 import { createPdsRepo } from './repo'
+import { isReservedHostedHandle } from './reservedHandles'
 
 // The hosted-account service behind Settings › Bluesky (D2.3a): creating a
 // did:plc account on the embedded PDS, turning it off and on, changing its
@@ -211,10 +212,14 @@ const summarizeRepo = async (
 const pdsSubdomainHandle = (actor: Actor, entry: BlueskyPdsDomainConfig) =>
   `${actor.username}.${stripPort(entry.hostname)}`.toLowerCase()
 
+// `keepHandle` (the repo's current handle, or a pending account's) is still
+// offered when only the reserved-name or one-label rule would leave it out:
+// an account that already holds a name keeps it.
 const getHandleChoices = async (
   database: Database,
   actor: Actor,
-  { entry, config }: Pick<HostedAccountContext, 'entry' | 'config'>
+  { entry, config }: Pick<HostedAccountContext, 'entry' | 'config'>,
+  keepHandle?: string | null
 ): Promise<HostedBlueskyHandleChoice[]> => {
   const choices: HostedBlueskyHandleChoice[] = []
   const isServedDomain = await getLocalDomainMatcher(database)
@@ -233,6 +238,7 @@ const getHandleChoices = async (
   for (const host of hosts) {
     if (
       !isValidHandle(host) ||
+      (host !== keepHandle && isReservedHostedHandle(host, config)) ||
       !(await database.canHoldInstanceHandle({ actorId: actor.id, host }))
     ) {
       continue
@@ -261,11 +267,15 @@ const getHandleChoices = async (
     }
   }
   // `<username>.<PDS host>`, unless the username makes it an invalid handle
-  // (an `_` or `~`) or another host owns that name.
+  // (an `_` or `~`) or more than one label (atproto-did answers one label
+  // only), another host owns that name or the name is reserved.
   const pdsHandle = pdsSubdomainHandle(actor, entry)
   if (
     isValidHandle(pdsHandle) &&
-    !isReservedPdsSubdomainHandle(pdsHandle, isServedDomain, config)
+    !isReservedPdsSubdomainHandle(pdsHandle, isServedDomain, config) &&
+    (pdsHandle === keepHandle ||
+      (!actor.username.includes('.') &&
+        !isReservedHostedHandle(pdsHandle, config)))
   ) {
     choices.push({ handle: pdsHandle, kind: 'pds' })
   }
@@ -277,10 +287,16 @@ const getHandleChoices = async (
 const getStateHandleChoices = async (
   database: Database,
   actor: Actor,
-  context: Pick<HostedAccountContext, 'entry' | 'config'>
+  context: Pick<HostedAccountContext, 'entry' | 'config'>,
+  repoHandle: string | null
 ): Promise<HostedBlueskyHandleChoice[]> => {
-  const choices = await getHandleChoices(database, actor, context)
   const pending = await database.getPdsPendingAccount({ actorId: actor.id })
+  const choices = await getHandleChoices(
+    database,
+    actor,
+    context,
+    pending?.handle ?? repoHandle
+  )
   const resumed = pending
     ? choices.filter((choice) => choice.handle === pending.handle)
     : []
@@ -601,7 +617,12 @@ export const getHostedBlueskyAccountState = async ({
     pdsHostname: context.entry.hostname,
     rotationKeyConfigured,
     repo: await summarizeRepo(database, repo),
-    handleChoices: await getStateHandleChoices(database, actor, context),
+    handleChoices: await getStateHandleChoices(
+      database,
+      actor,
+      context,
+      liveRepo?.handle ?? null
+    ),
     customHandleAllowed: Boolean(liveRepo && !movedTo),
     movedTo,
     moveOut,
@@ -752,11 +773,17 @@ const createHostedRepoLocked = async ({
   }
 
   const normalizedHandle = normalizeHandleInput(handle)
-  const choices = await getHandleChoices(database, actor, context)
+  let pending = await database.getPdsPendingAccount({ actorId: actor.id })
+  // A pending account keeps its handle (it may hold a DID the directory took).
+  const choices = await getHandleChoices(
+    database,
+    actor,
+    context,
+    pending?.domain === context.domain ? pending.handle : null
+  )
   const isOffered = (value: string) =>
     choices.some((choice) => choice.handle === value)
 
-  let pending = await database.getPdsPendingAccount({ actorId: actor.id })
   // One started on a domain the actor has left, or with a handle no longer
   // on offer, can never be finished: drop it and start over.
   if (pending && pending.domain !== context.domain) {
@@ -1009,21 +1036,39 @@ export const changeHostedBlueskyHandle = async ({
 
   const normalizedHandle = normalizeHandleInput(handle)
   await assertHandleFree(database, normalizedHandle, repo.did, actor.id)
-  const choices = await getHandleChoices(database, actor, context)
+  const choices = await getHandleChoices(database, actor, context, repo.handle)
   const selfAnswered = choices.some(
     (choice) => choice.handle === normalizedHandle
   )
   if (!selfAnswered) {
-    // A valid PDS subdomain handle is left out of the choices only when
-    // another host owns that name.
-    if (normalizedHandle === pdsSubdomainHandle(actor, context.entry)) {
+    const isServedDomain = await getLocalDomainMatcher(database)
+    const ownedElsewhere = isReservedPdsSubdomainHandle(
+      normalizedHandle,
+      isServedDomain,
+      context.config
+    )
+    // A reserved name on a PDS hostname is refused, but the account that
+    // already holds it keeps it (one that is not among its choices, too).
+    if (
+      !ownedElsewhere &&
+      normalizedHandle !== repo.handle &&
+      isReservedHostedHandle(normalizedHandle, context.config)
+    ) {
+      throw new PdsHandleNotAllowedError(
+        'That name is reserved. Choose another handle.'
+      )
+    }
+    // The actor's own PDS subdomain handle, when another host owns that name.
+    if (
+      ownedElsewhere &&
+      normalizedHandle === pdsSubdomainHandle(actor, context.entry)
+    ) {
       throw new PdsHandleNotAllowedError(
         'That handle belongs to another domain on this server. Choose another handle.'
       )
     }
     // A bare served domain is answered by this server, so DNS cannot prove
     // ownership: only the bare-domain holder check may grant it.
-    const isServedDomain = await getLocalDomainMatcher(database)
     if (isServedDomain(normalizedHandle)) {
       if (
         !(await database.canHoldInstanceHandle({

@@ -192,7 +192,13 @@ const ALLOWED_USERNAMES = [
   'hosted-policy-off',
   'hosted-domain-mismatch',
   'hosted-custom-served',
-  'hosted-off-atomic'
+  'hosted-off-atomic',
+  'support',
+  'hosted-reserved-change',
+  'hosted-reserved-holder',
+  'contact',
+  'hosted.dotted',
+  'hosted-reserved-bare'
 ]
 
 const ENABLED_PDS_ENV = JSON.stringify({
@@ -1049,6 +1055,31 @@ describe('hosted Bluesky accounts', () => {
       expect(submissions).toHaveLength(1)
     })
 
+    it('resumes, and then keeps, a pending account whose name became reserved', async () => {
+      const actor = await createActor('contact')
+      const handle = pdsHandle('contact')
+      const { did } = await seedPending(actor.id, { handle })
+      // The card offers it, so Create resumes it rather than dropping a DID
+      // the directory may hold.
+      expect(
+        (await getHostedBlueskyAccountState({ database, actor })).handleChoices
+      ).toEqual([{ handle, kind: 'pds' }])
+
+      const state = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle
+      })
+      expect(state.repo).toMatchObject({ did, handle, status: 'active' })
+      expect(state.handleChoices).toEqual([{ handle, kind: 'pds' }])
+
+      // Its own name is a choice: no lookup, no reserved refusal.
+      submissions = []
+      await changeHostedBlueskyHandle({ database, actor, handle })
+      expect(createBlueskyIdentityResolver).not.toHaveBeenCalled()
+      expect(submissions).toHaveLength(1)
+    })
+
     it('starts over when the pending operation was signed with another rotation key or PDS host and never registered', async () => {
       const actor = await createActor('hosted-resume-rotated')
       const handle = pdsHandle('hosted-resume-rotated')
@@ -1622,6 +1653,119 @@ describe('hosted Bluesky accounts', () => {
       ).rejects.toMatchObject({ code: 'HandleNotAllowed' })
       expect(createBlueskyIdentityResolver).not.toHaveBeenCalled()
       expect(submissions).toHaveLength(0)
+    })
+  })
+
+  describe('a reserved name on a PDS hostname', () => {
+    const RESERVED_MESSAGE = 'That name is reserved. Choose another handle.'
+
+    it('is not offered or accepted for a new account', async () => {
+      const actor = await createActor('support')
+      const state = await getHostedBlueskyAccountState({ database, actor })
+      expect(state.handleChoices).toEqual([])
+      await expect(
+        createHostedBlueskyAccount({
+          database,
+          actor,
+          handle: pdsHandle('support')
+        })
+      ).rejects.toMatchObject({ code: 'HandleNotAllowed' })
+      expect(submissions).toHaveLength(0)
+      expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
+    })
+
+    it('offers no PDS handle to a username of more than one label', async () => {
+      const actor = await createActor('hosted.dotted')
+      expect(
+        (await getHostedBlueskyAccountState({ database, actor })).handleChoices
+      ).toEqual([])
+    })
+
+    it('is not offered as a bare served domain either', async () => {
+      const bare = `admin.${PDS_HOSTNAME}`
+      const actor = await createActor('hosted-reserved-bare')
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', actor.account!.id)
+        .execute()
+      await database.createServedDomain({
+        domain: bare,
+        status: 'on',
+        blueskyBareHandleActorId: actor.id
+      })
+      setServedDomainsForTests([bare])
+      try {
+        const admin = (await database.getActorFromId({ id: actor.id }))!
+        const offered = (
+          await getHostedBlueskyAccountState({ database, actor: admin })
+        ).handleChoices.map((choice) => choice.handle)
+        expect(offered).toContain(TEST_DOMAIN)
+        expect(offered).not.toContain(bare)
+      } finally {
+        resetServedDomainsForTests()
+        await database.deleteServedDomain({ domain: bare })
+      }
+    })
+
+    it('is refused on a handle change on any configured PDS hostname, before any lookup', async () => {
+      const actor = await createActor('hosted-reserved-change')
+      await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle: pdsHandle('hosted-reserved-change')
+      })
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        ...JSON.parse(ENABLED_PDS_ENV),
+        'other.example': {
+          enabled: false,
+          hostname: 'pds.other.example',
+          allowEmails: [],
+          allowActors: []
+        }
+      })
+      submissions = []
+
+      for (const handle of [
+        pdsHandle('admin'),
+        `Help.${PDS_HOSTNAME.toUpperCase()}`,
+        'support.pds.other.example'
+      ]) {
+        await expect(
+          changeHostedBlueskyHandle({ database, actor, handle })
+        ).rejects.toMatchObject({
+          code: 'HandleNotAllowed',
+          message: RESERVED_MESSAGE
+        })
+      }
+      expect(createBlueskyIdentityResolver).not.toHaveBeenCalled()
+      expect(submissions).toHaveLength(0)
+    })
+
+    it('stays with an account that already holds one', async () => {
+      const actor = await createActor('hosted-reserved-holder')
+      const created = await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle: pdsHandle('hosted-reserved-holder')
+      })
+      const did = created.repo!.did
+      // Taken before the list existed.
+      const handle = pdsHandle('webmaster')
+      await database.updatePdsRepoIdentity({ did, handle })
+      vi.mocked(createBlueskyIdentityResolver).mockReturnValue({
+        resolve: async () => ({ did })
+      } as unknown as ReturnType<typeof createBlueskyIdentityResolver>)
+      submissions = []
+
+      const state = await getHostedBlueskyAccountState({ database, actor })
+      expect(state.repo).toMatchObject({ did, handle, status: 'active' })
+      expect((await database.getPdsRepoByHandle({ handle }))?.did).toBe(did)
+
+      await changeHostedBlueskyHandle({ database, actor, handle })
+      expect(submissions).toHaveLength(1)
+      expect(submissions[0].operation.alsoKnownAs).toEqual([`at://${handle}`])
+      expect((await database.getPdsRepo({ did }))?.handle).toBe(handle)
     })
   })
 

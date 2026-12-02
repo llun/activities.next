@@ -8,30 +8,30 @@ import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import {
   getPdsRequestHost,
   getPdsSubdomainHandle,
+  isAnsweredHostedHandle,
   isPdsSubdomainHost
 } from '@/lib/services/pds/host'
+import { xrpcOptionsResponse } from '@/lib/services/pds/xrpc'
 import { getServedAuthority } from '@/lib/utils/host'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const dynamic = 'force-dynamic'
 
-const didResponse = (did: string) =>
-  new Response(did, {
-    status: 200,
+// This text endpoint answers any origin with `*`, like the PDS's XRPC, not
+// the reflected origin of `getCORSHeaders`.
+const textResponse = (body: string, status: number) =>
+  new Response(body, {
+    status,
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*'
     }
   })
 
-const notFound = () =>
-  new Response('Not Found', {
-    status: 404,
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store'
-    }
-  })
+const didResponse = (did: string) => textResponse(did, 200)
+
+const notFound = () => textResponse('Not Found', 404)
 
 // GET /.well-known/atproto-did — atproto handle verification over HTTPS.
 //
@@ -79,10 +79,10 @@ export const GET = traceApiRoute('atprotoDid', async (req: NextRequest) => {
     const repo = await database.getPdsRepoByHandle({ handle: servedHost })
     if (
       repo &&
-      // Judged by the repo's hosting profile (blueskyAccount/owner.ts).
-      (await database.isEligibleInstanceHandleHolder({
+      (await isAnsweredHostedHandle(database, {
+        handle: servedHost,
         actorId: repo.actorId,
-        host: servedHost
+        servedDomain: true
       }))
     ) {
       return answerHosted(repo)
@@ -94,3 +94,9 @@ export const GET = traceApiRoute('atprotoDid', async (req: NextRequest) => {
   })
   return account ? didResponse(account.did) : notFound()
 })
+
+export const OPTIONS = traceApiRoute(
+  'atprotoDidOptions',
+  async (req: NextRequest) =>
+    xrpcOptionsResponse(req.headers, 'GET, HEAD, OPTIONS')
+)
