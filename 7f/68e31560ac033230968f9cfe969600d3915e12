@@ -1,0 +1,24 @@
+lib/services/pds/requestCrawl.ts
+  s_3c5ce75a7f4f0b::t_d3c7f9f59a8bfd 249-251,254-257,259,265-277,279-292,294,297-306
+lib/services/pds/rateLimit.test.ts
+  s_3c5ce75a7f4f0b::t_b3d6ad2433f8ce 149-152
+lib/services/pds/requestCrawl.test.ts
+  s_3c5ce75a7f4f0b::t_b3d6ad2433f8ce 334-390,393-397,399-405,409-413,415-416,420-461
+  s_3c5ce75a7f4f0b::t_f2aea4be386043 391-392,398,406-408,414,417-419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f68e31560ac033230968f9cfe969600d3915e12",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
