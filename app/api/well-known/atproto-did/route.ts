@@ -36,8 +36,9 @@ const notFound = () => textResponse('Not Found', 404)
 // GET /.well-known/atproto-did — atproto handle verification over HTTPS.
 //
 // A host at or below a configured PDS hostname (the PDS hostname itself
-// included) is only ever a hosted account's handle: the DID
-// `getHostedHandleAnswer` gives for it, 404 otherwise, never a linked claim.
+// included, unless it is also a served domain: then it is that domain) is only
+// ever a hosted account's handle: the DID `getHostedHandleAnswer` gives for
+// it, 404 otherwise, never a linked claim.
 //
 // A served domain is decided by `getHostedHandleAnswer` too: the DID of the
 // live hosted repo holding it while that repo's actor may still hold the domain

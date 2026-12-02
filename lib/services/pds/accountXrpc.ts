@@ -243,8 +243,8 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
  * `com.atproto.identity.resolveHandle`, a public read as on the reference PDS
  * under the shared per-address public-read limit. A name this server answers
  * by atproto-did's rule (`getHostedHandleAnswer`) answers here; one it is the
- * authority for but answers nothing (at or below a PDS hostname, or a served
- * domain whose holder is not active) is `HandleNotFound`, never asked
+ * authority for but answers nothing (at or below a PDS hostname, see
+ * `isPdsAuthorityName`, or a served domain whose holder is not active) is `HandleNotFound`, never asked
  * elsewhere. The rest, other served domains included, go to the AppView (a
  * public method: no service auth and none of the app's headers), spending the
  * account's proxy budget for a caller with a live access token and otherwise

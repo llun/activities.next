@@ -272,8 +272,8 @@ export const parsePdsSubdomainHandle = (
  * Which DID this server answers for `handle` (any case), the one rule
  * `/.well-known/atproto-did` and `com.atproto.identity.resolveHandle` share:
  * the live hosted repo holding it, while its effective status is `active`,
- * when the name is at or below a PDS hostname only as a
- * `parsePdsSubdomainHandle` handle, a served domain only while the repo's
+ * when the name is at or below a PDS hostname (`isPdsAuthorityName`) only as
+ * a `parsePdsSubdomainHandle` handle, a served domain only while the repo's
  * actor may hold it, any other name (a custom domain) always. While the
  * served-domain snapshot is not fresh every other name counts as a served
  * domain, so the holder check always runs.
