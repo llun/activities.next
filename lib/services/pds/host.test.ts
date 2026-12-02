@@ -1,3 +1,4 @@
+import { getPdsConfig } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import {
   SERVED_DOMAIN_MAX_STALE_MS,
@@ -10,7 +11,8 @@ import { logger } from '@/lib/utils/logger'
 import {
   getPdsDomainForRequest,
   getPdsRequestHost,
-  getPdsSubdomainHandle,
+  isAtOrBelowPdsHostname,
+  parsePdsSubdomainHandle,
   resetPdsHostCollisionWarningsForTests
 } from './host'
 
@@ -833,17 +835,25 @@ describe('PDS host routing', () => {
     })
   })
 
-  describe('getPdsSubdomainHandle', () => {
+  describe('parsePdsSubdomainHandle', () => {
     const servedHosts = {
       host: 'social.example',
       trustedHosts: [] as string[],
       servedDomains: [] as string[]
     }
     const subdomain = (host: string, served = servedHosts) =>
-      getPdsSubdomainHandle(new Headers({ host }), undefined, served)
+      parsePdsSubdomainHandle(host, getPdsConfig()!, served)
 
     it('answers <username>.<PDS host> with its username and domain', () => {
       expect(subdomain('alice.pds.social.example')).toEqual({
+        username: 'alice',
+        domain: 'social.example',
+        handle: 'alice.pds.social.example'
+      })
+    })
+
+    it('answers a mixed-case name as its lower-case form', () => {
+      expect(subdomain('Alice.PDS.social.example')).toEqual({
         username: 'alice',
         domain: 'social.example',
         handle: 'alice.pds.social.example'
@@ -881,8 +891,25 @@ describe('PDS host routing', () => {
     it('fails closed until the served-domain snapshot is fresh', () => {
       resetServedDomainsForTests()
       expect(
-        getPdsSubdomainHandle(new Headers({ host: 'alice.pds.social.example' }))
+        parsePdsSubdomainHandle('alice.pds.social.example', getPdsConfig()!)
       ).toBeNull()
+    })
+  })
+
+  describe('isAtOrBelowPdsHostname', () => {
+    it('matches a PDS hostname and the names below it in any case, port stripped', () => {
+      const config = getPdsConfig()!
+      for (const name of [
+        'pds.social.example',
+        'Nobody.PDS.Social.Example',
+        'a.b.pds.disabled.example',
+        'x.pds.port.example:8443'
+      ]) {
+        expect(isAtOrBelowPdsHostname(name, config), name).toBe(true)
+      }
+      for (const name of ['social.example', 'notpds.social.example']) {
+        expect(isAtOrBelowPdsHostname(name, config), name).toBe(false)
+      }
     })
   })
 })

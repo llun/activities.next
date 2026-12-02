@@ -29,6 +29,8 @@
  */
 import type { BlueskyPdsConfig } from '@/lib/config/blueskyPds'
 
+import { stripHostPort } from './host'
+
 const atpSpecific = [
   'at',
   'atp',
@@ -1097,7 +1099,7 @@ export const isReservedHostedHandle = (
 ): boolean => {
   const lowered = handle.toLowerCase()
   return Object.values(config).some((entry) => {
-    const suffix = `.${entry.hostname.toLowerCase().replace(/:\d+$/, '')}`
+    const suffix = `.${stripHostPort(entry.hostname).toLowerCase()}`
     if (!lowered.endsWith(suffix)) return false
     const label = lowered.slice(0, -suffix.length)
     return !label.includes('.') && RESERVED_HOSTED_HANDLE_LABELS.has(label)

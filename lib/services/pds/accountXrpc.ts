@@ -1,16 +1,14 @@
 import { isValidDid, isValidHandle, isValidNsid } from '@atproto/syntax'
 
-import { getBlueskyVideoDid, getPdsConfig } from '@/lib/config/blueskyPds'
+import { getBlueskyVideoDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
-import { getLocalDomainMatcher } from '@/lib/services/domains/localDomains'
 import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 
 import { pdsAuthErrorResponse, requirePdsAccessAuth } from './bearerAuth'
 import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
 import { PdsError, PdsInvalidTokenError } from './errors'
-import { isAnsweredHostedHandle, isAtOrBelowPdsHostname } from './host'
+import { getHostedHandleAnswer } from './host'
 import { withPdsRepoLock } from './lock'
-import { requireActiveHostedPrincipal } from './principal'
 import {
   checkPdsSyncRateLimit,
   consumePdsProxyRateLimit,
@@ -243,15 +241,21 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
 
 /**
  * `com.atproto.identity.resolveHandle`, a public read as on the reference PDS
- * (a token is ignored) under the shared per-address public-read limit. A
- * handle a live, active repo on this server holds answers here when
- * `/.well-known/atproto-did` would answer it (`isAnsweredHostedHandle`). Any
- * other name at or below a PDS hostname is `Unable to resolve handle`, never
- * asked elsewhere; the rest, served domains included, go to the AppView (a public method: no service auth and
- * none of the app's headers) under their own smaller per-address budget.
- * It writes nothing but rate-limit rows, so the PDS process may serve it.
+ * under the shared per-address public-read limit. A name this server answers
+ * by atproto-did's rule (`getHostedHandleAnswer`) answers here; one it is the
+ * authority for but answers nothing (at or below a PDS hostname, or a served
+ * domain whose holder is not active) is `HandleNotFound`, never asked
+ * elsewhere. The rest, other served domains included, go to the AppView (a
+ * public method: no service auth and none of the app's headers), spending the
+ * account's proxy budget for a caller with a live access token and otherwise
+ * a smaller per-address one. It writes nothing but rate-limit rows, so the
+ * PDS process may serve it.
  */
-export const handleResolveHandle: PdsXrpcHandler = async ({ req, isHead }) => {
+export const handleResolveHandle: PdsXrpcHandler = async ({
+  req,
+  pdsDomain,
+  isHead
+}) => {
   const database = getDatabase()
   if (!database) return xrpcInternalErrorResponse(isHead)
   try {
@@ -264,37 +268,28 @@ export const handleResolveHandle: PdsXrpcHandler = async ({ req, isHead }) => {
       return invalidRequest('Invalid handle', isHead)
     }
 
-    const config = getPdsConfig()
-    const isServedDomain = await getLocalDomainMatcher(database)
-    const servedDomain = isServedDomain(handle)
-    const repo = await database.getPdsRepoByHandle({ handle })
-    if (
-      repo &&
-      (await isAnsweredHostedHandle(
-        database,
-        { handle, actorId: repo.actorId, servedDomain },
-        config
-      ))
-    ) {
-      try {
-        await requireActiveHostedPrincipal(database, {
-          did: repo.did,
-          domain: repo.domain
-        })
-        return xrpcJsonResponse({ did: repo.did }, { isHead })
-      } catch (error) {
-        // Off, moved, blocked or on a domain whose PDS is off: not ours to
-        // answer, so the AppView's view of the handle stands.
-        if (!(error instanceof PdsError)) throw error
-      }
-    }
-    // A served domain can be a linked outside account's handle, answered by
-    // the web app's atproto-did: the AppView's view of it stands.
-    if (config && isAtOrBelowPdsHostname(handle, config)) {
-      return invalidRequest('Unable to resolve handle', isHead)
+    const answer = await getHostedHandleAnswer(database, handle)
+    if (answer?.did) return xrpcJsonResponse({ did: answer.did }, { isHead })
+    if (answer) {
+      return xrpcErrorResponse({
+        error: 'HandleNotFound',
+        message: 'Unable to resolve handle',
+        status: 400,
+        isHead
+      })
     }
 
-    const forward = await consumePdsResolveHandleForwardLimit(database, req)
+    // A signed-in app spends its account's budget, as its other AppView
+    // calls do; a token that is not a live session is ignored.
+    const sessionDid = await requirePdsAccessAuth(database, req, pdsDomain)
+      .then((session) => session.did)
+      .catch((error: unknown) => {
+        if (error instanceof PdsError) return null
+        throw error
+      })
+    const forward = sessionDid
+      ? await consumePdsProxyRateLimit(database, sessionDid)
+      : await consumePdsResolveHandleForwardLimit(database, req)
     if (!forward.allowed) {
       return xrpcRateLimitExceededResponse(forward.retryAfterSeconds, isHead)
     }

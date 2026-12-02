@@ -42,18 +42,31 @@ const readGuideGrants = async () => {
     path.join(process.cwd(), 'docs/setup.md'),
     'utf8'
   )
-  const select = new Set<string>()
-  const write = new Set<string>()
+  // Each table's privileges, every one parsed on its own.
+  const byTable = new Map<string, Set<string>>()
   for (const [, privileges, tables] of guide.matchAll(
     /^GRANT ([A-Z, ]+) ON (?!SCHEMA)(.+) TO \w+;$/gm
   )) {
     const names = tables.split(',').map((name) => name.trim().replace(/"/g, ''))
     for (const name of names) {
-      if (privileges.includes('SELECT')) select.add(name)
-      if (/INSERT|UPDATE|DELETE/.test(privileges)) write.add(name)
+      const granted = byTable.get(name) ?? new Set<string>()
+      for (const privilege of privileges.split(',')) {
+        granted.add(privilege.trim())
+      }
+      byTable.set(name, granted)
     }
   }
-  return { select, write }
+  const tablesWith = (...privileges: string[]) =>
+    new Set(
+      [...byTable]
+        .filter(([, granted]) => privileges.some((p) => granted.has(p)))
+        .map(([name]) => name)
+    )
+  return {
+    byTable,
+    select: tablesWith('SELECT'),
+    write: tablesWith('INSERT', 'UPDATE', 'DELETE')
+  }
 }
 
 const identifier = '"?([A-Za-z_]\\w*)"?'
@@ -223,6 +236,13 @@ describe('the PDS process database role in docs/setup.md', () => {
   it('grants every table the public reads and the firehose read, and they write only "rateLimit"', async () => {
     const grants = await readGuideGrants()
     expect([...grants.write]).toEqual(['rateLimit'])
+    // The limiter reads, inserts, updates and prunes its rows.
+    expect([...(grants.byTable.get('rateLimit') ?? [])].sort()).toEqual([
+      'DELETE',
+      'INSERT',
+      'SELECT',
+      'UPDATE'
+    ])
 
     const record = { repo: DID, collection: 'app.bsky.feed.post', rkey }
     const statements = await testDb.captureQueries(async () => {
@@ -272,6 +292,14 @@ describe('the PDS process database role in docs/setup.md', () => {
         )
         expect(res.status, host).toBe(200)
       }
+      // The PDS hostname itself is no handle: 404, reading no linked claim.
+      const own = await atprotoDid(
+        new NextRequest(`https://${PDS_HOSTNAME}/.well-known/atproto-did`, {
+          headers: { host: PDS_HOSTNAME }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(own.status).toBe(404)
 
       // The firehose: the upgrade's limit, then the backfill from cursor 0.
       const limit = await checkPdsSyncRateLimit(
@@ -299,6 +327,7 @@ describe('the PDS process database role in docs/setup.md', () => {
 
     const { read: tablesRead, written } = tablesIn(statements)
     expect([...written]).toEqual(['rateLimit'])
+    expect(tablesRead).not.toContain('bluesky_accounts')
     expect(
       [...tablesRead].filter((table) => !grants.select.has(table))
     ).toEqual([])

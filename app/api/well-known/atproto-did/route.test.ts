@@ -268,6 +268,20 @@ describe('GET /.well-known/atproto-did', () => {
     expect(getBlueskyAccountByInstanceHandle).not.toHaveBeenCalled()
   })
 
+  it('answers 404 for the PDS hostname itself, never a claim or a hosted repo', async () => {
+    for (const host of ['pds.social.example', 'PDS.Social.Example:443']) {
+      requestHost = host
+      // A served host the PDS hostname could fall back to.
+      vi.mocked(headerHost).mockReturnValue('social.example')
+      getBlueskyAccountByInstanceHandle.mockResolvedValue(linkedClaim)
+      getPdsRepoByHandle.mockResolvedValue(hostedRepo('pds.social.example'))
+
+      expect((await call()).status, host).toBe(404)
+      expect(getPdsRepoByHandle).not.toHaveBeenCalled()
+      expect(getBlueskyAccountByInstanceHandle).not.toHaveBeenCalled()
+    }
+  })
+
   it('answers any origin with Access-Control-Allow-Origin *, on a DID and on 404', async () => {
     requestHost = subdomainHandle.handle
     getPdsRepoByHandle.mockResolvedValue(hostedRepo(subdomainHandle.handle))

@@ -61,7 +61,11 @@ import {
   formatPdsIdentityEvent,
   formatPdsSyncEvent
 } from './events'
-import { getHostedPdsUrl, isReservedPdsSubdomainHandle } from './host'
+import {
+  getHostedPdsUrl,
+  isAtOrBelowPdsHostname,
+  isReservedPdsSubdomainHandle
+} from './host'
 import { isHostingAllowed, isPdsClientSignInEnabled } from './hostingPolicy'
 import {
   createPdsSigningKey,
@@ -226,8 +230,9 @@ const getHandleChoices = async (
   // A bare served domain, for an actor who may hold it by the same rule as a
   // linked account's claim (an active admin's profile on that domain, or the
   // one profile the domain names as its holder) while no other admin's claim
-  // and no other live hosted account holds it. A served domain is the point
-  // here, so the subdomain reservation does not apply.
+  // and no other live hosted account holds it. One at or below a PDS hostname
+  // is never offered (atproto-did answers such a name only as
+  // `<username>.<PDS host>`), unless the account already holds it.
   // A named domain must be one this server serves now (an `off` row is not),
   // or atproto-did could never answer for it; the actor's own is served.
   const own = getClaimableHost(actor)
@@ -238,7 +243,7 @@ const getHandleChoices = async (
   for (const host of hosts) {
     if (
       !isValidHandle(host) ||
-      (host !== keepHandle && isReservedHostedHandle(host, config)) ||
+      (host !== keepHandle && isAtOrBelowPdsHostname(host, config)) ||
       !(await database.canHoldInstanceHandle({ actorId: actor.id, host }))
     ) {
       continue
@@ -1047,10 +1052,9 @@ export const changeHostedBlueskyHandle = async ({
       isServedDomain,
       context.config
     )
-    // A reserved name on a PDS hostname is refused, but the account that
-    // already holds it keeps it (one that is not among its choices, too).
+    // A reserved name on a PDS hostname is refused whatever owns it, but the
+    // account that already holds it keeps it (one not among its choices, too).
     if (
-      !ownedElsewhere &&
       normalizedHandle !== repo.handle &&
       isReservedHostedHandle(normalizedHandle, context.config)
     ) {
@@ -1065,6 +1069,16 @@ export const changeHostedBlueskyHandle = async ({
     ) {
       throw new PdsHandleNotAllowedError(
         'That handle belongs to another domain on this server. Choose another handle.'
+      )
+    }
+    // Any other name at or below a PDS hostname can never be verified: this
+    // server's atproto-did answers only a `<username>.<PDS host>` there.
+    if (
+      normalizedHandle !== repo.handle &&
+      isAtOrBelowPdsHostname(normalizedHandle, context.config)
+    ) {
+      throw new PdsHandleNotAllowedError(
+        'That handle is not available on this server. Choose another handle.'
       )
     }
     // A bare served domain is answered by this server, so DNS cannot prove

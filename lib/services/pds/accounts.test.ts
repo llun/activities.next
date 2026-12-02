@@ -198,7 +198,11 @@ const ALLOWED_USERNAMES = [
   'hosted-reserved-holder',
   'contact',
   'hosted.dotted',
-  'hosted-reserved-bare'
+  'hosted-reserved-bare',
+  'hosted-reserved-served',
+  'hosted-club-bare',
+  'hosted-club-change',
+  'hosted-reserved-keeper'
 ]
 
 const ENABLED_PDS_ENV = JSON.stringify({
@@ -1706,6 +1710,103 @@ describe('hosted Bluesky accounts', () => {
         resetServedDomainsForTests()
         await database.deleteServedDomain({ domain: bare })
       }
+    })
+
+    // A bare served domain at or below a PDS hostname: an eligible admin.
+    const withBareDomain = async (
+      username: string,
+      bare: string,
+      run: (admin: Awaited<ReturnType<typeof createActor>>) => Promise<void>
+    ) => {
+      const actor = await createActor(username)
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', actor.account!.id)
+        .execute()
+      await database.createServedDomain({
+        domain: bare,
+        status: 'on',
+        blueskyBareHandleActorId: actor.id
+      })
+      setServedDomainsForTests([bare])
+      try {
+        await run((await database.getActorFromId({ id: actor.id }))!)
+      } finally {
+        resetServedDomainsForTests()
+        await database.deleteServedDomain({ domain: bare })
+      }
+    }
+
+    it('is refused as a served domain an eligible admin may hold', async () => {
+      const bare = `admin.${PDS_HOSTNAME}`
+      await withBareDomain('hosted-reserved-served', bare, async (admin) => {
+        await createHostedBlueskyAccount({
+          database,
+          actor: admin,
+          handle: pdsHandle('hosted-reserved-served')
+        })
+        submissions = []
+        await expect(
+          changeHostedBlueskyHandle({ database, actor: admin, handle: bare })
+        ).rejects.toMatchObject({
+          code: 'HandleNotAllowed',
+          message: RESERVED_MESSAGE
+        })
+        expect(submissions).toHaveLength(0)
+      })
+    })
+
+    it('offers no bare served domain below a PDS hostname, reserved or not', async () => {
+      const bare = `club.${PDS_HOSTNAME}`
+      await withBareDomain('hosted-club-bare', bare, async (admin) => {
+        const offered = (
+          await getHostedBlueskyAccountState({ database, actor: admin })
+        ).handleChoices.map((choice) => choice.handle)
+        expect(offered).toContain(TEST_DOMAIN)
+        expect(offered).not.toContain(bare)
+      })
+    })
+
+    it('refuses a change to a bare served domain below a PDS hostname, reserved or not', async () => {
+      const bare = `club.${PDS_HOSTNAME}`
+      await withBareDomain('hosted-club-change', bare, async (admin) => {
+        await createHostedBlueskyAccount({
+          database,
+          actor: admin,
+          handle: pdsHandle('hosted-club-change')
+        })
+        submissions = []
+        await expect(
+          changeHostedBlueskyHandle({ database, actor: admin, handle: bare })
+        ).rejects.toMatchObject({
+          code: 'HandleNotAllowed',
+          message:
+            'That handle is not available on this server. Choose another handle.'
+        })
+        expect(submissions).toHaveLength(0)
+      })
+    })
+
+    it('keeps a bare served domain below a PDS hostname in the choices of the account holding it', async () => {
+      const bare = `admin.${PDS_HOSTNAME}`
+      await withBareDomain('hosted-reserved-keeper', bare, async (admin) => {
+        const created = await createHostedBlueskyAccount({
+          database,
+          actor: admin,
+          handle: pdsHandle('hosted-reserved-keeper')
+        })
+        const did = created.repo!.did
+        await database.updatePdsRepoIdentity({ did, handle: bare })
+        try {
+          expect(
+            (await getHostedBlueskyAccountState({ database, actor: admin }))
+              .handleChoices
+          ).toContainEqual({ handle: bare, kind: 'instance' })
+        } finally {
+          await database.updatePdsRepoIdentity({ did, handle: null })
+        }
+      })
     })
 
     it('is refused on a handle change on any configured PDS hostname, before any lookup', async () => {

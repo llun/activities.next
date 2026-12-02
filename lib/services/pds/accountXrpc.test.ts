@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
+import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import {
@@ -24,6 +25,7 @@ import {
 } from './accountXrpc'
 import { createAppPassword } from './appPasswords'
 import type { PdsXrpcHandler } from './dispatch'
+import { getHostedHandleAnswer } from './host'
 import { createPdsRecord, createPdsRepo } from './repo'
 import { handleCreateSession } from './sessionXrpc'
 
@@ -521,7 +523,7 @@ describe('PDS account XRPC handlers', () => {
     })
 
     // Its own names are never asked elsewhere (they were forwarded before).
-    it('refuses its own name a repo that is off, moved or blocked holds, and asks the AppView for any other', async () => {
+    it('refuses its own name a repo that is off or blocked holds, answers a moved one as atproto-did, and asks the AppView for any other', async () => {
       const { token } = await signIn('resolve-asker')
       const off = await hosted('resolve-off')
       await database.updatePdsRepoStatus({
@@ -546,14 +548,18 @@ describe('PDS account XRPC handlers', () => {
         suspended: true
       })
 
-      for (const handle of [off.handle, moved.handle, suspended.handle]) {
+      for (const handle of [off.handle, suspended.handle]) {
         const res = await resolve(token, handle)
         expect(res.status).toBe(400)
         expect(await res.json()).toEqual({
-          error: 'InvalidRequest',
+          error: 'HandleNotFound',
           message: 'Unable to resolve handle'
         })
       }
+      // Moved out but still holding the name: atproto-did answers its DID.
+      const movedRes = await resolve(token, moved.handle)
+      expect(movedRes.status).toBe(200)
+      expect(await movedRes.json()).toEqual({ did: moved.did })
       expect(safeRemoteFetch).not.toHaveBeenCalled()
 
       // A custom handle an off repo holds is not this server's name.
@@ -588,6 +594,10 @@ describe('PDS account XRPC handlers', () => {
         const held = await resolve('', TEST_DOMAIN)
         expect(held.status).toBe(200)
         expect(await held.json()).toEqual({ did })
+        // The shared rule lower-cases a name itself.
+        expect(
+          await getHostedHandleAnswer(database, TEST_DOMAIN.toUpperCase())
+        ).toEqual({ did })
 
         // Demoted: passed over, so the AppView's view of the domain stands
         // (a linked outside account may hold it through the web app's
@@ -620,7 +630,10 @@ describe('PDS account XRPC handlers', () => {
         for (const handle of [`a.b.${PDS_HOSTNAME}`, servedName]) {
           const res = await resolve('', handle)
           expect(res.status, handle).toBe(400)
-          expect((await res.json()).message).toBe('Unable to resolve handle')
+          expect(await res.json()).toEqual({
+            error: 'HandleNotFound',
+            message: 'Unable to resolve handle'
+          })
         }
         expect(safeRemoteFetch).not.toHaveBeenCalled()
       } finally {
@@ -631,17 +644,95 @@ describe('PDS account XRPC handlers', () => {
     it('never asks the AppView for a name at or below a PDS hostname', async () => {
       for (const handle of [
         `nobody.${PDS_HOSTNAME}`,
+        `Nobody.${PDS_HOSTNAME}`,
         PDS_HOSTNAME,
         `deep.nobody.pds.${OTHER_DOMAIN}`
       ]) {
         const res = await resolve('', handle)
         expect(res.status, handle).toBe(400)
         expect(await res.json()).toEqual({
-          error: 'InvalidRequest',
+          error: 'HandleNotFound',
           message: 'Unable to resolve handle'
         })
       }
       expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('answers a live hosted custom-domain handle here, in any case', async () => {
+      const { did } = await hosted('resolve-custom')
+      await database.updatePdsRepoIdentity({
+        did,
+        handle: 'resolve-custom.example.net'
+      })
+      const res = await resolve('', 'Resolve-Custom.Example.NET')
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ did })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('answers HandleNotFound, not the AppView, for an inactive holder of a served domain', async () => {
+      const { did, actor } = await hosted('resolve-bare-off')
+      await database.updatePdsRepoIdentity({ did, handle: TEST_DOMAIN })
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', actor.account!.id)
+        .execute()
+      await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+      try {
+        const res = await resolve('', TEST_DOMAIN)
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({
+          error: 'HandleNotFound',
+          message: 'Unable to resolve handle'
+        })
+        expect(safeRemoteFetch).not.toHaveBeenCalled()
+      } finally {
+        await database.updatePdsRepoIdentity({ did, handle: null })
+      }
+    })
+
+    it('answers a hosted handle on a domain whose PDS is switched off as atproto-did does', async () => {
+      const custom = await hosted('resolve-pdsoff', OTHER_DOMAIN)
+      await database.updatePdsRepoIdentity({
+        did: custom.did,
+        handle: 'resolve-pdsoff.example.net'
+      })
+      const subdomain = await hosted('resolve-pdsoffsub', OTHER_DOMAIN)
+      const saved = process.env.ACTIVITIES_BLUESKY_PDS
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        [TEST_DOMAIN]: { enabled: true, hostname: PDS_HOSTNAME },
+        [OTHER_DOMAIN]: { enabled: false, hostname: `pds.${OTHER_DOMAIN}` }
+      })
+      try {
+        const answered = await resolve('', 'resolve-pdsoff.example.net')
+        expect(answered.status).toBe(200)
+        expect(await answered.json()).toEqual({ did: custom.did })
+        // atproto-did answers no name below a switched-off PDS hostname.
+        const refused = await resolve('', subdomain.handle)
+        expect(refused.status).toBe(400)
+        expect((await refused.json()).error).toBe('HandleNotFound')
+        expect(safeRemoteFetch).not.toHaveBeenCalled()
+      } finally {
+        process.env.ACTIVITIES_BLUESKY_PDS = saved
+      }
+    })
+
+    it('runs the holder check for every name while the served-domain snapshot is stale', async () => {
+      // A user, not an admin: it may not hold a served domain.
+      const { did } = await hosted('resolve-stale')
+      await database.updatePdsRepoIdentity({ did, handle: OTHER_DOMAIN })
+      // Not fresh: the matcher knows only the configured host, not this row.
+      resetServedDomainsForTests()
+      try {
+        const res = await resolve('', OTHER_DOMAIN)
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ did: 'did:plc:fromappview' })
+        expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+      } finally {
+        setServedDomainsForTests([TEST_DOMAIN, OTHER_DOMAIN])
+        await database.updatePdsRepoIdentity({ did, handle: null })
+      }
     })
 
     it('spends its own smaller per-address budget before asking the AppView', async () => {
@@ -667,6 +758,56 @@ describe('PDS account XRPC handlers', () => {
           limit: 1_500
         })
         expect(safeRemoteFetch).not.toHaveBeenCalled()
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
+    it('keeps the AppView budget per client address', async () => {
+      process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      const real = database.consumeRateLimit.bind(database)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      const fromClient = (ip: string) =>
+        call(handleResolveHandle, 'com.atproto.identity.resolveHandle', {
+          query: '?handle=alice.bsky.social',
+          headers: { 'x-forwarded-for': ip }
+        })
+      try {
+        expect((await fromClient('203.0.113.10')).status).toBe(200)
+        const exhausted = consume.mock.calls
+          .map(([params]) => params.key)
+          .find((key) => key.includes('pds-resolve-forward:'))!
+        expect(exhausted).not.toContain('anonymous')
+        consume.mockImplementation(async (params) =>
+          params.key === exhausted
+            ? { allowed: false, retryAfterSeconds: 9 }
+            : real(params)
+        )
+        vi.mocked(safeRemoteFetch).mockClear()
+        expect((await fromClient('203.0.113.10')).status).toBe(429)
+        expect(safeRemoteFetch).not.toHaveBeenCalled()
+        const other = await fromClient('203.0.113.20')
+        expect(other.status).toBe(200)
+        expect(await other.json()).toEqual({ did: 'did:plc:fromappview' })
+        expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+      } finally {
+        consume.mockRestore()
+        delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+        resetTrustProxyIpHeadersConfigCacheForTests()
+      }
+    })
+
+    it("spends a signed-in caller's proxy budget, not the per-address one", async () => {
+      const { token } = await signIn('resolve-signed-in')
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        const res = await resolve(token, 'alice.bsky.social')
+        expect(res.status).toBe(200)
+        const keys = consume.mock.calls.map(([params]) => params.key)
+        expect(keys).toHaveLength(2)
+        expect(keys[0]).toContain('pds:repo:')
+        expect(keys[1]).toContain('pds-proxy:')
       } finally {
         consume.mockRestore()
       }
