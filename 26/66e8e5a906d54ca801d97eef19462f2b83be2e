@@ -1,0 +1,31 @@
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_317e676e57f762 1536
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_e13e8599b11608 207-239,792-793,796,846,855-857,859-863,872-876,905,971-972,978-990
+  s_3c5ce75a7f4f0b::t_317e676e57f762 973-977
+  s_3c5ce75a7f4f0b::t_a780b27d992321 991
+lib/services/pds/sessions.ts
+  s_3c5ce75a7f4f0b::t_626c05130883d5 107-108,151,334-339,354,361-364,409-412
+  s_3c5ce75a7f4f0b::t_0502f33e2fa644 413-416
+lib/services/pds/sessionXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_399500128c8123 75-76,83,91,1219
+  s_3c5ce75a7f4f0b::t_95f379e3e43ded 1198-1216,1224-1236
+  s_3c5ce75a7f4f0b::t_a0f2c7c4b1c263 27,109-114,980-983,1003-1005,1017-1019,1128-1129,1143-1145,1147-1148,1161-1162,1174-1176
+  s_3c5ce75a7f4f0b::t_3fe77b9ce8d6a6 1063-1082,1146,1217-1218,1220-1223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2666e8e5a906d54ca801d97eef19462f2b83be2e",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
