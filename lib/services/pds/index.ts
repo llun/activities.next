@@ -65,7 +65,8 @@ export {
   decodePdsEvent,
   formatPdsAccountEvent,
   formatPdsCommitEvent,
-  formatPdsIdentityEvent
+  formatPdsIdentityEvent,
+  formatPdsSyncEvent
 } from './events'
 export { pruneExpiredPdsEvents } from './retention'
 export {
@@ -115,13 +116,12 @@ export {
   preparedWriteToRepoOp
 } from './prepare'
 export {
+  PDS_GET_REPO_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
-  PDS_REPO_READ_RATE_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
-  PDS_SYNC_BLOB_RATE_LIMIT,
-  PDS_SYNC_RATE_LIMIT,
-  PDS_SYNC_RATE_LIMIT_WINDOW_MS,
   type PdsRateLimitBucket,
   checkPdsSyncRateLimit
 } from './rateLimit'

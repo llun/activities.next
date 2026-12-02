@@ -1,6 +1,11 @@
 import type { Secp256k1Keypair } from '@atproto/crypto'
 import { type Cid, parseCid } from '@atproto/lex-data'
-import { Repo, WriteOpAction, formatDataKey } from '@atproto/repo'
+import {
+  Repo,
+  WriteOpAction,
+  blocksToCarFile,
+  formatDataKey
+} from '@atproto/repo'
 import {
   AtUri,
   type NsidString,
@@ -43,7 +48,8 @@ import {
   type PdsCommitEventOp,
   formatPdsAccountEvent,
   formatPdsCommitEvent,
-  formatPdsIdentityEvent
+  formatPdsIdentityEvent,
+  formatPdsSyncEvent
 } from './events'
 import { isHostingAllowed } from './hostingPolicy'
 import {
@@ -169,7 +175,7 @@ const assertActiveRepoForWrite = async (
  * the local actor's domain matches the PDS domain, and the actor/account passes
  * the domain's hosting policy (`isHostingAllowed`). Atomically persists
  * `pds_repos`, the initial empty commit + MST blocks, and the initial
- * `#identity`, `#account` (active), and `#commit` events. `actorId` is the
+ * `#identity`, `#account` (active), `#commit` and `#sync` events. `actorId` is the
  * hosting profile it validates; the repo is owned by the Bluesky actor of the
  * DID, merged with that profile in the same transaction.
  */
@@ -231,6 +237,15 @@ export const createPdsRepo = async (
     prevData: null,
     time
   })
+  // The reference sequences a `#sync` after the creation commit, carrying the
+  // signed commit block as a CAR rooted at the commit CID.
+  const syncBlocks = initCommit.relevantBlocks.getMany([initCommit.cid])
+  const syncPayload = formatPdsSyncEvent({
+    did,
+    rev: initCommit.rev,
+    blocks: await blocksToCarFile(initCommit.cid, syncBlocks.blocks),
+    time
+  })
 
   const blocks = Array.from(initCommit.newBlocks.entries()).map(
     ({ cid, bytes }) => ({
@@ -254,7 +269,8 @@ export const createPdsRepo = async (
     events: [
       { type: 'identity', payload: identityPayload, createdAt: now },
       { type: 'account', payload: accountPayload, createdAt: now },
-      { type: 'commit', payload: commitPayload, createdAt: now }
+      { type: 'commit', payload: commitPayload, createdAt: now },
+      { type: 'sync', payload: syncPayload, createdAt: now }
     ]
   })
 

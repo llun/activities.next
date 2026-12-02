@@ -2068,6 +2068,30 @@ describe('PDS database domain', () => {
     expect(await database.getPdsRepo({ did })).toBeNull()
   })
 
+  it('keeps the newest event when deleting a repo whose event is the newest', async () => {
+    const did = 'did:web:newest-kept.pds.test'
+    await database.createPdsRepo({
+      did,
+      actorId: 'https://newest.example/users/alice',
+      domain: 'newest.example',
+      signingKey: 'v1:encrypted-newest',
+      signingKeyDid: 'did:key:zQ3shNewest'
+    })
+    const event = await database.appendPdsEvent({
+      did,
+      type: 'account',
+      payload: Buffer.from([0xa0])
+    })
+
+    await database.deletePdsRepoData({ did })
+
+    expect(await database.getPdsRepo({ did })).toBeNull()
+    expect((await database.listPdsEvents({ did })).map((e) => e.seq)).toEqual([
+      event.seq
+    ])
+    expect((await database.getPdsEventSeqBounds()).newest).toBe(event.seq)
+  })
+
   it('reserves a pending account’s handle against live repos, other pending accounts and gone actors', async () => {
     const owner = await createLocalActor('pending-owner')
     const rival = await createLocalActor('pending-rival')

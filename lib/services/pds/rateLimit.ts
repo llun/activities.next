@@ -13,29 +13,28 @@ import { logger } from '@/lib/utils/logger'
 import { PdsHostedRateLimitedError } from './errors'
 import { getPdsGatewayClientIp, hasValidPdsGatewayProof } from './gateway'
 
-export const PDS_SYNC_RATE_LIMIT = 60
-export const PDS_SYNC_BLOB_RATE_LIMIT = 120
-export const PDS_REPO_READ_RATE_LIMIT = 120
-// The shared fallback is a circuit breaker, not a per-client limit: anyone can
-// fill it, so it is set high enough that ordinary relay and AppView traffic
-// never meets it. Per-client limits need trusted proxy IP headers.
-export const PDS_SYNC_ANONYMOUS_RATE_LIMIT = 3_000
-export const PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT = 6_000
-export const PDS_REPO_READ_ANONYMOUS_RATE_LIMIT = 6_000
-export const PDS_SYNC_RATE_LIMIT_WINDOW_MS = 60_000
+// The reference PDS's public read limit: one shared per-address bucket of
+// 3,000 requests per 5 minutes for every public read and firehose connection,
+// except `com.atproto.sync.getRepo`, which does not consume it and has its own
+// 6,000 per 5 minutes per address.
+export const PDS_PUBLIC_READ_RATE_LIMIT = 3_000
+export const PDS_GET_REPO_RATE_LIMIT = 6_000
+export const PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS = 5 * 60_000
+// The shared fallbacks are circuit breakers, not per-client limits: anyone can
+// fill them, so they keep the old per-minute capacity scaled to the 5-minute
+// window. Per-client limits need trusted proxy IP headers.
+export const PDS_SYNC_ANONYMOUS_RATE_LIMIT = 15_000
+export const PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT = 30_000
+export const PDS_REPO_READ_ANONYMOUS_RATE_LIMIT = 30_000
 
-export type PdsRateLimitBucket = 'sync' | 'blob' | 'repo'
-
-const RATE_LIMIT_BY_BUCKET: Record<PdsRateLimitBucket, number> = {
-  sync: PDS_SYNC_RATE_LIMIT,
-  blob: PDS_SYNC_BLOB_RATE_LIMIT,
-  repo: PDS_REPO_READ_RATE_LIMIT
-}
+export type PdsRateLimitBucket = 'sync' | 'blob' | 'repo' | 'getRepo'
 
 const ANONYMOUS_RATE_LIMIT_BY_BUCKET: Record<PdsRateLimitBucket, number> = {
   sync: PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   blob: PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
-  repo: PDS_REPO_READ_ANONYMOUS_RATE_LIMIT
+  repo: PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
+  // Without a client key getRepo stays on the sync breaker it always shared.
+  getRepo: PDS_SYNC_ANONYMOUS_RATE_LIMIT
 }
 
 let warnedNoClientKey = false
@@ -74,15 +73,19 @@ export const getPdsClientRateLimitKey = (
 
 /**
  * Database-backed rate limit for PDS `com.atproto.sync.*`,
- * `com.atproto.sync.getBlob`, and `com.atproto.repo.*` read endpoints.
+ * `com.atproto.sync.getBlob`, `com.atproto.repo.*` read endpoints and the
+ * firehose upgrade.
  *
  * Keyed per client on `getPdsClientRateLimitKey`: the gateway's client IP, or
  * `getTrustedClientRateLimitKey` (requires
  * `ACTIVITIES_TRUST_PROXY_IP_HEADERS=true` — operators should also pin
  * `ACTIVITIES_TRUST_PROXY_IP_HEADER` to their proxy's header so spoofable
- * headers are never trusted). When no trusted client key is available, falls
- * back to a coarse shared bucket per endpoint group (`pds:<bucket>:anonymous`)
- * with a higher limit instead of skipping rate limiting altogether.
+ * headers are never trusted). Every bucket but `getRepo` shares one per-client
+ * bucket (`pds-read:<digest>`); `getRepo` has its own (`pds-get-repo:<digest>`)
+ * and does not consume the shared one. When no trusted client key is available,
+ * falls back to a coarse shared bucket per endpoint group
+ * (`pds:<bucket>:anonymous`) with a higher limit instead of skipping rate
+ * limiting altogether.
  */
 export const checkPdsSyncRateLimit = async (
   database: Database,
@@ -97,18 +100,21 @@ export const checkPdsSyncRateLimit = async (
         'Bluesky PDS reads have no trusted client IP, so only a shared circuit breaker limits them; set ACTIVITIES_TRUST_PROXY_IP_HEADERS and ACTIVITIES_TRUST_PROXY_IP_HEADER'
     })
   }
+  const isGetRepo = bucket === 'getRepo'
   const limit = clientKey
-    ? RATE_LIMIT_BY_BUCKET[bucket]
+    ? isGetRepo
+      ? PDS_GET_REPO_RATE_LIMIT
+      : PDS_PUBLIC_READ_RATE_LIMIT
     : ANONYMOUS_RATE_LIMIT_BY_BUCKET[bucket]
   const key = clientKey
-    ? `${APP_RATE_LIMIT_KEY_PREFIX}pds-${bucket}:${digestClientKey(clientKey)}`
-    : `${APP_RATE_LIMIT_KEY_PREFIX}pds:${bucket}:anonymous`
+    ? `${APP_RATE_LIMIT_KEY_PREFIX}${isGetRepo ? 'pds-get-repo' : 'pds-read'}:${digestClientKey(clientKey)}`
+    : `${APP_RATE_LIMIT_KEY_PREFIX}pds:${isGetRepo ? 'sync' : bucket}:anonymous`
 
   return database.consumeRateLimit({
     key,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit,
-    windowMs: PDS_SYNC_RATE_LIMIT_WINDOW_MS
+    windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
   })
 }
 

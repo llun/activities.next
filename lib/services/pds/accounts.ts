@@ -1,4 +1,6 @@
 import { Secp256k1Keypair, parseDidKey } from '@atproto/crypto'
+import { parseCid } from '@atproto/lex-data'
+import { BlockMap, blocksToCarFile } from '@atproto/repo'
 import { isValidHandle, normalizeHandle } from '@atproto/syntax'
 
 import {
@@ -50,10 +52,15 @@ import {
   PdsMoveOutPendingError,
   PdsNotAllowedError,
   PdsRecoveryKeyInvalidError,
+  PdsRepoNotFoundError,
   PdsRotationKeyMissingError,
   PdsValidationError
 } from './errors'
-import { formatPdsAccountEvent, formatPdsIdentityEvent } from './events'
+import {
+  formatPdsAccountEvent,
+  formatPdsIdentityEvent,
+  formatPdsSyncEvent
+} from './events'
 import { getHostedPdsUrl, isReservedPdsSubdomainHandle } from './host'
 import { isHostingAllowed, isPdsClientSignInEnabled } from './hostingPolicy'
 import {
@@ -396,6 +403,32 @@ export const writeLiveRepo = (
     if (!current || current.status === 'deleted') return false
     return write(current)
   })
+
+// The `#sync` payload for a repo's current head: a CAR rooted at the commit
+// CID holding the signed commit block, as the reference PDS emits on
+// activation.
+const buildPdsSyncEventForRepo = async (
+  database: Database,
+  repo: PdsRepo
+): Promise<Uint8Array> => {
+  if (!repo.rootCid || !repo.rev) {
+    throw new PdsRepoNotFoundError(repo.did)
+  }
+  const rootCid = parseCid(repo.rootCid)
+  const rows = await database.getPdsBlocks({
+    did: repo.did,
+    cids: [repo.rootCid]
+  })
+  const blocks = new BlockMap()
+  for (const row of rows) {
+    blocks.set(parseCid(row.cid), row.bytes)
+  }
+  return formatPdsSyncEvent({
+    did: repo.did,
+    rev: repo.rev,
+    blocks: await blocksToCarFile(rootCid, blocks)
+  })
+}
 
 const normalizeHandleInput = (handle: string): string => {
   const normalized = normalizeHandle(handle.trim())
@@ -917,6 +950,10 @@ export const reactivateHostedBlueskyAccount = async ({
   await writeLiveRepo(database, repo.did, async (current) => {
     const currentMovedTo = getMovedToHost(current)
     if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
+    // Already on: nothing to announce again.
+    if (current.status === 'active') return false
+    // Built before the status changes, so a failure leaves the account off.
+    const syncPayload = await buildPdsSyncEventForRepo(database, current)
     const changed = await database.updatePdsRepoStatus({
       did: repo.did,
       status: 'active'
@@ -926,6 +963,20 @@ export const reactivateHostedBlueskyAccount = async ({
       did: repo.did,
       type: 'account',
       payload: formatPdsAccountEvent({ did: repo.did, active: true })
+    })
+    // The reference sequences account, identity and sync on activation.
+    await database.appendPdsEvent({
+      did: repo.did,
+      type: 'identity',
+      payload: formatPdsIdentityEvent({
+        did: repo.did,
+        handle: current.handle ?? undefined
+      })
+    })
+    await database.appendPdsEvent({
+      did: repo.did,
+      type: 'sync',
+      payload: syncPayload
     })
     return true
   })

@@ -14,6 +14,7 @@ import {
   refreshServedDomains,
   startServedDomainRefresher
 } from '@/lib/services/domains/servedDomainSnapshot'
+import { createPdsEventSource } from '@/lib/services/pds/firehose/source'
 import { startPdsCrawlRequests } from '@/lib/services/pds/requestCrawl'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -120,8 +121,19 @@ const main = async (): Promise<void> => {
   }
 
   const handle = app.getRequestHandler()
+  // One event source for the firehose and the crawl notifier, so the notifier
+  // is subscribed even while no firehose client is connected.
+  const firehoseDatabase = getFirehoseDatabase()
+  const pdsEnabled = Object.values(getConfig().blueskyPds ?? {}).some(
+    (entry) => entry.enabled
+  )
+  const eventSource =
+    firehoseDatabase && pdsEnabled
+      ? createPdsEventSource(firehoseDatabase)
+      : null
   const firehose = createPdsFirehoseUpgradeHandler({
-    getDatabase: getFirehoseDatabase
+    getDatabase: getFirehoseDatabase,
+    ...(eventSource ? { eventSource } : {})
   })
 
   const server = http.createServer((req, res) => {
@@ -172,7 +184,14 @@ const main = async (): Promise<void> => {
   logger.info({ message: 'PDS server listening', hostname, port })
 
   const stopCrawlRequests = startPdsCrawlRequests(
-    getConfig().blueskyPds ?? null
+    getConfig().blueskyPds ?? null,
+    eventSource && firehoseDatabase
+      ? {
+          eventSource,
+          getNewestSeq: async () =>
+            (await firehoseDatabase.getPdsEventSeqBounds()).newest
+        }
+      : {}
   )
 
   let shuttingDown = false
@@ -195,6 +214,7 @@ const main = async (): Promise<void> => {
           server.close(() => resolve())
         })
         await firehose.close()
+        await eventSource?.close()
         server.closeIdleConnections()
         await serverClosed
         await app.close()

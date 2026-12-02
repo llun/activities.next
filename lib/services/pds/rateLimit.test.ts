@@ -5,12 +5,13 @@ import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/type
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import {
+  PDS_GET_REPO_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
-  PDS_SYNC_RATE_LIMIT,
-  PDS_SYNC_RATE_LIMIT_WINDOW_MS,
   checkPdsSyncRateLimit,
   consumePdsLoginClientLimit,
   consumePdsServiceAuthClientLimit,
@@ -67,7 +68,15 @@ describe('PDS sync/repo rate limiting', () => {
         key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:sync:anonymous`,
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
         limit: PDS_SYNC_ANONYMOUS_RATE_LIMIT,
-        windowMs: PDS_SYNC_RATE_LIMIT_WINDOW_MS
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
+      })
+      // getRepo has no looser breaker of its own: it shares the sync one.
+      await checkPdsSyncRateLimit(database, req, 'getRepo')
+      expect(consumeSpy).toHaveBeenLastCalledWith({
+        key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:sync:anonymous`,
+        keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+        limit: PDS_SYNC_ANONYMOUS_RATE_LIMIT,
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
       })
 
       const blobRes = await checkPdsSyncRateLimit(database, req, 'blob')
@@ -76,7 +85,7 @@ describe('PDS sync/repo rate limiting', () => {
         key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:blob:anonymous`,
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
         limit: PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
-        windowMs: PDS_SYNC_RATE_LIMIT_WINDOW_MS
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
       })
 
       const repoRes = await checkPdsSyncRateLimit(database, req, 'repo')
@@ -85,14 +94,17 @@ describe('PDS sync/repo rate limiting', () => {
         key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:repo:anonymous`,
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
         limit: PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
-        windowMs: PDS_SYNC_RATE_LIMIT_WINDOW_MS
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
       })
 
-      // Exhaust the shared anonymous sync bucket (1 already consumed above).
-      for (let i = 1; i < PDS_SYNC_ANONYMOUS_RATE_LIMIT; i += 1) {
-        const res = await checkPdsSyncRateLimit(database, req, 'sync')
-        expect(res.allowed).toBe(true)
-      }
+      // Fill the shared anonymous sync bucket (1 already consumed above).
+      await database.consumeRateLimit({
+        key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:sync:anonymous`,
+        keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+        limit: PDS_SYNC_ANONYMOUS_RATE_LIMIT,
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
+        cost: PDS_SYNC_ANONYMOUS_RATE_LIMIT - 1
+      })
 
       const blocked = await checkPdsSyncRateLimit(database, req, 'sync')
       expect(blocked.allowed).toBe(false)
@@ -122,15 +134,47 @@ describe('PDS sync/repo rate limiting', () => {
       expect(res.allowed).toBe(true)
       expect(consumeSpy).toHaveBeenCalledWith({
         key: expect.stringMatching(
-          new RegExp(`^${APP_RATE_LIMIT_KEY_PREFIX}pds-sync:[0-9a-f]{64}$`)
+          new RegExp(`^${APP_RATE_LIMIT_KEY_PREFIX}pds-read:[0-9a-f]{64}$`)
         ),
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
-        limit: PDS_SYNC_RATE_LIMIT,
-        windowMs: PDS_SYNC_RATE_LIMIT_WINDOW_MS
+        limit: PDS_PUBLIC_READ_RATE_LIMIT,
+        windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
       })
     } finally {
       consumeSpy.mockRestore()
     }
+  })
+
+  it('shares one 3,000 per 5 minutes bucket across public reads and gives getRepo its own 6,000', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+
+    const req = new NextRequest(
+      'https://pds.example.test/xrpc/com.atproto.sync.getLatestCommit',
+      { headers: { 'x-forwarded-for': '203.0.113.70' } }
+    )
+
+    for (let i = 0; i < PDS_PUBLIC_READ_RATE_LIMIT; i += 1) {
+      expect((await checkPdsSyncRateLimit(database, req, 'sync')).allowed).toBe(
+        true
+      )
+    }
+    expect((await checkPdsSyncRateLimit(database, req, 'sync')).allowed).toBe(
+      false
+    )
+
+    // getRepo does not consume the shared bucket.
+    expect(
+      (await checkPdsSyncRateLimit(database, req, 'getRepo')).allowed
+    ).toBe(true)
+    for (let i = 1; i < PDS_GET_REPO_RATE_LIMIT; i += 1) {
+      expect(
+        (await checkPdsSyncRateLimit(database, req, 'getRepo')).allowed
+      ).toBe(true)
+    }
+    expect(
+      (await checkPdsSyncRateLimit(database, req, 'getRepo')).allowed
+    ).toBe(false)
   })
 
   describe('behind the PDS gateway', () => {
@@ -199,9 +243,9 @@ describe('PDS sync/repo rate limiting', () => {
         }
         const first = await keyFor('203.0.113.61')
         const second = await keyFor('203.0.113.62')
-        expect(first).toMatchObject({ limit: PDS_SYNC_RATE_LIMIT })
+        expect(first).toMatchObject({ limit: PDS_PUBLIC_READ_RATE_LIMIT })
         expect(first?.key).toMatch(
-          new RegExp(`^${APP_RATE_LIMIT_KEY_PREFIX}pds-sync:[0-9a-f]{64}$`)
+          new RegExp(`^${APP_RATE_LIMIT_KEY_PREFIX}pds-read:[0-9a-f]{64}$`)
         )
         expect(second?.key).not.toBe(first?.key)
       } finally {

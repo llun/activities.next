@@ -70,19 +70,19 @@ export const appendPdsAccountStatusEvent = async (
   if (!repo || repo.status === 'deleted' || getMovedToHost(repo) !== null) {
     return null
   }
-  if (
-    requireEffectiveActive &&
-    resolveEffectivePdsRepoStatus(
-      repo,
-      await getPdsRepoStatusActor(db, { did: repo.did })
-    ) !== 'active'
-  ) {
-    return null
-  }
+  const effective =
+    requireEffectiveActive || (!active && status === 'deactivated')
+      ? resolveEffectivePdsRepoStatus(
+          repo,
+          await getPdsRepoStatusActor(db, { did: repo.did })
+        )
+      : null
+  if (requireEffectiveActive && effective !== 'active') return null
   const payload = await encodePdsAccountEvent({
     did: repo.did,
     active,
-    status
+    // A repo moderation took down stays announced as taken down.
+    status: !active && effective === 'takendown' ? 'takendown' : status
   })
   return appendPdsEvent(db, { did: repo.did, type: 'account', payload })
 }

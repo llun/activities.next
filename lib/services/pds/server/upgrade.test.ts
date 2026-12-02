@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { WebSocket } from 'ws'
 
+import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   resetServedDomainsForTests,
@@ -16,8 +17,8 @@ import { createPdsFirehoseConnectionLimiter } from '@/lib/services/pds/firehose/
 import type { PdsEventSource } from '@/lib/services/pds/firehose/source'
 import { resetPdsHostCollisionWarningsForTests } from '@/lib/services/pds/host'
 import {
-  PDS_SYNC_RATE_LIMIT,
-  checkPdsSyncRateLimit
+  PDS_PUBLIC_READ_RATE_LIMIT,
+  PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
 } from '@/lib/services/pds/rateLimit'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
@@ -361,13 +362,16 @@ describe('PDS firehose upgrade handler', () => {
     })
 
     const clientIp = '203.0.113.77'
-    const syntheticReq = {
-      headers: new Headers({ 'x-real-ip': clientIp })
-    } as Request
-    for (let i = 0; i < PDS_SYNC_RATE_LIMIT; i += 1) {
-      const res = await checkPdsSyncRateLimit(database, syntheticReq, 'sync')
-      expect(res.allowed).toBe(true)
-    }
+    await database.consumeRateLimit({
+      key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-read:${crypto
+        .createHash('sha256')
+        .update(clientIp)
+        .digest('hex')}`,
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      limit: PDS_PUBLIC_READ_RATE_LIMIT,
+      windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
+      cost: PDS_PUBLIC_READ_RATE_LIMIT
+    })
 
     const status = await connectExpectRejection(
       `ws://127.0.0.1:${port}${PDS_FIREHOSE_SUBSCRIBE_PATH}`,

@@ -1,4 +1,5 @@
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { readCarWithRoot } from '@atproto/repo'
 import { sql } from 'kysely'
 import { NextRequest } from 'next/server'
 import { createHash } from 'node:crypto'
@@ -404,7 +405,8 @@ describe('hosted Bluesky accounts', () => {
     expect(events.map((event) => event.type)).toEqual([
       'identity',
       'account',
-      'commit'
+      'commit',
+      'sync'
     ])
     expect(decodePdsEvent(events[0])).toMatchObject({
       type: 'identity',
@@ -416,6 +418,15 @@ describe('hosted Bluesky accounts', () => {
       did: repo!.did,
       active: true
     })
+    const commitEvent = decodePdsEvent(events[2])
+    const syncEvent = decodePdsEvent(events[3])
+    if (commitEvent.type !== 'commit' || syncEvent.type !== 'sync') {
+      throw new Error('Expected commit and sync events')
+    }
+    expect(syncEvent.rev).toBe(commitEvent.rev)
+    expect((await readCarWithRoot(syncEvent.blocks)).root.toString()).toBe(
+      commitEvent.commit.toString()
+    )
   })
 
   it('writes the profile after creation, and still creates the account when that write fails', async () => {
@@ -557,6 +568,28 @@ describe('hosted Bluesky accounts', () => {
       .filter((event) => event.type === 'account')
       .at(-1)
     expect(reactivated).toMatchObject({ type: 'account', active: true })
+
+    const reactivateTail = afterReactivate.map(decodePdsEvent).slice(-3)
+    expect(reactivateTail.map((event) => event.type)).toEqual([
+      'account',
+      'identity',
+      'sync'
+    ])
+    const syncEvent = reactivateTail[2]
+    if (syncEvent.type !== 'sync') throw new Error('Expected sync event')
+    const repoAfter = await database.getPdsRepo({ actorId: actor.id })
+    expect(syncEvent.rev).toBe(repoAfter?.rev)
+    expect((await readCarWithRoot(syncEvent.blocks)).root.toString()).toBe(
+      repoAfter?.rootCid
+    )
+
+    // Turning on an account that is already on announces nothing again.
+    const before = await database.listPdsEvents({ did: repo!.did })
+    await reactivateHostedBlueskyAccount({ database, actor })
+    expect(await database.listPdsEvents({ did: repo!.did })).toHaveLength(
+      before.length
+    )
+
     expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
       actorId: actor.id
     })
@@ -774,7 +807,15 @@ describe('hosted Bluesky accounts', () => {
       })
     ).toBe(1)
     expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
-    expect(await database.listPdsEvents({ did: repo!.did })).toEqual([])
+    // The global newest event survives pruning even when it belongs to the
+    // deleted repo, so a relay reconnecting at that cursor is not stalled.
+    const remaining = await database.listPdsEvents({ did: repo!.did })
+    expect(remaining).toHaveLength(1)
+    expect(decodePdsEvent(remaining[0])).toMatchObject({
+      type: 'account',
+      active: false,
+      status: 'deleted'
+    })
   })
 
   it('removes and tombstones the stored posts of the deleted account', async () => {

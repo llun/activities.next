@@ -1074,6 +1074,9 @@ export const deletePdsEventsBefore = async (
   const result = await db
     .deleteFrom('pds_events')
     .where('createdAt', '<', timestampValue(before))
+    // Keep the newest event so a relay reconnecting with its last cursor is
+    // never told FutureCursor after a quiet week emptied the log.
+    .where('seq', '<', sql<number>`(select max(seq) from pds_events)`)
     .executeTakeFirst()
   return Number(result.numDeletedRows)
 }
@@ -1405,7 +1408,7 @@ export const countPdsRepoContents = async (
 /**
  * Atomically initializes a new PDS repo: inserts `pds_repos` with its initial
  * head, writes the initial commit + MST blocks, and appends the initial events
- * (`identity`, `account`, `commit`) in order.
+ * (`identity`, `account`, `commit`, `sync`) in order.
  */
 export const initializePdsRepo = async (
   db: Db,
@@ -1670,7 +1673,13 @@ export const deletePdsRepoData = async (
       .execute()
     await trx.deleteFrom('pds_record_blobs').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blobs').where('did', '=', did).execute()
-    await trx.deleteFrom('pds_events').where('did', '=', did).execute()
+    // Keep the newest event even when it belongs to this repo: the firehose
+    // needs a seq to answer a relay's last cursor with.
+    await trx
+      .deleteFrom('pds_events')
+      .where('did', '=', did)
+      .where('seq', '<', sql<number>`(select max(seq) from pds_events)`)
+      .execute()
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()

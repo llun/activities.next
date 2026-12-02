@@ -1,9 +1,11 @@
 import type { BlueskyPdsConfig } from '@/lib/config/blueskyPds'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
+import type { PdsEventSource } from './firehose/source'
 import {
   PDS_REQUEST_CRAWL_INITIAL_RETRY_MS,
   PDS_REQUEST_CRAWL_MAX_DURATION_MS,
+  PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS,
   PDS_REQUEST_CRAWL_TIMEOUT_MS,
   requestPdsCrawl,
   startPdsCrawlRequests
@@ -33,6 +35,31 @@ const flushMicrotasks = async (): Promise<void> => {
   await Promise.resolve()
   await Promise.resolve()
   await Promise.resolve()
+}
+
+class ManualEventSource implements PdsEventSource {
+  private readonly listeners = new Set<() => void>()
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  emit(): void {
+    for (const listener of [...this.listeners]) {
+      listener()
+    }
+  }
+
+  listenerCount(): number {
+    return this.listeners.size
+  }
+
+  async close(): Promise<void> {
+    this.listeners.clear()
+  }
 }
 
 describe('PDS requestCrawl', () => {
@@ -213,5 +240,133 @@ describe('PDS requestCrawl', () => {
     stop()
     await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_MAX_DURATION_MS)
     expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('requests crawl after new events at most once per 20 minutes per relay', async () => {
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+    )
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, { eventSource: source })
+    await flushMicrotasks()
+
+    // The start-up request counts as the first notification.
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(3)
+
+    stop()
+    expect(source.listenerCount()).toBe(0)
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('asks no relay to crawl when the event source wakes without a new event', async () => {
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+    )
+    let newest: number | null = 7
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, {
+      eventSource: source,
+      getNewestSeq: async () => newest
+    })
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    // A wake-up with the same newest event: no request, even past 20 minutes.
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    newest = 8
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+
+    stop()
+  })
+
+  it('logs a warning and does not throw when a notify request fails', async () => {
+    const { logger } = await import('@/lib/utils/logger')
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+
+    vi.mocked(safeRemoteFetch)
+      .mockResolvedValueOnce(
+        okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+      )
+      .mockRejectedValueOnce(new Error('relay down'))
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, { eventSource: source })
+    await flushMicrotasks()
+
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+    source.emit()
+    await flushMicrotasks()
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostname: 'pds.example.com',
+        relay: 'https://bsky.network',
+        err: expect.any(Error)
+      }),
+      expect.any(String)
+    )
+    stop()
   })
 })
