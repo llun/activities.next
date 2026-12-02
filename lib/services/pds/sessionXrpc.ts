@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { getDatabase } from '@/lib/database'
 import type { PdsRepo } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
+import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
@@ -11,11 +12,7 @@ import {
   verifyAppPassword,
   verifyAppPasswordForNoAccount
 } from './appPasswords'
-import {
-  getPdsBearerToken,
-  pdsAuthErrorResponse,
-  requirePdsAccessAuth
-} from './bearerAuth'
+import { getPdsBearerToken, pdsAuthErrorResponse } from './bearerAuth'
 import type { PdsXrpcHandler } from './dispatch'
 import {
   PdsAccountDeactivatedError,
@@ -24,6 +21,7 @@ import {
   PdsInvalidTokenError
 } from './errors'
 import { isHostingAllowed } from './hostingPolicy'
+import type { PdsSessionStatus } from './principal'
 import {
   consumePdsLoginAccountLimit,
   consumePdsLoginBcryptBudget,
@@ -36,6 +34,7 @@ import {
   createPdsSession,
   deletePdsSession,
   refreshPdsSession,
+  verifyPdsAccessToken,
   verifyPdsRefreshToken
 } from './sessions'
 import {
@@ -52,7 +51,9 @@ const CreateSessionBody = z.object({
   identifier: z.string().trim().min(1).max(512),
   password: z.string().min(1).max(256),
   // Email sign-in codes do not apply: app passwords are the only factor.
-  authFactorToken: z.string().max(256).optional()
+  authFactorToken: z.string().max(256).optional(),
+  // The official app always sends it, to reach its Takendown screen.
+  allowTakendown: z.boolean().optional()
 })
 
 const internalError = (isHead = false) =>
@@ -93,21 +94,32 @@ const findLoginRepo = async (
 }
 
 // What the official app reads after signing in: who the account is, its email,
-// and where its PDS lives (the DID document's service endpoint).
-const accountView = async (database: Database, repo: PdsRepo) => {
+// where its PDS lives (the DID document's service endpoint), and whether it is
+// active (an inactive one gets `status`, which picks the app's screen for it).
+const accountView = async (
+  database: Database,
+  repo: PdsRepo,
+  status: PdsSessionStatus
+) => {
   const validHandle =
     repo.handle && isValidHandle(repo.handle) ? repo.handle : undefined
   const actor = await database.getActorFromId({ id: repo.actorId })
-  const email = actor?.account?.email
+  const account = actor?.account
   return {
     handle: validHandle ?? INVALID_HANDLE,
     did: repo.did,
     didDoc: buildPdsDidDoc(repo, validHandle),
-    // Always confirmed: an account still waiting on its confirmation code is
-    // refused before any session, and the app could not confirm or change the
-    // email here anyway (those methods answer 403).
-    ...(email ? { email, emailConfirmed: true } : {}),
-    active: true
+    // Unconfirmed while the owner's account still waits on its confirmation
+    // code (that account is answered as deactivated); the app cannot confirm
+    // or change the email here (those methods answer 403).
+    ...(account?.email
+      ? {
+          email: account.email,
+          emailConfirmed: !isAccountConfirmationPending(account)
+        }
+      : {}),
+    active: status === 'active',
+    ...(status === 'active' ? {} : { status })
   }
 }
 
@@ -145,7 +157,7 @@ const sessionResponse = async (
   return xrpcJsonResponse({
     accessJwt: tokens.accessJwt,
     refreshJwt: tokens.refreshJwt,
-    ...(await accountView(database, repo))
+    ...(await accountView(database, repo, tokens.status))
   })
 }
 
@@ -229,7 +241,8 @@ export const handleCreateSession: PdsXrpcHandler = async ({
         await createPdsSession({
           database,
           domain: pdsDomain.domain,
-          appPassword
+          appPassword,
+          allowTakendown: parsed.data.allowTakendown
         })
       )
     } catch (error) {
@@ -267,12 +280,18 @@ export const handleGetSession: PdsXrpcHandler = async ({
   const database = getDatabase()
   if (!database) return internalError(isHead)
   try {
-    const { did } = await requirePdsAccessAuth(database, req, {
-      domain: pdsDomain.domain
+    const token = getPdsBearerToken(req)
+    if (!token) throw new PdsAuthenticationRequiredError()
+    // The one method that answers an inactive account's status, not an error.
+    const { did, status } = await verifyPdsAccessToken(database, token, {
+      domain: pdsDomain.domain,
+      allowInactive: true
     })
     const repo = await database.getPdsRepo({ did })
     if (!repo) throw new PdsInvalidTokenError()
-    return xrpcJsonResponse(await accountView(database, repo), { isHead })
+    return xrpcJsonResponse(await accountView(database, repo, status), {
+      isHead
+    })
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)
   }

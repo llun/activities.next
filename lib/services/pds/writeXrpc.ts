@@ -455,7 +455,11 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       serviceClaims = await authenticateServiceUpload(database, parsed, context)
       did = serviceClaims.iss
     } else {
-      did = (await verifyPdsAccessToken(database, token, context.pdsDomain)).did
+      did = (
+        await verifyPdsAccessToken(database, token, {
+          domain: context.pdsDomain.domain
+        })
+      ).did
     }
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)

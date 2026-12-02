@@ -355,7 +355,9 @@ describe('PDS account XRPC handlers', () => {
       expect(await getPreferences(dm.token)).toEqual([])
     })
 
-    it('never shows or changes personal details, privileged or not', async () => {
+    // The reference PDS refuses personal details to an app password, and every
+    // session here is one: 400, and nothing is stored.
+    it('never shows personal details and refuses to set them, privileged or not', async () => {
       for (const privileged of [false, true]) {
         const account = await signIn(`prefs-personal-${privileged}`, {
           privileged
@@ -367,15 +369,17 @@ describe('PDS account XRPC handlers', () => {
         expect(await getPreferences(account.token)).toEqual([adult])
 
         const forged = { ...personal, birthDate: '2015-01-01T00:00:00.000Z' }
-        expect(
-          (
-            await putPreferences(account.token, {
-              preferences: [muted, forged]
-            })
-          ).status
-        ).toBe(200)
+        const res = await putPreferences(account.token, {
+          preferences: [muted, forged]
+        })
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({
+          error: 'InvalidRequest',
+          message:
+            'Do not have authorization to set preferences: app.bsky.actor.defs#personalDetailsPref'
+        })
         expect(await database.getPdsPreferences({ did: account.did })).toEqual([
-          muted,
+          adult,
           personal
         ])
       }
