@@ -1,0 +1,26 @@
+lib/services/pds/accountXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_1607c4723a3c8f 591-606
+lib/services/pds/serviceProxy.test.ts
+  s_3c5ce75a7f4f0b::t_0f13cd91256df7 700-730,735-736,739-755
+  s_3c5ce75a7f4f0b::t_1607c4723a3c8f 731-734,737-738
+lib/services/pds/serviceProxy.ts
+  s_3c5ce75a7f4f0b::t_64a8d230699523 208-216,314,572,599-602,612,615-619,621,623-624
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_0f13cd91256df7 1537
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "52668e1f6ddbca1b0bf58cd8d136dce185c2c78b",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
