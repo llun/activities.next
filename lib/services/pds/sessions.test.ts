@@ -204,6 +204,39 @@ describe('PDS app sessions', () => {
       verifyPdsAccessToken(database, tokens.accessJwt, OPTIONS),
       'ExpiredToken'
     )
+    // Expiry is checked before scope: a scope no method accepts is still
+    // ExpiredToken once it is past its exp, and InvalidToken before.
+    const claims = decodePart(tokens.accessJwt, 1)
+    await expectCode(
+      verifyPdsAccessToken(
+        database,
+        signWith(k1, { typ: 'at+jwt' }, { ...claims, scope: 'com.atproto.x' }),
+        OPTIONS
+      ),
+      'ExpiredToken'
+    )
+  })
+
+  it('answers ExpiredToken for a status-only token past its exp, on every method', async () => {
+    const { actor, appPassword } = await signIn('session-expired-takendown')
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+    const takendown = await createPdsSession({
+      database,
+      domain: TEST_DOMAIN,
+      appPassword,
+      allowTakendown: true
+    })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + (PDS_ACCESS_TOKEN_TTL_SECONDS + 1) * 1000)
+    for (const allowInactive of [false, true]) {
+      await expectCode(
+        verifyPdsAccessToken(database, takendown.accessJwt, {
+          ...OPTIONS,
+          allowInactive
+        }),
+        'ExpiredToken'
+      )
+    }
   })
 
   it('answers InvalidToken for a tampered, mistyped, misaddressed or unknown-key token', async () => {
@@ -756,10 +789,11 @@ describe('PDS app sessions', () => {
     await expectCode(create(false), 'AccountTakedown')
     const takendown = await create(true)
     expect(takendown.status).toBe('takendown')
-    // Its takendown-scoped access token is no token for any other method.
+    // Its takendown-scoped access token reaches no other method: the account
+    // error, which the app refreshes on.
     await expectCode(
       verifyPdsAccessToken(database, takendown.accessJwt, OPTIONS),
-      'InvalidToken'
+      'AccountTakedown'
     )
   })
 
@@ -809,7 +843,7 @@ describe('PDS app sessions', () => {
     )
     await expectCode(
       verifyPdsAccessToken(database, refreshed.accessJwt, OPTIONS),
-      'InvalidToken'
+      'AccountTakedown'
     )
     await expect(
       verifyPdsAccessToken(database, refreshed.accessJwt, {
@@ -818,10 +852,15 @@ describe('PDS app sessions', () => {
       })
     ).resolves.toMatchObject({ did, status: 'takendown' })
 
-    // Once the block is lifted the tokens are no good: the app signs in again
-    // with its app password, so the session never becomes a normal one.
+    // Once the block is lifted the access tokens are expired everywhere and
+    // the refresh tokens refused: the app signs in again with its app
+    // password, so the session never becomes a normal one.
     await database.setActorSuspended({ actorId: actor.id, suspended: false })
-    await expectCode(getSession(), 'InvalidToken')
+    await expectCode(getSession(), 'ExpiredToken')
+    await expectCode(
+      verifyPdsAccessToken(database, takendown.accessJwt, OPTIONS),
+      'ExpiredToken'
+    )
     for (const token of [refreshed.refreshJwt, takendown.refreshJwt]) {
       await expectCode(
         refreshPdsSession(database, token, OPTIONS),
@@ -830,7 +869,11 @@ describe('PDS app sessions', () => {
     }
     // Nor while the account is turned off instead.
     await database.updatePdsRepoStatus({ did, status: 'deactivated' })
-    await expectCode(getSession(), 'InvalidToken')
+    await expectCode(getSession(), 'ExpiredToken')
+    await expectCode(
+      verifyPdsAccessToken(database, takendown.accessJwt, OPTIONS),
+      'ExpiredToken'
+    )
     await expectCode(
       refreshPdsSession(database, refreshed.refreshJwt, OPTIONS),
       'InvalidToken'
@@ -859,7 +902,7 @@ describe('PDS app sessions', () => {
     )
     await expectCode(
       verifyPdsAccessToken(database, refreshed.accessJwt, OPTIONS),
-      'InvalidToken'
+      'AccountTakedown'
     )
     await expect(
       verifyPdsAccessToken(database, tokens.accessJwt, {
@@ -923,6 +966,27 @@ describe('PDS app sessions', () => {
       scope: 'com.atproto.refreshTakendown',
       jti: decodePart(next.refreshJwt, 1).jti
     })
+  })
+
+  it('keeps a privileged app password privileged across a rotation and a replay in grace', async () => {
+    const { tokens } = await signIn('session-privileged-refresh', true)
+    const rotated = await refreshPdsSession(
+      database,
+      tokens.refreshJwt,
+      OPTIONS
+    )
+    const replay = await refreshPdsSession(database, tokens.refreshJwt, OPTIONS)
+    expect(decodePart(replay.refreshJwt, 1).jti).toBe(
+      decodePart(rotated.refreshJwt, 1).jti
+    )
+    for (const { accessJwt } of [rotated, replay]) {
+      expect(decodePart(accessJwt, 1).scope).toBe(
+        'com.atproto.appPassPrivileged'
+      )
+      await expect(
+        verifyPdsAccessToken(database, accessJwt, OPTIONS)
+      ).resolves.toMatchObject({ sid: tokens.sid, privileged: true })
+    }
   })
 
   it('refuses tokens without session keys, naming the variable only in one server warning', async () => {

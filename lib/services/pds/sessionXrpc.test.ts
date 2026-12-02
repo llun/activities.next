@@ -24,7 +24,7 @@ import {
   PDS_LOGIN_WINDOW_MS,
   resetPdsLoginWarningForTests
 } from './rateLimit'
-import { handleServiceProxy } from './serviceProxy'
+import { handleRepoReadXrpc, handleServiceProxy } from './serviceProxy'
 import {
   handleCreateSession,
   handleDeleteSession,
@@ -72,13 +72,15 @@ const call = async (
     body,
     token,
     ip,
-    domain
+    domain,
+    query = ''
   }: {
     method?: 'GET' | 'POST'
     body?: unknown
     token?: string
     ip?: string
     domain?: string
+    query?: string
   } = {}
 ) => {
   const headers: Record<string, string> = {}
@@ -86,7 +88,7 @@ const call = async (
   if (token) headers.authorization = `Bearer ${token}`
   if (ip) headers['x-forwarded-for'] = ip
   const res = await handler({
-    req: new NextRequest(`https://${PDS_HOSTNAME}/xrpc/${nsid}`, {
+    req: new NextRequest(`https://${PDS_HOSTNAME}/xrpc/${nsid}${query}`, {
       method,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {})
@@ -103,6 +105,12 @@ const createSession = (body: unknown, options: { ip?: string } = {}) =>
     body,
     ...options
   })
+
+// A refresh token's id: a replay re-signs the same token with a new `iat`.
+const refreshJti = (token: unknown) =>
+  JSON.parse(
+    Buffer.from((token as string).split('.')[1], 'base64url').toString()
+  ).jti
 
 const INVALID = {
   status: 401,
@@ -969,7 +977,10 @@ describe('PDS session XRPC handlers', () => {
           'app.bsky.actor.getPreferences',
           { method: 'GET', token: accessJwt }
         )
-        expect(getPreferences.body.error).toBe('InvalidToken')
+        expect(getPreferences).toMatchObject({
+          status: 401,
+          body: { error: 'AccountTakedown' }
+        })
         const get = await call(
           handleGetSession,
           'com.atproto.server.getSession',
@@ -986,10 +997,12 @@ describe('PDS session XRPC handlers', () => {
       const replay = await refresh(refreshJwt)
       expect(replay.status).toBe(200)
       expect(replay.body).toMatchObject({
-        refreshJwt: first.body.refreshJwt,
         active: false,
         status: 'deactivated'
       })
+      expect(refreshJti(replay.body.refreshJwt)).toBe(
+        refreshJti(first.body.refreshJwt)
+      )
     })
 
     it('answers the replaced token within the grace and ExpiredToken after it, keeping the session', async () => {
@@ -1001,7 +1014,9 @@ describe('PDS session XRPC handlers', () => {
 
       const raced = await refresh(refreshJwt)
       expect(raced.status).toBe(200)
-      expect(raced.body.refreshJwt).toBe(first.body.refreshJwt)
+      expect(refreshJti(raced.body.refreshJwt)).toBe(
+        refreshJti(first.body.refreshJwt)
+      )
 
       vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS - 1000)
       const lateGrace = await refresh(refreshJwt)
@@ -1045,6 +1060,26 @@ describe('PDS session XRPC handlers', () => {
           }
         ]
       ] as const
+    // getRecord checks a bearer token only while the domain lets apps sign
+    // in; without it, it is the public read.
+    const getRecord = async (did: string, token: string) => {
+      await database.updateServedDomain({
+        domain: TEST_DOMAIN,
+        blueskyClientSignIn: true
+      })
+      try {
+        return await call(handleRepoReadXrpc, 'com.atproto.repo.getRecord', {
+          method: 'GET',
+          token,
+          query: `?repo=${did}&collection=app.bsky.actor.profile&rkey=self`
+        })
+      } finally {
+        await database.updateServedDomain({
+          domain: TEST_DOMAIN,
+          blueskyClientSignIn: null
+        })
+      }
+    }
     const expectRefused = async (
       did: string,
       token: string,
@@ -1090,7 +1125,8 @@ describe('PDS session XRPC handlers', () => {
     )
 
     // As on Bluesky's PDS: a taken-down sign-in reads its own status and signs
-    // out, and its tokens are no tokens for anything else.
+    // out, and its tokens reach nothing else: AccountTakedown while taken down
+    // (getRecord's one AuthenticationRequired), ExpiredToken once it is not.
     it.each(INACTIVE.filter((kind) => kind.status === 'takendown'))(
       'gives a $slug sign-in a session that only reads its status and signs out',
       async (kind) => {
@@ -1104,8 +1140,12 @@ describe('PDS session XRPC handlers', () => {
         const accessJwt = body.accessJwt as string
         const refreshJwt = body.refreshJwt as string
         await expectRefused(account.did, accessJwt, {
-          status: 400,
-          error: 'InvalidToken'
+          status: 401,
+          error: 'AccountTakedown'
+        })
+        expect(await getRecord(account.did, accessJwt)).toMatchObject({
+          status: 401,
+          body: { error: 'AuthenticationRequired' }
         })
         const refreshed = await call(
           handleRefreshSession,
@@ -1118,8 +1158,8 @@ describe('PDS session XRPC handlers', () => {
           status: 'takendown'
         })
         await expectRefused(account.did, refreshed.body.accessJwt as string, {
-          status: 400,
-          error: 'InvalidToken'
+          status: 401,
+          error: 'AccountTakedown'
         })
         // Its replaced token within the grace: the same status-only pair.
         const replay = await call(
@@ -1128,10 +1168,12 @@ describe('PDS session XRPC handlers', () => {
           { token: refreshJwt }
         )
         expect(replay.body).toMatchObject({
-          refreshJwt: refreshed.body.refreshJwt,
           active: false,
           status: 'takendown'
         })
+        expect(refreshJti(replay.body.refreshJwt)).toBe(
+          refreshJti(refreshed.body.refreshJwt)
+        )
         const get = await call(
           handleGetSession,
           'com.atproto.server.getSession',
@@ -1153,6 +1195,45 @@ describe('PDS session XRPC handlers', () => {
         expect(after.body.error).toBe('InvalidToken')
       }
     )
+
+    it('expires a status-only token everywhere once the block is lifted, so the app signs in again', async () => {
+      const account = await hosted('xrpc-other-lifted')
+      await database.setActorSuspended({
+        actorId: account.actor.id,
+        suspended: true
+      })
+      const { body } = await createSession({
+        identifier: account.handle,
+        password: account.password,
+        allowTakendown: true
+      })
+      await database.setActorSuspended({
+        actorId: account.actor.id,
+        suspended: false
+      })
+      const accessJwt = body.accessJwt as string
+      const expired = { status: 400, error: 'ExpiredToken' }
+      await expectRefused(account.did, accessJwt, expired)
+      for (const res of [
+        await call(handleGetSession, 'com.atproto.server.getSession', {
+          method: 'GET',
+          token: accessJwt
+        }),
+        await getRecord(account.did, accessJwt)
+      ]) {
+        expect({ status: res.status, error: res.body.error }).toEqual(expired)
+      }
+      // The app refreshes on ExpiredToken, is refused, and signs in again.
+      const refreshed = await call(
+        handleRefreshSession,
+        'com.atproto.server.refreshSession',
+        { token: body.refreshJwt as string }
+      )
+      expect(refreshed).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidToken' }
+      })
+    })
   })
 
   describe('deleteSession', () => {

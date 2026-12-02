@@ -104,7 +104,8 @@ const decodeJson = (part: string): Record<string, unknown> | null => {
 /**
  * The claims of a token signed by one of the session keys, with the expected
  * `typ`, `aud` and one of `scopes`. A bad token of any kind is InvalidToken; a
- * good one past its `exp` is ExpiredToken, so apps know to refresh.
+ * good one past its `exp` is ExpiredToken whatever its scope, so apps know to
+ * refresh.
  */
 const verifyToken = (
   token: string,
@@ -138,7 +139,6 @@ const verifyToken = (
     !claims ||
     claims.aud !== aud ||
     typeof claims.scope !== 'string' ||
-    !scopes.includes(claims.scope) ||
     typeof claims.sub !== 'string' ||
     typeof claims.sid !== 'string' ||
     typeof claims.jti !== 'string' ||
@@ -148,6 +148,7 @@ const verifyToken = (
     throw new PdsInvalidTokenError()
   }
   if (Date.now() / 1000 >= claims.exp) throw new PdsExpiredTokenError()
+  if (!scopes.includes(claims.scope)) throw new PdsInvalidTokenError()
   return claims as TokenClaims
 }
 
@@ -330,9 +331,12 @@ export const createPdsSession = async ({
  * may still act on `domain`'s PDS (not suspended, disabled, unapproved,
  * unconfirmed, deleting, turned off, moved, or the PDS off). `allowInactive`
  * is for getSession alone: it answers a deactivated or taken-down account's
- * status instead of refusing it, and accepts a taken-down sign-in's token
- * only while the account is still taken down (otherwise the app signs in
- * again).
+ * status instead of refusing it.
+ * A taken-down sign-in's (status-only) token reaches no other method: while
+ * the account is taken down it is `AccountTakedown` (getSession answers the
+ * status), so the app refreshes to another status-only pair; once it is not,
+ * it is `ExpiredToken` everywhere, so the app refreshes, is refused, and signs
+ * in again.
  */
 export const verifyPdsAccessToken = async (
   database: Database,
@@ -347,20 +351,18 @@ export const verifyPdsAccessToken = async (
   const claims = verifyToken(token, {
     typ: ACCESS_TYP,
     aud: requireAudience(domain),
-    scopes: allowInactive
-      ? [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED, SCOPE_TAKENDOWN]
-      : [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED]
+    scopes: [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED, SCOPE_TAKENDOWN]
   })
   const session = await requireLiveSession(database, claims)
   const { status } = await getHostedSessionPrincipal(database, {
     did: session.did,
     domain
   })
-  if (status !== 'active' && !allowInactive) {
+  if (claims.scope === SCOPE_TAKENDOWN) {
+    if (status !== 'takendown') throw new PdsExpiredTokenError()
+    if (!allowInactive) throw new PdsAccountTakedownError(session.did)
+  } else if (status !== 'active' && !allowInactive) {
     throw pdsAccountStatusError(session.did, status)
-  }
-  if (claims.scope === SCOPE_TAKENDOWN && status !== 'takendown') {
-    throw new PdsInvalidTokenError()
   }
   const appPassword = await database.getPdsAppPassword({
     did: session.did,
@@ -404,13 +406,14 @@ export const verifyPdsRefreshToken = async (
 
 /**
  * Exchanges a refresh token for a new pair, as Bluesky's reference PDS does,
- * for an inactive account too (the answer carries its status), since the
- * official app drops a session whose refresh is refused. The pair's scopes
- * follow the account's status now: a taken-down account gets another
- * status-only pair, whichever scope the presented token had, and a
- * taken-down sign-in's refresh token is `InvalidToken` once the account is no
- * longer taken down (the app signs in again), so a takedown never turns into
- * a working session.
+ * for an inactive account too (the answer carries its status). The pair's
+ * scopes follow the account's status now: a taken-down account gets another
+ * status-only pair, whichever scope the presented token had. That departs
+ * from Bluesky's PDS, whose refreshSession throws AccountTakedown, because
+ * the official app drops a session whose refresh is refused. A taken-down
+ * sign-in's refresh token is `InvalidToken` once the account is no longer
+ * taken down (the app signs in again), so a takedown never turns into a
+ * working session.
  * The session's current refresh token rotates (single use; the refresh expiry
  * is renewed). A token it replaced still gets an answer for
  * `PDS_REFRESH_GRACE_MS` from its rotation (two tabs, a retry racing, an app
