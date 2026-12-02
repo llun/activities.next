@@ -246,32 +246,64 @@ export const startPdsCrawlRequests = (
     }
   }
 
-  // Seen at start-up: the start-up request already covers events up to it.
+  // The newest seq a crawl request covers: read once at start-up (the
+  // start-up request covers it), then on each wake-up. Undefined until a read
+  // succeeds, so after a failed start-up read the next event counts as new.
   let lastSeenSeq: number | null | undefined
   let checking = false
-  const hasNewEvent = async (): Promise<boolean> => {
-    if (!getNewestSeq || checking) return false
-    checking = true
+  // A wake-up during a read is checked again after it: PostgreSQL's source
+  // is edge-triggered, so a dropped wake-up would not come back.
+  let recheck = false
+  const readNewestSeq = async (): Promise<number | null | undefined> => {
     try {
-      const newest = await getNewestSeq()
-      if (lastSeenSeq === undefined || newest === null) {
-        lastSeenSeq = newest
-        return false
-      }
-      if (lastSeenSeq !== null && newest <= lastSeenSeq) return false
-      lastSeenSeq = newest
-      return true
+      return await getNewestSeq?.()
     } catch (error) {
       logger.warn(
         { err: toLoggableError(error) },
         'Failed to read the newest PDS event for relay crawl requests'
       )
-      return false
-    } finally {
-      checking = false
+      return undefined
     }
   }
-  if (getNewestSeq) void hasNewEvent()
+  const finishCheck = (): void => {
+    checking = false
+    if (recheck && !stopped) {
+      recheck = false
+      void notifyRelays()
+    }
+  }
+  const hasNewEvent = async (): Promise<boolean> => {
+    if (checking) {
+      recheck = true
+      return false
+    }
+    checking = true
+    try {
+      const newest = await readNewestSeq()
+      if (newest === undefined || newest === null) return false
+      if (
+        lastSeenSeq !== undefined &&
+        lastSeenSeq !== null &&
+        newest <= lastSeenSeq
+      ) {
+        return false
+      }
+      lastSeenSeq = newest
+      return true
+    } finally {
+      finishCheck()
+    }
+  }
+  if (getNewestSeq) {
+    checking = true
+    void readNewestSeq()
+      .then((newest) => {
+        if (lastSeenSeq === undefined && newest !== undefined) {
+          lastSeenSeq = newest
+        }
+      })
+      .finally(finishCheck)
+  }
 
   const notifyRelays = async (): Promise<void> => {
     if (stopped) return

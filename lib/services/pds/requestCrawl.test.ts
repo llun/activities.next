@@ -331,6 +331,134 @@ describe('PDS requestCrawl', () => {
     stop()
   })
 
+  it('waits 20 minutes to the millisecond before asking a relay again', async () => {
+    expect(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS).toBe(20 * 60 * 1000)
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+    )
+    let newest = 1
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, {
+      eventSource: source,
+      getNewestSeq: async () => newest
+    })
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS - 1)
+    newest = 2
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    newest = 3
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('checks again for an event that arrives while the newest event is being read', async () => {
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+    )
+    let newest = 5
+    let gate: Promise<void> | null = null
+    let openGate: () => void = () => {}
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, {
+      eventSource: source,
+      getNewestSeq: async () => {
+        const seen = newest
+        if (gate) await gate
+        return seen
+      }
+    })
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+
+    // A wake-up with nothing new starts a read that stalls...
+    gate = new Promise<void>((resolve) => {
+      openGate = resolve
+    })
+    source.emit()
+    await flushMicrotasks()
+    // ...a post commits and wakes the source during that read...
+    newest = 6
+    gate = null
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+    // ...and the stalled read finishes having seen only the old event.
+    openGate()
+    await flushMicrotasks()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('counts the first event as new when the start-up read failed', async () => {
+    const config: BlueskyPdsConfig = {
+      'example.com': {
+        domain: 'example.com',
+        enabled: true,
+        hostname: 'pds.example.com',
+        did: 'did:web:pds.example.com',
+        allowEmails: [],
+        allowActors: [],
+        relays: ['https://bsky.network'],
+        clientSignIn: false
+      }
+    }
+    vi.mocked(safeRemoteFetch).mockResolvedValue(
+      okResponse('https://bsky.network/xrpc/com.atproto.sync.requestCrawl')
+    )
+    let calls = 0
+    const source = new ManualEventSource()
+    const stop = startPdsCrawlRequests(config, {
+      eventSource: source,
+      getNewestSeq: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('database unavailable')
+        return 9
+      }
+    })
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(PDS_REQUEST_CRAWL_NOTIFY_INTERVAL_MS)
+    source.emit()
+    await flushMicrotasks()
+    expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('logs a warning and does not throw when a notify request fails', async () => {
     const { logger } = await import('@/lib/utils/logger')
     const config: BlueskyPdsConfig = {

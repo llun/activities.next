@@ -146,6 +146,10 @@ describe('PDS sync/repo rate limiting', () => {
   })
 
   it('shares one 3,000 per 5 minutes bucket across public reads and gives getRepo its own 6,000', async () => {
+    // Bluesky's own numbers (rate-limits.ts global-ip, getRepo.ts route limit).
+    expect(PDS_PUBLIC_READ_RATE_LIMIT).toBe(3_000)
+    expect(PDS_GET_REPO_RATE_LIMIT).toBe(6_000)
+    expect(PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS).toBe(5 * 60 * 1000)
     process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
     resetTrustProxyIpHeadersConfigCacheForTests()
 
