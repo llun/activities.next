@@ -172,9 +172,10 @@ export const handleGetPreferences: PdsXrpcHandler = (context) =>
  * `app.bsky.actor.putPreferences`: replaces the stored `app.bsky.*` items, as
  * the reference PDS does (any other `$type` is refused), keeping every stored
  * item outside that namespace (`chat.bsky.*` among them) and the stored
- * personal details, which an app password may not change; a submitted
- * personal-details or declared-age item is dropped, and a stored declared-age
- * item is never kept (it is computed, not stored).
+ * personal details. A submitted personal-details item is refused with 400, as
+ * the reference refuses it to an app password (every session here is one); a
+ * submitted declared-age item is dropped, and a stored one is never kept (it
+ * is computed, not stored).
  */
 export const handlePutPreferences: PdsXrpcHandler = (context) =>
   withSession(
@@ -209,6 +210,11 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
           'Some preferences are not in the app.bsky namespace'
         )
       }
+      if (preferences.some(isPersonalDetailsPreference)) {
+        return invalidRequest(
+          `Do not have authorization to set preferences: ${PERSONAL_DETAILS_PREF}`
+        )
+      }
       if (
         Buffer.byteLength(JSON.stringify(preferences), 'utf8') >
         PDS_PREFERENCES_MAX_BYTES
@@ -225,11 +231,7 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
         await database.putPdsPreferences({
           did,
           preferences: [
-            ...preferences.filter(
-              (item) =>
-                !isPersonalDetailsPreference(item) &&
-                !isDeclaredAgePreference(item)
-            ),
+            ...preferences.filter((item) => !isDeclaredAgePreference(item)),
             ...kept
           ]
         })

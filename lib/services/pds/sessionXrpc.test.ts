@@ -11,6 +11,7 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { mergeHostedBlueskyOwnership } from '@/lib/stub/hostedBlueskyOwnership'
 import { logger } from '@/lib/utils/logger'
 
+import { handleGetPreferences } from './accountXrpc'
 import { createAppPassword } from './appPasswords'
 import type { PdsXrpcHandler } from './dispatch'
 import {
@@ -23,6 +24,7 @@ import {
   PDS_LOGIN_WINDOW_MS,
   resetPdsLoginWarningForTests
 } from './rateLimit'
+import { handleServiceProxy } from './serviceProxy'
 import {
   handleCreateSession,
   handleDeleteSession,
@@ -31,6 +33,7 @@ import {
   handleRefreshSession
 } from './sessionXrpc'
 import { PDS_ACCESS_TOKEN_TTL_SECONDS, PDS_REFRESH_GRACE_MS } from './sessions'
+import { handleCreateRecord } from './writeXrpc'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
@@ -207,6 +210,74 @@ describe('PDS session XRPC handlers', () => {
       accessJwt: string
       refreshJwt: string
     }
+  }
+
+  type Hosted = Awaited<ReturnType<typeof hosted>>
+  const setAccount = ({ actor }: Hosted, values: Record<string, unknown>) =>
+    testDb.db
+      .updateTable('accounts')
+      .set(values)
+      .where('id', '=', actor.account!.id)
+      .execute()
+
+  // Each way a hosted account stops being active, and the status apps get.
+  const INACTIVE: Array<{
+    slug: string
+    status: 'deactivated' | 'takendown'
+    apply: (account: Hosted) => Promise<unknown>
+  }> = [
+    {
+      slug: 'off',
+      status: 'deactivated',
+      apply: ({ did }) =>
+        database.updatePdsRepoStatus({ did, status: 'deactivated' })
+    },
+    {
+      slug: 'deleting',
+      status: 'deactivated',
+      apply: ({ actor }) =>
+        testDb.db
+          .updateTable('actors')
+          .set({ deletionStatus: 'scheduled' })
+          .where('id', '=', actor.id)
+          .execute()
+    },
+    {
+      slug: 'unconfirmed',
+      status: 'deactivated',
+      apply: (account) =>
+        setAccount(account, { verificationCode: 'code', emailVerified: false })
+    },
+    {
+      slug: 'unapproved',
+      status: 'deactivated',
+      apply: (account) => setAccount(account, { approvedAt: null })
+    },
+    {
+      slug: 'suspended',
+      status: 'takendown',
+      apply: ({ actor }) =>
+        database.setActorSuspended({ actorId: actor.id, suspended: true })
+    },
+    {
+      slug: 'disabled',
+      status: 'takendown',
+      apply: ({ actor }) =>
+        database.setAccountDisabled({
+          accountId: actor.account!.id,
+          disabled: true
+        })
+    }
+  ]
+
+  // An account signed in while active, then made inactive.
+  const signInThenApply = async (
+    kind: (typeof INACTIVE)[number],
+    prefix: string
+  ) => {
+    const account = await signIn(`${prefix}-${kind.slug}`)
+    await kind.apply(account)
+    return account
   }
 
   describe('createSession', () => {
@@ -565,42 +636,89 @@ describe('PDS session XRPC handlers', () => {
       }
     })
 
-    it('says an account is blocked or turned off only after a correct password', async () => {
-      const suspended = await hosted('xrpc-suspended')
-      await database.setActorSuspended({
-        actorId: suspended.actor.id,
-        suspended: true
-      })
-      expect(
-        await createSession({
-          identifier: suspended.handle,
-          password: 'aaaa-bbbb-cccc-dddd'
+    it('signs an inactive account in only after a correct password, with active false and its status', async () => {
+      for (const kind of INACTIVE) {
+        const account = await hosted(`xrpc-inactive-${kind.slug}`)
+        await kind.apply(account)
+        expect(
+          await createSession({
+            identifier: account.handle,
+            password: 'aaaa-bbbb-cccc-dddd'
+          })
+        ).toEqual(INVALID)
+        const res = await createSession({
+          identifier: account.handle,
+          password: account.password,
+          allowTakendown: true
         })
-      ).toEqual(INVALID)
-      const takedown = await createSession({
-        identifier: suspended.handle,
-        password: suspended.password
-      })
-      expect(takedown.status).toBe(401)
-      expect(takedown.body.error).toBe('AccountTakedown')
+        expect({ kind: kind.slug, status: res.status }).toEqual({
+          kind: kind.slug,
+          status: 200
+        })
+        expect(res.body).toMatchObject({
+          did: account.did,
+          accessJwt: expect.any(String),
+          refreshJwt: expect.any(String),
+          active: false,
+          status: kind.status
+        })
+      }
+    })
 
-      const off = await hosted('xrpc-off')
-      await database.updatePdsRepoStatus({
-        did: off.did,
+    it('refuses a taken-down account without allowTakendown', async () => {
+      for (const kind of INACTIVE.filter((k) => k.status === 'takendown')) {
+        const account = await hosted(`xrpc-no-allow-${kind.slug}`)
+        await kind.apply(account)
+        for (const allowTakendown of [undefined, false]) {
+          expect(
+            await createSession({
+              identifier: account.handle,
+              password: account.password,
+              allowTakendown
+            })
+          ).toEqual({
+            status: 401,
+            body: {
+              error: 'AccountTakedown',
+              message: 'Account has been taken down'
+            }
+          })
+        }
+      }
+    })
+
+    it('answers an unconfirmed account’s email as unconfirmed, at sign-in and in getSession', async () => {
+      const account = await hosted('xrpc-unconfirmed-email')
+      await setAccount(account, {
+        verificationCode: 'code',
+        emailVerified: false
+      })
+      const res = await createSession({
+        identifier: account.handle,
+        password: account.password
+      })
+      expect(res.body).toMatchObject({
+        email: account.actor.account!.email,
+        emailConfirmed: false,
+        active: false,
         status: 'deactivated'
       })
-      expect(
-        await createSession({
-          identifier: off.handle,
-          password: 'aaaa-bbbb-cccc-dddd'
-        })
-      ).toEqual(INVALID)
-      const deactivated = await createSession({
-        identifier: off.handle,
-        password: off.password
+      const get = await call(
+        handleGetSession,
+        'com.atproto.server.getSession',
+        { method: 'GET', token: res.body.accessJwt as string }
+      )
+      expect(get.body).toMatchObject({
+        email: account.actor.account!.email,
+        emailConfirmed: false
       })
-      expect(deactivated.status).toBe(401)
-      expect(deactivated.body.error).toBe('AccountDeactivated')
+    })
+
+    it('answers an active account with active true and no status', async () => {
+      const { handle, password } = await hosted('xrpc-active-status')
+      const res = await createSession({ identifier: handle, password })
+      expect(res.body.active).toBe(true)
+      expect(res.body).not.toHaveProperty('status')
     })
 
     it('refuses a correct password for a profile renamed off the repo’s domain', async () => {
@@ -722,6 +840,35 @@ describe('PDS session XRPC handlers', () => {
       expect(res.body).not.toHaveProperty('accessJwt')
     })
 
+    it('answers an active account with active true and no status', async () => {
+      const { accessJwt } = await signIn('xrpc-get-active')
+      const res = await call(
+        handleGetSession,
+        'com.atproto.server.getSession',
+        { method: 'GET', token: accessJwt }
+      )
+      expect(res.body.active).toBe(true)
+      expect(res.body).not.toHaveProperty('status')
+    })
+
+    it.each(INACTIVE)(
+      'answers a $slug account with active false and $status',
+      async (kind) => {
+        const { did, accessJwt } = await signInThenApply(kind, 'xrpc-get')
+        const res = await call(
+          handleGetSession,
+          'com.atproto.server.getSession',
+          { method: 'GET', token: accessJwt }
+        )
+        expect(res.status).toBe(200)
+        expect(res.body).toMatchObject({
+          did,
+          active: false,
+          status: kind.status
+        })
+      }
+    )
+
     it('needs a bearer token and refuses a bad, expired or refresh token', async () => {
       const { accessJwt, refreshJwt } = await signIn('xrpc-get-bad')
       const get = (token?: string) =>
@@ -780,6 +927,44 @@ describe('PDS session XRPC handlers', () => {
       expect(res.body.refreshJwt).not.toBe(refreshJwt)
     })
 
+    it('answers an active account with active true and no status', async () => {
+      const { refreshJwt } = await signIn('xrpc-refresh-active')
+      const res = await refresh(refreshJwt)
+      expect(res.body.active).toBe(true)
+      expect(res.body).not.toHaveProperty('status')
+    })
+
+    it.each(INACTIVE.filter((kind) => kind.status === 'deactivated'))(
+      'issues a new pair for a $slug account with active false and $status',
+      async (kind) => {
+        const { did, refreshJwt } = await signInThenApply(kind, 'xrpc-refresh')
+        const res = await refresh(refreshJwt)
+        expect(res.status).toBe(200)
+        expect(res.body).toMatchObject({
+          did,
+          accessJwt: expect.any(String),
+          active: false,
+          status: kind.status
+        })
+        expect(res.body.refreshJwt).not.toBe(refreshJwt)
+      }
+    )
+
+    // As on Bluesky's PDS, a taken-down account's session never refreshes.
+    it.each(INACTIVE.filter((kind) => kind.status === 'takendown'))(
+      'refuses a $slug account with AccountTakedown',
+      async (kind) => {
+        const { refreshJwt } = await signInThenApply(kind, 'xrpc-refresh')
+        expect(await refresh(refreshJwt)).toEqual({
+          status: 401,
+          body: {
+            error: 'AccountTakedown',
+            message: 'Account has been taken down'
+          }
+        })
+      }
+    )
+
     it('answers the replaced token within the grace and ExpiredToken after it, keeping the session', async () => {
       const { refreshJwt } = await signIn('xrpc-replay')
       vi.useFakeTimers({ toFake: ['Date'] })
@@ -813,6 +998,115 @@ describe('PDS session XRPC handlers', () => {
       const { accessJwt } = await signIn('xrpc-refresh-access')
       expect((await refresh(accessJwt)).body.error).toBe('InvalidToken')
     })
+  })
+
+  // Only the session methods read an inactive account's status: every other
+  // method refuses its token as before.
+  describe('other methods from an inactive account’s session', () => {
+    const otherMethods = (did: string) =>
+      [
+        [handleGetPreferences, 'app.bsky.actor.getPreferences', 'GET'],
+        [handleServiceProxy, 'app.bsky.feed.getTimeline', 'GET'],
+        [
+          handleCreateRecord,
+          'com.atproto.repo.createRecord',
+          'POST',
+          {
+            repo: did,
+            collection: 'app.bsky.feed.post',
+            record: { text: 'hi', createdAt: new Date().toISOString() }
+          }
+        ]
+      ] as const
+    const expectRefused = async (
+      did: string,
+      token: string,
+      expected: { status: number; error: string }
+    ) => {
+      for (const [handler, nsid, method, payload] of otherMethods(did)) {
+        const res = await call(handler, nsid, { method, token, body: payload })
+        expect({ nsid, status: res.status, error: res.body.error }).toEqual({
+          nsid,
+          ...expected
+        })
+      }
+    }
+
+    it.each(INACTIVE)(
+      'refuses a $slug account’s token with the account error',
+      async (kind) => {
+        const { did, accessJwt } = await signInThenApply(kind, 'xrpc-other')
+        await expectRefused(did, accessJwt, {
+          status: 401,
+          error:
+            kind.status === 'takendown'
+              ? 'AccountTakedown'
+              : 'AccountDeactivated'
+        })
+      }
+    )
+
+    it.each(INACTIVE.filter((kind) => kind.status === 'deactivated'))(
+      'refuses a token signed in while $slug with AccountDeactivated',
+      async (kind) => {
+        const account = await hosted(`xrpc-other-in-${kind.slug}`)
+        await kind.apply(account)
+        const { body } = await createSession({
+          identifier: account.handle,
+          password: account.password
+        })
+        await expectRefused(account.did, body.accessJwt as string, {
+          status: 401,
+          error: 'AccountDeactivated'
+        })
+      }
+    )
+
+    // As on Bluesky's PDS: a taken-down sign-in reads its own status and signs
+    // out, and its tokens are no tokens for anything else.
+    it.each(INACTIVE.filter((kind) => kind.status === 'takendown'))(
+      'gives a $slug sign-in a session that only reads its status and signs out',
+      async (kind) => {
+        const account = await hosted(`xrpc-other-in-${kind.slug}`)
+        await kind.apply(account)
+        const { body } = await createSession({
+          identifier: account.handle,
+          password: account.password,
+          allowTakendown: true
+        })
+        const accessJwt = body.accessJwt as string
+        const refreshJwt = body.refreshJwt as string
+        await expectRefused(account.did, accessJwt, {
+          status: 400,
+          error: 'InvalidToken'
+        })
+        const refreshed = await call(
+          handleRefreshSession,
+          'com.atproto.server.refreshSession',
+          { token: refreshJwt }
+        )
+        expect(refreshed.body.error).toBe('InvalidToken')
+        const get = await call(
+          handleGetSession,
+          'com.atproto.server.getSession',
+          { method: 'GET', token: accessJwt }
+        )
+        expect(get.status).toBe(200)
+        expect(get.body).toMatchObject({ active: false, status: 'takendown' })
+        const signOut = await call(
+          handleDeleteSession,
+          'com.atproto.server.deleteSession',
+          { token: refreshJwt }
+        )
+        expect(signOut.status).toBe(200)
+        const after = await call(
+          handleGetSession,
+          'com.atproto.server.getSession',
+          { method: 'GET', token: accessJwt }
+        )
+        expect(after.body.error).toBe('InvalidToken')
+      }
+    )
   })
 
   describe('deleteSession', () => {

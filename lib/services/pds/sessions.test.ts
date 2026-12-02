@@ -175,7 +175,13 @@ describe('PDS app sessions', () => {
 
     await expect(
       verifyPdsAccessToken(database, tokens.accessJwt, OPTIONS)
-    ).resolves.toEqual({ did, sid: tokens.sid, privileged: true })
+    ).resolves.toEqual({
+      did,
+      sid: tokens.sid,
+      privileged: true,
+      status: 'active'
+    })
+    expect(tokens.status).toBe('active')
   })
 
   it('refuses to sign in an app password whose DID has no repo on the domain', async () => {
@@ -713,21 +719,120 @@ describe('PDS app sessions', () => {
     ).resolves.toMatchObject({ sid: tokens.sid })
   })
 
-  it('gives no session to a deactivated or suspended account', async () => {
+  it('signs a deactivated account in with its status, and a suspended one only with allowTakendown', async () => {
     const { did, actor, appPassword, tokens } = await signIn('session-blocked')
-    const create = () =>
-      createPdsSession({ database, domain: TEST_DOMAIN, appPassword })
+    const create = (allowTakendown?: boolean) =>
+      createPdsSession({
+        database,
+        domain: TEST_DOMAIN,
+        appPassword,
+        allowTakendown
+      })
 
     await database.updatePdsRepoStatus({ did, status: 'deactivated' })
-    await expectCode(create(), 'AccountDeactivated')
+    const deactivated = await create()
+    expect(deactivated.status).toBe('deactivated')
+    const refreshed = await refreshPdsSession(
+      database,
+      tokens.refreshJwt,
+      OPTIONS
+    )
+    expect(refreshed.status).toBe('deactivated')
+    // Only getSession reads the status; every other method still refuses.
     await expectCode(
-      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      verifyPdsAccessToken(database, deactivated.accessJwt, OPTIONS),
       'AccountDeactivated'
     )
+    await expect(
+      verifyPdsAccessToken(database, deactivated.accessJwt, {
+        ...OPTIONS,
+        allowInactive: true
+      })
+    ).resolves.toMatchObject({ did, status: 'deactivated' })
 
     await database.updatePdsRepoStatus({ did, status: 'active' })
     await database.setActorSuspended({ actorId: actor.id, suspended: true })
     await expectCode(create(), 'AccountTakedown')
+    await expectCode(create(false), 'AccountTakedown')
+    const takendown = await create(true)
+    expect(takendown.status).toBe('takendown')
+    // Its takendown-scoped access token is no token for any other method.
+    await expectCode(
+      verifyPdsAccessToken(database, takendown.accessJwt, OPTIONS),
+      'InvalidToken'
+    )
+  })
+
+  // As on Bluesky's PDS: a taken-down sign-in only reads its own status and
+  // signs out, and never turns into a working session.
+  it('gives a taken-down sign-in a session that only reads its status and signs out', async () => {
+    const { did, actor, appPassword } = await signIn('session-takendown')
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+    const takendown = await createPdsSession({
+      database,
+      domain: TEST_DOMAIN,
+      appPassword,
+      allowTakendown: true
+    })
+    expect(decodePart(takendown.accessJwt, 1).scope).toBe(
+      'com.atproto.takendown'
+    )
+    expect(decodePart(takendown.refreshJwt, 1).scope).toBe(
+      'com.atproto.refreshTakendown'
+    )
+    // The session row is written: getSession and deleteSession need it.
+    expect(await database.getPdsSession({ id: takendown.sid })).toMatchObject({
+      did
+    })
+    const getSession = () =>
+      verifyPdsAccessToken(database, takendown.accessJwt, {
+        ...OPTIONS,
+        allowInactive: true
+      })
+    await expect(getSession()).resolves.toMatchObject({
+      did,
+      status: 'takendown'
+    })
+    await expectCode(
+      refreshPdsSession(database, takendown.refreshJwt, OPTIONS),
+      'InvalidToken'
+    )
+
+    // Once the block is lifted the token is no good: the app signs in again
+    // with its app password, and the refresh token still cannot refresh.
+    await database.setActorSuspended({ actorId: actor.id, suspended: false })
+    await expectCode(getSession(), 'InvalidToken')
+    await expectCode(
+      refreshPdsSession(database, takendown.refreshJwt, OPTIONS),
+      'InvalidToken'
+    )
+    // Nor while the account is turned off instead.
+    await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+    await expectCode(getSession(), 'InvalidToken')
+
+    await expect(
+      verifyPdsRefreshToken(database, takendown.refreshJwt, OPTIONS)
+    ).resolves.toEqual({ did, sid: takendown.sid })
+  })
+
+  it('refuses to refresh a session whose account was taken down after it signed in', async () => {
+    const { did, actor, tokens } = await signIn('session-suspended-later')
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+
+    await expectCode(
+      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
+      'AccountTakedown'
+    )
+    await expect(
+      verifyPdsAccessToken(database, tokens.accessJwt, {
+        ...OPTIONS,
+        allowInactive: true
+      })
+    ).resolves.toMatchObject({ did, status: 'takendown' })
+    await expectCode(
+      verifyPdsAccessToken(database, tokens.accessJwt, OPTIONS),
+      'AccountTakedown'
+    )
   })
 
   it('refuses tokens without session keys, naming the variable only in one server warning', async () => {

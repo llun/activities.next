@@ -8,7 +8,10 @@ import {
   PdsAccountNotFoundError,
   PdsAccountTakedownError
 } from './errors'
-import { requireActiveHostedPrincipal } from './principal'
+import {
+  getHostedSessionPrincipal,
+  requireActiveHostedPrincipal
+} from './principal'
 
 vi.mock('@/lib/config/blueskyPds', () => ({
   getPdsConfig: vi.fn()
@@ -351,6 +354,118 @@ describe('requireActiveHostedPrincipal', () => {
       ),
       'AccountDeactivated',
       PdsAccountDeactivatedError
+    )
+  })
+})
+
+describe('getHostedSessionPrincipal', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setPdsConfig()
+  })
+
+  const account = (overrides: Record<string, unknown>) => ({
+    account: {
+      id: 'account-1',
+      email: 'alice@example.com',
+      approvedAt: 1,
+      disabledAt: null,
+      verificationCode: '',
+      emailVerified: true,
+      ...overrides
+    }
+  })
+  const movedOut = {
+    handle: null,
+    plcOperation: JSON.stringify({
+      services: { atproto_pds: { endpoint: 'https://other.example' } }
+    })
+  }
+  const principal = (database: Database) =>
+    getHostedSessionPrincipal(database, { did: DID, domain: DOMAIN })
+
+  it.each([
+    ['an active account', {}, {}, 'active'],
+    ['a turned-off repo', { status: 'deactivated' }, {}, 'deactivated'],
+    [
+      'an actor scheduled for deletion',
+      {},
+      { deletionStatus: 'scheduled' },
+      'deactivated'
+    ],
+    [
+      'an unconfirmed account',
+      {},
+      account({ verificationCode: 'code', emailVerified: false }),
+      'deactivated'
+    ],
+    ['an unapproved account', {}, account({ approvedAt: null }), 'deactivated'],
+    ['a takendown repo', { status: 'takendown' }, {}, 'takendown'],
+    ['a suspended actor', {}, { suspendedAt: 1 }, 'takendown'],
+    ['a disabled account', {}, account({ disabledAt: 1 }), 'takendown']
+  ] as const)(
+    'returns the repo and status for %s',
+    async (_name, repoOverrides, actorOverrides, status) => {
+      const repo = makeRepo(repoOverrides as Partial<PdsRepo>)
+      await expect(
+        principal(makeDatabase({ repo, actor: makeActor(actorOverrides) }))
+      ).resolves.toEqual({ repo, status })
+    }
+  )
+
+  // An owner with no account, an unmerged network owner or a merge whose
+  // profile belongs to another account is a broken owner link: no session,
+  // not even one that reads its own status.
+  it('refuses when the status loader fails closed', async () => {
+    const database = makeDatabase({ statusActor: null })
+    await expectCode(
+      principal(database),
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
+    )
+    expect(database.getPdsRepoStatusActor).toHaveBeenCalledTimes(1)
+    // A deleted repo stays not found, whatever its owner's state.
+    await expectCode(
+      principal(
+        makeDatabase({
+          repo: makeRepo({ status: 'deleted' }),
+          statusActor: null
+        })
+      ),
+      'AccountNotFound',
+      PdsAccountNotFoundError
+    )
+  })
+
+  it('still throws for a deleted repo, a moved-out account, the PDS off and an unknown status', async () => {
+    await expectCode(
+      principal(makeDatabase({ repo: makeRepo({ status: 'deleted' }) })),
+      'AccountNotFound',
+      PdsAccountNotFoundError
+    )
+    await expectCode(
+      principal(
+        makeDatabase({
+          repo: makeRepo({ status: 'takendown', ...movedOut })
+        })
+      ),
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
+    )
+    await expectCode(
+      principal(
+        makeDatabase({
+          repo: makeRepo({ status: 'suspended-later' as never })
+        })
+      ),
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
+    )
+    setPdsConfig(false)
+    await expectCode(
+      principal(makeDatabase()),
+      'AccountNotFound',
+      PdsAccountNotFoundError
     )
   })
 })
