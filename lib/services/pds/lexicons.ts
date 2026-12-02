@@ -172,22 +172,20 @@ const embedVideo = z.looseObject({
   aspectRatio: aspectRatio.optional()
 })
 
+// zod checks the item count before any item (pinned in lexicons.test.ts), so
+// an oversized list is refused without reading it.
 const embedGallery = z.looseObject({
-  // The count is checked before any item, so an oversized list costs nothing.
   items: z
-    .array(z.unknown())
-    .max(20)
-    .pipe(
-      z.array(
-        openUnion({
-          'app.bsky.embed.gallery#image': z.looseObject({
-            image: blob(['image/*'], 2_000_000),
-            alt: z.string(),
-            aspectRatio
-          })
+    .array(
+      openUnion({
+        'app.bsky.embed.gallery#image': z.looseObject({
+          image: blob(['image/*'], 2_000_000),
+          alt: z.string(),
+          aspectRatio
         })
-      )
+      })
     )
+    .max(20)
 })
 
 const embedExternal = z.looseObject({

@@ -370,9 +370,19 @@ describe('validatePdsRecord', () => {
       })
 
     expect(gallery(Array.from({ length: 20 }, () => image()))()).toBe('valid')
-    // Counted before any item is checked: an oversized list of invalid
-    // items is refused for its length, not item by item.
-    expect(gallery(Array.from({ length: 50_000 }, () => ({})))).toThrow(/20/)
+    // Counted before any item is checked (zod's own order, pinned here so an
+    // upgrade that changes it is noticed): no item of an oversized list is
+    // read.
+    let reads = 0
+    const watched = () =>
+      new Proxy(image(), {
+        get(target, key, receiver) {
+          reads += 1
+          return Reflect.get(target, key, receiver)
+        }
+      })
+    expect(gallery(Array.from({ length: 21 }, watched))).toThrow(/20/)
+    expect(reads).toBe(0)
     expect(gallery(Array.from({ length: 21 }, () => image()))).toThrow(
       expect.objectContaining({ code: 'InvalidRecord' })
     )

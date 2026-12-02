@@ -993,10 +993,13 @@ describe('PDS write XRPC handlers', () => {
         expect(first.status).toBe(200)
         // An upload accepted before exp that finishes two minutes after it.
         vi.useFakeTimers({ toFake: ['Date'] })
-        vi.setSystemTime((exp + 120) * 1000)
-        const claims = { iss: account.did, jti: decodeJti(token), exp }
-        expect(await consumePdsServiceAuthJti(database, claims)).toBe(false)
-        vi.useRealTimers()
+        try {
+          vi.setSystemTime((exp + 120) * 1000)
+          const claims = { iss: account.did, jti: decodeJti(token), exp }
+          expect(await consumePdsServiceAuthJti(database, claims)).toBe(false)
+        } finally {
+          vi.useRealTimers()
+        }
       })
 
       it('keeps a token usable after a storage failure and refuses it once spent', async () => {
@@ -1006,11 +1009,14 @@ describe('PDS write XRPC handlers', () => {
         const create = vi
           .spyOn(database, 'createPdsBlob')
           .mockRejectedValueOnce(new Error('storage down'))
-        const failed = await upload(token, bytesOf(20, 1), {
-          'content-type': 'video/mp4'
-        })
-        expect(failed.status).toBe(500)
-        create.mockRestore()
+        try {
+          const failed = await upload(token, bytesOf(20, 1), {
+            'content-type': 'video/mp4'
+          })
+          expect(failed.status).toBe(500)
+        } finally {
+          create.mockRestore()
+        }
 
         const retried = await upload(token, bytesOf(20, 1), {
           'content-type': 'video/mp4'

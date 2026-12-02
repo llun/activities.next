@@ -374,12 +374,12 @@ export const consumePdsBlobUploadRateLimit = (
     { name: 'day', limit: PDS_BLOB_UPLOADS_PER_DAY, windowMs: DAY_MS }
   ])
 
-/**
- * Records a service-auth token's `jti` until just past its `exp`; false when
- * it was already used, so each token is accepted once.
- */
-const serviceAuthJtiKey = ({ iss, jti }: { iss: string; jti: string }) =>
-  `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-jti:${digestClientKey(`${iss} ${jti}`)}`
+// One key per service-auth token (`iss` and `jti`) and kind of record: the
+// spent jti, or its upload attempts.
+const serviceAuthJtiKey = (
+  kind: 'pds-service-jti' | 'pds-service-jti-tries',
+  { iss, jti }: { iss: string; jti: string }
+) => `${APP_RATE_LIMIT_KEY_PREFIX}${kind}:${digestClientKey(`${iss} ${jti}`)}`
 
 /**
  * Whether a service-auth token's `jti` was already spent, without spending
@@ -389,15 +389,23 @@ export const isPdsServiceAuthJtiUsed = async (
   database: Database,
   claims: { iss: string; jti: string }
 ): Promise<boolean> =>
-  !(await database.checkRateLimit({ key: serviceAuthJtiKey(claims), limit: 1 }))
-    .allowed
+  !(
+    await database.checkRateLimit({
+      key: serviceAuthJtiKey('pds-service-jti', claims),
+      limit: 1
+    })
+  ).allowed
 
+/**
+ * Spends a service-auth token's `jti`; false when it was already spent, so
+ * each token stores one blob.
+ */
 export const consumePdsServiceAuthJti = async (
   database: Database,
   { iss, jti, exp }: { iss: string; jti: string; exp: number }
 ): Promise<boolean> => {
   const result = await database.consumeRateLimit({
-    key: serviceAuthJtiKey({ iss, jti }),
+    key: serviceAuthJtiKey('pds-service-jti', { iss, jti }),
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: 1,
     // An hour past exp: the jti is spent after the body is read, so a request
@@ -422,7 +430,7 @@ export const consumePdsServiceAuthUploadAttempt = async (
   { iss, jti, exp }: { iss: string; jti: string; exp: number }
 ): Promise<boolean> => {
   const result = await database.consumeRateLimit({
-    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-jti-tries:${digestClientKey(`${iss} ${jti}`)}`,
+    key: serviceAuthJtiKey('pds-service-jti-tries', { iss, jti }),
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS,
     windowMs: Math.max(0, exp * 1000 - Date.now()) + 60_000
