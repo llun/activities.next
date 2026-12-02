@@ -755,6 +755,7 @@ describe('PDS service proxy', () => {
           }
         ]
       ]
+      const warn = vi.spyOn(logger, 'warn')
       for (const [upstream, status, body] of cases) {
         vi.mocked(safeRemoteFetch).mockReset()
         if (upstream instanceof Error) {
@@ -765,6 +766,16 @@ describe('PDS service proxy', () => {
         const res = await proxy('app.bsky.feed.getFeed', { token, query })
         expect([res.status, await res.json()]).toEqual([status, body])
       }
+      // The operator's signal for an answer that is no record at all.
+      expect(warn).toHaveBeenCalledWith({
+        message: 'Bluesky app feed generator record answer was not readable',
+        origin: APPVIEW,
+        statusCode: 204,
+        bodyTruncated: false
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 200, bodyTruncated: true })
+      )
     })
 
     it('refuses a missing or malformed feed before any upstream call', async () => {
