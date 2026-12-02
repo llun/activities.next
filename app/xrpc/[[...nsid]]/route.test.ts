@@ -1383,7 +1383,25 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
             'com.atproto.sync.getBlob',
             new URLSearchParams({ did: DID_A, cid: pngBlobCid }).toString()
           ],
-          ['com.atproto.repo.describeRepo', `repo=${encodeURIComponent(DID_A)}`]
+          [
+            'com.atproto.repo.describeRepo',
+            `repo=${encodeURIComponent(DID_A)}`
+          ],
+          [
+            'com.atproto.repo.getRecord',
+            new URLSearchParams({
+              repo: DID_A,
+              collection: 'app.bsky.feed.post',
+              rkey: post1Rkey
+            }).toString()
+          ],
+          [
+            'com.atproto.repo.listRecords',
+            new URLSearchParams({
+              repo: DID_A,
+              collection: 'app.bsky.feed.post'
+            }).toString()
+          ]
         ] as const) {
           const limited = await callGet(nsid, {
             query,
@@ -1400,6 +1418,15 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
             message: 'Rate limit exceeded'
           })
         }
+
+        const limitedHead = await callHead('com.atproto.sync.getBlob', {
+          query: new URLSearchParams({
+            did: DID_A,
+            cid: pngBlobCid
+          }).toString(),
+          headers: { 'x-forwarded-for': '203.0.113.10' }
+        })
+        expect(limitedHead.status).toBe(429)
 
         // getRepo does not consume the shared bucket.
         const getRepo = await callGet('com.atproto.sync.getRepo', {
