@@ -1829,7 +1829,6 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       'com.atproto.server.listAppPasswords',
       'com.atproto.server.revokeAppPassword',
       'com.atproto.server.createAppPassword',
-      'com.atproto.identity.resolveHandle',
       'app.bsky.actor.getPreferences',
       'app.bsky.actor.putPreferences',
       'app.bsky.feed.getTimeline',
@@ -1865,6 +1864,38 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect(res.status).toBe(405)
       expect(res.headers.get('Allow')).toBe('GET, HEAD, OPTIONS')
       expect((await res.json()).error).toBe('InvalidRequest')
+    })
+
+    // resolveHandle left the 501 list above: it is a public read now.
+    it('serves resolveHandle as a public read with clientSignIn off', async () => {
+      const handle = `bobpds.${PDS_HOST_A}`
+      await database.updatePdsRepoIdentity({ did: DID_A2, handle })
+      try {
+        const res = await callGet('com.atproto.identity.resolveHandle', {
+          query: `handle=${handle}`
+        })
+        expect(res.status).toBe(200)
+        expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+        expect(await res.json()).toEqual({ did: DID_A2 })
+
+        const head = await callHead('com.atproto.identity.resolveHandle', {
+          query: `handle=${handle}`
+        })
+        expect(head.status).toBe(200)
+        expect(await head.text()).toBe('')
+
+        const invalid = await callGet('com.atproto.identity.resolveHandle', {
+          query: 'handle=not_a_handle'
+        })
+        expect(invalid.status).toBe(400)
+        expect((await invalid.json()).error).toBe('InvalidRequest')
+
+        const post = await callPost('com.atproto.identity.resolveHandle')
+        expect(post.status).toBe(405)
+        expect(post.headers.get('Allow')).toBe('GET, HEAD, OPTIONS')
+      } finally {
+        await database.updatePdsRepoIdentity({ did: DID_A2, handle: null })
+      }
     })
 
     it('serves the sign-in, account, proxy and write methods when clientSignIn is on', async () => {

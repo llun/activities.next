@@ -26,11 +26,17 @@ vi.mock('@/lib/services/queue', () => ({
     runsInline: false
   }))
 }))
-vi.mock('@/lib/services/domains/servedDomainSnapshot', async (original) => ({
-  ...(await original<object>()),
-  getServedHostConfig: () => ({}),
-  isServedDomainSnapshotFresh: () => true
-}))
+// The bare served domains the atproto-did case below asks for.
+vi.mock('@/lib/services/domains/servedDomainSnapshot', async (original) => {
+  const { TEST_DOMAIN } = await import('@/lib/stub/const')
+  return {
+    ...(await original<object>()),
+    getServedHostConfig: () => ({
+      servedDomains: [`bare-old.${TEST_DOMAIN}`, `bare-new.${TEST_DOMAIN}`]
+    }),
+    isServedDomainSnapshotFresh: () => true
+  }
+})
 vi.mock('@/lib/services/guards/headerHost', () => ({
   headerHost: (headers: Headers) => headers.get('host')
 }))

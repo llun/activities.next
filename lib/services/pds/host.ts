@@ -6,7 +6,11 @@ import {
   isPdsGatewayConfigured
 } from '@/lib/config/blueskyPds'
 import { ACTIVITIES_HOST, FORWARDED_HOST } from '@/lib/constants'
-import { createLocalDomainMatcher } from '@/lib/services/domains/localDomains'
+import type { Database } from '@/lib/database/types'
+import {
+  createLocalDomainMatcher,
+  getLocalDomainMatcher
+} from '@/lib/services/domains/localDomains'
 import {
   getServedHostConfig,
   isServedDomainSnapshotFresh
@@ -22,12 +26,13 @@ import {
 } from '@/lib/utils/host'
 import { logger } from '@/lib/utils/logger'
 
+import { getEffectivePdsRepoStatus } from './effectiveStatus'
 import { hasValidPdsGatewayProof } from './gateway'
 
 const MAX_WARNED_COLLISION_KEYS = 256
 const warnedCollisionKeys = new Set<string>()
 
-const stripHostPort = (authority: string): string => {
+export const stripHostPort = (authority: string): string => {
   if (authority.startsWith('[')) {
     const match = authority.match(/^(\[[^\]]+\])(?::\d+)?$/)
     return match ? match[1] : authority
@@ -200,46 +205,50 @@ export const isReservedPdsSubdomainHandle = (
 ): boolean => isServedDomain(handle) || isConfiguredPdsHostname(handle, config)
 
 /**
- * Whether the request host (port stripped) is below any configured PDS
- * hostname, enabled or not. Such a host is only ever a hosted account's
- * handle, so atproto-did never answers it with anything else, even while
- * `getPdsSubdomainHandle` fails closed.
+ * Whether `hostname` (port stripped, any case) is a configured PDS hostname or
+ * below one, enabled or not.
  */
-export const isPdsSubdomainHost = (
-  headers: HostHeaders,
-  config: BlueskyPdsConfig | null = getPdsConfig()
+export const isAtOrBelowPdsHostname = (
+  hostname: string,
+  config: BlueskyPdsConfig
 ): boolean => {
-  if (!config) return false
-  const host = getPdsRequestHost(headers)
-  if (!host) return false
-  const hostname = stripHostPort(host)
-  return Object.values(config).some((entry) =>
-    hostname.endsWith(`.${stripHostPort(entry.hostname)}`)
-  )
+  const target = stripHostPort(hostname).toLowerCase()
+  return Object.values(config).some((entry) => {
+    const pdsHost = stripHostPort(entry.hostname).toLowerCase()
+    return target === pdsHost || target.endsWith(`.${pdsHost}`)
+  })
 }
 
 /**
- * When the request host is `<username>.<PDS hostname>` for an enabled PDS
+ * Whether this server is the handle authority for `hostname` as a PDS name: at
+ * or below a configured PDS hostname, except a PDS hostname that is itself a
+ * served domain (a misconfiguration the PDS refuses), which stays a served
+ * domain so its own atproto-did keeps answering.
+ */
+export const isPdsAuthorityName = (
+  hostname: string,
+  config: BlueskyPdsConfig,
+  isServedDomain: (host: string) => boolean
+): boolean =>
+  isAtOrBelowPdsHostname(hostname, config) &&
+  !(isConfiguredPdsHostname(hostname, config) && isServedDomain(hostname))
+
+/**
+ * When `hostname` (any case) is `<username>.<PDS hostname>` for an enabled PDS
  * domain, returns the username, the served domain it belongs to and the
- * handle (the host without a port). Uses the same strict raw-host parsing as
- * `getPdsDomainForRequest`, so a comma list or an unnormalisable Host answers
- * null rather than a guess. A handle that names a served domain or another
+ * handle, lower-cased. A handle that names a served domain or another
  * configured PDS hostname answers null, and so does any handle until the
  * served-domain snapshot is fresh (fail closed, as `getPdsDomainForRequest`).
  */
-export const getPdsSubdomainHandle = (
-  headers: HostHeaders,
-  config: BlueskyPdsConfig | null = getPdsConfig(),
+export const parsePdsSubdomainHandle = (
+  hostname: string,
+  config: BlueskyPdsConfig,
   servedHostConfig?: ReturnType<typeof getServedHostConfig>
 ): { username: string; domain: string; handle: string } | null => {
-  if (!config) return null
-  const host = getPdsRequestHost(headers)
-  if (!host) return null
-  const hostname = stripHostPort(host)
-
+  hostname = hostname.toLowerCase()
   for (const entry of Object.values(config)) {
     if (!entry.enabled) continue
-    const pdsHost = stripHostPort(entry.hostname)
+    const pdsHost = stripHostPort(entry.hostname).toLowerCase()
     if (hostname === pdsHost || !hostname.endsWith(`.${pdsHost}`)) continue
     const username = hostname.slice(0, -(pdsHost.length + 1))
     // A handle's first label is one DNS label; a deeper name is not one of ours.
@@ -257,6 +266,52 @@ export const getPdsSubdomainHandle = (
     return { username, domain: entry.domain, handle: hostname }
   }
   return null
+}
+
+/**
+ * Which DID this server answers for `handle` (any case), the one rule
+ * `/.well-known/atproto-did` and `com.atproto.identity.resolveHandle` share:
+ * the live hosted repo holding it, while its effective status is `active`,
+ * when the name is at or below a PDS hostname (`isPdsAuthorityName`) only as
+ * a `parsePdsSubdomainHandle` handle, a served domain only while the repo's
+ * actor may hold it, any other name (a custom domain) always. While the
+ * served-domain snapshot is not fresh every other name counts as a served
+ * domain, so the holder check always runs.
+ *
+ * `{ did: null }` when this server is the authority for the name (at or below
+ * a PDS hostname, or a served domain its holder may hold) and answers nothing;
+ * null when the name is not this server's to answer (a served domain no repo
+ * here may hold, a custom domain whose repo is not active).
+ */
+export const getHostedHandleAnswer = async (
+  database: Database,
+  rawHandle: string,
+  config: BlueskyPdsConfig | null = getPdsConfig()
+): Promise<{ did: string | null } | null> => {
+  const handle = rawHandle.toLowerCase()
+  const isServedDomain = await getLocalDomainMatcher(database)
+  const pdsName =
+    config !== null && isPdsAuthorityName(handle, config, isServedDomain)
+  if (pdsName && !parsePdsSubdomainHandle(handle, config)) return { did: null }
+  const servedDomain =
+    !pdsName && (!isServedDomainSnapshotFresh() || isServedDomain(handle))
+
+  const repo = await database.getPdsRepoByHandle({ handle })
+  if (!repo) return pdsName ? { did: null } : null
+  if (
+    servedDomain &&
+    // Judged by the repo's hosting profile (blueskyAccount/owner.ts).
+    !(await database.isEligibleInstanceHandleHolder({
+      actorId: repo.actorId,
+      host: handle
+    }))
+  ) {
+    return null
+  }
+  if ((await getEffectivePdsRepoStatus(database, repo)) === 'active') {
+    return { did: repo.did }
+  }
+  return pdsName || servedDomain ? { did: null } : null
 }
 
 /**

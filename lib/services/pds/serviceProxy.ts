@@ -311,6 +311,7 @@ export const forwardPdsXrpc = async ({
   bodyBytes,
   auth,
   outside,
+  appHeaders = true,
   shieldSessionRefresh,
   isHead,
   patchResponse
@@ -329,6 +330,8 @@ export const forwardPdsXrpc = async ({
     lxm: string
   }
   outside: boolean
+  /** False sends none of the app's own headers even to a configured service. */
+  appHeaders?: boolean
   /** A 401 or ExpiredToken from this call is 502, not the app's session. */
   shieldSessionRefresh?: boolean
   isHead: boolean
@@ -343,7 +346,7 @@ export const forwardPdsXrpc = async ({
     const value = req.headers.get(name)
     if (value !== null) headers[name] = value
   }
-  if (!outside) {
+  if (!outside && appHeaders) {
     req.headers.forEach((value, name) => {
       if (isAppHeader(name)) headers[name] = value
     })
