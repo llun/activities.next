@@ -989,6 +989,41 @@ describe('PDS app sessions', () => {
     }
   })
 
+  it('gives a privileged app password of a taken-down account only status-only tokens', async () => {
+    const { actor, tokens, appPassword } = await signIn(
+      'session-privileged-takendown',
+      true
+    )
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+    const signedIn = await createPdsSession({
+      database,
+      domain: TEST_DOMAIN,
+      appPassword,
+      allowTakendown: true
+    })
+    // A session signed in while active is downgraded on refresh too.
+    const downgraded = await refreshPdsSession(
+      database,
+      tokens.refreshJwt,
+      OPTIONS
+    )
+    const replayed = await refreshPdsSession(
+      database,
+      tokens.refreshJwt,
+      OPTIONS
+    )
+    for (const pair of [signedIn, downgraded, replayed]) {
+      expect(decodePart(pair.accessJwt, 1).scope).toBe('com.atproto.takendown')
+      expect(decodePart(pair.refreshJwt, 1).scope).toBe(
+        'com.atproto.refreshTakendown'
+      )
+      await expectCode(
+        verifyPdsAccessToken(database, pair.accessJwt, OPTIONS),
+        'AccountTakedown'
+      )
+    }
+  })
+
   it('refuses tokens without session keys, naming the variable only in one server warning', async () => {
     const { appPassword, tokens } = await signIn('session-nokeys')
     delete process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
