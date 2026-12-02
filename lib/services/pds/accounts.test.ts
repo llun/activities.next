@@ -197,6 +197,7 @@ const ALLOWED_USERNAMES = [
   'hosted-reserved-change',
   'hosted-reserved-holder',
   'contact',
+  'feedback',
   'hosted.dotted',
   'hosted-reserved-bare',
   'hosted-reserved-served',
@@ -1057,6 +1058,25 @@ describe('hosted Bluesky accounts', () => {
       expect(state.repo?.handle).toBe(handle)
       expect(state.repo?.did).not.toBe(stale.did)
       expect(submissions).toHaveLength(1)
+    })
+
+    it('starts a fresh account only on an offered name once a reserved pending account is dropped', async () => {
+      const actor = await createActor('feedback')
+      const handle = pdsHandle('feedback')
+      // Signed with a rotation key the server no longer uses, never registered.
+      await seedPending(actor.id, {
+        handle,
+        rotation: await Secp256k1Keypair.create()
+      })
+
+      await expect(
+        createHostedBlueskyAccount({ database, actor, handle })
+      ).rejects.toMatchObject({ code: 'HandleNotAllowed' })
+      expect(submissions).toHaveLength(0)
+      expect(await database.getPdsRepo({ actorId: actor.id })).toBeNull()
+      expect(
+        await database.getPdsPendingAccount({ actorId: actor.id })
+      ).toBeNull()
     })
 
     it('resumes, and then keeps, a pending account whose name became reserved', async () => {

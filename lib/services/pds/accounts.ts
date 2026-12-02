@@ -831,6 +831,13 @@ const createHostedRepoLocked = async ({
       // Signed with a rotation key or PDS hostname the server no longer
       // uses, and never registered: start over with a fresh operation.
       await dropPendingAccount(database, pending, 'configuration changed')
+      // Its keep rule ends with it: a fresh account needs a name on offer.
+      const offered = await getHandleChoices(database, actor, context, null)
+      if (!offered.some((choice) => choice.handle === normalizedHandle)) {
+        throw new PdsHandleNotAllowedError(
+          'Choose one of the offered handles for a new account.'
+        )
+      }
     } else {
       await submitPendingOperation(database, actor.id, pending.did, operation)
       resumed = { did: pending.did, operation, signingKey }
