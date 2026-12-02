@@ -1,5 +1,10 @@
 import type { Keypair } from '@atproto/crypto'
-import { isValidDid, isValidHandle } from '@atproto/syntax'
+import {
+  AtUri,
+  isAtUriString,
+  isValidDid,
+  isValidHandle
+} from '@atproto/syntax'
 
 import {
   getBlueskyAppViewDid,
@@ -285,7 +290,8 @@ const asksForSessionRefresh = (statusCode: number, body: string): boolean => {
  * `outsideService.ts`. An address this server cannot call is the app's bad
  * request, 400, the same whether the address is refused or its name does not
  * resolve, so the answer does not tell which names exist on this server's own
- * network. Its answer cannot ask the app to refresh its session: that is 502.
+ * network. Its answer cannot ask the app to refresh its session: that is 502,
+ * as it is for `shieldSessionRefresh` (getFeed to a feed generator).
  */
 export const forwardPdsXrpc = async ({
   req,
@@ -296,6 +302,7 @@ export const forwardPdsXrpc = async ({
   bodyBytes,
   auth,
   outside,
+  shieldSessionRefresh = false,
   isHead,
   patchResponse
 }: {
@@ -313,6 +320,8 @@ export const forwardPdsXrpc = async ({
     lxm: string
   }
   outside: boolean
+  /** A 401 or ExpiredToken from this call is 502, not the app's session. */
+  shieldSessionRefresh?: boolean
   isHead: boolean
   patchResponse?: (input: {
     body: string
@@ -373,7 +382,8 @@ export const forwardPdsXrpc = async ({
   if (
     result.statusCode < 200 ||
     result.statusCode > 599 ||
-    (outside && asksForSessionRefresh(result.statusCode, result.body))
+    ((outside || shieldSessionRefresh) &&
+      asksForSessionRefresh(result.statusCode, result.body))
   ) {
     return upstreamFailure(isHead)
   }
@@ -518,6 +528,105 @@ const resolveProxyTarget = async (
     : found
 }
 
+// app.bsky.feed.getFeed: the AppView forwards the service token to the feed's
+// generator, which checks `aud` and `lxm`, so the token must be signed for the
+// generator's DID and getFeedSkeleton. Read the generator record first, as
+// Bluesky's PDS does. Answers the DID, or the response to send instead.
+const resolveFeedGeneratorDid = async ({
+  target,
+  search,
+  isHead
+}: {
+  target: PdsProxyService
+  search: string
+  isHead: boolean
+}): Promise<string | Response> => {
+  // One strict at-URI (scheme, NSID collection, record key), as the
+  // reference's lexicon check and `collectionSafe`/`rkeySafe` demand.
+  const feeds = new URLSearchParams(search).getAll('feed')
+  let repo: string
+  let collection: string
+  let rkey: string
+  try {
+    if (feeds.length !== 1 || !isAtUriString(feeds[0])) throw new Error()
+    const uri = new AtUri(feeds[0])
+    repo = uri.host
+    collection = uri.collectionSafe
+    rkey = uri.rkeySafe
+  } catch {
+    return invalidRequest(
+      'feed must be one at-URI with a collection and rkey',
+      isHead
+    )
+  }
+  // Only a feed generator record names the DID a token may be signed for.
+  if (collection !== 'app.bsky.feed.generator') {
+    return xrpcErrorResponse({
+      error: 'UnknownFeed',
+      message: 'could not resolve feed did',
+      status: 400,
+      isHead
+    })
+  }
+  let result
+  try {
+    result = await fetchAtprotoService({
+      origin: target.origin,
+      path: `/xrpc/com.atproto.repo.getRecord?${new URLSearchParams({
+        repo,
+        collection,
+        rkey
+      }).toString()}`,
+      method: 'GET',
+      headers: {},
+      maxBodyBytes: PDS_PROXY_MAX_RESPONSE_BYTES,
+      timeoutInMilliseconds: PDS_PROXY_TIMEOUT_MS
+    })
+  } catch (error) {
+    logger.warn({
+      message: 'Bluesky app call to a feed generator record failed',
+      nsid: 'com.atproto.repo.getRecord',
+      origin: target.origin,
+      err: toLoggableError(error)
+    })
+    return upstreamFailure(isHead)
+  }
+  const { statusCode, body } = result
+  // A 401 or ExpiredToken here would make the app refresh its session with
+  // this server, which is not what happened.
+  if (
+    statusCode === 401 ||
+    (statusCode === 400 && asksForSessionRefresh(statusCode, body))
+  ) {
+    return upstreamFailure(isHead)
+  }
+  if (statusCode < 200 || statusCode > 599) return upstreamFailure(isHead)
+  if (statusCode !== 200) {
+    return xrpcPassThroughResponse({
+      status: statusCode === 500 ? 502 : statusCode,
+      body,
+      headers: passBackHeaders(result.headers, body !== '', false),
+      isHead
+    })
+  }
+  let value: unknown
+  try {
+    value = JSON.parse(body)
+  } catch {
+    value = null
+  }
+  const did = isRecord(value) && isRecord(value.value) ? value.value.did : null
+  if (typeof did !== 'string' || !isValidDid(did)) {
+    return xrpcErrorResponse({
+      error: 'UnknownFeed',
+      message: 'could not resolve feed did',
+      status: 400,
+      isHead
+    })
+  }
+  return did
+}
+
 // The proxy for a session whose budget is already spent for this call.
 const proxyForSession = async (
   { req, pdsDomain, nsid, isHead }: PdsXrpcHandlerContext,
@@ -561,6 +670,11 @@ const proxyForSession = async (
     })
   }
 
+  // A query: refused before any body is read or token signed, as XRPC does.
+  if (nsid === 'app.bsky.feed.getFeed' && method !== 'GET') {
+    return invalidRequest('app.bsky.feed.getFeed takes GET only', isHead)
+  }
+
   let bodyBytes: Uint8Array | undefined
   if (method === 'POST') {
     const maxBytes = target.outside
@@ -581,6 +695,12 @@ const proxyForSession = async (
   }
 
   const url = req.nextUrl ?? new URL(req.url)
+  const feedGeneratorDid =
+    nsid === 'app.bsky.feed.getFeed' && !target.outside
+      ? await resolveFeedGeneratorDid({ target, search: url.search, isHead })
+      : null
+  if (feedGeneratorDid instanceof Response) return feedGeneratorDid
+
   const keypair = await loadPdsRepoKeypair(database, session.did)
   const appView = getPdsAppViewService()
   const shouldPatch =
@@ -600,10 +720,11 @@ const proxyForSession = async (
     auth: {
       keypair,
       iss: session.did,
-      aud: target.did,
-      lxm: nsid
+      aud: feedGeneratorDid ?? target.did,
+      lxm: feedGeneratorDid ? 'app.bsky.feed.getFeedSkeleton' : nsid
     },
     outside: target.outside,
+    shieldSessionRefresh: feedGeneratorDid !== null,
     isHead,
     ...(shouldPatch
       ? {
