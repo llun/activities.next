@@ -1360,6 +1360,14 @@ export interface PdsRepos {
   updatedAt: WithDefault<Timestamp>
 }
 
+export interface PdsSessionRefreshTokens {
+  createdAt: WithDefault<Timestamp>
+  graceExpiresAt: Timestamp
+  jti: string
+  nextJti: string
+  sessionId: string
+}
+
 export interface PdsSessions {
   appPasswordId: string
   createdAt: WithDefault<Timestamp>
@@ -1851,6 +1859,7 @@ export interface DB {
   pds_record_blobs: PdsRecordBlobs
   pds_records: PdsRecords
   pds_repos: PdsRepos
+  pds_session_refresh_tokens: PdsSessionRefreshTokens
   pds_sessions: PdsSessions
   poll_answers: PollAnswers
   poll_choices: PollChoices

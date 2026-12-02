@@ -38,6 +38,7 @@ import type {
   PdsPendingAccount,
   PdsPreferences,
   PdsRecord,
+  PdsReplacedRefreshToken,
   PdsRepo,
   PdsRepoContentCounts,
   PdsRepoStatus,
@@ -1731,11 +1732,6 @@ const toSession = (row: Selectable<PdsSessions>): PdsSession => ({
   did: row.did,
   appPasswordId: row.appPasswordId,
   currentRefreshJti: row.currentRefreshJti,
-  previousRefreshJti: row.previousRefreshJti ?? null,
-  previousRefreshGraceExpiresAt:
-    row.previousRefreshGraceExpiresAt === null
-      ? null
-      : getCompatibleTime(row.previousRefreshGraceExpiresAt),
   createdAt: getCompatibleTime(row.createdAt),
   refreshedAt:
     row.refreshedAt === null ? null : getCompatibleTime(row.refreshedAt),
@@ -1906,6 +1902,13 @@ export const getPdsSession = async (
   return row ? toSession(row) : null
 }
 
+/**
+ * The most replaced refresh tokens one session keeps; a rotation drops the
+ * oldest past it. Apps refresh about every 2 hours, so only a refresh loop
+ * ever reaches it.
+ */
+export const MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION = 32
+
 export const rotatePdsSessionRefresh = async (
   db: Db,
   {
@@ -1915,20 +1918,119 @@ export const rotatePdsSessionRefresh = async (
     graceExpiresAt,
     expiresAt
   }: RotatePdsSessionRefreshParams
-): Promise<boolean> => {
-  const result = await db
-    .updateTable('pds_sessions')
-    .set({
-      currentRefreshJti: nextJti,
-      previousRefreshJti: expectedJti,
-      previousRefreshGraceExpiresAt: toDate(graceExpiresAt),
-      refreshedAt: new Date(),
-      expiresAt: toDate(expiresAt)
-    })
-    .where('id', '=', id)
-    .where('currentRefreshJti', '=', expectedJti)
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const now = new Date()
+    // The old slot as this rotation found it, to keep below: the previous
+    // release may have rotated into it alone during a rolling deploy.
+    const slot = await trx
+      .selectFrom('pds_sessions')
+      .select(['previousRefreshJti', 'previousRefreshGraceExpiresAt'])
+      .where('id', '=', id)
+      .where('currentRefreshJti', '=', expectedJti)
+      .executeTakeFirst()
+    const result = await trx
+      .updateTable('pds_sessions')
+      .set({
+        currentRefreshJti: nextJti,
+        // shortcut: still written so the previous release, which reads only
+        // this slot, does not end sessions while a deploy rolls out; drop
+        // with the columns in a later release.
+        previousRefreshJti: expectedJti,
+        previousRefreshGraceExpiresAt: toDate(graceExpiresAt),
+        refreshedAt: now,
+        expiresAt: toDate(expiresAt)
+      })
+      .where('id', '=', id)
+      .where('currentRefreshJti', '=', expectedJti)
+      .executeTakeFirst()
+    if (Number(result.numUpdatedRows) === 0) return false
+    if (slot?.previousRefreshJti && slot.previousRefreshGraceExpiresAt) {
+      // Only a rotation fills the slot, and it made `expectedJti` current, so
+      // `expectedJti` is the token that replaced the slot's.
+      await trx
+        .insertInto('pds_session_refresh_tokens')
+        .values({
+          jti: slot.previousRefreshJti,
+          sessionId: id,
+          nextJti: expectedJti,
+          graceExpiresAt: toDate(
+            getCompatibleTime(slot.previousRefreshGraceExpiresAt)
+          ),
+          createdAt: now
+        })
+        .onConflict((oc) => oc.column('jti').doNothing())
+        .execute()
+    }
+    await trx
+      .insertInto('pds_session_refresh_tokens')
+      .values({
+        jti: expectedJti,
+        sessionId: id,
+        nextJti,
+        graceExpiresAt: toDate(graceExpiresAt),
+        createdAt: now
+      })
+      .execute()
+    // Tidy the session's replaced tokens past their grace, and past the cap.
+    const kept = await trx
+      .selectFrom('pds_session_refresh_tokens')
+      .select(['jti', 'graceExpiresAt'])
+      .where('sessionId', '=', id)
+      .orderBy('graceExpiresAt', 'desc')
+      .orderBy('jti', 'desc')
+      .execute()
+    const stale = kept
+      .filter(
+        (row, index) =>
+          index >= MAX_PDS_REPLACED_REFRESH_TOKENS_PER_SESSION ||
+          getCompatibleTime(row.graceExpiresAt) < now.getTime()
+      )
+      .map((row) => row.jti)
+    if (stale.length > 0) {
+      await trx
+        .deleteFrom('pds_session_refresh_tokens')
+        .where('jti', 'in', stale)
+        .execute()
+    }
+    return true
+  })
+
+export const getPdsReplacedRefreshToken = async (
+  db: Db,
+  { sessionId, jti }: { sessionId: string; jti: string }
+): Promise<PdsReplacedRefreshToken | null> => {
+  const row = await db
+    .selectFrom('pds_session_refresh_tokens')
+    .select(['jti', 'sessionId', 'nextJti', 'graceExpiresAt'])
+    .where('jti', '=', jti)
+    .where('sessionId', '=', sessionId)
     .executeTakeFirst()
-  return Number(result.numUpdatedRows) > 0
+  if (row) {
+    return {
+      jti: row.jti,
+      sessionId: row.sessionId,
+      nextJti: row.nextJti,
+      graceExpiresAt: getCompatibleTime(row.graceExpiresAt)
+    }
+  }
+  // shortcut: the previous release rotates into the old single slot only, so
+  // during a rolling deploy its replaced token is found there; drop with the
+  // columns in a later release.
+  const legacy = await db
+    .selectFrom('pds_sessions')
+    .select(['currentRefreshJti', 'previousRefreshGraceExpiresAt'])
+    .where('id', '=', sessionId)
+    .where('previousRefreshJti', '=', jti)
+    .executeTakeFirst()
+  return legacy && legacy.previousRefreshGraceExpiresAt !== null
+    ? {
+        jti,
+        sessionId,
+        nextJti: legacy.currentRefreshJti,
+        graceExpiresAt: getCompatibleTime(legacy.previousRefreshGraceExpiresAt)
+      }
+    : null
 }
 
 export const deletePdsSession = async (
@@ -2025,6 +2127,7 @@ export const pdsQueries = {
   createPdsSession,
   getPdsSession,
   rotatePdsSessionRefresh,
+  getPdsReplacedRefreshToken,
   deletePdsSession,
   deletePdsSessionsByAppPassword,
   deleteExpiredPdsSessions

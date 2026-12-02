@@ -30,7 +30,7 @@ import {
   handleManageAppPasswords,
   handleRefreshSession
 } from './sessionXrpc'
-import { PDS_REFRESH_GRACE_MS } from './sessions'
+import { PDS_ACCESS_TOKEN_TTL_SECONDS, PDS_REFRESH_GRACE_MS } from './sessions'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
@@ -736,7 +736,7 @@ describe('PDS session XRPC handlers', () => {
       expect((await get(refreshJwt)).body.error).toBe('InvalidToken')
 
       vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(Date.now() + 16 * 60 * 1000)
+      vi.setSystemTime(Date.now() + (PDS_ACCESS_TOKEN_TTL_SECONDS + 60) * 1000)
       const expired = await get(accessJwt)
       expect(expired).toEqual({
         status: 400,
@@ -780,7 +780,7 @@ describe('PDS session XRPC handlers', () => {
       expect(res.body.refreshJwt).not.toBe(refreshJwt)
     })
 
-    it('answers the replaced token within the grace and ends the session on a replay after it', async () => {
+    it('answers the replaced token within the grace and ExpiredToken after it, keeping the session', async () => {
       const { refreshJwt } = await signIn('xrpc-replay')
       vi.useFakeTimers({ toFake: ['Date'] })
       const rotatedAt = Date.now()
@@ -791,8 +791,6 @@ describe('PDS session XRPC handlers', () => {
       expect(raced.status).toBe(200)
       expect(raced.body.refreshJwt).toBe(first.body.refreshJwt)
 
-      // Mint a fresh access token just before grace ends so it is still
-      // unexpired when the post-grace replay revokes the session.
       vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS - 1000)
       const lateGrace = await refresh(refreshJwt)
       expect(lateGrace.status).toBe(200)
@@ -800,17 +798,15 @@ describe('PDS session XRPC handlers', () => {
       vi.setSystemTime(rotatedAt + PDS_REFRESH_GRACE_MS + 1000)
       const replay = await refresh(refreshJwt)
       expect(replay.status).toBe(400)
-      expect(replay.body.error).toBe('InvalidToken')
-      // The whole session is gone, the winner's tokens included.
-      expect((await refresh(first.body.refreshJwt)).body.error).toBe(
-        'InvalidToken'
-      )
+      expect(replay.body.error).toBe('ExpiredToken')
+      // The session goes on: its tokens still work.
       const get = await call(
         handleGetSession,
         'com.atproto.server.getSession',
         { method: 'GET', token: lateGrace.body.accessJwt }
       )
-      expect(get.body.error).toBe('InvalidToken')
+      expect(get.status).toBe(200)
+      expect((await refresh(first.body.refreshJwt)).status).toBe(200)
     })
 
     it('refuses an access token in place of a refresh token', async () => {
