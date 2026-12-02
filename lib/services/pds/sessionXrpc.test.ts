@@ -950,20 +950,47 @@ describe('PDS session XRPC handlers', () => {
       }
     )
 
-    // As on Bluesky's PDS, a taken-down account's session never refreshes.
+    // The official app drops a session whose refresh is refused, so a
+    // taken-down account's session refreshes to a status-only pair instead.
     it.each(INACTIVE.filter((kind) => kind.status === 'takendown'))(
-      'refuses a $slug account with AccountTakedown',
+      'downgrades a $slug account to a status-only pair with active false and $status',
       async (kind) => {
-        const { refreshJwt } = await signInThenApply(kind, 'xrpc-refresh')
-        expect(await refresh(refreshJwt)).toEqual({
-          status: 401,
-          body: {
-            error: 'AccountTakedown',
-            message: 'Account has been taken down'
-          }
+        const { did, refreshJwt } = await signInThenApply(kind, 'xrpc-refresh')
+        const res = await refresh(refreshJwt)
+        expect(res.status).toBe(200)
+        expect(res.body).toMatchObject({
+          did,
+          active: false,
+          status: kind.status
         })
+        const accessJwt = res.body.accessJwt as string
+        const getPreferences = await call(
+          handleGetPreferences,
+          'app.bsky.actor.getPreferences',
+          { method: 'GET', token: accessJwt }
+        )
+        expect(getPreferences.body.error).toBe('InvalidToken')
+        const get = await call(
+          handleGetSession,
+          'com.atproto.server.getSession',
+          { method: 'GET', token: accessJwt }
+        )
+        expect(get.body).toMatchObject({ active: false, status: kind.status })
       }
     )
+
+    it('answers a deactivated account’s replaced token within the grace with its status', async () => {
+      const kind = INACTIVE.find((each) => each.slug === 'off')!
+      const { refreshJwt } = await signInThenApply(kind, 'xrpc-replay-grace')
+      const first = await refresh(refreshJwt)
+      const replay = await refresh(refreshJwt)
+      expect(replay.status).toBe(200)
+      expect(replay.body).toMatchObject({
+        refreshJwt: first.body.refreshJwt,
+        active: false,
+        status: 'deactivated'
+      })
+    })
 
     it('answers the replaced token within the grace and ExpiredToken after it, keeping the session', async () => {
       const { refreshJwt } = await signIn('xrpc-replay')
@@ -1085,7 +1112,26 @@ describe('PDS session XRPC handlers', () => {
           'com.atproto.server.refreshSession',
           { token: refreshJwt }
         )
-        expect(refreshed.body.error).toBe('InvalidToken')
+        expect(refreshed.status).toBe(200)
+        expect(refreshed.body).toMatchObject({
+          active: false,
+          status: 'takendown'
+        })
+        await expectRefused(account.did, refreshed.body.accessJwt as string, {
+          status: 400,
+          error: 'InvalidToken'
+        })
+        // Its replaced token within the grace: the same status-only pair.
+        const replay = await call(
+          handleRefreshSession,
+          'com.atproto.server.refreshSession',
+          { token: refreshJwt }
+        )
+        expect(replay.body).toMatchObject({
+          refreshJwt: refreshed.body.refreshJwt,
+          active: false,
+          status: 'takendown'
+        })
         const get = await call(
           handleGetSession,
           'com.atproto.server.getSession',

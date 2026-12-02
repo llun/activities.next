@@ -763,9 +763,10 @@ describe('PDS app sessions', () => {
     )
   })
 
-  // As on Bluesky's PDS: a taken-down sign-in only reads its own status and
-  // signs out, and never turns into a working session.
-  it('gives a taken-down sign-in a session that only reads its status and signs out', async () => {
+  // As on Bluesky's PDS: a taken-down sign-in only reads its own status,
+  // refreshes to another such pair and signs out, and never turns into a
+  // working session.
+  it('gives a taken-down sign-in a session that only reads its status, refreshes and signs out', async () => {
     const { did, actor, appPassword } = await signIn('session-takendown')
     await database.setActorSuspended({ actorId: actor.id, suspended: true })
     const takendown = await createPdsSession({
@@ -793,35 +794,72 @@ describe('PDS app sessions', () => {
       did,
       status: 'takendown'
     })
+    // The official app refreshes on any 401: it gets another status-only pair.
+    const refreshed = await refreshPdsSession(
+      database,
+      takendown.refreshJwt,
+      OPTIONS
+    )
+    expect(refreshed).toMatchObject({ sid: takendown.sid, status: 'takendown' })
+    expect(decodePart(refreshed.accessJwt, 1).scope).toBe(
+      'com.atproto.takendown'
+    )
+    expect(decodePart(refreshed.refreshJwt, 1).scope).toBe(
+      'com.atproto.refreshTakendown'
+    )
     await expectCode(
-      refreshPdsSession(database, takendown.refreshJwt, OPTIONS),
+      verifyPdsAccessToken(database, refreshed.accessJwt, OPTIONS),
       'InvalidToken'
     )
+    await expect(
+      verifyPdsAccessToken(database, refreshed.accessJwt, {
+        ...OPTIONS,
+        allowInactive: true
+      })
+    ).resolves.toMatchObject({ did, status: 'takendown' })
 
-    // Once the block is lifted the token is no good: the app signs in again
-    // with its app password, and the refresh token still cannot refresh.
+    // Once the block is lifted the tokens are no good: the app signs in again
+    // with its app password, so the session never becomes a normal one.
     await database.setActorSuspended({ actorId: actor.id, suspended: false })
     await expectCode(getSession(), 'InvalidToken')
-    await expectCode(
-      refreshPdsSession(database, takendown.refreshJwt, OPTIONS),
-      'InvalidToken'
-    )
+    for (const token of [refreshed.refreshJwt, takendown.refreshJwt]) {
+      await expectCode(
+        refreshPdsSession(database, token, OPTIONS),
+        'InvalidToken'
+      )
+    }
     // Nor while the account is turned off instead.
     await database.updatePdsRepoStatus({ did, status: 'deactivated' })
     await expectCode(getSession(), 'InvalidToken')
+    await expectCode(
+      refreshPdsSession(database, refreshed.refreshJwt, OPTIONS),
+      'InvalidToken'
+    )
 
     await expect(
-      verifyPdsRefreshToken(database, takendown.refreshJwt, OPTIONS)
+      verifyPdsRefreshToken(database, refreshed.refreshJwt, OPTIONS)
     ).resolves.toEqual({ did, sid: takendown.sid })
   })
 
-  it('refuses to refresh a session whose account was taken down after it signed in', async () => {
+  it('downgrades a session whose account was taken down after it signed in to a status-only pair', async () => {
     const { did, actor, tokens } = await signIn('session-suspended-later')
     await database.setActorSuspended({ actorId: actor.id, suspended: true })
 
+    const refreshed = await refreshPdsSession(
+      database,
+      tokens.refreshJwt,
+      OPTIONS
+    )
+    expect(refreshed).toMatchObject({ sid: tokens.sid, status: 'takendown' })
+    expect(decodePart(refreshed.accessJwt, 1).scope).toBe(
+      'com.atproto.takendown'
+    )
+    expect(decodePart(refreshed.refreshJwt, 1).scope).toBe(
+      'com.atproto.refreshTakendown'
+    )
     await expectCode(
-      refreshPdsSession(database, tokens.refreshJwt, OPTIONS),
-      'AccountTakedown'
+      verifyPdsAccessToken(database, refreshed.accessJwt, OPTIONS),
+      'InvalidToken'
     )
     await expect(
       verifyPdsAccessToken(database, tokens.accessJwt, {
@@ -833,6 +871,58 @@ describe('PDS app sessions', () => {
       verifyPdsAccessToken(database, tokens.accessJwt, OPTIONS),
       'AccountTakedown'
     )
+
+    // Lifting the block does not turn the downgraded pair back into a session.
+    await database.setActorSuspended({ actorId: actor.id, suspended: false })
+    await expectCode(
+      refreshPdsSession(database, refreshed.refreshJwt, OPTIONS),
+      'InvalidToken'
+    )
+  })
+
+  it('answers a replaced token within its grace with the status: deactivated, and a status-only pair while taken down', async () => {
+    const off = await signIn('session-grace-off')
+    await database.updatePdsRepoStatus({ did: off.did, status: 'deactivated' })
+    const rotated = await refreshPdsSession(
+      database,
+      off.tokens.refreshJwt,
+      OPTIONS
+    )
+    const replay = await refreshPdsSession(
+      database,
+      off.tokens.refreshJwt,
+      OPTIONS
+    )
+    expect(replay.status).toBe('deactivated')
+    expect(decodePart(replay.refreshJwt, 1)).toMatchObject({
+      scope: 'com.atproto.refresh',
+      jti: decodePart(rotated.refreshJwt, 1).jti
+    })
+
+    const { actor, appPassword } = await signIn('session-grace-takendown')
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+    const takendown = await createPdsSession({
+      database,
+      domain: TEST_DOMAIN,
+      appPassword,
+      allowTakendown: true
+    })
+    const next = await refreshPdsSession(
+      database,
+      takendown.refreshJwt,
+      OPTIONS
+    )
+    const again = await refreshPdsSession(
+      database,
+      takendown.refreshJwt,
+      OPTIONS
+    )
+    expect(again.status).toBe('takendown')
+    expect(decodePart(again.accessJwt, 1).scope).toBe('com.atproto.takendown')
+    expect(decodePart(again.refreshJwt, 1)).toMatchObject({
+      scope: 'com.atproto.refreshTakendown',
+      jti: decodePart(next.refreshJwt, 1).jti
+    })
   })
 
   it('refuses tokens without session keys, naming the variable only in one server warning', async () => {

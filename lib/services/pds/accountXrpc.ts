@@ -173,7 +173,7 @@ export const handleGetPreferences: PdsXrpcHandler = (context) =>
  * the reference PDS does (any other `$type` is refused), keeping every stored
  * item outside that namespace (`chat.bsky.*` among them) and the stored
  * personal details. A submitted personal-details item is refused with 400, as
- * the reference refuses it to an app password (every session here is one); a
+ * the reference refuses it to an app password; a
  * submitted declared-age item is dropped, and a stored one is never kept (it
  * is computed, not stored).
  */

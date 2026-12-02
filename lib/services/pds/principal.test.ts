@@ -424,6 +424,17 @@ describe('getHostedSessionPrincipal', () => {
       PdsAccountDeactivatedError
     )
     expect(database.getPdsRepoStatusActor).toHaveBeenCalledTimes(1)
+    // A taken-down repo still answers its takedown.
+    await expectCode(
+      principal(
+        makeDatabase({
+          repo: makeRepo({ status: 'takendown' }),
+          statusActor: null
+        })
+      ),
+      'AccountTakedown',
+      PdsAccountTakedownError
+    )
     // A deleted repo stays not found, whatever its owner's state.
     await expectCode(
       principal(
@@ -461,6 +472,18 @@ describe('getHostedSessionPrincipal', () => {
       'AccountDeactivated',
       PdsAccountDeactivatedError
     )
+    // An inactive owner does not turn an unknown status into a known one.
+    const unknown = makeDatabase({
+      repo: makeRepo({ status: 'suspended-later' as never }),
+      actor: makeActor({ deletionStatus: 'scheduled' })
+    })
+    await expectCode(
+      principal(unknown),
+      'AccountDeactivated',
+      PdsAccountDeactivatedError
+    )
+    expect(unknown.getActorFromId).not.toHaveBeenCalled()
+    expect(unknown.getPdsRepoStatusActor).not.toHaveBeenCalled()
     setPdsConfig(false)
     await expectCode(
       principal(makeDatabase()),

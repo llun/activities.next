@@ -25,7 +25,7 @@ import { withPdsRepoLock } from './lock'
 import {
   type PdsSessionStatus,
   getHostedSessionPrincipal,
-  requireActiveHostedPrincipal
+  pdsAccountStatusError
 } from './principal'
 
 /** An access token's lifetime (120 minutes, as Bluesky's PDS). */
@@ -45,8 +45,8 @@ const SCOPE_APP_PASS = 'com.atproto.appPass'
 const SCOPE_APP_PASS_PRIVILEGED = 'com.atproto.appPassPrivileged'
 const SCOPE_REFRESH = 'com.atproto.refresh'
 // A taken-down account's session, as on Bluesky's PDS: its access token only
-// reads its own status (getSession), and its refresh token only signs out; no
-// refresh accepts it.
+// reads its own status (getSession), and its refresh token signs out or, while
+// the account stays taken down, refreshes to another such pair.
 const SCOPE_TAKENDOWN = 'com.atproto.takendown'
 const SCOPE_REFRESH_TAKENDOWN = 'com.atproto.refreshTakendown'
 const BASE64URL = /^[A-Za-z0-9_-]+$/
@@ -265,9 +265,9 @@ const getReplacedWithinGrace = async (
  * tokens, so the app can show its own screen; every other method still
  * refuses them. A taken-down one (suspended, disabled) signs in only with
  * `allowTakendown`, to a session that can only read its own status
- * (getSession) and sign out: its tokens carry the takendown scopes, which no
- * other method and no refresh accept. A moved or deleted account, or the PDS
- * off, gets none.
+ * (getSession), refresh while it stays taken down, and sign out: its tokens
+ * carry the takendown scopes, which no other method accepts. A moved or
+ * deleted account, or the PDS off, gets none.
  */
 export const createPdsSession = async ({
   database,
@@ -352,13 +352,13 @@ export const verifyPdsAccessToken = async (
       : [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED]
   })
   const session = await requireLiveSession(database, claims)
-  const principal = { did: session.did, domain }
-  const { status } = allowInactive
-    ? await getHostedSessionPrincipal(database, principal)
-    : {
-        ...(await requireActiveHostedPrincipal(database, principal)),
-        status: 'active' as const
-      }
+  const { status } = await getHostedSessionPrincipal(database, {
+    did: session.did,
+    domain
+  })
+  if (status !== 'active' && !allowInactive) {
+    throw pdsAccountStatusError(session.did, status)
+  }
   if (claims.scope === SCOPE_TAKENDOWN && status !== 'takendown') {
     throw new PdsInvalidTokenError()
   }
@@ -404,10 +404,13 @@ export const verifyPdsRefreshToken = async (
 
 /**
  * Exchanges a refresh token for a new pair, as Bluesky's reference PDS does,
- * for a deactivated account too (the answer carries its status). A taken-down
- * account is refused with `AccountTakedown`, and a taken-down sign-in's
- * refresh token is an invalid token, so a takedown never turns into a working
- * session.
+ * for an inactive account too (the answer carries its status), since the
+ * official app drops a session whose refresh is refused. The pair's scopes
+ * follow the account's status now: a taken-down account gets another
+ * status-only pair, whichever scope the presented token had, and a
+ * taken-down sign-in's refresh token is `InvalidToken` once the account is no
+ * longer taken down (the app signs in again), so a takedown never turns into
+ * a working session.
  * The session's current refresh token rotates (single use; the refresh expiry
  * is renewed). A token it replaced still gets an answer for
  * `PDS_REFRESH_GRACE_MS` from its rotation (two tabs, a retry racing, an app
@@ -426,7 +429,7 @@ export const refreshPdsSession = async (
   const claims = verifyToken(refreshJwt, {
     typ: REFRESH_TYP,
     aud,
-    scopes: [SCOPE_REFRESH]
+    scopes: [SCOPE_REFRESH, SCOPE_REFRESH_TAKENDOWN]
   })
   const session = await requireLiveSession(database, claims)
   const now = Date.now()
@@ -448,7 +451,9 @@ export const refreshPdsSession = async (
     did: session.did,
     domain
   })
-  if (status === 'takendown') throw new PdsAccountTakedownError(session.did)
+  if (claims.scope === SCOPE_REFRESH_TAKENDOWN && status !== 'takendown') {
+    throw new PdsInvalidTokenError()
+  }
   const appPassword = await database.getPdsAppPassword({
     did: session.did,
     id: session.appPasswordId
