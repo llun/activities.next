@@ -89,7 +89,8 @@ describe('PDS requestCrawl', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ hostname: 'pds.example.com' }),
       timeoutInMilliseconds: PDS_REQUEST_CRAWL_TIMEOUT_MS,
-      allowCrossHostRedirects: false
+      allowCrossHostRedirects: false,
+      reuseConnections: true
     })
 
     expect(results).toHaveLength(2)

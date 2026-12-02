@@ -112,6 +112,7 @@ const lookupRequest = async ({
           headers: { ...getLookupHeaders(), ...headers },
           ...(body === undefined ? {} : { body }),
           allowCrossHostRedirects: false,
+          reuseConnections: true,
           timeoutInMilliseconds: provider.timeoutMs,
           connectTimeoutInMilliseconds: provider.connectTimeoutMs,
           readTimeoutInMilliseconds:

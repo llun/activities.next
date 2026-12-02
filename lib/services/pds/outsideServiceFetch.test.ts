@@ -1,3 +1,6 @@
+import got from 'got'
+import { Readable } from 'node:stream'
+
 import {
   OUTSIDE_SERVICE_TIMEOUT_MS,
   outsideServiceFetch
@@ -183,5 +186,35 @@ describe('outsideServiceFetch', () => {
     })
     expect(vi.getTimerCount()).toBe(0)
     expect(dns.cancel).not.toHaveBeenCalled()
+  })
+
+  it('never reuses a connection, even when the caller asks to', async () => {
+    dns.resolve4.mockResolvedValue(['93.184.216.34'])
+    dns.resolve6.mockRejectedValue(dnsError('ENODATA'))
+    const stream = vi.spyOn(got, 'stream').mockImplementation((() => {
+      const response = new Readable({ read() {} })
+      process.nextTick(() => {
+        response.emit('response', { headers: {}, statusCode: 200 })
+        response.push('ok')
+        response.push(null)
+      })
+      return response
+    }) as never)
+
+    await expect(
+      outsideServiceFetch({
+        url: 'https://labeler.example/xrpc/app.bsky.labeler.getServices',
+        reuseConnections: true,
+        timeoutInMilliseconds: 50
+      })
+    ).resolves.toMatchObject({ body: 'ok' })
+
+    expect(stream).toHaveBeenCalledTimes(1)
+    // got.stream(url, options)
+    expect((stream.mock.calls[0] as unknown[])[1]).toMatchObject({
+      agent: { https: expect.objectContaining({ keepAlive: false }) },
+      http2: false
+    })
+    stream.mockRestore()
   })
 })

@@ -1,4 +1,3 @@
-import dns, { type LookupAddress } from 'node:dns'
 import https from 'node:https'
 import { type LookupFunction, isIP } from 'node:net'
 
@@ -6,6 +5,7 @@ import {
   getSafeImageDownloadUrl,
   isRestrictedDownloadHostname
 } from '@/lib/utils/safeImageDownload'
+import { resolveHostWithDeadline } from '@/lib/utils/safeRemoteFetch'
 import { isUnsafeAddress, normalizeHostname } from '@/lib/utils/unsafeAddress'
 
 // A push endpoint is a URL the CLIENT chooses, and every notification for the
@@ -54,24 +54,23 @@ class RestrictedPushAddressError extends Error {
   }
 }
 
-// Resolves every address and refuses the connection if ANY is restricted, so
-// a record mixing a public and a private answer cannot be raced.
+// Resolves every address through the shared resolver (a deadline, no thread
+// pool) and refuses the connection if ANY is restricted, so a record mixing a
+// public and a private answer cannot be raced.
 export const guardedPushLookup: LookupFunction = (
   hostname,
   options,
   callback
 ) => {
-  dns.lookup(
-    hostname,
-    { ...options, all: true, verbatim: true },
-    (error, addresses: LookupAddress[]) => {
-      if (error) {
-        callback(error, '', 0)
-        return
-      }
+  resolveHostWithDeadline(hostname).then(
+    (resolved) => {
+      const addresses =
+        options.family === 4 || options.family === 6
+          ? resolved.filter(({ family }) => family === options.family)
+          : resolved
       if (
         addresses.length === 0 ||
-        addresses.some(({ address }) => isUnsafeAddress(address))
+        resolved.some(({ address }) => isUnsafeAddress(address))
       ) {
         callback(new RestrictedPushAddressError(), '', 0)
         return
@@ -81,8 +80,15 @@ export const guardedPushLookup: LookupFunction = (
         return
       }
       callback(null, addresses[0].address, addresses[0].family)
-    }
+    },
+    (error: NodeJS.ErrnoException) => callback(error, '', 0)
   )
 }
 
-export const pushDeliveryAgent = new https.Agent({ lookup: guardedPushLookup })
+// No keep-alive: an endpoint is a URL a client chose, so a connection one
+// account's notification opened is never handed to another's.
+export const pushDeliveryAgent = new https.Agent({
+  keepAlive: false,
+  lookup: guardedPushLookup,
+  maxCachedSessions: 0
+})

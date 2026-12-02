@@ -43,6 +43,22 @@ describe('blueskyFetch', () => {
     expect(response.headers.get('set-cookie')).toBe('a, b')
   })
 
+  it('never reuses a connection: the PDS is one an account chose', async () => {
+    vi.mocked(safeRemoteFetch).mockResolvedValue({
+      body: '{}',
+      bodyTruncated: false,
+      headers: {},
+      statusCode: 200,
+      url: 'https://pds.example.net/xrpc/x'
+    })
+
+    await blueskyFetch('https://pds.example.net/xrpc/x')
+
+    expect(vi.mocked(safeRemoteFetch).mock.calls[0][0]).not.toHaveProperty(
+      'reuseConnections'
+    )
+  })
+
   it('sends a binary body byte-for-byte', async () => {
     vi.mocked(safeRemoteFetch).mockResolvedValue({
       body: '{"blob":{}}',

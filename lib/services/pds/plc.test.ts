@@ -196,6 +196,7 @@ describe('PLC directory client', () => {
       method: 'POST',
       maxRedirects: 0,
       maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
+      reuseConnections: true,
       timeoutInMilliseconds: PLC_DIRECTORY_TIMEOUT_MS,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(operation)
@@ -272,6 +273,7 @@ describe('PLC directory client', () => {
       method: 'GET',
       maxRedirects: 0,
       maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
+      reuseConnections: true,
       timeoutInMilliseconds: PLC_DIRECTORY_TIMEOUT_MS
     })
   })

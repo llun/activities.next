@@ -228,6 +228,8 @@ export const fetchAtprotoService = async ({
     maxRedirects: 0,
     allowCrossHostRedirects: false,
     maxBodyBytes,
+    // A configured service; `outsideServiceFetch` never reuses a connection.
+    reuseConnections: true,
     timeoutInMilliseconds
   })
 }

@@ -77,6 +77,16 @@ const endpoint = 'https://push.example.com/endpoint/test'
 const p256dh = 'test-p256dh-key'
 const auth = 'test-auth-key'
 
+beforeEach(() => {
+  // A name's resolution arms a deadline; the mocked name servers answer at
+  // once, so it is cleared before it could fire.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('POST /api/v1/push/subscribe', () => {
   beforeEach(() => {
     vi.clearAllMocks()

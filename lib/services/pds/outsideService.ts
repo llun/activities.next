@@ -1,11 +1,9 @@
-import { Resolver } from 'node:dns/promises'
-
 import type { RateLimitConsumeResult } from '@/lib/database/domains/rateLimit/types'
 import { logger } from '@/lib/utils/logger'
 import {
-  type ResolvedRemoteAddress,
   type SafeRemoteFetch,
-  createSafeRemoteFetch
+  createSafeRemoteFetch,
+  resolveHostWithDeadline
 } from '@/lib/utils/safeRemoteFetch'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -25,51 +23,29 @@ import { PLC_DIRECTORY_MAX_BODY_BYTES, getPlcData } from './plc'
 export const OUTSIDE_SERVICE_MAX_BODY_BYTES = 256 * 1024
 export const OUTSIDE_SERVICE_TIMEOUT_MS = 5_000
 
-// A host an app chose is not resolved by `dns.lookup`: that runs, with no
-// time limit, on the thread pool every other outbound request, file read and
-// password hash shares, so a slow name server an account points at would hold
-// them all up. This asks the name servers itself and stops at the deadline.
-// It reads neither the hosts file nor the search domains.
-const resolveOutsideHost = async (
-  hostname: string
-): Promise<ResolvedRemoteAddress[]> => {
-  const resolver = new Resolver({
-    timeout: OUTSIDE_SERVICE_TIMEOUT_MS,
-    tries: 1
-  })
-  // The resolver's own timeout is per name server.
-  const deadline = setTimeout(
-    () => resolver.cancel(),
-    OUTSIDE_SERVICE_TIMEOUT_MS
-  )
-  const [v4, v6] = await Promise.allSettled([
-    resolver.resolve4(hostname),
-    resolver.resolve6(hostname)
-  ])
-  clearTimeout(deadline)
-  return [
-    ...(v4.status === 'fulfilled'
-      ? v4.value.map((address) => ({ address, family: 4 as const }))
-      : []),
-    ...(v6.status === 'fulfilled'
-      ? v6.value.map((address) => ({ address, family: 6 as const }))
-      : [])
-  ]
-}
-
 let outsideFetch: SafeRemoteFetch | undefined
 
 /**
  * `safeRemoteFetch` for a host an app chose: a did:web's document and every
- * call to an outside service. A name that does not resolve in time is refused
- * with the error an unsafe address gets.
+ * call to an outside service. Its name gets `OUTSIDE_SERVICE_TIMEOUT_MS` to
+ * resolve, from the shared resolver (no thread pool, no hosts file); one that
+ * does not resolve, in time or at all, is refused with the error an unsafe
+ * address gets. A connection is never reused: any account can name the host.
  */
 export const outsideServiceFetch: SafeRemoteFetch = (options) => {
   // Built on first use and not at import: the tests of modules that import
   // this one replace `safeRemoteFetch` with a mock that has no
   // `createSafeRemoteFetch`.
-  outsideFetch ??= createSafeRemoteFetch({ resolveHost: resolveOutsideHost })
-  return outsideFetch(options)
+  outsideFetch ??= createSafeRemoteFetch({
+    // A name that does not resolve gets the one answer an unsafe address
+    // gets, so an app cannot tell a missing name from an internal one.
+    resolveHost: (hostname, { signal }) =>
+      resolveHostWithDeadline(hostname, {
+        ...(signal ? { signal } : {}),
+        timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
+      }).catch(() => [])
+  })
+  return outsideFetch({ ...options, reuseConnections: false })
 }
 
 const FOUND_TTL_MS = 10 * 60 * 1000

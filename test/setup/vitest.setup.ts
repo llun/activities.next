@@ -285,7 +285,25 @@ vi.mock('node:dns/promises', () => {
     const address = { address: '93.184.216.34', family: 4 }
     return options?.all ? [address] : address
   })
-  return { default: { lookup }, lookup }
+  // The name servers `resolveHostWithDeadline` asks answer what `lookup`
+  // answers, so one mock steers every resolution and none reaches the network.
+  const addressesOf = async (hostname: string, family: 4 | 6) => {
+    const answer = await lookup(hostname, { all: true })
+    return (Array.isArray(answer) ? answer : [answer])
+      .filter((entry) => entry.family === family)
+      .map(({ address }) => address)
+  }
+  class Resolver {
+    constructor(readonly options?: unknown) {}
+    resolve4(hostname: string) {
+      return addressesOf(hostname, 4)
+    }
+    resolve6(hostname: string) {
+      return addressesOf(hostname, 6)
+    }
+    cancel() {}
+  }
+  return { default: { lookup, Resolver }, lookup, Resolver }
 })
 
 vi.mock('@/lib/config', async () => {

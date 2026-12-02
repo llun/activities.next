@@ -108,7 +108,10 @@ describe('signedActivityPubRequest redirect refusal onto bsky.app', () => {
       'https://remote.test/inbox'
     )
     expect(mockResolveHost).toHaveBeenCalledTimes(1)
-    expect(mockResolveHost).toHaveBeenCalledWith('remote.test')
+    expect(mockResolveHost).toHaveBeenCalledWith(
+      'remote.test',
+      expect.anything()
+    )
   })
 
   it('refuses a redirect onto bsky.app even when caller policy returns true', async () => {

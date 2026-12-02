@@ -74,6 +74,7 @@ const requestSingleRelayCrawl = async ({
       body: JSON.stringify({ hostname }),
       timeoutInMilliseconds: timeoutMs,
       allowCrossHostRedirects: false,
+      reuseConnections: true,
       ...(signal ? { signal } : {})
     })
 

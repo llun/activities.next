@@ -95,6 +95,7 @@ export const requestVisionCompletion = async (
 
   const response = await safeRemoteFetch({
     url: config.endpoint,
+    reuseConnections: true,
     method: 'POST',
     headers: {
       Authorization: `Bearer ${config.apiKey}`,

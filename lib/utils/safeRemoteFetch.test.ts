@@ -1,11 +1,16 @@
+import { Resolver } from 'node:dns/promises'
+import http from 'node:http'
+import https from 'node:https'
 import { Readable } from 'node:stream'
 
 import { isAbortError } from '@/lib/utils/isAbortError'
 import {
+  RESOLVE_SECOND_FAMILY_GRACE_MS,
   ResolvedRemoteAddress,
   SafeRemoteFetchError,
   SafeRemoteFetchTransport,
-  createSafeRemoteFetch
+  createSafeRemoteFetch,
+  resolveHostWithDeadline
 } from '@/lib/utils/safeRemoteFetch'
 
 const mockGotStream = vi.fn()
@@ -1039,36 +1044,138 @@ describe('safeRemoteFetch', () => {
     ])
   })
 
-  it('enables HTTP/2 auto-detection when delegating to got transport', async () => {
-    let observedOptions: { http2?: boolean } | undefined
-    mockGotStream.mockImplementationOnce((_url: string, options: unknown) => {
-      observedOptions = options as { http2?: boolean }
+  const observeGotOptions = (
+    respond: (url: string) => {
+      headers: Record<string, string>
+      statusCode: number
+    } = () => ({ headers: {}, statusCode: 200 })
+  ) => {
+    const observed: Array<Record<string, unknown>> = []
+    mockGotStream.mockImplementation((url: string, options: unknown) => {
+      observed.push(options as Record<string, unknown>)
       const stream = new Readable({
         read() {}
       })
       process.nextTick(() => {
-        stream.emit('response', {
-          headers: {},
-          statusCode: 200
-        })
+        stream.emit('response', respond(url))
         stream.push('ok')
         stream.push(null)
       })
       return stream
+    })
+    return observed
+  }
+
+  it('gives each request a connection of its own by default', async () => {
+    const observed = observeGotOptions()
+    const safeRemoteFetch = createSafeRemoteFetch({
+      resolveHost: async () => [SAFE_ADDRESS]
+    })
+
+    await safeRemoteFetch({ url: 'https://safe.example/one' })
+    await safeRemoteFetch({ url: 'https://safe.example/two' })
+
+    expect(observed).toHaveLength(2)
+    for (const options of observed) {
+      // No shared HTTP/2 session, and agents that keep no socket or TLS
+      // session once the response is read.
+      expect(options.http2).toBe(false)
+      const agent = options.agent as { http: http.Agent; https: https.Agent }
+      expect(agent.http).toBeInstanceOf(http.Agent)
+      expect(agent.https).toBeInstanceOf(https.Agent)
+      expect(agent.http).toMatchObject({ keepAlive: false })
+      expect(agent.https).toMatchObject({
+        keepAlive: false,
+        options: expect.objectContaining({ maxCachedSessions: 0 })
+      })
+    }
+    const [first, second] = observed as Array<{ agent: { https: https.Agent } }>
+    expect(first.agent.https).not.toBe(second.agent.https)
+  })
+
+  it('uses the shared agents and HTTP/2 sessions when the caller reuses connections', async () => {
+    const observed = observeGotOptions()
+    const safeRemoteFetch = createSafeRemoteFetch({
+      resolveHost: async () => [SAFE_ADDRESS]
+    })
+
+    await expect(
+      safeRemoteFetch({
+        reuseConnections: true,
+        url: 'https://safe.example/actor'
+      })
+    ).resolves.toMatchObject({
+      body: 'ok',
+      statusCode: 200
+    })
+    expect(observed).toHaveLength(1)
+    expect(observed[0]).toMatchObject({ http2: true })
+    expect(observed[0]).not.toHaveProperty('agent')
+  })
+
+  it('stops reusing connections from the first hop onto another host', async () => {
+    const redirects: Record<string, string> = {
+      'https://provider.example/a': 'https://provider.example/b',
+      'https://provider.example/b': 'https://other.example/c',
+      'https://other.example/c': 'https://provider.example/d'
+    }
+    const observed = observeGotOptions((url) => {
+      const location = redirects[url]
+      const headers: Record<string, string> = location ? { location } : {}
+      return { headers, statusCode: location ? 302 : 200 }
     })
     const safeRemoteFetch = createSafeRemoteFetch({
       resolveHost: async () => [SAFE_ADDRESS]
     })
 
     await expect(
-      safeRemoteFetch({ url: 'https://safe.example/actor' })
-    ).resolves.toMatchObject({
-      body: 'ok',
-      statusCode: 200
+      safeRemoteFetch({
+        reuseConnections: true,
+        url: 'https://provider.example/a'
+      })
+    ).resolves.toMatchObject({ url: 'https://provider.example/d' })
+
+    expect(observed.map((options) => options.http2)).toEqual([
+      true,
+      true,
+      false,
+      false
+    ])
+    for (const options of observed.slice(2)) {
+      expect(options.agent).toMatchObject({
+        https: { keepAlive: false }
+      })
+    }
+  })
+
+  it('hands opted-in requests one pinned lookup per address set, and others a lookup each', async () => {
+    const observed = observeGotOptions()
+    const other = { address: '93.184.216.35', family: 4 as const }
+    const addressSets: Record<string, ResolvedRemoteAddress[]> = {
+      'a.example': [SAFE_ADDRESS],
+      'b.example': [SAFE_ADDRESS],
+      'c.example': [other]
+    }
+    const safeRemoteFetch = createSafeRemoteFetch({
+      resolveHost: async (hostname) => addressSets[hostname] ?? []
     })
-    expect(observedOptions).toMatchObject({
-      http2: true
-    })
+
+    for (const host of ['a.example', 'a.example', 'b.example', 'c.example']) {
+      await safeRemoteFetch({
+        reuseConnections: true,
+        url: `https://${host}/`
+      })
+    }
+    await safeRemoteFetch({ url: 'https://a.example/' })
+    await safeRemoteFetch({ url: 'https://a.example/' })
+
+    const lookups = observed.map((options) => options.dnsLookup)
+    // got keys an HTTP/2 session on this function.
+    expect(lookups[1]).toBe(lookups[0])
+    expect(lookups[2]).toBe(lookups[0])
+    expect(lookups[3]).not.toBe(lookups[0])
+    expect(lookups[4]).not.toBe(lookups[0])
+    expect(lookups[5]).not.toBe(lookups[4])
   })
 
   it('rejects immediately when signal is already aborted without resolving host', async () => {
@@ -1458,4 +1565,302 @@ describe('safeRemoteFetch', () => {
       ).rejects.toMatchObject({ code: 'ERR_CROSS_HOST_REDIRECT' })
     })
   })
+})
+
+describe('safeRemoteFetch name resolution', () => {
+  // The default resolver's deadline is a timer the stalled test advances.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const cancelledError = () =>
+    Object.assign(new Error('cancelled'), { code: 'ECANCELLED' })
+
+  // Name servers that answer every name at once, except `stalledHost`, whose
+  // queries wait until their own resolver is cancelled.
+  const nameServers = (answers: Record<string, string[]>, stalledHost = '') => {
+    const pending = new Map<Resolver, Array<() => void>>()
+    const query = (family: 4 | 6) =>
+      function (this: Resolver, hostname: string) {
+        if (hostname !== stalledHost) {
+          return Promise.resolve(
+            (answers[hostname] ?? []).filter((address) =>
+              family === 6 ? address.includes(':') : !address.includes(':')
+            )
+          )
+        }
+        return new Promise<string[]>((_resolve, reject) => {
+          pending.set(this, [
+            ...(pending.get(this) ?? []),
+            () => reject(cancelledError())
+          ])
+        })
+      }
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(query(4))
+    vi.spyOn(Resolver.prototype, 'resolve6').mockImplementation(query(6))
+    return vi.spyOn(Resolver.prototype, 'cancel').mockImplementation(function (
+      this: Resolver
+    ) {
+      for (const reject of pending.get(this) ?? []) reject()
+    })
+  }
+
+  it('fails a request whose name servers stall at its deadline while another goes on', async () => {
+    const cancel = nameServers(
+      { 'working.example': ['93.184.216.34'] },
+      'stalled.example'
+    )
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+    const safeRemoteFetch = createSafeRemoteFetch({ transport })
+
+    const stalled = safeRemoteFetch({
+      connectTimeoutInMilliseconds: 1000,
+      url: 'https://stalled.example/a'
+    }).catch((error: unknown) => error)
+    const working = safeRemoteFetch({
+      connectTimeoutInMilliseconds: 1000,
+      url: 'https://working.example/b'
+    })
+
+    await expect(working).resolves.toMatchObject({ body: 'ok' })
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect(transport.mock.calls[0]?.[0].resolvedAddresses).toEqual([
+      SAFE_ADDRESS
+    ])
+
+    // The deadline is the request's connect timeout.
+    await vi.advanceTimersByTimeAsync(999)
+    expect(cancel).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(cancel).toHaveBeenCalledTimes(1)
+
+    const error = await stalled
+    // Coded as a passing DNS failure, as dns.lookup's was, so it is retried.
+    expect(error).not.toBeInstanceOf(SafeRemoteFetchError)
+    expect(error).toMatchObject({
+      code: 'EAI_AGAIN',
+      message: 'Remote host name did not resolve in time'
+    })
+    expect(transport).toHaveBeenCalledTimes(1)
+  })
+
+  it('codes a name the name servers refuse as dns.lookup did, so it is retried', async () => {
+    const reject = (code: string) => () =>
+      Promise.reject(Object.assign(new Error(code), { code }))
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+    const fetchOnce = () =>
+      createSafeRemoteFetch({ transport })({
+        url: 'https://flaky.example/'
+      })
+
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(
+      reject('ENOTFOUND')
+    )
+    vi.spyOn(Resolver.prototype, 'resolve6').mockImplementation(
+      reject('ENODATA')
+    )
+    await expect(fetchOnce()).rejects.toMatchObject({
+      code: 'ENOTFOUND',
+      message: 'Unable to resolve remote host'
+    })
+
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(
+      reject('ESERVFAIL')
+    )
+    await expect(fetchOnce()).rejects.toMatchObject({
+      code: 'EAI_AGAIN',
+      message: 'Unable to resolve remote host'
+    })
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it('refuses a name with no records', async () => {
+    nameServers({})
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    await expect(
+      createSafeRemoteFetch({ transport })({ url: 'https://missing.example/' })
+    ).rejects.toMatchObject({
+      code: 'ERR_UNSAFE_REMOTE_URL',
+      message: 'Unable to resolve remote host'
+    })
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a private IPv4 address', ['10.0.0.5'], '10.0.0.5'],
+    ['a private IPv6 address', ['fd00::1'], 'fd00::1'],
+    ['a private address beside a public one', ['8.8.8.8', '::1'], '::1']
+  ])(
+    'refuses a name that resolves to %s before connecting',
+    async (_, addresses, refused) => {
+      nameServers({ 'rebind.example': addresses })
+      const transport = vi.fn<SafeRemoteFetchTransport>(async () =>
+        okResponse()
+      )
+
+      await expect(
+        createSafeRemoteFetch({ transport })({
+          url: 'https://rebind.example/'
+        })
+      ).rejects.toMatchObject({
+        code: 'ERR_UNSAFE_REMOTE_URL',
+        message: `Unsafe remote address: ${refused}`
+      })
+      expect(transport).not.toHaveBeenCalled()
+    }
+  )
+
+  it('answers an IP literal without asking the name servers', async () => {
+    const resolve4 = vi.spyOn(Resolver.prototype, 'resolve4')
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+    const safeRemoteFetch = createSafeRemoteFetch({ transport })
+
+    await safeRemoteFetch({ url: 'https://93.184.216.34/' })
+    await expect(
+      safeRemoteFetch({ url: 'https://[fd00::1]/' })
+    ).rejects.toThrow('Unsafe remote address: fd00::1')
+
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect(transport.mock.calls[0]?.[0].resolvedAddresses).toEqual([
+      SAFE_ADDRESS
+    ])
+    expect(resolve4).not.toHaveBeenCalled()
+  })
+
+  it('answers localhost with loopback itself, refused unless private addresses are allowed', async () => {
+    const resolve4 = vi.spyOn(Resolver.prototype, 'resolve4')
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    await expect(resolveHostWithDeadline('app.localhost')).resolves.toEqual([
+      { address: '127.0.0.1', family: 4 },
+      { address: '::1', family: 6 }
+    ])
+    await expect(
+      createSafeRemoteFetch({ transport })({ url: 'https://localhost/' })
+    ).rejects.toThrow('Unsafe remote address: 127.0.0.1')
+    await expect(
+      createSafeRemoteFetch({ allowPrivateNetwork: true, transport })({
+        url: 'http://localhost:8080/'
+      })
+    ).resolves.toMatchObject({ body: 'ok' })
+
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect(resolve4).not.toHaveBeenCalled()
+  })
+
+  it.each(['localhost.', 'app.localhost.', 'localhost..'])(
+    'answers %s like the name without its trailing dots',
+    async (hostname) => {
+      const resolve4 = vi.spyOn(Resolver.prototype, 'resolve4')
+
+      await expect(resolveHostWithDeadline(hostname)).resolves.toEqual([
+        { address: '127.0.0.1', family: 4 },
+        { address: '::1', family: 6 }
+      ])
+      await expect(
+        createSafeRemoteFetch({
+          transport: vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+        })({ url: `https://${hostname}/` })
+      ).rejects.toThrow('Unsafe remote address: 127.0.0.1')
+      expect(resolve4).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses a name that is only dots', async () => {
+    const resolve4 = vi.spyOn(Resolver.prototype, 'resolve4')
+
+    await expect(resolveHostWithDeadline('..')).rejects.toMatchObject({
+      code: 'ENOTFOUND',
+      message: 'Unable to resolve remote host'
+    })
+    expect(resolve4).not.toHaveBeenCalled()
+  })
+
+  it('uses the family that answered after a short grace instead of waiting for the one that stalls', async () => {
+    const cancel = nameServers({ 'dual.example': ['93.184.216.34'] })
+    const pending: Array<() => void> = []
+    vi.spyOn(Resolver.prototype, 'resolve6').mockImplementation(
+      () =>
+        new Promise<string[]>((_resolve, reject) => {
+          pending.push(() => reject(cancelledError()))
+        })
+    )
+    cancel.mockImplementation(() => {
+      for (const reject of pending) reject()
+    })
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    const result = createSafeRemoteFetch({ transport })({
+      connectTimeoutInMilliseconds: 10_000,
+      url: 'https://dual.example/'
+    })
+
+    await vi.advanceTimersByTimeAsync(RESOLVE_SECOND_FAMILY_GRACE_MS - 1)
+    expect(cancel).not.toHaveBeenCalled()
+    expect(transport).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(cancel).toHaveBeenCalledTimes(1)
+
+    await expect(result).resolves.toMatchObject({ body: 'ok' })
+    expect(transport.mock.calls[0]?.[0].resolvedAddresses).toEqual([
+      SAFE_ADDRESS
+    ])
+    // Neither the grace nor the deadline timer is left behind.
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cancels the resolver at once when the request is aborted', async () => {
+    const cancel = nameServers({}, 'stalled.example')
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+    const controller = new AbortController()
+
+    const result = createSafeRemoteFetch({ transport })({
+      connectTimeoutInMilliseconds: 10_000,
+      signal: controller.signal,
+      url: 'https://stalled.example/'
+    }).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(cancel).not.toHaveBeenCalled()
+
+    controller.abort()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(isAbortError(await result)).toBe(true)
+    await expect(
+      resolveHostWithDeadline('stalled.example', { signal: controller.signal })
+    ).rejects.toSatisfy(isAbortError)
+    // The deadline timer was cleared with it.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a fractional', 1.5, 2],
+    ['a huge', 2 ** 40, 2 ** 31 - 1]
+  ])(
+    'clamps %s timeout to one the resolver and the timer accept',
+    async (_, timeoutInMilliseconds, expected) => {
+      const timeouts: unknown[] = []
+      nameServers({ 'clamp.example': ['93.184.216.34'] })
+      vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(function (
+        this: Resolver & { options?: { timeout?: number } }
+      ) {
+        timeouts.push(this.options?.timeout)
+        return Promise.resolve(['93.184.216.34'])
+      })
+      const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+      await expect(
+        resolveHostWithDeadline('clamp.example', { timeoutInMilliseconds })
+      ).resolves.toEqual([SAFE_ADDRESS])
+      expect(timeouts).toEqual([expected])
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), expected)
+    }
+  )
 })

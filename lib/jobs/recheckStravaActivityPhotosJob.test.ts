@@ -15,10 +15,6 @@ import {
   resetStravaImportMocks
 } from './importStravaActivityJob.testUtils'
 
-vi.mock('node:dns/promises', async () => ({
-  lookup: vi.fn()
-}))
-
 // resetStravaImportMocks seeds these, so they are mocked here too.
 vi.mock('@/lib/services/fitness-files', async () => ({
   saveFitnessFile: vi.fn()
