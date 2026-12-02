@@ -3193,4 +3193,570 @@ describe('PDS read-after-write', () => {
     }
     expect(timelineBody.feed[0].post.author.pronouns).toBe('they/them')
   })
+
+  it('counts a pinned post as part of a self-thread but not a reposted one', async () => {
+    const { did, handle, keypair, initRev } =
+      await createHostedRepo('raw-pin-thread')
+    const pinnedUri = `at://${did}/app.bsky.feed.post/pinned`
+    const pinnedCid = 'bafypinned'
+    const reply = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Reply to pinned',
+        reply: {
+          root: { uri: pinnedUri, cid: pinnedCid },
+          parent: { uri: pinnedUri, cid: pinnedCid }
+        },
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+
+    const feedWith = (reason: string) => ({
+      feed: [
+        {
+          post: {
+            uri: pinnedUri,
+            cid: pinnedCid,
+            author: { did, handle },
+            record: { $type: 'app.bsky.feed.post', text: 'Pinned' },
+            indexedAt: '2026-11-01T10:00:00.000Z'
+          },
+          reason: { $type: reason }
+        }
+      ]
+    })
+
+    const pinned = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getAuthorFeed',
+      search: `?actor=${encodeURIComponent(did)}&filter=posts_and_author_threads`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify(feedWith('app.bsky.feed.defs#reasonPin')),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(pinned).not.toBeNull()
+    expect(
+      (
+        JSON.parse(pinned!.body) as {
+          feed: Array<{ post: { uri: string } }>
+        }
+      ).feed.map((item) => item.post.uri)
+    ).toEqual([reply.uri, pinnedUri])
+
+    const reposted = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getAuthorFeed',
+      search: `?actor=${encodeURIComponent(did)}&filter=posts_and_author_threads`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify(feedWith('app.bsky.feed.defs#reasonRepost')),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(reposted).toBeNull()
+  })
+
+  it('terminates and inserts neither of two local posts that reply to each other', async () => {
+    const { did, keypair, initRev } = await createHostedRepo('raw-mutual-reply')
+    const rootUri = `at://${did}/app.bsky.feed.post/root`
+    const aUri = `at://${did}/app.bsky.feed.post/mutuala`
+    const bUri = `at://${did}/app.bsky.feed.post/mutualb`
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      rkey: 'mutuala',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'A',
+        reply: {
+          root: { uri: rootUri, cid: 'bafyroot' },
+          parent: { uri: bUri, cid: 'bafyb' }
+        },
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      rkey: 'mutualb',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'B',
+        reply: {
+          root: { uri: rootUri, cid: 'bafyroot' },
+          parent: { uri: aUri, cid: 'bafya' }
+        },
+        createdAt: '2026-12-01T11:00:01.000Z'
+      }
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getAuthorFeed',
+      search: `?actor=${encodeURIComponent(did)}&filter=posts_and_author_threads`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ feed: [] }),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(patched).toBeNull()
+  })
+
+  it('leaves out a posts_with_media gallery with only unknown items and keeps one with an image', async () => {
+    const { did, keypair, initRev } = await createHostedRepo(
+      'raw-gallery-unknown'
+    )
+    const imgBlob = await stageBlob(did, 'gallery-unknown-image')
+    vi.mocked(safeRemoteFetch).mockResolvedValue(appViewAnswer({ posts: [] }))
+
+    await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Unknown gallery',
+        embed: {
+          $type: 'app.bsky.embed.gallery',
+          items: [{ $type: 'app.bsky.embed.gallery#other' }]
+        },
+        createdAt: '2026-12-01T11:00:01.000Z'
+      }
+    })
+    const imageGallery = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Image gallery',
+        embed: {
+          $type: 'app.bsky.embed.gallery',
+          items: [
+            {
+              $type: 'app.bsky.embed.gallery#image',
+              image: imgBlob.ref,
+              alt: 'x'
+            }
+          ]
+        },
+        createdAt: '2026-12-01T11:00:02.000Z'
+      }
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getAuthorFeed',
+      search: `?actor=${encodeURIComponent(did)}&filter=posts_with_media`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ feed: [] }),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(patched).not.toBeNull()
+    expect(
+      (
+        JSON.parse(patched!.body) as {
+          feed: Array<{ post: { uri: string } }>
+        }
+      ).feed.map((item) => item.post.uri)
+    ).toEqual([imageGallery.uri])
+  })
+
+  it('builds a nested own quote one level deep and leaves the inner quote as viewNotFound', async () => {
+    const { did, keypair, initRev } = await createHostedRepo('raw-nested-quote')
+    vi.mocked(safeRemoteFetch).mockResolvedValue(appViewAnswer({ posts: [] }))
+
+    const c = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'C',
+        createdAt: '2026-12-01T10:00:00.000Z'
+      }
+    })
+    const b = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'B',
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: c.uri, cid: c.cid }
+        },
+        createdAt: '2026-12-01T10:01:00.000Z'
+      }
+    })
+    const a = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'A',
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: b.uri, cid: b.cid }
+        },
+        createdAt: '2026-12-01T10:02:00.000Z'
+      }
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getTimeline',
+      search: '',
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ feed: [] }),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(patched).not.toBeNull()
+    const feed = (
+      JSON.parse(patched!.body) as {
+        feed: Array<{ post: { uri: string; embed?: unknown } }>
+      }
+    ).feed
+    const aPost = feed.find((item) => item.post.uri === a.uri)!
+    const embed = aPost.post.embed as {
+      record: {
+        $type: string
+        uri: string
+        embeds: Array<{ record: { $type: string; uri: string } }>
+      }
+    }
+    expect(embed.record.$type).toBe('app.bsky.embed.record#viewRecord')
+    expect(embed.record.uri).toBe(b.uri)
+    expect(embed.record.embeds[0].record.$type).toBe(
+      'app.bsky.embed.record#viewNotFound'
+    )
+    expect(embed.record.embeds[0].record.uri).toBe(c.uri)
+  })
+
+  it('resolves a locally built quote’s own quote of an indexed post through the prefetch', async () => {
+    const { did, keypair, initRev } =
+      await createHostedRepo('raw-quote-prefetch')
+    const imgBlob = await stageBlob(did, 'prefetch-image')
+    const indexedUri =
+      'at://did:plc:indexedaaaaaaaaaaaaaaaaa/app.bsky.feed.post/c'
+    vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) => {
+      const parsed = new URL(url)
+      if (parsed.pathname === '/xrpc/app.bsky.feed.getPosts') {
+        return appViewAnswer({
+          posts: [
+            {
+              uri: indexedUri,
+              cid: 'bafyindexedc',
+              author: {
+                did: 'did:plc:indexedaaaaaaaaaaaaaaaaa',
+                handle: 'indexed.bsky.social'
+              },
+              record: { $type: 'app.bsky.feed.post', text: 'Indexed C' },
+              indexedAt: '2026-11-28T00:00:00.000Z'
+            }
+          ]
+        })
+      }
+      return appViewAnswer({ posts: [] })
+    })
+
+    const b = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'B',
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: indexedUri, cid: 'bafyindexedc' }
+        },
+        createdAt: '2026-12-01T10:00:00.000Z'
+      }
+    })
+    const a = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'A',
+        embed: {
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: {
+            $type: 'app.bsky.embed.record',
+            record: { uri: b.uri, cid: b.cid }
+          },
+          media: {
+            $type: 'app.bsky.embed.images',
+            images: [{ image: imgBlob.ref, alt: 'm' }]
+          }
+        },
+        createdAt: '2026-12-01T10:01:00.000Z'
+      }
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getAuthorFeed',
+      search: `?actor=${encodeURIComponent(did)}&filter=posts_with_media`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ feed: [] }),
+      appView: APPVIEW,
+      keypair
+    })
+    expect(patched).not.toBeNull()
+    const feed = (
+      JSON.parse(patched!.body) as {
+        feed: Array<{ post: { uri: string; embed?: unknown } }>
+      }
+    ).feed
+    expect(feed.map((item) => item.post.uri)).toEqual([a.uri])
+    const embed = feed[0].post.embed as {
+      $type: string
+      record: {
+        record: {
+          $type: string
+          uri: string
+          embeds: Array<{ record: { $type: string; uri: string } }>
+        }
+      }
+    }
+    expect(embed.$type).toBe('app.bsky.embed.recordWithMedia#view')
+    expect(embed.record.record.$type).toBe('app.bsky.embed.record#viewRecord')
+    expect(embed.record.record.uri).toBe(b.uri)
+    expect(embed.record.record.embeds[0].record.$type).toBe(
+      'app.bsky.embed.record#viewRecord'
+    )
+    expect(embed.record.record.embeds[0].record.uri).toBe(indexedUri)
+
+    const getPostsCalls = vi
+      .mocked(safeRemoteFetch)
+      .mock.calls.map((call) => new URL(call[0].url))
+      .filter((url) => url.pathname === '/xrpc/app.bsky.feed.getPosts')
+    expect(getPostsCalls).toHaveLength(1)
+    expect(getPostsCalls[0].searchParams.getAll('uris')).toEqual(
+      expect.arrayContaining([b.uri, indexedUri])
+    )
+  })
+
+  it('answers a NotFound thread with a local reply, one getPosts for its quotes, and only the nearest parent at parentHeight=1', async () => {
+    const { did, keypair, initRev } = await createHostedRepo(
+      'raw-notfound-replies'
+    )
+    const quotedUri =
+      'at://did:plc:quotedaaaaaaaaaaaaaaaaa/app.bsky.feed.post/q'
+    vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) => {
+      const parsed = new URL(url)
+      if (parsed.pathname === '/xrpc/app.bsky.feed.getPosts') {
+        return appViewAnswer({ posts: [] })
+      }
+      return appViewAnswer({})
+    })
+
+    const grandparent = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Grandparent',
+        createdAt: '2026-12-01T10:58:00.000Z'
+      }
+    })
+    const parent = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Parent',
+        reply: {
+          root: { uri: grandparent.uri, cid: grandparent.cid },
+          parent: { uri: grandparent.uri, cid: grandparent.cid }
+        },
+        createdAt: '2026-12-01T10:59:00.000Z'
+      }
+    })
+    const requested = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Requested',
+        reply: {
+          root: { uri: grandparent.uri, cid: grandparent.cid },
+          parent: { uri: parent.uri, cid: parent.cid }
+        },
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+    const reply = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Reply',
+        reply: {
+          root: { uri: requested.uri, cid: requested.cid },
+          parent: { uri: requested.uri, cid: requested.cid }
+        },
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: quotedUri, cid: 'bafyquoted' }
+        },
+        createdAt: '2026-12-01T11:01:00.000Z'
+      }
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getPostThread',
+      search: `?uri=${encodeURIComponent(requested.uri)}&parentHeight=1`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ error: 'NotFound' }),
+      appView: APPVIEW,
+      keypair,
+      status: 400
+    })
+    expect(patched).not.toBeNull()
+    const thread = (
+      JSON.parse(patched!.body) as {
+        thread: {
+          post: { uri: string }
+          replies?: Array<{ post: { uri: string } }>
+          parent?: { post: { uri: string }; parent?: unknown }
+        }
+      }
+    ).thread
+    expect(thread.replies?.map((item) => item.post.uri)).toEqual([reply.uri])
+    expect(thread.parent?.post.uri).toBe(parent.uri)
+    expect(thread.parent?.parent).toBeUndefined()
+
+    const urls = vi
+      .mocked(safeRemoteFetch)
+      .mock.calls.map((call) => new URL(call[0].url))
+    expect(
+      urls.filter((url) => url.pathname === '/xrpc/app.bsky.feed.getPostThread')
+    ).toHaveLength(0)
+    const getPostsCalls = urls.filter(
+      (url) => url.pathname === '/xrpc/app.bsky.feed.getPosts'
+    )
+    expect(getPostsCalls).toHaveLength(1)
+    expect(getPostsCalls[0].searchParams.getAll('uris')).toContain(quotedUri)
+  })
+
+  it('passes through a NotFound for another account’s uri that reuses the account’s own record key', async () => {
+    const { did, keypair, initRev } = await createHostedRepo(
+      'raw-notfound-other-rkey'
+    )
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      rkey: 'sharedrkey',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Own post',
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+    vi.mocked(safeRemoteFetch).mockResolvedValue(appViewAnswer({ posts: [] }))
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getPostThread',
+      search: `?uri=${encodeURIComponent(
+        'at://did:plc:otheraaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/sharedrkey'
+      )}`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ error: 'NotFound' }),
+      appView: APPVIEW,
+      keypair,
+      status: 400
+    })
+    expect(patched).toBeNull()
+  })
+
+  it('shows a local profile edit on the AppView ancestor of a NotFound thread', async () => {
+    const { did, handle, keypair, initRev } = await createHostedRepo(
+      'raw-notfound-profile'
+    )
+    const ancestorUri = `at://${did}/app.bsky.feed.post/older`
+    await putPdsRecord(database, {
+      did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      record: {
+        $type: 'app.bsky.actor.profile',
+        displayName: 'New Name'
+      }
+    })
+    const requested = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Requested',
+        reply: {
+          root: { uri: ancestorUri, cid: 'bafyancestor' },
+          parent: { uri: ancestorUri, cid: 'bafyancestor' }
+        },
+        createdAt: '2026-12-01T11:00:00.000Z'
+      }
+    })
+    vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) => {
+      const parsed = new URL(url)
+      if (parsed.pathname === '/xrpc/app.bsky.feed.getPostThread') {
+        return appViewAnswer({
+          thread: {
+            $type: 'app.bsky.feed.defs#threadViewPost',
+            post: {
+              uri: ancestorUri,
+              cid: 'bafyancestor',
+              author: { did, handle, displayName: 'Old Name' },
+              record: { $type: 'app.bsky.feed.post', text: 'Older' },
+              indexedAt: '2026-11-30T10:00:00.000Z'
+            }
+          }
+        })
+      }
+      return appViewAnswer({ posts: [] })
+    })
+
+    const patched = await patchReadAfterWriteResponse({
+      database,
+      did,
+      nsid: 'app.bsky.feed.getPostThread',
+      search: `?uri=${encodeURIComponent(requested.uri)}`,
+      pdsHostname: PDS_HOSTNAME,
+      rev: initRev,
+      body: JSON.stringify({ error: 'NotFound' }),
+      appView: APPVIEW,
+      keypair,
+      status: 400
+    })
+    expect(patched).not.toBeNull()
+    const thread = (
+      JSON.parse(patched!.body) as {
+        thread: {
+          parent?: { post: { uri: string; author: { displayName?: string } } }
+        }
+      }
+    ).thread
+    expect(thread.parent?.post.uri).toBe(ancestorUri)
+    expect(thread.parent?.post.author.displayName).toBe('New Name')
+  })
 })

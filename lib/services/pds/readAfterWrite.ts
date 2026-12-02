@@ -477,7 +477,14 @@ class LocalViewer {
     const key = `${lxm}${query}`
     const cached = this.appViewJson.get(key)
     if (cached) return cached
-    if (this.appViewJson.size >= MAX_APPVIEW_CALLS) return Promise.resolve(null)
+    if (this.appViewJson.size >= MAX_APPVIEW_CALLS) {
+      logger.warn({
+        message: 'Read-after-write patch reached its AppView call limit',
+        did: this.did,
+        lxm
+      })
+      return Promise.resolve(null)
+    }
     const pending = this.callAppViewJson(lxm, query)
     this.appViewJson.set(key, pending)
     return pending
@@ -510,11 +517,13 @@ class LocalViewer {
     }
   }
 
+  // Every quote any local post makes, the given posts' first, in one getPosts:
+  // a locally built own quote can quote a post outside the given ones.
   async prefetchQuotedPosts(posts: LocalRecordDescript[]): Promise<void> {
     this.quotedPostsPrefetched = true
     const uris: string[] = []
     const seen = new Set<string>()
-    for (const post of posts) {
+    for (const post of [...posts, ...this.localPosts]) {
       const uri = extractQuotedPostUri(post.record)
       if (!uri || seen.has(uri) || this.quotedPostViews.has(uri)) continue
       if (uri.length > MAX_AT_URI_LENGTH) continue
@@ -792,6 +801,13 @@ const getReplyParentUri = (record: unknown): string | undefined => {
     : undefined
 }
 
+// An embed's media: the embed itself, or a recordWithMedia's media (the AppView
+// indexes a recordWithMedia as its record and its media).
+const embedMedia = (embed: unknown): unknown =>
+  isRecord(embed) && embed.$type === 'app.bsky.embed.recordWithMedia'
+    ? embed.media
+    : embed
+
 const hasImageMedia = (embed: unknown): boolean => {
   if (!isRecord(embed) || typeof embed.$type !== 'string') return false
   if (embed.$type === 'app.bsky.embed.images') {
@@ -806,20 +822,11 @@ const hasImageMedia = (embed: unknown): boolean => {
       )
     )
   }
-  if (embed.$type === 'app.bsky.embed.recordWithMedia') {
-    return hasImageMedia(embed.media)
-  }
   return false
 }
 
-const hasVideoMedia = (embed: unknown): boolean => {
-  if (!isRecord(embed) || typeof embed.$type !== 'string') return false
-  if (embed.$type === 'app.bsky.embed.video') return true
-  if (embed.$type === 'app.bsky.embed.recordWithMedia') {
-    return hasVideoMedia(embed.media)
-  }
-  return false
-}
+const hasVideoMedia = (embed: unknown): boolean =>
+  isRecord(embed) && embed.$type === 'app.bsky.embed.video'
 
 // The AppView's getAuthorFeed filter, applied to the account's own local posts
 // (never reposts) before they are formatted and inserted.
@@ -840,15 +847,22 @@ const filterAuthorFeedPosts = (
     return posts.filter((post) => !isRecord(post.record.reply))
   }
   if (filter === 'posts_with_media') {
-    return posts.filter((post) => hasImageMedia(post.record.embed))
+    return posts.filter((post) => hasImageMedia(embedMedia(post.record.embed)))
   }
   if (filter === 'posts_with_video') {
-    return posts.filter((post) => hasVideoMedia(post.record.embed))
+    return posts.filter((post) => hasVideoMedia(embedMedia(post.record.embed)))
   }
   if (filter === 'posts_and_author_threads') {
     const parentByUri = new Map<string, string | null>()
     for (const item of feed) {
-      if (!isRecord(item) || item.reason !== undefined) continue
+      // Reposts are not part of a self-thread; a pinned post (reasonPin) is.
+      if (
+        !isRecord(item) ||
+        (isRecord(item.reason) &&
+          item.reason.$type === 'app.bsky.feed.defs#reasonRepost')
+      ) {
+        continue
+      }
       if (!isRecord(item.post) || typeof item.post.uri !== 'string') continue
       parentByUri.set(
         item.post.uri,
@@ -1137,6 +1151,15 @@ const buildNotFoundThread = async ({
     parseParentHeight(params.get('parentHeight'))
   )
   if (parent) thread = { ...thread, parent }
+  // The AppView's ancestors can show the account's own older posts.
+  if (local.profile) {
+    thread = updateThreadAuthorProfiles(
+      thread,
+      requester,
+      localViewer,
+      local.profile.record
+    ).view
+  }
   return thread
 }
 
