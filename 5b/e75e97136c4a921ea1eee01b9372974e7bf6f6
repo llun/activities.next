@@ -1,0 +1,80 @@
+lib/database/domains/actor/actorDeletion.test.ts
+  s_3c5ce75a7f4f0b::t_f05a82605b1696 139,142,147,154,156-158,161-163,165-166,168-184,188,191-193,199-200,202-203,208,212-214,218,231,234,236
+  s_3c5ce75a7f4f0b::t_9cf4b9a18c433d 14,127-138,140-141,143-146,148-153,155,159-160,164,167,185-187,189-190,194-198,201,204-207,209-211,215-217,219-230,232-233,235,237-238
+lib/services/pds/accountEvents.ts
+  s_3c5ce75a7f4f0b::t_58e450827cd178 73-80,84-85
+lib/services/pds/accounts.test.ts
+  s_3c5ce75a7f4f0b::t_f05a82605b1696 429,584,586-592
+  s_3c5ce75a7f4f0b::t_dee92bd5f1025c 2,408-409,421-428,571-583,585,810-818
+lib/services/pds/requestCrawl.test.ts
+  s_3c5ce75a7f4f0b::t_f05a82605b1696 47,53,246-257,259-262,264,267,269-271,273-276,278-280,282-284,287,289-290,292,294-333,336-347,354,356,358-360,364,369-371
+  s_3c5ce75a7f4f0b::t_5dab9bee26aa12 4,8,40-46,48-52,54-64,244-245,258,263,265-266,268,272,277,281,285-286,288,291,293,334-335,348-353,355,357,361-363,365-368
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_f38685ae33e6ff 1531
+  s_3c5ce75a7f4f0b::t_e1004a4cae8bca 1534-1535
+lib/services/pds/requestCrawl.ts
+  s_3c5ce75a7f4f0b::t_b0005fbb093c14 138-141,147-150,159-162,169-171,243-244,249-252,254-275,289,324-326
+  s_3c5ce75a7f4f0b::t_4f500af8b30522 253,277-278
+  s_3c5ce75a7f4f0b::t_49ae6340b81a4b 12-13,18-20,134-137,276,279-288,290-323,327-331,335
+lib/services/pds/rateLimit.test.ts
+  s_3c5ce75a7f4f0b::t_f05a82605b1696 71,73-79,88,97,102-104,141
+  s_3c5ce75a7f4f0b::t_dacbf30c5b7826 8-10,72,100-101,105-107,137,140,148-179,246,248
+lib/services/pds/rateLimit.ts
+  s_3c5ce75a7f4f0b::t_58e450827cd178 36-37,76-77,83-88,103,105-107,110-111
+  s_3c5ce75a7f4f0b::t_2a4f1128ede6a1 16-30,35,117
+lib/services/pds/accounts.ts
+  s_3c5ce75a7f4f0b::t_58e450827cd178 953-956,967-979
+  s_3c5ce75a7f4f0b::t_15c49a48a218bb 2-3,55,59-63,407-432,980
+lib/services/pds/server/index.ts
+  s_3c5ce75a7f4f0b::t_b0005fbb093c14 127-133,135-136,187-194
+  s_3c5ce75a7f4f0b::t_0dcd896cf4cd95 17,124-126,217
+lib/database/domains/actor/writes.ts
+  s_3c5ce75a7f4f0b::t_58e450827cd178 42,758-760,767-771,781-785
+  s_3c5ce75a7f4f0b::t_b5afc905036598 786-787,794-802,808-816
+lib/database/domains/pds/pds.test.ts
+  s_4fb28ab57323fe::t_b7a34895e6a267 2071-2094
+lib/database/domains/pds/queries.ts
+  s_4fb28ab57323fe::t_3780a04fa5c231 1077-1079,1411,1676-1682
+lib/services/pds/events.ts
+  s_4fb28ab57323fe::t_8c193d953a1c9c 159-178
+lib/services/pds/firehose/subscriber.test.ts
+  s_4fb28ab57323fe::t_c3b4402484934a 10,201-237
+lib/services/pds/index.ts
+  s_4fb28ab57323fe::t_f2272f5a68165b 68-69,119-121
+lib/services/pds/publicRead.ts
+  s_4fb28ab57323fe::t_477787fd730f9c 186
+app/xrpc/[[...nsid]]/route.test.ts
+  s_3c5ce75a7f4f0b::t_ec39bda9ecd2e5 14,34-36,1354,1359-1369,1371-1389,1392-1401,1404-1405,1409,1411,1418-1425,1427-1429,1433,1436
+docs/setup.md
+  s_3c5ce75a7f4f0b::t_25e33e022e913a 474
+lib/services/pds/repo.test.ts
+  s_3c5ce75a7f4f0b::t_5e3baad6c392aa 278,283-284,288,304-313,320,360,994-1019
+lib/services/pds/repo.ts
+  s_3c5ce75a7f4f0b::t_9e19bb8041ac93 3-8,51-52,178,240-248,272-273
+lib/services/pds/server/upgrade.test.ts
+  s_3c5ce75a7f4f0b::t_7c37a8d6621d41 9,20-21,365-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5be75e97136c4a921ea1eee01b9372974e7bf6f6",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_4fb28ab57323fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "143ac5cb-61e1-4174-a644-dcb4b80dc66b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
