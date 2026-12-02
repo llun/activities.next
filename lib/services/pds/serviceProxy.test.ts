@@ -753,6 +753,14 @@ describe('PDS service proxy', () => {
           }
         ],
         [
+          answer([]),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
           answer('', { statusCode: 204 }),
           502,
           {
