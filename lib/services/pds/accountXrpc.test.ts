@@ -588,6 +588,22 @@ describe('PDS account XRPC handlers', () => {
       expect(serialized).not.toContain(token)
     })
 
+    it("passes the AppView's 401 through, as before getFeed was shielded", async () => {
+      const { token } = await signIn('resolve-unauthorized')
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce({
+        body: JSON.stringify({
+          error: 'AuthenticationRequired',
+          message: 'no'
+        }),
+        bodyTruncated: false,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        statusCode: 401,
+        url: ''
+      })
+      const res = await resolve(token, 'alice.bsky.social')
+      expect(res.status).toBe(401)
+    })
+
     it('refuses an invalid handle', async () => {
       const { token } = await signIn('resolve-invalid')
       for (const handle of ['', 'no_underscores.test', 'single']) {

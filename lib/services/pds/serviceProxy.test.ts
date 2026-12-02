@@ -697,6 +697,62 @@ describe('PDS service proxy', () => {
           answer({ value: {} }),
           400,
           { error: 'UnknownFeed', message: 'could not resolve feed did' }
+        ],
+        // A string that is not a DID: no token is signed for it.
+        [
+          answer({ value: { did: 'not-a-did' } }),
+          400,
+          { error: 'UnknownFeed', message: 'could not resolve feed did' }
+        ],
+        // Never this server's session expiring: 502.
+        [
+          answer(
+            { error: 'AuthenticationRequired', message: 'no' },
+            { statusCode: 401 }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer(
+            { error: 'ExpiredToken', message: 'expired' },
+            { statusCode: 400 }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        // Not an error and not a record: an upstream failure, not the feed.
+        [
+          answer('', { statusCode: 204 }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer('<html>maintenance</html>', {
+            headers: { 'content-type': 'text/html' }
+          }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          { ...answer({ value: { did: generator } }), bodyTruncated: true },
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
         ]
       ]
       for (const [upstream, status, body] of cases) {

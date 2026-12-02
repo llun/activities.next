@@ -205,6 +205,15 @@ export const xrpcInternalErrorResponse = (isHead = false): Response =>
 const invalidRequest = (message: string, isHead = false) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400, isHead })
 
+// The reference PDS's answer for a feed whose generator DID it cannot read.
+const unknownFeed = (isHead: boolean) =>
+  xrpcErrorResponse({
+    error: 'UnknownFeed',
+    message: 'could not resolve feed did',
+    status: 400,
+    isHead
+  })
+
 /** The repo's signing key, which signs its service-auth tokens. */
 export const loadPdsRepoKeypair = async (
   database: Database,
@@ -302,7 +311,7 @@ export const forwardPdsXrpc = async ({
   bodyBytes,
   auth,
   outside,
-  shieldSessionRefresh = false,
+  shieldSessionRefresh,
   isHead,
   patchResponse
 }: {
@@ -560,14 +569,7 @@ const resolveFeedGeneratorDid = async ({
     )
   }
   // Only a feed generator record names the DID a token may be signed for.
-  if (collection !== 'app.bsky.feed.generator') {
-    return xrpcErrorResponse({
-      error: 'UnknownFeed',
-      message: 'could not resolve feed did',
-      status: 400,
-      isHead
-    })
-  }
+  if (collection !== 'app.bsky.feed.generator') return unknownFeed(isHead)
   let result
   try {
     result = await fetchAtprotoService({
@@ -594,14 +596,10 @@ const resolveFeedGeneratorDid = async ({
   const { statusCode, body } = result
   // A 401 or ExpiredToken here would make the app refresh its session with
   // this server, which is not what happened.
-  if (
-    statusCode === 401 ||
-    (statusCode === 400 && asksForSessionRefresh(statusCode, body))
-  ) {
-    return upstreamFailure(isHead)
-  }
-  if (statusCode < 200 || statusCode > 599) return upstreamFailure(isHead)
-  if (statusCode !== 200) {
+  if (asksForSessionRefresh(statusCode, body)) return upstreamFailure(isHead)
+  // Only an upstream error passes through (500 as 502, as the reference
+  // does); any other status is not an answer for getFeed.
+  if (statusCode >= 400 && statusCode <= 599) {
     return xrpcPassThroughResponse({
       status: statusCode === 500 ? 502 : statusCode,
       body,
@@ -611,19 +609,19 @@ const resolveFeedGeneratorDid = async ({
   }
   let value: unknown
   try {
+    if (statusCode !== 200 || result.bodyTruncated) throw new Error()
     value = JSON.parse(body)
   } catch {
-    value = null
+    logger.warn({
+      message: 'Bluesky app feed generator record answer was not readable',
+      origin: target.origin,
+      statusCode,
+      bodyTruncated: result.bodyTruncated
+    })
+    return upstreamFailure(isHead)
   }
   const did = isRecord(value) && isRecord(value.value) ? value.value.did : null
-  if (typeof did !== 'string' || !isValidDid(did)) {
-    return xrpcErrorResponse({
-      error: 'UnknownFeed',
-      message: 'could not resolve feed did',
-      status: 400,
-      isHead
-    })
-  }
+  if (typeof did !== 'string' || !isValidDid(did)) return unknownFeed(isHead)
   return did
 }
 
