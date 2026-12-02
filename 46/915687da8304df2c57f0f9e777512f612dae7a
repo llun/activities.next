@@ -1,0 +1,28 @@
+docs/environment-variables.md
+  s_3c5ce75a7f4f0b::t_2bd7b45d90f3a4 545
+lib/services/pds/rateLimit.ts
+  s_3c5ce75a7f4f0b::t_2bd7b45d90f3a4 377-382,392-397,399-402,408,433
+lib/services/pds/lexicons.test.ts
+  s_3c5ce75a7f4f0b::t_e907dbcecca3b1 376-385
+  s_3c5ce75a7f4f0b::t_d433698ba12de7 373-375
+lib/services/pds/lexicons.ts
+  s_3c5ce75a7f4f0b::t_d433698ba12de7 175-176,179-184,186,188
+lib/services/pds/writeXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_2bd7b45d90f3a4 996-1002,1012-1019
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46915687da8304df2c57f0f9e777512f612dae7a",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
