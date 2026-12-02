@@ -436,22 +436,30 @@ export const updatePdsRepoStatus = async (
   {
     did,
     status,
-    revokeCredentials
+    revokeCredentials,
+    events = []
   }: {
     did: string
     status: PdsRepoStatus
     revokeCredentials?: 'sessions' | 'all'
+    events?: Omit<AppendPdsEventParams, 'did'>[]
   }
 ): Promise<boolean> => {
-  if (revokeCredentials) {
-    // The credentials go in the same transaction as the status change.
+  if (revokeCredentials || events.length > 0) {
+    // The credentials and events go in the same transaction as the status
+    // change, so a failure leaves neither.
     return inTransaction(db, async (trx) => {
       const changed = await updatePdsRepoStatus(trx, { did, status })
       if (changed) {
-        await deletePdsCredentialsForDid(trx, {
-          did,
-          includeAppPasswords: revokeCredentials === 'all'
-        })
+        if (revokeCredentials) {
+          await deletePdsCredentialsForDid(trx, {
+            did,
+            includeAppPasswords: revokeCredentials === 'all'
+          })
+        }
+        for (const event of events) {
+          await appendPdsEvent(trx, { did, ...event })
+        }
       }
       return changed
     })

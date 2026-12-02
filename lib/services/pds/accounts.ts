@@ -952,33 +952,30 @@ export const reactivateHostedBlueskyAccount = async ({
     if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
     // Already on: nothing to announce again.
     if (current.status === 'active') return false
-    // Built before the status changes, so a failure leaves the account off.
-    const syncPayload = await buildPdsSyncEventForRepo(database, current)
-    const changed = await database.updatePdsRepoStatus({
+    // The reference sequences account, identity and sync on activation; they
+    // go in the status change's transaction, so a failure leaves the account
+    // off and a retry announces it.
+    return database.updatePdsRepoStatus({
       did: repo.did,
-      status: 'active'
+      status: 'active',
+      events: [
+        {
+          type: 'account',
+          payload: formatPdsAccountEvent({ did: repo.did, active: true })
+        },
+        {
+          type: 'identity',
+          payload: formatPdsIdentityEvent({
+            did: repo.did,
+            handle: current.handle ?? undefined
+          })
+        },
+        {
+          type: 'sync',
+          payload: await buildPdsSyncEventForRepo(database, current)
+        }
+      ]
     })
-    if (!changed) return false
-    await database.appendPdsEvent({
-      did: repo.did,
-      type: 'account',
-      payload: formatPdsAccountEvent({ did: repo.did, active: true })
-    })
-    // The reference sequences account, identity and sync on activation.
-    await database.appendPdsEvent({
-      did: repo.did,
-      type: 'identity',
-      payload: formatPdsIdentityEvent({
-        did: repo.did,
-        handle: current.handle ?? undefined
-      })
-    })
-    await database.appendPdsEvent({
-      did: repo.did,
-      type: 'sync',
-      payload: syncPayload
-    })
-    return true
   })
 
   // Edits made while the account was off were skipped, so apply them now.
