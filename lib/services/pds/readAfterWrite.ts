@@ -18,6 +18,11 @@ const MAX_LOCAL_RECORD_BYTES = 2 * 1024 * 1024
 const MAX_QUOTED_POST_URIS = 25
 const RECORD_EMBED_MAX_BYTES = 1024 * 1024
 const RECORD_EMBED_TIMEOUT_MS = 10_000
+// Each patch makes at most this many AppView calls (one more is the answer
+// being patched), whatever the local records quote or reply to.
+const MAX_APPVIEW_CALLS = 12
+// The longest at-uri the AppView is asked about (the AT URI length limit).
+const MAX_AT_URI_LENGTH = 8 * 1024
 
 const READ_AFTER_WRITE_NSIDS = new Set([
   'app.bsky.actor.getProfile',
@@ -27,6 +32,8 @@ const READ_AFTER_WRITE_NSIDS = new Set([
   'app.bsky.feed.getActorLikes',
   'app.bsky.feed.getPostThread'
 ])
+
+// app.bsky.feed.getPostThreadV2 is not patched, as on Bluesky's PDS.
 
 export const isReadAfterWriteNsid = (nsid: string): boolean =>
   READ_AFTER_WRITE_NSIDS.has(nsid)
@@ -56,12 +63,16 @@ export type PatchReadAfterWriteInput = {
   body: string
   appView: { origin: string; did: string }
   keypair: Pick<Keypair, 'sign'>
+  /** The upstream status code; only a 400 getPostThread NotFound is patched. */
+  status?: number
   now?: number
 }
 
 export type PatchReadAfterWriteResult = {
   body: string
   lag: number
+  /** 200 when a 400 NotFound was answered locally; absent otherwise. */
+  status?: number
 }
 
 const getBlobUrl = (hostname: string, did: string, cid: string): string =>
@@ -222,6 +233,7 @@ class LocalViewer {
   private repoHandlePromise: Promise<string | null> | null = null
   private quotedPostViews = new Map<string, JsonRecord | null>()
   private quotedPostsPrefetched = false
+  private appViewJson = new Map<string, Promise<JsonRecord | null>>()
 
   constructor(
     private readonly database: Database,
@@ -229,7 +241,9 @@ class LocalViewer {
     private readonly pdsHostname: string,
     private readonly appView: { origin: string; did: string },
     private readonly keypair: Pick<Keypair, 'sign'>,
-    private readonly localProfile: JsonRecord | null
+    private readonly localProfile: JsonRecord | null,
+    // The account's posts written after the rev, within the 2 MiB budget.
+    private readonly localPosts: LocalRecordDescript[] = []
   ) {}
 
   getImageUrl(cid: string): string {
@@ -281,6 +295,9 @@ class LocalViewer {
       ...(typeof profileRecord?.displayName === 'string'
         ? { displayName: profileRecord.displayName }
         : {}),
+      ...(typeof profileRecord?.pronouns === 'string'
+        ? { pronouns: profileRecord.pronouns }
+        : {}),
       ...(avatarCid ? { avatar: this.getImageUrl(avatarCid) } : {})
     }
   }
@@ -291,6 +308,8 @@ class LocalViewer {
       ...view,
       displayName:
         typeof record.displayName === 'string' ? record.displayName : undefined,
+      pronouns:
+        typeof record.pronouns === 'string' ? record.pronouns : undefined,
       avatar: avatarCid ? this.getImageUrl(avatarCid) : undefined
     }
   }
@@ -305,17 +324,27 @@ class LocalViewer {
 
   updateProfileDetailed(view: JsonRecord, record: JsonRecord): JsonRecord {
     const bannerCid = extractBlobCid(record.banner)
+    const pinnedPost =
+      isRecord(record.pinnedPost) &&
+      typeof record.pinnedPost.uri === 'string' &&
+      typeof record.pinnedPost.cid === 'string'
+        ? { uri: record.pinnedPost.uri, cid: record.pinnedPost.cid }
+        : undefined
     return {
       ...this.updateProfileView(view, record),
-      banner: bannerCid ? this.getImageUrl(bannerCid) : undefined
+      banner: bannerCid ? this.getImageUrl(bannerCid) : undefined,
+      pinnedPost
     }
   }
 
-  async getPost(descript: LocalRecordDescript): Promise<JsonRecord | null> {
+  async getPost(
+    descript: LocalRecordDescript,
+    allowLocalQuote = true
+  ): Promise<JsonRecord | null> {
     const author = await this.getProfileBasic()
     if (!author) return null
     const embed = descript.record.embed
-      ? await this.formatPostEmbed(descript.record.embed)
+      ? await this.formatPostEmbed(descript.record.embed, allowLocalQuote)
       : undefined
     return {
       uri: descript.uri,
@@ -331,19 +360,24 @@ class LocalViewer {
     }
   }
 
-  async formatPostEmbed(embed: unknown): Promise<JsonRecord | undefined> {
+  async formatPostEmbed(
+    embed: unknown,
+    allowLocalQuote = true
+  ): Promise<JsonRecord | undefined> {
     if (!isRecord(embed) || typeof embed.$type !== 'string') return undefined
     switch (embed.$type) {
       case 'app.bsky.embed.images':
         return this.formatImageEmbed(embed)
       case 'app.bsky.embed.external':
         return this.formatExternalEmbed(embed)
+      case 'app.bsky.embed.gallery':
+        return this.formatGalleryEmbed(embed)
       case 'app.bsky.embed.record':
-        return this.formatRecordEmbed(embed)
+        return this.formatRecordEmbed(embed, allowLocalQuote)
       case 'app.bsky.embed.recordWithMedia':
-        return this.formatRecordWithMediaEmbed(embed)
+        return this.formatRecordWithMediaEmbed(embed, allowLocalQuote)
       default:
-        // Video, gallery and unknown embeds are left out of patched posts.
+        // Video and unknown embeds are left out of patched posts.
         return undefined
     }
   }
@@ -366,6 +400,31 @@ class LocalViewer {
     return {
       $type: 'app.bsky.embed.images#view',
       images
+    }
+  }
+
+  private formatGalleryEmbed(embed: JsonRecord): JsonRecord | undefined {
+    if (!Array.isArray(embed.items)) return undefined
+    // The AppView trims to its soft limit of 10 before skipping unknown items.
+    const items: JsonRecord[] = []
+    for (const item of embed.items.slice(0, 10)) {
+      if (!isRecord(item) || item.$type !== 'app.bsky.embed.gallery#image') {
+        continue
+      }
+      const cid = extractBlobCid(item.image)
+      if (!cid) continue
+      const url = this.getImageUrl(cid)
+      items.push({
+        $type: 'app.bsky.embed.gallery#viewImage',
+        thumbnail: url,
+        fullsize: url,
+        alt: typeof item.alt === 'string' ? item.alt : '',
+        ...(isRecord(item.aspectRatio) ? { aspectRatio: item.aspectRatio } : {})
+      })
+    }
+    return {
+      $type: 'app.bsky.embed.gallery#view',
+      items
     }
   }
 
@@ -392,13 +451,16 @@ class LocalViewer {
   }
 
   private async formatRecordEmbed(
-    embed: JsonRecord
+    embed: JsonRecord,
+    allowLocalQuote = true
   ): Promise<JsonRecord | undefined> {
     if (!isRecord(embed.record) || typeof embed.record.uri !== 'string') {
       return undefined
     }
     const uri = embed.record.uri
-    const view = await this.fetchRecordEmbedView(uri)
+    const cid =
+      typeof embed.record.cid === 'string' ? embed.record.cid : undefined
+    const view = await this.fetchRecordEmbedView(uri, cid, allowLocalQuote)
     return {
       $type: 'app.bsky.embed.record#view',
       record: view ?? {
@@ -409,7 +471,26 @@ class LocalViewer {
     }
   }
 
-  private async fetchAppViewJson(
+  // The same call is made once per patch, and calls past MAX_APPVIEW_CALLS
+  // are not made at all (null, as for a failed call).
+  fetchAppViewJson(lxm: string, query: string): Promise<JsonRecord | null> {
+    const key = `${lxm}${query}`
+    const cached = this.appViewJson.get(key)
+    if (cached) return cached
+    if (this.appViewJson.size >= MAX_APPVIEW_CALLS) {
+      logger.warn({
+        message: 'Read-after-write patch reached its AppView call limit',
+        did: this.did,
+        lxm
+      })
+      return Promise.resolve(null)
+    }
+    const pending = this.callAppViewJson(lxm, query)
+    this.appViewJson.set(key, pending)
+    return pending
+  }
+
+  private async callAppViewJson(
     lxm: string,
     query: string
   ): Promise<JsonRecord | null> {
@@ -436,13 +517,16 @@ class LocalViewer {
     }
   }
 
+  // Every quote any local post makes, the given posts' first, in one getPosts:
+  // a locally built own quote can quote a post outside the given ones.
   async prefetchQuotedPosts(posts: LocalRecordDescript[]): Promise<void> {
     this.quotedPostsPrefetched = true
     const uris: string[] = []
     const seen = new Set<string>()
-    for (const post of posts) {
+    for (const post of [...posts, ...this.localPosts]) {
       const uri = extractQuotedPostUri(post.record)
       if (!uri || seen.has(uri) || this.quotedPostViews.has(uri)) continue
+      if (uri.length > MAX_AT_URI_LENGTH) continue
       seen.add(uri)
       uris.push(uri)
       if (uris.length >= MAX_QUOTED_POST_URIS) break
@@ -464,7 +548,12 @@ class LocalViewer {
     }
   }
 
-  private async fetchRecordEmbedView(uri: string): Promise<JsonRecord | null> {
+  private async fetchRecordEmbedView(
+    uri: string,
+    cid: string | undefined,
+    allowLocalQuote = true
+  ): Promise<JsonRecord | null> {
+    if (uri.length > MAX_AT_URI_LENGTH) return null
     let collection: string
     try {
       collection = new AtUri(uri).collection
@@ -473,19 +562,9 @@ class LocalViewer {
     }
 
     if (collection === POST_COLLECTION) {
-      if (this.quotedPostViews.has(uri)) {
-        return this.quotedPostViews.get(uri) ?? null
-      }
-      if (this.quotedPostsPrefetched) return null
-      const data = await this.fetchAppViewJson(
-        'app.bsky.feed.getPosts',
-        `?uris=${encodeURIComponent(uri)}`
-      )
-      const post =
-        data && Array.isArray(data.posts) && isRecord(data.posts[0])
-          ? data.posts[0]
-          : null
-      return post ? toRecordEmbedPostView(post) : null
+      const view = await this.fetchQuotedPostView(uri)
+      if (view) return view
+      return allowLocalQuote ? this.buildOwnQuotedPostView(uri, cid) : null
     }
 
     if (collection === 'app.bsky.feed.generator') {
@@ -512,11 +591,71 @@ class LocalViewer {
       }
     }
 
+    if (collection === 'app.bsky.graph.starterpack') {
+      const data = await this.fetchAppViewJson(
+        'app.bsky.graph.getStarterPack',
+        `?starterPack=${encodeURIComponent(uri)}`
+      )
+      if (!data || !isRecord(data.starterPack)) return null
+      const sp = data.starterPack
+      return {
+        $type: 'app.bsky.graph.defs#starterPackViewBasic',
+        uri: sp.uri,
+        cid: sp.cid,
+        record: sp.record,
+        creator: sp.creator,
+        indexedAt: sp.indexedAt,
+        ...(sp.listItemCount !== undefined
+          ? { listItemCount: sp.listItemCount }
+          : {}),
+        ...(sp.joinedWeekCount !== undefined
+          ? { joinedWeekCount: sp.joinedWeekCount }
+          : {}),
+        ...(sp.joinedAllTimeCount !== undefined
+          ? { joinedAllTimeCount: sp.joinedAllTimeCount }
+          : {}),
+        ...(sp.labels !== undefined ? { labels: sp.labels } : {})
+      }
+    }
+
     return null
   }
 
+  private async fetchQuotedPostView(uri: string): Promise<JsonRecord | null> {
+    if (this.quotedPostViews.has(uri)) {
+      return this.quotedPostViews.get(uri) ?? null
+    }
+    if (this.quotedPostsPrefetched) return null
+    const data = await this.fetchAppViewJson(
+      'app.bsky.feed.getPosts',
+      `?uris=${encodeURIComponent(uri)}`
+    )
+    const post =
+      data && Array.isArray(data.posts) && isRecord(data.posts[0])
+        ? data.posts[0]
+        : null
+    return post ? toRecordEmbedPostView(post) : null
+  }
+
+  // A quote of the account's own post the AppView has not indexed yet: one of
+  // its posts written after the rev (so never one the AppView has and holds
+  // back), and the very version the quote names. One level only: its own
+  // embeds never build another local quote.
+  private async buildOwnQuotedPostView(
+    uri: string,
+    cid: string | undefined
+  ): Promise<JsonRecord | null> {
+    const descript = this.localPosts.find(
+      (post) => post.uri === uri && post.cid === cid
+    )
+    if (!descript) return null
+    const post = await this.getPost(descript, false)
+    return post ? toRecordEmbedPostView(post) : null
+  }
+
   private async formatRecordWithMediaEmbed(
-    embed: JsonRecord
+    embed: JsonRecord,
+    allowLocalQuote = true
   ): Promise<JsonRecord | undefined> {
     if (!isRecord(embed.media) || !isRecord(embed.record)) return undefined
     const media =
@@ -524,10 +663,12 @@ class LocalViewer {
         ? this.formatImageEmbed(embed.media)
         : embed.media.$type === 'app.bsky.embed.external'
           ? this.formatExternalEmbed(embed.media)
-          : undefined
+          : embed.media.$type === 'app.bsky.embed.gallery'
+            ? this.formatGalleryEmbed(embed.media)
+            : undefined
     if (!media) return undefined
 
-    const record = await this.formatRecordEmbed(embed.record)
+    const record = await this.formatRecordEmbed(embed.record, allowLocalQuote)
     if (!record) return undefined
     return {
       $type: 'app.bsky.embed.recordWithMedia#view',
@@ -658,6 +799,97 @@ const getReplyParentUri = (record: unknown): string | undefined => {
   return typeof record.reply.parent.uri === 'string'
     ? record.reply.parent.uri
     : undefined
+}
+
+// An embed's media: the embed itself, or a recordWithMedia's media (the AppView
+// indexes a recordWithMedia as its record and its media).
+const embedMedia = (embed: unknown): unknown =>
+  isRecord(embed) && embed.$type === 'app.bsky.embed.recordWithMedia'
+    ? embed.media
+    : embed
+
+const hasImageMedia = (embed: unknown): boolean => {
+  if (!isRecord(embed) || typeof embed.$type !== 'string') return false
+  if (embed.$type === 'app.bsky.embed.images') {
+    return Array.isArray(embed.images) && embed.images.length > 0
+  }
+  if (embed.$type === 'app.bsky.embed.gallery') {
+    return (
+      Array.isArray(embed.items) &&
+      embed.items.some(
+        (item) =>
+          isRecord(item) && item.$type === 'app.bsky.embed.gallery#image'
+      )
+    )
+  }
+  return false
+}
+
+const hasVideoMedia = (embed: unknown): boolean =>
+  isRecord(embed) && embed.$type === 'app.bsky.embed.video'
+
+// The AppView's getAuthorFeed filter, applied to the account's own local posts
+// (never reposts) before they are formatted and inserted.
+const filterAuthorFeedPosts = (
+  posts: LocalRecordDescript[],
+  feed: unknown[],
+  filter: string | null,
+  did: string
+): LocalRecordDescript[] => {
+  if (
+    filter === null ||
+    filter === 'posts_with_replies' ||
+    filter === 'posts_and_replies_only'
+  ) {
+    return posts
+  }
+  if (filter === 'posts_no_replies') {
+    return posts.filter((post) => !isRecord(post.record.reply))
+  }
+  if (filter === 'posts_with_media') {
+    return posts.filter((post) => hasImageMedia(embedMedia(post.record.embed)))
+  }
+  if (filter === 'posts_with_video') {
+    return posts.filter((post) => hasVideoMedia(embedMedia(post.record.embed)))
+  }
+  if (filter === 'posts_and_author_threads') {
+    const parentByUri = new Map<string, string | null>()
+    for (const item of feed) {
+      // Reposts are not part of a self-thread; a pinned post (reasonPin) is.
+      if (
+        !isRecord(item) ||
+        (isRecord(item.reason) &&
+          item.reason.$type === 'app.bsky.feed.defs#reasonRepost')
+      ) {
+        continue
+      }
+      if (!isRecord(item.post) || typeof item.post.uri !== 'string') continue
+      parentByUri.set(
+        item.post.uri,
+        getReplyParentUri(item.post.record) ?? null
+      )
+    }
+    for (const post of posts) {
+      parentByUri.set(post.uri, getReplyParentUri(post.record) ?? null)
+    }
+    // A chain longer than the map has posts is a reply cycle: not a thread.
+    const inSelfThread = (uri: string): boolean => {
+      let current = parentByUri.get(uri)
+      for (let steps = 0; current; steps++) {
+        if (steps >= parentByUri.size) return false
+        if (!parentByUri.has(current)) return false
+        current = parentByUri.get(current)
+      }
+      return true
+    }
+    return posts.filter((post) => {
+      if (!isRecord(post.record.reply)) return true
+      const rootUri = getReplyRootUri(post.record)
+      if (!rootUri || !rootUri.startsWith(`at://${did}/`)) return false
+      return inSelfThread(post.uri)
+    })
+  }
+  return posts
 }
 
 const updateThreadAuthorProfiles = (
@@ -797,6 +1029,139 @@ const addPostsToThread = async (
   return { view, changed }
 }
 
+const parseParentHeight = (raw: string | null): number => {
+  if (raw === null || !/^\d+$/.test(raw)) return 80
+  const value = Number(raw)
+  return value >= 0 && value <= 1000 ? value : 80
+}
+
+// Walks the requested post's local parents upward (at most `parentHeight`),
+// then asks the AppView for the highest ancestor that is not local, with the
+// height left, and nests it above them. A failed lookup leaves no parent.
+const buildLocalParentChain = async (
+  localViewer: LocalViewer,
+  localPosts: LocalRecordDescript[],
+  requested: LocalRecordDescript,
+  parentHeight: number
+): Promise<JsonRecord | undefined> => {
+  const byUri = new Map(localPosts.map((post) => [post.uri, post]))
+  const seen = new Set<string>([requested.uri])
+  // Nearest parent first.
+  const ancestors: JsonRecord[] = []
+  let parentUri = getReplyParentUri(requested.record)
+  while (
+    parentUri &&
+    parentUri.length <= MAX_AT_URI_LENGTH &&
+    ancestors.length < parentHeight &&
+    !seen.has(parentUri)
+  ) {
+    seen.add(parentUri)
+    const descript = byUri.get(parentUri)
+    if (!descript) {
+      const data = await localViewer.fetchAppViewJson(
+        'app.bsky.feed.getPostThread',
+        `?uri=${encodeURIComponent(parentUri)}&depth=0&parentHeight=${
+          parentHeight - ancestors.length - 1
+        }`
+      )
+      if (
+        data &&
+        isRecord(data.thread) &&
+        typeof data.thread.$type === 'string'
+      ) {
+        ancestors.push(data.thread)
+      }
+      break
+    }
+    const postView = await localViewer.getPost(descript)
+    if (!postView) break
+    ancestors.push({
+      $type: 'app.bsky.feed.defs#threadViewPost',
+      post: postView
+    })
+    parentUri = getReplyParentUri(descript.record)
+  }
+  let chain: JsonRecord | undefined
+  for (const ancestor of ancestors.reverse()) {
+    chain = chain ? { ...ancestor, parent: chain } : ancestor
+  }
+  return chain
+}
+
+// Answers a getPostThread NotFound from the account's own not-yet-indexed
+// posts, as Bluesky's PDS does.
+const buildNotFoundThread = async ({
+  localViewer,
+  local,
+  search,
+  requester
+}: {
+  localViewer: LocalViewer
+  local: LocalRecords
+  search: string
+  requester: string
+}): Promise<JsonRecord | null> => {
+  const params = new URLSearchParams(search)
+  const requestedUri = params.get('uri')
+  if (!requestedUri) return null
+
+  let parsed: AtUri
+  try {
+    parsed = new AtUri(requestedUri)
+  } catch {
+    return null
+  }
+  if (!(await isRequesterActor(parsed.hostname, requester, localViewer))) {
+    return null
+  }
+
+  // Exactly a post's at-uri, with nothing after its record key, so another
+  // uri the AppView did not find never answers as the account's post.
+  if (
+    parsed.collection !== POST_COLLECTION ||
+    requestedUri !== `at://${parsed.hostname}/${POST_COLLECTION}/${parsed.rkey}`
+  ) {
+    return null
+  }
+  const normalizedUri = AtUri.make(
+    requester,
+    POST_COLLECTION,
+    parsed.rkey
+  ).toString()
+  const found = local.posts.find((post) => post.uri === normalizedUri)
+  if (!found) return null
+  // One getPosts call for every quote in the thread.
+  await localViewer.prefetchQuotedPosts(local.posts)
+  const postView = await localViewer.getPost(found)
+  if (!postView) return null
+
+  let thread: JsonRecord = {
+    $type: 'app.bsky.feed.defs#threadViewPost',
+    post: postView
+  }
+  const rest = local.posts.filter((post) => post.uri !== found.uri)
+  const inserted = await addPostsToThread(localViewer, thread, rest)
+  thread = inserted.view
+
+  const parent = await buildLocalParentChain(
+    localViewer,
+    local.posts,
+    found,
+    parseParentHeight(params.get('parentHeight'))
+  )
+  if (parent) thread = { ...thread, parent }
+  // The AppView's ancestors can show the account's own older posts.
+  if (local.profile) {
+    thread = updateThreadAuthorProfiles(
+      thread,
+      requester,
+      localViewer,
+      local.profile.record
+    ).view
+  }
+  return thread
+}
+
 const mungeResponse = async ({
   nsid,
   search,
@@ -877,9 +1242,15 @@ const mungeResponse = async ({
         changed = updated.changed
       }
       if (!hasCursor) {
+        const filtered = filterAuthorFeedPosts(
+          local.posts,
+          feed,
+          params.get('filter'),
+          requester
+        )
         const inserted = await localViewer.formatAndInsertPostsInFeed(
           feed,
-          local.posts
+          filtered
         )
         if (inserted.changed) {
           feed = inserted.feed
@@ -934,11 +1305,13 @@ const mungeResponse = async ({
 }
 
 /**
- * Patches a status-200 JSON response from the configured AppView for the six
+ * Patches a JSON response from the configured AppView for the six
  * read-after-write NSIDs with the account's own profile and post records
- * written after `rev`. Returns `null` whenever the answer should pass through
- * unchanged (unsupported NSID, nothing written after `rev`, another user's
- * view, or any parse/patching error).
+ * written after `rev`. A status-200 answer is patched in place; a status-400
+ * `getPostThread` NotFound is answered locally as a 200. Returns `null`
+ * whenever the answer should pass through unchanged (unsupported NSID, another
+ * status, nothing written after `rev`, another user's view, or any
+ * parse/patching error).
  */
 export const patchReadAfterWriteResponse = async ({
   database,
@@ -950,9 +1323,16 @@ export const patchReadAfterWriteResponse = async ({
   body,
   appView,
   keypair,
+  status = 200,
   now = Date.now()
 }: PatchReadAfterWriteInput): Promise<PatchReadAfterWriteResult | null> => {
   if (!isReadAfterWriteNsid(nsid) || !rev) return null
+  if (
+    status !== 200 &&
+    !(status === 400 && nsid === 'app.bsky.feed.getPostThread')
+  ) {
+    return null
+  }
 
   try {
     const local = await loadLocalRecordsSinceRev(database, did, rev)
@@ -978,8 +1358,25 @@ export const patchReadAfterWriteResponse = async ({
       pdsHostname,
       appView,
       keypair,
-      local.profile?.record ?? null
+      local.profile?.record ?? null,
+      local.posts
     )
+
+    if (status === 400) {
+      if (parsed.error !== 'NotFound') return null
+      const thread = await buildNotFoundThread({
+        localViewer,
+        local,
+        search,
+        requester: did
+      })
+      if (!thread) return null
+      return {
+        body: JSON.stringify({ thread }),
+        lag: getLocalLag(local, now),
+        status: 200
+      }
+    }
 
     const patched = await mungeResponse({
       nsid,

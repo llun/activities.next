@@ -335,6 +335,7 @@ export const forwardPdsXrpc = async ({
   patchResponse?: (input: {
     body: string
     rev: string
+    status: number
   }) => Promise<PatchReadAfterWriteResult | null>
 }): Promise<Response> => {
   const headers: Record<string, string> = {}
@@ -401,11 +402,12 @@ export const forwardPdsXrpc = async ({
     result.body !== '',
     outside
   )
+  let responseStatus = result.statusCode
   let responseBody = result.body
   if (
     patchResponse &&
     !outside &&
-    result.statusCode === 200 &&
+    (result.statusCode === 200 || result.statusCode === 400) &&
     !result.bodyTruncated
   ) {
     const rev = responseHeaders.get('atproto-repo-rev')
@@ -415,15 +417,20 @@ export const forwardPdsXrpc = async ({
       .trim()
       .toLowerCase()
     if (rev && contentType === 'application/json') {
-      const patched = await patchResponse({ body: result.body, rev })
+      const patched = await patchResponse({
+        body: result.body,
+        rev,
+        status: result.statusCode
+      })
       if (patched) {
         responseBody = patched.body
         responseHeaders.set('Atproto-Upstream-Lag', String(patched.lag))
+        if (patched.status !== undefined) responseStatus = patched.status
       }
     }
   }
   return xrpcPassThroughResponse({
-    status: result.statusCode,
+    status: responseStatus,
     body: responseBody,
     headers: responseHeaders,
     isHead
@@ -743,7 +750,7 @@ const proxyForSession = async (
     isHead,
     ...(shouldPatch
       ? {
-          patchResponse: ({ body, rev }) =>
+          patchResponse: ({ body, rev, status }) =>
             patchReadAfterWriteResponse({
               database,
               did: session.did,
@@ -753,7 +760,8 @@ const proxyForSession = async (
               rev,
               body,
               appView,
-              keypair
+              keypair,
+              status
             })
         }
       : {})

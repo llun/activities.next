@@ -2294,5 +2294,99 @@ describe('PDS service proxy', () => {
       expect(res.headers.get('atproto-upstream-lag')).toBeNull()
       expect(patchResponse).not.toHaveBeenCalled()
     })
+
+    it('answers a 400 getPostThread NotFound from local records as a 200 with Atproto-Upstream-Lag', async () => {
+      const { did, handle, token } = await signIn('proxy-raw-notfound')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: {
+            uri: 'at://did:plc:baselineaaaaaaaaaaaaaaaa/app.bsky.feed.post/0',
+            cid: 'bafybaseline'
+          },
+          createdAt: '2026-11-01T00:00:00.000Z'
+        }
+      })
+      const post = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Just posted',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(
+          JSON.stringify({ error: 'NotFound', message: 'Post not found' }),
+          {
+            statusCode: 400,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'atproto-repo-rev': base.commit.rev
+            }
+          }
+        )
+      )
+
+      const res = await proxy('app.bsky.feed.getPostThread', {
+        token,
+        query: `?uri=${encodeURIComponent(post.uri)}`
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('atproto-upstream-lag')).toMatch(/^\d+$/)
+      const body = (await res.json()) as {
+        thread: { post: { uri: string; author: { handle: string } } }
+      }
+      expect(body.thread.post.uri).toBe(post.uri)
+      expect(body.thread.post.author.handle).toBe(handle)
+    })
+
+    it('passes a 400 answer for another read-after-write NSID through untouched', async () => {
+      const { did, token } = await signIn('proxy-raw-400-other')
+      const base = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: {
+            uri: 'at://did:plc:baselineaaaaaaaaaaaaaaaa/app.bsky.feed.post/0',
+            cid: 'bafybaseline'
+          },
+          createdAt: '2026-11-01T00:00:00.000Z'
+        }
+      })
+      await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'New post',
+          createdAt: '2026-12-01T11:30:00.000Z'
+        }
+      })
+
+      const errBody = JSON.stringify({
+        error: 'InvalidRequest',
+        message: 'Bad'
+      })
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(errBody, {
+          statusCode: 400,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'atproto-repo-rev': base.commit.rev
+          }
+        })
+      )
+
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(400)
+      expect(await res.text()).toBe(errBody)
+      expect(res.headers.get('atproto-upstream-lag')).toBeNull()
+    })
   })
 })
