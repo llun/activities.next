@@ -545,13 +545,348 @@ describe('PDS service proxy', () => {
         headers: { 'content-type': 'text/html' }
       })
     )
-    const res = await proxy('app.bsky.feed.getFeed', { token })
+    const res = await proxy('app.bsky.feed.getTimeline', { token })
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('application/octet-stream')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(res.headers.get('content-security-policy')).toContain(
       "default-src 'none'"
     )
+  })
+
+  describe('app.bsky.feed.getFeed', () => {
+    const generator = plcDid('feedgenerator')
+    const feed = `at://${generator}/app.bsky.feed.generator/whats-hot`
+    const recordUrl = `${APPVIEW}/xrpc/com.atproto.repo.getRecord?repo=${encodeURIComponent(generator)}&collection=app.bsky.feed.generator&rkey=whats-hot`
+    const query = `?feed=${encodeURIComponent(feed)}&limit=30`
+
+    it('reads the feed generator record and signs getFeed for the generator', async () => {
+      const { did, keypair, token } = await signIn('proxy-getfeed')
+      answerByUrl({
+        [recordUrl]: answer({
+          uri: feed,
+          cid: 'bafy',
+          value: { did: generator }
+        })
+      })
+
+      const res = await proxy('app.bsky.feed.getFeed', {
+        token,
+        query,
+        headers: { 'x-atproto-device-id': 'device-1' }
+      })
+      expect(res.status).toBe(200)
+
+      const [recordCall, feedCall] = fetchCalls()
+      expect(recordCall).toMatchObject({
+        url: recordUrl,
+        method: 'GET',
+        maxRedirects: 0,
+        allowCrossHostRedirects: false,
+        maxBodyBytes: 5 * 1024 * 1024,
+        timeoutInMilliseconds: 15_000
+      })
+      expect(recordCall.headers).not.toHaveProperty('Authorization')
+      expect(feedCall.url).toBe(`${APPVIEW}/xrpc/app.bsky.feed.getFeed${query}`)
+      expect(feedCall.headers).toMatchObject({
+        'x-atproto-device-id': 'device-1'
+      })
+
+      const jwt = decodeJwt(
+        (feedCall.headers as Record<string, string>).Authorization.replace(
+          /^Bearer /,
+          ''
+        )
+      )
+      expect(jwt.payload).toMatchObject({
+        iss: did,
+        aud: generator,
+        lxm: 'app.bsky.feed.getFeedSkeleton'
+      })
+      expect(jwt.payload.exp - jwt.payload.iat).toBe(60)
+      expect(
+        await verifySignature(keypair.did(), jwt.signingInput, jwt.signature)
+      ).toBe(true)
+    })
+
+    it('passes a generator that checks aud and lxm, and answers 502 for its 401 or ExpiredToken', async () => {
+      const { token } = await signIn('proxy-getfeed-check')
+      const generatorAnswers = (feedAnswer: SafeRemoteFetchResult) =>
+        vi
+          .mocked(safeRemoteFetch)
+          .mockImplementation(async ({ url, headers }) => {
+            if (url === recordUrl) return answer({ value: { did: generator } })
+            const jwt = decodeJwt(
+              (headers as Record<string, string>).Authorization.replace(
+                /^Bearer /,
+                ''
+              )
+            )
+            return jwt.payload.aud === generator &&
+              jwt.payload.lxm === 'app.bsky.feed.getFeedSkeleton'
+              ? feedAnswer
+              : answer(
+                  { error: 'AuthenticationRequired', message: 'bad token' },
+                  { statusCode: 401 }
+                )
+          })
+
+      generatorAnswers(answer({ feed: [] }))
+      const ok = await proxy('app.bsky.feed.getFeed', { token, query })
+      expect(ok.status).toBe(200)
+      expect(await ok.json()).toEqual({ feed: [] })
+
+      generatorAnswers(
+        answer(
+          { error: 'AuthenticationRequired', message: 'bad token' },
+          { statusCode: 401 }
+        )
+      )
+      const refused = await proxy('app.bsky.feed.getFeed', { token, query })
+      expect(refused.status).toBe(502)
+      expect(await refused.json()).toEqual({
+        error: 'UpstreamFailure',
+        message: 'The upstream service could not be reached'
+      })
+
+      generatorAnswers(
+        answer(
+          { error: 'ExpiredToken', message: 'expired' },
+          { statusCode: 400 }
+        )
+      )
+      const expired = await proxy('app.bsky.feed.getFeed', { token, query })
+      expect(expired.status).toBe(502)
+    })
+
+    it('answers what the AppView says about an unreadable generator record', async () => {
+      const { token } = await signIn('proxy-getfeed-record')
+      const cases: Array<[SafeRemoteFetchResult | Error, number, unknown]> = [
+        [
+          answer(
+            { error: 'RecordNotFound', message: 'Could not locate record' },
+            { statusCode: 400 }
+          ),
+          400,
+          { error: 'RecordNotFound', message: 'Could not locate record' }
+        ],
+        [
+          answer(
+            { error: 'InternalServerError', message: 'boom' },
+            { statusCode: 500 }
+          ),
+          502,
+          { error: 'InternalServerError', message: 'boom' }
+        ],
+        [
+          Object.assign(new Error('connect ECONNREFUSED'), {
+            code: 'ECONNREFUSED'
+          }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer({ value: { did: 42 } }),
+          400,
+          { error: 'UnknownFeed', message: 'could not resolve feed did' }
+        ],
+        [
+          answer({ value: {} }),
+          400,
+          { error: 'UnknownFeed', message: 'could not resolve feed did' }
+        ],
+        // A string that is not a DID: no token is signed for it.
+        [
+          answer({ value: { did: 'not-a-did' } }),
+          400,
+          { error: 'UnknownFeed', message: 'could not resolve feed did' }
+        ],
+        // Never this server's session expiring: 502.
+        [
+          answer(
+            { error: 'AuthenticationRequired', message: 'no' },
+            { statusCode: 401 }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer(
+            { error: 'ExpiredToken', message: 'expired' },
+            { statusCode: 400 }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        // Not an error and not a record: an upstream failure, not the feed.
+        // An error that is not a JSON XRPC error, and a JSON record that is
+        // not labelled JSON: as the reference's client, 502.
+        [
+          answer('<html>busy</html>', {
+            statusCode: 503,
+            headers: { 'content-type': 'text/html' }
+          }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer(
+            { value: { did: generator } },
+            { headers: { 'content-type': 'text/plain' } }
+          ),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer([]),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer('', { statusCode: 204 }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          answer('<html>maintenance</html>', {
+            headers: { 'content-type': 'text/html' }
+          }),
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ],
+        [
+          { ...answer({ value: { did: generator } }), bodyTruncated: true },
+          502,
+          {
+            error: 'UpstreamFailure',
+            message: 'The upstream service could not be reached'
+          }
+        ]
+      ]
+      const warn = vi.spyOn(logger, 'warn')
+      for (const [upstream, status, body] of cases) {
+        vi.mocked(safeRemoteFetch).mockReset()
+        if (upstream instanceof Error) {
+          vi.mocked(safeRemoteFetch).mockRejectedValueOnce(upstream)
+        } else {
+          vi.mocked(safeRemoteFetch).mockResolvedValueOnce(upstream)
+        }
+        const res = await proxy('app.bsky.feed.getFeed', { token, query })
+        expect([res.status, await res.json()]).toEqual([status, body])
+      }
+      // The operator's signal for an answer that is no record at all.
+      expect(warn).toHaveBeenCalledWith({
+        message: 'Bluesky app feed generator record answer was not readable',
+        origin: APPVIEW,
+        statusCode: 204,
+        bodyTruncated: false
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 200, bodyTruncated: true })
+      )
+    })
+
+    it('takes any 2xx JSON record answer, as the reference client does', async () => {
+      const { token } = await signIn('proxy-getfeed-created')
+      answerByUrl({
+        [recordUrl]: answer({ value: { did: generator } }, { statusCode: 201 })
+      })
+      const res = await proxy('app.bsky.feed.getFeed', { token, query })
+      expect(res.status).toBe(200)
+      const [, feedCall] = fetchCalls()
+      expect(serviceToken(feedCall)).toMatchObject({
+        aud: generator,
+        lxm: 'app.bsky.feed.getFeedSkeleton'
+      })
+    })
+
+    it('refuses a missing or malformed feed before any upstream call', async () => {
+      const { token } = await signIn('proxy-getfeed-invalid')
+      for (const badQuery of [
+        '',
+        '?feed=nope',
+        `?feed=${encodeURIComponent(`at://${generator}`)}`,
+        // No scheme, an extra segment, a bad collection, two feeds.
+        `?feed=${encodeURIComponent(`${generator}/app.bsky.feed.generator/whats-hot`)}`,
+        `?feed=${encodeURIComponent(`${feed}/extra`)}`,
+        `?feed=${encodeURIComponent(`at://${generator}/not_a_nsid/whats-hot`)}`,
+        `?feed=${encodeURIComponent(feed)}&feed=${encodeURIComponent(feed)}`
+      ]) {
+        const res = await proxy('app.bsky.feed.getFeed', {
+          token,
+          query: badQuery
+        })
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('InvalidRequest')
+      }
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('signs nothing for a record that is not a feed generator, or for a POST', async () => {
+      const { token } = await signIn('proxy-getfeed-not-generator')
+      const post = await proxy('app.bsky.feed.getFeed', {
+        token,
+        query: `?feed=${encodeURIComponent(`at://${generator}/app.bsky.feed.post/3kpost`)}`
+      })
+      expect(post.status).toBe(400)
+      expect(await post.json()).toEqual({
+        error: 'UnknownFeed',
+        message: 'could not resolve feed did'
+      })
+
+      const posted = await proxy('app.bsky.feed.getFeed', {
+        token,
+        method: 'POST',
+        query,
+        body: '{}'
+      })
+      expect(posted.status).toBe(400)
+      expect((await posted.json()).error).toBe('InvalidRequest')
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
+    it('leaves other methods signed for the AppView, and their 401 as is', async () => {
+      const { did, token } = await signIn('proxy-getfeed-other')
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(
+          { error: 'AuthenticationRequired', message: 'nope' },
+          { statusCode: 401 }
+        )
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(401)
+      const [call] = fetchCalls()
+      expect(call.url).toBe(`${APPVIEW}/xrpc/app.bsky.feed.getTimeline`)
+      expect(serviceToken(call)).toMatchObject({
+        iss: did,
+        aud: 'did:web:api.bsky.app',
+        lxm: 'app.bsky.feed.getTimeline'
+      })
+    })
   })
 
   it('refuses a body over 2 MiB with 413 before any upstream call', async () => {
