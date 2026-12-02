@@ -198,6 +198,7 @@ const ALLOWED_USERNAMES = [
   'hosted-reserved-holder',
   'contact',
   'feedback',
+  'info',
   'hosted.dotted',
   'hosted-reserved-bare',
   'hosted-reserved-served',
@@ -1021,8 +1022,14 @@ describe('hosted Bluesky accounts', () => {
       {
         handle,
         rotation = rotationKeypair,
-        endpoint = `https://${PDS_HOSTNAME}`
-      }: { handle: string; rotation?: Secp256k1Keypair; endpoint?: string }
+        endpoint = `https://${PDS_HOSTNAME}`,
+        domain = TEST_DOMAIN
+      }: {
+        handle: string
+        rotation?: Secp256k1Keypair
+        endpoint?: string
+        domain?: string
+      }
     ) => {
       const signingKey = await createPdsSigningKey()
       const { did, operation } = await createGenesisOperation({
@@ -1035,7 +1042,7 @@ describe('hosted Bluesky accounts', () => {
       await database.createPdsPendingAccount({
         actorId,
         did,
-        domain: TEST_DOMAIN,
+        domain,
         handle,
         signingKey: await encryptPdsSigningKey(signingKey, did),
         plcOperation: JSON.stringify(operation)
@@ -1058,6 +1065,15 @@ describe('hosted Bluesky accounts', () => {
       expect(state.repo?.handle).toBe(handle)
       expect(state.repo?.did).not.toBe(stale.did)
       expect(submissions).toHaveLength(1)
+    })
+
+    it('keeps a pending account’s reserved handle on the card only on its own domain', async () => {
+      const actor = await createActor('info')
+      const handle = pdsHandle('info')
+      await seedPending(actor.id, { handle, domain: 'elsewhere.example' })
+      expect(
+        (await getHostedBlueskyAccountState({ database, actor })).handleChoices
+      ).not.toContainEqual({ handle, kind: 'pds' })
     })
 
     it('starts a fresh account only on an offered name once a reserved pending account is dropped', async () => {

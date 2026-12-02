@@ -296,11 +296,14 @@ const getStateHandleChoices = async (
   repoHandle: string | null
 ): Promise<HostedBlueskyHandleChoice[]> => {
   const pending = await database.getPdsPendingAccount({ actorId: actor.id })
+  // As the create path: a pending account keeps its handle on its own domain.
   const choices = await getHandleChoices(
     database,
     actor,
     context,
-    pending?.handle ?? repoHandle
+    pending && pending.domain === context.entry.domain
+      ? pending.handle
+      : repoHandle
   )
   const resumed = pending
     ? choices.filter((choice) => choice.handle === pending.handle)
