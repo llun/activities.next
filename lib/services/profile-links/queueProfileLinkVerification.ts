@@ -14,7 +14,7 @@ type FieldLike = { name?: string; value: string; verifiedAt?: number | null }
 // database queue keeps finished jobs and ignores a new job under a taken id,
 // so the id cannot be the state alone: saving the same unverified value again
 // after adding the rel="me" link must run again. A check takes a few seconds
-// (up to about 30 s per link), so a short window covers concurrent queues.
+// (up to about 45 s per link), so a short window covers concurrent queues.
 const DEDUPE_WINDOW_MS = 30_000
 
 // Render-path bounds (a remote profile view), measured from `linksCheckedAt`,
