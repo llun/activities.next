@@ -4,6 +4,8 @@ import {
   isValidDatetime,
   isValidDid,
   isValidLanguage,
+  isValidNsid,
+  isValidTid,
   isValidUri
 } from '@atproto/syntax'
 import { z } from 'zod'
@@ -322,20 +324,61 @@ const RECORD_SCHEMAS: Record<string, z.ZodType> = {
   'chat.bsky.actor.declaration': z.looseObject({ allowIncoming: z.string() })
 }
 
-// Collections whose lexicon key is `literal:self`.
-const SELF_KEY_COLLECTIONS = new Set([
-  'app.bsky.actor.profile',
-  'chat.bsky.actor.declaration'
-])
+// The lexicon `key` of each known collection: `tid`, `nsid`, `any` or
+// `literal:<value>`. Collections not listed here are unknown to us.
+const RECORD_KEY_TYPES: Record<string, string> = {
+  'app.bsky.feed.post': 'tid',
+  'app.bsky.feed.like': 'tid',
+  'app.bsky.feed.repost': 'tid',
+  'app.bsky.feed.threadgate': 'tid',
+  'app.bsky.feed.postgate': 'tid',
+  'app.bsky.feed.generator': 'any',
+  'app.bsky.graph.follow': 'tid',
+  'app.bsky.graph.block': 'tid',
+  'app.bsky.graph.list': 'tid',
+  'app.bsky.graph.listitem': 'tid',
+  'app.bsky.graph.listblock': 'tid',
+  'app.bsky.graph.starterpack': 'tid',
+  'app.bsky.actor.profile': 'literal:self',
+  'chat.bsky.actor.declaration': 'literal:self'
+}
+
+// The reference's `recordKey` schemas: a `tid` is a TID, an `nsid` an NSID, a
+// `literal:<value>` exactly that value, and `any` any valid record key (already
+// checked before this runs). A missing rkey becomes a generated TID, so it
+// satisfies `tid` and `any` only.
+const assertValidRecordKeyForCollection = (
+  collection: string,
+  rkey: string | undefined
+): void => {
+  const keyType = Object.hasOwn(RECORD_KEY_TYPES, collection)
+    ? RECORD_KEY_TYPES[collection]
+    : undefined
+  if (!keyType) return
+  const valid =
+    keyType === 'any'
+      ? true
+      : keyType === 'tid'
+        ? rkey === undefined || isValidTid(rkey)
+        : keyType === 'nsid'
+          ? rkey !== undefined && isValidNsid(rkey)
+          : rkey === keyType.slice('literal:'.length)
+  if (!valid) {
+    throw new PdsValidationError(
+      `Invalid record key for ${collection}: ${rkey ?? 'a generated TID'} does not match ${keyType}`
+    )
+  }
+}
 
 export type PdsValidationStatus = 'valid' | 'unknown'
 
 /**
  * Checks a record an app writes before it reaches the repo: its `$type` is the
- * collection, a `literal:self` collection uses rkey `self`, and, unless
- * `validate` is false, a known collection matches its lexicon (else
- * `InvalidRecord`). An unknown collection passes as `unknown`, except with
- * `validate: true`, which refuses it.
+ * collection (a missing one is accepted here; `prepareRecordPayload` fills it
+ * in from the collection), and, unless `validate` is false, its rkey matches
+ * the collection's lexicon key and a known collection matches its lexicon
+ * (else `InvalidRequest`). An unknown collection passes as `unknown`, except
+ * with `validate: true`, which refuses it.
  */
 export const validatePdsRecord = ({
   collection,
@@ -347,37 +390,33 @@ export const validatePdsRecord = ({
   rkey?: string
   record: Record<string, unknown>
   validate?: boolean
-}): PdsValidationStatus => {
-  if (record.$type !== collection) {
+}): PdsValidationStatus | undefined => {
+  if (record.$type !== undefined && record.$type !== collection) {
     throw new PdsValidationError(
-      `Invalid record $type: expected ${collection}, got ${typeof record.$type === 'string' ? record.$type : typeof record.$type}`
+      `Invalid $type: expected ${collection}, got ${typeof record.$type === 'string' ? record.$type : typeof record.$type}`
     )
   }
-  if (SELF_KEY_COLLECTIONS.has(collection) && rkey !== 'self') {
-    throw new PdsValidationError(
-      `${collection} records must use the record key self`
-    )
-  }
-  if (validate === false) return 'unknown'
+  if (validate === false) return undefined
   const schema = Object.hasOwn(RECORD_SCHEMAS, collection)
     ? RECORD_SCHEMAS[collection]
     : undefined
   if (!schema) {
     if (validate === true) {
       throw new PdsValidationError(
-        `Lexicon not found: lex:${collection}`,
+        `Unknown lexicon type: ${collection}`,
         'InvalidRequest'
       )
     }
     return 'unknown'
   }
+  assertValidRecordKeyForCollection(collection, rkey)
   const result = schema.safeParse(record)
   if (!result.success) {
     const issue = result.error.issues[0]
     const path = ['Record', ...issue.path.map(String)].join('/')
     throw new PdsValidationError(
       `Invalid ${collection} record: ${path} ${issue.message}`,
-      'InvalidRecord'
+      'InvalidRequest'
     )
   }
   return 'valid'

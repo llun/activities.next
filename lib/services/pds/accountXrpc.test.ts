@@ -496,7 +496,14 @@ describe('PDS account XRPC handlers', () => {
       const { token } = await signIn('prefs-limit')
       const consume = vi
         .spyOn(database, 'consumeRateLimit')
-        .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 3 })
+        .mockResolvedValueOnce({
+          allowed: false,
+          retryAfterSeconds: 3,
+          limit: 0,
+          remaining: 0,
+          resetAt: 0,
+          durationSeconds: 0
+        })
       const res = await putPreferences(token, { preferences: [adult] })
       consume.mockRestore()
       expect(res.status).toBe(429)
@@ -743,18 +750,29 @@ describe('PDS account XRPC handlers', () => {
       const real = database.consumeRateLimit.bind(database)
       const consume = vi.spyOn(database, 'consumeRateLimit')
       try {
-        // A local answer spends only the public-read limit.
+        // A local answer spends only the public-read limit. Without a trusted
+        // client IP it hits the shared anonymous fallback, so RateLimit-* is
+        // omitted.
         const { handle } = await hosted('resolve-forward-budget')
-        expect((await resolve('', handle)).status).toBe(200)
+        const local = await resolve('', handle)
+        expect(local.status).toBe(200)
+        expect(local.headers.get('RateLimit-Policy')).toBeNull()
+        expect(local.headers.get('RateLimit-Limit')).toBeNull()
         expect(consume).toHaveBeenCalledTimes(1)
 
         consume.mockClear()
-        consume
-          .mockImplementationOnce(real)
-          .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 11 })
+        consume.mockImplementationOnce(real).mockResolvedValueOnce({
+          allowed: false,
+          retryAfterSeconds: 11,
+          limit: 0,
+          remaining: 0,
+          resetAt: 0,
+          durationSeconds: 0
+        })
         const res = await resolve('', 'alice.bsky.social')
         expect(res.status).toBe(429)
         expect(res.headers.get('Retry-After')).toBe('11')
+        expect(res.headers.get('RateLimit-Limit')).toBeNull()
         expect((await res.json()).error).toBe('RateLimitExceeded')
         expect(consume).toHaveBeenCalledTimes(2)
         expect(consume.mock.calls[1][0]).toMatchObject({
@@ -785,7 +803,14 @@ describe('PDS account XRPC handlers', () => {
         expect(exhausted).not.toContain('anonymous')
         consume.mockImplementation(async (params) =>
           params.key === exhausted
-            ? { allowed: false, retryAfterSeconds: 9 }
+            ? {
+                allowed: false,
+                retryAfterSeconds: 9,
+                limit: 0,
+                remaining: 0,
+                resetAt: 0,
+                durationSeconds: 0
+              }
             : real(params)
         )
         vi.mocked(safeRemoteFetch).mockClear()
@@ -902,7 +927,14 @@ describe('PDS account XRPC handlers', () => {
       const { handle } = await hosted('resolve-limited')
       const consume = vi
         .spyOn(database, 'consumeRateLimit')
-        .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 7 })
+        .mockResolvedValueOnce({
+          allowed: false,
+          retryAfterSeconds: 7,
+          limit: 0,
+          remaining: 0,
+          resetAt: 0,
+          durationSeconds: 0
+        })
       const res = await call(
         handleResolveHandle,
         'com.atproto.identity.resolveHandle',
@@ -1142,7 +1174,14 @@ describe('PDS account XRPC handlers', () => {
     ] as const) {
       const consume = vi
         .spyOn(database, 'consumeRateLimit')
-        .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 7 })
+        .mockResolvedValueOnce({
+          allowed: false,
+          retryAfterSeconds: 7,
+          limit: 0,
+          remaining: 0,
+          resetAt: 0,
+          durationSeconds: 0
+        })
       const res = await call(handler, nsid, { token, query })
       consume.mockRestore()
       expect(res.status).toBe(429)

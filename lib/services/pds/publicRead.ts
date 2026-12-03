@@ -11,10 +11,16 @@ import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
+import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 
 import { readPdsBlob } from './blobs'
+import { MAX_PDS_BLOB_SIZE_BYTES } from './constants'
 import type { PdsXrpcHandlerContext } from './dispatch'
-import { PdsRecordNotFoundError } from './errors'
+import {
+  PdsRecordNotFoundError,
+  PdsRepoNotFoundError,
+  PdsRepoUnavailableError
+} from './errors'
 import { type PdsRateLimitBucket, checkPdsSyncRateLimit } from './rateLimit'
 import {
   describePdsRepo,
@@ -30,6 +36,7 @@ import {
   resolvePdsRepoDidForDomain
 } from './reads'
 import {
+  withXrpcRateLimitHeaders,
   xrpcBlobResponse,
   xrpcCarResponse,
   xrpcErrorFromThrown,
@@ -191,53 +198,67 @@ const getRateLimitBucket = (nsid: string): PdsRateLimitBucket | null => {
 }
 
 /**
- * Serves the `public-read` XRPC methods: the anonymous GET/HEAD reads a relay,
- * AppView or client makes against a hosted repo. The dispatch table decides
- * which NSIDs reach here; this switch is their implementation.
+ * Serves the public XRPC reads. The dispatch table chooses which NSIDs reach
+ * this handler and the shared limiter runs before looking up any repo.
  */
-export const handlePublicReadXrpc = async ({
-  req,
-  pdsDomain,
-  nsid,
-  isHead
-}: PdsXrpcHandlerContext): Promise<Response> => {
-  if (nsid === 'com.atproto.server.describeServer') {
-    return xrpcJsonResponse(
-      {
-        did: pdsDomain.did,
-        availableUserDomains: [],
-        inviteCodeRequired: true
-      },
-      { isHead }
-    )
-  }
-
-  const url = req.nextUrl ?? new URL(req.url)
-  const { searchParams } = url
-
-  const dbOrError = requireDatabase(isHead)
-  if (dbOrError instanceof Response) {
-    return dbOrError
-  }
-  const database = dbOrError
+export const handlePublicReadXrpc = async (
+  context: PdsXrpcHandlerContext
+): Promise<Response> => {
+  const { req, nsid, isHead } = context
+  const database = requireDatabase(isHead)
+  if (database instanceof Response) return database
 
   try {
-    const rateLimitBucket = getRateLimitBucket(nsid)
-    if (rateLimitBucket) {
-      const rateLimit = await checkPdsSyncRateLimit(
-        database,
-        req,
-        rateLimitBucket
+    const bucket = getRateLimitBucket(nsid)
+    const limit = bucket
+      ? await checkPdsSyncRateLimit(database, req, bucket)
+      : undefined
+    if (limit && !limit.allowed) {
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        isHead,
+        limit
       )
-      if (!rateLimit.allowed) {
-        return xrpcRateLimitExceededResponse(
-          rateLimit.retryAfterSeconds,
-          isHead
+    }
+    return withXrpcRateLimitHeaders(
+      await readPublicXrpc(database, context),
+      limit
+    )
+  } catch (error) {
+    return xrpcErrorFromThrown(error, isHead)
+  }
+}
+
+const readPublicXrpc = async (
+  database: Database,
+  { req, pdsDomain, nsid, isHead }: PdsXrpcHandlerContext
+): Promise<Response> => {
+  const { searchParams } = req.nextUrl ?? new URL(req.url)
+  try {
+    switch (nsid) {
+      case 'com.atproto.server.describeServer': {
+        const identity = await resolveDomainIdentity(database, pdsDomain.domain)
+        const links: Record<string, string> = {}
+        if (identity.privacyPolicy) {
+          links.privacyPolicy = `https://${pdsDomain.domain}/privacy-policy`
+        }
+        if (identity.termsOfService) {
+          links.termsOfService = `https://${pdsDomain.domain}/terms-of-service`
+        }
+        const contactEmail = identity.contactEmail.trim()
+        return xrpcJsonResponse(
+          {
+            did: pdsDomain.did,
+            availableUserDomains: [],
+            inviteCodeRequired: true,
+            blobUploadLimit: MAX_PDS_BLOB_SIZE_BYTES,
+            links,
+            contact: { email: contactEmail || undefined }
+          },
+          { isHead }
         )
       }
-    }
 
-    switch (nsid) {
       case 'com.atproto.repo.describeRepo': {
         const parsed = DescribeRepoQuery.safeParse({
           repo: singleParam(searchParams, 'repo')
@@ -455,14 +476,16 @@ export const handlePublicReadXrpc = async ({
         if (!parsed.success) {
           return invalidRequestFromZod(parsed.error, isHead)
         }
+        const { did, cid } = parsed.data
         const blob = await readPdsBlob(database, {
-          did: parsed.data.did,
-          cid: parsed.data.cid,
+          did,
+          cid,
           domain: pdsDomain.domain
         })
         if (!blob) {
+          const referenced = await database.getPdsBlob({ did, cid })
           return xrpcErrorResponse({
-            error: 'InvalidRequest',
+            error: referenced ? 'InvalidRequest' : 'BlobNotFound',
             message: 'Blob not found',
             status: 400,
             isHead
@@ -480,6 +503,18 @@ export const handlePublicReadXrpc = async ({
         return xrpcMethodNotImplementedResponse(isHead)
     }
   } catch (error) {
+    if (
+      nsid === 'com.atproto.repo.listRecords' &&
+      (error instanceof PdsRepoNotFoundError ||
+        error instanceof PdsRepoUnavailableError)
+    ) {
+      return xrpcErrorResponse({
+        error: 'InvalidRequest',
+        message: 'Could not find repo',
+        status: 400,
+        isHead
+      })
+    }
     return xrpcErrorFromThrown(error, isHead)
   }
 }

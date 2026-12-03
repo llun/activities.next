@@ -38,6 +38,9 @@ import {
   verifyPdsRefreshToken
 } from './sessions'
 import {
+  type XrpcRateLimitStatus,
+  pickTighterXrpcRateLimit,
+  withXrpcRateLimitHeaders,
   xrpcErrorResponse,
   xrpcJsonResponse,
   xrpcRateLimitExceededResponse
@@ -174,6 +177,9 @@ export const handleCreateSession: PdsXrpcHandler = async ({
 }) => {
   const database = getDatabase()
   if (!database) return internalError()
+  let rateLimit: XrpcRateLimitStatus | undefined
+  const respond = (response: Response) =>
+    withXrpcRateLimitHeaders(response, rateLimit)
 
   try {
     // The client limits come first, before the body is even read.
@@ -183,18 +189,25 @@ export const handleCreateSession: PdsXrpcHandler = async ({
       pdsDomain.domain
     )
     if (!client.allowed) {
-      return xrpcRateLimitExceededResponse(client.retryAfterSeconds)
+      return xrpcRateLimitExceededResponse(
+        client.retryAfterSeconds,
+        false,
+        client
+      )
     }
+    rateLimit = pickTighterXrpcRateLimit(rateLimit, client)
 
     const parsed = CreateSessionBody.safeParse(
       await req.json().catch(() => null)
     )
     if (!parsed.success) {
-      return xrpcErrorResponse({
-        error: 'InvalidRequest',
-        message: 'Send an identifier and a password.',
-        status: 400
-      })
+      return respond(
+        xrpcErrorResponse({
+          error: 'InvalidRequest',
+          message: 'Send an identifier and a password.',
+          status: 400
+        })
+      )
     }
     const identifier = normalizeIdentifier(parsed.data.identifier)
 
@@ -207,8 +220,13 @@ export const handleCreateSession: PdsXrpcHandler = async ({
     }
     const limit = await consumePdsLoginAccountLimit(database, limitKey)
     if (!limit.allowed) {
-      return xrpcRateLimitExceededResponse(limit.retryAfterSeconds)
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        false,
+        limit
+      )
     }
+    rateLimit = pickTighterXrpcRateLimit(rateLimit, limit)
     // Only an attempt that will run bcrypt spends the domain's budget.
     if (normalizeAppPassword(parsed.data.password)) {
       const budget = await consumePdsLoginBcryptBudget(
@@ -216,8 +234,13 @@ export const handleCreateSession: PdsXrpcHandler = async ({
         pdsDomain.domain
       )
       if (!budget.allowed) {
-        return xrpcRateLimitExceededResponse(budget.retryAfterSeconds)
+        return xrpcRateLimitExceededResponse(
+          budget.retryAfterSeconds,
+          false,
+          budget
+        )
       }
+      rateLimit = pickTighterXrpcRateLimit(rateLimit, budget)
     }
 
     const appPassword = repo
@@ -229,28 +252,31 @@ export const handleCreateSession: PdsXrpcHandler = async ({
       : await verifyAppPasswordForNoAccount(parsed.data.password)
     if (!repo || !appPassword) {
       await recordPdsLoginFailure(database, limitKey)
-      return invalidCredentials()
+      return respond(invalidCredentials())
     }
 
     // Only now, with the password verified, may the answer say the account
     // is blocked or turned off.
     try {
       await requireHostingStillAllowed(database, repo)
-      return await sessionResponse(
-        database,
-        await createPdsSession({
+      return respond(
+        await sessionResponse(
           database,
-          domain: pdsDomain.domain,
-          appPassword,
-          allowTakendown: parsed.data.allowTakendown
-        })
+          await createPdsSession({
+            database,
+            domain: pdsDomain.domain,
+            appPassword,
+            allowTakendown: parsed.data.allowTakendown
+          })
+        )
       )
     } catch (error) {
-      if (error instanceof PdsAccountNotFoundError) return invalidCredentials()
+      if (error instanceof PdsAccountNotFoundError)
+        return respond(invalidCredentials())
       throw error
     }
   } catch (error) {
-    return pdsAuthErrorResponse(error)
+    return respond(pdsAuthErrorResponse(error))
   }
 }
 

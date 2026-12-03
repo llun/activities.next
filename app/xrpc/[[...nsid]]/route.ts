@@ -8,6 +8,7 @@ import {
   getPdsDomainForRequest,
   withXrpcHsts,
   xrpcInvalidPathResponse,
+  xrpcJsonResponse,
   xrpcMethodNotAllowedResponse,
   xrpcMethodNotImplementedResponse,
   xrpcNotFoundResponse,
@@ -17,7 +18,9 @@ import {
   getPdsXrpcDispatchEntry,
   isPdsXrpcCategoryEnabled
 } from '@/lib/services/pds/dispatch'
+import { checkPdsHealthDatabase } from '@/lib/services/pds/xrpc'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
+import { VERSION } from '@/lib/utils/version'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,6 +45,17 @@ const handleGetOrHeadInner = async (
   const nsid = getSingleNsid(segments)
   if (!nsid) {
     return xrpcInvalidPathResponse(isHead)
+  }
+
+  // The reference's basic-routes answers this outside the XRPC dispatch.
+  if (nsid === '_health') {
+    if (await checkPdsHealthDatabase()) {
+      return xrpcJsonResponse({ version: VERSION }, { isHead })
+    }
+    return xrpcJsonResponse(
+      { version: VERSION, error: 'Service Unavailable' },
+      { status: 503, isHead }
+    )
   }
 
   const entry = getPdsXrpcDispatchEntry('GET', nsid)

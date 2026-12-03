@@ -72,7 +72,7 @@ export class PdsRepoUnavailableError extends PdsError {
       repoStatus === 'takendown'
         ? 'RepoTakendown'
         : repoStatus === 'deleted'
-          ? 'RepoDeleted'
+          ? 'RepoNotFound'
           : 'RepoDeactivated',
       400
     )

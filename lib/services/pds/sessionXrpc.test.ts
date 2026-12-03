@@ -405,6 +405,84 @@ describe('PDS session XRPC handlers', () => {
       }
     })
 
+    it('emits RateLimit-* headers only for caller-keyed buckets and keeps Retry-After on 429', async () => {
+      const { handle, password } = await hosted('xrpc-rl-headers')
+      const rawCreateSession = (body: unknown, ip?: string) =>
+        handleCreateSession({
+          req: new NextRequest(
+            `https://${PDS_HOSTNAME}/xrpc/com.atproto.server.createSession`,
+            {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                ...(ip ? { 'x-forwarded-for': ip } : {})
+              },
+              body: JSON.stringify(body)
+            }
+          ),
+          pdsDomain: pdsDomain(),
+          nsid: 'com.atproto.server.createSession',
+          isHead: false
+        })
+
+      // Without a trusted client IP, a 401 must not leak the account-wide
+      // pds-login-id bucket or shared anonymous bucket in RateLimit-* headers.
+      const anon401 = await rawCreateSession({
+        identifier: handle,
+        password: 'aaaa-bbbb-cccc-dddd'
+      })
+      expect(anon401.status).toBe(401)
+      for (const name of [
+        'RateLimit-Limit',
+        'RateLimit-Remaining',
+        'RateLimit-Reset',
+        'RateLimit-Policy'
+      ]) {
+        expect(anon401.headers.get(name)).toBeNull()
+      }
+
+      // A 429 from an unscoped/shared bucket still carries Retry-After and no RateLimit-*.
+      for (let i = 1; i < PDS_LOGIN_FAILURE_LIMIT; i += 1) {
+        await rawCreateSession({
+          identifier: handle,
+          password: 'aaaa-bbbb-cccc-dddd'
+        })
+      }
+      const anon429 = await rawCreateSession({ identifier: handle, password })
+      expect(anon429.status).toBe(429)
+      expect(Number(anon429.headers.get('Retry-After'))).toBeGreaterThanOrEqual(
+        1
+      )
+      expect(anon429.headers.get('RateLimit-Limit')).toBeNull()
+      expect(anon429.headers.get('RateLimit-Remaining')).toBeNull()
+
+      // With a trusted client IP, createSession reports the caller's own bucket.
+      process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      try {
+        const trusted = await rawCreateSession(
+          { identifier: handle, password: 'aaaa-bbbb-cccc-dddd' },
+          '203.0.113.55'
+        )
+        expect(trusted.status).toBe(401)
+        expect(trusted.headers.get('RateLimit-Limit')).toBe(
+          String(PDS_LOGIN_IP_LIMIT)
+        )
+        expect(trusted.headers.get('RateLimit-Remaining')).toBe(
+          String(PDS_LOGIN_IP_LIMIT - 1)
+        )
+        expect(Number(trusted.headers.get('RateLimit-Reset'))).toBeGreaterThan(
+          0
+        )
+        expect(trusted.headers.get('RateLimit-Policy')).toBe(
+          `${PDS_LOGIN_IP_LIMIT};w=300`
+        )
+      } finally {
+        delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+        resetTrustProxyIpHeadersConfigCacheForTests()
+      }
+    })
+
     it('counts a foreign-domain DID’s failures against the identifier, never its account', async () => {
       const other = await hosted('xrpc-foreign-did', { domain: OTHER_DOMAIN })
       for (let i = 0; i < PDS_LOGIN_FAILURE_LIMIT; i += 1) {

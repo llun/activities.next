@@ -21,7 +21,14 @@ const CACHED_SERVICES = 10_000
 const ACCOUNT = `did:plc:${'a'.repeat(24)}`
 const OTHER_ACCOUNT = `did:plc:${'b'.repeat(24)}`
 
-const allowed = async () => ({ allowed: true, retryAfterSeconds: 0 })
+const allowed = async () => ({
+  allowed: true,
+  retryAfterSeconds: 0,
+  limit: 0,
+  remaining: 0,
+  resetAt: 0,
+  durationSeconds: 0
+})
 
 // The DID document of a did:web, naming each service at its address.
 const didDocument = (
@@ -199,7 +206,14 @@ describe('resolveOutsideServiceOrigin', () => {
     await labeler(did, spend)
     expect(spend).toHaveBeenCalledTimes(1)
 
-    const refusal = { allowed: false, retryAfterSeconds: 42 }
+    const refusal = {
+      allowed: false,
+      retryAfterSeconds: 42,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
+    }
     const refused = 'did:web:budget-spent.example'
     expect(await labeler(refused, async () => refusal)).toBe(refusal)
     expect(lookups()).toBe(1)

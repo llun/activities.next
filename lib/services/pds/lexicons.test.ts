@@ -7,7 +7,7 @@ const createdAt = '2026-11-28T00:00:00.000Z'
 const check =
   (record: Record<string, unknown>, collection = POST) =>
   () =>
-    validatePdsRecord({ collection, rkey: '3kpost00000001', record })
+    validatePdsRecord({ collection, rkey: '3kpostabcde2f', record })
 
 describe('validatePdsRecord', () => {
   it('accepts a full post with facets, a quote with media, labels and unknown fields', () => {
@@ -106,7 +106,7 @@ describe('validatePdsRecord', () => {
   ])('refuses %o at %s', (record, path) => {
     expect(check(record)).toThrow(
       expect.objectContaining({
-        code: 'InvalidRecord',
+        code: 'InvalidRequest',
         message: expect.stringContaining(path)
       })
     )
@@ -128,13 +128,13 @@ describe('validatePdsRecord', () => {
         { $type: 'app.bsky.graph.follow', subject: 'bob', createdAt },
         'app.bsky.graph.follow'
       )
-    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
     expect(
       check(
         { $type: 'app.bsky.graph.list', purpose: 'x', name: '', createdAt },
         'app.bsky.graph.list'
       )
-    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
   })
 
   it('refuses a blob ref with keys beyond the four of a typed blob ref', () => {
@@ -163,7 +163,7 @@ describe('validatePdsRecord', () => {
             images: [{ alt: '', image }]
           }
         })
-      ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+      ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
     }
   })
 
@@ -183,7 +183,7 @@ describe('validatePdsRecord', () => {
         createdAt,
         embed: { $type: 'app.bsky.embed.images#main', images: 'not a list' }
       })
-    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
   })
 
   it('keeps a profile avatar and banner at 1,000,000 bytes', () => {
@@ -204,7 +204,7 @@ describe('validatePdsRecord', () => {
     for (const field of ['avatar', 'banner'] as const) {
       expect(profile(field, 1_000_000)()).toBe('valid')
       expect(profile(field, 1_000_001)).toThrow(
-        expect.objectContaining({ code: 'InvalidRecord' })
+        expect.objectContaining({ code: 'InvalidRequest' })
       )
     }
   })
@@ -219,7 +219,7 @@ describe('validatePdsRecord', () => {
     const generator = (size: number) => () =>
       validatePdsRecord({
         collection: 'app.bsky.feed.generator',
-        rkey: '3kgen00000001',
+        rkey: '3kgenaaaaaaa2',
         record: {
           $type: 'app.bsky.feed.generator',
           did: 'did:plc:alice',
@@ -231,7 +231,7 @@ describe('validatePdsRecord', () => {
     const list = (size: number) => () =>
       validatePdsRecord({
         collection: 'app.bsky.graph.list',
-        rkey: '3klist0000001',
+        rkey: '3klistaaaaaa2',
         record: {
           $type: 'app.bsky.graph.list',
           purpose: 'app.bsky.graph.defs#curatelist',
@@ -243,7 +243,7 @@ describe('validatePdsRecord', () => {
     for (const record of [generator, list]) {
       expect(record(1_000_000)()).toBe('valid')
       expect(record(1_000_001)).toThrow(
-        expect.objectContaining({ code: 'InvalidRecord' })
+        expect.objectContaining({ code: 'InvalidRequest' })
       )
     }
   })
@@ -271,7 +271,7 @@ describe('validatePdsRecord', () => {
       })
     ).toThrow(
       expect.objectContaining({
-        code: 'InvalidRecord',
+        code: 'InvalidRequest',
         message: expect.stringContaining('Record/embed/images/0/image')
       })
     )
@@ -289,7 +289,7 @@ describe('validatePdsRecord', () => {
       })
     ).toThrow(
       expect.objectContaining({
-        code: 'InvalidRecord',
+        code: 'InvalidRequest',
         message: expect.stringContaining('Record/embed/video')
       })
     )
@@ -306,7 +306,7 @@ describe('validatePdsRecord', () => {
       })
     ).toThrow(
       expect.objectContaining({
-        code: 'InvalidRecord',
+        code: 'InvalidRequest',
         message: expect.stringContaining('Record/embed/external/thumb')
       })
     )
@@ -330,7 +330,7 @@ describe('validatePdsRecord', () => {
     expect(withAlt('a'.repeat(2000))()).toBe('valid')
     expect(withAlt('a'.repeat(5000))()).toBe('valid')
     expect(withAlt(42)).toThrow(
-      expect.objectContaining({ code: 'InvalidRecord' })
+      expect.objectContaining({ code: 'InvalidRequest' })
     )
   })
 
@@ -384,16 +384,16 @@ describe('validatePdsRecord', () => {
     expect(gallery(Array.from({ length: 21 }, watched))).toThrow(/20/)
     expect(reads).toBe(0)
     expect(gallery(Array.from({ length: 21 }, () => image()))).toThrow(
-      expect.objectContaining({ code: 'InvalidRecord' })
+      expect.objectContaining({ code: 'InvalidRequest' })
     )
     expect(gallery([image({ image: blob('image/jpeg', 2_000_001) })])).toThrow(
-      expect.objectContaining({ code: 'InvalidRecord' })
+      expect.objectContaining({ code: 'InvalidRequest' })
     )
     expect(gallery([image({ image: blob('video/mp4', 1000) })])).toThrow(
-      expect.objectContaining({ code: 'InvalidRecord' })
+      expect.objectContaining({ code: 'InvalidRequest' })
     )
     expect(gallery([image({ aspectRatio: undefined })])).toThrow(
-      expect.objectContaining({ code: 'InvalidRecord' })
+      expect.objectContaining({ code: 'InvalidRequest' })
     )
     // An unknown item type passes, as lexicon unions are open.
     expect(
@@ -408,6 +408,92 @@ describe('validatePdsRecord', () => {
         $type: 'app.bsky.embed.gallery',
         items: [image({ image: blob('image/jpeg', 2_000_001) })]
       })
-    ).toThrow(expect.objectContaining({ code: 'InvalidRecord' }))
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
+  })
+
+  it('checks the record key against the collection’s lexicon key type', () => {
+    const post = { $type: POST, text: 'x', createdAt }
+    const checkKey = (collection: string, rkey: string | undefined) =>
+      validatePdsRecord({ collection, rkey, record: post })
+
+    // tid: a TID only.
+    expect(checkKey(POST, '3kpostabcde2f')).toBe('valid')
+    expect(() => checkKey(POST, 'not-a-tid')).toThrow(
+      expect.objectContaining({ code: 'InvalidRequest' })
+    )
+    // any: any valid record key.
+    expect(
+      validatePdsRecord({
+        collection: 'app.bsky.feed.generator',
+        rkey: 'anything',
+        record: {
+          $type: 'app.bsky.feed.generator',
+          did: 'did:plc:alice',
+          displayName: 'Feed',
+          createdAt
+        }
+      })
+    ).toBe('valid')
+    // literal:self.
+    expect(
+      validatePdsRecord({
+        collection: 'app.bsky.actor.profile',
+        rkey: 'self',
+        record: { $type: 'app.bsky.actor.profile', displayName: 'App' }
+      })
+    ).toBe('valid')
+    expect(() =>
+      validatePdsRecord({
+        collection: 'app.bsky.actor.profile',
+        rkey: 'other',
+        record: { $type: 'app.bsky.actor.profile', displayName: 'App' }
+      })
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
+    // A collection our lexicons do not know is not key-checked.
+    expect(
+      validatePdsRecord({
+        collection: 'com.example.thing',
+        rkey: 'anything',
+        record: { $type: 'com.example.thing' }
+      })
+    ).toBe('unknown')
+  })
+
+  it('fills a missing $type from the collection', () => {
+    expect(
+      validatePdsRecord({
+        collection: POST,
+        rkey: '3kpostabcde2f',
+        record: { text: 'x', createdAt }
+      })
+    ).toBe('valid')
+  })
+
+  it('refuses an unknown collection only when validate is true', () => {
+    const record = { $type: 'com.example.thing', anything: true }
+    expect(
+      validatePdsRecord({ collection: 'com.example.thing', rkey: 'x', record })
+    ).toBe('unknown')
+    expect(() =>
+      validatePdsRecord({
+        collection: 'com.example.thing',
+        rkey: 'x',
+        record,
+        validate: true
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: 'InvalidRequest',
+        message: expect.stringContaining('Unknown lexicon type')
+      })
+    )
+    expect(
+      validatePdsRecord({
+        collection: 'com.example.thing',
+        rkey: 'x',
+        record,
+        validate: false
+      })
+    ).toBeUndefined()
   })
 })

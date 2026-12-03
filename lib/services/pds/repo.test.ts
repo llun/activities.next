@@ -840,14 +840,22 @@ describe('PDS repository service', () => {
       })
     ).rejects.toBeInstanceOf(PdsValidationError)
 
-    // Missing or mismatched $type
-    await expect(
-      createPdsRecord(database, {
-        did,
-        collection: 'app.bsky.feed.post',
-        record: { text: 'no type' }
-      })
-    ).rejects.toBeInstanceOf(PdsValidationError)
+    // A missing $type is filled in from the collection; a different one is
+    // refused.
+    const filled = await createPdsRecord(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      record: { text: 'no type' }
+    })
+    const stored = await getPdsRecordValue(database, {
+      did,
+      collection: 'app.bsky.feed.post',
+      rkey: filled.uri.split('/').pop()!
+    })
+    expect(stored?.value).toMatchObject({
+      $type: 'app.bsky.feed.post',
+      text: 'no type'
+    })
 
     await expect(
       createPdsRecord(database, {

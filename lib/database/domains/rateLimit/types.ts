@@ -30,6 +30,9 @@ export interface CheckRateLimitParams {
   key: string
   // How many hits the window admits.
   limit: number
+  // The window length, for the `RateLimit-*` headers when the caller reports
+  // them; a peek does not know it from the row alone.
+  windowMs?: number
   // Injectable clock so tests can exercise window resets deterministically.
   now?: number
 }
@@ -38,6 +41,14 @@ export interface RateLimitConsumeResult {
   allowed: boolean
   // Seconds until the current window ends; 0 when allowed.
   retryAfterSeconds: number
+  // The window's limit, for the `RateLimit-*` headers.
+  limit: number
+  // Limit minus counted hits. HTTP headers floor this at zero.
+  remaining: number
+  // Epoch seconds when the window ends.
+  resetAt: number
+  // The window length in whole seconds.
+  durationSeconds: number
 }
 
 export interface DeleteRateLimitsParams {

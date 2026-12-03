@@ -83,12 +83,16 @@ export const getPdsClientRateLimitKey = (
  * the public reads are (`getPdsClientRateLimitKey`), with one shared bucket
  * when there is no trusted client address.
  */
-export const consumePdsResolveHandleForwardLimit = (
+export type PdsRateLimitResult = RateLimitConsumeResult & {
+  reportable: boolean
+}
+
+export const consumePdsResolveHandleForwardLimit = async (
   database: Database,
   req: NextRequest | Request
-): Promise<RateLimitConsumeResult> => {
+): Promise<PdsRateLimitResult> => {
   const clientKey = getPdsClientRateLimitKey(req)
-  return database.consumeRateLimit({
+  const result = await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-resolve-forward:${clientKey ? digestClientKey(clientKey) : 'anonymous'}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: clientKey
@@ -96,6 +100,7 @@ export const consumePdsResolveHandleForwardLimit = (
       : PDS_RESOLVE_HANDLE_FORWARD_ANONYMOUS_LIMIT,
     windowMs: PDS_RESOLVE_HANDLE_FORWARD_WINDOW_MS
   })
+  return { ...result, reportable: Boolean(clientKey) }
 }
 
 /**
@@ -118,7 +123,7 @@ export const checkPdsSyncRateLimit = async (
   database: Database,
   req: NextRequest | Request,
   bucket: PdsRateLimitBucket
-): Promise<RateLimitConsumeResult> => {
+): Promise<PdsRateLimitResult> => {
   const clientKey = getPdsClientRateLimitKey(req)
   if (!clientKey && !warnedNoClientKey) {
     warnedNoClientKey = true
@@ -137,12 +142,13 @@ export const checkPdsSyncRateLimit = async (
     ? `${APP_RATE_LIMIT_KEY_PREFIX}${isGetRepo ? 'pds-get-repo' : 'pds-read'}:${digestClientKey(clientKey)}`
     : `${APP_RATE_LIMIT_KEY_PREFIX}pds:${isGetRepo ? 'sync' : bucket}:anonymous`
 
-  return database.consumeRateLimit({
+  const result = await database.consumeRateLimit({
     key,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit,
     windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
   })
+  return { ...result, reportable: Boolean(clientKey) }
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -214,7 +220,7 @@ export const consumePdsLoginClientLimit = async (
   database: Database,
   req: NextRequest | Request,
   domain: string
-): Promise<RateLimitConsumeResult & { clientKey: string | null }> => {
+): Promise<PdsRateLimitResult & { clientKey: string | null }> => {
   const clientKey = getPdsClientRateLimitKey(req) ?? null
   if (!clientKey && !warnedNoLoginClientKey) {
     warnedNoLoginClientKey = true
@@ -231,7 +237,7 @@ export const consumePdsLoginClientLimit = async (
     limit: clientKey ? PDS_LOGIN_IP_LIMIT : PDS_LOGIN_ANONYMOUS_IP_LIMIT,
     windowMs: PDS_LOGIN_WINDOW_MS
   })
-  return { ...ip, clientKey }
+  return { ...ip, clientKey, reportable: clientKey !== null }
 }
 
 /**
@@ -255,24 +261,31 @@ const scopedAccountKey = ({ accountKey, clientKey }: PdsLoginAccountKey) =>
 export const consumePdsLoginAccountLimit = async (
   database: Database,
   key: PdsLoginAccountKey
-): Promise<RateLimitConsumeResult> => {
+): Promise<PdsRateLimitResult> => {
   const scoped = scopedAccountKey(key)
+  const reportable = key.clientKey !== null
   const attempts = await database.consumeRateLimit({
     key: pdsLoginKey('id', scoped),
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_LOGIN_IDENTIFIER_LIMIT,
     windowMs: PDS_LOGIN_WINDOW_MS
   })
-  if (!attempts.allowed) return attempts
+  if (!attempts.allowed) return { ...attempts, reportable }
   const failures = await database.checkRateLimit({
     key: pdsLoginKey('fail', scoped),
-    limit: PDS_LOGIN_FAILURE_LIMIT
+    limit: PDS_LOGIN_FAILURE_LIMIT,
+    windowMs: PDS_LOGIN_FAILURE_WINDOW_MS
   })
-  if (!failures.allowed || !key.clientKey) return failures
-  return database.checkRateLimit({
+  if (!failures.allowed) return { ...failures, reportable }
+  if (!key.clientKey) return { ...attempts, reportable: false }
+  const accountFailures = await database.checkRateLimit({
     key: pdsLoginKey('fail-all', key.accountKey),
-    limit: PDS_LOGIN_ACCOUNT_FAILURE_LIMIT
+    limit: PDS_LOGIN_ACCOUNT_FAILURE_LIMIT,
+    windowMs: PDS_LOGIN_FAILURE_WINDOW_MS
   })
+  return accountFailures.allowed
+    ? { ...attempts, reportable: true }
+    : { ...accountFailures, reportable: false }
 }
 
 /**
@@ -280,16 +293,18 @@ export const consumePdsLoginAccountLimit = async (
  * that will hash (a well-formed app password that passed the client and
  * account limits), so malformed or refused requests never spend it.
  */
-export const consumePdsLoginBcryptBudget = (
+export const consumePdsLoginBcryptBudget = async (
   database: Database,
   domain: string
-): Promise<RateLimitConsumeResult> =>
-  database.consumeRateLimit({
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-login-global:${domain}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_LOGIN_GLOBAL_LIMIT,
     windowMs: PDS_LOGIN_WINDOW_MS
-  })
+  })),
+  reportable: false
+})
 
 /** Counts a failed sign-in against the account, per client and overall. */
 export const recordPdsLoginFailure = async (
@@ -319,16 +334,18 @@ export const PDS_PROXY_RATE_LIMIT = 3000
 export const PDS_PROXY_RATE_LIMIT_WINDOW_MS = 5 * 60_000
 
 /** Consumes one proxied call for the signed-in account `did`. */
-export const consumePdsProxyRateLimit = (
+export const consumePdsProxyRateLimit = async (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
-  database.consumeRateLimit({
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-proxy:${digestClientKey(did)}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_PROXY_RATE_LIMIT,
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
-  })
+  })),
+  reportable: true
+})
 
 // Reading the address of a labeler or feed generator an app names asks the
 // PLC directory or the service's own host. Counted per account on top of the
@@ -337,16 +354,18 @@ export const consumePdsProxyRateLimit = (
 export const PDS_OUTSIDE_LOOKUP_RATE_LIMIT = 60
 
 /** Consumes one address lookup for the signed-in account `did`. */
-export const consumePdsOutsideLookupRateLimit = (
+export const consumePdsOutsideLookupRateLimit = async (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
-  database.consumeRateLimit({
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-outside-lookup:${digestClientKey(did)}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
-  })
+  })),
+  reportable: true
+})
 
 // Repo writes and uploads from a signed-in Bluesky app, per account, as the
 // reference PDS counts them: a create costs 3 points, an update 2 and a delete
@@ -359,14 +378,18 @@ export const PDS_BLOB_UPLOADS_PER_DAY = 500
 
 const HOUR_MS = 60 * 60 * 1000
 
-// Spends `cost` against each window in turn and answers the first refusal.
+type RateLimitWindow = { limit: number; windowMs: number; name: string }
+
+// Spends `cost` against each window in turn and answers the first refusal, or
+// the tightest window's status when all pass.
 const consumeWindows = async (
   database: Database,
   bucket: string,
   did: string,
   cost: number,
-  windows: ReadonlyArray<{ limit: number; windowMs: number; name: string }>
-): Promise<RateLimitConsumeResult> => {
+  windows: readonly [RateLimitWindow, ...RateLimitWindow[]]
+): Promise<PdsRateLimitResult> => {
+  let tightest: RateLimitConsumeResult | null = null
   for (const { limit, windowMs, name } of windows) {
     const result = await database.consumeRateLimit({
       key: `${APP_RATE_LIMIT_KEY_PREFIX}${bucket}-${name}:${digestClientKey(did)}`,
@@ -375,9 +398,13 @@ const consumeWindows = async (
       windowMs,
       cost
     })
-    if (!result.allowed) return result
+    if (!result.allowed) return { ...result, reportable: true }
+    if (!tightest || result.remaining < tightest.remaining) tightest = result
   }
-  return { allowed: true, retryAfterSeconds: 0 }
+  if (!tightest) {
+    throw new Error(`consumeWindows(${bucket}) requires at least one window`)
+  }
+  return { ...tightest, reportable: true }
 }
 
 /** Spends `points` of the account's hourly and daily write budget. */
@@ -385,7 +412,7 @@ export const consumePdsWriteRateLimit = (
   database: Database,
   did: string,
   points: number
-): Promise<RateLimitConsumeResult> =>
+): Promise<PdsRateLimitResult> =>
   consumeWindows(database, 'pds-write', did, points, [
     { name: 'hour', limit: PDS_WRITE_POINTS_PER_HOUR, windowMs: HOUR_MS },
     { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
@@ -395,7 +422,7 @@ export const consumePdsWriteRateLimit = (
 export const consumePdsBlobUploadRateLimit = (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
+): Promise<PdsRateLimitResult> =>
   consumeWindows(database, 'pds-upload', did, 1, [
     { name: 'hour', limit: PDS_BLOB_UPLOADS_PER_HOUR, windowMs: HOUR_MS },
     { name: 'day', limit: PDS_BLOB_UPLOADS_PER_DAY, windowMs: DAY_MS }
@@ -475,11 +502,11 @@ export const PDS_SERVICE_AUTH_WINDOW_MS = 5 * 60_000
 let warnedNoServiceAuthClientKey = false
 
 /** Counts one service-auth token check for the request's client. */
-export const consumePdsServiceAuthClientLimit = (
+export const consumePdsServiceAuthClientLimit = async (
   database: Database,
   req: NextRequest | Request,
   domain: string
-): Promise<RateLimitConsumeResult> => {
+): Promise<PdsRateLimitResult> => {
   const clientKey = getPdsClientRateLimitKey(req)
   if (!clientKey && !warnedNoServiceAuthClientKey) {
     warnedNoServiceAuthClientKey = true
@@ -488,7 +515,7 @@ export const consumePdsServiceAuthClientLimit = (
         'Bluesky video uploads have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; put the app behind the PDS gateway, or set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
     })
   }
-  return database.consumeRateLimit({
+  const result = await database.consumeRateLimit({
     key: clientKey
       ? `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-auth:${digestClientKey(clientKey)}`
       : `${APP_RATE_LIMIT_KEY_PREFIX}pds-service-auth:anonymous:${domain}`,
@@ -498,4 +525,5 @@ export const consumePdsServiceAuthClientLimit = (
       : PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
     windowMs: PDS_SERVICE_AUTH_WINDOW_MS
   })
+  return { ...result, reportable: Boolean(clientKey) }
 }
