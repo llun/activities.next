@@ -96,6 +96,7 @@ const ALLOWED_USERNAMES = [
   'pds-dedupe-order-upd-same-create-first',
   'pds-dedupe-order-upd-same-update-first',
   'pds-dedupe-cache',
+  'pds-dedupe-rkey-order',
   'pds-read-unapproved',
   'pds-read-unconfirmed',
   'pds-read-confirmed-code',
@@ -2832,6 +2833,66 @@ describe('PDS repository service', () => {
       } finally {
         spy.mockRestore()
       }
+    })
+
+    it('orders duplicate backlinks oldest-rkey first and dedupes to the smaller rkey', async () => {
+      const did = 'did:web:dedupe-rkey-order.pds.test'
+      await createPdsRepo(database, {
+        did,
+        actorId: await createLocalActor('pds-dedupe-rkey-order'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const first = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      const second = await putPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000002',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(second.commit).not.toBeNull()
+
+      const indexed = await database.findPdsBacklinkRecords({
+        did,
+        collection: 'app.bsky.feed.like',
+        path: 'subject.uri',
+        linkTo: subjectUriA
+      })
+      expect(indexed.map((r) => r.rkey)).toEqual([
+        '3korder000001',
+        '3korder000002'
+      ])
+
+      const deduped = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000003',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:02.000Z'
+        }
+      })
+      expect(deduped).toEqual({
+        uri: first.uri,
+        cid: first.cid,
+        commit: null,
+        seq: null
+      })
     })
   })
 })

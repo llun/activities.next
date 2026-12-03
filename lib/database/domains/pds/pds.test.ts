@@ -2597,4 +2597,108 @@ describe('PDS database domain', () => {
         .execute()
     ).toEqual([])
   })
+
+  it('rolls back pds_records and pds_backlinks atomically when commitPdsRepoWrite fails', async () => {
+    const did = 'did:web:backlink-atomic.pds.example'
+    await database.createPdsRepo({
+      did,
+      actorId: 'https://backlink-atomic.example/users/alice',
+      domain: 'backlink-atomic.example',
+      signingKey: 'v1:key',
+      signingKeyDid: 'did:key:zQ3shAtomic',
+      rootCid: 'bafy-rev-0',
+      rev: 'rev-0'
+    })
+    const subjectUri = 'at://did:plc:author1/app.bsky.feed.post/3katomic01'
+
+    // Failure after the backlink insert (on pds_events) rolls back both record and backlink.
+    const unsubEvent = testDb.onQuery(({ sql: querySql }) => {
+      if (querySql.toLowerCase().includes('insert into "pds_events"')) {
+        throw new Error('simulated event insert failure')
+      }
+    })
+    try {
+      await expect(
+        database.commitPdsRepoWrite({
+          did,
+          rootCid: 'bafy-rev-1',
+          rev: 'rev-1',
+          expectedRev: 'rev-0',
+          blocks: [],
+          recordWrites: [
+            {
+              action: 'create',
+              collection: 'app.bsky.feed.like',
+              rkey: '3katomic01',
+              cid: 'bafy-like-atomic-1',
+              backlinks: [{ path: 'subject.uri', linkTo: subjectUri }]
+            }
+          ],
+          event: { type: 'commit', payload: Buffer.from('boom') }
+        })
+      ).rejects.toThrow('simulated event insert failure')
+    } finally {
+      unsubEvent()
+    }
+
+    expect(
+      await database.getPdsRecord({
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3katomic01'
+      })
+    ).toBeNull()
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', did)
+        .execute()
+    ).toEqual([])
+
+    // Failure on the backlink insert itself also rolls back pds_records.
+    const unsubBacklink = testDb.onQuery(({ sql: querySql }) => {
+      if (querySql.toLowerCase().includes('insert into "pds_backlinks"')) {
+        throw new Error('simulated backlink insert failure')
+      }
+    })
+    try {
+      await expect(
+        database.commitPdsRepoWrite({
+          did,
+          rootCid: 'bafy-rev-2',
+          rev: 'rev-2',
+          expectedRev: 'rev-0',
+          blocks: [],
+          recordWrites: [
+            {
+              action: 'create',
+              collection: 'app.bsky.feed.like',
+              rkey: '3katomic02',
+              cid: 'bafy-like-atomic-2',
+              backlinks: [{ path: 'subject.uri', linkTo: subjectUri }]
+            }
+          ],
+          event: { type: 'commit', payload: Buffer.from('ok') }
+        })
+      ).rejects.toThrow('simulated backlink insert failure')
+    } finally {
+      unsubBacklink()
+    }
+
+    expect(
+      await database.getPdsRecord({
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3katomic02'
+      })
+    ).toBeNull()
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', did)
+        .execute()
+    ).toEqual([])
+  })
 })
