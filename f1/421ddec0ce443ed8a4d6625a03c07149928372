@@ -1,0 +1,37 @@
+app/xrpc/[[...nsid]]/route.ts
+  s_585f4ed1fd1e0f::t_4aa30d8cabef17 5,52
+docs/architecture.md
+  s_585f4ed1fd1e0f::t_d33debb8022cdf 1557
+docs/mastodon-api-compatibility.md
+  s_585f4ed1fd1e0f::t_3149a839bdbcd5 1530,1537-1538
+lib/services/pds/blobs.ts
+  s_585f4ed1fd1e0f::t_e67f10c1e37658 80
+lib/services/pds/outsideService.ts
+  s_585f4ed1fd1e0f::t_04240783ced017 131-133,137-138
+lib/services/pds/rateLimit.test.ts
+  s_585f4ed1fd1e0f::t_643170f9b63828 21-27,440-470
+lib/services/pds/rateLimit.ts
+  s_585f4ed1fd1e0f::t_66494bc44c3eaf 337,340-341,346-348,357,360-361,366-368,381-382,390-391,401,404-407,415,425
+lib/services/pds/serviceProxy.test.ts
+  s_585f4ed1fd1e0f::t_dc5fb8c250c2ce 687-697,2390-2391,2398-2444
+lib/services/pds/serviceProxy.ts
+  s_585f4ed1fd1e0f::t_6aafec18586f8f 50,238-255,264-266,279-282,285,427-431,525,542-543,637,818-819,821,895-902
+lib/services/pds/xrpc.ts
+  s_585f4ed1fd1e0f::t_b97bf7c4a8fa0b 3,270-276,281,333,341-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f1421ddec0ce443ed8a4d6625a03c07149928372",
+  "prompts": {},
+  "sessions": {
+    "s_585f4ed1fd1e0f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1fee0945-1484-4465-b85f-92bc6734ba55",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
