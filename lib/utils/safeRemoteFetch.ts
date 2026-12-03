@@ -1,5 +1,5 @@
 import got, { Headers, Method, OptionsInit } from 'got'
-import { Resolver } from 'node:dns/promises'
+import { Resolver, getServers } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
@@ -16,7 +16,7 @@ export const DEFAULT_SAFE_REMOTE_FETCH_MAX_BODY_BYTES = 2 * 1024 * 1024
 export const DEFAULT_SAFE_REMOTE_FETCH_MAX_REDIRECTS = 3
 // How long a name may take to resolve when the caller gives no deadline.
 export const DEFAULT_RESOLVE_HOST_TIMEOUT_MS = 5_000
-// Once A or AAAA has answered with addresses, how long the other one gets.
+// Once A has answered with addresses, how long AAAA gets.
 export const RESOLVE_SECOND_FAMILY_GRACE_MS = 250
 // The largest delay `setTimeout` and the resolver accept (2^31 - 1 ms).
 const MAX_TIMER_MS = 2_147_483_647
@@ -309,9 +309,11 @@ const createResolveError = (
  * slow name server a remote host points at would hold them all up. It reads
  * neither the hosts file nor the search domains, so `localhost` is answered
  * here; whether loopback may be called is still the address policy's call.
- * Trailing dots are dropped first (`localhost.` is `localhost`). Once one
- * family answers with addresses the other gets `RESOLVE_SECOND_FAMILY_GRACE_MS`
- * and is then cancelled; `signal` cancels the lot.
+ * Trailing dots are dropped first (`localhost.` is `localhost`). Once A
+ * answers with addresses AAAA gets `RESOLVE_SECOND_FAMILY_GRACE_MS` and is
+ * then cancelled; an AAAA answer starts no grace, so A has until the deadline
+ * and an IPv4-only server is never pinned to IPv6 because A was a little
+ * slower. `signal` cancels the lot.
  * A name the name servers do not resolve throws as `dns.lookup` did, so
  * callers keep retrying a passing DNS outage: `ENOTFOUND` for a name with no
  * records, `EAI_AGAIN` for any other failure, a deadline passed included
@@ -345,15 +347,23 @@ export const resolveHostWithDeadline = async (
     Math.max(Math.ceil(timeoutInMilliseconds) || 1, 1),
     MAX_TIMER_MS
   )
-  const resolver = new Resolver({ timeout, tries: 1 })
+  // The resolver's own timeout is per name server: split the deadline across
+  // them, so a silent first one leaves time to ask the next.
+  const resolver = new Resolver({
+    timeout: Math.max(
+      1,
+      Math.floor(timeout / Math.max(getServers().length, 1))
+    ),
+    tries: 1
+  })
   const cancel = () => resolver.cancel()
   let timedOut = false
-  // The resolver's own timeout is per name server.
   const deadline = setTimeout(() => {
     timedOut = true
     cancel()
   }, timeout)
   let grace: ReturnType<typeof setTimeout> | undefined
+  // Only A starts it: see above.
   const startGrace = (answer: string[]) => {
     if (answer.length > 0) {
       grace ??= setTimeout(cancel, RESOLVE_SECOND_FAMILY_GRACE_MS)
@@ -363,7 +373,7 @@ export const resolveHostWithDeadline = async (
   signal?.addEventListener('abort', cancel, { once: true })
   const [v4, v6] = await Promise.allSettled([
     resolver.resolve4(name).then(startGrace),
-    resolver.resolve6(name).then(startGrace)
+    resolver.resolve6(name)
   ]).finally(() => {
     clearTimeout(deadline)
     clearTimeout(grace)
@@ -510,7 +520,10 @@ const sharedFixedDnsLookups = new Map<string, OptionsInit['dnsLookup']>()
 
 // got keys an HTTP/2 session on the lookup function, so an opted-in request
 // reuses one lookup per checked address set (in order), or every request
-// would open a session of its own. The oldest is dropped past the limit.
+// would open a session of its own. That sharing is HTTP/2's: an opted-in host
+// that answers over HTTP/1.1 uses got's shared keep-alive agent, pooled by
+// host and port. The limit caps the cached lookups, not the sessions; the
+// oldest is dropped past it.
 const getSharedFixedDnsLookup = (
   resolvedAddresses: ResolvedRemoteAddress[]
 ) => {

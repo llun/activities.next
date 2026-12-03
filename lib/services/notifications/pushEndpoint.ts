@@ -68,11 +68,19 @@ export const guardedPushLookup: LookupFunction = (
         options.family === 4 || options.family === 6
           ? resolved.filter(({ family }) => family === options.family)
           : resolved
-      if (
-        addresses.length === 0 ||
-        resolved.some(({ address }) => isUnsafeAddress(address))
-      ) {
+      if (resolved.some(({ address }) => isUnsafeAddress(address))) {
         callback(new RestrictedPushAddressError(), '', 0)
+        return
+      }
+      // No address of the family asked for: what dns.lookup answers.
+      if (addresses.length === 0) {
+        callback(
+          Object.assign(new Error('Unable to resolve remote host'), {
+            code: 'ENOTFOUND'
+          }),
+          '',
+          0
+        )
         return
       }
       if (options.all) {

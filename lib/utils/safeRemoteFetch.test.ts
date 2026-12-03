@@ -1,4 +1,4 @@
-import { Resolver } from 'node:dns/promises'
+import { Resolver, getServers } from 'node:dns/promises'
 import http from 'node:http'
 import https from 'node:https'
 import { Readable } from 'node:stream'
@@ -1814,6 +1814,61 @@ describe('safeRemoteFetch name resolution', () => {
     // Neither the grace nor the deadline timer is left behind.
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('gives A until the deadline when AAAA answers first, so an IPv4 server is not pinned to IPv6', async () => {
+    const cancel = vi.spyOn(Resolver.prototype, 'cancel')
+    vi.spyOn(Resolver.prototype, 'resolve6').mockResolvedValue(['2001:db8::1'])
+    // A answers a second later, well inside the deadline.
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(
+      () =>
+        new Promise<string[]>((resolve) =>
+          setTimeout(() => resolve(['93.184.216.34']), 1000)
+        )
+    )
+
+    const result = resolveHostWithDeadline('slow-a.example', {
+      timeoutInMilliseconds: 10_000
+    })
+
+    await vi.advanceTimersByTimeAsync(RESOLVE_SECOND_FAMILY_GRACE_MS)
+    expect(cancel).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000 - RESOLVE_SECOND_FAMILY_GRACE_MS)
+
+    await expect(result).resolves.toEqual([
+      SAFE_ADDRESS,
+      { address: '2001:db8::1', family: 6 }
+    ])
+    expect(cancel).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([
+    [['192.0.2.53'], 10_000],
+    [['192.0.2.53', '198.51.100.53'], 5000]
+  ])(
+    'splits the deadline across the name servers %j, so a silent one leaves time for the next',
+    async (servers, expected) => {
+      vi.mocked(getServers).mockReturnValueOnce(servers)
+      const timeouts: unknown[] = []
+      nameServers({})
+      vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(function (
+        this: Resolver & { options?: { timeout?: number } }
+      ) {
+        timeouts.push(this.options?.timeout)
+        return Promise.resolve(['93.184.216.34'])
+      })
+      const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+      await expect(
+        resolveHostWithDeadline('servers.example', {
+          timeoutInMilliseconds: 10_000
+        })
+      ).resolves.toEqual([SAFE_ADDRESS])
+      expect(timeouts).toEqual([expected])
+      // The deadline itself stays whole.
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10_000)
+    }
+  )
 
   it('cancels the resolver at once when the request is aborted', async () => {
     const cancel = nameServers({}, 'stalled.example')

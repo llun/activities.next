@@ -169,6 +169,31 @@ describe('guardedPushLookup', () => {
     ])
   })
 
+  it('answers ENOTFOUND, as dns.lookup does, when no address is of the family asked for', async () => {
+    stubLookup([{ address: '93.184.216.34', family: 4 }])
+
+    const { error } = await resolve('push.example.com', { family: 6 })
+
+    expect(error).toMatchObject({
+      code: 'ENOTFOUND',
+      message: 'Unable to resolve remote host'
+    })
+  })
+
+  it('refuses a private address of the family not asked for', async () => {
+    // A guard that checked only the addresses of the asked family would
+    // pass this record: its one IPv4 address is public.
+    stubLookup([
+      { address: '93.184.216.34', family: 4 },
+      { address: 'fd00::1', family: 6 }
+    ])
+
+    const { error } = await resolve('push.example.com', { family: 4 })
+
+    expect(error).toMatchObject({ code: 'ERESTRICTEDADDRESS' })
+    expect(error?.name).toBe('RestrictedPushAddressError')
+  })
+
   it('asks the name servers with a deadline instead of dns.lookup', async () => {
     const systemLookup = vi.spyOn(dns, 'lookup')
     const cancel = vi.spyOn(Resolver.prototype, 'cancel')

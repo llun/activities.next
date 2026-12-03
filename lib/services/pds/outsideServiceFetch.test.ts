@@ -16,6 +16,8 @@ const dns = vi.hoisted(() => ({
 // `safeRemoteFetch` itself is real here: only the name servers are not.
 vi.mock('node:dns/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:dns/promises')>()),
+  // One name server, whatever this machine has, so the timeout is the whole.
+  getServers: () => ['127.0.0.1'],
   Resolver: class {
     // Which resolver this is, in the order they were made.
     index = dns.options.length

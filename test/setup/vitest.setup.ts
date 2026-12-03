@@ -303,7 +303,14 @@ vi.mock('node:dns/promises', () => {
     }
     cancel() {}
   }
-  return { default: { lookup, Resolver }, lookup, Resolver }
+  // One name server, so a resolver's per-server timeout is the whole deadline.
+  const getServers = vi.fn(() => ['127.0.0.1'])
+  return {
+    default: { getServers, lookup, Resolver },
+    getServers,
+    lookup,
+    Resolver
+  }
 })
 
 vi.mock('@/lib/config', async () => {

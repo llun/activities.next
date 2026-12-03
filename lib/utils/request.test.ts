@@ -3,13 +3,23 @@ import fetchMock, { enableFetchMocks } from 'jest-fetch-mock'
 import { getConfig } from '@/lib/config'
 import { DEFAULT_SERVER_SETTINGS } from '@/lib/config/serverSettings'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
-import { RESOLVE_SECOND_FAMILY_GRACE_MS } from '@/lib/utils/safeRemoteFetch'
+import {
+  RESOLVE_SECOND_FAMILY_GRACE_MS,
+  safeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
 
 import { request } from './request'
 
 vi.mock('@/lib/services/serverSettings', () => ({
   getResolvedServerSettings: vi.fn()
 }))
+
+// Real, but watched: a request is to a URL a user may choose.
+vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/utils/safeRemoteFetch')>()
+  return { ...actual, safeRemoteFetch: vi.fn(actual.safeRemoteFetch) }
+})
 
 vi.mock('got', async () => {
   type GotMockOptions = {
@@ -127,6 +137,10 @@ describe('request utility', () => {
       expect(fetchMock).toHaveBeenCalledWith(
         'https://example.com/api/test',
         expect.objectContaining({ method: 'GET' })
+      )
+      // Never a connection another account's request opened.
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.not.objectContaining({ reuseConnections: true })
       )
     })
 
