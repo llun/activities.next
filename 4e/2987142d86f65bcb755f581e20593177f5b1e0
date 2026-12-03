@@ -1,0 +1,40 @@
+lib/services/link-previews/fetchLinkPreview.test.ts
+  s_3c5ce75a7f4f0b::t_c3e58ccfef2cf2 555-558
+lib/services/notifications/pushEndpoint.ts
+  s_3c5ce75a7f4f0b::t_28a2bdcdb0e916 71,75-83
+  s_3c5ce75a7f4f0b::t_46363c040f16dd 84-85
+lib/services/pds/outsideServiceFetch.test.ts
+  s_3c5ce75a7f4f0b::t_e7daf040ccc0a6 19-20
+lib/services/notifications/pushEndpoint.test.ts
+  s_3c5ce75a7f4f0b::t_28a2bdcdb0e916 172-196
+lib/utils/safeRemoteFetch.ts
+  s_3c5ce75a7f4f0b::t_1ea549bdcc7b34 523-526
+  s_3c5ce75a7f4f0b::t_7f6a71905e84b9 2,19,312-316,350-358,366,376
+lib/utils/safeRemoteFetch.test.ts
+  s_3c5ce75a7f4f0b::t_0b2fd2e25820b6 1,1818-1871
+  s_3c5ce75a7f4f0b::t_f5909eb9c792fd 1872
+docs/architecture.md
+  s_3c5ce75a7f4f0b::t_1ea549bdcc7b34 1551
+  s_3c5ce75a7f4f0b::t_17b03682f2dcc6 1550
+lib/utils/request.test.ts
+  s_3c5ce75a7f4f0b::t_c3e58ccfef2cf2 6-9,17-23,141-143
+  s_3c5ce75a7f4f0b::t_84f911d3a84764 144
+test/setup/vitest.setup.ts
+  s_3c5ce75a7f4f0b::t_301106c108403d 306-313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4e2987142d86f65bcb755f581e20593177f5b1e0",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
