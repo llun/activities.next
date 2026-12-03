@@ -1768,6 +1768,83 @@ describe('PDS service proxy', () => {
       expect(res.headers.get('RateLimit-Remaining')).toBe('7')
     })
 
+    it('still reports the lookup bucket when the proxy throws after the lookup was spent', async () => {
+      const { token } = await signIn('proxy-outside-throw')
+      const labeler = plcDid('labelerthrow')
+      answerByUrl({
+        [plcDataUrl(labeler)]: plcData(labeler, {
+          atproto_labeler: {
+            type: 'AtprotoLabeler',
+            endpoint: 'https://labeler-throw.example'
+          }
+        })
+      })
+      vi.spyOn(database, 'consumeRateLimit').mockImplementation(
+        async ({ key, limit, windowMs }) => ({
+          allowed: true,
+          retryAfterSeconds: 0,
+          limit,
+          remaining: key.includes('pds-outside-lookup:') ? 7 : limit - 1,
+          resetAt: 123,
+          durationSeconds: (windowMs ?? 0) / 1000
+        })
+      )
+      // The address lookup is spent, then loading the repo key fails.
+      vi.spyOn(database, 'getPdsRepoSigningKey').mockRejectedValueOnce(
+        new Error('db unavailable')
+      )
+      const res = await send(REPORT, token, `${labeler}#atproto_labeler`)
+      expect(res.status).toBe(500)
+      expect((await res.json()).error).toBe('InternalServerError')
+      expect(res.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_OUTSIDE_LOOKUP_RATE_LIMIT)
+      )
+      expect(res.headers.get('RateLimit-Remaining')).toBe('7')
+    })
+
+    it('reports the proxy bucket again for a second request to the same labeler', async () => {
+      const { token } = await signIn('proxy-outside-cached')
+      const labeler = plcDid('labelercached')
+      answerByUrl({
+        [plcDataUrl(labeler)]: plcData(labeler, {
+          atproto_labeler: {
+            type: 'AtprotoLabeler',
+            endpoint: 'https://labeler-cached.example'
+          }
+        })
+      })
+      vi.spyOn(database, 'consumeRateLimit').mockImplementation(
+        async ({ key, limit, windowMs }) => ({
+          allowed: true,
+          retryAfterSeconds: 0,
+          limit,
+          remaining: key.includes('pds-outside-lookup:') ? 7 : limit - 1,
+          resetAt: 123,
+          durationSeconds: (windowMs ?? 0) / 1000
+        })
+      )
+      const first = await send(REPORT, token, `${labeler}#atproto_labeler`)
+      expect(first.status).toBe(200)
+      expect(first.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_OUTSIDE_LOOKUP_RATE_LIMIT)
+      )
+
+      // The address is remembered now, so no lookup is spent and the proxy
+      // bucket is the one reported.
+      const second = await send(REPORT, token, `${labeler}#atproto_labeler`)
+      expect(second.status).toBe(200)
+      expect(second.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_PROXY_RATE_LIMIT)
+      )
+      expect(second.headers.get('RateLimit-Remaining')).toBe(
+        String(PDS_PROXY_RATE_LIMIT - 1)
+      )
+      const lookups = fetchCalls().filter(
+        ({ url }) => url === plcDataUrl(labeler)
+      )
+      expect(lookups).toHaveLength(1)
+    })
+
     it('does not look a service that could not be found up again straight away', async () => {
       const { token } = await signIn('proxy-outside-negative')
       const labeler = plcDid('missinglabeler')

@@ -694,20 +694,28 @@ const proxyForSession = async (
   lookupStatus: XrpcRateLimitStatus | undefined
 }> => {
   let lookupStatus: XrpcRateLimitStatus | undefined
-  const response = await runProxyForSession(
-    context,
-    database,
-    session,
-    async () => {
-      const status = await consumePdsOutsideLookupRateLimit(
-        database,
-        session.did
-      )
-      lookupStatus = status
-      return status
+  try {
+    const response = await runProxyForSession(
+      context,
+      database,
+      session,
+      async () => {
+        const status = await consumePdsOutsideLookupRateLimit(
+          database,
+          session.did
+        )
+        lookupStatus = status
+        return status
+      }
+    )
+    return { response, lookupStatus }
+  } catch (error) {
+    // The lookup may already be spent: its status rides out with the answer.
+    return {
+      response: xrpcErrorFromThrown(error, context.isHead),
+      lookupStatus
     }
-  )
-  return { response, lookupStatus }
+  }
 }
 
 const runProxyForSession = async (
