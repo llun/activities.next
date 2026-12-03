@@ -108,6 +108,7 @@ const ALLOWED_USERNAMES = [
   'hosted-purge-session',
   'hosted-client-sign-in',
   'hosted-create',
+  'hosted-create-lock',
   'hosted-nokey',
   'hosted-notallowed',
   'hosted-linked',
@@ -231,13 +232,13 @@ const okResponse = (url: string, body = '', statusCode = 200) => ({
 type Submission = { url: string; operation: PlcSignedOperation }
 
 const DIRECTORY = 'https://plc.directory'
-// The local create after the two PLC calls.
+// The local create after the three PLC calls.
 const CREATE_LOCAL_ALLOWANCE_MS = 30_000
 
 describe('CREATE_LOCK_MS', () => {
-  it('covers two worst-case PLC calls and the local create', () => {
+  it('covers three worst-case PLC calls and the local create', () => {
     expect(CREATE_LOCK_MS).toBeGreaterThanOrEqual(
-      2 * (2 * PLC_DIRECTORY_TIMEOUT_MS) + CREATE_LOCAL_ALLOWANCE_MS
+      3 * (2 * PLC_DIRECTORY_TIMEOUT_MS) + CREATE_LOCAL_ALLOWANCE_MS
     )
   })
 })
@@ -451,6 +452,23 @@ describe('hosted Bluesky accounts', () => {
     expect((await readCarWithRoot(syncEvent.blocks)).root.toString()).toBe(
       commitEvent.commit.toString()
     )
+  })
+
+  it('acquires the create lock with CREATE_LOCK_MS', async () => {
+    const actor = await createActor('hosted-create-lock')
+    const acquireSpy = vi.spyOn(database, 'acquireImportLock')
+    try {
+      await createHostedBlueskyAccount({
+        database,
+        actor,
+        handle: pdsHandle('hosted-create-lock')
+      })
+      expect(acquireSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ ttlMs: CREATE_LOCK_MS })
+      )
+    } finally {
+      acquireSpy.mockRestore()
+    }
   })
 
   it('writes the profile after creation, and still creates the account when that write fails', async () => {
