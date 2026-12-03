@@ -254,21 +254,26 @@ const getJsonContentType = (
 }
 
 // What goes back with an upstream body: JSON keeps its type, anything else is
-// an inert download.
+// an inert download. A synthesised JSON error passes `includeContentHeaders`
+// false so it keeps its own type and does not pick up the sandbox CSP.
 const passBackHeaders = (
   upstream: Record<string, string | string[] | undefined>,
   hasBody: boolean,
-  outside: boolean
+  outside: boolean,
+  includeContentHeaders = true
 ): Headers => {
   const headers = new Headers()
-  const jsonContentType = getJsonContentType(upstream)
-  if (jsonContentType) {
-    headers.set('Content-Type', jsonContentType)
-  } else if (hasBody) {
-    headers.set('Content-Type', 'application/octet-stream')
-    headers.set('Content-Security-Policy', XRPC_BLOB_CSP)
+  if (includeContentHeaders) {
+    const jsonContentType = getJsonContentType(upstream)
+    if (jsonContentType) {
+      headers.set('Content-Type', jsonContentType)
+    } else if (hasBody) {
+      headers.set('Content-Type', 'application/octet-stream')
+      headers.set('Content-Security-Policy', XRPC_BLOB_CSP)
+    }
   }
   for (const name of PDS_PROXY_RETURNED_RESPONSE_HEADERS) {
+    if (!includeContentHeaders && name === 'content-language') continue
     if (outside && name !== 'retry-after') continue
     const value = headerValue(upstream, name)?.replace(/[\r\n]+/g, '')
     if (value) headers.set(name, value)
@@ -278,13 +283,15 @@ const passBackHeaders = (
 
 const upstreamFailure = (
   isHead: boolean,
-  message = 'The upstream service could not be reached'
+  message = 'The upstream service could not be reached',
+  headers?: HeadersInit
 ) =>
   xrpcErrorResponse({
     error: 'UpstreamFailure',
     message,
     status: 502,
-    isHead
+    isHead,
+    headers
   })
 
 // Refused before any connection: the address is unsafe, or (for an outside
@@ -428,7 +435,11 @@ export const forwardPdsXrpc = async ({
       ? readXrpcError(result.body)
       : undefined
     if (!parsed?.error) {
-      return upstreamFailure(isHead, parsed?.message ?? 'Upstream Failure')
+      return upstreamFailure(
+        isHead,
+        parsed?.message ?? 'Upstream Failure',
+        passBackHeaders(result.headers, result.body !== '', outside, false)
+      )
     }
   }
   // The reference's pipethrough answers an upstream 500 as 502; other

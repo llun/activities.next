@@ -2395,6 +2395,60 @@ describe('PDS service proxy', () => {
       })
     })
 
+    it('forwards non-content pass-back headers on a text/plain 500 answered as 502 UpstreamFailure', async () => {
+      const { token } = await signIn('proxy-500-pass-back')
+      const upstreamHeaders = {
+        'content-type': 'text/plain',
+        'content-language': 'en',
+        'retry-after': '30',
+        'atproto-repo-rev': '3abc',
+        'atproto-content-labelers': 'did:plc:labeler'
+      }
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer('upstream down', { statusCode: 500, headers: upstreamHeaders })
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(502)
+      expect(res.headers.get('content-type')).toContain('application/json')
+      expect(res.headers.get('content-type')).not.toContain('text/plain')
+      expect(res.headers.get('content-security-policy')).toBeNull()
+      expect(res.headers.get('content-language')).toBeNull()
+      expect(res.headers.get('Retry-After')).toBe('30')
+      expect(res.headers.get('atproto-repo-rev')).toBe('3abc')
+      expect(res.headers.get('atproto-content-labelers')).toBe(
+        'did:plc:labeler'
+      )
+      expect(await res.json()).toEqual({
+        error: 'UpstreamFailure',
+        message: 'Upstream Failure'
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer('upstream down', { statusCode: 500, headers: upstreamHeaders })
+      )
+      const nsid = 'app.bsky.feed.getFeedSkeleton'
+      const outside = await forwardPdsXrpc({
+        req: new NextRequest(`https://pds.${TEST_DOMAIN}/xrpc/${nsid}`),
+        origin: 'https://generator.example',
+        nsid,
+        method: 'GET',
+        search: '',
+        outside: true,
+        isHead: false
+      })
+      expect(outside.status).toBe(502)
+      expect(outside.headers.get('content-type')).toContain('application/json')
+      expect(outside.headers.get('content-security-policy')).toBeNull()
+      expect(outside.headers.get('content-language')).toBeNull()
+      expect(outside.headers.get('Retry-After')).toBe('30')
+      expect(outside.headers.get('atproto-repo-rev')).toBeNull()
+      expect(outside.headers.get('atproto-content-labelers')).toBeNull()
+      expect(await outside.json()).toEqual({
+        error: 'UpstreamFailure',
+        message: 'Upstream Failure'
+      })
+    })
+
     it('returns 502 UpstreamFailure without sandbox CSP for a text/plain 500 with a JSON-looking body, and preserves a JSON 500 error name', async () => {
       const { token } = await signIn('proxy-500-media-type')
       vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
