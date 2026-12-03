@@ -1288,6 +1288,14 @@ export interface PdsAppPasswords {
   privileged: WithDefault<boolean>
 }
 
+export interface PdsBacklinks {
+  collection: string
+  did: string
+  linkTo: string
+  path: string
+  rkey: string
+}
+
 export interface PdsBlobs {
   cid: string
   createdAt: WithDefault<Timestamp>
@@ -1851,6 +1859,7 @@ export interface DB {
   oauthResource: OauthResource
   passkey: Passkey
   pds_app_passwords: PdsAppPasswords
+  pds_backlinks: PdsBacklinks
   pds_blobs: PdsBlobs
   pds_blocks: PdsBlocks
   pds_events: PdsEvents
