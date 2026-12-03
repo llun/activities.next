@@ -13,6 +13,7 @@ import {
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   checkPdsSyncRateLimit,
+  consumePdsLoginAccountLimit,
   consumePdsLoginClientLimit,
   consumePdsServiceAuthClientLimit,
   getPdsClientRateLimitKey,
@@ -436,6 +437,78 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     for (const key of first) expect(key).not.toContain('anonymous')
     expect(second[0]).not.toBe(first[0])
     expect(second[1]).not.toBe(first[1])
+  })
+
+  it('reports the login client limit as reportable only with a trusted client key', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    const consumeRateLimit = vi.fn().mockResolvedValue({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
+    })
+    const database = { consumeRateLimit } as unknown as Database
+    const gatewayReq = new NextRequest(
+      'https://app-abc.a.run.app/xrpc/com.atproto.server.createSession',
+      {
+        headers: {
+          'x-activity-next-gateway': SECRET,
+          'x-activity-next-client-ip': '203.0.113.80'
+        }
+      }
+    )
+    const anonymousReq = new NextRequest(
+      'https://app-abc.a.run.app/xrpc/com.atproto.server.createSession'
+    )
+    try {
+      const trusted = await consumePdsLoginClientLimit(
+        database,
+        gatewayReq,
+        'example.test'
+      )
+      expect(trusted.clientKey).toBe('203.0.113.80')
+      expect(trusted.reportable).toBe(true)
+
+      const anonymous = await consumePdsLoginClientLimit(
+        database,
+        anonymousReq,
+        'example.test'
+      )
+      expect(anonymous.clientKey).toBeNull()
+      expect(anonymous.reportable).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('reports the login account limit as reportable only with a client key', async () => {
+    const allowed = {
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
+    }
+    const consumeRateLimit = vi.fn().mockResolvedValue(allowed)
+    const checkRateLimit = vi.fn().mockResolvedValue(allowed)
+    const database = { consumeRateLimit, checkRateLimit } as unknown as Database
+
+    const trusted = await consumePdsLoginAccountLimit(database, {
+      accountKey: 'did:plc:alice',
+      clientKey: '203.0.113.80'
+    })
+    expect(trusted.allowed).toBe(true)
+    expect(trusted.reportable).toBe(true)
+
+    const anonymous = await consumePdsLoginAccountLimit(database, {
+      accountKey: 'did:plc:alice',
+      clientKey: null
+    })
+    expect(anonymous.allowed).toBe(true)
+    expect(anonymous.reportable).toBe(false)
   })
 
   it('omits RateLimit-* headers when a status is not explicitly reportable', () => {
