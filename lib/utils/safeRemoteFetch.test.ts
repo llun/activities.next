@@ -44,6 +44,7 @@ const expectSensitiveHeadersStripped = (
 describe('safeRemoteFetch', () => {
   afterEach(() => {
     mockGotStream.mockReset()
+    vi.restoreAllMocks()
   })
 
   it('rejects a redirect whose hostname resolves to a private IPv4 address', async () => {
@@ -1495,6 +1496,8 @@ describe('safeRemoteFetch', () => {
     })
 
     it('keeps DNS pinning, timeouts, body cap, and redirect restrictions when allowPrivateNetwork is true', async () => {
+      // A frozen clock keeps the hop connect timeout exact.
+      vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
       const privateAddress: ResolvedRemoteAddress = {
         address: '192.168.1.20',
         family: 4
@@ -1672,6 +1675,27 @@ describe('safeRemoteFetch name resolution', () => {
     expect(transport.mock.calls[0]?.[0]).toMatchObject({
       connectTimeoutInMilliseconds: 2000,
       readTimeoutInMilliseconds: 7000
+    })
+  })
+
+  it('floors the hop connect timeout at 1 ms when a name outlasts it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    const result = createSafeRemoteFetch({
+      resolveHost: async () => {
+        vi.setSystemTime(Date.now() + 6000)
+        return [SAFE_ADDRESS]
+      },
+      transport
+    })({
+      connectTimeoutInMilliseconds: 5000,
+      url: 'https://slow.example/'
+    })
+
+    await expect(result).resolves.toMatchObject({ body: 'ok' })
+    expect(transport.mock.calls[0]?.[0]).toMatchObject({
+      connectTimeoutInMilliseconds: 1
     })
   })
 
