@@ -468,4 +468,26 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       expect(pickTighterXrpcRateLimit(undefined, status)).toBeUndefined()
     }
   })
+
+  it('picks the reportable status with fewer remaining points', () => {
+    const loose: XrpcRateLimitStatus = {
+      limit: 3000,
+      remaining: 2990,
+      resetAt: 1_700_000_000,
+      durationSeconds: 300,
+      reportable: true
+    }
+    const tight: XrpcRateLimitStatus = {
+      limit: 300,
+      remaining: 120,
+      resetAt: 1_700_000_000,
+      durationSeconds: 300,
+      reportable: true
+    }
+
+    expect(pickTighterXrpcRateLimit(loose, tight)).toBe(tight)
+    expect(pickTighterXrpcRateLimit(tight, loose)).toBe(tight)
+    expect(pickTighterXrpcRateLimit(undefined, tight)).toBe(tight)
+    expect(pickTighterXrpcRateLimit(tight, undefined)).toBe(tight)
+  })
 })
