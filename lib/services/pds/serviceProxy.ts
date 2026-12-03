@@ -15,7 +15,6 @@ import {
   getBlueskyModerationUrl
 } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
-import type { RateLimitConsumeResult } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import { readXrpcError } from '@/lib/services/bluesky/agent'
 import { logger } from '@/lib/utils/logger'
@@ -48,6 +47,7 @@ import {
 } from './outsideService'
 import { handlePublicReadXrpc } from './publicRead'
 import {
+  type PdsRateLimitResult,
   consumePdsOutsideLookupRateLimit,
   consumePdsProxyRateLimit
 } from './rateLimit'
@@ -235,6 +235,24 @@ const headerValue = (
   return Array.isArray(value) ? value.join(', ') : value
 }
 
+const JSON_MEDIA_TYPE_PATTERN =
+  /^application\/(?:[a-z0-9!#$%&'*+.^_`|~-]+\+)?json$/
+
+const getJsonContentType = (
+  headers: Record<string, string | string[] | undefined>
+): string | null => {
+  const contentType = headerValue(headers, 'content-type')
+    ?.replace(/[\r\n]+/g, '')
+    .trim()
+  const mediaType = contentType?.split(';')[0].trim().toLowerCase()
+  return contentType &&
+    !contentType.includes(',') &&
+    mediaType &&
+    JSON_MEDIA_TYPE_PATTERN.test(mediaType)
+    ? contentType
+    : null
+}
+
 // What goes back with an upstream body: JSON keeps its type, anything else is
 // an inert download.
 const passBackHeaders = (
@@ -243,17 +261,9 @@ const passBackHeaders = (
   outside: boolean
 ): Headers => {
   const headers = new Headers()
-  const contentType = headerValue(upstream, 'content-type')
-    ?.replace(/[\r\n]+/g, '')
-    .trim()
-  const mediaType = contentType?.split(';')[0].trim().toLowerCase()
-  if (
-    contentType &&
-    !contentType.includes(',') &&
-    mediaType &&
-    /^application\/(?:[a-z0-9!#$%&'*+.^_`|~-]+\+)?json$/.test(mediaType)
-  ) {
-    headers.set('Content-Type', contentType)
+  const jsonContentType = getJsonContentType(upstream)
+  if (jsonContentType) {
+    headers.set('Content-Type', jsonContentType)
   } else if (hasBody) {
     headers.set('Content-Type', 'application/octet-stream')
     headers.set('Content-Security-Policy', XRPC_BLOB_CSP)
@@ -266,10 +276,13 @@ const passBackHeaders = (
   return headers
 }
 
-const upstreamFailure = (isHead: boolean) =>
+const upstreamFailure = (
+  isHead: boolean,
+  message = 'The upstream service could not be reached'
+) =>
   xrpcErrorResponse({
     error: 'UpstreamFailure',
-    message: 'The upstream service could not be reached',
+    message,
     status: 502,
     isHead
   })
@@ -411,15 +424,11 @@ export const forwardPdsXrpc = async ({
     outside
   )
   if (result.statusCode === 500) {
-    const { error, message } = readXrpcError(result.body)
-    if (!error) {
-      return xrpcErrorResponse({
-        error: 'UpstreamFailure',
-        message: message ?? 'Upstream Failure',
-        status: 502,
-        headers: responseHeaders,
-        isHead
-      })
+    const parsed = getJsonContentType(result.headers)
+      ? readXrpcError(result.body)
+      : undefined
+    if (!parsed?.error) {
+      return upstreamFailure(isHead, parsed?.message ?? 'Upstream Failure')
     }
   }
   // The reference's pipethrough answers an upstream 500 as 502; other
@@ -513,7 +522,7 @@ const authenticate = async (
 const consumeLimit = (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> => consumePdsProxyRateLimit(database, did)
+): Promise<PdsRateLimitResult> => consumePdsProxyRateLimit(database, did)
 
 /**
  * The service this call goes to: the configured one when `atproto-proxy` is
@@ -530,10 +539,8 @@ const resolveProxyTarget = async (
   configured: PdsProxyService,
   proxyHeader: string | null,
   account: string,
-  spendLookup: () => Promise<RateLimitConsumeResult>
-): Promise<
-  PdsProxyService | 'refused' | 'unresolved' | RateLimitConsumeResult
-> => {
+  spendLookup: () => Promise<PdsRateLimitResult>
+): Promise<PdsProxyService | 'refused' | 'unresolved' | PdsRateLimitResult> => {
   const named = proxyHeader?.trim()
   if (named === undefined || named === configured.ref) return configured
 
@@ -627,11 +634,7 @@ const resolveFeedGeneratorDid = async ({
   // JSON) is 502 here, where the reference names one from the status.
   // Anything else (another status or media type, a body cut off, not JSON
   // or not an object) is an upstream failure.
-  const isJson =
-    headerValue(result.headers, 'content-type')
-      ?.split(';')[0]
-      .trim()
-      .toLowerCase() === 'application/json'
+  const isJson = getJsonContentType(result.headers) !== null
   let value: unknown
   try {
     if (!isJson || result.bodyTruncated) throw new Error()
@@ -812,10 +815,10 @@ export const handleServiceProxy: PdsXrpcHandler = async (context) => {
         limit
       )
     }
-    return withXrpcRateLimitHeaders(
-      await proxyForSession(context, database, session),
-      limit
+    const response = await proxyForSession(context, database, session).catch(
+      (error: unknown) => xrpcErrorFromThrown(error, isHead)
     )
+    return withXrpcRateLimitHeaders(response, limit)
   } catch (error) {
     return xrpcErrorFromThrown(error, isHead)
   }
@@ -889,9 +892,14 @@ export const handleRepoReadXrpc: PdsXrpcHandler = async (context) => {
         limit
       )
     }
-    const response = (await isHostedRepo(database, repo, pdsDomain.domain))
-      ? await handlePublicReadXrpc(context)
-      : await proxyForSession(context, database, session)
+    let response: Response
+    try {
+      response = (await isHostedRepo(database, repo, pdsDomain.domain))
+        ? await handlePublicReadXrpc(context)
+        : await proxyForSession(context, database, session)
+    } catch (error) {
+      response = xrpcErrorFromThrown(error, isHead)
+    }
     return withXrpcRateLimitHeaders(response, limit)
   } catch (error) {
     return xrpcErrorFromThrown(error, isHead)

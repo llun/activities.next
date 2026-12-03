@@ -18,6 +18,13 @@ import {
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
+import {
+  type XrpcRateLimitStatus,
+  pickTighterXrpcRateLimit,
+  withXrpcRateLimitHeaders,
+  xrpcJsonResponse,
+  xrpcRateLimitExceededResponse
+} from '@/lib/services/pds/xrpc'
 import { logger } from '@/lib/utils/logger'
 
 describe('PDS sync/repo rate limiting', () => {
@@ -429,5 +436,36 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     for (const key of first) expect(key).not.toContain('anonymous')
     expect(second[0]).not.toBe(first[0])
     expect(second[1]).not.toBe(first[1])
+  })
+
+  it('omits RateLimit-* headers when a status is not explicitly reportable', () => {
+    const unreported = {
+      limit: 100,
+      remaining: 50,
+      resetAt: 1_700_000_000,
+      durationSeconds: 300
+    } as XrpcRateLimitStatus
+    const nonReportable: XrpcRateLimitStatus = {
+      ...unreported,
+      reportable: false
+    }
+
+    for (const status of [unreported, nonReportable]) {
+      const ok = withXrpcRateLimitHeaders(
+        xrpcJsonResponse({ ok: true }),
+        status
+      )
+      expect(ok.headers.get('RateLimit-Limit')).toBeNull()
+      expect(ok.headers.get('RateLimit-Remaining')).toBeNull()
+      expect(ok.headers.get('RateLimit-Reset')).toBeNull()
+      expect(ok.headers.get('RateLimit-Policy')).toBeNull()
+
+      const throttled = xrpcRateLimitExceededResponse(10, false, status)
+      expect(throttled.status).toBe(429)
+      expect(throttled.headers.get('Retry-After')).toBe('10')
+      expect(throttled.headers.get('RateLimit-Limit')).toBeNull()
+
+      expect(pickTighterXrpcRateLimit(undefined, status)).toBeUndefined()
+    }
   })
 })

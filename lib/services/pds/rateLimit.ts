@@ -334,16 +334,18 @@ export const PDS_PROXY_RATE_LIMIT = 3000
 export const PDS_PROXY_RATE_LIMIT_WINDOW_MS = 5 * 60_000
 
 /** Consumes one proxied call for the signed-in account `did`. */
-export const consumePdsProxyRateLimit = (
+export const consumePdsProxyRateLimit = async (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
-  database.consumeRateLimit({
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-proxy:${digestClientKey(did)}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_PROXY_RATE_LIMIT,
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
-  })
+  })),
+  reportable: true
+})
 
 // Reading the address of a labeler or feed generator an app names asks the
 // PLC directory or the service's own host. Counted per account on top of the
@@ -352,16 +354,18 @@ export const consumePdsProxyRateLimit = (
 export const PDS_OUTSIDE_LOOKUP_RATE_LIMIT = 60
 
 /** Consumes one address lookup for the signed-in account `did`. */
-export const consumePdsOutsideLookupRateLimit = (
+export const consumePdsOutsideLookupRateLimit = async (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
-  database.consumeRateLimit({
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-outside-lookup:${digestClientKey(did)}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
     windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
-  })
+  })),
+  reportable: true
+})
 
 // Repo writes and uploads from a signed-in Bluesky app, per account, as the
 // reference PDS counts them: a create costs 3 points, an update 2 and a delete
@@ -374,6 +378,8 @@ export const PDS_BLOB_UPLOADS_PER_DAY = 500
 
 const HOUR_MS = 60 * 60 * 1000
 
+type RateLimitWindow = { limit: number; windowMs: number; name: string }
+
 // Spends `cost` against each window in turn and answers the first refusal, or
 // the tightest window's status when all pass.
 const consumeWindows = async (
@@ -381,8 +387,8 @@ const consumeWindows = async (
   bucket: string,
   did: string,
   cost: number,
-  windows: ReadonlyArray<{ limit: number; windowMs: number; name: string }>
-): Promise<RateLimitConsumeResult> => {
+  windows: readonly [RateLimitWindow, ...RateLimitWindow[]]
+): Promise<PdsRateLimitResult> => {
   let tightest: RateLimitConsumeResult | null = null
   for (const { limit, windowMs, name } of windows) {
     const result = await database.consumeRateLimit({
@@ -392,10 +398,13 @@ const consumeWindows = async (
       windowMs,
       cost
     })
-    if (!result.allowed) return result
+    if (!result.allowed) return { ...result, reportable: true }
     if (!tightest || result.remaining < tightest.remaining) tightest = result
   }
-  return tightest as RateLimitConsumeResult
+  if (!tightest) {
+    throw new Error(`consumeWindows(${bucket}) requires at least one window`)
+  }
+  return { ...tightest, reportable: true }
 }
 
 /** Spends `points` of the account's hourly and daily write budget. */
@@ -403,7 +412,7 @@ export const consumePdsWriteRateLimit = (
   database: Database,
   did: string,
   points: number
-): Promise<RateLimitConsumeResult> =>
+): Promise<PdsRateLimitResult> =>
   consumeWindows(database, 'pds-write', did, points, [
     { name: 'hour', limit: PDS_WRITE_POINTS_PER_HOUR, windowMs: HOUR_MS },
     { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
@@ -413,7 +422,7 @@ export const consumePdsWriteRateLimit = (
 export const consumePdsBlobUploadRateLimit = (
   database: Database,
   did: string
-): Promise<RateLimitConsumeResult> =>
+): Promise<PdsRateLimitResult> =>
   consumeWindows(database, 'pds-upload', did, 1, [
     { name: 'hour', limit: PDS_BLOB_UPLOADS_PER_HOUR, windowMs: HOUR_MS },
     { name: 'day', limit: PDS_BLOB_UPLOADS_PER_DAY, windowMs: DAY_MS }

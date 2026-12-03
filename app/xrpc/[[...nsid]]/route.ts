@@ -2,7 +2,7 @@ import { isValidNsid } from '@atproto/syntax'
 import { NextRequest } from 'next/server'
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
-import { checkDatabaseConnection, getDatabase } from '@/lib/database'
+import { getDatabase } from '@/lib/database'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import {
   getPdsDomainForRequest,
@@ -49,7 +49,7 @@ const handleGetOrHeadInner = async (
   // The reference's basic-routes answers this outside the XRPC dispatch.
   if (nsid === '_health') {
     const version = process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown'
-    if (await checkPdsHealthDatabase(checkDatabaseConnection)) {
+    if (await checkPdsHealthDatabase()) {
       return xrpcJsonResponse({ version }, { isHead })
     }
     return xrpcJsonResponse(

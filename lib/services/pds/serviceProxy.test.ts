@@ -685,6 +685,17 @@ describe('PDS service proxy', () => {
           { error: 'InternalServerError', message: 'boom' }
         ],
         [
+          answer(
+            { error: 'RecordNotFound', message: 'Problem JSON error' },
+            {
+              statusCode: 400,
+              headers: { 'content-type': 'application/problem+json' }
+            }
+          ),
+          400,
+          { error: 'RecordNotFound', message: 'Problem JSON error' }
+        ],
+        [
           Object.assign(new Error('connect ECONNREFUSED'), {
             code: 'ECONNREFUSED'
           }),
@@ -2376,10 +2387,59 @@ describe('PDS service proxy', () => {
       )
       const res = await proxy('app.bsky.feed.getTimeline', { token })
       expect(res.status).toBe(502)
+      expect(res.headers.get('content-type')).toContain('application/json')
+      expect(res.headers.get('content-security-policy')).toBeNull()
       expect(await res.json()).toEqual({
         error: 'UpstreamFailure',
         message: 'Upstream failed'
       })
+    })
+
+    it('returns 502 UpstreamFailure without sandbox CSP for a text/plain 500 with a JSON-looking body, and preserves a JSON 500 error name', async () => {
+      const { token } = await signIn('proxy-500-media-type')
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(
+          JSON.stringify({ error: 'FakeError', message: 'not really json' }),
+          {
+            statusCode: 500,
+            headers: { 'content-type': 'text/plain; charset=utf-8' }
+          }
+        )
+      )
+      const plain = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(plain.status).toBe(502)
+      expect(plain.headers.get('content-type')).toContain('application/json')
+      expect(plain.headers.get('content-security-policy')).toBeNull()
+      expect(await plain.json()).toEqual({
+        error: 'UpstreamFailure',
+        message: 'Upstream Failure'
+      })
+
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(
+          { error: 'InternalServerError', message: 'upstream crashed' },
+          { statusCode: 500 }
+        )
+      )
+      const named = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(named.status).toBe(502)
+      expect(await named.json()).toEqual({
+        error: 'InternalServerError',
+        message: 'upstream crashed'
+      })
+    })
+
+    it('attaches RateLimit-* headers when handleServiceProxy throws after spending the bucket', async () => {
+      const { token } = await signIn('proxy-throw-after-limit')
+      vi.spyOn(database, 'getPdsRepoSigningKey').mockRejectedValueOnce(
+        new Error('db unavailable')
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(500)
+      expect(res.headers.get('RateLimit-Limit')).toBe('3000')
+      expect(res.headers.get('RateLimit-Remaining')).toBe('2999')
+      expect(res.headers.get('RateLimit-Reset')).toBeTruthy()
+      expect(res.headers.get('RateLimit-Policy')).toBe('3000;w=300')
     })
 
     it('preserves a 503 from an upstream service', async () => {

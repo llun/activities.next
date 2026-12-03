@@ -77,7 +77,7 @@ export const uploadPdsBlob = async (
 
   // A Content-Type may carry parameters (`image/jpeg; charset=binary`); the
   // reference stores and returns the bare type.
-  const normalizedMime = (mimeType.split(';')[0] ?? '').trim().toLowerCase()
+  const normalizedMime = mimeType.split(';')[0].trim().toLowerCase()
   if (
     !normalizedMime ||
     normalizedMime.length > MAX_PDS_BLOB_MIME_TYPE_LENGTH ||

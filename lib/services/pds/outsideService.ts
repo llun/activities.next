@@ -128,12 +128,14 @@ const readDidWebEndpoint = async (
  * asked before a directory or host is; when it refuses, its refusal is the
  * answer and nothing is asked or kept.
  */
-export const resolveOutsideServiceOrigin = async (
+export const resolveOutsideServiceOrigin = async <
+  T extends RateLimitConsumeResult
+>(
   did: string,
   serviceId: string,
   account: string,
-  spendLookup: () => Promise<RateLimitConsumeResult>
-): Promise<string | null | RateLimitConsumeResult> => {
+  spendLookup: () => Promise<T>
+): Promise<string | null | T> => {
   const webHost = did.startsWith('did:web:')
     ? did.slice('did:web:'.length)
     : null

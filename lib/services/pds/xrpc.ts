@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 
+import type { RateLimitConsumeResult } from '@/lib/database/domains/rateLimit/types'
 import { HOST_HEADER_NAMES } from '@/lib/utils/host'
 import { getStrictTransportSecurityHeader } from '@/lib/utils/http-headers/hsts'
 import { logger } from '@/lib/utils/logger'
@@ -266,20 +267,18 @@ export const xrpcRateLimitExceededResponse = (
   })
 
 /** The `RateLimit-*` headers the reference's xrpc-server limiter sets. */
-export type XrpcRateLimitStatus = {
-  limit: number
-  remaining: number
-  resetAt: number
-  durationSeconds: number
-  // False for shared, anonymous-fallback, domain-wide or account-wide buckets
-  // that are not keyed to the caller: enforced, but never published in headers.
-  reportable?: boolean
+export type XrpcRateLimitStatus = Pick<
+  RateLimitConsumeResult,
+  'limit' | 'remaining' | 'resetAt' | 'durationSeconds'
+> & {
+  // True only for buckets keyed to the caller; shared, anonymous-fallback,
+  // domain-wide or account-wide buckets are enforced, never published.
+  reportable: boolean
 }
 
 const isReportableRateLimit = (
   status: XrpcRateLimitStatus | undefined
-): status is XrpcRateLimitStatus =>
-  Boolean(status && status.reportable !== false)
+): status is XrpcRateLimitStatus => status?.reportable === true
 
 /** Keep the tighter of two reportable rate-limit statuses. */
 export const pickTighterXrpcRateLimit = (
@@ -331,9 +330,7 @@ export const resetPdsHealthProbeForTests = (): void => {
  * Coalesces concurrent `/xrpc/_health` database probes and caches both success
  * and failure for 2 seconds, logging at most one error per failed window.
  */
-export const checkPdsHealthDatabase = async (
-  probe: () => Promise<void>
-): Promise<boolean> => {
+export const checkPdsHealthDatabase = async (): Promise<boolean> => {
   if (pdsHealthCached && Date.now() < pdsHealthCached.expiresAt) {
     return pdsHealthCached.ok
   }
@@ -341,7 +338,8 @@ export const checkPdsHealthDatabase = async (
     pdsHealthInFlight = (async () => {
       let ok = false
       try {
-        await probe()
+        const { checkDatabaseConnection } = await import('@/lib/database')
+        await checkDatabaseConnection()
         ok = true
       } catch (error) {
         logger.error({
