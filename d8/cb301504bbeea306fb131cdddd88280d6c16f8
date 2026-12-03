@@ -1,0 +1,49 @@
+app/xrpc/[[...nsid]]/route.test.ts
+  s_94a66012a9de89::t_2181272860b92e 334,359
+docs/architecture.md
+  s_94a66012a9de89::t_5c246487f27761 485-502
+docs/mastodon-api-compatibility.md
+  s_94a66012a9de89::t_73c32284b44ce6 1538
+docs/setup.md
+  s_94a66012a9de89::t_37d642f4bd7c46 486,545-546
+lib/database/domains/pds/pds.test.ts
+  s_94a66012a9de89::t_42d480e87979eb 1-6,9,2375-2597
+lib/database/domains/pds/queries.ts
+  s_94a66012a9de89::t_88f8a0ad6e96e5 33-34,82,769-779,1378-1470,1679-1695,1807,1833,2248-2250
+lib/database/domains/pds/types.ts
+  s_94a66012a9de89::t_7c7202dec8d221 229-240,249,509-525
+lib/services/pds/hostedAgent.test.ts
+  s_94a66012a9de89::t_7e3b460e678c72 682-699
+lib/services/pds/hostedAgent.ts
+  s_94a66012a9de89::t_00bb74b872a6bc 61,74,284-285,288,342-347,350
+lib/services/pds/prepare.ts
+  s_94a66012a9de89::t_00624acf87d2eb 26-27,32-33,69,81,195-229,246,311,315,352-353,375-376
+lib/services/pds/readAfterWrite.test.ts
+  s_94a66012a9de89::t_1acb7af7cb15cc 119,1019,1035,1090,1335,1356,1413,1451,1474,1547,1621,1676,2937
+lib/services/pds/repo.test.ts
+  s_94a66012a9de89::t_1e4f8ba220bf74 86-97,347,429,433,454,465,513,617,625-626,687,691,765,1123,1588,2149,2158-2766
+lib/services/pds/repo.ts
+  s_94a66012a9de89::t_dd5eab182f2a54 101-102,114,116,294-296,303-304,310,349,354-372,375-420,433,446-447,454-459,464,478-479,490,510-520,531,607,640-641,653-654,661,667-668,675-676,763-764,855-856
+lib/services/pds/serviceProxy.test.ts
+  s_94a66012a9de89::t_e48585d82989f2 2131,2204,2286,2326,2403,2418,2435,2674,2726
+lib/services/pds/writeXrpc.test.ts
+  s_94a66012a9de89::t_5934b3c5a45fc0 2145-2213
+lib/services/pds/writeXrpc.ts
+  s_94a66012a9de89::t_effb72e00aaf0e 267-277,381-382,384-392,394,396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8cb301504bbeea306fb131cdddd88280d6c16f8",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
