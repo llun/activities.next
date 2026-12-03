@@ -1,0 +1,19 @@
+lib/services/pds/rateLimit.test.ts
+  s_d1ebcbd4fb2c15::t_24dcfe21b7654b 15,17,19,21-22,519-658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1c27bf4eb2975ca96bc4f98735758a1facb7e31",
+  "prompts": {},
+  "sessions": {
+    "s_d1ebcbd4fb2c15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "039c3ca8-751a-4659-be33-1116e33ef5b5",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
