@@ -1,0 +1,23 @@
+lib/services/pds/outsideService.ts
+  s_94a66012a9de89::t_33cfd8e10dab6c 21-22
+lib/utils/safeRemoteFetch.test.ts
+  s_94a66012a9de89::t_40399f8d114bf9 1499-1500,1656-1659,1684-1686,1691,1706-1728
+lib/utils/safeRemoteFetch.ts
+  s_94a66012a9de89::t_dc97cff4c7b04d 915,931
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4002acd6e3ffaaa77cd3ec388053c3747af52f0c",
+  "prompts": {},
+  "sessions": {
+    "s_94a66012a9de89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3fdb34-d5e1-429d-b643-26dfe7cef997",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
