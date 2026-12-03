@@ -1,4 +1,9 @@
-import { isValidHandle, isValidNsid, isValidRecordKey } from '@atproto/syntax'
+import {
+  isValidDid,
+  isValidHandle,
+  isValidNsid,
+  isValidRecordKey
+} from '@atproto/syntax'
 import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
@@ -19,8 +24,7 @@ import {
   PdsAccountNotFoundError,
   PdsAuthenticationRequiredError,
   PdsError,
-  PdsMoveOutPendingError,
-  PdsValidationError
+  PdsMoveOutPendingError
 } from './errors'
 import { type PdsValidationStatus, validatePdsRecord } from './lexicons'
 import { readMoveOutSession } from './moveSession'
@@ -57,6 +61,9 @@ import {
 } from './serviceProxy'
 import { verifyPdsAccessToken } from './sessions'
 import {
+  type XrpcRateLimitStatus,
+  pickTighterXrpcRateLimit,
+  withXrpcRateLimitHeaders,
   xrpcErrorFromThrown,
   xrpcErrorResponse,
   xrpcJsonResponse,
@@ -174,15 +181,22 @@ const readBody = async <T>(
 const requireOwnRepo = async (
   database: Database,
   repo: string,
-  did: string
+  did: string,
+  domain: string
 ) => {
   if (repo === did) return
   const handle = repo.toLowerCase()
-  if (isValidHandle(handle)) {
-    const row = await database.getPdsRepoByHandle({ handle })
-    if (row?.did === did) return
+  const isDid = isValidDid(repo)
+  if (!isDid && !isValidHandle(handle)) {
+    throw new PdsError('Invalid repo identifier', 'InvalidRequest')
   }
-  throw new PdsValidationError(`You can only write to your own repo (${did})`)
+  const row = isDid
+    ? await database.getPdsRepo({ did: repo })
+    : await database.getPdsRepoByHandle({ handle, domain })
+  if (!row || row.domain !== domain || row.status === 'deleted') {
+    throw new PdsError('Account not found', 'AccountNotFound', 403)
+  }
+  if (row.did !== did) throw new PdsAuthenticationRequiredError()
 }
 
 // A move snapshots the repo, so no write may land while one is under way or
@@ -217,7 +231,7 @@ const writeHandler =
       async (database, { did }) => {
         const body = await readBody(context.req, schema)
         if (body instanceof Response) return body
-        await requireOwnRepo(database, body.repo, did)
+        await requireOwnRepo(database, body.repo, did, context.pdsDomain.domain)
         await refuseWhileMoving(database, did)
         const limit = await consumePdsWriteRateLimit(
           database,
@@ -225,9 +239,16 @@ const writeHandler =
           points(body)
         )
         if (!limit.allowed) {
-          return xrpcRateLimitExceededResponse(limit.retryAfterSeconds)
+          return xrpcRateLimitExceededResponse(
+            limit.retryAfterSeconds,
+            false,
+            limit
+          )
         }
-        return run(database, did, body)
+        const response = await run(database, did, body).catch(
+          (error: unknown) => xrpcErrorFromThrown(error, context.isHead)
+        )
+        return withXrpcRateLimitHeaders(response, limit)
       },
       { rateLimited: true }
     )
@@ -315,10 +336,10 @@ export const handleApplyWrites = writeHandler(
       0
     ),
   async (database, did, body) => {
-    const statuses: (PdsValidationStatus | null)[] = []
+    const statuses: (PdsValidationStatus | undefined)[] = []
     const writes: PdsWriteInput[] = body.writes.map((write) => {
       if (write.$type === 'com.atproto.repo.applyWrites#delete') {
-        statuses.push(null)
+        statuses.push(undefined)
         return {
           action: 'delete',
           collection: write.collection,
@@ -434,6 +455,9 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
   if (!database) return xrpcInternalErrorResponse(isHead)
   let did: string
   let serviceClaims: ServiceAuthClaims | null = null
+  let rateLimit: XrpcRateLimitStatus | undefined
+  const respond = (response: Response) =>
+    withXrpcRateLimitHeaders(response, rateLimit)
   try {
     const token = getPdsBearerToken(req)
     if (!token) throw new PdsAuthenticationRequiredError()
@@ -450,8 +474,13 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
         context.pdsDomain.domain
       )
       if (!limit.allowed) {
-        return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+        return xrpcRateLimitExceededResponse(
+          limit.retryAfterSeconds,
+          isHead,
+          limit
+        )
       }
+      rateLimit = pickTighterXrpcRateLimit(rateLimit, limit)
       serviceClaims = await authenticateServiceUpload(database, parsed, context)
       did = serviceClaims.iss
     } else {
@@ -462,7 +491,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       ).did
     }
   } catch (error) {
-    return pdsAuthErrorResponse(error, isHead)
+    return respond(pdsAuthErrorResponse(error, isHead))
   }
   let reserved = 0
   try {
@@ -483,7 +512,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       throw invalidServiceToken('Service token was tried too many times')
     }
     const mimeType = req.headers.get('content-type')
-    if (!mimeType) return invalidRequest('Content-Type is required')
+    if (!mimeType) return respond(invalidRequest('Content-Type is required'))
     await refuseWhileMoving(database, did)
     // An empty or invalid Content-Length counts as missing: the largest blob.
     const lengthHeader = req.headers.get('content-length')?.trim() ?? ''
@@ -492,11 +521,11 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       lengthHeader !== '' && Number.isSafeInteger(declared) && declared >= 0
         ? declared
         : MAX_PDS_BLOB_SIZE_BYTES
-    if (declaredBytes > MAX_PDS_BLOB_SIZE_BYTES) return blobTooLarge()
+    if (declaredBytes > MAX_PDS_BLOB_SIZE_BYTES) return respond(blobTooLarge())
     // Before the hourly and daily limits, so a refused attempt costs nothing.
     const inFlight = uploadBytesInFlight.get(did) ?? 0
     if (inFlight + declaredBytes > MAX_PDS_UPLOAD_BYTES_IN_FLIGHT) {
-      return xrpcRateLimitExceededResponse(1)
+      return respond(xrpcRateLimitExceededResponse(1))
     }
     if (declaredBytes > 0) {
       uploadBytesInFlight.set(did, inFlight + declaredBytes)
@@ -504,11 +533,16 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     }
     const limit = await consumePdsBlobUploadRateLimit(database, did)
     if (!limit.allowed) {
-      return xrpcRateLimitExceededResponse(limit.retryAfterSeconds)
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        false,
+        limit
+      )
     }
+    rateLimit = pickTighterXrpcRateLimit(rateLimit, limit)
     // At most what the request declared: a longer body is refused.
     const bytes = await readPdsRequestBody(req, declaredBytes)
-    if (!bytes) return blobTooLarge()
+    if (!bytes) return respond(blobTooLarge())
     const blob = await uploadPdsBlob(database, { did, bytes, mimeType })
     // Spent only after the blob is stored, so a dropped connection or a
     // storage failure leaves the token usable for the video service's retry.
@@ -520,16 +554,18 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     ) {
       throw invalidServiceToken('Service token was already used')
     }
-    return xrpcJsonResponse({
-      blob: {
-        $type: 'blob',
-        ref: { $link: blob.cid },
-        mimeType: blob.mimeType,
-        size: blob.size
-      }
-    })
+    return respond(
+      xrpcJsonResponse({
+        blob: {
+          $type: 'blob',
+          ref: { $link: blob.cid },
+          mimeType: blob.mimeType,
+          size: blob.size
+        }
+      })
+    )
   } catch (error) {
-    return xrpcErrorFromThrown(error, isHead)
+    return respond(xrpcErrorFromThrown(error, isHead))
   } finally {
     if (reserved > 0) {
       const left = (uploadBytesInFlight.get(did) ?? 0) - reserved

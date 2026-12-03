@@ -39,15 +39,47 @@ describe('rateLimit domain', () => {
     })
 
   it('admits the limit and refuses the next hit in the same window', async () => {
-    expect(await consume('a')).toEqual({ allowed: true, retryAfterSeconds: 0 })
-    expect(await consume('a')).toEqual({ allowed: true, retryAfterSeconds: 0 })
-    expect(await consume('a')).toEqual({ allowed: true, retryAfterSeconds: 0 })
+    expect(await consume('a')).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 3,
+      remaining: 2,
+      resetAt: 2,
+      durationSeconds: 1
+    })
+    expect(await consume('a')).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 3,
+      remaining: 1,
+      resetAt: 2,
+      durationSeconds: 1
+    })
+    expect(await consume('a')).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 3,
+      remaining: 0,
+      resetAt: 2,
+      durationSeconds: 1
+    })
     expect(await consume('a')).toEqual({
       allowed: false,
-      retryAfterSeconds: 1
+      retryAfterSeconds: 1,
+      limit: 3,
+      remaining: -1,
+      resetAt: 2,
+      durationSeconds: 1
     })
     // A different key has its own window.
-    expect(await consume('b')).toEqual({ allowed: true, retryAfterSeconds: 0 })
+    expect(await consume('b')).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 3,
+      remaining: 2,
+      resetAt: 2,
+      durationSeconds: 1
+    })
   })
 
   it('spends a cost of several hits at once, a fresh window starting at the cost', async () => {
@@ -71,7 +103,14 @@ describe('rateLimit domain', () => {
   it('starts a fresh window once the previous one has ended', async () => {
     expect(
       await consume('reset', { limit: 1, windowMs: 1_000, now: 1_000 })
-    ).toEqual({ allowed: true, retryAfterSeconds: 0 })
+    ).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 1,
+      remaining: 0,
+      resetAt: 2,
+      durationSeconds: 1
+    })
     expect(
       await consume('reset', { limit: 1, windowMs: 1_000, now: 1_500 })
     ).toMatchObject({ allowed: false })
@@ -79,7 +118,14 @@ describe('rateLimit domain', () => {
     // The window ended at 2_000; the next hit starts a new one.
     expect(
       await consume('reset', { limit: 1, windowMs: 1_000, now: 2_001 })
-    ).toEqual({ allowed: true, retryAfterSeconds: 0 })
+    ).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 1,
+      remaining: 0,
+      resetAt: 3,
+      durationSeconds: 1
+    })
     expect(
       await consume('reset', { limit: 1, windowMs: 1_000, now: 2_002 })
     ).toMatchObject({ allowed: false })
@@ -160,27 +206,47 @@ describe('rateLimit domain', () => {
     const params = { key: `${KEY_PREFIX}test:peek`, limit: 2, now: 1_000 }
     expect(await database.checkRateLimit(params)).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 2,
+      resetAt: 1,
+      durationSeconds: 0
     })
 
     const window = { limit: 2, windowMs: 1_000, now: 1_000 }
     // The peeks above added no hit: both of these still fit the limit of 2.
     expect(await consume('peek', window)).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 1,
+      resetAt: 2,
+      durationSeconds: 1
     })
     expect(await database.checkRateLimit(params)).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 1,
+      resetAt: 2,
+      durationSeconds: 0
     })
     expect(await consume('peek', window)).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 0,
+      resetAt: 2,
+      durationSeconds: 1
     })
     // The window is full, but checking it again does not extend or reset it.
     expect(await database.checkRateLimit(params)).toEqual({
       allowed: false,
-      retryAfterSeconds: 1
+      retryAfterSeconds: 1,
+      limit: 2,
+      remaining: 0,
+      resetAt: 2,
+      durationSeconds: 0
     })
     expect(await database.checkRateLimit(params)).toMatchObject({
       allowed: false
@@ -188,11 +254,19 @@ describe('rateLimit domain', () => {
     // At the window end the key admits a hit again, as consumeRateLimit does.
     expect(await database.checkRateLimit({ ...params, now: 2_000 })).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 2,
+      resetAt: 2,
+      durationSeconds: 0
     })
     expect(await database.checkRateLimit({ ...params, now: 2_001 })).toEqual({
       allowed: true,
-      retryAfterSeconds: 0
+      retryAfterSeconds: 0,
+      limit: 2,
+      remaining: 2,
+      resetAt: 2,
+      durationSeconds: 0
     })
   })
 

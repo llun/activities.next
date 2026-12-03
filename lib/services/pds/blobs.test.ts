@@ -377,7 +377,7 @@ describe('PDS blob storage', () => {
     ).toBeNull()
   })
 
-  it('validates mimeType strictly against type/subtype without parameters', async () => {
+  it('validates mimeType strictly against type/subtype, ignoring parameters', async () => {
     const did = 'did:web:mime.pds.test'
     const actorId = await createAllowedLocalActor('pds-mime')
     await createPdsRepo(database, {
@@ -391,8 +391,6 @@ describe('PDS blob storage', () => {
       '',
       '   ',
       'not-a-mime',
-      'text/plain; charset=utf-8',
-      'image/png; foo=bar',
       'image/png\r\nX-Injected: 1',
       'image/',
       '/png',
@@ -408,6 +406,18 @@ describe('PDS blob storage', () => {
         )
       ).rejects.toBeInstanceOf(PdsValidationError)
     }
+
+    // A Content-Type with parameters stores and returns the bare type.
+    const jpeg = await uploadPdsBlob(
+      database,
+      {
+        did,
+        bytes: Buffer.from('jpeg'),
+        mimeType: 'image/jpeg; charset=binary'
+      },
+      { store: fileStore }
+    )
+    expect(jpeg.mimeType).toBe('image/jpeg')
 
     const svg = await uploadPdsBlob(
       database,

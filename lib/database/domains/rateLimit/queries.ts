@@ -70,7 +70,7 @@ export const consumeRateLimit = async (
   db: Db,
   params: ConsumeRateLimitParams
 ): Promise<RateLimitConsumeResult> => {
-  const { keyPrefix, limit, now = Date.now() } = params
+  const { keyPrefix, limit, windowMs, now = Date.now() } = params
   const row = await consumeStatement(db, { ...params, now })
 
   consumesSinceCleanup += 1
@@ -94,7 +94,11 @@ export const consumeRateLimit = async (
     allowed,
     retryAfterSeconds: allowed
       ? 0
-      : Math.max(1, Math.ceil((row.lastRequest - now) / 1000))
+      : Math.max(1, Math.ceil((row.lastRequest - now) / 1000)),
+    limit,
+    remaining: limit - row.count,
+    resetAt: Math.floor(row.lastRequest / 1000),
+    durationSeconds: Math.floor(windowMs / 1000)
   }
 }
 
@@ -103,22 +107,34 @@ export const consumeRateLimit = async (
 // live row admits one while its count is still under the limit.
 export const checkRateLimit = async (
   db: Db,
-  { key, limit, now = Date.now() }: CheckRateLimitParams
+  { key, limit, windowMs = 0, now = Date.now() }: CheckRateLimitParams
 ): Promise<RateLimitConsumeResult> => {
   const row = await db
     .selectFrom('rateLimit')
     .select(['count', 'lastRequest'])
     .where('key', '=', key)
     .executeTakeFirst()
+  const durationSeconds = Math.floor(windowMs / 1000)
   if (!row || row.lastRequest <= now) {
-    return { allowed: true, retryAfterSeconds: 0 }
+    return {
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit,
+      remaining: limit,
+      resetAt: Math.floor((now + windowMs) / 1000),
+      durationSeconds
+    }
   }
   const allowed = row.count < limit
   return {
     allowed,
     retryAfterSeconds: allowed
       ? 0
-      : Math.max(1, Math.ceil((row.lastRequest - now) / 1000))
+      : Math.max(1, Math.ceil((row.lastRequest - now) / 1000)),
+    limit,
+    remaining: limit - row.count,
+    resetAt: Math.floor(row.lastRequest / 1000),
+    durationSeconds
   }
 }
 

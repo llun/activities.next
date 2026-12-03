@@ -341,7 +341,14 @@ describe('loadBlueskyThread', () => {
       .spyOn(database, 'consumeRateLimit')
       .mockImplementation(async (params) =>
         params.key.includes(fragment)
-          ? { allowed: false, retryAfterSeconds: 60 }
+          ? {
+              allowed: false,
+              retryAfterSeconds: 60,
+              limit: 0,
+              remaining: 0,
+              resetAt: 0,
+              durationSeconds: 0
+            }
           : consume(params)
       )
   }

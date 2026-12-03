@@ -15,7 +15,9 @@ import { createAppPassword } from './appPasswords'
 import { readPdsBlob } from './blobs'
 import type { PdsXrpcHandler } from './dispatch'
 import {
+  PDS_PROXY_RATE_LIMIT,
   PDS_SERVICE_AUTH_UPLOAD_ATTEMPTS,
+  PDS_WRITE_POINTS_PER_HOUR,
   consumePdsBlobUploadRateLimit,
   consumePdsServiceAuthJti,
   consumePdsWriteRateLimit
@@ -310,24 +312,31 @@ describe('PDS write XRPC handlers', () => {
       const byHandle = await createRecord(token, {
         repo: handle.toUpperCase(),
         collection: POST,
-        rkey: '3kwriterepo0001',
+        rkey: '3kwriterepo22',
         record: post('by handle')
       })
       expect(byHandle.status).toBe(200)
-      expect(byHandle.body.uri).toBe(`at://${did}/${POST}/3kwriterepo0001`)
+      expect(byHandle.body.uri).toBe(`at://${did}/${POST}/3kwriterepo22`)
 
-      for (const repo of [other.did, other.handle, 'nobody.example']) {
+      for (const repo of [other.did, other.handle]) {
         const res = await createRecord(token, {
           repo,
           collection: POST,
-          rkey: '3kwriterepo0002',
+          rkey: '3kwriterepo23',
           record: post('elsewhere')
         })
-        expect(res.status).toBe(400)
-        expect(res.body.error).toBe('InvalidRequest')
+        expect(res.status).toBe(401)
+        expect(res.body.error).toBe('AuthenticationRequired')
       }
-      expect(await readRecord(other.did, POST, '3kwriterepo0002')).toBeNull()
-      expect(await readRecord(did, POST, '3kwriterepo0002')).toBeNull()
+      const missing = await createRecord(token, {
+        repo: 'nobody.example',
+        collection: POST,
+        record: post('elsewhere')
+      })
+      expect(missing.status).toBe(403)
+      expect(missing.body.error).toBe('AccountNotFound')
+      expect(await readRecord(other.did, POST, '3kwriterepo23')).toBeNull()
+      expect(await readRecord(did, POST, '3kwriterepo23')).toBeNull()
     })
 
     it('refuses a record whose $type is not the collection', async () => {
@@ -344,7 +353,7 @@ describe('PDS write XRPC handlers', () => {
 
     it('puts with swapRecord and swapCommit, and refuses a stale or wrong swap', async () => {
       const { did, token } = await signIn('write-put')
-      const rkey = '3kwriteput00001'
+      const rkey = '3kwriteput222'
       const first = await putRecord(token, {
         repo: did,
         collection: POST,
@@ -415,14 +424,14 @@ describe('PDS write XRPC handlers', () => {
       const created = await createRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwritedel00001',
+        rkey: '3kwritedel222',
         record: post('to delete')
       })
 
       const wrongSwap = await deleteRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwritedel00001',
+        rkey: '3kwritedel222',
         swapRecord: created.body.commit.cid
       })
       expect(wrongSwap.status).toBe(400)
@@ -431,19 +440,19 @@ describe('PDS write XRPC handlers', () => {
       const deleted = await deleteRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwritedel00001',
+        rkey: '3kwritedel222',
         swapRecord: created.body.cid
       })
       expect(deleted.status).toBe(200)
       expect(deleted.body).toEqual({
         commit: { cid: expect.any(String), rev: expect.any(String) }
       })
-      expect(await readRecord(did, POST, '3kwritedel00001')).toBeNull()
+      expect(await readRecord(did, POST, '3kwritedel222')).toBeNull()
 
       const missing = await deleteRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwritedel00001'
+        rkey: '3kwritedel222'
       })
       expect(missing.status).toBe(200)
       expect(missing.body).toEqual({})
@@ -451,7 +460,7 @@ describe('PDS write XRPC handlers', () => {
       const missingWithSwap = await deleteRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwritedel00001',
+        rkey: '3kwritedel222',
         swapRecord: created.body.cid
       })
       expect(missingWithSwap.status).toBe(400)
@@ -463,13 +472,13 @@ describe('PDS write XRPC handlers', () => {
       await createRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwriteapply001',
+        rkey: '3kwriteapply2',
         record: post('update me')
       })
       await createRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kwriteapply002',
+        rkey: '3kwriteapply3',
         record: post('delete me')
       })
       const res = await applyWrites(token, {
@@ -478,19 +487,19 @@ describe('PDS write XRPC handlers', () => {
           {
             $type: 'com.atproto.repo.applyWrites#create',
             collection: POST,
-            rkey: '3kwriteapply003',
+            rkey: '3kwriteapply4',
             value: post('new')
           },
           {
             $type: 'com.atproto.repo.applyWrites#update',
             collection: POST,
-            rkey: '3kwriteapply001',
+            rkey: '3kwriteapply2',
             value: post('updated')
           },
           {
             $type: 'com.atproto.repo.applyWrites#delete',
             collection: POST,
-            rkey: '3kwriteapply002'
+            rkey: '3kwriteapply3'
           },
           {
             $type: 'com.atproto.repo.applyWrites#create',
@@ -506,13 +515,13 @@ describe('PDS write XRPC handlers', () => {
         results: [
           {
             $type: 'com.atproto.repo.applyWrites#createResult',
-            uri: `at://${did}/${POST}/3kwriteapply003`,
+            uri: `at://${did}/${POST}/3kwriteapply4`,
             cid: expect.any(String),
             validationStatus: 'valid'
           },
           {
             $type: 'com.atproto.repo.applyWrites#updateResult',
-            uri: `at://${did}/${POST}/3kwriteapply001`,
+            uri: `at://${did}/${POST}/3kwriteapply2`,
             cid: expect.any(String),
             validationStatus: 'valid'
           },
@@ -525,10 +534,10 @@ describe('PDS write XRPC handlers', () => {
           }
         ]
       })
-      expect((await readRecord(did, POST, '3kwriteapply001'))?.value.text).toBe(
+      expect((await readRecord(did, POST, '3kwriteapply2'))?.value.text).toBe(
         'updated'
       )
-      expect(await readRecord(did, POST, '3kwriteapply002')).toBeNull()
+      expect(await readRecord(did, POST, '3kwriteapply3')).toBeNull()
     })
 
     it('refuses a body over 2 MiB, bad JSON and a request with no token', async () => {
@@ -573,16 +582,51 @@ describe('PDS write XRPC handlers', () => {
     const unknown = { $type: 'com.example.thing', anything: true }
     let lexCase = 0
 
+    it('checks a known key on create, put and applyWrites', async () => {
+      const { did, token } = await signIn('lexicon-keys')
+      const record = post('key test')
+      const write = {
+        repo: did,
+        collection: POST,
+        rkey: 'valid-syntax',
+        record
+      }
+      const batch = {
+        repo: did,
+        writes: [
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: POST,
+            rkey: write.rkey,
+            value: record
+          }
+        ]
+      }
+      for (const result of [
+        await createRecord(token, write),
+        await putRecord(token, write),
+        await applyWrites(token, batch)
+      ]) {
+        expect(result.status).toBe(400)
+        expect(result.body.error).toBe('InvalidRequest')
+        expect(result.body.message).toContain('Invalid record key')
+      }
+      expect(await readRecord(did, POST, write.rkey)).toBeNull()
+      const unchecked = await applyWrites(token, { ...batch, validate: false })
+      expect(unchecked.status).toBe(200)
+      expect(unchecked.body.results[0]).not.toHaveProperty('validationStatus')
+    })
+
     it.each([
       [undefined, post('ok'), 200, 'valid'],
       [true, post('ok'), 200, 'valid'],
-      [false, post('ok'), 200, 'unknown'],
-      [undefined, invalidPost, 400, 'InvalidRecord'],
-      [true, invalidPost, 400, 'InvalidRecord'],
-      [false, invalidPost, 200, 'unknown'],
+      [false, post('ok'), 200, undefined],
+      [undefined, invalidPost, 400, 'InvalidRequest'],
+      [true, invalidPost, 400, 'InvalidRequest'],
+      [false, invalidPost, 200, undefined],
       [undefined, unknown, 200, 'unknown'],
       [true, unknown, 400, 'InvalidRequest'],
-      [false, unknown, 200, 'unknown']
+      [false, unknown, 200, undefined]
     ] as const)(
       'validate %s with %o answers %i %s',
       async (validate, record, status, outcome) => {
@@ -613,7 +657,7 @@ describe('PDS write XRPC handlers', () => {
       })
       expect(res.status).toBe(400)
       expect(res.body).toEqual({
-        error: 'InvalidRecord',
+        error: 'InvalidRequest',
         message: expect.stringContaining('Record/text')
       })
     })
@@ -631,6 +675,7 @@ describe('PDS write XRPC handlers', () => {
           record: value
         })
         expect(noKey.status).toBe(400)
+        // `validate: false` skips the key check too, as the reference does.
         const otherKey = await putRecord(token, {
           repo: did,
           collection,
@@ -638,7 +683,8 @@ describe('PDS write XRPC handlers', () => {
           record: value,
           validate: false
         })
-        expect(otherKey.status).toBe(400)
+        expect(otherKey.status).toBe(200)
+        expect(otherKey.body).not.toHaveProperty('validationStatus')
         const self = await putRecord(token, {
           repo: did,
           collection,
@@ -801,7 +847,9 @@ describe('PDS write XRPC handlers', () => {
     it('stores the body as is and keeps it private until a record references it', async () => {
       const { did, token } = await signIn('upload-access')
       const bytes = bytesOf(200, 3)
-      const res = await upload(token, bytes)
+      const res = await upload(token, bytes, {
+        'content-type': 'image/png; charset=binary'
+      })
       expect(res.status).toBe(200)
       const cid = (await cidForRawBytes(bytes)).toString()
       expect(res.body).toEqual({
@@ -1165,14 +1213,63 @@ describe('PDS write XRPC handlers', () => {
         writes: Array.from({ length: 4 }, (_, index) => ({
           $type: 'com.atproto.repo.applyWrites#create',
           collection: POST,
-          rkey: `3kwriterate000${index}`,
+          rkey: `3kwriterate2${index + 2}`,
           value: post(`n${index}`)
         }))
       })
       expect(res.status).toBe(429)
       expect(res.body.error).toBe('RateLimitExceeded')
       expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0)
-      expect(await readRecord(did, POST, '3kwriterate0000')).toBeNull()
+      expect(res.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_WRITE_POINTS_PER_HOUR)
+      )
+      expect(res.headers.get('RateLimit-Policy')).toBe(
+        `${PDS_WRITE_POINTS_PER_HOUR};w=3600`
+      )
+      expect(res.headers.get('RateLimit-Remaining')).toBe('0')
+      expect(Number(res.headers.get('RateLimit-Reset'))).toBeGreaterThan(
+        Math.floor(Date.now() / 1000)
+      )
+      expect(await readRecord(did, POST, '3kwriterate22')).toBeNull()
+    })
+
+    it('carries the limiter’s RateLimit headers on a successful write', async () => {
+      const { did, token } = await signIn('rate-write-headers')
+      const res = await createRecord(token, {
+        repo: did,
+        collection: POST,
+        record: post('headers')
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_PROXY_RATE_LIMIT)
+      )
+      expect(res.headers.get('RateLimit-Policy')).toBe(
+        `${PDS_PROXY_RATE_LIMIT};w=300`
+      )
+      expect(res.headers.get('RateLimit-Remaining')).toBe(
+        String(PDS_PROXY_RATE_LIMIT - 1)
+      )
+
+      await consumePdsWriteRateLimit(database, did, 2_500)
+      const next = await createRecord(token, {
+        repo: did,
+        collection: POST,
+        record: post('tighter write budget')
+      })
+      expect(next.status).toBe(200)
+      expect(next.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_WRITE_POINTS_PER_HOUR)
+      )
+      expect(next.headers.get('RateLimit-Policy')).toBe(
+        `${PDS_WRITE_POINTS_PER_HOUR};w=3600`
+      )
+      expect(next.headers.get('RateLimit-Remaining')).toBe(
+        String(PDS_WRITE_POINTS_PER_HOUR - 2_506)
+      )
+      expect(Number(next.headers.get('RateLimit-Reset'))).toBeGreaterThan(
+        Number(res.headers.get('RateLimit-Reset'))
+      )
     })
 
     it('limits uploads per account', async () => {
@@ -1275,7 +1372,7 @@ describe('PDS write XRPC handlers', () => {
             ...(validate !== undefined ? { validate } : {})
           })
           expect(res.status).toBe(400)
-          expect(res.body.error).toMatch(/InvalidRequest|InvalidRecord/)
+          expect(res.body.error).toBe('InvalidRequest')
         }
       }
       await expect(
@@ -1334,7 +1431,14 @@ describe('PDS write XRPC handlers', () => {
       vi.spyOn(database, 'consumeRateLimit').mockImplementation(
         async (params) =>
           params.key.includes('pds-service-auth')
-            ? { allowed: false, retryAfterSeconds: 60 }
+            ? {
+                allowed: false,
+                retryAfterSeconds: 60,
+                limit: 0,
+                remaining: 0,
+                resetAt: 0,
+                durationSeconds: 0
+              }
             : consume(params)
       )
       const res = await upload(await uploadToken(account), bytesOf(10, 1))
@@ -1354,7 +1458,7 @@ describe('PDS write XRPC handlers', () => {
         await deleteRecord(token, {
           repo: did,
           collection: POST,
-          rkey: '3krrnullswap001',
+          rkey: '3krrnullswap2',
           swapRecord: null
         }),
         await applyWrites(token, {
@@ -1364,7 +1468,7 @@ describe('PDS write XRPC handlers', () => {
             {
               $type: 'com.atproto.repo.applyWrites#delete',
               collection: POST,
-              rkey: '3krrnullswap001'
+              rkey: '3krrnullswap2'
             }
           ]
         })
@@ -1380,7 +1484,14 @@ describe('PDS write XRPC handlers', () => {
       vi.spyOn(database, 'consumeRateLimit').mockImplementation(
         async (params) =>
           params.key.includes('pds-proxy')
-            ? { allowed: false, retryAfterSeconds: 60 }
+            ? {
+                allowed: false,
+                retryAfterSeconds: 60,
+                limit: 0,
+                remaining: 0,
+                resetAt: 0,
+                durationSeconds: 0
+              }
             : consume(params)
       )
       const res = await handleCreateRecord({
@@ -1416,7 +1527,7 @@ describe('PDS write XRPC handlers', () => {
       const res = await createRecord(token, {
         repo: did,
         collection: long,
-        rkey: '3krrlongnsid001',
+        rkey: '3krrlongnsid2',
         record: { $type: long }
       })
       expect(res.status).toBe(400)
@@ -1424,7 +1535,7 @@ describe('PDS write XRPC handlers', () => {
         createPdsRecord(database, {
           did,
           collection: long,
-          rkey: '3krrlongnsid001',
+          rkey: '3krrlongnsid2',
           record: { $type: long }
         })
       ).rejects.toThrow('Invalid collection NSID')
@@ -1644,7 +1755,14 @@ describe('PDS write XRPC handlers', () => {
       vi.spyOn(database, 'consumeRateLimit').mockImplementation(
         async (params) =>
           params.key.includes('pds-service-auth')
-            ? { allowed: false, retryAfterSeconds: 60 }
+            ? {
+                allowed: false,
+                retryAfterSeconds: 60,
+                limit: 0,
+                remaining: 0,
+                resetAt: 0,
+                durationSeconds: 0
+              }
             : consume(params)
       )
       const wrongAud = await createServiceAuthToken({
@@ -1906,24 +2024,24 @@ describe('PDS write XRPC handlers', () => {
           {
             $type: 'com.atproto.repo.applyWrites#create',
             collection: POST,
-            rkey: '3kcopyapplya',
+            rkey: '3kcopyapplyaa',
             value: post('a')
           },
           {
             $type: 'com.atproto.repo.applyWrites#create',
             collection: POST,
-            rkey: '3kcopyapplyb',
+            rkey: '3kcopyapplyba',
             value: post('b')
           }
         ]
       })
       expect(created.status).toBe(200)
-      const own = await storeCopy(actor.id, did, '3kcopyapplya')
-      const foreign = await storeCopy(actor.id, did, '3kcopyapplyb', otherId)
+      const own = await storeCopy(actor.id, did, '3kcopyapplyaa')
+      const foreign = await storeCopy(actor.id, did, '3kcopyapplyba', otherId)
 
       const deleted = await applyWrites(token, {
         repo: did,
-        writes: ['3kcopyapplya', '3kcopyapplyb'].map((rkey) => ({
+        writes: ['3kcopyapplyaa', '3kcopyapplyba'].map((rkey) => ({
           $type: 'com.atproto.repo.applyWrites#delete',
           collection: POST,
           rkey
@@ -1952,7 +2070,7 @@ describe('PDS write XRPC handlers', () => {
         handle: 'copy-thread.thread.test'
       })) as string
       const stored: string[] = []
-      for (const rkey of ['3kthreada', '3kthreadb', '3kthreadc']) {
+      for (const rkey of ['3kthreadaaaaa', '3kthreadbaaaa', '3kthreadcaaaa']) {
         await createRecord(token, {
           repo: did,
           collection: POST,
@@ -1977,7 +2095,7 @@ describe('PDS write XRPC handlers', () => {
       await deleteRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kthreada'
+        rkey: '3kthreadaaaaa'
       })
 
       expect(await database.getStatus({ statusId: stored[0] })).toBeNull()
@@ -1989,7 +2107,7 @@ describe('PDS write XRPC handlers', () => {
     it('clears the tombstone when an app writes the post again', async () => {
       const { did, token } = await signIn('copy-rewrite')
       const created = `at://${did}/${POST}/3kcopyrewrite`
-      const updated = `at://${did}/${POST}/3kcopyupdate`
+      const updated = `at://${did}/${POST}/3kcopyupdatea`
       const applied = `at://${did}/${POST}/3kcopyapplied`
       for (const uri of [created, updated, applied]) {
         await database.deleteBlueskyNativeCopy({ uri })
@@ -2004,7 +2122,7 @@ describe('PDS write XRPC handlers', () => {
       await putRecord(token, {
         repo: did,
         collection: POST,
-        rkey: '3kcopyupdate',
+        rkey: '3kcopyupdatea',
         record: post('put')
       })
       await applyWrites(token, {

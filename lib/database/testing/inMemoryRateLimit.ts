@@ -15,15 +15,19 @@ export const createInMemoryRateLimitDatabase = (): RateLimitDatabase => {
       cost = 1,
       now = Date.now()
     }) {
+      const durationSeconds = Math.floor(windowMs / 1000)
       const current = rows.get(key)
       if (!current || current.lastRequest <= now) {
         rows.set(key, { count: cost, lastRequest: now + windowMs })
-        return cost <= limit
-          ? { allowed: true, retryAfterSeconds: 0 }
-          : {
-              allowed: false,
-              retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000))
-            }
+        return {
+          allowed: cost <= limit,
+          retryAfterSeconds:
+            cost <= limit ? 0 : Math.max(1, Math.ceil(windowMs / 1000)),
+          limit,
+          remaining: limit - cost,
+          resetAt: Math.floor((now + windowMs) / 1000),
+          durationSeconds
+        }
       }
       if (current.count <= limit) current.count += cost
       const allowed = current.count <= limit
@@ -31,20 +35,36 @@ export const createInMemoryRateLimitDatabase = (): RateLimitDatabase => {
         allowed,
         retryAfterSeconds: allowed
           ? 0
-          : Math.max(1, Math.ceil((current.lastRequest - now) / 1000))
+          : Math.max(1, Math.ceil((current.lastRequest - now) / 1000)),
+        limit,
+        remaining: limit - current.count,
+        resetAt: Math.floor(current.lastRequest / 1000),
+        durationSeconds
       }
     },
-    async checkRateLimit({ key, limit, now = Date.now() }) {
+    async checkRateLimit({ key, limit, windowMs = 0, now = Date.now() }) {
+      const durationSeconds = Math.floor(windowMs / 1000)
       const current = rows.get(key)
       if (!current || current.lastRequest <= now) {
-        return { allowed: true, retryAfterSeconds: 0 }
+        return {
+          allowed: true,
+          retryAfterSeconds: 0,
+          limit,
+          remaining: limit,
+          resetAt: Math.floor((now + windowMs) / 1000),
+          durationSeconds
+        }
       }
       const allowed = current.count < limit
       return {
         allowed,
         retryAfterSeconds: allowed
           ? 0
-          : Math.max(1, Math.ceil((current.lastRequest - now) / 1000))
+          : Math.max(1, Math.ceil((current.lastRequest - now) / 1000)),
+        limit,
+        remaining: limit - current.count,
+        resetAt: Math.floor(current.lastRequest / 1000),
+        durationSeconds
       }
     },
     async deleteRateLimits({ keyPrefix, before, limit }) {

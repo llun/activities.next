@@ -207,7 +207,13 @@ const prepareRecordPayload = async ({
     throw new PdsValidationError('Record must be a plain object')
   }
 
-  const normalized = withRangeErrorAsInvalid(() => normalizeRecordToLex(record))
+  // A missing `$type` is filled in from the collection, as the reference's
+  // prepare does; a different one is refused.
+  const withType =
+    record.$type === undefined ? { ...record, $type: collection } : record
+  const normalized = withRangeErrorAsInvalid(() =>
+    normalizeRecordToLex(withType)
+  )
   if (!isPlainObject(normalized)) {
     throw new PdsValidationError('Record must be a plain object')
   }
@@ -215,7 +221,7 @@ const prepareRecordPayload = async ({
 
   if (lexRecord.$type !== collection) {
     throw new PdsValidationError(
-      `Invalid record $type: expected ${collection}, got ${String(lexRecord.$type)}`
+      `Invalid $type: expected ${collection}, got ${String(lexRecord.$type)}`
     )
   }
 

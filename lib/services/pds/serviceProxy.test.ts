@@ -538,21 +538,27 @@ describe('PDS service proxy', () => {
     }
   })
 
-  it('answers a non-JSON upstream body as an inert download', async () => {
-    const { token } = await signIn('proxy-non-json')
-    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
-      answer('<script>alert(1)</script>', {
-        headers: { 'content-type': 'text/html' }
-      })
-    )
-    const res = await proxy('app.bsky.feed.getTimeline', { token })
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('application/octet-stream')
-    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(res.headers.get('content-security-policy')).toContain(
-      "default-src 'none'"
-    )
-  })
+  it.each([
+    ['html', 'text/html'],
+    ['multiple-types', 'text/html, application/vnd.api+json']
+  ])(
+    'answers a non-JSON upstream body with %s as an inert download',
+    async (name, contentType) => {
+      const { token } = await signIn(`proxy-non-json-${name}`)
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer('<script>alert(1)</script>', {
+          headers: { 'content-type': contentType }
+        })
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('application/octet-stream')
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(res.headers.get('content-security-policy')).toContain(
+        "default-src 'none'"
+      )
+    }
+  )
 
   describe('app.bsky.feed.getFeed', () => {
     const generator = plcDid('feedgenerator')
@@ -1756,7 +1762,14 @@ describe('PDS service proxy', () => {
     const { did, token } = await signIn('proxy-rate-limit')
     const consume = vi
       .spyOn(database, 'consumeRateLimit')
-      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 42 })
+      .mockResolvedValueOnce({
+        allowed: false,
+        retryAfterSeconds: 42,
+        limit: 0,
+        remaining: 0,
+        resetAt: 0,
+        durationSeconds: 0
+      })
     const res = await proxy('app.bsky.actor.getProfile', { token })
     expect(res.status).toBe(429)
     expect(res.headers.get('retry-after')).toBe('42')
@@ -1776,7 +1789,11 @@ describe('PDS service proxy', () => {
     const { token } = await signIn('proxy-limit-first')
     vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({
       allowed: false,
-      retryAfterSeconds: 9
+      retryAfterSeconds: 9,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
     })
     const res = await proxy('app.bsky.feed.sendInteractions', {
       method: 'POST',
@@ -1785,6 +1802,40 @@ describe('PDS service proxy', () => {
     })
     expect(res.status).toBe(429)
     expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it('carries the limiter’s RateLimit headers on success and on the 429', async () => {
+    const { token } = await signIn('proxy-rate-headers')
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(answer({ ok: true }))
+    const ok = await proxy('app.bsky.feed.getTimeline', { token })
+    expect(ok.status).toBe(200)
+    expect(ok.headers.get('RateLimit-Limit')).toBe(String(PDS_PROXY_RATE_LIMIT))
+    expect(ok.headers.get('RateLimit-Remaining')).toBe(
+      String(PDS_PROXY_RATE_LIMIT - 1)
+    )
+    expect(ok.headers.get('RateLimit-Policy')).toBe(
+      `${PDS_PROXY_RATE_LIMIT};w=300`
+    )
+
+    vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSeconds: 12,
+      limit: PDS_PROXY_RATE_LIMIT,
+      remaining: -1,
+      resetAt: 123,
+      durationSeconds: 300
+    })
+    const limited = await proxy('app.bsky.feed.getTimeline', { token })
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('Retry-After')).toBe('12')
+    expect(limited.headers.get('RateLimit-Limit')).toBe(
+      String(PDS_PROXY_RATE_LIMIT)
+    )
+    expect(limited.headers.get('RateLimit-Remaining')).toBe('0')
+    expect(limited.headers.get('RateLimit-Reset')).toBe('123')
+    expect(limited.headers.get('RateLimit-Policy')).toBe(
+      `${PDS_PROXY_RATE_LIMIT};w=300`
+    )
   })
 
   it('passes back a 204 or 304 without a body, and answers 502 for a status a response cannot carry', async () => {
@@ -1832,16 +1883,17 @@ describe('PDS service proxy', () => {
 
     it('answers listRecords and describeRepo of another server’s repo locally', async () => {
       const { token } = await signIn('proxy-repo-list')
-      for (const [nsid, query] of [
+      for (const [nsid, query, error] of [
         [
           'com.atproto.repo.listRecords',
-          `?repo=${foreign}&collection=app.bsky.graph.list`
+          `?repo=${foreign}&collection=app.bsky.graph.list`,
+          'InvalidRequest'
         ],
-        ['com.atproto.repo.describeRepo', `?repo=${foreign}`]
+        ['com.atproto.repo.describeRepo', `?repo=${foreign}`, 'RepoNotFound']
       ]) {
         const res = await read(nsid, query, token)
         expect(res.status).toBe(400)
-        expect((await res.json()).error).toBe('RepoNotFound')
+        expect((await res.json()).error).toBe(error)
       }
       expect(safeRemoteFetch).not.toHaveBeenCalled()
     })
@@ -1926,7 +1978,11 @@ describe('PDS service proxy', () => {
       const { token } = await signIn('proxy-repo-limit')
       vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({
         allowed: false,
-        retryAfterSeconds: 5
+        retryAfterSeconds: 5,
+        limit: 0,
+        remaining: 0,
+        resetAt: 0,
+        durationSeconds: 0
       })
       const lookups = vi.spyOn(database, 'getPdsRepo')
       const res = await read(
@@ -2221,7 +2277,7 @@ describe('PDS service proxy', () => {
         }
       })
 
-      const errBody = '{"feed":[  ]}'
+      const errBody = '{"error":"InternalServerError","message":"Unavailable"}'
       vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
         answer(errBody, {
           statusCode: 500,
@@ -2232,7 +2288,8 @@ describe('PDS service proxy', () => {
         })
       )
       const non200 = await proxy('app.bsky.feed.getTimeline', { token })
-      expect(non200.status).toBe(500)
+      // The reference's pipethrough answers an upstream 500 as 502.
+      expect(non200.status).toBe(502)
       expect(await non200.text()).toBe(errBody)
       expect(non200.headers.get('atproto-upstream-lag')).toBeNull()
 
@@ -2266,6 +2323,74 @@ describe('PDS service proxy', () => {
       expect(nonJson.status).toBe(200)
       expect(await nonJson.text()).toBe(rawBody)
       expect(nonJson.headers.get('atproto-upstream-lag')).toBeNull()
+    })
+
+    it('forwards Retry-After and +json content types', async () => {
+      const { token } = await signIn('proxy-forwarded-headers')
+      const body = '{"error":"RateLimitExceeded"}'
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(body, {
+          statusCode: 429,
+          headers: {
+            'content-type': 'application/vnd.api+json',
+            'retry-after': '30'
+          }
+        })
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(429)
+      expect(res.headers.get('Retry-After')).toBe('30')
+      expect(res.headers.get('Content-Type')).toBe('application/vnd.api+json')
+      expect(await res.text()).toBe(body)
+    })
+
+    it('forwards Retry-After from an outside service', async () => {
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(
+          { error: 'RateLimitExceeded' },
+          {
+            statusCode: 429,
+            headers: { 'retry-after': '30', 'atproto-repo-rev': '3abc' }
+          }
+        )
+      )
+      const nsid = 'app.bsky.feed.getFeedSkeleton'
+      const res = await forwardPdsXrpc({
+        req: new NextRequest(`https://pds.${TEST_DOMAIN}/xrpc/${nsid}`),
+        origin: 'https://generator.example',
+        nsid,
+        method: 'GET',
+        search: '',
+        outside: true,
+        isHead: false
+      })
+      expect(res.status).toBe(429)
+      expect(res.headers.get('Retry-After')).toBe('30')
+      expect(res.headers.get('Atproto-Repo-Rev')).toBeNull()
+    })
+
+    it('returns an XRPC UpstreamFailure for an upstream 500 without an error name', async () => {
+      const { token } = await signIn('proxy-unnamed-error')
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer({ message: 'Upstream failed' }, { statusCode: 500 })
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({
+        error: 'UpstreamFailure',
+        message: 'Upstream failed'
+      })
+    })
+
+    it('preserves a 503 from an upstream service', async () => {
+      const { token } = await signIn('proxy-upstream-overloaded')
+      const body = { error: 'ServiceUnavailable', message: 'Try again' }
+      vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+        answer(body, { statusCode: 503 })
+      )
+      const res = await proxy('app.bsky.feed.getTimeline', { token })
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual(body)
     })
 
     it('does not invoke patchResponse when atproto-repo-rev is absent', async () => {

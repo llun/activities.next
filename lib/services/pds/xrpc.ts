@@ -13,7 +13,7 @@ export const XRPC_CORS_ALLOW_METHODS = 'GET, POST, HEAD, OPTIONS'
 export const XRPC_CORS_ALLOW_HEADERS =
   'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
 export const XRPC_CORS_EXPOSE_HEADERS =
-  'content-type, content-length, content-disposition, retry-after, atproto-content-labelers'
+  'content-type, content-length, content-disposition, retry-after, atproto-content-labelers, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy'
 
 export const XRPC_CAR_CONTENT_TYPE = 'application/vnd.ipld.car'
 export const XRPC_BLOB_CSP = "default-src 'none'; sandbox"
@@ -251,7 +251,8 @@ export const xrpcMethodNotAllowedResponse = (
 
 export const xrpcRateLimitExceededResponse = (
   retryAfterSeconds: number,
-  isHead = false
+  isHead = false,
+  status?: XrpcRateLimitStatus
 ): Response =>
   xrpcErrorResponse({
     error: 'RateLimitExceeded',
@@ -259,9 +260,106 @@ export const xrpcRateLimitExceededResponse = (
     status: 429,
     isHead,
     headers: {
-      'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds)))
+      'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))),
+      ...(isReportableRateLimit(status) ? rateLimitHeaderRecord(status) : {})
     }
   })
+
+/** The `RateLimit-*` headers the reference's xrpc-server limiter sets. */
+export type XrpcRateLimitStatus = {
+  limit: number
+  remaining: number
+  resetAt: number
+  durationSeconds: number
+  // False for shared, anonymous-fallback, domain-wide or account-wide buckets
+  // that are not keyed to the caller: enforced, but never published in headers.
+  reportable?: boolean
+}
+
+const isReportableRateLimit = (
+  status: XrpcRateLimitStatus | undefined
+): status is XrpcRateLimitStatus =>
+  Boolean(status && status.reportable !== false)
+
+/** Keep the tighter of two reportable rate-limit statuses. */
+export const pickTighterXrpcRateLimit = (
+  current: XrpcRateLimitStatus | undefined,
+  next: XrpcRateLimitStatus | undefined
+): XrpcRateLimitStatus | undefined => {
+  if (!isReportableRateLimit(next)) return current
+  if (!isReportableRateLimit(current)) return next
+  return next.remaining <= current.remaining ? next : current
+}
+
+const rateLimitHeaderRecord = (
+  status: XrpcRateLimitStatus
+): Record<string, string> => ({
+  'RateLimit-Limit': String(status.limit),
+  'RateLimit-Remaining': String(Math.max(0, status.remaining)),
+  'RateLimit-Reset': String(status.resetAt),
+  'RateLimit-Policy': `${status.limit};w=${status.durationSeconds}`
+})
+
+/** Keep the refusing bucket or the bucket with the fewest points left. */
+export const withXrpcRateLimitHeaders = (
+  response: Response,
+  status: XrpcRateLimitStatus | undefined
+): Response => {
+  if (!isReportableRateLimit(status)) return response
+  if (response.status === 429) return response
+  const remaining = response.headers.get('RateLimit-Remaining')
+  if (remaining !== null && Number(remaining) <= status.remaining) {
+    return response
+  }
+  for (const [name, value] of Object.entries(rateLimitHeaderRecord(status))) {
+    response.headers.set(name, value)
+  }
+  return response
+}
+
+const PDS_HEALTH_CACHE_TTL_MS = 2_000
+let pdsHealthInFlight: Promise<boolean> | null = null
+let pdsHealthCached: { ok: boolean; expiresAt: number } | null = null
+
+/** Test helper: clears the cached `/xrpc/_health` database probe state. */
+export const resetPdsHealthProbeForTests = (): void => {
+  pdsHealthInFlight = null
+  pdsHealthCached = null
+}
+
+/**
+ * Coalesces concurrent `/xrpc/_health` database probes and caches both success
+ * and failure for 2 seconds, logging at most one error per failed window.
+ */
+export const checkPdsHealthDatabase = async (
+  probe: () => Promise<void>
+): Promise<boolean> => {
+  if (pdsHealthCached && Date.now() < pdsHealthCached.expiresAt) {
+    return pdsHealthCached.ok
+  }
+  if (!pdsHealthInFlight) {
+    pdsHealthInFlight = (async () => {
+      let ok = false
+      try {
+        await probe()
+        ok = true
+      } catch (error) {
+        logger.error({
+          message: 'PDS health database check failed',
+          err: toLoggableError(error)
+        })
+      }
+      pdsHealthCached = {
+        ok,
+        expiresAt: Date.now() + PDS_HEALTH_CACHE_TTL_MS
+      }
+      return ok
+    })().finally(() => {
+      pdsHealthInFlight = null
+    })
+  }
+  return pdsHealthInFlight
+}
 
 export const xrpcErrorFromThrown = (
   error: unknown,

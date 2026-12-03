@@ -2,12 +2,13 @@ import { isValidNsid } from '@atproto/syntax'
 import { NextRequest } from 'next/server'
 
 import { getPdsConfig } from '@/lib/config/blueskyPds'
-import { getDatabase } from '@/lib/database'
+import { checkDatabaseConnection, getDatabase } from '@/lib/database'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import {
   getPdsDomainForRequest,
   withXrpcHsts,
   xrpcInvalidPathResponse,
+  xrpcJsonResponse,
   xrpcMethodNotAllowedResponse,
   xrpcMethodNotImplementedResponse,
   xrpcNotFoundResponse,
@@ -17,6 +18,7 @@ import {
   getPdsXrpcDispatchEntry,
   isPdsXrpcCategoryEnabled
 } from '@/lib/services/pds/dispatch'
+import { checkPdsHealthDatabase } from '@/lib/services/pds/xrpc'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const dynamic = 'force-dynamic'
@@ -42,6 +44,18 @@ const handleGetOrHeadInner = async (
   const nsid = getSingleNsid(segments)
   if (!nsid) {
     return xrpcInvalidPathResponse(isHead)
+  }
+
+  // The reference's basic-routes answers this outside the XRPC dispatch.
+  if (nsid === '_health') {
+    const version = process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown'
+    if (await checkPdsHealthDatabase(checkDatabaseConnection)) {
+      return xrpcJsonResponse({ version }, { isHead })
+    }
+    return xrpcJsonResponse(
+      { version, error: 'Service Unavailable' },
+      { status: 503, isHead }
+    )
   }
 
   const entry = getPdsXrpcDispatchEntry('GET', nsid)

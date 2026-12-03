@@ -25,6 +25,9 @@ import {
   xrpcInternalErrorResponse
 } from './serviceProxy'
 import {
+  type XrpcRateLimitStatus,
+  pickTighterXrpcRateLimit,
+  withXrpcRateLimitHeaders,
   xrpcEmptyResponse,
   xrpcErrorFromThrown,
   xrpcErrorResponse,
@@ -83,8 +86,16 @@ export const withSession = async (
     if (rateLimited) {
       const limit = await consumePdsProxyRateLimit(database, session.did)
       if (!limit.allowed) {
-        return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+        return xrpcRateLimitExceededResponse(
+          limit.retryAfterSeconds,
+          isHead,
+          limit
+        )
       }
+      const response = await run(database, session).catch((error: unknown) =>
+        xrpcErrorFromThrown(error, isHead)
+      )
+      return withXrpcRateLimitHeaders(response, limit)
     }
     return await run(database, session)
   } catch (error) {
@@ -260,25 +271,36 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
 }) => {
   const database = getDatabase()
   if (!database) return xrpcInternalErrorResponse(isHead)
+  let rateLimit: XrpcRateLimitStatus | undefined
+  const respond = (response: Response) =>
+    withXrpcRateLimitHeaders(response, rateLimit)
   try {
     const limit = await checkPdsSyncRateLimit(database, req, 'repo')
     if (!limit.allowed) {
-      return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, isHead)
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        isHead,
+        limit
+      )
     }
+    rateLimit = pickTighterXrpcRateLimit(rateLimit, limit)
     const handle = searchParamsOf(req).get('handle')?.trim().toLowerCase()
     if (!handle || !isValidHandle(handle)) {
-      return invalidRequest('Invalid handle', isHead)
+      return respond(invalidRequest('Invalid handle', isHead))
     }
 
     const answer = await getHostedHandleAnswer(database, handle)
-    if (answer?.did) return xrpcJsonResponse({ did: answer.did }, { isHead })
+    if (answer?.did)
+      return respond(xrpcJsonResponse({ did: answer.did }, { isHead }))
     if (answer) {
-      return xrpcErrorResponse({
-        error: 'HandleNotFound',
-        message: 'Unable to resolve handle',
-        status: 400,
-        isHead
-      })
+      return respond(
+        xrpcErrorResponse({
+          error: 'HandleNotFound',
+          message: 'Unable to resolve handle',
+          status: 400,
+          isHead
+        })
+      )
     }
 
     // A signed-in app spends its account's budget, as its other AppView
@@ -293,20 +315,27 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
       ? await consumePdsProxyRateLimit(database, sessionDid)
       : await consumePdsResolveHandleForwardLimit(database, req)
     if (!forward.allowed) {
-      return xrpcRateLimitExceededResponse(forward.retryAfterSeconds, isHead)
+      return xrpcRateLimitExceededResponse(
+        forward.retryAfterSeconds,
+        isHead,
+        forward
+      )
     }
-    return await forwardPdsXrpc({
-      req,
-      origin: getPdsAppViewService().origin,
-      nsid: 'com.atproto.identity.resolveHandle',
-      method: 'GET',
-      search: `?${new URLSearchParams({ handle })}`,
-      outside: false,
-      appHeaders: false,
-      isHead
-    })
+    rateLimit = pickTighterXrpcRateLimit(rateLimit, forward)
+    return respond(
+      await forwardPdsXrpc({
+        req,
+        origin: getPdsAppViewService().origin,
+        nsid: 'com.atproto.identity.resolveHandle',
+        method: 'GET',
+        search: `?${new URLSearchParams({ handle })}`,
+        outside: false,
+        appHeaders: false,
+        isHead
+      })
+    )
   } catch (error) {
-    return xrpcErrorFromThrown(error, isHead)
+    return respond(xrpcErrorFromThrown(error, isHead))
   }
 }
 

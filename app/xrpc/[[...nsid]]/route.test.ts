@@ -19,10 +19,12 @@ import path from 'node:path'
 import { getConfig } from '@/lib/config'
 import { MediaStorageType } from '@/lib/config/mediaStorage'
 import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
-import { getDatabase } from '@/lib/database'
+import { checkDatabaseConnection, getDatabase } from '@/lib/database'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { deleteServerSetting } from '@/lib/database/testing/fixtures'
 import type { Database } from '@/lib/database/types'
+import { invalidateDomainIdentityCache } from '@/lib/services/domains/domainIdentity'
 import {
   SERVED_DOMAIN_REFRESH_MS,
   refreshServedDomains,
@@ -34,20 +36,27 @@ import {
   PDS_GET_REPO_RATE_LIMIT,
   PDS_PUBLIC_READ_RATE_LIMIT,
   PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
+  PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   XRPC_VARY_HEADER,
   createPdsRecord,
   createPdsRepo,
   getPdsRepoCar,
   uploadPdsBlob
 } from '@/lib/services/pds'
+import { resetPdsHealthProbeForTests } from '@/lib/services/pds/xrpc'
+import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { MOCK_SECRET_PHASES } from '@/lib/stub/actor'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { createRecordingTracerProvider } from '@/lib/testing/recordingTracer'
 import { STRICT_TRANSPORT_SECURITY_HEADER } from '@/lib/utils/http-headers/hsts'
+import { logger } from '@/lib/utils/logger'
 
 import { DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT } from './route'
 
-vi.mock('@/lib/database', () => ({ getDatabase: vi.fn() }))
+vi.mock('@/lib/database', () => ({
+  checkDatabaseConnection: vi.fn(),
+  getDatabase: vi.fn()
+}))
 
 const DOMAIN_A = TEST_DOMAIN
 const PDS_HOST_A = `pds.${DOMAIN_A}`
@@ -66,6 +75,7 @@ const PDS_ENV = JSON.stringify({
       `bobpds@${DOMAIN_A}`,
       `deactpds@${DOMAIN_A}`,
       `tdpds@${DOMAIN_A}`,
+      `deletedpds@${DOMAIN_A}`,
       `oldhandle@${DOMAIN_A}`
     ]
   },
@@ -909,9 +919,11 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect(await res.json()).toEqual({
         did: `did:web:${PDS_HOST_A}`,
         availableUserDomains: [],
-        inviteCodeRequired: true
+        inviteCodeRequired: true,
+        blobUploadLimit: 50 * 1024 * 1024,
+        links: {},
+        contact: {}
       })
-      expect(getDatabase).not.toHaveBeenCalled()
     })
 
     it('answers HEAD without a body', async () => {
@@ -919,6 +931,210 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect(res.status).toBe(200)
       expect(res.body).toBeNull()
       expect(Number(res.headers.get('Content-Length'))).toBeGreaterThan(0)
+    })
+
+    it('carries links, contact and the upload limit from the server settings', async () => {
+      await database.setServerSettings([
+        { key: 'instance.contactEmail', value: 'admin@example.test' },
+        { key: 'policies.privacyPolicy', value: '# Privacy' },
+        { key: 'policies.termsOfService', value: '# Terms' }
+      ])
+      invalidateServerSettingsCache()
+      try {
+        const res = await callGet('com.atproto.server.describeServer')
+        expect(await res.json()).toMatchObject({
+          blobUploadLimit: 50 * 1024 * 1024,
+          links: {
+            privacyPolicy: `https://${DOMAIN_A}/privacy-policy`,
+            termsOfService: `https://${DOMAIN_A}/terms-of-service`
+          },
+          contact: { email: 'admin@example.test' }
+        })
+      } finally {
+        for (const key of [
+          'instance.contactEmail',
+          'policies.privacyPolicy',
+          'policies.termsOfService'
+        ]) {
+          await deleteServerSetting(testDb.db, { key })
+        }
+        invalidateServerSettingsCache()
+      }
+    })
+
+    it('uses the served domain identity overrides when set, and server settings when not', async () => {
+      await database.setServerSettings([
+        { key: 'instance.contactEmail', value: 'server@example.test' },
+        { key: 'policies.termsOfService', value: '# Server Terms' }
+      ])
+      await database.updateServedDomain({
+        domain: DOMAIN_B,
+        contactEmail: 'domain-b@second.test',
+        privacyPolicy: '# Domain B Privacy'
+      })
+      setServedDomainsForTests([DOMAIN_B])
+      invalidateServerSettingsCache()
+      invalidateDomainIdentityCache()
+      try {
+        const resB = await callGet('com.atproto.server.describeServer', {
+          host: PDS_HOST_B
+        })
+        expect(resB.status).toBe(200)
+        expect(await resB.json()).toMatchObject({
+          did: `did:web:${PDS_HOST_B}`,
+          links: {
+            privacyPolicy: `https://${DOMAIN_B}/privacy-policy`,
+            termsOfService: `https://${DOMAIN_B}/terms-of-service`
+          },
+          contact: { email: 'domain-b@second.test' }
+        })
+
+        // Primary domain without overrides gets the server's settings only.
+        const resA = await callGet('com.atproto.server.describeServer', {
+          host: PDS_HOST_A
+        })
+        expect(resA.status).toBe(200)
+        expect(await resA.json()).toMatchObject({
+          did: `did:web:${PDS_HOST_A}`,
+          links: {
+            termsOfService: `https://${DOMAIN_A}/terms-of-service`
+          },
+          contact: { email: 'server@example.test' }
+        })
+        expect(
+          (await (await callGet('com.atproto.server.describeServer')).json())
+            .links.privacyPolicy
+        ).toBeUndefined()
+      } finally {
+        await database.updateServedDomain({
+          domain: DOMAIN_B,
+          contactEmail: null,
+          privacyPolicy: null
+        })
+        for (const key of [
+          'instance.contactEmail',
+          'policies.termsOfService'
+        ]) {
+          await deleteServerSetting(testDb.db, { key })
+        }
+        invalidateServerSettingsCache()
+        invalidateDomainIdentityCache()
+      }
+    })
+  })
+
+  describe('GET /xrpc/_health', () => {
+    beforeEach(() => {
+      resetPdsHealthProbeForTests()
+      vi.mocked(checkDatabaseConnection).mockReset()
+      vi.mocked(checkDatabaseConnection).mockResolvedValue(undefined)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      resetPdsHealthProbeForTests()
+    })
+
+    it('answers the build version', async () => {
+      const res = await callGet('_health')
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        version: process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown'
+      })
+    })
+
+    it('answers 503 with the version when the database probe fails', async () => {
+      vi.mocked(checkDatabaseConnection).mockRejectedValueOnce(
+        new Error('database offline')
+      )
+      const res = await callGet('_health')
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual({
+        version: process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown',
+        error: 'Service Unavailable'
+      })
+    })
+
+    it('coalesces concurrent probes, caches results for 2s, and probes again after 2s', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+
+      let resolveProbe!: () => void
+      vi.mocked(checkDatabaseConnection).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveProbe = resolve
+          })
+      )
+
+      const firstBurst = Promise.all(
+        Array.from({ length: 10 }, () => callGet('_health'))
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(checkDatabaseConnection).toHaveBeenCalledTimes(1)
+      resolveProbe()
+      const firstResponses = await firstBurst
+      expect(firstResponses.every((res) => res.status === 200)).toBe(true)
+
+      // Second burst within 2s reuses the cached result.
+      vi.advanceTimersByTime(1_999)
+      const secondBurst = await Promise.all(
+        Array.from({ length: 5 }, () => callGet('_health'))
+      )
+      expect(secondBurst.every((res) => res.status === 200)).toBe(true)
+      expect(checkDatabaseConnection).toHaveBeenCalledTimes(1)
+
+      // After 2s it probes again.
+      vi.advanceTimersByTime(1)
+      const afterWindow = await callGet('_health')
+      expect(afterWindow.status).toBe(200)
+      expect(checkDatabaseConnection).toHaveBeenCalledTimes(2)
+    })
+
+    it('caches failure for 2s and logs at most one error per failed window', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
+      try {
+        let rejectProbe!: (err: Error) => void
+        vi.mocked(checkDatabaseConnection).mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              rejectProbe = reject
+            })
+        )
+
+        const firstBurst = Promise.all(
+          Array.from({ length: 8 }, () => callGet('_health'))
+        )
+        await vi.advanceTimersByTimeAsync(0)
+        expect(checkDatabaseConnection).toHaveBeenCalledTimes(1)
+        rejectProbe(new Error('db down'))
+        const firstResponses = await firstBurst
+        expect(firstResponses.every((res) => res.status === 503)).toBe(true)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+
+        // Second burst within 2s reuses the cached 503 without probing or logging.
+        vi.advanceTimersByTime(1_500)
+        const cachedBurst = await Promise.all(
+          Array.from({ length: 5 }, () => callGet('_health'))
+        )
+        expect(cachedBurst.every((res) => res.status === 503)).toBe(true)
+        expect(checkDatabaseConnection).toHaveBeenCalledTimes(1)
+        expect(errorSpy).toHaveBeenCalledTimes(1)
+
+        // After 2s it probes again and logs a fresh failure once.
+        vi.advanceTimersByTime(500)
+        vi.mocked(checkDatabaseConnection).mockRejectedValueOnce(
+          new Error('still down')
+        )
+        const afterWindow = await callGet('_health')
+        expect(afterWindow.status).toBe(503)
+        expect(checkDatabaseConnection).toHaveBeenCalledTimes(2)
+        expect(errorSpy).toHaveBeenCalledTimes(2)
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
   })
 
@@ -1071,7 +1287,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
         }).toString()
       })
       expect(retiredListRecords.status).toBe(400)
-      expect((await retiredListRecords.json()).error).toBe('RepoNotFound')
+      expect((await retiredListRecords.json()).error).toBe('InvalidRequest')
 
       // Current handle resolves cleanly on all three endpoints.
       const currentDescribe = await callGet('com.atproto.repo.describeRepo', {
@@ -1413,6 +1629,16 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
           expect(
             Number(limited.headers.get('Retry-After'))
           ).toBeGreaterThanOrEqual(1)
+          expect(limited.headers.get('RateLimit-Limit')).toBe(
+            String(PDS_PUBLIC_READ_RATE_LIMIT)
+          )
+          expect(limited.headers.get('RateLimit-Remaining')).toBe('0')
+          expect(limited.headers.get('RateLimit-Policy')).toBe(
+            `${PDS_PUBLIC_READ_RATE_LIMIT};w=300`
+          )
+          expect(
+            Number(limited.headers.get('RateLimit-Reset'))
+          ).toBeGreaterThan(0)
           expect(await limited.json()).toEqual({
             error: 'RateLimitExceeded',
             message: 'Rate limit exceeded'
@@ -1435,12 +1661,22 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
         })
         expect(getRepo.status).toBe(200)
 
-        // Another client IP is unaffected.
+        // Another client IP is unaffected, and its answer carries the
+        // limiter's status.
         const otherClient = await callGet('com.atproto.sync.getLatestCommit', {
           query: `did=${encodeURIComponent(DID_A)}`,
           headers: { 'x-forwarded-for': '203.0.113.11' }
         })
         expect(otherClient.status).toBe(200)
+        expect(otherClient.headers.get('RateLimit-Limit')).toBe(
+          String(PDS_PUBLIC_READ_RATE_LIMIT)
+        )
+        expect(otherClient.headers.get('RateLimit-Remaining')).toBe(
+          String(PDS_PUBLIC_READ_RATE_LIMIT - 1)
+        )
+        expect(otherClient.headers.get('RateLimit-Policy')).toBe(
+          `${PDS_PUBLIC_READ_RATE_LIMIT};w=300`
+        )
 
         // getRepo has its own 6,000 per 5 minutes bucket.
         await fillBucket(
@@ -1468,12 +1704,45 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       }
     })
 
-    it('getLatestCommit returns the current commit CID and rev', async () => {
+    it('getLatestCommit returns the current commit CID and rev without RateLimit-* when no trusted client IP is configured', async () => {
       const res = await callGet('com.atproto.sync.getLatestCommit', {
         query: `did=${encodeURIComponent(DID_A)}`
       })
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual(latestCommitA)
+      for (const name of [
+        'RateLimit-Limit',
+        'RateLimit-Remaining',
+        'RateLimit-Reset',
+        'RateLimit-Policy'
+      ]) {
+        expect(res.headers.get(name)).toBeNull()
+      }
+
+      // Even when the shared anonymous bucket refuses with 429, Retry-After
+      // is kept and RateLimit-* is omitted.
+      try {
+        await database.consumeRateLimit({
+          key: `${APP_RATE_LIMIT_KEY_PREFIX}pds:sync:anonymous`,
+          keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+          limit: PDS_SYNC_ANONYMOUS_RATE_LIMIT,
+          windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
+          cost: PDS_SYNC_ANONYMOUS_RATE_LIMIT
+        })
+        const limited = await callGet('com.atproto.sync.getLatestCommit', {
+          query: `did=${encodeURIComponent(DID_A)}`
+        })
+        expect(limited.status).toBe(429)
+        expect(
+          Number(limited.headers.get('Retry-After'))
+        ).toBeGreaterThanOrEqual(1)
+        expect(limited.headers.get('RateLimit-Limit')).toBeNull()
+        expect(limited.headers.get('RateLimit-Remaining')).toBeNull()
+      } finally {
+        await database.deleteRateLimits({
+          keyPrefix: APP_RATE_LIMIT_KEY_PREFIX
+        })
+      }
     })
 
     it('getRepoStatus reports active, deactivated, and takendown statuses', async () => {
@@ -1621,12 +1890,12 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       expect(svgRes.headers.get('Content-Disposition')).toBe('attachment')
       expect(Buffer.from(await svgRes.arrayBuffer())).toEqual(svgBlobBytes)
 
-      // Missing blob -> 400 InvalidRequest
+      // No record in this repo references this CID.
       const missingRes = await callGet('com.atproto.sync.getBlob', {
         query: new URLSearchParams({ did: DID_A, cid: blobBCid }).toString()
       })
       expect(missingRes.status).toBe(400)
-      expect((await missingRes.json()).error).toBe('InvalidRequest')
+      expect((await missingRes.json()).error).toBe('BlobNotFound')
     })
 
     it('handles HEAD on CAR endpoints and getBlob without leaking streams', async () => {
@@ -1707,12 +1976,6 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
             rkey: postBRkey
           }).toString()
         }),
-        callGet('com.atproto.repo.listRecords', {
-          query: new URLSearchParams({
-            repo: DID_B,
-            collection: 'app.bsky.feed.post'
-          }).toString()
-        }),
         callGet('com.atproto.sync.getRepo', {
           query: `did=${encodeURIComponent(DID_B)}`
         }),
@@ -1745,6 +2008,14 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
         expect(res.status).toBe(400)
         expect((await res.json()).error).toBe('RepoNotFound')
       }
+      const list = await callGet('com.atproto.repo.listRecords', {
+        query: new URLSearchParams({
+          repo: DID_B,
+          collection: 'app.bsky.feed.post'
+        }).toString()
+      })
+      expect(list.status).toBe(400)
+      expect((await list.json()).error).toBe('InvalidRequest')
 
       // Meanwhile, DID_B IS visible on its own PDS hostname (PDS_HOST_B)
       const onOwnHost = await callGet('com.atproto.repo.describeRepo', {
@@ -1757,6 +2028,31 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
   })
 
   describe('deactivated and takendown repos', () => {
+    it('answers RepoNotFound for a deleted repo tombstone', async () => {
+      const username = 'deletedpds'
+      const did = 'did:web:deleted.pds.test'
+      await database.createAccount({
+        email: `${username}@${DOMAIN_A}`,
+        username,
+        domain: DOMAIN_A,
+        passwordHash: TEST_PASSWORD_HASH,
+        privateKey: 'priv-deleted',
+        publicKey: 'pub-deleted'
+      })
+      await createPdsRepo(database, {
+        did,
+        actorId: `https://${DOMAIN_A}/users/${username}`,
+        domain: DOMAIN_A,
+        signingKey: keyA
+      })
+      await database.updatePdsRepoStatus({ did, status: 'deleted' })
+      const response = await callGet('com.atproto.sync.getRepo', {
+        query: new URLSearchParams({ did }).toString()
+      })
+      expect(response.status).toBe(400)
+      expect((await response.json()).error).toBe('RepoNotFound')
+    })
+
     it.each([
       { did: DID_DEACTIVATED, expectedError: 'RepoDeactivated' },
       { did: DID_TAKENDOWN, expectedError: 'RepoTakendown' }
@@ -1772,12 +2068,6 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
               repo: did,
               collection: 'app.bsky.feed.post',
               rkey: 'any000001'
-            }).toString()
-          }),
-          callGet('com.atproto.repo.listRecords', {
-            query: new URLSearchParams({
-              repo: did,
-              collection: 'app.bsky.feed.post'
             }).toString()
           }),
           callGet('com.atproto.sync.getRepo', {
@@ -1809,6 +2099,14 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
           expect(res.status).toBe(400)
           expect((await res.json()).error).toBe(expectedError)
         }
+        const list = await callGet('com.atproto.repo.listRecords', {
+          query: new URLSearchParams({
+            repo: did,
+            collection: 'app.bsky.feed.post'
+          }).toString()
+        })
+        expect(list.status).toBe(400)
+        expect((await list.json()).error).toBe('InvalidRequest')
       }
     )
   })
@@ -1977,9 +2275,14 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
 
     it('maps unexpected errors to 500 InternalServerError without leaking details', async () => {
       const brokenDb = {
-        consumeRateLimit: vi
-          .fn()
-          .mockResolvedValue({ allowed: true, retryAfterSeconds: 0 }),
+        consumeRateLimit: vi.fn().mockResolvedValue({
+          allowed: true,
+          retryAfterSeconds: 0,
+          limit: 0,
+          remaining: 0,
+          resetAt: 0,
+          durationSeconds: 0
+        }),
         getPdsRepo: vi
           .fn()
           .mockRejectedValue(

@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 import memoize from 'lodash/memoize'
 
 import { getConfig } from '@/lib/config'
@@ -55,4 +55,8 @@ export const getKysely = (): Kysely<DB> => {
 
 export const getDatabase = (): Database | null => {
   return getDatabaseInstance()?.database ?? null
+}
+
+export const checkDatabaseConnection = async (): Promise<void> => {
+  await sql`select 1`.execute(getKysely())
 }

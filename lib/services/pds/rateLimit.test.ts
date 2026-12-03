@@ -336,9 +336,14 @@ describe('consumePdsServiceAuthClientLimit', () => {
     delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADER
     resetTrustProxyIpHeadersConfigCacheForTests()
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
-    const consumeRateLimit = vi
-      .fn()
-      .mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
+    const consumeRateLimit = vi.fn().mockResolvedValue({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
+    })
     const database = { consumeRateLimit } as unknown as Database
     const req = new NextRequest(
       'https://pds.example/xrpc/com.atproto.repo.uploadBlob'
@@ -387,9 +392,14 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
   })
 
   it('keys both on the client IP the gateway passes, without trusted proxy headers', async () => {
-    const consumeRateLimit = vi
-      .fn()
-      .mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
+    const consumeRateLimit = vi.fn().mockResolvedValue({
+      allowed: true,
+      retryAfterSeconds: 0,
+      limit: 0,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 0
+    })
     const database = { consumeRateLimit } as unknown as Database
     const keysFor = async (ip: string) => {
       consumeRateLimit.mockClear()
