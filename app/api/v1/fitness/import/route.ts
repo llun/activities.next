@@ -8,7 +8,10 @@ import {
   saveFitnessFile
 } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
-import { ImportLockTimeoutError } from '@/lib/services/fitness-files/importLock'
+import {
+  ACTOR_IMPORT_BUSY_MESSAGE,
+  ImportLockTimeoutError
+} from '@/lib/services/fitness-files/importLock'
 import { FitnessFileSchema } from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getQueue } from '@/lib/services/queue'
@@ -158,10 +161,7 @@ export const POST = traceApiRoute(
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: {
-            error:
-              'Another import is updating your activities. Try again in a moment.'
-          },
+          data: { error: ACTOR_IMPORT_BUSY_MESSAGE },
           responseStatusCode: 409
         })
       }

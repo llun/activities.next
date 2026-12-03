@@ -41,6 +41,7 @@ import {
 } from '@/lib/components/ui/dialog'
 import { Progress } from '@/lib/components/ui/progress'
 import { formatInteger } from '@/lib/fitness/calendar/format'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 interface FitnessFileItem {
@@ -327,9 +328,13 @@ export function FitnessFileManagement({
                   ? getFileStatusLink(fitnessFile.actorId, fitnessFile.statusId)
                   : null
                 const importFailed = fitnessFile.importStatus === 'failed'
-                const retryBatchId = importFailed
-                  ? fitnessFile.importBatchId
-                  : undefined
+                // A recording refused as one its post already has is never
+                // retried, so it offers no retry.
+                const retryBatchId =
+                  importFailed &&
+                  fitnessFile.importError !== DUPLICATE_RECORDING_IMPORT_ERROR
+                    ? fitnessFile.importBatchId
+                    : undefined
                 const retryQueued = Boolean(
                   retryBatchId && queuedBatchIds.has(retryBatchId)
                 )

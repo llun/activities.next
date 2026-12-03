@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
 import {
+  ACTOR_IMPORT_BUSY_MESSAGE,
+  ImportLockTimeoutError
+} from '@/lib/services/fitness-files/importLock'
+import {
   isRetriableFitnessFile,
   retryFitnessImportBatch
 } from '@/lib/services/fitness-files/retryImports'
@@ -494,7 +498,18 @@ export const POST = traceApiRoute(
           retried
         }
       })
-    } catch {
+    } catch (error) {
+      // Only with an inline queue: a matching retry runs here, under the
+      // actor's import lock, and another import held it for the whole wait.
+      // The retried files are back as they were, so the retry can be resent.
+      if (error instanceof ImportLockTimeoutError) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { error: ACTOR_IMPORT_BUSY_MESSAGE },
+          responseStatusCode: 409
+        })
+      }
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,

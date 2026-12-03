@@ -18,6 +18,10 @@ export const DEFAULT_POLL_INTERVAL_MS = 250
  * the whole wait. A class rather than a message match, so a caller can answer
  * "someone else is importing" differently from a real fault.
  */
+/** What an import route answers (409) when the actor's import lock stayed busy. */
+export const ACTOR_IMPORT_BUSY_MESSAGE =
+  'Another import is updating your activities. Try again in a moment.'
+
 export class ImportLockTimeoutError extends Error {
   constructor(lockKey: string) {
     super(`Timed out acquiring import lock: ${lockKey}`)

@@ -3,6 +3,10 @@ import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
 } from '@/lib/jobs/names'
+import {
+  ACTOR_IMPORT_BUSY_MESSAGE,
+  ImportLockTimeoutError
+} from '@/lib/services/fitness-files/importLock'
 import { getQueue } from '@/lib/services/queue'
 
 import { GET, POST } from './route'
@@ -920,6 +924,46 @@ describe('fitness import batch route', () => {
         stravaActivityId: '99'
       }
     })
+  })
+
+  it('answers 409 when an inline matching retry cannot get the lock', async () => {
+    db.getFitnessFilesByBatchId.mockResolvedValue([
+      {
+        id: 'file-1',
+        actorId: 'https://llun.test/users/llun',
+        fileName: 'failed.fit',
+        fileType: 'fit',
+        path: 'fitness/failed.fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1024,
+        importStatus: 'failed',
+        importError: 'parse failed',
+        processingStatus: 'pending',
+        createdAt: 1,
+        updatedAt: 1
+      }
+    ])
+    mockPublish.mockRejectedValueOnce(
+      new ImportLockTimeoutError('fitness-import:actor')
+    )
+
+    const response = await POST(
+      {
+        headers: new Headers(),
+        json: async () => ({ visibility: 'private', matchExistingPosts: true })
+      } as unknown as Parameters<typeof POST>[0],
+      { params: Promise.resolve({ batchId: 'batch-1' }) }
+    )
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({
+      error: ACTOR_IMPORT_BUSY_MESSAGE
+    })
+    expect(db.updateFitnessFileImportStatus).toHaveBeenCalledWith(
+      'file-1',
+      'failed',
+      'parse failed'
+    )
   })
 
   it('restores failed state when retry queue publish fails', async () => {
