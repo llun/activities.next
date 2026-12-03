@@ -34,6 +34,7 @@ import {
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
+  CREATE_LOCK_MS,
   changeHostedBlueskyHandle,
   createHostedBlueskyAccount,
   deactivateHostedBlueskyAccount,
@@ -53,6 +54,7 @@ import { decodePdsEvent } from './events'
 import { createPdsSigningKey, encryptPdsSigningKey } from './keys'
 import { withPdsRepoLock } from './lock'
 import {
+  PLC_DIRECTORY_TIMEOUT_MS,
   PlcDirectoryError,
   type PlcSignedOperation,
   cidForOperation,
@@ -229,6 +231,16 @@ const okResponse = (url: string, body = '', statusCode = 200) => ({
 type Submission = { url: string; operation: PlcSignedOperation }
 
 const DIRECTORY = 'https://plc.directory'
+// The local create after the two PLC calls.
+const CREATE_LOCAL_ALLOWANCE_MS = 30_000
+
+describe('CREATE_LOCK_MS', () => {
+  it('covers two worst-case PLC calls and the local create', () => {
+    expect(CREATE_LOCK_MS).toBeGreaterThanOrEqual(
+      2 * (2 * PLC_DIRECTORY_TIMEOUT_MS) + CREATE_LOCAL_ALLOWANCE_MS
+    )
+  })
+})
 
 describe('hosted Bluesky accounts', () => {
   const testDb = createTestDatabase()
