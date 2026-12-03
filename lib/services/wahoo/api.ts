@@ -50,6 +50,7 @@ export type WahooWorkout = z.infer<typeof WahooWorkoutSchema>
 const tokenRequest = async (body: URLSearchParams) => {
   const response = await safeRemoteFetch({
     url: `${API_BASE}/oauth/token`,
+    reuseConnections: true,
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
@@ -100,6 +101,7 @@ const refreshWahooToken = (settings: FitnessSettings) => {
 const requestWithToken = async (accessToken: string, path: string) => {
   const response = await safeRemoteFetch({
     url: `${API_BASE}${path}`,
+    reuseConnections: true,
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/json'

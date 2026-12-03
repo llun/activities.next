@@ -63,10 +63,14 @@ describe('getWebfingerSelf redirects', () => {
   }
 
   beforeEach(() => {
+    // A name's resolution arms a deadline; the mocked name servers answer at
+    // once, so it is cleared before it could fire.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.mocked(canFederateWithDomain).mockReset().mockResolvedValue(true)
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 

@@ -552,6 +552,10 @@ describe('fetchLinkPreview', () => {
           signal: expect.any(AbortSignal)
         })
       )
+      // The page is one a user linked: never a shared connection.
+      expect(mockedFetch).toHaveBeenCalledWith(
+        expect.not.objectContaining({ reuseConnections: true })
+      )
       expect(result.fromCache).toBe(false)
       expect(result.timedOut).toBe(false)
       expect(result.record?.fetchStatus).toBe('completed')

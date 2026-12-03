@@ -98,6 +98,7 @@ export const createGeminiEmbeddingProvider = (
         try {
           response = await fetcher({
             url,
+            reuseConnections: true,
             method: 'POST',
             headers,
             body: JSON.stringify({ requests }),

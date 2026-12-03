@@ -183,6 +183,14 @@ describe('checkDomainReachability', () => {
     ],
     [
       'dns',
+      new SafeRemoteFetchError(
+        'Remote host name did not resolve in time',
+        'ERR_UNSAFE_REMOTE_URL'
+      ),
+      ['failed', 'skipped', 'skipped']
+    ],
+    [
+      'dns',
       Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
       ['failed', 'skipped', 'skipped']
     ],

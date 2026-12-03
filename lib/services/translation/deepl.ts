@@ -41,6 +41,7 @@ export const createDeepLProvider = (
     try {
       response = await safeRemoteFetch({
         url: `${baseUrl}/v2/languages?type=${type}`,
+        reuseConnections: true,
         method: 'GET',
         headers: { Authorization: authHeader },
         timeoutInMilliseconds: REQUEST_TIMEOUT_MS,
@@ -81,6 +82,7 @@ export const createDeepLProvider = (
       try {
         response = await safeRemoteFetch({
           url: `${baseUrl}/v2/translate`,
+          reuseConnections: true,
           method: 'POST',
           headers: {
             Authorization: authHeader,

@@ -49,6 +49,7 @@ export const createGeminiProvider = (
       try {
         response = await safeRemoteFetch({
           url,
+          reuseConnections: true,
           method: 'POST',
           headers: {
             'x-goog-api-key': config.apiKey,

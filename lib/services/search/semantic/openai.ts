@@ -73,6 +73,7 @@ export const createOpenAIEmbeddingProvider = (
         try {
           response = await fetcher({
             url,
+            reuseConnections: true,
             method: 'POST',
             headers,
             body: JSON.stringify({

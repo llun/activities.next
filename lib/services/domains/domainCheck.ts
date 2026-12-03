@@ -149,7 +149,10 @@ export const checkDomainReachability = async ({
     })
   } catch (error) {
     const { code, message } = readErrorCode(error)
-    if (DNS_CODES.has(code) || /Unable to resolve remote host/.test(message)) {
+    if (
+      DNS_CODES.has(code) ||
+      /Unable to resolve remote host|did not resolve in time/.test(message)
+    ) {
       return {
         passed: false,
         reason: 'dns',

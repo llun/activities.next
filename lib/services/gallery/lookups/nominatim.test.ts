@@ -1,3 +1,5 @@
+import { onTestFinished } from 'vitest'
+
 import { getConfig } from '@/lib/config'
 import { DEFAULT_NOMINATIM_ENDPOINT } from '@/lib/config/gallery'
 
@@ -94,6 +96,9 @@ describe('nominatim client', () => {
   })
 
   it('sends the User-Agent, language and the contact email', async () => {
+    // The frozen clock keeps the connect timeout exact, since resolve time comes out of it.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    onTestFinished(() => clock.mockRestore())
     const { client, requests } = setup({ email: 'ops@example.com' })
 
     await client.reverseGeocode(RAW)

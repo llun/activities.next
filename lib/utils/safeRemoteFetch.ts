@@ -1,5 +1,7 @@
 import got, { Headers, Method, OptionsInit } from 'got'
-import { lookup } from 'node:dns/promises'
+import { Resolver, getServers } from 'node:dns/promises'
+import http from 'node:http'
+import https from 'node:https'
 import net from 'node:net'
 import { PassThrough, type Readable } from 'node:stream'
 
@@ -12,6 +14,14 @@ import {
 
 export const DEFAULT_SAFE_REMOTE_FETCH_MAX_BODY_BYTES = 2 * 1024 * 1024
 export const DEFAULT_SAFE_REMOTE_FETCH_MAX_REDIRECTS = 3
+// How long a name may take to resolve when the caller gives no deadline.
+export const DEFAULT_RESOLVE_HOST_TIMEOUT_MS = 5_000
+// Once A has answered with addresses, how long AAAA gets.
+export const RESOLVE_SECOND_FAMILY_GRACE_MS = 250
+// The largest delay `setTimeout` and the resolver accept (2^31 - 1 ms).
+const MAX_TIMER_MS = 2_147_483_647
+// Opted-in requests' fixed lookups, kept per checked address set.
+const SHARED_FIXED_DNS_LOOKUP_LIMIT = 256
 
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
 const SENSITIVE_REDIRECT_HEADERS = new Set([
@@ -72,6 +82,8 @@ export type SafeRemoteFetchTransportRequest = {
   readTimeoutInMilliseconds: number
   resolvedAddress: ResolvedRemoteAddress
   resolvedAddresses: ResolvedRemoteAddress[]
+  /** See `SafeRemoteFetchOptions.reuseConnections`. */
+  reuseConnections: boolean
   signal?: AbortSignal
   url: URL
 }
@@ -112,6 +124,15 @@ export type SafeRemoteFetchOptions = {
   method?: SafeRemoteFetchMethod
   onBodyTooLarge?: 'fail' | 'truncate'
   readTimeoutInMilliseconds?: number
+  /**
+   * Share keep-alive connections and HTTP/2 sessions with other requests
+   * (default `false`). Only for a fixed, instance-wide host no account
+   * chooses (a configured provider or service): by default each request gets
+   * its own connection, closed after the response, so nothing one account's
+   * request opened to a host a user chose carries over to another's. A hop
+   * onto another host, and every one after it, never reuses a connection.
+   */
+  reuseConnections?: boolean
   signal?: AbortSignal
   timeoutInMilliseconds?: number
   url: string
@@ -129,7 +150,10 @@ export type SafeRemoteFetch = (
   options: SafeRemoteFetchOptions
 ) => Promise<SafeRemoteFetchResult>
 
-type ResolveHost = (hostname: string) => Promise<ResolvedRemoteAddress[]>
+type ResolveHost = (
+  hostname: string,
+  options: { signal?: AbortSignal; timeoutInMilliseconds: number }
+) => Promise<ResolvedRemoteAddress[]>
 
 export class SafeRemoteFetchError extends Error {
   code: string
@@ -268,33 +292,141 @@ const assertAllowedProtocol = (url: URL, allowPrivateNetwork: boolean) => {
   )
 }
 
-const defaultResolveHost: ResolveHost = async (hostname) => {
-  const normalizedHostname = normalizeHostname(hostname)
-  const ipVersion = net.isIP(normalizedHostname)
+// The resolver's codes for a name that has no address records.
+const NO_RECORD_CODES = new Set(['ENOTFOUND', 'ENODATA'])
+
+// A name that did not resolve, coded as `dns.lookup`'s errors are, so the
+// retry and delivery rules that read those codes still apply.
+const createResolveError = (
+  code: 'ENOTFOUND' | 'EAI_AGAIN',
+  message: string
+): NodeJS.ErrnoException => Object.assign(new Error(message), { code })
+
+/**
+ * Resolves `hostname` by asking the name servers directly, A and AAAA in
+ * parallel, and gives up at the deadline. Not `dns.lookup`: that runs, with no
+ * time limit, on the thread pool file reads and password hashes share, so a
+ * slow name server a remote host points at would hold them all up. It reads
+ * neither the hosts file nor the search domains, so `localhost` is answered
+ * here; whether loopback may be called is still the address policy's call.
+ * Trailing dots are dropped first (`localhost.` is `localhost`). Once A
+ * answers with addresses AAAA gets `RESOLVE_SECOND_FAMILY_GRACE_MS` and is
+ * then cancelled; an AAAA answer starts no grace, so A has until the deadline
+ * and an IPv4-only server is never pinned to IPv6 because A was a little
+ * slower. `signal` cancels the lot.
+ * A name the name servers do not resolve throws as `dns.lookup` did, so
+ * callers keep retrying a passing DNS outage: `ENOTFOUND` for a name with no
+ * records, `EAI_AGAIN` for any other failure, a deadline passed included
+ * ('Remote host name did not resolve in time').
+ */
+export const resolveHostWithDeadline = async (
+  hostname: string,
+  {
+    signal,
+    timeoutInMilliseconds = DEFAULT_RESOLVE_HOST_TIMEOUT_MS
+  }: { signal?: AbortSignal; timeoutInMilliseconds?: number } = {}
+): Promise<ResolvedRemoteAddress[]> => {
+  throwIfAborted(signal)
+  const name = normalizeHostname(hostname).replace(/\.+$/, '')
+  if (!name) {
+    throw createResolveError('ENOTFOUND', 'Unable to resolve remote host')
+  }
+  const ipVersion = net.isIP(name)
   if (ipVersion === 4 || ipVersion === 6) {
-    return [{ address: normalizedHostname, family: ipVersion }]
+    return [{ address: name, family: ipVersion }]
+  }
+  if (name === 'localhost' || name.endsWith('.localhost')) {
+    return [
+      { address: '127.0.0.1', family: 4 },
+      { address: '::1', family: 6 }
+    ]
   }
 
-  const addresses = await lookup(normalizedHostname, {
-    all: true,
-    verbatim: true
+  // `Resolver` and `setTimeout` take only an integer up to 2^31 - 1.
+  const timeout = Math.min(
+    Math.max(Math.ceil(timeoutInMilliseconds) || 1, 1),
+    MAX_TIMER_MS
+  )
+  // The resolver's own timeout is per name server: split the deadline across
+  // them, so a silent first one leaves time to ask the next.
+  const resolver = new Resolver({
+    timeout: Math.max(
+      1,
+      Math.floor(timeout / Math.max(getServers().length, 1))
+    ),
+    tries: 1
   })
-  return addresses.map(({ address, family }) => ({
-    address,
-    family: family as 4 | 6
-  }))
+  const cancel = () => resolver.cancel()
+  let timedOut = false
+  const deadline = setTimeout(() => {
+    timedOut = true
+    cancel()
+  }, timeout)
+  let grace: ReturnType<typeof setTimeout> | undefined
+  // Only A starts it: see above.
+  const startGrace = (answer: string[]) => {
+    if (answer.length > 0) {
+      grace ??= setTimeout(cancel, RESOLVE_SECOND_FAMILY_GRACE_MS)
+    }
+    return answer
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
+  const [v4, v6] = await Promise.allSettled([
+    resolver.resolve4(name).then(startGrace),
+    resolver.resolve6(name)
+  ]).finally(() => {
+    clearTimeout(deadline)
+    clearTimeout(grace)
+    signal?.removeEventListener('abort', cancel)
+  })
+  throwIfAborted(signal)
+  const addresses: ResolvedRemoteAddress[] = [
+    ...(v4.status === 'fulfilled'
+      ? v4.value.map((address) => ({ address, family: 4 as const }))
+      : []),
+    ...(v6.status === 'fulfilled'
+      ? v6.value.map((address) => ({ address, family: 6 as const }))
+      : [])
+  ]
+  if (addresses.length > 0) return addresses
+  if (timedOut) {
+    throw createResolveError(
+      'EAI_AGAIN',
+      'Remote host name did not resolve in time'
+    )
+  }
+  const failures = [v4, v6].flatMap((result) =>
+    result.status === 'rejected' ? [result.reason] : []
+  )
+  if (failures.length > 0) {
+    const noRecords = failures.every((reason) =>
+      NO_RECORD_CODES.has((reason as NodeJS.ErrnoException)?.code ?? '')
+    )
+    throw createResolveError(
+      noRecords ? 'ENOTFOUND' : 'EAI_AGAIN',
+      'Unable to resolve remote host'
+    )
+  }
+  return addresses
 }
 
 const resolveSafeAddresses = async ({
   allowPrivateNetwork,
   resolveHost,
+  signal,
+  timeoutInMilliseconds,
   url
 }: {
   allowPrivateNetwork: boolean
   resolveHost: ResolveHost
+  signal?: AbortSignal
+  timeoutInMilliseconds: number
   url: URL
 }) => {
-  const addresses = await resolveHost(url.hostname)
+  const addresses = await resolveHost(url.hostname, {
+    ...(signal ? { signal } : {}),
+    timeoutInMilliseconds
+  })
   if (addresses.length === 0) {
     throw createUnsafeUrlError('Unable to resolve remote host')
   }
@@ -384,6 +516,32 @@ export const createFixedDnsLookup = (
     )(null, resolvedAddress.address, resolvedAddress.family)
   }) as OptionsInit['dnsLookup']
 
+const sharedFixedDnsLookups = new Map<string, OptionsInit['dnsLookup']>()
+
+// got keys an HTTP/2 session on the lookup function, so an opted-in request
+// reuses one lookup per checked address set (in order), or every request
+// would open a session of its own. That sharing is HTTP/2's: an opted-in host
+// that answers over HTTP/1.1 uses got's shared keep-alive agent, pooled by
+// host and port. The limit caps the cached lookups, not the sessions; the
+// oldest is dropped past it.
+const getSharedFixedDnsLookup = (
+  resolvedAddresses: ResolvedRemoteAddress[]
+) => {
+  const key = resolvedAddresses
+    .map(({ address, family }) => `${family}:${address}`)
+    .join(',')
+  let lookup = sharedFixedDnsLookups.get(key)
+  if (!lookup) {
+    lookup = createFixedDnsLookup(resolvedAddresses)
+    sharedFixedDnsLookups.set(key, lookup)
+    if (sharedFixedDnsLookups.size > SHARED_FIXED_DNS_LOOKUP_LIMIT) {
+      const oldest = sharedFixedDnsLookups.keys().next().value
+      if (oldest !== undefined) sharedFixedDnsLookups.delete(oldest)
+    }
+  }
+  return lookup
+}
+
 const gotTransport: SafeRemoteFetchTransport = async ({
   body,
   bodyBytes,
@@ -392,6 +550,7 @@ const gotTransport: SafeRemoteFetchTransport = async ({
   method,
   readTimeoutInMilliseconds,
   resolvedAddresses,
+  reuseConnections,
   signal,
   url
 }) =>
@@ -403,10 +562,24 @@ const gotTransport: SafeRemoteFetchTransport = async ({
 
     const options: OptionsInit = {
       body: bodyBytes ? Buffer.from(bodyBytes) : body,
-      dnsLookup: createFixedDnsLookup(resolvedAddresses),
+      dnsLookup: reuseConnections
+        ? getSharedFixedDnsLookup(resolvedAddresses)
+        : createFixedDnsLookup(resolvedAddresses),
       followRedirect: false,
       headers,
-      http2: true,
+      ...(reuseConnections
+        ? // got's shared keep-alive agents and HTTP/2 sessions.
+          { http2: true }
+        : // HTTP/1.1 only: http2-wrapper keeps one global session cache.
+          // An agent of its own without keep-alive closes the connection
+          // after the response, and keeps no TLS session to resume.
+          {
+            agent: {
+              http: new http.Agent({ keepAlive: false }),
+              https: new https.Agent({ keepAlive: false, maxCachedSessions: 0 })
+            },
+            http2: false
+          }),
       method,
       retry: RETRY_DISABLED,
       throwHttpErrors: false,
@@ -675,7 +848,7 @@ const getDynamicHeadersToStrip = ({
 
 export const createSafeRemoteFetch = ({
   allowPrivateNetwork = false,
-  resolveHost = defaultResolveHost,
+  resolveHost = resolveHostWithDeadline,
   transport = gotTransport
 }: {
   allowPrivateNetwork?: boolean
@@ -693,6 +866,7 @@ export const createSafeRemoteFetch = ({
     method = 'GET',
     onBodyTooLarge = 'fail',
     readTimeoutInMilliseconds,
+    reuseConnections = false,
     signal,
     timeoutInMilliseconds = 10000,
     url
@@ -710,6 +884,9 @@ export const createSafeRemoteFetch = ({
     let previousUrl: URL | undefined
     let shouldStripDynamicBodyHeaders = false
     let shouldStripDynamicSensitiveHeaders = false
+    // A hop onto another host, and every one after it, never reuses a
+    // connection: the redirect, not the caller, chose that host.
+    let hopReusesConnections = reuseConnections
     let redirectCount = 0
     const connectTimeout = connectTimeoutInMilliseconds ?? timeoutInMilliseconds
     const readTimeout = readTimeoutInMilliseconds ?? timeoutInMilliseconds
@@ -735,13 +912,23 @@ export const createSafeRemoteFetch = ({
         previousUrl,
         url: currentUrl
       })
+      const resolveStartedAt = performance.now()
       const resolvedAddresses = await awaitWithAbort(
         resolveSafeAddresses({
           allowPrivateNetwork,
           resolveHost,
+          ...(signal ? { signal } : {}),
+          // A name gets the time a connection would.
+          timeoutInMilliseconds: connectTimeout,
           url: currentUrl
         }),
         signal
+      )
+      // The time the name took comes out of the hop's connect budget, so a
+      // hop still costs at most connect + read.
+      const hopConnectTimeout = Math.max(
+        1,
+        Math.round(connectTimeout - (performance.now() - resolveStartedAt))
       )
       const firstResolvedAddress = resolvedAddresses[0]
       if (!firstResolvedAddress) {
@@ -751,12 +938,13 @@ export const createSafeRemoteFetch = ({
         transport({
           body: currentBody,
           bodyBytes: currentBodyBytes,
-          connectTimeoutInMilliseconds: connectTimeout,
+          connectTimeoutInMilliseconds: hopConnectTimeout,
           headers: requestHeaders,
           method: currentMethod,
           readTimeoutInMilliseconds: readTimeout,
           resolvedAddress: firstResolvedAddress,
           resolvedAddresses,
+          reuseConnections: hopReusesConnections,
           ...(signal ? { signal } : {}),
           url: currentUrl
         }),
@@ -811,6 +999,7 @@ export const createSafeRemoteFetch = ({
         throw createCrossHostRedirectError()
       }
       throwIfAborted(signal)
+      if (isCrossHostRedirect) hopReusesConnections = false
       previousUrl = currentUrl
       currentUrl = redirectUrl
       redirectCount += 1

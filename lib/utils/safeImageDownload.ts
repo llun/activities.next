@@ -1,11 +1,12 @@
 import got from 'got'
-import { lookup } from 'node:dns/promises'
+import https from 'node:https'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 
 import {
   ResolvedRemoteAddress,
-  createFixedDnsLookup
+  createFixedDnsLookup,
+  resolveHostWithDeadline
 } from '@/lib/utils/safeRemoteFetch'
 import { isUnsafeAddress, normalizeHostname } from '@/lib/utils/unsafeAddress'
 
@@ -38,12 +39,14 @@ export const DEFAULT_SAFE_IMAGE_TIMEOUT_MS = 10_000
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
 
 export const isRestrictedDownloadHostname = (hostname: string) => {
+  // `localhost.` is `localhost`: a trailing dot only makes the name absolute.
+  const name = hostname.replace(/\.+$/, '')
   return (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal') ||
-    hostname.endsWith('.home.arpa')
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name.endsWith('.local') ||
+    name.endsWith('.internal') ||
+    name.endsWith('.home.arpa')
   )
 }
 
@@ -67,7 +70,8 @@ type SafeImageDownloadTarget = {
  * rather than letting the transport resolve the name a second time.
  */
 const resolveSafeImageDownloadTarget = async (
-  rawUrl: string
+  rawUrl: string,
+  signal?: AbortSignal
 ): Promise<SafeImageDownloadTarget | null> => {
   let url: URL
   try {
@@ -98,10 +102,14 @@ const resolveSafeImageDownloadTarget = async (
     }
   }
 
-  const resolvedAddresses = await lookup(hostname, {
-    all: true,
-    verbatim: true
-  }).catch(() => [])
+  // A name that does not resolve, in time or at all, is refused; an abort
+  // stays an abort.
+  const resolvedAddresses = await resolveHostWithDeadline(hostname, {
+    ...(signal ? { signal } : {})
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error
+    return []
+  })
 
   if (
     resolvedAddresses.length === 0 ||
@@ -112,13 +120,7 @@ const resolveSafeImageDownloadTarget = async (
     return null
   }
 
-  return {
-    addresses: resolvedAddresses.map(({ address, family }) => ({
-      address,
-      family: family as 4 | 6
-    })),
-    url
-  }
+  return { addresses: resolvedAddresses, url }
 }
 
 /**
@@ -153,6 +155,11 @@ const requestImage = (
 ): Promise<Response> =>
   new Promise((resolve, reject) => {
     const stream = got.stream(target.url.toString(), {
+      // A connection of its own, closed after the response: the host is one
+      // a remote actor or a user chose (see `reuseConnections`).
+      agent: {
+        https: new https.Agent({ keepAlive: false, maxCachedSessions: 0 })
+      },
       dnsLookup: createFixedDnsLookup(target.addresses),
       followRedirect: false,
       retry: { limit: 0 },
@@ -241,7 +248,7 @@ export const safeImageFetch = async (
   let target = rawUrl
 
   for (let hop = 0; hop <= MAX_SAFE_IMAGE_REDIRECTS; hop += 1) {
-    const safeTarget = await resolveSafeImageDownloadTarget(target)
+    const safeTarget = await resolveSafeImageDownloadTarget(target, signal)
     if (!safeTarget) return null
 
     const hopTimeout = AbortSignal.timeout(timeoutMs)

@@ -1,6 +1,9 @@
 /** @vitest-size medium */
+import { Resolver } from 'node:dns/promises'
 import { Readable } from 'node:stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { isAbortError } from '@/lib/utils/isAbortError'
 
 import {
   MAX_SAFE_IMAGE_REDIRECTS,
@@ -60,9 +63,25 @@ describe('isRestrictedDownloadHostname', () => {
       hostname: 'nas.home.arpa',
       expected: true
     },
+    ...[
+      'localhost.',
+      'x.localhost.',
+      'svc.internal.',
+      'host.local.',
+      'x.home.arpa.'
+    ].map((hostname) => ({
+      description: `rejects ${hostname} like its dotless form`,
+      hostname,
+      expected: true
+    })),
     {
       description: 'allows an ordinary public hostname',
       hostname: 'images.example.com',
+      expected: false
+    },
+    {
+      description: 'allows an ordinary public hostname with a trailing dot',
+      hostname: 'images.example.com.',
       expected: false
     }
   ])('$description', ({ hostname, expected }) => {
@@ -367,6 +386,55 @@ describe('safeImageFetch redirect handling', () => {
       )
     })
     expect(addresses).toEqual([{ address: '93.184.216.34', family: 4 }])
+  })
+
+  it('cancels name resolution at once when the caller aborts', async () => {
+    const pending: Array<() => void> = []
+    const stall = () =>
+      new Promise<string[]>((_resolve, reject) => {
+        pending.push(() =>
+          reject(Object.assign(new Error('cancelled'), { code: 'ECANCELLED' }))
+        )
+      })
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(stall)
+    vi.spyOn(Resolver.prototype, 'resolve6').mockImplementation(stall)
+    const cancel = vi
+      .spyOn(Resolver.prototype, 'cancel')
+      .mockImplementation(() => {
+        for (const reject of pending) reject()
+      })
+    const controller = new AbortController()
+
+    try {
+      const result = safeImageFetch('https://cdn.example/photo.jpg', {
+        signal: controller.signal
+      }).catch((error: unknown) => error)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(cancel).not.toHaveBeenCalled()
+
+      controller.abort()
+      expect(cancel).toHaveBeenCalledTimes(1)
+      // An abort, not the `null` a name that does not resolve gets.
+      expect(isAbortError(await result)).toBe(true)
+      expect(mockGotStream).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('never reuses a connection for another download', async () => {
+    mockGotStream.mockImplementationOnce(() => imageResponse())
+
+    await safeImageFetch('https://cdn.example/photo.jpg')
+
+    expect(mockGotStream.mock.calls[0][1]).toMatchObject({
+      agent: {
+        https: expect.objectContaining({
+          keepAlive: false,
+          options: expect.objectContaining({ maxCachedSessions: 0 })
+        })
+      }
+    })
   })
 
   it('returns a non-redirect response directly', async () => {

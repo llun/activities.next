@@ -99,6 +99,9 @@ const storedSubscription = {
 }
 
 beforeEach(() => {
+  // A name's resolution arms a deadline; the mocked name servers answer at
+  // once, so it is cleared before it could fire.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.clearAllMocks()
   mockDatabase = {
     createPushSubscription: vi.fn().mockResolvedValue(storedSubscription),
@@ -106,6 +109,10 @@ beforeEach(() => {
     deletePushSubscription: vi.fn().mockResolvedValue(undefined),
     getPushSubscriptionForActor: vi.fn().mockResolvedValue(storedSubscription)
   }
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('POST /api/v1/push/subscription', () => {

@@ -3,12 +3,23 @@ import fetchMock, { enableFetchMocks } from 'jest-fetch-mock'
 import { getConfig } from '@/lib/config'
 import { DEFAULT_SERVER_SETTINGS } from '@/lib/config/serverSettings'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
+import {
+  RESOLVE_SECOND_FAMILY_GRACE_MS,
+  safeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
 
 import { request } from './request'
 
 vi.mock('@/lib/services/serverSettings', () => ({
   getResolvedServerSettings: vi.fn()
 }))
+
+// Real, but watched: a request is to a URL a user may choose.
+vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/utils/safeRemoteFetch')>()
+  return { ...actual, safeRemoteFetch: vi.fn(actual.safeRemoteFetch) }
+})
 
 vi.mock('got', async () => {
   type GotMockOptions = {
@@ -100,6 +111,9 @@ describe('request utility', () => {
   })
 
   beforeEach(() => {
+    // Every request arms its name's resolution deadline; the mocked name
+    // servers answer at once, so it is cleared before it could fire.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fetchMock.resetMocks()
     mockGetConfig.mockReturnValue(defaultConfig)
     vi.mocked(getResolvedServerSettings).mockResolvedValue(
@@ -123,6 +137,10 @@ describe('request utility', () => {
       expect(fetchMock).toHaveBeenCalledWith(
         'https://example.com/api/test',
         expect.objectContaining({ method: 'GET' })
+      )
+      // Never a connection another account's request opened.
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.not.objectContaining({ reuseConnections: true })
       )
     })
 
@@ -597,7 +615,15 @@ describe('request utility', () => {
         await vi.advanceTimersByTimeAsync(delay)
       }
 
-      const scheduledDelays = setTimeoutSpy.mock.calls.map(([, delay]) => delay)
+      // Each attempt also arms its name's resolution deadline (the connect
+      // timeout) and, once A answers, the grace for AAAA.
+      const resolutionTimers = new Set([
+        DEFAULT_SERVER_SETTINGS.network.requestTimeoutMs,
+        RESOLVE_SECOND_FAMILY_GRACE_MS
+      ])
+      const scheduledDelays = setTimeoutSpy.mock.calls
+        .map(([, delay]) => delay)
+        .filter((delay) => !resolutionTimers.has(delay ?? 0))
       expect(scheduledDelays).toEqual([1100, 2100, 4100, 8100, 16100, 30000])
 
       await vi.advanceTimersByTimeAsync(30000)

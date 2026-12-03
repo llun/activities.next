@@ -27,6 +27,7 @@ export const appViewGet = async <T>(
 ): Promise<T> => {
   const result = await safeRemoteFetch({
     url: new URL(buildPath(nsid, params), BLUESKY_APPVIEW_URL).href,
+    reuseConnections: true,
     method: 'GET',
     headers: { Accept: 'application/json' },
     maxRedirects: 0,

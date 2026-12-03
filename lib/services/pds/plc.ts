@@ -360,6 +360,7 @@ const request = async ({
       method,
       maxRedirects: 0,
       maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
+      reuseConnections: true,
       timeoutInMilliseconds: options.timeoutMs ?? PLC_DIRECTORY_TIMEOUT_MS,
       ...(body !== undefined
         ? { headers: { 'content-type': 'application/json' }, body }

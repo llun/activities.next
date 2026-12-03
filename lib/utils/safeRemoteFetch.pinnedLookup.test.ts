@@ -10,10 +10,11 @@ import { createSafeRemoteFetch } from './safeRemoteFetch'
 
 // `safeRemoteFetch` resolves a hostname once, checks every answer, and pins the
 // result into the connection through `createFixedDnsLookup` so the transport
-// cannot resolve the name again (the DNS-rebinding race). The unit tests pin
-// that the lookup is handed to `got` with `http2: true`; this one drives the
-// real `safeRemoteFetch` against a real HTTP/2 TLS server and proves the
-// transport actually consults the pinned lookup.
+// cannot resolve the name again (the DNS-rebinding race). This drives the
+// real `safeRemoteFetch` against a real TLS server that speaks HTTP/2 and
+// HTTP/1.1, and proves the transport actually consults the pinned lookup on
+// both paths: a connection of its own over HTTP/1.1 by default, and one
+// shared HTTP/2 session with `reuseConnections`.
 //
 // The URL names `localhost`; the injected resolver pins 127.0.0.1, where the
 // server listens. The lookup handed to `got` is wrapped so the test can see it
@@ -37,21 +38,29 @@ vi.mock('@/lib/utils/unsafeAddress', async (importOriginal) => {
 
 // `got` is mocked globally; use the real one, accepting only the test-only
 // self-signed certificate. The `dnsLookup` the transport passes is wrapped so
-// the test can observe it, then delegated to unchanged.
+// the test can observe it, then delegated to unchanged. One wrapper per
+// lookup: got keys an HTTP/2 session on the lookup function.
 vi.mock('got', async () => {
   const actual = await vi.importActual<typeof import('got')>('got')
+  const observedLookups = new WeakMap<object, (...args: unknown[]) => void>()
+  const observe = (dnsLookup: (...args: unknown[]) => void) => {
+    let observed = observedLookups.get(dnsLookup)
+    if (!observed) {
+      observed = (...args: unknown[]) => {
+        lookupCalls.push(String(args[0]))
+        return dnsLookup(...args)
+      }
+      observedLookups.set(dnsLookup, observed)
+    }
+    return observed
+  }
   return {
     __esModule: true,
     default: {
       stream: (url: string, options: Record<string, unknown>) => {
         const dnsLookup = options.dnsLookup as
           ((...args: unknown[]) => void) | undefined
-        const observedLookup = dnsLookup
-          ? (...args: unknown[]) => {
-              lookupCalls.push(String(args[0]))
-              return dnsLookup(...args)
-            }
-          : undefined
+        const observedLookup = dnsLookup ? observe(dnsLookup) : undefined
         return actual.default.stream(url, {
           ...options,
           ...(observedLookup ? { dnsLookup: observedLookup } : {}),
@@ -62,26 +71,27 @@ vi.mock('got', async () => {
   }
 })
 
-describe('pinned DNS lookup over HTTP/2', () => {
+describe('pinned DNS lookup', () => {
   let server: http2.Http2SecureServer
   let port: number
-  const paths: string[] = []
+  let connections = 0
+  const requests: string[] = []
   const sessions = new Set<http2.ServerHttp2Session>()
 
   beforeAll(async () => {
-    server = http2.createSecureServer({ cert, key })
+    server = http2.createSecureServer({ allowHTTP1: true, cert, key })
+    server.on('secureConnection', () => {
+      connections += 1
+    })
     server.on('session', (session) => {
       sessions.add(session)
       session.once('close', () => sessions.delete(session))
     })
-    server.on(
-      'stream',
-      (stream: http2.ServerHttp2Stream, headers: http2.IncomingHttpHeaders) => {
-        paths.push(String(headers[':path']))
-        stream.respond({ ':status': 200, 'content-type': 'text/plain' })
-        stream.end('pinned')
-      }
-    )
+    server.on('request', (request, response) => {
+      requests.push(`${request.httpVersion} ${request.url}`)
+      response.writeHead(200, { 'content-type': 'text/plain' })
+      response.end('pinned')
+    })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     port = (server.address() as AddressInfo).port
   })
@@ -91,19 +101,54 @@ describe('pinned DNS lookup over HTTP/2', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   })
 
-  it('connects to the pinned address instead of resolving the name again', async () => {
-    const safeRemoteFetch = createSafeRemoteFetch({
-      resolveHost: async () => [{ address: '127.0.0.1', family: 4 }]
-    })
+  const safeRemoteFetch = createSafeRemoteFetch({
+    resolveHost: async () => [{ address: '127.0.0.1', family: 4 }]
+  })
 
-    const result = await safeRemoteFetch({
-      timeoutInMilliseconds: 5000,
-      url: `https://localhost:${port}/pinned`
-    })
+  it('connects to the pinned address over a connection of its own by default', async () => {
+    lookupCalls.length = 0
+    const before = connections
 
-    expect(result.statusCode).toBe(200)
-    expect(result.body).toBe('pinned')
-    expect(paths).toContain('/pinned')
+    for (const path of ['/own-1', '/own-2']) {
+      const result = await safeRemoteFetch({
+        timeoutInMilliseconds: 5000,
+        url: `https://localhost:${port}${path}`
+      })
+      expect(result.statusCode).toBe(200)
+      expect(result.body).toBe('pinned')
+    }
+
+    expect(requests).toEqual(
+      expect.arrayContaining(['1.1 /own-1', '1.1 /own-2'])
+    )
+    // One connection per request: the first was not kept for the second.
+    expect(connections - before).toBe(2)
+    expect(lookupCalls).toContain('localhost')
+  })
+
+  it('connects to the pinned address over one shared HTTP/2 session when it reuses connections', async () => {
+    lookupCalls.length = 0
+    const before = connections
+
+    for (const path of ['/pinned-1', '/pinned-2', '/pinned-3']) {
+      const result = await safeRemoteFetch({
+        reuseConnections: true,
+        timeoutInMilliseconds: 5000,
+        url: `https://localhost:${port}${path}`
+      })
+      expect(result.statusCode).toBe(200)
+      expect(result.body).toBe('pinned')
+    }
+
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        '2.0 /pinned-1',
+        '2.0 /pinned-2',
+        '2.0 /pinned-3'
+      ])
+    )
+    // The three requests shared one session.
+    expect(connections - before).toBe(1)
     // The HTTP/2 transport asked the pinned lookup for `localhost` instead of
     // resolving it itself.
     expect(lookupCalls).toContain('localhost')
