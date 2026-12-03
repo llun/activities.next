@@ -1496,8 +1496,8 @@ describe('safeRemoteFetch', () => {
     })
 
     it('keeps DNS pinning, timeouts, body cap, and redirect restrictions when allowPrivateNetwork is true', async () => {
-      // A frozen clock keeps the hop connect timeout exact.
-      vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+      // A frozen monotonic clock keeps the hop connect timeout exact.
+      vi.spyOn(performance, 'now').mockReturnValue(1_700_000_000_000)
       const privateAddress: ResolvedRemoteAddress = {
         address: '192.168.1.20',
         family: 4
@@ -1653,8 +1653,10 @@ describe('safeRemoteFetch name resolution', () => {
   })
 
   it('takes the time a name takes to resolve out of the hop connect timeout', async () => {
-    // Date is faked too, so the measured resolve time follows the clock.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    // The monotonic clock is faked too, so the measured resolve time follows it.
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance']
+    })
     vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(
       () =>
         new Promise<string[]>((resolve) =>
@@ -1679,12 +1681,14 @@ describe('safeRemoteFetch name resolution', () => {
   })
 
   it('floors the hop connect timeout at 1 ms when a name outlasts it', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance']
+    })
     const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
 
     const result = createSafeRemoteFetch({
       resolveHost: async () => {
-        vi.setSystemTime(Date.now() + 6000)
+        vi.advanceTimersByTime(6000)
         return [SAFE_ADDRESS]
       },
       transport
@@ -1696,6 +1700,29 @@ describe('safeRemoteFetch name resolution', () => {
     await expect(result).resolves.toMatchObject({ body: 'ok' })
     expect(transport.mock.calls[0]?.[0]).toMatchObject({
       connectTimeoutInMilliseconds: 1
+    })
+  })
+
+  it('keeps the hop connect timeout when the wall clock jumps back during the lookup', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_000)
+    const wall = Date.now()
+    const dateNow = vi.spyOn(Date, 'now').mockReturnValue(wall)
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    const result = createSafeRemoteFetch({
+      resolveHost: async () => {
+        dateNow.mockReturnValue(wall - 60_000)
+        return [SAFE_ADDRESS]
+      },
+      transport
+    })({
+      connectTimeoutInMilliseconds: 5_000,
+      url: 'https://slow.example/'
+    })
+
+    await expect(result).resolves.toMatchObject({ body: 'ok' })
+    expect(transport.mock.calls[0]?.[0]).toMatchObject({
+      connectTimeoutInMilliseconds: 5_000
     })
   })
 

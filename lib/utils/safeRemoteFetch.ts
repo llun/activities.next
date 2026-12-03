@@ -912,7 +912,7 @@ export const createSafeRemoteFetch = ({
         previousUrl,
         url: currentUrl
       })
-      const resolveStartedAt = Date.now()
+      const resolveStartedAt = performance.now()
       const resolvedAddresses = await awaitWithAbort(
         resolveSafeAddresses({
           allowPrivateNetwork,
@@ -928,7 +928,7 @@ export const createSafeRemoteFetch = ({
       // hop still costs at most connect + read.
       const hopConnectTimeout = Math.max(
         1,
-        connectTimeout - (Date.now() - resolveStartedAt)
+        Math.round(connectTimeout - (performance.now() - resolveStartedAt))
       )
       const firstResolvedAddress = resolvedAddresses[0]
       if (!firstResolvedAddress) {

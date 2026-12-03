@@ -18,8 +18,8 @@ import { PLC_DIRECTORY_MAX_BODY_BYTES, getPlcData } from './plc'
 // The app chooses these services, so each is held to far less than Bluesky's
 // own. A call carries and answers at most this much: the largest answer any
 // of them gives is a page of a subject's moderation history, and the largest
-// body a batch of feed feedback. The time is given once to resolve the name,
-// once to connect and once to read.
+// body a batch of feed feedback. Resolve and connect share one budget (the
+// name's time comes out of the connect timeout); the read gets its own.
 export const OUTSIDE_SERVICE_MAX_BODY_BYTES = 256 * 1024
 export const OUTSIDE_SERVICE_TIMEOUT_MS = 5_000
 
