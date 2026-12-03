@@ -695,9 +695,10 @@ export const createHostedBlueskyAccount = async ({
   return getHostedBlueskyAccountState({ database, actor })
 }
 
-// Covers a resume's directory read and the submit's timeout, and the local
-// create after them.
-const CREATE_LOCK_MS = 2 * PLC_DIRECTORY_TIMEOUT_MS + 30_000
+// Three sequential PLC calls on a resumed pending account (isRegistered,
+// submitPlcOperation, and isRegistered again on a definite refusal), each up
+// to twice its timeout, plus the local create.
+export const CREATE_LOCK_MS = 6 * PLC_DIRECTORY_TIMEOUT_MS + 30_000
 
 // A refusal the directory will repeat for the same operation (a 4xx): the
 // pending account can never be registered, so it is dropped. A timeout, a
