@@ -1,0 +1,27 @@
+docs/architecture.md
+  s_3c5ce75a7f4f0b::t_0d933c70d66d61 1550,1558,3360
+lib/services/profile-links/queueProfileLinkVerification.ts
+  s_3c5ce75a7f4f0b::t_a38e5d5e2068c9 17
+lib/services/profile-links/verifyProfileLink.ts
+  s_3c5ce75a7f4f0b::t_3e73fc2e69c8d3 10-11
+lib/utils/safeRemoteFetch.test.ts
+  s_3c5ce75a7f4f0b::t_885631bfcc6e30 1652-1677
+lib/utils/safeRemoteFetch.ts
+  s_3c5ce75a7f4f0b::t_c8abc10559f54e 915,927-932,941
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5a8ca1f10ced5e5737c6178cddff30ee5a505a53",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
