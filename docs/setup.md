@@ -542,7 +542,7 @@ The same script then repairs rows written before Bluesky replies and notificatio
 
 Run `yarn migrate` before the release starts (it adds `bluesky_record_tombstones`). A release running before the table exists fails to store new Bluesky posts (the next sync retries), and worse: every cross-post that Bluesky accepts is rolled back and marked failed although it is on Bluesky (recording it also clears the URI's tombstone), and deleting your own Bluesky post here fails after it was already deleted on Bluesky. Take a backup, read the dry run, then apply.
 
-Run `yarn migrate` before the release starts (it adds `pds_backlinks`; the previous release ignores the new table). A release running before the table exists answers `500` on every `putRecord` update, `deleteRecord`, `like`/`repost`/`follow` create, hosted-account deletion, moderation purge and tombstone sweep (each failure rolls back and leaves the repo intact).
+Run `yarn migrate` before the release starts (it adds `pds_backlinks`; the previous release ignores the new table). A release running before the table exists answers `500` on every `putRecord` update, `deleteRecord` and `like`/`repost`/`follow` create, on rejecting a pending account and on the tombstone sweep (those roll back and leave the repo as it was). Hosted-account deletion and actor deletion are worse: they publish the account's deletion, mark the repo deleted and remove its blob files before they reach the new table, so on such a release they stop half-done and a retry does not finish them. Do not delete accounts until the migration has run.
 
 ### Public Endpoint Protection
 
