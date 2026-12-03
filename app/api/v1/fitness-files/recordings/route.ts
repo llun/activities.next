@@ -61,7 +61,8 @@ const errorResponse = (
  * - `409` when another import held the actor's import lock for the whole wait.
  * - `200` with the new recording, as `GET /api/v1/fitness-files/by-status`
  *   lists it. It joins as a secondary recording: the post's primary, its map,
- *   text and visibility do not change, so nothing is federated.
+ *   text and visibility do not change, so nothing is federated. (A post left
+ *   with no primary, after its primary file was deleted, takes it as primary.)
  */
 export const POST = traceApiRoute(
   'addFitnessRecording',

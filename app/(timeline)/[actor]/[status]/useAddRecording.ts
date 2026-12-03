@@ -87,7 +87,7 @@ export const useAddRecording = ({
       setFitnessFiles((files) =>
         sortStatusFitnessFiles([
           ...files.filter((item) => item.id !== added.id),
-          { ...added, isPrimary: false }
+          added
         ])
       )
       setAddNotice(

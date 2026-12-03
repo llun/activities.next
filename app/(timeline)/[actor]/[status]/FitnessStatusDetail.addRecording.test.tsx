@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { type StatusFitnessFileItem, addFitnessRecording } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
@@ -10,8 +10,10 @@ import { createDeferred } from '@/lib/testing/deferred'
 
 import {
   buildFitnessFile,
+  getRecordingRow,
   mockGetFitnessFilesByStatus,
   notMe,
+  openRecordingPicker,
   renderDetail,
   resetFitnessStatusDetailMocks
 } from './FitnessStatusDetail.testUtils'
@@ -216,6 +218,26 @@ describe('FitnessStatusDetail "Add recording"', () => {
     // The post now has two recordings, so the device line becomes the picker.
     expect(
       await screen.findByRole('button', { name: /Forerunner 965/ })
+    ).toBeInTheDocument()
+  })
+
+  it('shows the recording as the server stored it', async () => {
+    // A post whose primary file was deleted takes the added one as primary.
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch({ isPrimary: false })])
+    mockAddFitnessRecording.mockResolvedValue(headUnit({ isPrimary: true }))
+    renderDetail()
+    await screen.findByRole('button', { name: 'Add recording' })
+
+    chooseFile()
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Edge 840 was added as another recording.'
+      )
+    )
+    const menu = await openRecordingPicker('Forerunner 965')
+    expect(
+      within(getRecordingRow(menu, 'Edge 840')).getByText('Primary')
     ).toBeInTheDocument()
   })
 

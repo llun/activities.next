@@ -266,7 +266,7 @@ describe('FitnessImport "Add to a matching post"', () => {
     })
   }
 
-  it('is unchecked by default, so every file makes a new post', async () => {
+  it('is unchecked by default, so no file joins an existing post', async () => {
     vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b1' } as never)
     vi.mocked(getFitnessImportBatch).mockResolvedValue({
       batchId: 'b1',

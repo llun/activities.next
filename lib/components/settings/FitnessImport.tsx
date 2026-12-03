@@ -431,7 +431,7 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                   className="text-xs text-muted-foreground"
                 >
                   Matches when the recordings overlap by 80% or more. Left
-                  unchecked, every file makes a new post.
+                  unchecked, no file joins a post you already have.
                 </p>
               </div>
             </div>

@@ -171,7 +171,8 @@ const discardUpload = async (database: Database, fitnessFileId: string) => {
  * file costs no storage; an accepted one is stored and merged by
  * `importFitnessFiles` with the post's recordings as its overlap context and
  * the post named as the one it must land on, so it joins as a secondary
- * recording (the post's primary, text and visibility stay as they are).
+ * recording (the post's primary, text and visibility stay as they are; a post
+ * left with no primary takes it as its primary).
  *
  * Call it under the actor's import lock: it is the same critical section as
  * the importers'.
