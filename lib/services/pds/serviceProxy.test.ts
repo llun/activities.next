@@ -1739,6 +1739,35 @@ describe('PDS service proxy', () => {
       }
     })
 
+    it('reports the lookup bucket’s RateLimit headers when it is tighter than the proxy bucket', async () => {
+      const { token } = await signIn('proxy-outside-headers')
+      const labeler = plcDid('labelerheaders')
+      answerByUrl({
+        [plcDataUrl(labeler)]: plcData(labeler, {
+          atproto_labeler: {
+            type: 'AtprotoLabeler',
+            endpoint: 'https://labeler-headers.example'
+          }
+        })
+      })
+      vi.spyOn(database, 'consumeRateLimit').mockImplementation(
+        async ({ key, limit, windowMs }) => ({
+          allowed: true,
+          retryAfterSeconds: 0,
+          limit,
+          remaining: key.includes('pds-outside-lookup:') ? 7 : limit - 1,
+          resetAt: 123,
+          durationSeconds: (windowMs ?? 0) / 1000
+        })
+      )
+      const res = await send(REPORT, token, `${labeler}#atproto_labeler`)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('RateLimit-Limit')).toBe(
+        String(PDS_OUTSIDE_LOOKUP_RATE_LIMIT)
+      )
+      expect(res.headers.get('RateLimit-Remaining')).toBe('7')
+    })
+
     it('does not look a service that could not be found up again straight away', async () => {
       const { token } = await signIn('proxy-outside-negative')
       const labeler = plcDid('missinglabeler')

@@ -60,6 +60,8 @@ import { resolvePdsRepoDidForDomain } from './reads'
 import { fetchAtprotoService } from './serviceAuth'
 import {
   XRPC_BLOB_CSP,
+  type XrpcRateLimitStatus,
+  pickTighterXrpcRateLimit,
   withXrpcRateLimitHeaders,
   xrpcErrorFromThrown,
   xrpcErrorResponse,
@@ -680,11 +682,39 @@ const resolveFeedGeneratorDid = async ({
   return did
 }
 
-// The proxy for a session whose budget is already spent for this call.
+// The proxy for a session whose budget is already spent for this call. The
+// status of the address lookup it spent, if any, rides out with the answer,
+// so the caller can report the tighter of the two buckets.
 const proxyForSession = async (
-  { req, pdsDomain, nsid, isHead }: PdsXrpcHandlerContext,
+  context: PdsXrpcHandlerContext,
   database: Database,
   session: PdsSession
+): Promise<{
+  response: Response
+  lookupStatus: XrpcRateLimitStatus | undefined
+}> => {
+  let lookupStatus: XrpcRateLimitStatus | undefined
+  const response = await runProxyForSession(
+    context,
+    database,
+    session,
+    async () => {
+      const status = await consumePdsOutsideLookupRateLimit(
+        database,
+        session.did
+      )
+      lookupStatus = status
+      return status
+    }
+  )
+  return { response, lookupStatus }
+}
+
+const runProxyForSession = async (
+  { req, pdsDomain, nsid, isHead }: PdsXrpcHandlerContext,
+  database: Database,
+  session: PdsSession,
+  spendLookup: () => Promise<PdsRateLimitResult>
 ): Promise<Response> => {
   const configured = getPdsProxyService(nsid)
   if (!configured) return xrpcMethodNotImplementedResponse(isHead)
@@ -696,7 +726,7 @@ const proxyForSession = async (
     configured,
     req.headers.get('atproto-proxy'),
     session.did,
-    () => consumePdsOutsideLookupRateLimit(database, session.did)
+    spendLookup
   )
   if (target === 'refused') {
     return invalidRequest(
@@ -826,10 +856,18 @@ export const handleServiceProxy: PdsXrpcHandler = async (context) => {
         limit
       )
     }
-    const response = await proxyForSession(context, database, session).catch(
-      (error: unknown) => xrpcErrorFromThrown(error, isHead)
+    const { response, lookupStatus } = await proxyForSession(
+      context,
+      database,
+      session
+    ).catch((error: unknown) => ({
+      response: xrpcErrorFromThrown(error, isHead),
+      lookupStatus: undefined
+    }))
+    return withXrpcRateLimitHeaders(
+      response,
+      pickTighterXrpcRateLimit(limit, lookupStatus)
     )
-    return withXrpcRateLimitHeaders(response, limit)
   } catch (error) {
     return xrpcErrorFromThrown(error, isHead)
   }
@@ -903,15 +941,27 @@ export const handleRepoReadXrpc: PdsXrpcHandler = async (context) => {
         limit
       )
     }
-    let response: Response
+    let result: {
+      response: Response
+      lookupStatus: XrpcRateLimitStatus | undefined
+    }
     try {
-      response = (await isHostedRepo(database, repo, pdsDomain.domain))
-        ? await handlePublicReadXrpc(context)
+      result = (await isHostedRepo(database, repo, pdsDomain.domain))
+        ? {
+            response: await handlePublicReadXrpc(context),
+            lookupStatus: undefined
+          }
         : await proxyForSession(context, database, session)
     } catch (error) {
-      response = xrpcErrorFromThrown(error, isHead)
+      result = {
+        response: xrpcErrorFromThrown(error, isHead),
+        lookupStatus: undefined
+      }
     }
-    return withXrpcRateLimitHeaders(response, limit)
+    return withXrpcRateLimitHeaders(
+      result.response,
+      pickTighterXrpcRateLimit(limit, result.lookupStatus)
+    )
   } catch (error) {
     return xrpcErrorFromThrown(error, isHead)
   }

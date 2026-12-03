@@ -374,11 +374,11 @@ export type PdsValidationStatus = 'valid' | 'unknown'
 
 /**
  * Checks a record an app writes before it reaches the repo: its `$type` is the
- * collection (a missing one is filled in from the collection), and, unless
- * `validate` is false, its rkey matches the collection's lexicon key and a
- * known collection matches its lexicon (else `InvalidRequest`). An unknown
- * collection passes as `unknown`, except with `validate: true`, which refuses
- * it.
+ * collection (a missing one is accepted here; `prepareRecordPayload` fills it
+ * in from the collection), and, unless `validate` is false, its rkey matches
+ * the collection's lexicon key and a known collection matches its lexicon
+ * (else `InvalidRequest`). An unknown collection passes as `unknown`, except
+ * with `validate: true`, which refuses it.
  */
 export const validatePdsRecord = ({
   collection,
