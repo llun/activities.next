@@ -2426,10 +2426,12 @@ describe('PDS database domain', () => {
     }).compile()
     expect(compiled.sql).toContain('pds_backlinks')
     expect(compiled.sql).toContain('pds_records')
-    expect(compiled.sql).toMatch(/"pds_backlinks"\."did"\s*=\s*\?/)
-    expect(compiled.sql).toMatch(/"pds_backlinks"\."collection"\s*=\s*\?/)
-    expect(compiled.sql).toMatch(/"pds_backlinks"\."path"\s*=\s*\?/)
-    expect(compiled.sql).toMatch(/"pds_backlinks"\."linkTo"\s*=\s*\?/)
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."did"\s*=\s*(\?|\$\d+)/)
+    expect(compiled.sql).toMatch(
+      /"pds_backlinks"\."collection"\s*=\s*(\?|\$\d+)/
+    )
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."path"\s*=\s*(\?|\$\d+)/)
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."linkTo"\s*=\s*(\?|\$\d+)/)
     expect(compiled.sql).toMatch(/order by\b/i)
     expect(compiled.sql).toMatch(/\blimit\s+(\?|\$\d+)/i)
     expect(compiled.parameters).toContain(MAX_PDS_WRITES_PER_COMMIT + 1)

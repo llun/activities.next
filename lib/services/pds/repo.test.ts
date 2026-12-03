@@ -87,6 +87,7 @@ const ALLOWED_USERNAMES = [
   'pds-dedupe-batch',
   'pds-dedupe-a',
   'pds-dedupe-b',
+  'pds-dedupe-clear',
   'pds-dedupe-legacy',
   'pds-dedupe-order-del-create-first',
   'pds-dedupe-order-del-delete-first',
@@ -2501,6 +2502,75 @@ describe('PDS repository service', () => {
           linkTo: followTargetA
         })
       ).toEqual([])
+    })
+
+    it('removes the backlink when an update clears the record subject', async () => {
+      const did = 'did:web:dedupe-clear.pds.test'
+      await createPdsRepo(database, {
+        did,
+        actorId: await createLocalActor('pds-dedupe-clear'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const original = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      expect(
+        (
+          await database.findPdsBacklinkRecords({
+            did,
+            collection: 'app.bsky.feed.like',
+            path: 'subject.uri',
+            linkTo: subjectUriA
+          })
+        ).map((r) => r.rkey)
+      ).toEqual(['3kclear000001'])
+
+      // Updating the same rkey with an invalid AT-URI subject produces no backlinks
+      // and must drop the previous backlink row.
+      await putPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: 'not-an-at-uri', cid: subjectCid },
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(
+        await database.findPdsBacklinkRecords({
+          did,
+          collection: 'app.bsky.feed.like',
+          path: 'subject.uri',
+          linkTo: subjectUriA
+        })
+      ).toEqual([])
+
+      // A new createPdsRecord for the same subject must write a new record instead of deduping to the old one.
+      const replacement = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000002',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:02.000Z'
+        }
+      })
+      expect(replacement.commit).not.toBeNull()
+      expect(replacement.uri).toBe(
+        `at://${did}/app.bsky.feed.like/3kclear000002`
+      )
+      expect(replacement.uri).not.toBe(original.uri)
     })
 
     it('does not dedupe or delete a pre-index record that has no pds_backlinks row', async () => {
