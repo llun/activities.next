@@ -1340,8 +1340,8 @@ CREATE TABLE public.pds_app_passwords (
 
 CREATE TABLE public.pds_backlinks (
     did character varying(255) NOT NULL,
-    collection character varying(255) NOT NULL,
-    rkey character varying(512) NOT NULL,
+    collection character varying(255) NOT NULL COLLATE pg_catalog."C",
+    rkey character varying(512) NOT NULL COLLATE pg_catalog."C",
     path character varying(32) NOT NULL,
     "linkTo" character varying(2048) NOT NULL
 );
