@@ -12,7 +12,10 @@ import {
   withImportLock
 } from '@/lib/services/fitness-files/importLock'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
-import { FitnessFileSchema } from '@/lib/services/fitness-files/types'
+import {
+  FILE_SIZE_ERROR_MESSAGE,
+  FitnessFileSchema
+} from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -76,10 +79,14 @@ export const POST = traceApiRoute(
     if (typeof statusId !== 'string' || !statusId || !(file instanceof File)) {
       return apiErrorResponse(HTTP_STATUS.BAD_REQUEST)
     }
-    if (!FitnessFileSchema.safeParse(file).success) {
+    const fileCheck = FitnessFileSchema.safeParse(file)
+    if (!fileCheck.success) {
+      const tooLarge = fileCheck.error.issues.some(
+        (issue) => issue.message === FILE_SIZE_ERROR_MESSAGE
+      )
       const maxFileSize =
         getConfig().fitnessStorage?.maxFileSize ?? DEFAULT_FITNESS_MAX_FILE_SIZE
-      return file.size > maxFileSize
+      return tooLarge
         ? errorResponse(
             req,
             HTTP_STATUS.UNPROCESSABLE_ENTITY,
@@ -122,6 +129,15 @@ export const POST = traceApiRoute(
 
       const files = await getStatusFitnessFiles(database, outcome.statusId)
       const added = files.find((item) => item.id === outcome.fitnessFileId)
+      if (!added) {
+        // It is stored and on the post, so this is still a success; the page
+        // shows it fully on its next load.
+        logger.error({
+          message: 'Added recording missing from its post on read-back',
+          statusId: outcome.statusId,
+          fitnessFileId: outcome.fitnessFileId
+        })
+      }
       return apiResponse({
         req,
         allowedMethods: [],

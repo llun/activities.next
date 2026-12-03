@@ -10,9 +10,9 @@ import {
 } from 'react'
 
 import {
-  AddFitnessRecordingError,
   type StatusFitnessFileItem,
-  addFitnessRecording
+  addFitnessRecording,
+  getApiErrorDescription
 } from '@/lib/client'
 import { sortStatusFitnessFiles } from '@/lib/utils/fitness'
 
@@ -91,8 +91,7 @@ export const useAddRecording = ({
           error instanceof Error && error.message
             ? error.message
             : "Couldn't add the recording",
-        description:
-          error instanceof AddFitnessRecordingError ? error.description : null,
+        description: getApiErrorDescription(error),
         fileName: file.name
       })
     } finally {

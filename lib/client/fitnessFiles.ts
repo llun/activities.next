@@ -1,4 +1,8 @@
-import { ApiRequestError, parseApiError } from '@/lib/client/http'
+import {
+  ApiRequestError,
+  parseApiError,
+  throwApiError
+} from '@/lib/client/http'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 
 import type { FitnessImportBatchResult } from './fitnessImports'
@@ -246,20 +250,11 @@ export const makeFitnessFilePrimary = async (
  * A refused "Add recording": the server's own words, `error` for what happened
  * and `description` for why (the match rule it applied).
  */
-export class AddFitnessRecordingError extends ApiRequestError {
-  readonly description: string | null
-
-  constructor(message: string, status: number, description: string | null) {
-    super(message, status)
-    this.name = 'AddFitnessRecordingError'
-    this.description = description
-  }
-}
-
 /**
  * Adds a recording to one of the owner's activity posts. Resolves with the new
- * recording as the by-status list shows it; rejects with an
- * `AddFitnessRecordingError` carrying the server's reason.
+ * recording as the by-status list shows it; rejects with an `ApiRequestError`
+ * whose message is the server's reason, and whose `details` carry its
+ * `error_description` (see `getApiErrorDescription`).
  */
 export const addFitnessRecording = async (
   statusId: string,
@@ -275,35 +270,23 @@ export const addFitnessRecording = async (
     body: formData
   })
 
+  if (response.status === 404) {
+    throw new ApiRequestError('This activity could not be found.', 404)
+  }
   if (!response.ok) {
-    let error: string | null = null
-    let description: string | null = null
-    try {
-      const body = (await response.json()) as {
-        error?: unknown
-        error_description?: unknown
-      }
-      if (typeof body.error === 'string' && body.error) error = body.error
-      if (typeof body.error_description === 'string' && body.error_description)
-        description = body.error_description
-    } catch {
-      // No JSON body: the fallbacks below say what failed.
-    }
-    if (response.status === 404) {
-      throw new AddFitnessRecordingError(
-        'This activity could not be found.',
-        404,
-        null
-      )
-    }
-    throw new AddFitnessRecordingError(
-      error ?? "Couldn't add the recording",
-      response.status,
-      description
-    )
+    await throwApiError(response, "Couldn't add the recording")
   }
 
   return (await response.json()) as StatusFitnessFileItem
+}
+
+/** The Mastodon `error_description` an `ApiRequestError` body carried, if any. */
+export const getApiErrorDescription = (error: unknown): string | null => {
+  const description =
+    error instanceof ApiRequestError
+      ? error.details?.error_description
+      : undefined
+  return typeof description === 'string' && description ? description : null
 }
 
 const readErrorMessage = async (response: Response): Promise<string | null> => {

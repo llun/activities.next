@@ -13,7 +13,6 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 
 type MockDatabase = {
   getFitnessFilesByBatchId: jest.Mock
-  getFitnessFilesByStatus: jest.Mock
   getStravaArchiveImportByBatchId: jest.Mock
   getActorsForAccount: jest.Mock
   updateFitnessFilesImportStatus: jest.Mock
@@ -65,7 +64,6 @@ vi.mock('next/headers', () => ({
 describe('fitness import batch route', () => {
   const db: MockDatabase = {
     getFitnessFilesByBatchId: vi.fn(),
-    getFitnessFilesByStatus: vi.fn().mockResolvedValue([]),
     getStravaArchiveImportByBatchId: vi.fn().mockResolvedValue(null),
     getActorsForAccount: vi.fn().mockResolvedValue([
       {
@@ -541,16 +539,6 @@ describe('fitness import batch route', () => {
       file('file-joined', 'status-earlier'),
       file('file-new-post', 'status-new')
     ])
-    db.getFitnessFilesByStatus.mockImplementation(
-      async ({ statusId }: { statusId: string }) =>
-        statusId === 'status-earlier'
-          ? [
-              { id: 'file-earlier', isPrimary: true, importBatchId: 'batch-0' },
-              { id: 'file-joined', isPrimary: false, importBatchId: 'batch-1' }
-            ]
-          : [{ id: 'file-new-post', isPrimary: true, importBatchId: 'batch-1' }]
-    )
-
     const response = await GET(
       { headers: new Headers() } as unknown as Parameters<typeof GET>[0],
       { params: Promise.resolve({ batchId: 'batch-1' }) }

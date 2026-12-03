@@ -4,11 +4,8 @@
 import '@testing-library/jest-dom'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
-import {
-  AddFitnessRecordingError,
-  type StatusFitnessFileItem,
-  addFitnessRecording
-} from '@/lib/client'
+import { type StatusFitnessFileItem, addFitnessRecording } from '@/lib/client'
+import { ApiRequestError } from '@/lib/client/http'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import {
@@ -20,8 +17,8 @@ import {
 } from './FitnessStatusDetail.testUtils'
 
 vi.mock('@/lib/client', async () => ({
-  AddFitnessRecordingError: (await import('@/lib/client/fitnessFiles'))
-    .AddFitnessRecordingError,
+  getApiErrorDescription: (await import('@/lib/client/fitnessFiles'))
+    .getApiErrorDescription,
   addFitnessRecording: vi.fn(),
   getFitnessFilesByStatus: vi.fn(),
   getFitnessGearList: vi.fn(),
@@ -166,6 +163,18 @@ describe('FitnessStatusDetail "Add recording"', () => {
     ).toHaveAttribute('accept', '.fit,.gpx,.tcx')
   })
 
+  it('gives it to the owner of a post with several recordings too', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
+    renderDetail()
+
+    expect(
+      await screen.findByRole('button', { name: /Forerunner 965/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Add recording' })
+    ).toBeInTheDocument()
+  })
+
   it.each([
     { description: 'a signed-in viewer', currentActor: notMe },
     { description: 'a logged-out reader', currentActor: null }
@@ -213,10 +222,15 @@ describe('FitnessStatusDetail "Add recording"', () => {
   it('says why a refused file was not added, and offers another file', async () => {
     mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
     mockAddFitnessRecording.mockRejectedValue(
-      new AddFitnessRecordingError(
+      new ApiRequestError(
         "This recording doesn't match this activity",
         422,
-        'It overlaps this activity for 40% of the shorter recording. A recording joins an activity only when they overlap for at least 80% of the shorter one.'
+        undefined,
+        {
+          error: "This recording doesn't match this activity",
+          error_description:
+            'It overlaps this activity for 40% of the shorter recording. A recording joins an activity only when they overlap for at least 80% of the shorter one.'
+        }
       )
     )
     renderDetail()

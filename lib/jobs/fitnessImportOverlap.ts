@@ -290,6 +290,13 @@ export const groupFitnessActivitiesByOverlap = (
     })
 }
 
+/** Why a recording a post already has is refused, on both upload paths. */
+export const DUPLICATE_RECORDING_MESSAGE =
+  'This recording is already on this activity'
+
+/** The `importError` of an upload refused as a duplicate; never retried. */
+export const DUPLICATE_RECORDING_IMPORT_ERROR = `${DUPLICATE_RECORDING_MESSAGE}.`
+
 export interface FitnessRecordingIdentity {
   startTimeMs: number
   durationSeconds: number

@@ -476,11 +476,12 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                             primary
                           </span>
                         )}
-                        {file.joinedExistingPost && (
-                          <span className="text-xs text-muted-foreground">
-                            Added to an existing post
-                          </span>
-                        )}
+                        {batchMatchesExistingPosts &&
+                          file.joinedExistingPost && (
+                            <span className="text-xs text-muted-foreground">
+                              Added to an existing post
+                            </span>
+                          )}
                         {statusLink && (
                           <Link
                             href={statusLink}

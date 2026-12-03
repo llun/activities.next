@@ -1,8 +1,8 @@
 import fetchMock from 'jest-fetch-mock'
 
 import {
-  AddFitnessRecordingError,
   addFitnessRecording,
+  getApiErrorDescription,
   getAppleMapsToken,
   getFitnessFilesByStatus,
   getFitnessImportBatch,
@@ -10,6 +10,7 @@ import {
   makeFitnessFilePrimary,
   retryFitnessImportBatch
 } from '@/lib/client/fitnessFiles'
+import { ApiRequestError } from '@/lib/client/http'
 
 describe('fitnessFiles client module', () => {
   beforeEach(() => {
@@ -340,12 +341,14 @@ describe('fitnessFiles client module', () => {
       const error = await addFitnessRecording('status-1', file).catch(
         (caught: unknown) => caught
       )
-      expect(error).toBeInstanceOf(AddFitnessRecordingError)
+      expect(error).toBeInstanceOf(ApiRequestError)
       expect(error).toMatchObject({
         message: "This recording doesn't match this activity",
-        description: 'It overlaps this activity for 40%.',
         status: 422
       })
+      expect(getApiErrorDescription(error)).toBe(
+        'It overlaps this activity for 40%.'
+      )
     })
 
     it('names a missing activity', async () => {

@@ -1,12 +1,16 @@
 import crypto from 'crypto'
 
 import { Database } from '@/lib/database/types'
+import { isIsolatedFromFitnessImport } from '@/lib/jobs/fitnessImportIsolation'
 import {
+  DUPLICATE_RECORDING_MESSAGE,
+  type FitnessRecordingIdentity,
   SAME_ACTIVITY_OVERLAP_THRESHOLD,
   getOverlapRatio,
   isSameRecording
 } from '@/lib/jobs/fitnessImportOverlap'
 import { importFitnessFiles } from '@/lib/jobs/importFitnessFilesJob'
+import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import {
   deleteFitnessFile,
   saveFitnessFile
@@ -16,10 +20,13 @@ import {
   parseFitnessFile
 } from '@/lib/services/fitness-files/parseFitnessFile'
 import { getFitnessFileType } from '@/lib/services/fitness-files/types'
+import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
+
+import { QuotaExceededError } from './errors'
 
 /** Why a file was refused, in the words the activity page shows. */
 export interface AddRecordingRefusal {
@@ -44,26 +51,33 @@ export const UNREADABLE_RECORDING: AddRecordingRefusal = {
 }
 
 export const DUPLICATE_RECORDING: AddRecordingRefusal = {
-  error: 'This recording is already on this activity',
+  error: DUPLICATE_RECORDING_MESSAGE,
   description:
     'It has the same start, length and device as one of its recordings.'
 }
 
-const toStartTimeMs = (value: FitnessFile['activityStartTime']) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : undefined
-
-interface RecordingTimes {
-  startTimeMs: number
-  durationSeconds: number
-  deviceName?: string | null
-  deviceManufacturer?: string | null
+// The importer keeps a post from before a move (or one hidden since it) apart
+// from new recordings; the same rule refuses them here.
+export const MOVED_ACCOUNT_RECORDING: AddRecordingRefusal = {
+  error: "Recordings can't be added to this activity",
+  description:
+    "Your account has moved, so its posts from before the move don't take new recordings."
 }
 
-const toRecordingTimes = (file: FitnessFile): RecordingTimes | null => {
-  const startTimeMs = toStartTimeMs(file.activityStartTime)
+export const HIDDEN_MOVED_RECORDING: AddRecordingRefusal = {
+  error: "Recordings can't be added to this activity",
+  description:
+    'It was saved while your account was moved and is still hidden. Change its visibility to add a recording.'
+}
+
+const toRecordingTimes = (
+  file: FitnessFile
+): FitnessRecordingIdentity | null => {
+  const startTimeMs = file.activityStartTime
   const durationSeconds = file.totalDurationSeconds
   if (
     typeof startTimeMs !== 'number' ||
+    !Number.isFinite(startTimeMs) ||
     typeof durationSeconds !== 'number' ||
     durationSeconds <= 0
   ) {
@@ -87,7 +101,7 @@ export const checkRecordingMatchesActivity = ({
   candidate,
   activityFiles
 }: {
-  candidate: RecordingTimes | null
+  candidate: FitnessRecordingIdentity | null
   activityFiles: FitnessFile[]
 }): AddRecordingRefusal | null => {
   if (!candidate) {
@@ -98,7 +112,7 @@ export const checkRecordingMatchesActivity = ({
   }
   const existing = activityFiles
     .map(toRecordingTimes)
-    .filter((times): times is RecordingTimes => times !== null)
+    .filter((times): times is FitnessRecordingIdentity => times !== null)
   if (existing.length === 0) {
     return {
       error: NO_MATCH_TITLE,
@@ -108,7 +122,7 @@ export const checkRecordingMatchesActivity = ({
   if (existing.some((times) => isSameRecording(candidate, times))) {
     return DUPLICATE_RECORDING
   }
-  const toActivity = (times: RecordingTimes, id: string) => ({
+  const toActivity = (times: FitnessRecordingIdentity, id: string) => ({
     id,
     startTimeMs: times.startTimeMs,
     durationSeconds: times.durationSeconds
@@ -181,6 +195,26 @@ export const addRecordingToStatus = async ({
   })
   if (activityFiles.length === 0) return { result: 'not_found' }
 
+  if (isIsolatedFromFitnessImport({ moved: isMovedActor(actor), status })) {
+    return {
+      result: 'refused',
+      ...(isMovedActor(actor)
+        ? MOVED_ACCOUNT_RECORDING
+        : HIDDEN_MOVED_RECORDING)
+    }
+  }
+
+  // Before reading the file: an account with no room left gets the 413 without
+  // spending a parse on it. Storing it checks again.
+  const quota = await checkQuotaAvailable(database, actor, file.size)
+  if (!quota.available) {
+    throw new QuotaExceededError(
+      'Storage quota exceeded',
+      quota.used,
+      quota.limit
+    )
+  }
+
   let fileType: string
   try {
     fileType = getFitnessFileType(file.name, file.type)
@@ -191,7 +225,7 @@ export const addRecordingToStatus = async ({
     return { result: 'refused', ...UNREADABLE_RECORDING }
   }
 
-  let candidate: RecordingTimes | null
+  let candidate: FitnessRecordingIdentity | null
   try {
     const activityData = await parseFitnessFile({
       fileType,
@@ -206,7 +240,15 @@ export const addRecordingToStatus = async ({
             deviceManufacturer: activityData.deviceManufacturer ?? null
           }
         : null
-  } catch {
+  } catch (error) {
+    // Usually a file that isn't a recording; logged so a parser fault on a
+    // real one leaves a trace beyond the owner's refusal.
+    logger.info({
+      message: 'Refused a recording that could not be parsed',
+      statusId: status.id,
+      fileType,
+      err: toLoggableError(error)
+    })
     return { result: 'refused', ...UNREADABLE_RECORDING }
   }
 

@@ -12,7 +12,11 @@ import {
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { getFitnessImportBatch, startFitnessImport } from '@/lib/client'
+import {
+  getFitnessImportBatch,
+  retryFitnessImportBatch,
+  startFitnessImport
+} from '@/lib/client'
 import {
   markSharePurgePending,
   readSharePurgePending
@@ -329,5 +333,51 @@ describe('FitnessImport "Add to a matching post"', () => {
     expect(
       await screen.findByText('Added to an existing post')
     ).toBeInTheDocument()
+  })
+
+  it('retries a batch the way it was started, even after the box changes', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b3' } as never)
+    vi.mocked(retryFitnessImportBatch).mockResolvedValue({
+      batchId: 'b3',
+      retried: 1
+    } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b3',
+      status: 'failed',
+      summary: { total: 1, pending: 0, completed: 0, failed: 1 },
+      files: [
+        {
+          id: 'f1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          importStatus: 'failed',
+          processingStatus: 'failed',
+          importError: 'parse failed'
+        }
+      ]
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Add to a matching post'
+    })
+    fireEvent.click(checkbox)
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+    const retry = await screen.findByRole('button', {
+      name: 'Retry failed (1)'
+    })
+    fireEvent.click(checkbox)
+    expect(checkbox).not.toBeChecked()
+
+    fireEvent.click(retry)
+
+    await waitFor(() =>
+      expect(retryFitnessImportBatch).toHaveBeenCalledWith(
+        'b3',
+        expect.any(String),
+        { matchExistingPosts: true }
+      )
+    )
   })
 })

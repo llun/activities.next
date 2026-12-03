@@ -1,9 +1,12 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
-  DUPLICATE_RECORDING_IMPORT_ERROR,
-  importFitnessFiles
+  importFitnessFiles,
+  importFitnessFilesJob
 } from '@/lib/jobs/importFitnessFilesJob'
+import { IMPORT_FITNESS_FILES_JOB_NAME } from '@/lib/jobs/names'
 import { getFitnessFileBuffer } from '@/lib/services/fitness-files'
+import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import type { FitnessActivityData } from '@/lib/services/fitness-files/parseFitnessFile'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
 import { deleteMediaFile } from '@/lib/services/medias'
@@ -31,6 +34,13 @@ vi.mock('@/lib/services/fitness-files/parseFitnessFile', async () => ({
   parseFitnessFile: vi.fn(),
   isParseableFitnessFileType: vi.fn().mockReturnValue(true)
 }))
+
+vi.mock('@/lib/services/fitness-files/importLock', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/lib/services/fitness-files/importLock')
+  >('@/lib/services/fitness-files/importLock')
+  return { ...actual, withImportLock: vi.fn(actual.withImportLock) }
+})
 
 vi.mock('@/lib/services/medias', () => ({
   deleteMediaFile: vi.fn()
@@ -212,5 +222,135 @@ describe('importFitnessFiles with matchExistingPosts', () => {
         })
       ).map((file) => file.id)
     ).toEqual([existing.fileId])
+  })
+
+  it("keeps the post's primary when it is outside the new file's window", async () => {
+    // A five-hour ride, then a one-hour watch recording near its end added
+    // to it, then another one-hour recording of that last hour imported with
+    // the option: only the watch file is near it, not the primary.
+    const primary = await importOne({
+      name: 'long-primary',
+      activity: ride('2026-11-05T06:00:00.000Z', 5 * 3_600)
+    })
+    const watchFile = await createFitnessFile(
+      'fit',
+      'fitness/long-primary-watch.fit',
+      'long-primary-watch'
+    )
+    mockParseFitnessFile.mockResolvedValueOnce({
+      ...ride('2026-11-05T10:00:00.000Z'),
+      deviceName: 'Forerunner 965'
+    })
+    await importFitnessFiles(database, {
+      actorId: actor.id,
+      batchId: 'long-primary-watch',
+      fitnessFileIds: [watchFile!.id],
+      overlapFitnessFileIds: [primary.fileId],
+      visibility: 'private',
+      expectedExistingStatusId: primary.statusId
+    })
+    expect(await fileStatusId(watchFile!.id)).toBe(primary.statusId)
+
+    const later = await importOne({
+      name: 'long-primary-phone',
+      activity: { ...ride('2026-11-05T10:00:30.000Z'), deviceName: 'Phone' },
+      matchExistingPosts: true
+    })
+
+    expect(later.statusId).toBe(primary.statusId)
+    const files = await database.getFitnessFilesByStatus({
+      statusId: primary.statusId!
+    })
+    expect(
+      files.filter((file) => file.isPrimary).map((file) => file.id)
+    ).toEqual([primary.fileId])
+  })
+
+  it('adds a recording onto a named post without changing its primary or audience', async () => {
+    // What "Add recording" asks of the import: a longer recording than the
+    // primary, imported as private, onto a public post.
+    const existing = await importOne({
+      name: 'add-recording-post',
+      activity: ride('2026-11-06T07:00:00.000Z', 3_000)
+    })
+    const before = await database.getStatus({
+      statusId: existing.statusId!,
+      withReplies: false
+    })
+    const added = await createFitnessFile(
+      'fit',
+      'fitness/add-recording-longer.fit',
+      'add-recording-longer'
+    )
+    mockParseFitnessFile.mockResolvedValueOnce({
+      ...ride('2026-11-06T06:58:00.000Z', 3_600),
+      deviceName: 'Forerunner 965'
+    })
+    await importFitnessFiles(database, {
+      actorId: actor.id,
+      batchId: 'add-recording-longer',
+      fitnessFileIds: [added!.id],
+      overlapFitnessFileIds: [existing.fileId],
+      visibility: 'private',
+      expectedExistingStatusId: existing.statusId
+    })
+
+    expect(await database.getFitnessFile({ id: added!.id })).toEqual(
+      expect.objectContaining({ statusId: existing.statusId, isPrimary: false })
+    )
+    expect(await database.getFitnessFile({ id: existing.fileId })).toEqual(
+      expect.objectContaining({ isPrimary: true })
+    )
+    const after = await database.getStatus({
+      statusId: existing.statusId!,
+      withReplies: false
+    })
+    expect(after).toEqual(
+      expect.objectContaining({
+        to: before?.to,
+        cc: before?.cc,
+        createdAt: before?.createdAt
+      })
+    )
+  })
+
+  it("runs under the actor's import lock only when matching posts", async () => {
+    const file = await createFitnessFile(
+      'fit',
+      'fitness/lock-check.fit',
+      'lock-check'
+    )
+    mockParseFitnessFile.mockResolvedValue(ride('2026-11-07T07:00:00.000Z'))
+
+    await importFitnessFilesJob(database, {
+      id: 'lock-check-plain',
+      name: IMPORT_FITNESS_FILES_JOB_NAME,
+      data: {
+        actorId: actor.id,
+        batchId: 'lock-check',
+        fitnessFileIds: [file!.id],
+        visibility: 'public'
+      }
+    })
+    expect(withImportLock).not.toHaveBeenCalled()
+
+    await importFitnessFilesJob(database, {
+      id: 'lock-check-match',
+      name: IMPORT_FITNESS_FILES_JOB_NAME,
+      data: {
+        actorId: actor.id,
+        batchId: 'lock-check',
+        fitnessFileIds: [file!.id],
+        visibility: 'public',
+        matchExistingPosts: true
+      }
+    })
+    expect(withImportLock).toHaveBeenCalledWith(
+      database,
+      `fitness-import:${actor.id}`,
+      expect.any(Function),
+      expect.objectContaining({ failOnTimeout: true })
+    )
+    mockParseFitnessFile.mockReset()
   })
 })

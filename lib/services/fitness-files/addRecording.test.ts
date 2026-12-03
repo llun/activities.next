@@ -6,11 +6,15 @@ import {
 } from '@/lib/services/fitness-files'
 import {
   DUPLICATE_RECORDING,
+  HIDDEN_MOVED_RECORDING,
+  MOVED_ACCOUNT_RECORDING,
   UNREADABLE_RECORDING,
   addRecordingToStatus,
   checkRecordingMatchesActivity
 } from '@/lib/services/fitness-files/addRecording'
+import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
+import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import type { FitnessFile } from '@/lib/types/database/fitnessFile'
 import type { Actor } from '@/lib/types/domain/actor'
 
@@ -29,7 +33,12 @@ vi.mock('@/lib/services/fitness-files/parseFitnessFile', () => ({
     ['fit', 'gpx', 'tcx'].includes(fileType)
 }))
 
+vi.mock('@/lib/services/medias/quota', () => ({
+  checkQuotaAvailable: vi.fn()
+}))
+
 const mockImportFitnessFiles = vi.mocked(importFitnessFiles)
+const mockCheckQuotaAvailable = vi.mocked(checkQuotaAvailable)
 const mockSaveFitnessFile = vi.mocked(saveFitnessFile)
 const mockDeleteFitnessFile = vi.mocked(deleteFitnessFile)
 const mockParseFitnessFile = vi.mocked(parseFitnessFile)
@@ -150,11 +159,22 @@ describe('addRecordingToStatus', () => {
   })
 
   const createDatabase = ({
-    status = { id: 'status-1', actorId: 'actor-1' },
+    status = {
+      id: 'status-1',
+      actorId: 'actor-1',
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: []
+    },
     files = [activityFile()],
     storedStatusId = 'status-1'
   }: {
-    status?: { id: string; actorId: string } | null
+    status?: {
+      id: string
+      actorId: string
+      to: string[]
+      cc: string[]
+      createdWhileMoved?: boolean
+    } | null
     files?: FitnessFile[]
     storedStatusId?: string | null
   } = {}) =>
@@ -173,6 +193,11 @@ describe('addRecordingToStatus', () => {
     } as Awaited<ReturnType<typeof saveFitnessFile>>)
     mockDeleteFitnessFile.mockResolvedValue(true)
     mockImportFitnessFiles.mockResolvedValue([])
+    mockCheckQuotaAvailable.mockResolvedValue({
+      available: true,
+      used: 0,
+      limit: 1_000_000
+    })
     mockParseFitnessFile.mockResolvedValue({
       coordinates: [],
       trackPoints: [],
@@ -186,7 +211,7 @@ describe('addRecordingToStatus', () => {
 
   it("answers not found for someone else's post", async () => {
     const database = createDatabase({
-      status: { id: 'status-1', actorId: 'actor-2' }
+      status: { id: 'status-1', actorId: 'actor-2', to: [], cc: [] }
     })
     await expect(
       addRecordingToStatus({ database, actor, statusId: 'status-1', file })
@@ -279,5 +304,53 @@ describe('addRecordingToStatus', () => {
       addRecordingToStatus({ database, actor, statusId: 'status-1', file })
     ).rejects.toThrow('lost the post')
     expect(mockDeleteFitnessFile).toHaveBeenCalledWith(database, 'file-new')
+  })
+
+  it('refuses a post from before the move while the account is moved', async () => {
+    await expect(
+      addRecordingToStatus({
+        database: createDatabase(),
+        actor: {
+          id: 'actor-1',
+          movedTo: 'https://new.example/users/a'
+        } as Actor,
+        statusId: 'status-1',
+        file
+      })
+    ).resolves.toEqual({ result: 'refused', ...MOVED_ACCOUNT_RECORDING })
+    expect(mockParseFitnessFile).not.toHaveBeenCalled()
+    expect(mockSaveFitnessFile).not.toHaveBeenCalled()
+  })
+
+  it('refuses a post still hidden from a move', async () => {
+    const database = createDatabase({
+      status: {
+        id: 'status-1',
+        actorId: 'actor-1',
+        to: [],
+        cc: [],
+        createdWhileMoved: true
+      }
+    })
+    await expect(
+      addRecordingToStatus({ database, actor, statusId: 'status-1', file })
+    ).resolves.toEqual({ result: 'refused', ...HIDDEN_MOVED_RECORDING })
+  })
+
+  it('answers over quota before reading the file', async () => {
+    mockCheckQuotaAvailable.mockResolvedValueOnce({
+      available: false,
+      used: 10,
+      limit: 10
+    })
+    await expect(
+      addRecordingToStatus({
+        database: createDatabase(),
+        actor,
+        statusId: 'status-1',
+        file
+      })
+    ).rejects.toBeInstanceOf(QuotaExceededError)
+    expect(mockParseFitnessFile).not.toHaveBeenCalled()
   })
 })

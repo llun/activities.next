@@ -7,6 +7,7 @@ import {
 import { Database } from '@/lib/database/types'
 import { isIsolatedFromFitnessImport } from '@/lib/jobs/fitnessImportIsolation'
 import {
+  DUPLICATE_RECORDING_IMPORT_ERROR,
   OVERLAP_CONTEXT_SCAN_LIMIT,
   SAME_ACTIVITY_OVERLAP_THRESHOLD,
   assignActivitiesToStatusIds,
@@ -115,9 +116,6 @@ const JobData = z.object({
   // is a recording such a post already has. Off unless the owner ticked it.
   matchExistingPosts: z.boolean().optional().default(false)
 })
-
-export const DUPLICATE_RECORDING_IMPORT_ERROR =
-  'This recording is already on this activity.'
 
 const ACTOR_NOT_FOUND_IMPORT_ERROR = 'Actor not found for fitness import'
 const MISSING_FITNESS_FILE_IMPORT_ERROR = 'Fitness file missing during import'
@@ -827,13 +825,22 @@ export const importFitnessFiles = async (
         throw new Error('Previously imported fitness status was deleted')
       }
 
+      // The post's primary may be outside this group: the overlap context
+      // only reaches files near the new recording, so a long primary that
+      // started well before it can be missing. Read it from the post then,
+      // or the new file would become a second primary.
       const existingPrimaryFileId =
         existingStatus &&
-        orderedGroup.find(
+        (orderedGroup.find(
           (item) =>
             item.fitnessFile.statusId === existingStatus.id &&
             item.fitnessFile.isPrimary
-        )?.fitnessFile.id
+        )?.fitnessFile.id ??
+          (
+            await database.getFitnessFilesByStatus({
+              statusId: existingStatus.id
+            })
+          ).find((file) => file.isPrimary)?.id)
 
       const existingPrimaryFile = orderedGroup.find(
         (item) => item.fitnessFile.id === existingPrimaryFileId
@@ -995,7 +1002,9 @@ export const importFitnessFilesJob = createJobHandle(
       database,
       `fitness-import:${data.actorId}`,
       () => importFitnessFiles(database, data),
-      { ttlMs: 5 * 60 * 1000 }
+      // Like Strava and Wahoo: a run that can't get the lock fails and the
+      // queue retries it, rather than scanning for posts unlocked.
+      { failOnTimeout: true, ttlMs: 5 * 60 * 1000 }
     )
   }
 )
