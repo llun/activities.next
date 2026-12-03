@@ -1,3 +1,4 @@
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
@@ -145,6 +146,7 @@ describe('fitness import batch route', () => {
       total: 2,
       completed: 1,
       failed: 1,
+      retriable: 1,
       pending: 0
     })
   })
@@ -192,6 +194,7 @@ describe('fitness import batch route', () => {
       total: 1,
       completed: 1,
       failed: 0,
+      retriable: 0,
       pending: 0
     })
     expect(db.getFitnessFilesByBatchId).toHaveBeenNthCalledWith(1, {
@@ -318,6 +321,7 @@ describe('fitness import batch route', () => {
       total: 2,
       completed: 1,
       failed: 1,
+      retriable: 0,
       pending: 0
     })
   })
@@ -378,6 +382,7 @@ describe('fitness import batch route', () => {
       total: 2,
       completed: 0,
       failed: 1,
+      retriable: 1,
       pending: 1
     })
   })
@@ -437,6 +442,7 @@ describe('fitness import batch route', () => {
       total: 2,
       completed: 1,
       failed: 0,
+      retriable: 0,
       pending: 1
     })
   })
@@ -482,6 +488,7 @@ describe('fitness import batch route', () => {
       total: 1,
       completed: 0,
       failed: 0,
+      retriable: 0,
       pending: 1
     })
   })
@@ -552,6 +559,39 @@ describe('fitness import batch route', () => {
         json.files.map((item) => [item.id, item.joinedExistingPost])
       )
     ).toEqual({ 'file-joined': true, 'file-new-post': false })
+  })
+
+  it('leaves refused duplicates out of what a retry would retry', async () => {
+    const failedFile = (id: string, importError: string) => ({
+      id,
+      actorId: 'https://llun.test/users/llun',
+      statusId: null,
+      fileName: `${id}.fit`,
+      fileType: 'fit',
+      path: `fitness/${id}.fit`,
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 1024,
+      importBatchId: 'batch-1',
+      importStatus: 'failed',
+      importError,
+      processingStatus: 'pending',
+      isPrimary: false,
+      createdAt: 1,
+      updatedAt: 1
+    })
+    db.getFitnessFilesByBatchId.mockResolvedValue([
+      failedFile('file-duplicate', DUPLICATE_RECORDING_IMPORT_ERROR),
+      failedFile('file-broken', 'Failed to parse the file')
+    ])
+    const response = await GET(
+      { headers: new Headers() } as unknown as Parameters<typeof GET>[0],
+      { params: Promise.resolve({ batchId: 'batch-1' }) }
+    )
+    const json = (await response.json()) as {
+      summary: { failed: number; retriable: number }
+    }
+
+    expect(json.summary).toMatchObject({ failed: 2, retriable: 1 })
   })
 
   it('retries with "Add to a matching post" when asked to', async () => {

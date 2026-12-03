@@ -8,6 +8,7 @@ import {
   saveFitnessFile
 } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
+import { ImportLockTimeoutError } from '@/lib/services/fitness-files/importLock'
 import { FitnessFileSchema } from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getQueue } from '@/lib/services/queue'
@@ -149,6 +150,21 @@ export const POST = traceApiRoute(
         batchId,
         error: nodeError.message
       })
+
+      // Only with an inline queue: "Add to a matching post" runs the import
+      // here, under the actor's import lock, and another import held it for
+      // the whole wait. The upload is rolled back above, so it can be resent.
+      if (nodeError instanceof ImportLockTimeoutError) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: {
+            error:
+              'Another import is updating your activities. Try again in a moment.'
+          },
+          responseStatusCode: 409
+        })
+      }
 
       if (nodeError instanceof QuotaExceededError) {
         return apiResponse({

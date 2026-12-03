@@ -82,7 +82,10 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
   // Files the worker refused before staging (over 20, or the 250 MiB budget).
   const [skippedNotStaged, setSkippedNotStaged] = useState(0)
 
-  const failedCount = batchResult?.summary.failed ?? 0
+  // Refused duplicates count as failed but are never retried, so the Retry
+  // button counts only what a retry would retry.
+  const failedCount =
+    batchResult?.summary.retriable ?? batchResult?.summary.failed ?? 0
   const selectedFileNames = useMemo(
     () => files.map((file) => file.name),
     [files]

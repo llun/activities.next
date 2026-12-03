@@ -376,8 +376,8 @@ The older `/fitness-heatmap` and `/fitness-heatmaps` endpoints are compatibility
 - `GET /api/v1/fitness/strava/callback`
 - `GET`, `POST`, and `PATCH /api/v1/fitness/strava/archive`
 - `POST /api/v1/fitness/strava/archive/presigned`
-- `POST /api/v1/fitness/import` — multipart `files` and `visibility`, plus `matchExistingPosts=true` for **Add to a matching post** (see **Adding a recording to a post** below)
-- `GET` and `POST /api/v1/fitness/import/:batchId` — `GET` marks each file on a post whose primary recording is not one of this batch's files with `joinedExistingPost: true` (the import page shows it only for a batch that asked to match); `POST` retries the failed files and takes `matchExistingPosts: true` to retry them the same way
+- `POST /api/v1/fitness/import` — multipart `files` and `visibility`, plus `matchExistingPosts=true` for **Add to a matching post** (see **Adding a recording to a post** below); with an inline queue such an import runs in the request, and answers `409` (the upload rolled back) when another import held the actor's import lock for the whole wait
+- `GET` and `POST /api/v1/fitness/import/:batchId` — `GET` marks each file on a post whose primary recording is not one of this batch's files with `joinedExistingPost: true` (the import page shows it only for a batch that asked to match); `summary.retriable` counts the failed files a retry would retry (not the refused duplicates); `POST` retries them and takes `matchExistingPosts: true` to retry them the same way
 - `POST /api/v1/webhooks/strava/:webhookToken`
 
 ### Gear
@@ -450,7 +450,7 @@ Uploaded files join existing posts only when the owner asks, in one of two place
 - **"Add to a matching post"** on **Fitness → Files → Import activities**, under "Existing posts", unchecked by default. Unchecked, every file makes a new post as before. Checked, the import job gets `matchExistingPosts`: after parsing, it adds the actor's files near each recording that already own a post as overlap context (an upload's start is only known once it is read), and runs under the actor's import lock like the Strava and Wahoo imports. A file that matches no post makes a new one. The results list says "Added to an existing post" on a file that joined one. Its "Retry" keeps the batch's choice; "Retry all failed" on **Fitness → Files** retries without matching, because the choice is not stored with the files.
 - **"Add recording"** on the activity page, an icon button after the owner's download button. It calls `POST /api/v1/fitness-files/recordings` (`addRecordingToStatus` in `lib/services/fitness-files/addRecording.ts`), which checks the quota, then reads the file and decides with the pure `checkRecordingMatchesActivity` before storing anything, then imports it with `expectedExistingStatusId`, so it can only land on that post, as a secondary. A refusal is an error `Alert` naming the overlap it found and the 80% rule, with "Choose another file". A post the importer keeps apart from new recordings (`isIsolatedFromFitnessImport`: one from before an account move, or one saved while moved and still hidden) refuses every file with that reason.
 
-On both paths a recording with the same start and duration (within a second) and the same device as one of the post's recordings is refused as a duplicate (`isSameRecording`): the import marks the file failed with "This recording is already on this activity.", which "Retry all failed" never retries, and Add recording answers that in its Alert.
+On both paths a recording with the same start and duration (within a second) and the same device as one of the post's recordings is refused as a duplicate (`isSameRecording`): the import marks the file failed with "This recording is already on this activity.", which neither Retry nor "Retry all failed" retries or offers, and Add recording answers that in its Alert.
 
 ## User-Facing Features
 

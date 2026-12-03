@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
-import { retryFitnessImportBatch } from '@/lib/services/fitness-files/retryImports'
+import {
+  isRetriableFitnessFile,
+  retryFitnessImportBatch
+} from '@/lib/services/fitness-files/retryImports'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getStravaArchiveSourceBatchId } from '@/lib/services/strava/archiveImport'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
@@ -70,6 +73,12 @@ const summarizeBatch = (files: FitnessFile[]) => {
   const pending = fileStates.filter((state) => state === 'pending').length
   const completed = fileStates.filter((state) => state === 'completed').length
   const failed = fileStates.filter((state) => state === 'failed').length
+  // What "Retry failed" would retry: a failed file other than a recording
+  // refused as one its post already has, which is never retried.
+  const retriable = files.filter(
+    (file, index) =>
+      fileStates[index] === 'failed' && isRetriableFitnessFile(file)
+  ).length
 
   let status: BatchStatus = 'completed'
   if (pending > 0) {
@@ -85,7 +94,8 @@ const summarizeBatch = (files: FitnessFile[]) => {
     total,
     pending,
     completed,
-    failed
+    failed,
+    retriable
   }
 }
 
@@ -371,7 +381,8 @@ export const GET = traceApiRoute(
           total: summary.total,
           pending: summary.pending,
           completed: summary.completed,
-          failed: summary.failed
+          failed: summary.failed,
+          retriable: fileSummary.retriable
         },
         files: files.map((item) => ({
           id: item.id,

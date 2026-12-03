@@ -247,10 +247,6 @@ export const makeFitnessFilePrimary = async (
 }
 
 /**
- * A refused "Add recording": the server's own words, `error` for what happened
- * and `description` for why (the match rule it applied).
- */
-/**
  * Adds a recording to one of the owner's activity posts. Resolves with the new
  * recording as the by-status list shows it; rejects with an `ApiRequestError`
  * whose message is the server's reason, and whose `details` carry its

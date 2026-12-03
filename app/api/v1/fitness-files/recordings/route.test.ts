@@ -107,6 +107,20 @@ describe('POST /api/v1/fitness-files/recordings', () => {
     expect(mockAddRecordingToStatus).not.toHaveBeenCalled()
   })
 
+  it('refuses a recording over the size limit as too large', async () => {
+    const file = fitFile()
+    Object.defineProperty(file, 'size', { value: 1024 * 1024 * 1024 })
+    const response = await post({ statusId: 'status-1', file })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({
+      error: 'This file is too large',
+      error_description: expect.stringMatching(
+        /^Choose a recording of \d+ MB or less\.$/
+      )
+    })
+    expect(mockAddRecordingToStatus).not.toHaveBeenCalled()
+  })
+
   it('answers 404 for a post the owner cannot add to', async () => {
     mockAddRecordingToStatus.mockResolvedValue({ result: 'not_found' })
     expect((await post({ statusId: 'status-1', file: fitFile() })).status).toBe(

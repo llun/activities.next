@@ -43,6 +43,8 @@ export interface FitnessImportBatchResult {
     pending: number
     completed: number
     failed: number
+    /** Failed files a retry would retry: not the refused duplicates. */
+    retriable?: number
   }
   files: FitnessImportBatchFile[]
 }

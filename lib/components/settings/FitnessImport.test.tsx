@@ -335,6 +335,71 @@ describe('FitnessImport "Add to a matching post"', () => {
     ).toBeInTheDocument()
   })
 
+  it('labels no joined post for a batch started without the option', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b4' } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b4',
+      status: 'completed',
+      summary: { total: 1, pending: 0, completed: 1, failed: 0, retriable: 0 },
+      files: [
+        {
+          id: 'f1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          importStatus: 'completed',
+          processingStatus: 'completed',
+          isPrimary: false,
+          statusId: 'https://llun.test/users/llun/statuses/1',
+          joinedExistingPost: true
+        }
+      ]
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+
+    expect(await screen.findByText(/Batch b4/)).toBeInTheDocument()
+    expect(
+      screen.queryByText('Added to an existing post')
+    ).not.toBeInTheDocument()
+  })
+
+  it('offers no retry when the only failure is a refused duplicate', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b5' } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b5',
+      status: 'failed',
+      summary: { total: 1, pending: 0, completed: 0, failed: 1, retriable: 0 },
+      files: [
+        {
+          id: 'f1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          importStatus: 'failed',
+          importError: 'This recording is already on this activity.',
+          processingStatus: 'pending',
+          isPrimary: false,
+          statusId: null
+        }
+      ]
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Add to a matching post' })
+    )
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+
+    expect(
+      await screen.findByText('This recording is already on this activity.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Retry failed/ })
+    ).not.toBeInTheDocument()
+  })
+
   it('retries a batch the way it was started, even after the box changes', async () => {
     vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b3' } as never)
     vi.mocked(retryFitnessImportBatch).mockResolvedValue({

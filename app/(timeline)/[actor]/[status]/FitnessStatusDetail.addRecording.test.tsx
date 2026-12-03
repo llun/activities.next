@@ -219,6 +219,27 @@ describe('FitnessStatusDetail "Add recording"', () => {
     ).toBeInTheDocument()
   })
 
+  it('asks for a reload when the server could not read the recording back', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
+    mockAddFitnessRecording.mockResolvedValue({
+      id: 'fit-new'
+    } as StatusFitnessFileItem)
+    renderDetail()
+    await screen.findByRole('button', { name: 'Add recording' })
+
+    chooseFile()
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'edge.fit was added as another recording. Reload the page to see it.'
+      )
+    )
+    // Still one recording: nothing half-read joined the list.
+    expect(
+      screen.queryByRole('button', { name: /Forerunner 965/ })
+    ).not.toBeInTheDocument()
+  })
+
   it('says why a refused file was not added, and offers another file', async () => {
     mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
     mockAddFitnessRecording.mockRejectedValue(

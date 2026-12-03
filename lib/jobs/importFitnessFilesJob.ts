@@ -1002,8 +1002,9 @@ export const importFitnessFilesJob = createJobHandle(
       database,
       `fitness-import:${data.actorId}`,
       () => importFitnessFiles(database, data),
-      // Like Strava and Wahoo: a run that can't get the lock fails and the
-      // queue retries it, rather than scanning for posts unlocked.
+      // Like Strava and Wahoo: a run that can't get the lock fails rather
+      // than scanning for posts unlocked. A durable queue retries it; with an
+      // inline queue the upload answers 409 and is rolled back.
       { failOnTimeout: true, ttlMs: 5 * 60 * 1000 }
     )
   }

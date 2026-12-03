@@ -76,6 +76,14 @@ export const useAddRecording = ({
     setAddError(null)
     try {
       const added = await addFitnessRecording(statusId, file)
+      // The server answers with only the id when it stored the recording but
+      // could not read it back; the page shows it once it is reloaded.
+      if (!added.fileName) {
+        setAddNotice(
+          `${file.name} was added as another recording. Reload the page to see it.`
+        )
+        return
+      }
       setFitnessFiles((files) =>
         sortStatusFitnessFiles([
           ...files.filter((item) => item.id !== added.id),
@@ -83,7 +91,7 @@ export const useAddRecording = ({
         ])
       )
       setAddNotice(
-        `${getRecordingLabel({ ...added, fileName: added.fileName || file.name })} was added as another recording.`
+        `${getRecordingLabel(added)} was added as another recording.`
       )
     } catch (error) {
       setAddError({
