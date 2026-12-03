@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import { FitnessFileManagement } from './FitnessFileManagement'
@@ -336,6 +337,42 @@ describe('FitnessFileManagement', () => {
         ).toBeInTheDocument()
       })
       expect(screen.queryByText(/Retry queued/i)).not.toBeInTheDocument()
+    })
+
+    it('does not offer retry for a recording refused as a duplicate', () => {
+      const files = [
+        {
+          id: 'fitness-duplicate',
+          actorId: 'https://example.com/users/alice',
+          fileName: 'duplicate.fit',
+          fileType: 'fit' as const,
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024,
+          createdAt: Date.now(),
+          url: '/api/v1/fitness-files/fitness-duplicate',
+          importBatchId: 'batch-duplicate',
+          importStatus: 'failed' as const,
+          importError: DUPLICATE_RECORDING_IMPORT_ERROR
+        }
+      ]
+
+      render(
+        <FitnessFileManagement
+          used={1024}
+          limit={10485760}
+          fitnessFiles={files}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={1}
+        />
+      )
+
+      expect(
+        screen.getByText(DUPLICATE_RECORDING_IMPORT_ERROR)
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /Retry import/i })
+      ).not.toBeInTheDocument()
     })
 
     it('does not offer retry for files without an import batch', () => {

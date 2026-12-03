@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
@@ -30,6 +31,7 @@ export const isRetriableFitnessFile = (
   file: Pick<
     FitnessFile,
     | 'importStatus'
+    | 'importError'
     | 'processingStatus'
     | 'statusId'
     | 'importBatchId'
@@ -37,21 +39,27 @@ export const isRetriableFitnessFile = (
   >,
   now: number = Date.now()
 ): boolean =>
-  file.importStatus === 'failed' ||
-  file.processingStatus === 'failed' ||
-  isFitnessProcessingStuck(
-    { processingStatus: file.processingStatus, updatedAt: file.updatedAt },
-    now
-  ) ||
-  isFitnessImportStuck(
-    {
-      importStatus: file.importStatus,
-      statusId: file.statusId,
-      importBatchId: file.importBatchId,
-      updatedAt: file.updatedAt
-    },
-    now
-  )
+  // A recording refused as one its post already has would only be refused
+  // again, or, retried without "Add to a matching post", make a second post.
+  !(
+    file.importStatus === 'failed' &&
+    file.importError === DUPLICATE_RECORDING_IMPORT_ERROR
+  ) &&
+  (file.importStatus === 'failed' ||
+    file.processingStatus === 'failed' ||
+    isFitnessProcessingStuck(
+      { processingStatus: file.processingStatus, updatedAt: file.updatedAt },
+      now
+    ) ||
+    isFitnessImportStuck(
+      {
+        importStatus: file.importStatus,
+        statusId: file.statusId,
+        importBatchId: file.importBatchId,
+        updatedAt: file.updatedAt
+      },
+      now
+    ))
 
 interface RetryFitnessImportBatchParams {
   database: Database
@@ -60,6 +68,8 @@ interface RetryFitnessImportBatchParams {
   files: FitnessFile[]
   visibility: RetryFitnessVisibility
   generationId?: string
+  /** The upload's "Add to a matching post" box, passed on to the file importer. */
+  matchExistingPosts?: boolean
   now?: number
 }
 
@@ -86,6 +96,7 @@ export const retryFitnessImportBatch = async ({
   files,
   visibility,
   generationId,
+  matchExistingPosts = false,
   now = Date.now()
 }: RetryFitnessImportBatchParams): Promise<{ retried: number }> => {
   const retriableFiles = files
@@ -161,7 +172,8 @@ export const retryFitnessImportBatch = async ({
           batchId,
           fitnessFileIds: retriableFileIds,
           overlapFitnessFileIds,
-          visibility
+          visibility,
+          ...(matchExistingPosts ? { matchExistingPosts } : {})
         }
       }
 

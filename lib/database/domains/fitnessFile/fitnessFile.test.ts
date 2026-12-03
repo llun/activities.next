@@ -3,6 +3,7 @@ import {
   databaseBeforeAll,
   getTestDatabaseTable
 } from '@/lib/database/testUtils'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
 import { FitnessProcessingStatus } from '@/lib/types/database/fitnessFile'
@@ -1502,6 +1503,28 @@ describe('FitnessFileDatabase', () => {
         await database.updateFitnessFileProcessingStatus(
           completed!.id,
           'completed'
+        )
+        expect(
+          await database.getRetriableFitnessImportBatchIds({
+            actorId,
+            stuckBefore: past
+          })
+        ).toHaveLength(0)
+
+        // A recording refused as one its post already has is never retried.
+        const duplicate = await database.createFitnessFile({
+          actorId,
+          path: 'fitness/empty-duplicate.fit',
+          fileName: 'duplicate.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024,
+          importBatchId: 'empty-duplicate'
+        })
+        await database.updateFitnessFileImportStatus(
+          duplicate!.id,
+          'failed',
+          DUPLICATE_RECORDING_IMPORT_ERROR
         )
         expect(
           await database.getRetriableFitnessImportBatchIds({

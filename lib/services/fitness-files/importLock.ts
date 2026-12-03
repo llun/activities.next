@@ -13,6 +13,10 @@ export const IMPORT_LOCK_TTL_MS = 120 * 1000
 export const DEFAULT_MAX_WAIT_MS = 15 * 1000
 export const DEFAULT_POLL_INTERVAL_MS = 250
 
+/** What an import route answers (409) when the actor's import lock stayed busy. */
+export const ACTOR_IMPORT_BUSY_MESSAGE =
+  'Another import is updating your activities. Try again in a moment.'
+
 /**
  * Thrown by `withImportLock` with `failOnTimeout` when the lock stayed held for
  * the whole wait. A class rather than a message match, so a caller can answer

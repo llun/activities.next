@@ -8,6 +8,10 @@ import {
   saveFitnessFile
 } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
+import {
+  ACTOR_IMPORT_BUSY_MESSAGE,
+  ImportLockTimeoutError
+} from '@/lib/services/fitness-files/importLock'
 import { FitnessFileSchema } from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getQueue } from '@/lib/services/queue'
@@ -49,6 +53,10 @@ export const POST = traceApiRoute(
           responseStatusCode: 400
         })
       }
+
+      // The "Add to a matching post" box. Anything but "true" is the default,
+      // a new post per activity, so an older client keeps today's behaviour.
+      const matchExistingPosts = formData.get('matchExistingPosts') === 'true'
 
       const filesRaw = formData.getAll('files')
       const files = filesRaw.filter(
@@ -104,7 +112,9 @@ export const POST = traceApiRoute(
           actorId: currentActor.id,
           batchId,
           fitnessFileIds: uploadedFileIds,
-          visibility: visibilityParsed.data
+          visibility: visibilityParsed.data,
+          // Only sent when set, so a plain import's job is the same as before.
+          ...(matchExistingPosts ? { matchExistingPosts } : {})
         }
       })
       batchQueued = true
@@ -143,6 +153,18 @@ export const POST = traceApiRoute(
         batchId,
         error: nodeError.message
       })
+
+      // Only with an inline queue: "Add to a matching post" runs the import
+      // here, under the actor's import lock, and another import held it for
+      // the whole wait. The upload is rolled back above, so it can be resent.
+      if (nodeError instanceof ImportLockTimeoutError) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { error: ACTOR_IMPORT_BUSY_MESSAGE },
+          responseStatusCode: 409
+        })
+      }
 
       if (nodeError instanceof QuotaExceededError) {
         return apiResponse({

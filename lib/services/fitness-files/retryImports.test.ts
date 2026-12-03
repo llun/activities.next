@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
@@ -62,6 +63,15 @@ describe('isRetriableFitnessFile', () => {
       description: 'failed processing',
       file: { importStatus: 'completed', processingStatus: 'failed' },
       expected: true
+    },
+    {
+      description: 'a recording refused as one its post already has',
+      file: {
+        importStatus: 'failed',
+        processingStatus: 'failed',
+        importError: DUPLICATE_RECORDING_IMPORT_ERROR
+      },
+      expected: false
     },
     {
       description: 'stuck processing (old updatedAt)',

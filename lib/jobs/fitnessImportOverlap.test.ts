@@ -5,6 +5,7 @@ import {
   assignActivitiesToStatusIds,
   getOverlapContextFitnessFileIds,
   groupFitnessActivitiesByOverlap,
+  isSameRecording,
   selectMostOverlappingStatusId
 } from './fitnessImportOverlap'
 
@@ -228,5 +229,40 @@ describe('assignActivitiesToStatusIds', () => {
       candidates: []
     })
     expect(result.get('new')).toBeNull()
+  })
+})
+
+describe('isSameRecording', () => {
+  const recording = {
+    startTimeMs: Date.parse('2026-11-01T07:00:00.000Z'),
+    durationSeconds: 3_600,
+    deviceManufacturer: 'garmin',
+    deviceName: 'Edge 1050'
+  }
+
+  it('matches the same start, length and device within a second', () => {
+    expect(
+      isSameRecording(recording, {
+        ...recording,
+        startTimeMs: recording.startTimeMs + 1_000,
+        durationSeconds: 3_601,
+        deviceName: ' edge 1050'
+      })
+    ).toBe(true)
+  })
+
+  it('does not match another device or a different length', () => {
+    expect(
+      isSameRecording(recording, { ...recording, deviceName: 'Forerunner' })
+    ).toBe(false)
+    expect(
+      isSameRecording(recording, { ...recording, durationSeconds: 3_602 })
+    ).toBe(false)
+    expect(
+      isSameRecording(recording, {
+        ...recording,
+        startTimeMs: recording.startTimeMs + 1_001
+      })
+    ).toBe(false)
   })
 })

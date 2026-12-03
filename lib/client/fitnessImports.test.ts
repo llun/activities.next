@@ -118,6 +118,23 @@ describe('fitnessImports client module', () => {
       )
     })
 
+    it('sends "Add to a matching post" only when it is checked', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({ batchId: 'batch-1', fileCount: 1 }),
+        { status: 200 }
+      )
+      const file = new File(['content'], '1.fit')
+
+      await startFitnessImport([file], 'public')
+      await startFitnessImport([file], 'public', { matchExistingPosts: true })
+
+      const [plain, matching] = fetchMock.mock.calls.map(
+        ([, init]) => init?.body as FormData
+      )
+      expect(plain.get('matchExistingPosts')).toBeNull()
+      expect(matching.get('matchExistingPosts')).toBe('true')
+    })
+
     it('throws error when start import fails', async () => {
       fetchMock.mockResponseOnce(JSON.stringify({ error: 'Too many files' }), {
         status: 422

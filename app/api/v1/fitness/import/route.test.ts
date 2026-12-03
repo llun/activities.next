@@ -3,6 +3,7 @@ import {
   deleteFitnessFile,
   saveFitnessFile
 } from '@/lib/services/fitness-files'
+import { ImportLockTimeoutError } from '@/lib/services/fitness-files/importLock'
 import { getQueue } from '@/lib/services/queue'
 
 import { POST } from './route'
@@ -76,6 +77,65 @@ describe('POST /api/v1/fitness/import', () => {
       size: 1024
     })
     mockDeleteFitnessFile.mockResolvedValue(true)
+  })
+
+  it('passes "Add to a matching post" on to the import job', async () => {
+    const formData = new FormData()
+    formData.append(
+      'files',
+      new File([Buffer.from('fit-data')], 'workout.fit', {
+        type: 'application/vnd.ant.fit'
+      })
+    )
+    formData.append('visibility', 'public')
+    formData.append('matchExistingPosts', 'true')
+
+    const request = {
+      headers: new Headers(),
+      formData: async () => formData
+    } as unknown as Parameters<typeof POST>[0]
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: IMPORT_FITNESS_FILES_JOB_NAME,
+        data: expect.objectContaining({ matchExistingPosts: true })
+      })
+    )
+  })
+
+  it('answers 409 and rolls back when an inline import cannot get the lock', async () => {
+    vi.mocked(getQueue().publish).mockRejectedValueOnce(
+      new ImportLockTimeoutError('fitness-import:actor')
+    )
+    const formData = new FormData()
+    formData.append(
+      'files',
+      new File([Buffer.from('fit-data')], 'workout.fit', {
+        type: 'application/vnd.ant.fit'
+      })
+    )
+    formData.append('visibility', 'public')
+    formData.append('matchExistingPosts', 'true')
+
+    const request = {
+      headers: new Headers(),
+      formData: async () => formData
+    } as unknown as Parameters<typeof POST>[0]
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({
+      error:
+        'Another import is updating your activities. Try again in a moment.'
+    })
+    expect(mockDeleteFitnessFile).toHaveBeenCalledWith(
+      expect.anything(),
+      'fitness-file-id'
+    )
   })
 
   it('uploads files, creates import batch, and enqueues import job', async () => {

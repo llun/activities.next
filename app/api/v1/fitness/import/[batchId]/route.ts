@@ -1,6 +1,13 @@
 import { z } from 'zod'
 
-import { retryFitnessImportBatch } from '@/lib/services/fitness-files/retryImports'
+import {
+  ACTOR_IMPORT_BUSY_MESSAGE,
+  ImportLockTimeoutError
+} from '@/lib/services/fitness-files/importLock'
+import {
+  isRetriableFitnessFile,
+  retryFitnessImportBatch
+} from '@/lib/services/fitness-files/retryImports'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getStravaArchiveSourceBatchId } from '@/lib/services/strava/archiveImport'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
@@ -70,6 +77,12 @@ const summarizeBatch = (files: FitnessFile[]) => {
   const pending = fileStates.filter((state) => state === 'pending').length
   const completed = fileStates.filter((state) => state === 'completed').length
   const failed = fileStates.filter((state) => state === 'failed').length
+  // What "Retry failed" would retry: a failed file other than a recording
+  // refused as one its post already has, which is never retried.
+  const retriable = files.filter(
+    (file, index) =>
+      fileStates[index] === 'failed' && isRetriableFitnessFile(file)
+  ).length
 
   let status: BatchStatus = 'completed'
   if (pending > 0) {
@@ -85,7 +98,8 @@ const summarizeBatch = (files: FitnessFile[]) => {
     total,
     pending,
     completed,
-    failed
+    failed,
+    retriable
   }
 }
 
@@ -237,6 +251,25 @@ const summarizeWithArchiveImport = ({
   }
 }
 
+/**
+ * The posts this batch's files joined rather than created ("Add to a matching
+ * post"): such a post keeps its own primary recording, so none of this batch's
+ * files on it is the primary. Read from the batch's own rows, with no extra
+ * query; making one of them primary later clears the mark.
+ */
+const getJoinedExistingStatusIds = (files: FitnessFile[]): Set<string> => {
+  const createdHere = new Set(
+    files.filter((file) => file.isPrimary).map((file) => file.statusId)
+  )
+  return new Set(
+    files
+      .map((file) => file.statusId)
+      .filter(
+        (id): id is string => typeof id === 'string' && !createdHere.has(id)
+      )
+  )
+}
+
 export const OPTIONS = defaultOptions(CORS_HEADERS)
 
 export const GET = traceApiRoute(
@@ -332,6 +365,7 @@ export const GET = traceApiRoute(
       })
     }
 
+    const joinedStatusIds = getJoinedExistingStatusIds(files)
     const fileSummary = summarizeBatch(files)
     const summary =
       archiveImport && archiveImport.batchId === batchId
@@ -351,7 +385,8 @@ export const GET = traceApiRoute(
           total: summary.total,
           pending: summary.pending,
           completed: summary.completed,
-          failed: summary.failed
+          failed: summary.failed,
+          retriable: fileSummary.retriable
         },
         files: files.map((item) => ({
           id: item.id,
@@ -363,7 +398,10 @@ export const GET = traceApiRoute(
           importStatus: item.importStatus ?? 'pending',
           importError: item.importError ?? null,
           activityStartTime: item.activityStartTime ?? null,
-          processingStatus: item.processingStatus ?? 'pending'
+          processingStatus: item.processingStatus ?? 'pending',
+          joinedExistingPost: Boolean(
+            item.statusId && joinedStatusIds.has(item.statusId)
+          )
         }))
       }
     })
@@ -424,6 +462,7 @@ export const POST = traceApiRoute(
       visibility?: string
       generationId?: string
       generation_id?: string
+      matchExistingPosts?: unknown
     }
     const visibility = parsed.visibility ?? 'public'
 
@@ -447,7 +486,8 @@ export const POST = traceApiRoute(
         batchActorId,
         files,
         visibility: visibilityParsed.data,
-        generationId
+        generationId,
+        matchExistingPosts: parsed.matchExistingPosts === true
       })
 
       return apiResponse({
@@ -458,7 +498,18 @@ export const POST = traceApiRoute(
           retried
         }
       })
-    } catch {
+    } catch (error) {
+      // Only with an inline queue: a matching retry runs here, under the
+      // actor's import lock, and another import held it for the whole wait.
+      // The retried files are back as they were, so the retry can be resent.
+      if (error instanceof ImportLockTimeoutError) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { error: ACTOR_IMPORT_BUSY_MESSAGE },
+          responseStatusCode: 409
+        })
+      }
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,

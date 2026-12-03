@@ -24,6 +24,7 @@ import { getCounterValue } from '@/lib/database/kysely/counter'
 import { inTextList, timestampValue } from '@/lib/database/kysely/dialect'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import { CounterKey } from '@/lib/database/utils/counter'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
   formatActivityTypeLabel,
   getActivityPresentation
@@ -229,6 +230,16 @@ export const getRetriableFitnessImportBatchIds = async (
     .where('actorId', '=', actorId)
     .where('deletedAt', 'is', null)
     .where('importBatchId', 'is not', null)
+    // A recording refused as one its post already has is never retried (see
+    // isRetriableFitnessFile), so it alone does not offer "Retry all failed".
+    .where((eb) =>
+      eb.or([
+        eb('importStatus', 'is', null),
+        eb('importStatus', '!=', 'failed'),
+        eb('importError', 'is', null),
+        eb('importError', '!=', DUPLICATE_RECORDING_IMPORT_ERROR)
+      ])
+    )
     .where((eb) =>
       eb.or([
         eb('importStatus', '=', 'failed'),

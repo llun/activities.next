@@ -33,6 +33,7 @@ import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { Button } from '@/lib/components/ui/button'
+import { Checkbox } from '@/lib/components/ui/checkbox'
 import {
   ACCEPTED_FITNESS_FILE_EXTENSIONS,
   DEFAULT_FITNESS_MAX_FILE_SIZE
@@ -58,6 +59,13 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [visibility, setVisibility] = useState<MastodonVisibility>('public')
+  // "Add to a matching post": unchecked on every visit, so an import makes new
+  // posts unless the owner asks otherwise each time.
+  const [matchExistingPosts, setMatchExistingPosts] = useState(false)
+  // What the running batch was started with, so its Retry does the same thing
+  // even if the box has been changed since.
+  const [batchMatchesExistingPosts, setBatchMatchesExistingPosts] =
+    useState(false)
   const [batchId, setBatchId] = useState<string | null>(null)
   const [batchResult, setBatchResult] =
     useState<FitnessImportBatchResult | null>(null)
@@ -74,7 +82,10 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
   // Files the worker refused before staging (over 20, or the 250 MiB budget).
   const [skippedNotStaged, setSkippedNotStaged] = useState(0)
 
-  const failedCount = batchResult?.summary.failed ?? 0
+  // Refused duplicates count as failed but are never retried, so the Retry
+  // button counts only what a retry would retry.
+  const failedCount =
+    batchResult?.summary.retriable ?? batchResult?.summary.failed ?? 0
   const selectedFileNames = useMemo(
     () => files.map((file) => file.name),
     [files]
@@ -233,8 +244,11 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
     }
 
     try {
-      const result = await startFitnessImport(files, visibility)
+      const result = await startFitnessImport(files, visibility, {
+        matchExistingPosts
+      })
       releaseShare()
+      setBatchMatchesExistingPosts(matchExistingPosts)
       setBatchId(result.batchId)
       setBatchResult(null)
       setIsPolling(true)
@@ -257,7 +271,9 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
     setError(null)
 
     try {
-      await retryFitnessImportBatch(batchId, visibility)
+      await retryFitnessImportBatch(batchId, visibility, {
+        matchExistingPosts: batchMatchesExistingPosts
+      })
       setIsPolling(true)
     } catch (retryError) {
       const message =
@@ -382,6 +398,45 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
             </div>
           )}
         </FormRow>
+
+        <FormRow
+          label="Existing posts"
+          hint="A file that matches one of your activity posts is added to it as another recording."
+        >
+          {({ describedBy }) => (
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id="fitnessImportMatchExisting"
+                className="mt-0.5"
+                checked={matchExistingPosts}
+                disabled={isImporting}
+                aria-describedby={
+                  [describedBy, 'fitnessImportMatchExistingDetail']
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
+                onChange={(event) =>
+                  setMatchExistingPosts(event.target.checked)
+                }
+              />
+              <div className="text-sm">
+                <label
+                  htmlFor="fitnessImportMatchExisting"
+                  className="font-medium"
+                >
+                  Add to a matching post
+                </label>
+                <p
+                  id="fitnessImportMatchExistingDetail"
+                  className="text-xs text-muted-foreground"
+                >
+                  Matches when the recordings overlap by 80% or more. Left
+                  unchecked, no file joins a post you already have.
+                </p>
+              </div>
+            </div>
+          )}
+        </FormRow>
       </Frame>
 
       {(batchResult || error) && (
@@ -424,6 +479,12 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                             primary
                           </span>
                         )}
+                        {batchMatchesExistingPosts &&
+                          file.joinedExistingPost && (
+                            <span className="text-xs text-muted-foreground">
+                              Added to an existing post
+                            </span>
+                          )}
                         {statusLink && (
                           <Link
                             href={statusLink}

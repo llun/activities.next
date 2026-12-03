@@ -11,7 +11,7 @@ import {
 } from './constants'
 
 const FILE_TYPE_ERROR_MESSAGE = `Only ${ACCEPTED_FITNESS_FILE_TYPES.join(',')} are accepted`
-const FILE_SIZE_ERROR_MESSAGE = 'File is larger than the limit.'
+export const FILE_SIZE_ERROR_MESSAGE = 'File is larger than the limit.'
 
 export const FitnessFileSchema = z
   .custom<File>()
