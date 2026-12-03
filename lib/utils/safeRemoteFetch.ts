@@ -912,6 +912,7 @@ export const createSafeRemoteFetch = ({
         previousUrl,
         url: currentUrl
       })
+      const resolveStartedAt = Date.now()
       const resolvedAddresses = await awaitWithAbort(
         resolveSafeAddresses({
           allowPrivateNetwork,
@@ -923,6 +924,12 @@ export const createSafeRemoteFetch = ({
         }),
         signal
       )
+      // The time the name took comes out of the hop's connect budget, so a
+      // hop still costs at most connect + read.
+      const hopConnectTimeout = Math.max(
+        1,
+        connectTimeout - (Date.now() - resolveStartedAt)
+      )
       const firstResolvedAddress = resolvedAddresses[0]
       if (!firstResolvedAddress) {
         throw createUnsafeUrlError('Unable to resolve remote host')
@@ -931,7 +938,7 @@ export const createSafeRemoteFetch = ({
         transport({
           body: currentBody,
           bodyBytes: currentBodyBytes,
-          connectTimeoutInMilliseconds: connectTimeout,
+          connectTimeoutInMilliseconds: hopConnectTimeout,
           headers: requestHeaders,
           method: currentMethod,
           readTimeoutInMilliseconds: readTimeout,

@@ -1649,6 +1649,32 @@ describe('safeRemoteFetch name resolution', () => {
     expect(transport).toHaveBeenCalledTimes(1)
   })
 
+  it('takes the time a name takes to resolve out of the hop connect timeout', async () => {
+    // Date is faked too, so the measured resolve time follows the clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(
+      () =>
+        new Promise<string[]>((resolve) =>
+          setTimeout(() => resolve(['93.184.216.34']), 3000)
+        )
+    )
+    vi.spyOn(Resolver.prototype, 'resolve6').mockResolvedValue([])
+    const transport = vi.fn<SafeRemoteFetchTransport>(async () => okResponse())
+
+    const result = createSafeRemoteFetch({ transport })({
+      connectTimeoutInMilliseconds: 5000,
+      readTimeoutInMilliseconds: 7000,
+      url: 'https://slow.example/'
+    })
+    await vi.advanceTimersByTimeAsync(3000)
+
+    await expect(result).resolves.toMatchObject({ body: 'ok' })
+    expect(transport.mock.calls[0]?.[0]).toMatchObject({
+      connectTimeoutInMilliseconds: 2000,
+      readTimeoutInMilliseconds: 7000
+    })
+  })
+
   it('codes a name the name servers refuse as dns.lookup did, so it is retried', async () => {
     const reject = (code: string) => () =>
       Promise.reject(Object.assign(new Error(code), { code }))
