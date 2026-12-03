@@ -23,9 +23,13 @@ import {
 import {
   AtUri,
   type NsidString,
+  isValidAtUri,
+  isValidDid,
   isValidNsid,
   isValidRecordKey
 } from '@atproto/syntax'
+
+import type { PdsBacklinkInput } from '@/lib/database/domains/pds/types'
 
 import { MAX_PDS_NSID_LENGTH, MAX_PDS_RECORD_SIZE_BYTES } from './constants'
 import { PdsValidationError } from './errors'
@@ -62,6 +66,7 @@ export type PreparedPdsCreate = {
   record: LexMap
   blobCids: string[]
   blobs: TypedBlobRef[]
+  backlinks: PdsBacklinkInput[]
 }
 
 export type PreparedPdsUpdate = {
@@ -73,6 +78,7 @@ export type PreparedPdsUpdate = {
   record: LexMap
   blobCids: string[]
   blobs: TypedBlobRef[]
+  backlinks: PdsBacklinkInput[]
 }
 
 export type PreparedPdsDelete = {
@@ -186,6 +192,41 @@ const withRangeErrorAsInvalid = <T>(run: () => T): T => {
   }
 }
 
+const MAX_PDS_BACKLINK_LINK_TO_LENGTH = 2048
+
+/**
+ * Extracts subject backlinks for the collections we dedupe (`like`, `repost`,
+ * `follow`). `app.bsky.graph.block` is intentionally omitted: blocks are not
+ * deduped and nothing reads block backlinks.
+ */
+export const extractPdsRecordBacklinks = (
+  record: LexMap
+): PdsBacklinkInput[] => {
+  const type = record.$type
+  if (type === 'app.bsky.graph.follow') {
+    const subject = record.subject
+    if (
+      typeof subject === 'string' &&
+      subject.length <= MAX_PDS_BACKLINK_LINK_TO_LENGTH &&
+      isValidDid(subject)
+    ) {
+      return [{ path: 'subject', linkTo: subject }]
+    }
+    return []
+  }
+  if (type === 'app.bsky.feed.like' || type === 'app.bsky.feed.repost') {
+    const subject = record.subject
+    if (isPlainObject(subject) && typeof subject.uri === 'string') {
+      const uri = subject.uri
+      if (uri.length <= MAX_PDS_BACKLINK_LINK_TO_LENGTH && isValidAtUri(uri)) {
+        return [{ path: 'subject.uri', linkTo: uri }]
+      }
+    }
+    return []
+  }
+  return []
+}
+
 const prepareRecordPayload = async ({
   did,
   collection,
@@ -202,6 +243,7 @@ const prepareRecordPayload = async ({
   lexRecord: LexMap
   blobs: TypedBlobRef[]
   blobCids: string[]
+  backlinks: PdsBacklinkInput[]
 }> => {
   if (!isPlainObject(record)) {
     throw new PdsValidationError('Record must be a plain object')
@@ -266,10 +308,11 @@ const prepareRecordPayload = async ({
   })
 
   const blobCids = Array.from(new Set(blobs.map((blob) => blob.ref.toString())))
+  const backlinks = extractPdsRecordBacklinks(lexRecord)
   const cid = await cidForCbor(encoded)
   const uri = AtUri.make(did, collection, rkey).toString()
 
-  return { uri, cid, lexRecord, blobs, blobCids }
+  return { uri, cid, lexRecord, blobs, blobCids, backlinks }
 }
 
 export const preparePdsWrite = async ({
@@ -306,7 +349,8 @@ export const preparePdsWrite = async ({
       cid: prepared.cid,
       record: prepared.lexRecord,
       blobs: prepared.blobs,
-      blobCids: prepared.blobCids
+      blobCids: prepared.blobCids,
+      backlinks: prepared.backlinks
     }
   }
 
@@ -328,7 +372,8 @@ export const preparePdsWrite = async ({
       cid: prepared.cid,
       record: prepared.lexRecord,
       blobs: prepared.blobs,
-      blobCids: prepared.blobCids
+      blobCids: prepared.blobCids,
+      backlinks: prepared.backlinks
     }
   }
 

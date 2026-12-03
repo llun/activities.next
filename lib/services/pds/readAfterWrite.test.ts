@@ -116,7 +116,7 @@ describe('PDS read-after-write', () => {
       did,
       handle,
       keypair,
-      initRev: baseline.commit.rev || created.commit.rev
+      initRev: baseline.commit!.rev || created.commit.rev
     }
   }
 
@@ -1016,7 +1016,7 @@ describe('PDS read-after-write', () => {
         nsid: 'app.bsky.feed.getTimeline',
         search: '',
         pdsHostname: PDS_HOSTNAME,
-        rev: postWrite.commit.rev,
+        rev: postWrite.commit!.rev,
         body: JSON.stringify({ feed: [] }),
         appView: APPVIEW,
         keypair
@@ -1032,7 +1032,7 @@ describe('PDS read-after-write', () => {
         nsid: 'app.bsky.feed.getTimeline',
         search: '',
         pdsHostname: PDS_HOSTNAME,
-        rev: likeWrite.commit.rev,
+        rev: likeWrite.commit!.rev,
         body: 'not-json{',
         appView: APPVIEW,
         keypair
@@ -1087,7 +1087,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify({ feed: [] }),
       appView: APPVIEW,
       keypair
@@ -1332,7 +1332,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '?cursor=page-2',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify(existingFeed),
       appView: APPVIEW,
       keypair
@@ -1353,7 +1353,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getAuthorFeed',
       search: `?actor=${did}&cursor=page-2`,
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify(existingFeed),
       appView: APPVIEW,
       keypair
@@ -1410,7 +1410,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getAuthorFeed',
       search: `?actor=${handle}`,
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify(pinnedFeed),
       appView: APPVIEW,
       keypair
@@ -1448,7 +1448,7 @@ describe('PDS read-after-write', () => {
     })
 
     const badCid = 'bafybrokenblockcid'
-    const badRev = `${validPost.commit.rev}z`
+    const badRev = `${validPost.commit!.rev}z`
     await database.putPdsBlocks({
       did,
       blocks: [
@@ -1471,7 +1471,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify({ feed: [] }),
       appView: APPVIEW,
       keypair
@@ -1544,7 +1544,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify({ feed: [] }),
       appView: APPVIEW,
       keypair
@@ -1618,7 +1618,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: JSON.stringify({ feed: [] }),
       appView: APPVIEW,
       keypair
@@ -1673,7 +1673,7 @@ describe('PDS read-after-write', () => {
       nsid: 'app.bsky.feed.getTimeline',
       search: '',
       pdsHostname: PDS_HOSTNAME,
-      rev: base.commit.rev,
+      rev: base.commit!.rev,
       body: `{"feed":[{"text":"${sentinel}`,
       appView: APPVIEW,
       keypair
@@ -2934,7 +2934,7 @@ describe('PDS read-after-write', () => {
       }
     })
     // The AppView has seen everything up to here.
-    const rev = indexed.commit.rev
+    const rev = indexed.commit!.rev
     const fresh = await createPdsRecord(database, {
       did,
       collection: 'app.bsky.feed.post',

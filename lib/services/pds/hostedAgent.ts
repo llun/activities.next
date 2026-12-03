@@ -58,6 +58,7 @@ const CreateRecordBody = z.object({
   repo: z.string(),
   collection: z.string(),
   rkey: z.string().optional(),
+  validate: z.boolean().optional(),
   record: RecordInput,
   swapCommit: z.string().optional()
 })
@@ -70,6 +71,7 @@ const DeleteRecordBody = z.object({
 })
 const ApplyWritesBody = z.object({
   repo: z.string(),
+  validate: z.boolean().optional(),
   swapCommit: z.string().optional(),
   writes: z
     .discriminatedUnion('$type', [
@@ -279,10 +281,11 @@ export const createHostedBlueskyAgent = async (
             collection: body.collection,
             rkey: body.rkey,
             record: body.record,
-            swapCommit: body.swapCommit
+            swapCommit: body.swapCommit,
+            validate: body.validate
           })
         )
-        return { uri, cid, commit }
+        return { uri, cid, ...(commit ? { commit } : {}) }
       }
       case 'com.atproto.repo.putRecord': {
         const body = parseInput(nsid, PutRecordBody, input)
@@ -336,10 +339,15 @@ export const createHostedBlueskyAgent = async (
                 }
         )
         const { commit, results } = await local(nsid, () =>
-          applyPdsWrites(database, { did, writes, swapCommit: body.swapCommit })
+          applyPdsWrites(database, {
+            did,
+            writes,
+            swapCommit: body.swapCommit,
+            validate: body.validate
+          })
         )
         return {
-          commit,
+          ...(commit ? { commit } : {}),
           results: results.map((result) =>
             result.action === 'delete'
               ? { $type: 'com.atproto.repo.applyWrites#deleteResult' }

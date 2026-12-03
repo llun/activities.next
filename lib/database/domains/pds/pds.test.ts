@@ -1,6 +1,12 @@
-import { MAX_PDS_COLLECTIONS_LIMIT } from '@/lib/database/domains/pds/queries'
+import { sql } from 'kysely'
+
+import {
+  MAX_PDS_COLLECTIONS_LIMIT,
+  buildFindPdsBacklinkRecordsQuery
+} from '@/lib/database/domains/pds/queries'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
+  MAX_PDS_WRITES_PER_COMMIT,
   PDS_EVENTS_APPEND_LOCK_KEY,
   PDS_EVENTS_NOTIFY_CHANNEL
 } from '@/lib/services/pds/constants'
@@ -2365,5 +2371,228 @@ describe('PDS database domain', () => {
       'rk-11',
       'rk-12'
     ])
+  })
+
+  it('keeps pds_backlinks in step across commit writes, deletes, and repo removals, and queries via the composite index', async () => {
+    const did = 'did:web:backlinks.pds.example'
+    const otherDid = 'did:web:backlinks-other.pds.example'
+    const subjectA = 'at://did:plc:author1/app.bsky.feed.post/3kpost001'
+    const subjectB = 'at://did:plc:author1/app.bsky.feed.post/3kpost002'
+
+    await database.createPdsRepo({
+      did,
+      actorId: 'https://backlinks.example/users/a',
+      domain: 'backlinks.example',
+      signingKey: 'v1:enc-a',
+      signingKeyDid: 'did:key:zQ3shBlA',
+      rootCid: 'bafy-init-a',
+      rev: 'rev-0'
+    })
+    await database.createPdsRepo({
+      did: otherDid,
+      actorId: 'https://backlinks.example/users/b',
+      domain: 'backlinks.example',
+      signingKey: 'v1:enc-b',
+      signingKeyDid: 'did:key:zQ3shBlB',
+      rootCid: 'bafy-init-b',
+      rev: 'rev-0'
+    })
+
+    // 1. Create via commitPdsRepoWrite writes backlinks in the same transaction.
+    await database.commitPdsRepoWrite({
+      did,
+      rootCid: 'bafy-rev-1',
+      rev: 'rev-1',
+      expectedRev: 'rev-0',
+      blocks: [],
+      recordWrites: [
+        {
+          action: 'create',
+          collection: 'app.bsky.feed.like',
+          rkey: '3klike01',
+          cid: 'bafy-like-1',
+          backlinks: [{ path: 'subject.uri', linkTo: subjectA }]
+        }
+      ]
+    })
+
+    // Compiled SQL must filter on (did, collection, path, linkTo), join
+    // pds_records, order by rkey, and bound the result to MAX_PDS_WRITES_PER_COMMIT + 1.
+    const compiled = buildFindPdsBacklinkRecordsQuery(testDb.db, {
+      did,
+      collection: 'app.bsky.feed.like',
+      path: 'subject.uri',
+      linkTo: subjectA
+    }).compile()
+    expect(compiled.sql).toContain('pds_backlinks')
+    expect(compiled.sql).toContain('pds_records')
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."did"\s*=\s*\?/)
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."collection"\s*=\s*\?/)
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."path"\s*=\s*\?/)
+    expect(compiled.sql).toMatch(/"pds_backlinks"\."linkTo"\s*=\s*\?/)
+    expect(compiled.sql).toMatch(/order by\b/i)
+    expect(compiled.sql).toMatch(/\blimit\s+(\?|\$\d+)/i)
+    expect(compiled.parameters).toContain(MAX_PDS_WRITES_PER_COMMIT + 1)
+
+    // SQLite query planner uses the composite index on pds_backlinks.
+    if (testDb.backend === 'sqlite') {
+      let paramIndex = 0
+      const explainSql = compiled.sql.replace(/\?/g, () => {
+        const value = compiled.parameters[paramIndex++]
+        return typeof value === 'number' ? String(value) : "'x'"
+      })
+      const plan = await sql<{ detail: string }>`explain query plan ${sql.raw(
+        explainSql
+      )}`.execute(testDb.db)
+      expect(plan.rows.map((r) => r.detail).join('\n')).toContain(
+        'pds_backlinks_did_collection_path_link_to_idx'
+      )
+    }
+
+    expect(
+      await database.findPdsBacklinkRecords({
+        did,
+        collection: 'app.bsky.feed.like',
+        path: 'subject.uri',
+        linkTo: subjectA
+      })
+    ).toEqual([
+      {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3klike01',
+        cid: 'bafy-like-1'
+      }
+    ])
+
+    // 2. Update replaces old backlinks with new ones.
+    await database.commitPdsRepoWrite({
+      did,
+      rootCid: 'bafy-rev-2',
+      rev: 'rev-2',
+      expectedRev: 'rev-1',
+      blocks: [],
+      recordWrites: [
+        {
+          action: 'update',
+          collection: 'app.bsky.feed.like',
+          rkey: '3klike01',
+          cid: 'bafy-like-1b',
+          backlinks: [{ path: 'subject.uri', linkTo: subjectB }]
+        }
+      ]
+    })
+    expect(
+      await database.findPdsBacklinkRecords({
+        did,
+        collection: 'app.bsky.feed.like',
+        path: 'subject.uri',
+        linkTo: subjectA
+      })
+    ).toEqual([])
+    expect(
+      await database.findPdsBacklinkRecords({
+        did,
+        collection: 'app.bsky.feed.like',
+        path: 'subject.uri',
+        linkTo: subjectB
+      })
+    ).toEqual([
+      {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3klike01',
+        cid: 'bafy-like-1b'
+      }
+    ])
+
+    // 3. Delete via commitPdsRepoWrite removes backlinks.
+    await database.commitPdsRepoWrite({
+      did,
+      rootCid: 'bafy-rev-3',
+      rev: 'rev-3',
+      expectedRev: 'rev-2',
+      blocks: [],
+      recordWrites: [
+        {
+          action: 'delete',
+          collection: 'app.bsky.feed.like',
+          rkey: '3klike01'
+        }
+      ]
+    })
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', did)
+        .execute()
+    ).toEqual([])
+
+    // 4. Direct deletePdsRecord also removes backlinks.
+    await database.upsertPdsRecord({
+      did,
+      collection: 'app.bsky.graph.follow',
+      rkey: '3kfollow1',
+      cid: 'bafy-follow-1',
+      repoRev: 'rev-3'
+    })
+    await database.putPdsRecordBacklinks({
+      did,
+      collection: 'app.bsky.graph.follow',
+      rkey: '3kfollow1',
+      backlinks: [{ path: 'subject', linkTo: 'did:plc:target1' }]
+    })
+    await database.deletePdsRecord({
+      did,
+      collection: 'app.bsky.graph.follow',
+      rkey: '3kfollow1'
+    })
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', did)
+        .execute()
+    ).toEqual([])
+
+    // 5. Wholesale repo removals (deletePdsRepoContent and deletePdsRepoData) clear backlinks.
+    await database.putPdsRecordBacklinks({
+      did,
+      collection: 'app.bsky.graph.follow',
+      rkey: '3kfollow2',
+      backlinks: [{ path: 'subject', linkTo: 'did:plc:target2' }]
+    })
+    await database.putPdsRecordBacklinks({
+      did: otherDid,
+      collection: 'app.bsky.graph.follow',
+      rkey: '3kfollow3',
+      backlinks: [{ path: 'subject', linkTo: 'did:plc:target2' }]
+    })
+
+    await database.deletePdsRepoContent({ did })
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', did)
+        .execute()
+    ).toEqual([])
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', otherDid)
+        .execute()
+    ).toHaveLength(1)
+
+    await database.deletePdsRepoData({ did: otherDid })
+    expect(
+      await testDb.db
+        .selectFrom('pds_backlinks')
+        .selectAll()
+        .where('did', '=', otherDid)
+        .execute()
+    ).toEqual([])
   })
 })

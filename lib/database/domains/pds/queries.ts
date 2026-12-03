@@ -30,6 +30,8 @@ import type {
   ListPdsReposParams,
   PdsAppPassword,
   PdsAppPasswordSummary,
+  PdsBacklinkInput,
+  PdsBacklinkRecord,
   PdsBlob,
   PdsBlock,
   PdsEvent,
@@ -77,6 +79,7 @@ import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import {
+  MAX_PDS_WRITES_PER_COMMIT,
   PDS_EVENTS_APPEND_LOCK_KEY,
   PDS_EVENTS_NOTIFY_CHANNEL
 } from '@/lib/services/pds/constants'
@@ -763,15 +766,17 @@ export const upsertPdsRecord = async (
 export const deletePdsRecord = async (
   db: Db,
   { did, collection, rkey }: { did: string; collection: string; rkey: string }
-): Promise<boolean> => {
-  const result = await db
-    .deleteFrom('pds_records')
-    .where('did', '=', did)
-    .where('collection', '=', collection)
-    .where('rkey', '=', rkey)
-    .executeTakeFirst()
-  return Number(result.numDeletedRows) > 0
-}
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    await deletePdsRecordBacklinks(trx, { did, collection, rkey })
+    const result = await trx
+      .deleteFrom('pds_records')
+      .where('did', '=', did)
+      .where('collection', '=', collection)
+      .where('rkey', '=', rkey)
+      .executeTakeFirst()
+    return Number(result.numDeletedRows) > 0
+  })
 
 export const getPdsRecord = async (
   db: Db,
@@ -1370,6 +1375,99 @@ export const getPdsRecordBlobs = async (
   return rows.map((row) => row.blobCid)
 }
 
+export const putPdsRecordBacklinks = async (
+  db: Db,
+  {
+    did,
+    collection,
+    rkey,
+    backlinks
+  }: {
+    did: string
+    collection: string
+    rkey: string
+    backlinks: PdsBacklinkInput[]
+  }
+): Promise<void> => {
+  if (backlinks.length === 0) return
+  const rows = backlinks.map(({ path, linkTo }) => ({
+    did,
+    collection,
+    rkey,
+    path,
+    linkTo
+  }))
+  await db
+    .insertInto('pds_backlinks')
+    .values(rows)
+    .onConflict((oc) =>
+      oc.columns(['did', 'collection', 'rkey', 'path']).doUpdateSet({
+        linkTo: (eb) => eb.ref('excluded.linkTo')
+      })
+    )
+    .execute()
+}
+
+export const deletePdsRecordBacklinks = async (
+  db: Db,
+  { did, collection, rkey }: { did: string; collection: string; rkey: string }
+): Promise<void> => {
+  await db
+    .deleteFrom('pds_backlinks')
+    .where('did', '=', did)
+    .where('collection', '=', collection)
+    .where('rkey', '=', rkey)
+    .execute()
+}
+
+export const buildFindPdsBacklinkRecordsQuery = (
+  db: Db,
+  {
+    did,
+    collection,
+    path,
+    linkTo
+  }: {
+    did: string
+    collection: string
+    path: string
+    linkTo: string
+  }
+) =>
+  db
+    .selectFrom('pds_backlinks')
+    .innerJoin('pds_records', (join) =>
+      join
+        .onRef('pds_records.did', '=', 'pds_backlinks.did')
+        .onRef('pds_records.collection', '=', 'pds_backlinks.collection')
+        .onRef('pds_records.rkey', '=', 'pds_backlinks.rkey')
+    )
+    .select([
+      'pds_records.did',
+      'pds_records.collection',
+      'pds_records.rkey',
+      'pds_records.cid'
+    ])
+    .where('pds_backlinks.did', '=', did)
+    .where('pds_backlinks.collection', '=', collection)
+    .where('pds_backlinks.path', '=', path)
+    .where('pds_backlinks.linkTo', '=', linkTo)
+    // Wrapping rkey keeps SQLite on the composite backlink index instead of
+    // scanning the primary key by (did, collection) to avoid a temp sort.
+    .orderBy(sql`coalesce(${sql.ref('pds_backlinks.rkey')}, '')`, 'asc')
+    .limit(MAX_PDS_WRITES_PER_COMMIT + 1)
+
+export const findPdsBacklinkRecords = async (
+  db: Db,
+  params: {
+    did: string
+    collection: string
+    path: string
+    linkTo: string
+  }
+): Promise<PdsBacklinkRecord[]> =>
+  buildFindPdsBacklinkRecordsQuery(db, params).execute()
+
 export const countPdsBlobReferences = async (
   db: Db,
   { did, blobCid }: { did: string; blobCid: string }
@@ -1578,6 +1676,23 @@ export const commitPdsRepoWrite = async (
             })
           }
         }
+        if (write.backlinks !== undefined) {
+          if (write.action === 'update') {
+            await deletePdsRecordBacklinks(trx, {
+              did,
+              collection: write.collection,
+              rkey: write.rkey
+            })
+          }
+          if (write.backlinks.length > 0) {
+            await putPdsRecordBacklinks(trx, {
+              did,
+              collection: write.collection,
+              rkey: write.rkey,
+              backlinks: write.backlinks
+            })
+          }
+        }
       }
     }
 
@@ -1689,6 +1804,7 @@ export const deletePdsRepoData = async (
       .where('did', '=', did)
       .where('seq', '<', sql<number>`(select max(seq) from pds_events)`)
       .execute()
+    await trx.deleteFrom('pds_backlinks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
@@ -1714,6 +1830,7 @@ export const deletePdsRepoContent = async (
       .execute()
     await trx.deleteFrom('pds_record_blobs').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blobs').where('did', '=', did).execute()
+    await trx.deleteFrom('pds_backlinks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
@@ -2128,6 +2245,9 @@ export const pdsQueries = {
   putPdsRecordBlobs,
   deletePdsRecordBlobs,
   getPdsRecordBlobs,
+  putPdsRecordBacklinks,
+  deletePdsRecordBacklinks,
+  findPdsBacklinkRecords,
   countPdsBlobReferences,
   countPdsRepoContents,
   initializePdsRepo,

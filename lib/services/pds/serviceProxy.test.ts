@@ -2128,7 +2128,7 @@ describe('PDS service proxy', () => {
           createdAt: '2026-11-01T00:00:00.000Z'
         }
       })
-      const olderRev = base.commit.rev
+      const olderRev = base.commit!.rev
 
       const newPost = await createPdsRecord(database, {
         did,
@@ -2201,7 +2201,7 @@ describe('PDS service proxy', () => {
         answer(rawBody, {
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': newPost.commit.rev
+            'atproto-repo-rev': newPost.commit!.rev
           }
         })
       )
@@ -2283,7 +2283,7 @@ describe('PDS service proxy', () => {
         answer(JSON.stringify({ feed: [] }), {
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         })
       )
@@ -2323,7 +2323,7 @@ describe('PDS service proxy', () => {
         ...answer('{"feed":[{"text":"SECRET_TRUNCATED_BODY', {
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         }),
         bodyTruncated: true
@@ -2400,7 +2400,7 @@ describe('PDS service proxy', () => {
           statusCode: 500,
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         })
       )
@@ -2415,7 +2415,7 @@ describe('PDS service proxy', () => {
         answer(rawBody, {
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         })
       )
@@ -2432,7 +2432,7 @@ describe('PDS service proxy', () => {
         answer(rawBody, {
           headers: {
             'content-type': 'text/plain; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         })
       )
@@ -2671,7 +2671,7 @@ describe('PDS service proxy', () => {
             statusCode: 400,
             headers: {
               'content-type': 'application/json; charset=utf-8',
-              'atproto-repo-rev': base.commit.rev
+              'atproto-repo-rev': base.commit!.rev
             }
           }
         )
@@ -2723,7 +2723,7 @@ describe('PDS service proxy', () => {
           statusCode: 400,
           headers: {
             'content-type': 'application/json; charset=utf-8',
-            'atproto-repo-rev': base.commit.rev
+            'atproto-repo-rev': base.commit!.rev
           }
         })
       )

@@ -679,6 +679,24 @@ describe('hosted Bluesky client', () => {
       expect(appViewCalls().map((call) => new URL(call.url).pathname)).toEqual([
         '/xrpc/app.bsky.feed.getPosts'
       ])
+
+      // A second createRecord for the same like subject through the hosted agent dedupes.
+      const agent = (await getBlueskyAgent(database, actor))!
+      const storedLike = await agent.get<{ value: Record<string, unknown> }>(
+        'com.atproto.repo.getRecord',
+        { repo: did, collection: 'app.bsky.feed.like', rkey }
+      )
+      const second = await agent.post<{
+        uri: string
+        cid: string
+        commit?: { cid: string; rev: string }
+      }>('com.atproto.repo.createRecord', {
+        repo: did,
+        collection: 'app.bsky.feed.like',
+        record: storedLike.value
+      })
+      expect(second.uri).toBe(like.uri)
+      expect(second.commit).toBeUndefined()
     }
   )
 

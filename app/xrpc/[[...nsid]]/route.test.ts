@@ -331,7 +331,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
     })
     post1Uri = rec1.uri
     post1Cid = rec1.cid
-    post1Rev = rec1.commit.rev
+    post1Rev = rec1.commit!.rev
 
     const carAtPost1 = await getPdsRepoCar(database, { did: DID_A })
     const parsedAtPost1 = await readCarWithRoot(carAtPost1)
@@ -356,7 +356,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       }
     })
     post2Cid = rec2.cid
-    latestCommitA = rec2.commit
+    latestCommitA = rec2.commit!
 
     // Link SVG blob so getBlob serves it (unreferenced blobs return 400)
     await createPdsRecord(database, {
