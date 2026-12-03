@@ -1,0 +1,21 @@
+lib/services/pds/repo.test.ts
+  s_3c5ce75a7f4f0b::t_7de0fd16a30fe5 90,2507-2575
+lib/database/domains/pds/pds.test.ts
+  s_3c5ce75a7f4f0b::t_8065705dd0257e 2429-2434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "778746ac44bad37741c406a5a0007db61cdcbb56",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
