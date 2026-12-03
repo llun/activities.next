@@ -1,0 +1,132 @@
+lib/services/pds/writeXrpc.test.ts
+  s_7edb625e1fa306::t_0512550e51b83a 585-619
+  s_7edb625e1fa306::t_0a7bf172bd90b6 18,20,315,319,321,325,328-329,331-337,623-626,629,660,678,686-687,1216,1223-1272
+  s_7edb625e1fa306::t_a5cd23477c65ba 850-852,1375
+  s_1aec3378c8c032::t_69c4ee568b0fe9 338-339,356,427,434,443,450,455,463,475,481,490,496,502,518,524,537,540,1434-1441,1461,1471,1487-1494,1530,1538,1758-1765,2027,2033,2039-2040,2044,2073,2098,2110,2125
+app/xrpc/[[...nsid]]/route.test.ts
+  s_7edb625e1fa306::t_a5cd23477c65ba 22,25,27,39,46-47,52,56-59,963,974,1023,1031,1036,1039,1041,1043-1138,2031-2055
+  s_7edb625e1fa306::t_f8e49d44359168 78
+  s_7edb625e1fa306::t_0512550e51b83a 924-925,952,981,990,995,1003,1013,1290,1632-1641,1664-1665,1671-1679,1707,1713-1745,1893,1898,2011-2018,2102-2109
+  s_1aec3378c8c032::t_f26db06d3ef513 922-923,935-951,953-962,964-973,975-980,982-989,991-994,996-1002,1004-1012,1014-1022,1024-1030,1032-1035,1037-1038,1040,1042,2278-2285
+lib/services/pds/publicRead.ts
+  s_7edb625e1fa306::t_b6d593b778f9f3 19-23,39,201-202,204-209,211-228,230,232-236,238-258,479,481-482,486,488,506-509,512-516
+  s_1aec3378c8c032::t_5bf9aab40ab862 14,17,510-511,517
+lib/services/pds/sessionXrpc.ts
+  s_7edb625e1fa306::t_1fca02f31f5dc2 41-43,180-182,196,204-210,227,255,262-263,265-271,274-275,279
+  s_7edb625e1fa306::t_3528d79d10233b 193-195
+  s_7edb625e1fa306::t_d5af2b835a4c1c 224-226
+  s_1aec3378c8c032::t_434119f6e18188 192,198,223,229,237-241,243
+lib/database/index.ts
+  s_7edb625e1fa306::t_c700a4f7e7a472 1,59-61
+  s_7edb625e1fa306::t_d84ff79b0cec04 62
+lib/services/pds/lexicons.ts
+  s_7edb625e1fa306::t_ebdfb859f360a9 393-394,396,399
+  s_7edb625e1fa306::t_ebfd451bdee26a 7-8,327-371,377-381,406,412,419
+app/xrpc/[[...nsid]]/route.ts
+  s_7edb625e1fa306::t_c700a4f7e7a472 5,53-60
+  s_1aec3378c8c032::t_69444c55a887a3 11,21,49-52
+lib/services/pds/serviceProxy.test.ts
+  s_7edb625e1fa306::t_f0dc48a4dbfe1d 2347-2371
+  s_7edb625e1fa306::t_60d27118cde53b 541-550
+  s_7edb625e1fa306::t_a5cd23477c65ba 552-553,559,1772,1827,2280,2291-2292,2328-2346,2372-2394
+  s_7edb625e1fa306::t_dba302fc03668f 1834-1840,1886,1889-1890,1892,1896
+  s_7edb625e1fa306::t_cfe61ab0d39fcc 551,554-558,560-561,1765-1771,1792-1796,1807-1826,1828-1833,1981-1985,2395
+lib/database/domains/rateLimit/types.ts
+  s_7edb625e1fa306::t_8873256e2e8d53 46
+  s_7edb625e1fa306::t_a4c5c0507d8f4e 33-35,44-45,47-51
+docs/architecture.md
+  s_7edb625e1fa306::t_7750b4f5d3d005 468,478-480,482-483,1573
+  s_1aec3378c8c032::t_46c7223258322c 469-477,481
+docs/mastodon-api-compatibility.md
+  s_7edb625e1fa306::t_2d6d08df47ae6f 1537
+  s_7edb625e1fa306::t_7750b4f5d3d005 1532
+  s_1aec3378c8c032::t_79e86310c1f1fe 1530-1531,1538
+lib/services/pds/accountXrpc.test.ts
+  s_7edb625e1fa306::t_8873256e2e8d53 500,502-506,757-758,764-771,931,933-937,1178,1180-1184
+  s_1aec3378c8c032::t_548a0548f70946 499,501,753-755,759-760,775,806-813,930,932,1177,1179
+lib/services/pds/serviceProxy.ts
+  s_7edb625e1fa306::t_c700a4f7e7a472 20,413-424,814
+  s_7edb625e1fa306::t_b6d593b778f9f3 262
+  s_7edb625e1fa306::t_60d27118cde53b 252-254
+  s_7edb625e1fa306::t_e9f1d999d5b344 425-427
+  s_7edb625e1fa306::t_8dd323cdf61ac5 811-813
+  s_7edb625e1fa306::t_037351a6595fc4 815-817
+  s_7edb625e1fa306::t_d69ed5446fba1b 63,128-129,249,511-513,515-516,700-704,807-810,884-890,892-895
+lib/services/pds/accountXrpc.ts
+  s_7edb625e1fa306::t_e245ea3dbeb20a 28,274-276,284,289,293,296-303,322,325-336,338
+  s_7edb625e1fa306::t_e8bb42cd324e7a 95-98
+  s_7edb625e1fa306::t_cdee2c45ef9818 29-30
+  s_7edb625e1fa306::t_d0dfa08410fb14 281-283
+  s_7edb625e1fa306::t_adbe22d8ff2c94 294
+  s_7edb625e1fa306::t_e87c7f75e7c674 319-321
+  s_7edb625e1fa306::t_dc5c82ebdd5eca 324
+  s_1aec3378c8c032::t_74631eef3f53c8 89-93,280,286,318
+lib/services/pds/lexicons.test.ts
+  s_7edb625e1fa306::t_0a7bf172bd90b6 497
+  s_7edb625e1fa306::t_f5c5c965421083 494-496
+  s_7edb625e1fa306::t_ad7d268c651897 10,109,131,137,166,186,207,222,234,246,274,292,309,333,387,390,393,396,411-493
+lib/services/pds/writeXrpc.ts
+  s_7edb625e1fa306::t_0a7bf172bd90b6 27
+  s_7edb625e1fa306::t_f8e49d44359168 189-193,195
+  s_7edb625e1fa306::t_a6ee512ecf2096 339,342
+  s_7edb625e1fa306::t_1fca02f31f5dc2 64,458-460,494,515,524,528,545,557-566,568
+  s_7edb625e1fa306::t_b9f9db7b1bc5e4 1-6,184-185,194,196-197,234,242-246,248-251,481
+  s_1aec3378c8c032::t_ac01a2bf94ce7e 65-66,199,477-480,483,536-540,542
+lib/services/pds/xrpc.ts
+  s_7edb625e1fa306::t_ebdfb859f360a9 298-303,310,312-317,339,360
+  s_7edb625e1fa306::t_e8bb42cd324e7a 280,306
+  s_1aec3378c8c032::t_55b923cff79295 16,254-255,263-264,268-279,281-297,304-305,307-309,311,318-338,340-359,361-363
+lib/services/pds/rateLimit.ts
+  s_7edb625e1fa306::t_b6d593b778f9f3 276-277,281,283-284,286
+  s_7edb625e1fa306::t_06f819c68b4a73 279-280
+  s_7edb625e1fa306::t_f0f6daafb8fac7 287-288
+  s_1aec3378c8c032::t_9e6189b1515bc1 86-90,93,95,103,126,145,151,223,240,264,266,273,296,299-300,305-307,377-378,386,396,398,496,500,509,519
+lib/services/pds/prepare.ts
+  s_7edb625e1fa306::t_0a2f8f6321ce7c 210-216,224
+lib/services/pds/rateLimit.test.ts
+  s_7edb625e1fa306::t_2da07af4be13c7 339-346,395-402
+lib/services/pds/repo.test.ts
+  s_1aec3378c8c032::t_c06518c88ec316 843-858
+lib/services/pds/sessionXrpc.test.ts
+  s_1aec3378c8c032::t_159e89b87faf64 408-485
+lib/services/pds/blobs.ts
+  s_7edb625e1fa306::t_d85fb6bc3b0ca7 78-80
+lib/services/pds/errors.ts
+  s_7edb625e1fa306::t_297bea912a35cf 75
+lib/database/domains/rateLimit/queries.ts
+  s_1aec3378c8c032::t_b573c5b4cfe782 73,97-101,110,117,119-126,133-137
+lib/database/domains/rateLimit/rateLimit.test.ts
+  s_1aec3378c8c032::t_b86ea431288315 42-65,68-72,75-82,106-113,121-128,209-213,220-224,228-232,236-240,245-249,257-261,265-269
+lib/database/testing/inMemoryRateLimit.ts
+  s_1aec3378c8c032::t_e144458c043524 18,22-30,38-42,45-46,49-56,63-67
+lib/services/bluesky/thread.test.ts
+  s_1aec3378c8c032::t_e062ac9f51a16c 344-351
+lib/services/pds/blobs.test.ts
+  s_1aec3378c8c032::t_70bccd34ea5a57 380,410-421
+lib/services/pds/outsideService.test.ts
+  s_1aec3378c8c032::t_c0d2e701945500 24-31,209-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4fffe56f7421f3c1f2ad32a6b40e5d4d432bb9e4",
+  "prompts": {},
+  "sessions": {
+    "s_1aec3378c8c032": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "274049ae-7f4a-4594-9537-a0828fdc4d5f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_7edb625e1fa306": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23be8-20f6-7352-b961-e846be7e14ac",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
