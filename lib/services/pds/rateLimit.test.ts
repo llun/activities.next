@@ -12,9 +12,14 @@ import {
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
+  type PdsRateLimitResult,
   checkPdsSyncRateLimit,
+  consumePdsBlobUploadRateLimit,
   consumePdsLoginAccountLimit,
+  consumePdsLoginBcryptBudget,
   consumePdsLoginClientLimit,
+  consumePdsOutsideLookupRateLimit,
+  consumePdsResolveHandleForwardLimit,
   consumePdsServiceAuthClientLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
@@ -509,6 +514,146 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     })
     expect(anonymous.allowed).toBe(true)
     expect(anonymous.reportable).toBe(false)
+  })
+
+  const allowedResult = {
+    allowed: true,
+    retryAfterSeconds: 0,
+    limit: 0,
+    remaining: 0,
+    resetAt: 0,
+    durationSeconds: 0
+  }
+
+  it.each<{
+    name: string
+    expected: boolean
+    anonymous?: boolean
+    allowed?: boolean
+    setup?: () => Database
+    run: (database: Database, req: NextRequest) => Promise<PdsRateLimitResult>
+  }>([
+    {
+      name: 'checkPdsSyncRateLimit with a trusted client IP',
+      expected: true,
+      run: (database, req) => checkPdsSyncRateLimit(database, req, 'sync')
+    },
+    {
+      name: 'checkPdsSyncRateLimit with the anonymous fallback',
+      expected: false,
+      anonymous: true,
+      run: (database, req) => checkPdsSyncRateLimit(database, req, 'sync')
+    },
+    {
+      name: 'consumePdsResolveHandleForwardLimit with a trusted client IP',
+      expected: true,
+      run: (database, req) => consumePdsResolveHandleForwardLimit(database, req)
+    },
+    {
+      name: 'consumePdsResolveHandleForwardLimit with the anonymous fallback',
+      expected: false,
+      anonymous: true,
+      run: (database, req) => consumePdsResolveHandleForwardLimit(database, req)
+    },
+    {
+      name: 'consumePdsServiceAuthClientLimit with a trusted client IP',
+      expected: true,
+      run: (database, req) =>
+        consumePdsServiceAuthClientLimit(database, req, 'example.test')
+    },
+    {
+      name: 'consumePdsServiceAuthClientLimit with the domain-wide anonymous fallback',
+      expected: false,
+      anonymous: true,
+      run: (database, req) =>
+        consumePdsServiceAuthClientLimit(database, req, 'example.test')
+    },
+    {
+      name: 'consumePdsOutsideLookupRateLimit keyed to the caller DID',
+      expected: true,
+      run: (database) =>
+        consumePdsOutsideLookupRateLimit(database, 'did:plc:alice')
+    },
+    {
+      name: 'consumePdsBlobUploadRateLimit keyed to the caller DID',
+      expected: true,
+      run: (database) =>
+        consumePdsBlobUploadRateLimit(database, 'did:plc:alice')
+    },
+    {
+      name: 'consumePdsLoginAccountLimit refused by the account-wide failure bucket',
+      expected: false,
+      allowed: false,
+      setup: () => {
+        const consumeRateLimit = vi.fn().mockResolvedValue(allowedResult)
+        const checkRateLimit = vi
+          .fn()
+          // Per-client failures pass; the account-wide fail-all bucket refuses.
+          .mockResolvedValueOnce(allowedResult)
+          .mockResolvedValueOnce({
+            ...allowedResult,
+            allowed: false,
+            remaining: 0
+          })
+        return { consumeRateLimit, checkRateLimit } as unknown as Database
+      },
+      run: (database) =>
+        consumePdsLoginAccountLimit(database, {
+          accountKey: 'did:plc:alice',
+          clientKey: '203.0.113.80'
+        })
+    },
+    {
+      name: 'consumePdsLoginBcryptBudget (domain-wide)',
+      expected: false,
+      run: (database) => consumePdsLoginBcryptBudget(database, 'example.test')
+    }
+  ])(
+    'reports reportable=$expected for $name',
+    async ({ expected, anonymous, allowed, setup, run }) => {
+      const database =
+        setup?.() ??
+        ({
+          consumeRateLimit: vi.fn().mockResolvedValue(allowedResult)
+        } as unknown as Database)
+      const req = anonymous
+        ? new NextRequest(
+            'https://app-abc.a.run.app/xrpc/com.atproto.server.createSession'
+          )
+        : new NextRequest(
+            'https://app-abc.a.run.app/xrpc/com.atproto.server.createSession',
+            {
+              headers: {
+                'x-activity-next-gateway': SECRET,
+                'x-activity-next-client-ip': '203.0.113.90'
+              }
+            }
+          )
+      const result = await run(database, req)
+      if (allowed !== undefined) expect(result.allowed).toBe(allowed)
+      expect(result.reportable).toBe(expected)
+    }
+  )
+
+  it('leaves a 429 response headers unchanged for a reportable status with remaining > 0', () => {
+    const status: XrpcRateLimitStatus = {
+      limit: 3000,
+      remaining: 2990,
+      resetAt: 1_700_000_000,
+      durationSeconds: 300,
+      reportable: true
+    }
+    const throttled = xrpcRateLimitExceededResponse(10)
+    expect(throttled.status).toBe(429)
+    expect(throttled.headers.get('Retry-After')).toBe('10')
+    expect(throttled.headers.get('RateLimit-Remaining')).toBeNull()
+
+    const result = withXrpcRateLimitHeaders(throttled, status)
+    expect(result.headers.get('Retry-After')).toBe('10')
+    expect(result.headers.get('RateLimit-Limit')).toBeNull()
+    expect(result.headers.get('RateLimit-Remaining')).toBeNull()
+    expect(result.headers.get('RateLimit-Reset')).toBeNull()
+    expect(result.headers.get('RateLimit-Policy')).toBeNull()
   })
 
   it('omits RateLimit-* headers when a status is not explicitly reportable', () => {
