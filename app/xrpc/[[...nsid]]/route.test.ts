@@ -50,6 +50,7 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { createRecordingTracerProvider } from '@/lib/testing/recordingTracer'
 import { STRICT_TRANSPORT_SECURITY_HEADER } from '@/lib/utils/http-headers/hsts'
 import { logger } from '@/lib/utils/logger'
+import { VERSION } from '@/lib/utils/version'
 
 import { DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT } from './route'
 
@@ -1038,9 +1039,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
     it('answers the build version', async () => {
       const res = await callGet('_health')
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({
-        version: process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown'
-      })
+      expect(await res.json()).toEqual({ version: VERSION })
     })
 
     it('answers 503 with the version when the database probe fails', async () => {
@@ -1050,7 +1049,7 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       const res = await callGet('_health')
       expect(res.status).toBe(503)
       expect(await res.json()).toEqual({
-        version: process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown',
+        version: VERSION,
         error: 'Service Unavailable'
       })
     })

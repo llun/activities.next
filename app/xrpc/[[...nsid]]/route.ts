@@ -20,6 +20,7 @@ import {
 } from '@/lib/services/pds/dispatch'
 import { checkPdsHealthDatabase } from '@/lib/services/pds/xrpc'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
+import { VERSION } from '@/lib/utils/version'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,12 +49,11 @@ const handleGetOrHeadInner = async (
 
   // The reference's basic-routes answers this outside the XRPC dispatch.
   if (nsid === '_health') {
-    const version = process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown'
     if (await checkPdsHealthDatabase()) {
-      return xrpcJsonResponse({ version }, { isHead })
+      return xrpcJsonResponse({ version: VERSION }, { isHead })
     }
     return xrpcJsonResponse(
-      { version, error: 'Service Unavailable' },
+      { version: VERSION, error: 'Service Unavailable' },
       { status: 503, isHead }
     )
   }
