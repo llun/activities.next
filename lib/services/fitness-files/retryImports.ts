@@ -60,6 +60,8 @@ interface RetryFitnessImportBatchParams {
   files: FitnessFile[]
   visibility: RetryFitnessVisibility
   generationId?: string
+  /** The upload's "Add to a matching post" box, passed on to the file importer. */
+  matchExistingPosts?: boolean
   now?: number
 }
 
@@ -86,6 +88,7 @@ export const retryFitnessImportBatch = async ({
   files,
   visibility,
   generationId,
+  matchExistingPosts = false,
   now = Date.now()
 }: RetryFitnessImportBatchParams): Promise<{ retried: number }> => {
   const retriableFiles = files
@@ -161,7 +164,8 @@ export const retryFitnessImportBatch = async ({
           batchId,
           fitnessFileIds: retriableFileIds,
           overlapFitnessFileIds,
-          visibility
+          visibility,
+          ...(matchExistingPosts ? { matchExistingPosts } : {})
         }
       }
 

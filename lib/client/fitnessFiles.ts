@@ -66,7 +66,8 @@ export const getFitnessImportBatch = async (
 
 export const retryFitnessImportBatch = async (
   batchId: string,
-  visibility: MastodonVisibility
+  visibility: MastodonVisibility,
+  { matchExistingPosts = false }: { matchExistingPosts?: boolean } = {}
 ): Promise<{ batchId: string; retried: number }> => {
   const response = await fetch(
     `/api/v1/fitness/import/${encodeURIComponent(batchId)}`,
@@ -75,7 +76,10 @@ export const retryFitnessImportBatch = async (
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ visibility })
+      body: JSON.stringify({
+        visibility,
+        ...(matchExistingPosts ? { matchExistingPosts: true } : {})
+      })
     }
   )
 
@@ -236,6 +240,70 @@ export const makeFitnessFilePrimary = async (
     processed: processed === true,
     alreadyPrimary: alreadyPrimary === true
   }
+}
+
+/**
+ * A refused "Add recording": the server's own words, `error` for what happened
+ * and `description` for why (the match rule it applied).
+ */
+export class AddFitnessRecordingError extends ApiRequestError {
+  readonly description: string | null
+
+  constructor(message: string, status: number, description: string | null) {
+    super(message, status)
+    this.name = 'AddFitnessRecordingError'
+    this.description = description
+  }
+}
+
+/**
+ * Adds a recording to one of the owner's activity posts. Resolves with the new
+ * recording as the by-status list shows it; rejects with an
+ * `AddFitnessRecordingError` carrying the server's reason.
+ */
+export const addFitnessRecording = async (
+  statusId: string,
+  file: File
+): Promise<StatusFitnessFileItem> => {
+  const formData = new FormData()
+  formData.append('statusId', statusId)
+  formData.append('file', file)
+
+  const response = await fetch('/api/v1/fitness-files/recordings', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: formData
+  })
+
+  if (!response.ok) {
+    let error: string | null = null
+    let description: string | null = null
+    try {
+      const body = (await response.json()) as {
+        error?: unknown
+        error_description?: unknown
+      }
+      if (typeof body.error === 'string' && body.error) error = body.error
+      if (typeof body.error_description === 'string' && body.error_description)
+        description = body.error_description
+    } catch {
+      // No JSON body: the fallbacks below say what failed.
+    }
+    if (response.status === 404) {
+      throw new AddFitnessRecordingError(
+        'This activity could not be found.',
+        404,
+        null
+      )
+    }
+    throw new AddFitnessRecordingError(
+      error ?? "Couldn't add the recording",
+      response.status,
+      description
+    )
+  }
+
+  return (await response.json()) as StatusFitnessFileItem
 }
 
 const readErrorMessage = async (response: Response): Promise<string | null> => {

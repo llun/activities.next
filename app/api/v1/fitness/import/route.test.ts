@@ -78,6 +78,33 @@ describe('POST /api/v1/fitness/import', () => {
     mockDeleteFitnessFile.mockResolvedValue(true)
   })
 
+  it('passes "Add to a matching post" on to the import job', async () => {
+    const formData = new FormData()
+    formData.append(
+      'files',
+      new File([Buffer.from('fit-data')], 'workout.fit', {
+        type: 'application/vnd.ant.fit'
+      })
+    )
+    formData.append('visibility', 'public')
+    formData.append('matchExistingPosts', 'true')
+
+    const request = {
+      headers: new Headers(),
+      formData: async () => formData
+    } as unknown as Parameters<typeof POST>[0]
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: IMPORT_FITNESS_FILES_JOB_NAME,
+        data: expect.objectContaining({ matchExistingPosts: true })
+      })
+    )
+  })
+
   it('uploads files, creates import batch, and enqueues import job', async () => {
     const formData = new FormData()
     formData.append(

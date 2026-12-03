@@ -31,6 +31,8 @@ export interface FitnessImportBatchFile {
   importError: string | null
   activityStartTime: number | null
   processingStatus: 'pending' | 'processing' | 'completed' | 'failed'
+  /** The file joined an existing post ("Add to a matching post"). */
+  joinedExistingPost?: boolean
 }
 
 export interface FitnessImportBatchResult {
@@ -114,13 +116,15 @@ export const uploadFitnessFile = async (
 
 export const startFitnessImport = async (
   files: File[],
-  visibility: MastodonVisibility
+  visibility: MastodonVisibility,
+  { matchExistingPosts = false }: { matchExistingPosts?: boolean } = {}
 ): Promise<StartFitnessImportResult> => {
   const formData = new FormData()
   files.forEach((file) => {
     formData.append('files', file)
   })
   formData.append('visibility', visibility)
+  if (matchExistingPosts) formData.append('matchExistingPosts', 'true')
 
   const response = await fetch('/api/v1/fitness/import', {
     method: 'POST',

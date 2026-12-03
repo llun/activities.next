@@ -13,6 +13,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 
 type MockDatabase = {
   getFitnessFilesByBatchId: jest.Mock
+  getFitnessFilesByStatus: jest.Mock
   getStravaArchiveImportByBatchId: jest.Mock
   getActorsForAccount: jest.Mock
   updateFitnessFilesImportStatus: jest.Mock
@@ -64,6 +65,7 @@ vi.mock('next/headers', () => ({
 describe('fitness import batch route', () => {
   const db: MockDatabase = {
     getFitnessFilesByBatchId: vi.fn(),
+    getFitnessFilesByStatus: vi.fn().mockResolvedValue([]),
     getStravaArchiveImportByBatchId: vi.fn().mockResolvedValue(null),
     getActorsForAccount: vi.fn().mockResolvedValue([
       {
@@ -516,6 +518,86 @@ describe('fitness import batch route', () => {
     expect(db.getActorsForAccount).toHaveBeenCalledWith({
       accountId: 'account-1'
     })
+  })
+
+  it('marks the files that joined a post made before this batch', async () => {
+    const file = (id: string, statusId: string) => ({
+      id,
+      actorId: 'https://llun.test/users/llun',
+      statusId,
+      fileName: `${id}.fit`,
+      fileType: 'fit',
+      path: `fitness/${id}.fit`,
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 1024,
+      importBatchId: 'batch-1',
+      importStatus: 'completed',
+      processingStatus: 'completed',
+      isPrimary: id === 'file-new-post',
+      createdAt: 1,
+      updatedAt: 1
+    })
+    db.getFitnessFilesByBatchId.mockResolvedValue([
+      file('file-joined', 'status-earlier'),
+      file('file-new-post', 'status-new')
+    ])
+    db.getFitnessFilesByStatus.mockImplementation(
+      async ({ statusId }: { statusId: string }) =>
+        statusId === 'status-earlier'
+          ? [
+              { id: 'file-earlier', isPrimary: true, importBatchId: 'batch-0' },
+              { id: 'file-joined', isPrimary: false, importBatchId: 'batch-1' }
+            ]
+          : [{ id: 'file-new-post', isPrimary: true, importBatchId: 'batch-1' }]
+    )
+
+    const response = await GET(
+      { headers: new Headers() } as unknown as Parameters<typeof GET>[0],
+      { params: Promise.resolve({ batchId: 'batch-1' }) }
+    )
+    const json = (await response.json()) as {
+      files: { id: string; joinedExistingPost?: boolean }[]
+    }
+
+    expect(
+      Object.fromEntries(
+        json.files.map((item) => [item.id, item.joinedExistingPost])
+      )
+    ).toEqual({ 'file-joined': true, 'file-new-post': false })
+  })
+
+  it('retries with "Add to a matching post" when asked to', async () => {
+    db.getFitnessFilesByBatchId.mockResolvedValue([
+      {
+        id: 'file-1',
+        actorId: 'https://llun.test/users/llun',
+        fileName: 'failed.fit',
+        fileType: 'fit',
+        path: 'fitness/failed.fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1024,
+        importStatus: 'failed',
+        processingStatus: 'failed',
+        createdAt: 1,
+        updatedAt: 1
+      }
+    ])
+
+    const response = await POST(
+      {
+        headers: new Headers(),
+        json: async () => ({ visibility: 'private', matchExistingPosts: true })
+      } as unknown as Parameters<typeof POST>[0],
+      { params: Promise.resolve({ batchId: 'batch-1' }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: IMPORT_FITNESS_FILES_JOB_NAME,
+        data: expect.objectContaining({ matchExistingPosts: true })
+      })
+    )
   })
 
   it('retries failed files and requeues import job', async () => {

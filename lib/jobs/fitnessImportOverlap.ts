@@ -96,7 +96,16 @@ const getOverlapDurationMs = (
   return Math.max(0, overlapEnd - overlapStart)
 }
 
-const getOverlapRatio = (
+/**
+ * Two recordings are the same activity when they overlap in time for at least
+ * this share of the SHORTER one. The one rule every import, the "Add to a
+ * matching post" upload and the activity page's "Add recording" share, so the
+ * page can quote it when it refuses a file.
+ */
+export const SAME_ACTIVITY_OVERLAP_THRESHOLD = 0.8
+
+/** The time two recordings share, as a share (0 to 1) of the shorter one. */
+export const getOverlapRatio = (
   first: FitnessOverlapActivity,
   second: FitnessOverlapActivity
 ) => {
@@ -233,7 +242,7 @@ class UnionFind {
 
 export const groupFitnessActivitiesByOverlap = (
   activities: FitnessOverlapActivity[],
-  threshold = 0.8
+  threshold = SAME_ACTIVITY_OVERLAP_THRESHOLD
 ): FitnessOverlapActivity[][] => {
   if (activities.length === 0) {
     return []
@@ -280,3 +289,34 @@ export const groupFitnessActivitiesByOverlap = (
       return firstStart - secondStart
     })
 }
+
+export interface FitnessRecordingIdentity {
+  startTimeMs: number
+  durationSeconds: number
+  deviceName?: string | null
+  deviceManufacturer?: string | null
+}
+
+const RECORDING_IDENTITY_TOLERANCE_MS = 1000
+
+const normalizeDevicePart = (value?: string | null) =>
+  (value ?? '').trim().toLowerCase()
+
+/**
+ * Whether two recordings are the same one uploaded twice: the same start and
+ * length (to the second) on the same device. Device names are compared as
+ * written by the parser, so a Strava-built file and the device's own FIT
+ * (which name the device differently) are two recordings, never a duplicate.
+ */
+export const isSameRecording = (
+  first: FitnessRecordingIdentity,
+  second: FitnessRecordingIdentity
+) =>
+  Math.abs(first.startTimeMs - second.startTimeMs) <=
+    RECORDING_IDENTITY_TOLERANCE_MS &&
+  Math.abs(first.durationSeconds - second.durationSeconds) * 1000 <=
+    RECORDING_IDENTITY_TOLERANCE_MS &&
+  normalizeDevicePart(first.deviceName) ===
+    normalizeDevicePart(second.deviceName) &&
+  normalizeDevicePart(first.deviceManufacturer) ===
+    normalizeDevicePart(second.deviceManufacturer)

@@ -1,8 +1,14 @@
 'use client'
 
-import { ChevronDown, Download, ExternalLink, Watch } from 'lucide-react'
+import {
+  ChevronDown,
+  Download,
+  ExternalLink,
+  FilePlus,
+  Watch
+} from 'lucide-react'
 import Link from 'next/link'
-import { FC, Ref } from 'react'
+import { ChangeEvent, FC, Ref } from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
 import { BrandedDeviceLink } from '@/lib/components/posts/BrandedDeviceLink'
@@ -15,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
+import { ACCEPTED_FITNESS_FILE_EXTENSIONS } from '@/lib/services/fitness-files/constants'
 import { cn } from '@/lib/utils'
 import {
   formatFitnessDistance,
@@ -102,6 +109,52 @@ const DownloadRecordingButton: FC<{
     </a>
   )
 }
+
+/** The owner's "Add recording": a button and the file input it opens. */
+export interface AddRecordingControl {
+  inputRef: Ref<HTMLInputElement>
+  buttonRef: Ref<HTMLButtonElement>
+  /** A file is being added; the button waits for it. */
+  busy: boolean
+  onChoose: () => void
+  onFileChange: (event: ChangeEvent<HTMLInputElement>) => void
+}
+
+/**
+ * Opens the file picker for another recording of this activity. Beside the
+ * download, where the owner's other recording controls are; the server decides
+ * whether the file matches.
+ */
+const AddRecordingButton: FC<{ control: AddRecordingControl }> = ({
+  control
+}) => (
+  <>
+    <button
+      ref={control.buttonRef}
+      type="button"
+      title="Add recording"
+      aria-label="Add recording"
+      disabled={control.busy}
+      onClick={control.onChoose}
+      className={cn(
+        OUTLINE_SQUARE_BUTTON,
+        'disabled:pointer-events-none disabled:opacity-50'
+      )}
+    >
+      <FilePlus className="size-3.5" aria-hidden="true" />
+    </button>
+    <input
+      ref={control.inputRef}
+      type="file"
+      data-add-recording
+      accept={ACCEPTED_FITNESS_FILE_EXTENSIONS.join(',')}
+      className="hidden"
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={control.onFileChange}
+    />
+  </>
+)
 
 const PRIMARY_PILL =
   'shrink-0 rounded-sm border px-1.5 py-px font-mono text-[10px] font-medium uppercase tracking-wide tabular-nums text-muted-foreground'
@@ -311,6 +364,8 @@ export const RecordingLine: FC<{
   onSelect: (fileId: string) => void
   onMakePrimary?: (fileId: string) => void
   makingPrimaryId: string | null
+  /** Set for the owner only; see `AddRecordingButton`. */
+  addRecording?: AddRecordingControl
 }> = ({
   files,
   selected,
@@ -319,7 +374,8 @@ export const RecordingLine: FC<{
   triggerRef,
   onSelect,
   onMakePrimary,
-  makingPrimaryId
+  makingPrimaryId,
+  addRecording
 }) => {
   if (!selected) return null
 
@@ -333,7 +389,12 @@ export const RecordingLine: FC<{
     />
   ) : null
 
-  if (!isPicker && !deviceLabel && !download) return null
+  const add =
+    isOwner && addRecording ? (
+      <AddRecordingButton control={addRecording} />
+    ) : null
+
+  if (!isPicker && !deviceLabel && !download && !add) return null
 
   if (isPicker) {
     return (
@@ -352,6 +413,7 @@ export const RecordingLine: FC<{
             makingPrimaryId={makingPrimaryId}
           />
           {download}
+          {add}
         </div>
       </div>
     )
@@ -371,7 +433,12 @@ export const RecordingLine: FC<{
           />
         </div>
       ) : null}
-      {download}
+      {download || add ? (
+        <div className="flex items-center gap-2">
+          {download}
+          {add}
+        </div>
+      ) : null}
     </div>
   )
 }

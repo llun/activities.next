@@ -7,14 +7,19 @@ import {
 import { Database } from '@/lib/database/types'
 import { isIsolatedFromFitnessImport } from '@/lib/jobs/fitnessImportIsolation'
 import {
+  OVERLAP_CONTEXT_SCAN_LIMIT,
+  SAME_ACTIVITY_OVERLAP_THRESHOLD,
   assignActivitiesToStatusIds,
-  groupFitnessActivitiesByOverlap
+  getOverlapContextFitnessFileIds,
+  groupFitnessActivitiesByOverlap,
+  isSameRecording
 } from '@/lib/jobs/fitnessImportOverlap'
 import { PROCESS_FITNESS_FILE_JOB_NAME } from '@/lib/jobs/names'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { getFitnessFileBuffer } from '@/lib/services/fitness-files'
 import { deleteEmailMapImage } from '@/lib/services/fitness-files/emailMapImage'
 import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
+import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import {
   isParseableFitnessFileType,
   parseFitnessFile
@@ -103,8 +108,16 @@ const JobData = z.object({
   preserveExistingMapOnRetry: z.boolean().optional().default(false),
   // Revisions must not create a replacement post if the owner deleted the
   // original while an import was in flight.
-  expectedExistingStatusId: z.string().optional()
+  expectedExistingStatusId: z.string().optional(),
+  // The upload's "Add to a matching post" box: look for the actor's existing
+  // activity posts each file overlaps (the window the Strava import scans)
+  // instead of grouping only the files of this batch, and refuse a file that
+  // is a recording such a post already has. Off unless the owner ticked it.
+  matchExistingPosts: z.boolean().optional().default(false)
 })
+
+export const DUPLICATE_RECORDING_IMPORT_ERROR =
+  'This recording is already on this activity.'
 
 const ACTOR_NOT_FOUND_IMPORT_ERROR = 'Actor not found for fitness import'
 const MISSING_FITNESS_FILE_IMPORT_ERROR = 'Fitness file missing during import'
@@ -117,6 +130,8 @@ interface ParsedImportFile {
   startTimeMs?: number
   source: ParsedImportFileSource
   hasCoordinates?: boolean
+  deviceName?: string | null
+  deviceManufacturer?: string | null
 }
 
 const sortFilesByActivityStart = (files: ParsedImportFile[]) => {
@@ -189,6 +204,8 @@ const buildParsedFileFromStoredActivity = ({
     totalDurationSeconds: fitnessFile.totalDurationSeconds,
     source,
     hasCoordinates: fitnessFile.hasMapData ?? false,
+    deviceName: fitnessFile.deviceName ?? null,
+    deviceManufacturer: fitnessFile.deviceManufacturer ?? null,
     ...(typeof fitnessFile.activityStartTime === 'number'
       ? { startTimeMs: fitnessFile.activityStartTime }
       : null)
@@ -216,7 +233,7 @@ const groupFilesByOverlap = (
       startTimeMs: item.startTimeMs as number,
       durationSeconds: item.totalDurationSeconds
     })),
-    0.8
+    SAME_ACTIVITY_OVERLAP_THRESHOLD
   )
 
   return [
@@ -293,6 +310,89 @@ const splitGroupByExistingStatus = (
     ...orderedGroup.filter((item) => item.fitnessFile.statusId === statusId),
     ...unassigned.filter((item) => joinedStatusId(item) === statusId)
   ])
+}
+
+const isSameParsedRecording = (
+  first: ParsedImportFile,
+  second: ParsedImportFile
+) =>
+  typeof first.startTimeMs === 'number' &&
+  typeof second.startTimeMs === 'number' &&
+  isSameRecording(
+    {
+      startTimeMs: first.startTimeMs,
+      durationSeconds: first.totalDurationSeconds,
+      deviceName: first.deviceName,
+      deviceManufacturer: first.deviceManufacturer
+    },
+    {
+      startTimeMs: second.startTimeMs,
+      durationSeconds: second.totalDurationSeconds,
+      deviceName: second.deviceName,
+      deviceManufacturer: second.deviceManufacturer
+    }
+  )
+
+/**
+ * Adds, as overlap context, the actor's files that already belong to a post
+ * and sit near one of this run's parsed recordings: the same candidates the
+ * Strava import passes as `overlapFitnessFileIds`, found here after parsing
+ * because an uploaded file's start is only known once it is read. The >=80%
+ * decision stays with the grouping below.
+ */
+const addExistingPostContext = async ({
+  database,
+  actorId,
+  parsedFiles,
+  knownFitnessFileIds
+}: {
+  database: Database
+  actorId: string
+  parsedFiles: ParsedImportFile[]
+  knownFitnessFileIds: Set<string>
+}) => {
+  const contextIds = new Set<string>()
+  for (const item of parsedFiles) {
+    if (
+      item.source !== 'target' ||
+      typeof item.startTimeMs !== 'number' ||
+      item.totalDurationSeconds <= 0
+    ) {
+      continue
+    }
+    const windowMs = Math.max(
+      item.totalDurationSeconds * 1000 * 2,
+      60 * 60 * 1000
+    )
+    const candidates = await database.getFitnessFilesByActor({
+      actorId,
+      startDate: new Date(item.startTimeMs - windowMs),
+      endDate: new Date(item.startTimeMs + windowMs),
+      limit: OVERLAP_CONTEXT_SCAN_LIMIT
+    })
+    for (const id of getOverlapContextFitnessFileIds({
+      actorId,
+      fitnessFileId: item.fitnessFile.id,
+      activityStartTime: item.startTimeMs,
+      activityDurationSeconds: item.totalDurationSeconds,
+      files: candidates
+    })) {
+      if (!knownFitnessFileIds.has(id)) contextIds.add(id)
+    }
+  }
+  if (contextIds.size === 0) return
+
+  const contextFiles = await database.getFitnessFilesByIds({
+    fitnessFileIds: [...contextIds]
+  })
+  for (const fitnessFile of contextFiles) {
+    if (fitnessFile.actorId !== actorId || !fitnessFile.statusId) continue
+    const parsed = buildParsedFileFromStoredActivity({
+      fitnessFile,
+      source: 'overlap'
+    })
+    if (parsed) parsedFiles.push(parsed)
+  }
 }
 
 const markImportFileFailed = async (
@@ -404,7 +504,8 @@ export const importFitnessFiles = async (
     preferRicherPrimary,
     replacePrimaryFileId,
     preserveExistingMapOnRetry,
-    expectedExistingStatusId
+    expectedExistingStatusId,
+    matchExistingPosts
   } = JobData.parse(data)
 
   const importedGroups: ImportedFitnessGroup[] = []
@@ -570,6 +671,11 @@ export const importFitnessFiles = async (
         totalDurationSeconds: activityData.totalDurationSeconds,
         source: 'target',
         hasCoordinates: activityData.coordinates.length >= 2,
+        deviceName: activityData.deviceName ?? fitnessFile.deviceName ?? null,
+        deviceManufacturer:
+          activityData.deviceManufacturer ??
+          fitnessFile.deviceManufacturer ??
+          null,
         ...(activityData.startTime
           ? { startTimeMs: activityData.startTime.getTime() }
           : null)
@@ -591,6 +697,36 @@ export const importFitnessFiles = async (
 
   if (!parsedFiles.some((item) => item.source === 'target')) {
     return importedGroups
+  }
+
+  if (matchExistingPosts) {
+    await addExistingPostContext({
+      database,
+      actorId,
+      parsedFiles,
+      knownFitnessFileIds: new Set(allFitnessFileIds)
+    })
+    const duplicates = parsedFiles.filter(
+      (item) =>
+        item.source === 'target' &&
+        parsedFiles.some(
+          (other) =>
+            other.source === 'overlap' &&
+            Boolean(other.fitnessFile.statusId) &&
+            isSameParsedRecording(item, other)
+        )
+    )
+    for (const duplicate of duplicates) {
+      await markImportFileFailed(
+        database,
+        duplicate.fitnessFile.id,
+        DUPLICATE_RECORDING_IMPORT_ERROR
+      )
+      parsedFiles.splice(parsedFiles.indexOf(duplicate), 1)
+    }
+    if (!parsedFiles.some((item) => item.source === 'target')) {
+      return importedGroups
+    }
   }
 
   // Reprocessing preserves a file's status, but a new recording cannot cross
@@ -846,6 +982,20 @@ export const importFitnessFilesJob = createJobHandle(
   async (database, message) => {
     // JobData.parse inside still validates the shape; the cast only restores
     // compile-time checking for the direct caller, which passes a literal.
-    await importFitnessFiles(database, message.data as ImportFitnessFilesData)
+    const data = message.data as ImportFitnessFilesData
+    if (!data.matchExistingPosts) {
+      await importFitnessFiles(database, data)
+      return
+    }
+    // Joining existing posts is the same critical section the Strava and
+    // Wahoo imports and "Make primary" hold the actor's import lock for: two
+    // runs scanning for a post before either has joined one would each make
+    // their own.
+    await withImportLock(
+      database,
+      `fitness-import:${data.actorId}`,
+      () => importFitnessFiles(database, data),
+      { ttlMs: 5 * 60 * 1000 }
+    )
   }
 )

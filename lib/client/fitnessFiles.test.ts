@@ -1,6 +1,8 @@
 import fetchMock from 'jest-fetch-mock'
 
 import {
+  AddFitnessRecordingError,
+  addFitnessRecording,
   getAppleMapsToken,
   getFitnessFilesByStatus,
   getFitnessImportBatch,
@@ -61,6 +63,26 @@ describe('fitnessFiles client module', () => {
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({ visibility: 'public' })
+        })
+      )
+    })
+
+    it('asks the retry to add to a matching post when the batch did', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ batchId: 'batch-123', retried: 1 }),
+        { status: 200 }
+      )
+
+      await retryFitnessImportBatch('batch-123', 'public', {
+        matchExistingPosts: true
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/fitness/import/batch-123',
+        expect.objectContaining({
+          body: JSON.stringify({
+            visibility: 'public',
+            matchExistingPosts: true
+          })
         })
       )
     })
@@ -283,5 +305,57 @@ describe('fitnessFiles client module', () => {
         })
       }
     )
+  })
+
+  describe('addFitnessRecording', () => {
+    const file = new File(['fit'], 'watch.fit')
+
+    it('posts the file for the status and returns the new recording', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ id: 'file-new', isPrimary: false }),
+        { status: 200 }
+      )
+
+      await expect(addFitnessRecording('status-1', file)).resolves.toEqual({
+        id: 'file-new',
+        isPrimary: false
+      })
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('/api/v1/fitness-files/recordings')
+      expect(init?.method).toBe('POST')
+      const body = init?.body as FormData
+      expect(body.get('statusId')).toBe('status-1')
+      expect((body.get('file') as File).name).toBe('watch.fit')
+    })
+
+    it("rejects with the server's reason for a refusal", async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          error: "This recording doesn't match this activity",
+          error_description: 'It overlaps this activity for 40%.'
+        }),
+        { status: 422 }
+      )
+
+      const error = await addFitnessRecording('status-1', file).catch(
+        (caught: unknown) => caught
+      )
+      expect(error).toBeInstanceOf(AddFitnessRecordingError)
+      expect(error).toMatchObject({
+        message: "This recording doesn't match this activity",
+        description: 'It overlaps this activity for 40%.',
+        status: 422
+      })
+    })
+
+    it('names a missing activity', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ error: 'Not Found' }), {
+        status: 404
+      })
+
+      await expect(addFitnessRecording('status-1', file)).rejects.toThrow(
+        'This activity could not be found.'
+      )
+    })
   })
 })

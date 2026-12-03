@@ -76,6 +76,7 @@ import {
   useScrubPosition
 } from './scrubStore'
 import { useActivityRouteData } from './useActivityRouteData'
+import { useAddRecording } from './useAddRecording'
 import { useFitnessGearAssignment } from './useFitnessGearAssignment'
 import { useMakePrimaryRecording } from './useMakePrimaryRecording'
 import { useStatusFitnessFiles } from './useStatusFitnessFiles'
@@ -350,6 +351,10 @@ export const FitnessStatusDetail: FC<Props> = ({
     fitnessFiles,
     setFitnessFiles,
     setSelectedFitnessFileId
+  })
+  const addRecording = useAddRecording({
+    statusId: status.id,
+    setFitnessFiles
   })
   const route = useActivityRouteData(fitness?.id)
   const isRouteAnalysisUnavailable = route.isLoading || Boolean(route.error)
@@ -948,6 +953,7 @@ export const FitnessStatusDetail: FC<Props> = ({
         files={files}
         gear={gear}
         primary={primary}
+        addRecording={isOwner ? addRecording : undefined}
         mapAttachmentIndex={mapAttachmentIndex}
         tiles={tiles}
         onShowAttachment={onShowAttachment}

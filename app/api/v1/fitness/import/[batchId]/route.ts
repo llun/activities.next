@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { Database } from '@/lib/database/types'
 import { retryFitnessImportBatch } from '@/lib/services/fitness-files/retryImports'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getStravaArchiveSourceBatchId } from '@/lib/services/strava/archiveImport'
@@ -237,6 +238,45 @@ const summarizeWithArchiveImport = ({
   }
 }
 
+// A manual upload has a handful of posts; past this the batch is an archive
+// walk, which never joins existing posts, so it is not worth the reads.
+const JOINED_POSTS_LOOKUP_LIMIT = 50
+
+/**
+ * The posts this batch's files joined rather than created ("Add to a matching
+ * post"): a joined post keeps its own primary recording, so its primary came
+ * from another batch. A post this batch created has its primary in the batch,
+ * including one a later Strava import merged into.
+ */
+const getJoinedExistingStatusIds = async ({
+  database,
+  batchId,
+  files
+}: {
+  database: Pick<Database, 'getFitnessFilesByStatus'>
+  batchId: string
+  files: FitnessFile[]
+}): Promise<Set<string>> => {
+  const statusIds = [
+    ...new Set(
+      files
+        .map((file) => file.statusId)
+        .filter((id): id is string => Boolean(id))
+    )
+  ]
+  if (statusIds.length === 0 || statusIds.length > JOINED_POSTS_LOOKUP_LIMIT) {
+    return new Set()
+  }
+  const joined = await Promise.all(
+    statusIds.map(async (statusId) => {
+      const statusFiles = await database.getFitnessFilesByStatus({ statusId })
+      const primary = statusFiles.find((file) => file.isPrimary)
+      return primary && primary.importBatchId !== batchId ? statusId : null
+    })
+  )
+  return new Set(joined.filter((id): id is string => Boolean(id)))
+}
+
 export const OPTIONS = defaultOptions(CORS_HEADERS)
 
 export const GET = traceApiRoute(
@@ -332,6 +372,11 @@ export const GET = traceApiRoute(
       })
     }
 
+    const joinedStatusIds = await getJoinedExistingStatusIds({
+      database,
+      batchId,
+      files
+    })
     const fileSummary = summarizeBatch(files)
     const summary =
       archiveImport && archiveImport.batchId === batchId
@@ -363,7 +408,10 @@ export const GET = traceApiRoute(
           importStatus: item.importStatus ?? 'pending',
           importError: item.importError ?? null,
           activityStartTime: item.activityStartTime ?? null,
-          processingStatus: item.processingStatus ?? 'pending'
+          processingStatus: item.processingStatus ?? 'pending',
+          joinedExistingPost: Boolean(
+            item.statusId && joinedStatusIds.has(item.statusId)
+          )
         }))
       }
     })
@@ -424,6 +472,7 @@ export const POST = traceApiRoute(
       visibility?: string
       generationId?: string
       generation_id?: string
+      matchExistingPosts?: unknown
     }
     const visibility = parsed.visibility ?? 'public'
 
@@ -447,7 +496,8 @@ export const POST = traceApiRoute(
         batchActorId,
         files,
         visibility: visibilityParsed.data,
-        generationId
+        generationId,
+        matchExistingPosts: parsed.matchExistingPosts === true
       })
 
       return apiResponse({

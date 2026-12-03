@@ -50,6 +50,10 @@ export const POST = traceApiRoute(
         })
       }
 
+      // The "Add to a matching post" box. Anything but "true" is the default,
+      // a new post per activity, so an older client keeps today's behaviour.
+      const matchExistingPosts = formData.get('matchExistingPosts') === 'true'
+
       const filesRaw = formData.getAll('files')
       const files = filesRaw.filter(
         (item): item is File => item instanceof File
@@ -104,7 +108,9 @@ export const POST = traceApiRoute(
           actorId: currentActor.id,
           batchId,
           fitnessFileIds: uploadedFileIds,
-          visibility: visibilityParsed.data
+          visibility: visibilityParsed.data,
+          // Only sent when set, so a plain import's job is the same as before.
+          ...(matchExistingPosts ? { matchExistingPosts } : {})
         }
       })
       batchQueued = true

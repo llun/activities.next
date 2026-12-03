@@ -12,7 +12,7 @@ import {
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { startFitnessImport } from '@/lib/client'
+import { getFitnessImportBatch, startFitnessImport } from '@/lib/client'
 import {
   markSharePurgePending,
   readSharePurgePending
@@ -236,5 +236,98 @@ describe('FitnessImport share intake', () => {
     expect(
       screen.queryByText("Photos weren't imported")
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('FitnessImport "Add to a matching post"', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.mocked(startFitnessImport).mockReset()
+    vi.mocked(getFitnessImportBatch).mockReset()
+    localStorage.clear()
+    window.history.replaceState(null, '', '/fitness/files')
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const chooseWorkout = (container: HTMLElement) => {
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(input, {
+      target: { files: [file('ride.fit', 'application/vnd.ant.fit')] }
+    })
+  }
+
+  it('is unchecked by default, so every file makes a new post', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b1' } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b1',
+      status: 'pending',
+      summary: { total: 1, pending: 1, completed: 0, failed: 0 },
+      files: []
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Add to a matching post'
+    })
+    expect(checkbox).not.toBeChecked()
+    expect(checkbox).toHaveAccessibleDescription(
+      expect.stringContaining('Matches when the recordings overlap by 80%')
+    )
+
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+
+    await waitFor(() =>
+      expect(startFitnessImport).toHaveBeenCalledWith(
+        [expect.any(File)],
+        expect.any(String),
+        { matchExistingPosts: false }
+      )
+    )
+  })
+
+  it('sends the option when checked and names the files that joined a post', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b2' } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b2',
+      status: 'completed',
+      summary: { total: 1, pending: 0, completed: 1, failed: 0 },
+      files: [
+        {
+          id: 'f1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          importStatus: 'completed',
+          processingStatus: 'completed',
+          isPrimary: false,
+          statusId: 'https://llun.test/users/llun/statuses/1',
+          joinedExistingPost: true
+        }
+      ]
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Add to a matching post' })
+    )
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+
+    await waitFor(() =>
+      expect(startFitnessImport).toHaveBeenCalledWith(
+        [expect.any(File)],
+        expect.any(String),
+        { matchExistingPosts: true }
+      )
+    )
+    expect(
+      await screen.findByText('Added to an existing post')
+    ).toBeInTheDocument()
   })
 })

@@ -1,0 +1,244 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+
+import {
+  AddFitnessRecordingError,
+  type StatusFitnessFileItem,
+  addFitnessRecording
+} from '@/lib/client'
+import { createDeferred } from '@/lib/testing/deferred'
+
+import {
+  buildFitnessFile,
+  mockGetFitnessFilesByStatus,
+  notMe,
+  renderDetail,
+  resetFitnessStatusDetailMocks
+} from './FitnessStatusDetail.testUtils'
+
+vi.mock('@/lib/client', async () => ({
+  AddFitnessRecordingError: (await import('@/lib/client/fitnessFiles'))
+    .AddFitnessRecordingError,
+  addFitnessRecording: vi.fn(),
+  getFitnessFilesByStatus: vi.fn(),
+  getFitnessGearList: vi.fn(),
+  getFitnessRouteData: vi.fn(),
+  makeFitnessFilePrimary: vi.fn(),
+  updateFitnessFileGear: vi.fn()
+}))
+
+vi.mock('@/lib/utils/mapbox', () => ({
+  loadMapboxModule: vi.fn()
+}))
+
+// The keyless GL loader never resolves here, so the interactive map stays in its
+// initializing state (no real MapLibre script is injected in jsdom).
+vi.mock('@/lib/utils/maplibre', () => ({
+  loadMaplibreModule: vi.fn(() => new Promise(() => {})),
+  OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_HEATMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/positron'
+}))
+
+vi.mock('next/navigation', async () => {
+  const { mockPush, mockRefresh } = await import('./FitnessStatusDetail.mocks')
+  return { useRouter: () => ({ refresh: mockRefresh, push: mockPush }) }
+})
+
+vi.mock('@/lib/utils/getStatusDetailPathClient', () => ({
+  getStatusDetailPathClient: vi.fn(
+    async (status: { id: string }) => `/@actor/${status.id}`
+  )
+}))
+
+vi.mock('@/lib/components/posts/actor', () => ({
+  ActorAvatar: () => <div data-testid="actor-avatar" />
+}))
+
+vi.mock('@/lib/components/posts/media', () => ({
+  Media: () => <div data-testid="media" />
+}))
+
+// The MapKit surface is the one map path that is a component rather than an
+// imperative GL handle, so it is where a test can read back the instant the
+// page is asking the map to highlight.
+vi.mock('@/lib/components/fitness/ActivityRouteMapKit', async () => ({
+  ActivityRouteMapKit: (await import('./FitnessStatusDetail.mocks'))
+    .MockActivityRouteMapKit
+}))
+
+vi.mock('@/lib/components/posts/post', async () => ({
+  Post: (await import('./FitnessStatusDetail.mocks')).MockPost
+}))
+
+vi.mock('@/lib/components/posts/status-reply-box', () => ({
+  StatusReplyBox: () => <div data-testid="comment-composer" />
+}))
+
+// Stubbed for the same reason `BrandedDeviceLink` is: this page only has to
+// open the shared composer in the right mode against the right status and put
+// it in the right place. What each mode renders is
+// `lib/components/posts/inline-status-composer.test.tsx`'s job.
+vi.mock('@/lib/components/posts/inline-status-composer', async () => ({
+  InlineStatusComposer: (await import('./FitnessStatusDetail.mocks'))
+    .MockInlineStatusComposer
+}))
+
+vi.mock('@/lib/components/posts/actions/reply-button', () => ({
+  ReplyButton: ({ onReply }: { onReply?: () => void }) => (
+    <button type="button" onClick={() => onReply?.()}>
+      Reply
+    </button>
+  )
+}))
+
+vi.mock('@/lib/components/posts/actions/repost-button', () => ({
+  RepostButton: () => <button type="button">Boost</button>
+}))
+
+vi.mock('@/lib/components/posts/actions/like-button', () => ({
+  LikeButton: () => <button type="button">Like</button>
+}))
+
+vi.mock('@/lib/components/posts/actions/bookmark-button', () => ({
+  BookmarkButton: () => <button type="button">Bookmark</button>
+}))
+
+// Flattened rather than driven as a real Radix menu; see MockPostMenu.
+vi.mock('@/lib/components/posts/actions/post-menu', async () => ({
+  PostMenu: (await import('./FitnessStatusDetail.mocks')).MockPostMenu
+}))
+
+// Stubbed rather than rendered: this page only has to forward the right props
+// to it. Where each of the three renderings actually goes is asserted in
+// `lib/components/posts/BrandedDeviceLink.test.tsx`.
+vi.mock('@/lib/components/posts/BrandedDeviceLink', async () => ({
+  BrandedDeviceLink: (await import('./FitnessStatusDetail.mocks'))
+    .MockBrandedDeviceLink
+}))
+
+const mockAddFitnessRecording = vi.mocked(addFitnessRecording)
+
+const watch = (overrides: Partial<StatusFitnessFileItem> = {}) =>
+  buildFitnessFile({
+    id: 'fit-watch',
+    fileName: 'watch.fit',
+    deviceName: 'Forerunner 965',
+    deviceManufacturer: 'garmin',
+    ...overrides
+  })
+
+const headUnit = (overrides: Partial<StatusFitnessFileItem> = {}) =>
+  buildFitnessFile({
+    id: 'fit-edge',
+    fileName: 'edge.fit',
+    isPrimary: false,
+    deviceName: 'Edge 840',
+    deviceManufacturer: 'garmin',
+    ...overrides
+  })
+
+const chooseFile = (name = 'edge.fit') => {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[type="file"][data-add-recording]'
+  )!
+  fireEvent.change(input, {
+    target: { files: [new File(['fit'], name)] }
+  })
+}
+
+describe('FitnessStatusDetail "Add recording"', () => {
+  beforeEach(() => {
+    resetFitnessStatusDetailMocks()
+    mockAddFitnessRecording.mockReset()
+  })
+
+  it('gives the owner an icon button beside the download', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
+    renderDetail()
+
+    const button = await screen.findByRole('button', { name: 'Add recording' })
+    expect(button).toHaveAttribute('title', 'Add recording')
+    expect(
+      document.querySelector('input[type="file"][data-add-recording]')
+    ).toHaveAttribute('accept', '.fit,.gpx,.tcx')
+  })
+
+  it.each([
+    { description: 'a signed-in viewer', currentActor: notMe },
+    { description: 'a logged-out reader', currentActor: null }
+  ])('shows $description no Add recording', async ({ currentActor }) => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
+    renderDetail({ currentActor })
+
+    expect(await screen.findByText('Forerunner 965')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Add recording' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('adds the recording as another one and says so', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
+    const request = createDeferred<StatusFitnessFileItem>()
+    mockAddFitnessRecording.mockReturnValue(request.promise)
+    renderDetail()
+    await screen.findByRole('button', { name: 'Add recording' })
+
+    chooseFile()
+
+    expect(mockAddFitnessRecording).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ name: 'edge.fit' })
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Adding edge.fit…'
+    )
+    expect(screen.getByRole('button', { name: 'Add recording' })).toBeDisabled()
+
+    request.resolve(headUnit())
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Edge 840 was added as another recording.'
+      )
+    )
+    // The post now has two recordings, so the device line becomes the picker.
+    expect(
+      await screen.findByRole('button', { name: /Forerunner 965/ })
+    ).toBeInTheDocument()
+  })
+
+  it('says why a refused file was not added, and offers another file', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
+    mockAddFitnessRecording.mockRejectedValue(
+      new AddFitnessRecordingError(
+        "This recording doesn't match this activity",
+        422,
+        'It overlaps this activity for 40% of the shorter recording. A recording joins an activity only when they overlap for at least 80% of the shorter one.'
+      )
+    )
+    renderDetail()
+    const button = await screen.findByRole('button', { name: 'Add recording' })
+
+    chooseFile('other-ride.fit')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      "This recording doesn't match this activity"
+    )
+    expect(alert).toHaveTextContent('overlaps this activity for 40%')
+    expect(alert).toHaveTextContent("other-ride.fit wasn't added.")
+
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="file"][data-add-recording]'
+    )!
+    const openPicker = vi.spyOn(input, 'click')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another file' }))
+
+    expect(openPicker).toHaveBeenCalled()
+    expect(button).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})

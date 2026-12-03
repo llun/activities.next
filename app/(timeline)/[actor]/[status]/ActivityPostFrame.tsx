@@ -17,6 +17,7 @@ import {
   StatStrip,
   type StatStripColumns
 } from '@/lib/components/surface/StatStrip'
+import { Button } from '@/lib/components/ui/button'
 import { getGearKindForActivityType } from '@/lib/services/fitness-files/sportTypes'
 import { ActorProfile, getMention } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
@@ -36,6 +37,7 @@ import { ActivityStartTime } from './ActivityStartTime'
 import { RecordingLine } from './FitnessRecordingPicker'
 import { StatusStatStrip } from './StatusStatStrip'
 import { VISIBILITY_META, getActivityLabel } from './activityLabels'
+import type { AddRecording } from './useAddRecording'
 import type { FitnessGearAssignment } from './useFitnessGearAssignment'
 import type { MakePrimaryRecording } from './useMakePrimaryRecording'
 import type { StatusFitnessFiles } from './useStatusFitnessFiles'
@@ -134,6 +136,8 @@ export interface ActivityPostFrameProps {
   files: StatusFitnessFiles
   gear: FitnessGearAssignment
   primary: MakePrimaryRecording
+  /** The owner's "Add recording"; absent for everyone else. */
+  addRecording?: AddRecording
   /** Index of the route map image in `status.attachments`, or -1. */
   mapAttachmentIndex: number
   tiles: ActivityTile[]
@@ -170,12 +174,21 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   files,
   gear,
   primary,
+  addRecording,
   mapAttachmentIndex,
   tiles,
   onShowAttachment
 }) => {
   const router = useRouter()
   const { fitness, fitnessFiles, setSelectedFitnessFileId } = files
+  // One live region for both recording actions: whichever is in flight, else
+  // the latest result. An added recording's notice is cleared when Make primary
+  // starts, so the two never show stale text over each other.
+  const recordingStatusText = addRecording?.addingFileName
+    ? `Adding ${addRecording.addingFileName}…`
+    : primary.makingPrimaryId
+      ? 'Making this the primary recording…'
+      : (addRecording?.addNotice ?? primary.primaryNotice ?? '')
   // Reply, edit and quote share one composer, so only one is ever open. Reply
   // opens it at the top of the replies; edit and quote under the action row.
   const composer = useInlineComposer(Boolean(currentActor))
@@ -352,8 +365,23 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
             downloadHref={sourceHref}
             triggerRef={primary.recordingTriggerRef}
             onSelect={setSelectedFitnessFileId}
-            onMakePrimary={(fileId) => void primary.handleMakePrimary(fileId)}
+            onMakePrimary={(fileId) => {
+              addRecording?.clearNotice()
+              void primary.handleMakePrimary(fileId)
+            }}
             makingPrimaryId={primary.makingPrimaryId}
+            addRecording={
+              addRecording
+                ? {
+                    inputRef: addRecording.inputRef,
+                    buttonRef: addRecording.buttonRef,
+                    busy: addRecording.addingFileName !== null,
+                    onChoose: addRecording.chooseFile,
+                    onFileChange: (event) =>
+                      void addRecording.handleFileChange(event)
+                  }
+                : undefined
+            }
           />
 
           {/* The failure is an Alert with a Retry for the same file. Pending and
@@ -367,16 +395,39 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
               onRetry={primary.retryMakePrimary}
             />
           ) : null}
+          {/* A refused recording says why (the match rule), names the file
+            that was not added, and offers another pick right there. */}
+          {addRecording?.addError ? (
+            <Alert
+              className="mt-2"
+              title={addRecording.addError.title}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addRecording.chooseAnotherFile}
+                >
+                  Choose another file
+                </Button>
+              }
+            >
+              {[
+                addRecording.addError.description,
+                `${addRecording.addError.fileName} wasn't added.`
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </Alert>
+          ) : null}
           <p
             role="status"
             className={cn(
               'text-xs text-muted-foreground',
-              (primary.makingPrimaryId || primary.primaryNotice) && 'mt-1'
+              recordingStatusText && 'mt-1'
             )}
           >
-            {primary.makingPrimaryId
-              ? 'Making this the primary recording…'
-              : (primary.primaryNotice ?? '')}
+            {recordingStatusText}
           </p>
 
           {fitnessSourceUrl ? (
