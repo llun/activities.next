@@ -1,3 +1,5 @@
+import { onTestFinished } from 'vitest'
+
 import { getConfig } from '@/lib/config'
 import { DEFAULT_GBIF_ENDPOINT } from '@/lib/config/gallery'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -110,6 +112,9 @@ describe('gbif client', () => {
 
   describe('matchTaxon', () => {
     it('matches a name and sends the identifying headers and no credentials', async () => {
+      // The frozen clock keeps the connect timeout exact, since resolve time comes out of it.
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+      onTestFinished(() => clock.mockRestore())
       const { client, requests } = setup()
 
       await expect(client.matchTaxon('Alcedo atthis')).resolves.toEqual({
