@@ -1,0 +1,19 @@
+lib/services/bluesky/account.test.ts
+  s_3c5ce75a7f4f0b::t_e881fe174f5b99 1128-1137,1378-1382,1389,1405-1409,1415,1426,1434,1442-1446,1454,1461,1521,1525,1533,1546-1551,1556,1558,1567-1572,1577,1580
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39a3ec8f7cb085e5c62461928c6d08d03a1df7ad",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
