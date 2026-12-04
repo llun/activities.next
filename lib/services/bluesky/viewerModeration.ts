@@ -59,13 +59,18 @@ export type BlueskyModerationPrefs = {
   mutedWords: BlueskyMutedWord[]
 }
 
-// Any other error (a JSON.parse of a 2xx body) can quote the answer, the viewer's preferences: log its class only.
+// A PDS's error text or a JSON.parse error of its answer can quote the viewer's preferences or posts: log fixed-text errors whole, others by class and status only.
 const loggableReadError = (error: unknown) =>
-  error instanceof BlueskyRequestError ||
   error instanceof BlueskyUnexpectedAnswerError ||
   (error instanceof Error && error.name === 'TimeoutError')
-    ? error
-    : new Error(error instanceof Error ? error.name : 'Unknown error')
+    ? { err: error }
+    : {
+        err: new Error(error instanceof Error ? error.name : 'Unknown error'),
+        ...(error instanceof BlueskyRequestError && {
+          status: error.status,
+          xrpcError: error.error
+        })
+      }
 
 const boundedRead = async <T>(
   read: () => Promise<T>,
@@ -87,7 +92,7 @@ const boundedRead = async <T>(
       })
     ])
   } catch (error) {
-    logger.warn({ message, err: loggableReadError(error) })
+    logger.warn({ message, ...loggableReadError(error) })
     return null
   } finally {
     clearTimeout(timer)

@@ -16,6 +16,7 @@ import {
 import type { Actor } from '@/lib/types/domain/actor'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/bluesky/agent')>()),
@@ -254,6 +255,28 @@ describe('getStatusContext for a grouped Bluesky pair', () => {
       expect(
         get.mock.calls.filter(([nsid]) => nsid === 'app.bsky.feed.getPosts')
       ).toHaveLength(1)
+    })
+
+    it('keeps the replies and logs when the viewer’s agent cannot be prepared', async () => {
+      const failure = new Error('session table unavailable')
+      vi.mocked(getBlueskyAgent).mockRejectedValue(failure)
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      try {
+        const context = await getStatusContext({
+          database,
+          statusId: thread.copyId,
+          currentActor: maya
+        })
+        expect(context.descendants.map((row) => row.id)).toContain(
+          thread.firstBlueskyReplyId
+        )
+        expect(warn).toHaveBeenCalledWith(
+          expect.objectContaining({ actorId: maya.id, err: failure })
+        )
+        expect(get).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
     })
 
     it('hides replies Bluesky leaves out for the viewer and marks the opened post', async () => {

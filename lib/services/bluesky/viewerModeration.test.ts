@@ -555,13 +555,14 @@ describe('readBlueskyModerationPrefs', () => {
     ).resolves.toBeNull()
   })
 
-  it('logs request errors whole and other errors by class only', async () => {
+  it('logs a failed read without the PDS’s text', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
     try {
       const requestError = new BlueskyRequestError(
         'app.bsky.actor.getPreferences',
         502,
-        'UpstreamFailure'
+        'UpstreamFailure',
+        'quoting secret-word'
       )
       const get = vi
         .fn()
@@ -578,11 +579,17 @@ describe('readBlueskyModerationPrefs', () => {
       } as never
       await readBlueskyModerationPrefs(agent)
       await readBlueskyModerationPrefs(agent)
-      expect(warn.mock.calls[0][0]).toMatchObject({ err: requestError })
+      expect(warn.mock.calls[0][0]).toMatchObject({
+        err: { message: 'BlueskyRequestError' },
+        status: 502,
+        xrpcError: 'UpstreamFailure'
+      })
       expect(warn.mock.calls[1][0]).toMatchObject({
         err: { message: 'SyntaxError' }
       })
-      expect(JSON.stringify(warn.mock.calls[1][0])).not.toContain('secret')
+      for (const [entry] of warn.mock.calls) {
+        expect(String(entry.err.stack)).not.toContain('secret')
+      }
     } finally {
       warn.mockRestore()
     }
