@@ -4,6 +4,7 @@ import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/type
 import type { Database } from '@/lib/database/types'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import type { BlueskyAgent } from './agent'
@@ -68,9 +69,9 @@ const boundedRead = async <T>(
         timer = setTimeout(() => reject(new Error('Timeout')), timeoutMs)
       })
     ])
-  } catch {
-    // A PDS error can echo private preference or post content.
-    logger.warn({ message })
+  } catch (error) {
+    // Safe to log: request errors carry only the nsid, status and the PDS's error text, never the preferences or posts.
+    logger.warn({ message, err: toLoggableError(error) })
     return null
   } finally {
     clearTimeout(timer)

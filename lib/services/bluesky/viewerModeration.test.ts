@@ -468,6 +468,51 @@ describe('isBlueskyPostHiddenForViewer', () => {
     ).toBe(true)
   })
 
+  it('hides a post whose link card matches a muted word', () => {
+    expect(
+      isBlueskyPostHiddenForViewer(
+        postView({
+          embed: {
+            $type: 'app.bsky.embed.external#view',
+            external: { title: 'Buy spam', description: 'spam spam' }
+          }
+        }),
+        prefs({ mutedWords: [mutedWord('spam')] }),
+        VIEWER_DID
+      )
+    ).toBe(true)
+  })
+
+  it('hides a post whose quoted post’s media matches a muted word', () => {
+    expect(
+      isBlueskyPostHiddenForViewer(
+        postView({
+          embed: {
+            $type: 'app.bsky.embed.recordWithMedia#view',
+            record: {
+              record: {
+                $type: 'app.bsky.embed.record#viewRecord',
+                uri: `at://${AUTHOR_DID}/app.bsky.feed.post/quoted`,
+                author: { did: AUTHOR_DID },
+                value: {
+                  $type: 'app.bsky.feed.post',
+                  text: 'hello',
+                  createdAt: '2026-01-01T00:00:00.000Z'
+                }
+              }
+            },
+            media: {
+              $type: 'app.bsky.embed.images#view',
+              images: [{ alt: 'spam' }]
+            }
+          }
+        }),
+        prefs({ mutedWords: [mutedWord('spam')] }),
+        VIEWER_DID
+      )
+    ).toBe(true)
+  })
+
   it('ignores a value that is not a post view', () => {
     expect(isBlueskyPostHiddenForViewer(null, prefs(), VIEWER_DID)).toBe(false)
     expect(isBlueskyPostHiddenForViewer('nope', prefs(), VIEWER_DID)).toBe(

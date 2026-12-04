@@ -3,6 +3,7 @@
 import { FC } from 'react'
 
 import { PostBox } from '@/lib/components/post-box/post-box'
+import { Alert } from '@/lib/components/surface/Alert'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
@@ -50,11 +51,7 @@ export const InlineStatusComposer: FC<Props> = ({
 }) => {
   if (mode === 'reply') {
     if (status.blueskyReplyDisabled)
-      return (
-        <p className="text-sm text-muted-foreground">
-          {BLUESKY_REPLY_DISABLED_MESSAGE}
-        </p>
-      )
+      return <Alert tone="info" title={BLUESKY_REPLY_DISABLED_MESSAGE} />
 
     // `contents` keeps the wrapper out of layout; it only carries the marker.
     return (

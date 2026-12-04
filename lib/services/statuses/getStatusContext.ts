@@ -26,7 +26,9 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
+import { logger } from '@/lib/utils/logger'
 import { isPublicId } from '@/lib/utils/publicId'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export const AUTHENTICATED_CONTEXT_LIMIT = 4096
 export const ANONYMOUS_ANCESTORS_LIMIT = 40
@@ -271,7 +273,14 @@ export async function getStatusContext({
           ? getBlueskyAgent(database, currentActor)
           : null
       )
-      .catch(() => null)
+      .catch((error) => {
+        logger.warn({
+          message: 'Could not prepare the Bluesky viewer reads of a thread',
+          actorId: currentActor.id,
+          err: toLoggableError(error)
+        })
+        return null
+      })
     const agent = await agentRead
     if (!agent) return rows
     prefsRead ??= readBlueskyModerationPrefs(agent)
