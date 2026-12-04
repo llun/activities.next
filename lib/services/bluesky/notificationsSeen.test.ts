@@ -165,9 +165,87 @@ describe('markBlueskyNotificationsSeen', () => {
 
     await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
 
+    expect(get).toHaveBeenCalledWith(
+      'app.bsky.notification.listNotifications',
+      {
+        limit: 50
+      }
+    )
     expect(post).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
       seenAt: new Date(t2).toISOString()
+    })
+  })
+
+  it('makes no PDS call when no notification from Bluesky is read', async () => {
+    await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    const local = await createNotification({
+      type: NotificationType.enum.follow,
+      sourceActorId: `https://${TEST_DOMAIN}/users/someone`
+    })
+    await database.markNotificationsRead({ notificationIds: [local.id] })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(getBlueskyAgent).not.toHaveBeenCalled()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('does not count a refollow indexed after the read notification was stored', async () => {
+    const follow = await createNotification({
+      type: NotificationType.enum.follow,
+      sourceActorId: blueskyActorId(did('bob'))
+    })
+    await database.markNotificationsRead({ notificationIds: [follow.id] })
+    // Bob unfollowed and followed again later: the sync deduplicated it into
+    // the read row, which the user read before this follow happened.
+    const refollowAt = follow.createdAt + 10 * 60 * 1000
+
+    get.mockResolvedValue({
+      seenAt: new Date(follow.createdAt - 60 * 60 * 1000).toISOString(),
+      notifications: [
+        {
+          uri: `at://${did('bob')}/app.bsky.graph.follow/f2`,
+          author: profileView('bob'),
+          reason: 'follow',
+          indexedAt: new Date(refollowAt).toISOString()
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("sends the item's own indexedAt, with its full precision, also when Bluesky gives no seenAt", async () => {
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    await database.markNotificationsRead({ notificationIds: [like.id] })
+
+    get.mockResolvedValue({
+      notifications: [
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt: '2026-05-05T00:01:00.123456Z'
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: '2026-05-05T00:01:00.123456Z'
     })
   })
 
@@ -307,18 +385,19 @@ describe('markBlueskyNotificationsSeen', () => {
   it('swallows a PDS error', async () => {
     const warn = vi.spyOn(logger, 'warn')
     try {
-      get.mockRejectedValue(new Error('pds down'))
-      await expect(
-        markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
-      ).resolves.toBeUndefined()
-      expect(warn).toHaveBeenCalled()
-
       const like = await createNotification({
         type: NotificationType.enum.like,
         sourceActorId: blueskyActorId(did('alice')),
         statusId: blueskyPostId(USER_DID, 'p1')
       })
       await database.markNotificationsRead({ notificationIds: [like.id] })
+
+      get.mockRejectedValue(new Error('pds down'))
+      await expect(
+        markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+      ).resolves.toBeUndefined()
+      expect(warn).toHaveBeenCalledTimes(1)
+
       get.mockResolvedValue({
         seenAt: new Date(0).toISOString(),
         notifications: [
@@ -335,6 +414,8 @@ describe('markBlueskyNotificationsSeen', () => {
       await expect(
         markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
       ).resolves.toBeUndefined()
+      expect(post).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(2)
     } finally {
       warn.mockRestore()
     }

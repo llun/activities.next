@@ -216,6 +216,8 @@ describe('POST /api/v1/notifications/read', () => {
       sourceActorId: blueskyActorId('did:plc:reader')
     })
     await post({ notification_ids: [bluesky.id] })
+    // Only after the response.
+    expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
     await runAfter()
 
     expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
@@ -226,6 +228,8 @@ describe('POST /api/v1/notifications/read', () => {
     expect(actorArg.id).toBe('https://llun.test/users/test1')
     expect(isRead({ ...bluesky, isRead: false })).toBe(true)
     expect(isRead({ ...local, isRead: false })).toBe(false)
+    // Read in an earlier request.
+    expect(isRead({ ...local, isRead: true })).toBe(true)
   })
 
   it('marks the notification read even when the Bluesky helper fails', async () => {

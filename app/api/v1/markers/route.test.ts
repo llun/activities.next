@@ -353,24 +353,63 @@ describe('/api/v1/markers', () => {
       const id = '019a0000-0000-7000-8000-000000000010'
 
       await postNotificationsMarker(id)
+      // Only after the response.
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
       await runAfter()
 
       expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
       const [, actorArg, isRead] = vi.mocked(markBlueskyNotificationsSeen).mock
         .calls[0]
       expect(actorArg.id).toBe(ACTOR1_ID)
+      const row = (rowId: string, fields: Partial<Notification> = {}) =>
+        ({
+          id: rowId,
+          isRead: false,
+          filtered: false,
+          ...fields
+        }) as Notification
+      expect(isRead(row('019a0000-0000-7000-8000-00000000000f'))).toBe(true)
+      // The marker's own notification is read.
+      expect(isRead(row(id))).toBe(true)
+      expect(isRead(row('019a0000-0000-7000-8000-000000000011'))).toBe(false)
+      // Read earlier, above the marker.
       expect(
-        isRead({
-          id: '019a0000-0000-7000-8000-00000000000f',
-          isRead: false
-        } as Notification)
+        isRead(row('019a0000-0000-7000-8000-000000000011', { isRead: true }))
       ).toBe(true)
+      // A filtered notification is not in the list the marker is about.
       expect(
-        isRead({
-          id: '019a0000-0000-7000-8000-000000000011',
-          isRead: false
-        } as Notification)
+        isRead(row('019a0000-0000-7000-8000-00000000000f', { filtered: true }))
       ).toBe(false)
+    })
+
+    it('does not call it when the marker moves back', async () => {
+      await linkBluesky()
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000020')
+      await runAfter()
+      await postNotificationsMarker('019a0000-0000-7000-8000-00000000001f')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not call it for a legacy notification id kept as the marker', async () => {
+      await linkBluesky()
+      const legacy = await database.createNotification({
+        actorId: ACTOR1_ID,
+        type: NotificationType.enum.follow,
+        sourceActorId: ACTOR2_ID
+      })
+      const legacyId = 'c0ffee00-0000-4000-8000-0000000000aa'
+      await db
+        .updateTable('notifications')
+        .set({ id: legacyId })
+        .where('id', '=', legacy.id)
+        .execute()
+
+      await postNotificationsMarker(legacyId)
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
     })
 
     it('does not call it when the marker does not move', async () => {

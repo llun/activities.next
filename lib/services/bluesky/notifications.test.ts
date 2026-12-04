@@ -444,7 +444,8 @@ describe('syncBlueskyNotifications', () => {
       notifications: [
         {
           uri: `at://${did('frank')}/app.bsky.graph.follow/f1`,
-          author: profileView('frank'),
+          // The PDS's own view of the author is never what is stored.
+          author: { ...profileView('frank'), displayName: 'PDS FRANK' },
           reason: 'follow',
           indexedAt: '2026-03-07T00:01:00.000Z'
         }
@@ -452,7 +453,9 @@ describe('syncBlueskyNotifications', () => {
     }
     get.mockResolvedValue(page)
 
+    const before = Date.now()
     await syncBlueskyNotifications(database, actor, agent)
+    const after = Date.now()
 
     const rows = await notifications()
     expect(rows).toHaveLength(1)
@@ -462,7 +465,9 @@ describe('syncBlueskyNotifications', () => {
       statusId: null,
       followId: null
     })
-    expect(rows[0].groupKey).toBe(followGroupKey(Date.now()))
+    expect([followGroupKey(before), followGroupKey(after)]).toContain(
+      rows[0].groupKey
+    )
     // The author is stored from the AppView, not from the PDS answer.
     expect(
       (await database.getActorFromId({ id: blueskyActorId(did('frank')) }))
@@ -480,6 +485,21 @@ describe('syncBlueskyNotifications', () => {
     await database.updateBlueskyNotificationsSeenAt({
       actorId: actor.id,
       seenAt: t0
+    })
+    await syncBlueskyNotifications(database, actor, agent)
+    expect(await notifications()).toHaveLength(1)
+    expect(sendNotificationAlerts).toHaveBeenCalledTimes(1)
+
+    // An unfollow and a new follow record a day later does not notify again.
+    get.mockResolvedValue({
+      notifications: [
+        {
+          uri: `at://${did('frank')}/app.bsky.graph.follow/f2`,
+          author: profileView('frank'),
+          reason: 'follow',
+          indexedAt: '2026-03-08T00:01:00.000Z'
+        }
+      ]
     })
     await syncBlueskyNotifications(database, actor, agent)
     expect(await notifications()).toHaveLength(1)

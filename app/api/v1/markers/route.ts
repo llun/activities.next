@@ -221,11 +221,18 @@ export const POST = traceApiRoute(
             lastReadId
           })
         )
-        // A moved notifications marker means the user read up to it here, so
-        // clear the linked account's Bluesky unread count after the response.
+        // A notifications marker moved forward means the user read up to it
+        // here, so clear the linked account's Bluesky unread count after the
+        // response. Only a time-ordered id compares by order: a legacy id the
+        // marker kept as given sorts anywhere, and is older than any Bluesky
+        // notification anyway. Filtered notifications are not in the list the
+        // marker is about.
         if (
           timeline === 'notifications' &&
-          lastReadId !== previousNotificationsMarker &&
+          isPublicId(lastReadId) &&
+          (previousNotificationsMarker === undefined ||
+            !isPublicId(previousNotificationsMarker) ||
+            lastReadId > previousNotificationsMarker) &&
           (await database.getBlueskyAccount({ actorId: currentActor.id }))
         ) {
           after(() =>
@@ -233,7 +240,8 @@ export const POST = traceApiRoute(
               database,
               currentActor,
               (notification) =>
-                notification.id <= lastReadId || notification.isRead
+                notification.isRead ||
+                (!notification.filtered && notification.id <= lastReadId)
             )
           )
         }
