@@ -1,6 +1,8 @@
+import { after } from 'next/server'
 import { z } from 'zod'
 
 import { Database } from '@/lib/database/types'
+import { markBlueskyNotificationsSeen } from '@/lib/services/bluesky/notificationsSeen'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
@@ -183,6 +185,14 @@ export const POST = traceApiRoute(
         })
       }
 
+      const existingMarkers = await database.getMarkers({
+        actorId: currentActor.id,
+        timelines: TIMELINES
+      })
+      const previousNotificationsMarker = existingMarkers.find(
+        (marker) => marker.timeline === 'notifications'
+      )?.lastReadId
+
       const written = []
       for (const timeline of TIMELINES) {
         const input = parsed.data[timeline]
@@ -211,6 +221,22 @@ export const POST = traceApiRoute(
             lastReadId
           })
         )
+        // A moved notifications marker means the user read up to it here, so
+        // clear the linked account's Bluesky unread count after the response.
+        if (
+          timeline === 'notifications' &&
+          lastReadId !== previousNotificationsMarker &&
+          (await database.getBlueskyAccount({ actorId: currentActor.id }))
+        ) {
+          after(() =>
+            markBlueskyNotificationsSeen(
+              database,
+              currentActor,
+              (notification) =>
+                notification.id <= lastReadId || notification.isRead
+            )
+          )
+        }
       }
 
       return apiResponse({

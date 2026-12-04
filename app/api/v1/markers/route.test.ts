@@ -1,13 +1,35 @@
 import { NextRequest } from 'next/server'
 
 import { getTestSQLDatabaseWithInstance } from '@/lib/database/testUtils'
+import { markBlueskyNotificationsSeen } from '@/lib/services/bluesky/notificationsSeen'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
-import { NotificationType } from '@/lib/types/database/operations'
+import {
+  type Notification,
+  NotificationType
+} from '@/lib/types/database/operations'
 import { getMaxTimeOrderedIdForMs, isPublicId } from '@/lib/utils/publicId'
 
 import { GET, POST } from './route'
+
+const { afterCallbacks } = vi.hoisted(() => ({
+  afterCallbacks: [] as Array<() => unknown>
+}))
+
+vi.mock('next/server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('next/server')>()
+  return {
+    ...actual,
+    after: (callback: () => unknown) => {
+      afterCallbacks.push(callback)
+    }
+  }
+})
+
+vi.mock('@/lib/services/bluesky/notificationsSeen', () => ({
+  markBlueskyNotificationsSeen: vi.fn()
+}))
 
 const mockGetServerSession = vi.fn()
 vi.mock('@/lib/services/auth/getSession', () => ({
@@ -55,10 +77,12 @@ describe('/api/v1/markers', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    afterCallbacks.splice(0)
     mockGetServerSession.mockResolvedValue({
       user: { email: seedActor1.email }
     })
     await db.deleteFrom('markers').execute()
+    await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
   })
 
   it('GET returns an empty object when nothing is set', async () => {
@@ -291,6 +315,81 @@ describe('/api/v1/markers', () => {
           timelines: ['notifications']
         })
       ).resolves.toEqual([])
+    })
+  })
+
+  describe('Bluesky unread count', () => {
+    const postNotificationsMarker = (lastReadId: string) =>
+      POST(
+        new NextRequest('https://llun.test/api/v1/markers', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'https://llun.test'
+          },
+          body: JSON.stringify({
+            notifications: { last_read_id: lastReadId }
+          })
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+    const runAfter = async () => {
+      for (const callback of afterCallbacks.splice(0)) await callback()
+    }
+
+    const linkBluesky = () =>
+      database.saveBlueskyAccount({
+        actorId: ACTOR1_ID,
+        did: 'did:plc:reader',
+        handle: 'reader.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+
+    it('calls the helper when the notifications marker moves for a linked actor', async () => {
+      await linkBluesky()
+      const id = '019a0000-0000-7000-8000-000000000010'
+
+      await postNotificationsMarker(id)
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+      const [, actorArg, isRead] = vi.mocked(markBlueskyNotificationsSeen).mock
+        .calls[0]
+      expect(actorArg.id).toBe(ACTOR1_ID)
+      expect(
+        isRead({
+          id: '019a0000-0000-7000-8000-00000000000f',
+          isRead: false
+        } as Notification)
+      ).toBe(true)
+      expect(
+        isRead({
+          id: '019a0000-0000-7000-8000-000000000011',
+          isRead: false
+        } as Notification)
+      ).toBe(false)
+    })
+
+    it('does not call it when the marker does not move', async () => {
+      await linkBluesky()
+      const id = '019a0000-0000-7000-8000-000000000012'
+
+      await postNotificationsMarker(id)
+      await runAfter()
+      await postNotificationsMarker(id)
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not call it for an actor without a link', async () => {
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000013')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
     })
   })
 
