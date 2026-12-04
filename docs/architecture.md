@@ -3783,6 +3783,12 @@ The full rules live in
   visual attachment, videos included. The sensitive-content gate applies:
   `ContentWarning` mounts nothing while collapsed, so no `<video>` exists, and no
   request is made, until it is expanded.
+- **A Bluesky video is a link to the post, not a player.** Its attachment is
+  the HLS playlist (`BLUESKY_VIDEO_MEDIA_TYPE`) with a thumbnail, and no browser
+  here plays HLS without a library, so `Media` shows the thumbnail on every
+  surface and `Attachments` wraps it, lone or in the strip, in an `<a>` to the
+  post on Bluesky with a centred play mark (`MEDIA_OVERLAY_BUTTON_CLASS`, the
+  gifv chip's style). It never opens the lightbox or creates a `<video>`.
 - **A stored dimension of `0` means "unknown", not "zero pixels"** — several
   media-storage paths persist `metaData.width ?? 0` — so every read goes through
   `getMediaGeometry`, which also clamps pathological shapes and falls back to a

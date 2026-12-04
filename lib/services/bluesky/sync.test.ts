@@ -276,6 +276,43 @@ describe('syncBlueskyHome', () => {
     ).toBeNull()
   })
 
+  it('stores again an edited post already in Home on the page where it stops', async () => {
+    publish(postView('edith', 'e1'))
+    get.mockResolvedValueOnce({ feed: [{ post: postView('edith', 'e1') }] })
+    await syncBlueskyHome(database, actor)
+    const statusId = blueskyPostId(did('edith'), 'e1')
+    expect(await homeStatusIds()).toContain(statusId)
+
+    // Edited on Bluesky: the same uri, a new cid and editedAt.
+    const edited = {
+      ...postView('edith', 'e1', { text: 'post e1, edited' }),
+      cid: 'cid-e1-v2',
+      editedAt: '2026-01-02T00:00:00.000Z'
+    }
+    publish(postView('edith', 'e2'), edited)
+    get.mockResolvedValueOnce({
+      feed: [
+        { post: postView('edith', 'e2') },
+        { post: edited },
+        // Not a post uri: never sent to the AppView.
+        { post: { uri: 'not-an-at-uri', editedAt: edited.editedAt } }
+      ],
+      cursor: 'next'
+    })
+    await syncBlueskyHome(database, actor)
+
+    expect(vi.mocked(getPublicPosts).mock.calls.flat(2)).not.toContain(
+      'not-an-at-uri'
+    )
+
+    expect(get).toHaveBeenCalledTimes(2)
+    const status = await database.getStatus({ statusId })
+    expect(status && 'text' in status ? status.text : null).toContain(
+      'post e1, edited'
+    )
+    expect(status?.edits).toHaveLength(1)
+  })
+
   it("does not stop at a post another actor's sync stored", async () => {
     await database.createAccount({
       email: `second@${TEST_DOMAIN}`,

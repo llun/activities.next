@@ -10,7 +10,10 @@ import {
 } from 'react'
 
 import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
-import { Attachment } from '@/lib/types/domain/attachment'
+import {
+  Attachment,
+  BLUESKY_VIDEO_MEDIA_TYPE
+} from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 import { focalPointToCssObjectPosition } from '@/lib/utils/focalPoint'
 
@@ -190,6 +193,11 @@ export const Media: FC<Props> = ({
     return null
   }
 
+  // A Bluesky video's HLS playlist is not played here: every surface shows
+  // its poster picture instead.
+  const isBlueskyVideo =
+    attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE &&
+    Boolean(attachment.thumbnailUrl)
   const {
     mediaType,
     url,
@@ -201,7 +209,13 @@ export const Media: FC<Props> = ({
     focus,
     thumbnailUrl,
     playbackType
-  } = attachment
+  } = isBlueskyVideo
+    ? {
+        ...attachment,
+        mediaType: 'image/jpeg',
+        url: attachment.thumbnailUrl as string
+      }
+    : attachment
 
   const objectPosition = focalPointToCssObjectPosition(focus)
   const style: CSSProperties = { objectPosition }

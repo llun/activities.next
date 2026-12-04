@@ -58,6 +58,7 @@ import {
   isFitnessAttachment,
   isVisualAttachment
 } from '@/lib/types/domain/attachment'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 import { StatusType } from '@/lib/types/domain/status'
 import { normalizeActorId } from '@/lib/utils/activitypub'
 import { logger } from '@/lib/utils/logger'
@@ -522,13 +523,20 @@ const statusSearchFilter = (
         .whereRef('attachments.statusId', '=', 'statuses.id')
         .where((attachment) =>
           attachment.or(
-            mediaTypes.map((mediaType) =>
-              attachment(
-                attachment.fn<string>('lower', ['attachments.mediaType']),
-                'like',
-                `${mediaType}/%`
+            mediaTypes
+              // A Bluesky video is stored as its HLS playlist.
+              .flatMap((mediaType) =>
+                mediaType === 'video'
+                  ? ['video/%', BLUESKY_VIDEO_MEDIA_TYPE]
+                  : [`${mediaType}/%`]
               )
-            )
+              .map((pattern) =>
+                attachment(
+                  attachment.fn<string>('lower', ['attachments.mediaType']),
+                  'like',
+                  pattern
+                )
+              )
           )
         )
     )

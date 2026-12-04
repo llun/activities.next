@@ -5,8 +5,10 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { getQueueJobById } from '@/lib/database/testing/fixtures'
 import { holdTransaction } from '@/lib/database/testing/heldTransaction'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import { Timeline } from '@/lib/services/timelines/types'
 import type { Status } from '@/lib/types/domain/status'
+import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 
 vi.mock('@/lib/database/domains/actor/writes', async (importOriginal) => {
   const actual =
@@ -513,6 +515,167 @@ describe('Bluesky', () => {
       expect(await database.getStatus({ statusId })).toMatchObject({
         reply: parentId
       })
+    })
+  })
+
+  describe('upsertBlueskyPost edits', () => {
+    const did = 'did:plc:editor'
+    const actorId = blueskyActorId(did)
+    const createdAt = Date.UTC(2026, 10, 10)
+
+    beforeAll(async () => {
+      await database.upsertBlueskyActor({ did, handle: 'editor.bsky.social' })
+    })
+
+    const store = (
+      rkey: string,
+      cid: string,
+      text: string,
+      editedAt?: number
+    ) =>
+      database.upsertBlueskyPost({
+        uri: `at://${did}/app.bsky.feed.post/${rkey}`,
+        cid,
+        did,
+        rkey,
+        actorId,
+        text,
+        createdAt,
+        attachments: [
+          {
+            url: `https://cdn.bsky.app/${cid}.jpg`,
+            mediaType: 'image/jpeg',
+            description: cid
+          }
+        ],
+        ...(editedAt === undefined ? null : { editedAt })
+      })
+
+    const historyOf = async (statusId: string) =>
+      (
+        await testDb.db
+          .selectFrom('status_history')
+          .select('data')
+          .where('statusId', '=', statusId)
+          .orderBy('id', 'asc')
+          .execute()
+      ).map((row) => row.data as Record<string, unknown>)
+
+    it('rewrites a post from a newer edit and records the previous version', async () => {
+      const statusId = blueskyPostId(did, '3kedit')
+      await store('3kedit', 'cid-v1', '<p>first words</p>')
+      const editedAt = Date.now() + 1000
+      await store('3kedit', 'cid-v2', '<p>second words</p>', editedAt)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>second words</p>'
+      )
+      expect(
+        status && 'attachments' in status
+          ? status.attachments.map((attachment) => attachment.url)
+          : null
+      ).toEqual(['https://cdn.bsky.app/cid-v2.jpg'])
+      expect(status.edits).toHaveLength(1)
+      expect(status.edits[0]).toMatchObject({ text: '<p>first words</p>' })
+      expect(status.updatedAt).toBe(editedAt)
+      expect(
+        (
+          await database.getBlueskyRecordByUri({
+            uri: `at://${did}/app.bsky.feed.post/3kedit`
+          })
+        )?.cid
+      ).toBe('cid-v2')
+
+      const [previous] = await historyOf(statusId)
+      expect(previous).toMatchObject({
+        text: '<p>first words</p>',
+        pollOptions: null,
+        attachments: [
+          expect.objectContaining({ url: 'https://cdn.bsky.app/cid-v1.jpg' })
+        ]
+      })
+
+      const mastodonStatus = await getMastodonStatus(database, status)
+      expect(mastodonStatus?.edited_at).toBe(getISOTimeUTC(editedAt))
+    })
+
+    it('leaves a post alone for a view without a newer edit', async () => {
+      const statusId = blueskyPostId(did, '3kolder')
+      await store('3kolder', 'cid-v1', '<p>first</p>')
+      const editedAt = Date.now() + 1000
+      await store('3kolder', 'cid-v2', '<p>second</p>', editedAt)
+      // An older edit, then a view with no edit at all.
+      await store('3kolder', 'cid-v3', '<p>third</p>', editedAt - 1000)
+      await store('3kolder', 'cid-v4', '<p>fourth</p>')
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>second</p>'
+      )
+      expect(status.edits).toHaveLength(1)
+      expect(await historyOf(statusId)).toHaveLength(1)
+      expect(
+        (
+          await database.getBlueskyRecordByUri({
+            uri: `at://${did}/app.bsky.feed.post/3kolder`
+          })
+        )?.cid
+      ).toBe('cid-v2')
+    })
+
+    it('rewrites a post first stored after its edit was made, from a stale view', async () => {
+      const statusId = blueskyPostId(did, '3kstale')
+      await store('3kstale', 'cid-v1', '<p>first</p>')
+      // Edited a day after it was posted, but before this server stored it.
+      const editedAt = createdAt + 24 * 60 * 60 * 1000
+      await store('3kstale', 'cid-v2', '<p>second</p>', editedAt)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>second</p>'
+      )
+      expect(status.edits).toHaveLength(1)
+    })
+
+    it('keeps a post first stored at a later edit when an older edit arrives', async () => {
+      const statusId = blueskyPostId(did, '3knewest')
+      const newest = Date.now() - 1000
+      await store('3knewest', 'cid-v3', '<p>third</p>', newest)
+      await store('3knewest', 'cid-v2', '<p>second</p>', newest - 1000)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>third</p>'
+      )
+      expect(await historyOf(statusId)).toHaveLength(0)
+    })
+
+    it('writes one revision for two views of the same edit time', async () => {
+      const statusId = blueskyPostId(did, '3ksame')
+      await store('3ksame', 'cid-v1', '<p>first</p>')
+      const editedAt = Date.now() - 1000
+      await store('3ksame', 'cid-v2', '<p>second</p>', editedAt)
+      await store('3ksame', 'cid-v3', '<p>third</p>', editedAt)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>second</p>'
+      )
+      expect(await historyOf(statusId)).toHaveLength(1)
+    })
+
+    it('writes one revision when the same edit is stored twice', async () => {
+      const statusId = blueskyPostId(did, '3ktwice')
+      await store('3ktwice', 'cid-v1', '<p>first</p>')
+      const editedAt = Date.now() + 1000
+      await store('3ktwice', 'cid-v2', '<p>second</p>', editedAt)
+      await store('3ktwice', 'cid-v2', '<p>second</p>', editedAt)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status.edits).toHaveLength(1)
+      expect(status.updatedAt).toBe(editedAt)
+      expect(await historyOf(statusId)).toHaveLength(1)
     })
   })
 
