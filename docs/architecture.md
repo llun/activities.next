@@ -482,6 +482,24 @@ down; the owner row never appears among the account's profiles or in Admin ›
 Accounts. See
 [Embedded Bluesky PDS](mastodon-api-compatibility.md#embedded-bluesky-pds-preview).
 
+**Embedded PDS backlink index (`pds_backlinks`).** Every `app.bsky.feed.like`
+and `app.bsky.feed.repost` (valid AT-URI at `subject.uri`) and
+`app.bsky.graph.follow` (valid DID at `subject`) written to a hosted repo is
+indexed in `pds_backlinks` (`(did, collection, rkey, path)` with an index on
+`(did, collection, path, linkTo)`) inside the same transaction as `pds_records`
+(`commitPdsRepoWrite`); updates replace the record's rows, deletes remove them
+(`deletePdsRecord`), and wholesale repo removals (`deletePdsRepoContent`,
+`deletePdsRepoData`) clear the DID's rows. `app.bsky.graph.block` is not
+indexed or deduped. When `validate !== false`, `createPdsRecord` and creates in
+`applyPdsWrites` look up `(did, collection, path, linkTo)` joined to
+`pds_records` under the repo lock (after `swapCommit`) and return the existing
+record's `uri` and `cid` with no new commit or event (`commit: null`, omitted
+in XRPC responses; in `applyWrites`, deduped creates are left out of the commit
+and a second create for the same subject in one batch dedupes to the first).
+`putPdsRecord` does not dedupe but keeps `pds_backlinks` in step. Records
+written before the index existed are not back-filled and nothing existing is
+deleted, so a duplicate of an older record is still written.
+
 **A fediverse post and its Bluesky copy.** A pair is derived, never stored:
 the post's posted `bluesky_crossposts` row names the copy's URI, and the
 `bluesky_records` row of that URI names the copy, an ordinary Bluesky status

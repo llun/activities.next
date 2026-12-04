@@ -2142,4 +2142,73 @@ describe('PDS write XRPC handlers', () => {
       }
     })
   })
+
+  describe('backlink dedupe over XRPC', () => {
+    const subjectCid =
+      'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454'
+    const subjectUri =
+      'at://did:plc:xrpcsubject1111111111111/app.bsky.feed.post/3kxrpcpost001'
+
+    it('omits commit and keeps validationStatus on a deduped createRecord and all-deduped applyWrites, and skips dedupe on validate: false', async () => {
+      const { did, token } = await signIn('dedupe-xrpc')
+      const like = {
+        $type: 'app.bsky.feed.like',
+        subject: { uri: subjectUri, cid: subjectCid },
+        createdAt: '2026-12-01T00:00:00.000Z'
+      }
+
+      const first = await createRecord(token, {
+        repo: did,
+        collection: 'app.bsky.feed.like',
+        record: like
+      })
+      expect(first.status).toBe(200)
+      expect(first.body.commit).toBeDefined()
+      expect(first.body.validationStatus).toBe('valid')
+
+      const dup = await createRecord(token, {
+        repo: did,
+        collection: 'app.bsky.feed.like',
+        record: { ...like, createdAt: '2026-12-01T00:01:00.000Z' }
+      })
+      expect(dup.status).toBe(200)
+      expect(dup.body).toEqual({
+        uri: first.body.uri,
+        cid: first.body.cid,
+        validationStatus: 'valid'
+      })
+      expect('commit' in dup.body).toBe(false)
+
+      const allDeduped = await applyWrites(token, {
+        repo: did,
+        writes: [
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: 'app.bsky.feed.like',
+            value: { ...like, createdAt: '2026-12-01T00:02:00.000Z' }
+          }
+        ]
+      })
+      expect(allDeduped.status).toBe(200)
+      expect('commit' in allDeduped.body).toBe(false)
+      expect(allDeduped.body.results).toEqual([
+        {
+          $type: 'com.atproto.repo.applyWrites#createResult',
+          uri: first.body.uri,
+          cid: first.body.cid,
+          validationStatus: 'valid'
+        }
+      ])
+
+      const unvalidated = await createRecord(token, {
+        repo: did,
+        collection: 'app.bsky.feed.like',
+        validate: false,
+        record: { ...like, createdAt: '2026-12-01T00:03:00.000Z' }
+      })
+      expect(unvalidated.status).toBe(200)
+      expect(unvalidated.body.uri).not.toBe(first.body.uri)
+      expect(unvalidated.body.commit).toBeDefined()
+    })
+  })
 })

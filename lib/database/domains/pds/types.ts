@@ -226,6 +226,18 @@ export type ListPdsBlobsParams = {
   limit?: number
 }
 
+export interface PdsBacklinkInput {
+  path: string
+  linkTo: string
+}
+
+export interface PdsBacklinkRecord {
+  did: string
+  collection: string
+  rkey: string
+  cid: string
+}
+
 export type PdsCommitRecordWrite =
   | {
       action: 'create' | 'update'
@@ -234,6 +246,7 @@ export type PdsCommitRecordWrite =
       cid: string
       recordUri?: string
       blobCids?: string[]
+      backlinks?: PdsBacklinkInput[]
     }
   | {
       action: 'delete'
@@ -493,6 +506,23 @@ export interface PdsDatabase {
     did: string
     recordUri: string
   }): Promise<string[]>
+  putPdsRecordBacklinks(params: {
+    did: string
+    collection: string
+    rkey: string
+    backlinks: PdsBacklinkInput[]
+  }): Promise<void>
+  deletePdsRecordBacklinks(params: {
+    did: string
+    collection: string
+    rkey: string
+  }): Promise<void>
+  findPdsBacklinkRecords(params: {
+    did: string
+    collection: string
+    path: string
+    linkTo: string
+  }): Promise<PdsBacklinkRecord[]>
   countPdsBlobReferences(params: {
     did: string
     blobCid: string

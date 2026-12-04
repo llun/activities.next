@@ -398,3 +398,5 @@ CREATE INDEX "fitness_planned_routes_actor_updated_idx" on "fitness_planned_rout
 CREATE UNIQUE INDEX "fitness_planned_routes_sharetoken_unique" on "fitness_planned_routes" ("shareToken");
 CREATE TABLE IF NOT EXISTS "pds_session_refresh_tokens" ("jti" varchar(64) primary key, "sessionId" varchar(36) not null references "pds_sessions" ("id") on delete cascade, "nextJti" varchar(64) not null, "graceExpiresAt" datetime not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
 CREATE INDEX "pds_session_refresh_tokens_session_id_idx" on "pds_session_refresh_tokens" ("sessionId");
+CREATE TABLE IF NOT EXISTS "pds_backlinks" ("did" varchar(255) not null, "collection" varchar(255) not null, "rkey" varchar(512) not null, "path" varchar(32) not null, "linkTo" varchar(2048) not null, constraint "pds_backlinks_pkey" primary key ("did", "collection", "rkey", "path"));
+CREATE INDEX "pds_backlinks_did_collection_path_link_to_idx" on "pds_backlinks" ("did", "collection", "path", "linkTo");

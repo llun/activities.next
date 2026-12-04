@@ -264,10 +264,18 @@ export const handleCreateRecord = writeHandler(
       collection: body.collection,
       rkey: body.rkey,
       record: body.record,
-      swapCommit: body.swapCommit
+      swapCommit: body.swapCommit,
+      validate: body.validate
     })
-    await applyRepoWritesToNativeCopies(database, did, [uri])
-    return xrpcJsonResponse({ uri, cid, commit, validationStatus })
+    if (commit) {
+      await applyRepoWritesToNativeCopies(database, did, [uri])
+    }
+    return xrpcJsonResponse({
+      uri,
+      cid,
+      ...(commit ? { commit } : {}),
+      validationStatus
+    })
   }
 )
 
@@ -370,19 +378,22 @@ export const handleApplyWrites = writeHandler(
     const { commit, results } = await applyPdsWrites(database, {
       did,
       writes,
-      swapCommit: body.swapCommit
+      swapCommit: body.swapCommit,
+      validate: body.validate
     })
-    await applyRepoWritesToNativeCopies(
-      database,
-      did,
-      results.map((result, index) =>
-        result.action === 'delete'
-          ? `at://${did}/${writes[index].collection}/${writes[index].rkey}`
-          : result.uri
+    if (commit) {
+      await applyRepoWritesToNativeCopies(
+        database,
+        did,
+        results.map((result, index) =>
+          result.action === 'delete'
+            ? `at://${did}/${writes[index].collection}/${writes[index].rkey}`
+            : result.uri
+        )
       )
-    )
+    }
     return xrpcJsonResponse({
-      commit,
+      ...(commit ? { commit } : {}),
       results: results.map((result, index) =>
         result.action === 'delete'
           ? { $type: 'com.atproto.repo.applyWrites#deleteResult' }

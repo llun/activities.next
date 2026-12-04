@@ -1338,6 +1338,14 @@ CREATE TABLE public.pds_app_passwords (
     "lastUsedAt" timestamp with time zone
 );
 
+CREATE TABLE public.pds_backlinks (
+    did character varying(255) NOT NULL,
+    collection character varying(255) NOT NULL COLLATE pg_catalog."C",
+    rkey character varying(512) NOT NULL COLLATE pg_catalog."C",
+    path character varying(32) NOT NULL,
+    "linkTo" character varying(2048) NOT NULL
+);
+
 CREATE TABLE public.pds_blobs (
     did character varying(255) NOT NULL,
     cid character varying(255) NOT NULL,
@@ -2305,6 +2313,9 @@ ALTER TABLE ONLY public.passkey
 ALTER TABLE ONLY public.pds_app_passwords
     ADD CONSTRAINT pds_app_passwords_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.pds_backlinks
+    ADD CONSTRAINT pds_backlinks_pkey PRIMARY KEY (did, collection, rkey, path);
+
 ALTER TABLE ONLY public.pds_blobs
     ADD CONSTRAINT pds_blobs_pkey PRIMARY KEY (did, cid);
 
@@ -2721,6 +2732,8 @@ CREATE INDEX "passwordResetCodeIndex" ON public.accounts USING btree ("passwordR
 CREATE UNIQUE INDEX pds_app_passwords_did_name_unique ON public.pds_app_passwords USING btree (did, name);
 
 CREATE INDEX pds_app_passwords_did_prefix_idx ON public.pds_app_passwords USING btree (did, prefix);
+
+CREATE INDEX pds_backlinks_did_collection_path_link_to_idx ON public.pds_backlinks USING btree (did, collection, path, "linkTo");
 
 CREATE INDEX pds_blocks_did_repo_rev_idx ON public.pds_blocks USING btree (did, "repoRev");
 

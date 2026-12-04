@@ -98,6 +98,8 @@ export type ApplyPdsWritesInput = {
   did: string
   writes: PdsWriteInput[]
   swapCommit?: string
+  /** Set to `false` to skip backlink conflict dedupe, matching atproto `validate: false`. */
+  validate?: boolean
 }
 
 export type ApplyPdsWriteResultItem =
@@ -109,9 +111,9 @@ export type ApplyPdsWritesResult = {
   commit: {
     cid: string
     rev: string
-  }
+  } | null
   results: ApplyPdsWriteResultItem[]
-  seq: number
+  seq: number | null
 }
 
 const parseOptionalCid = (
@@ -289,18 +291,23 @@ export const createPdsRepo = async (
   }
 }
 
+const backlinkBatchKey = (collection: string, path: string, linkTo: string) =>
+  `${collection}\0${path}\0${linkTo}`
+
 const commitPreparedWritesLocked = async (
   database: Database,
   {
     did,
     preparedWrites,
     swapCommitCid,
-    blobStore
+    blobStore,
+    dedupeBacklinks
   }: {
     did: string
     preparedWrites: PreparedPdsWrite[]
     swapCommitCid?: Cid
     blobStore?: PdsBlobObjectStore
+    dedupeBacklinks: boolean
   }
 ): Promise<ApplyPdsWritesResult> => {
   const repoRow = await assertActiveRepoForWrite(database, did)
@@ -339,15 +346,78 @@ const commitPreparedWritesLocked = async (
     }
   }
 
-  const storage = new PdsSqlRepoStorage(database, did)
-  await storage.cacheRev(currentRev)
-
+  const writesToCommit: PreparedPdsWrite[] = []
   const newRecordCids: Cid[] = []
   const commitOps: PdsCommitEventOp[] = []
   const recordWrites: PdsCommitRecordWrite[] = []
   const results: ApplyPdsWriteResultItem[] = []
+  const batchBacklinks = new Map<string, { uri: string; cid: string }>()
+  const batchModifiedRecordKeys = new Set<string>()
+
+  // Pre-pass so creates see updates and deletes that appear later in the batch.
+  if (dedupeBacklinks) {
+    for (const write of preparedWrites) {
+      if (write.action === WriteOpAction.Update) {
+        batchModifiedRecordKeys.add(`${write.collection}\0${write.rkey}`)
+        for (const backlink of write.backlinks) {
+          batchBacklinks.set(
+            backlinkBatchKey(write.collection, backlink.path, backlink.linkTo),
+            { uri: write.uri, cid: write.cid.toString() }
+          )
+        }
+      } else if (write.action === WriteOpAction.Delete) {
+        batchModifiedRecordKeys.add(`${write.collection}\0${write.rkey}`)
+      }
+    }
+  }
 
   for (const write of preparedWrites) {
+    if (
+      dedupeBacklinks &&
+      write.action === WriteOpAction.Create &&
+      write.backlinks.length > 0
+    ) {
+      let existingMatch: { uri: string; cid: string } | null = null
+      for (const backlink of write.backlinks) {
+        const key = backlinkBatchKey(
+          write.collection,
+          backlink.path,
+          backlink.linkTo
+        )
+        const fromBatch = batchBacklinks.get(key)
+        if (fromBatch) {
+          existingMatch = fromBatch
+          break
+        }
+        const rows = await database.findPdsBacklinkRecords({
+          did,
+          collection: write.collection,
+          path: backlink.path,
+          linkTo: backlink.linkTo
+        })
+        const match = rows.find(
+          (row) =>
+            !batchModifiedRecordKeys.has(`${row.collection}\0${row.rkey}`)
+        )
+        if (match) {
+          existingMatch = {
+            uri: AtUri.make(match.did, match.collection, match.rkey).toString(),
+            cid: match.cid
+          }
+          batchBacklinks.set(key, existingMatch)
+          break
+        }
+      }
+      if (existingMatch) {
+        results.push({
+          action: 'create',
+          uri: existingMatch.uri,
+          cid: existingMatch.cid
+        })
+        continue
+      }
+    }
+
     const existing = await database.getPdsRecord({
       did,
       collection: write.collection,
@@ -360,6 +430,7 @@ const commitPreparedWritesLocked = async (
       if (existingCid) {
         throw new PdsRecordConflictError(write.uri)
       }
+      writesToCommit.push(write)
       newRecordCids.push(write.cid)
       commitOps.push({
         action: 'create',
@@ -372,17 +443,25 @@ const commitPreparedWritesLocked = async (
         rkey: write.rkey,
         cid: write.cid.toString(),
         recordUri: write.uri,
-        blobCids: write.blobCids
+        blobCids: write.blobCids,
+        backlinks: write.backlinks
       })
       results.push({
         action: 'create',
         uri: write.uri,
         cid: write.cid.toString()
       })
+      for (const backlink of write.backlinks) {
+        batchBacklinks.set(
+          backlinkBatchKey(write.collection, backlink.path, backlink.linkTo),
+          { uri: write.uri, cid: write.cid.toString() }
+        )
+      }
     } else if (write.action === WriteOpAction.Update) {
       if (!existingCid) {
         throw new PdsRecordNotFoundError(write.uri)
       }
+      writesToCommit.push(write)
       newRecordCids.push(write.cid)
       commitOps.push({
         action: 'update',
@@ -396,7 +475,8 @@ const commitPreparedWritesLocked = async (
         rkey: write.rkey,
         cid: write.cid.toString(),
         recordUri: write.uri,
-        blobCids: write.blobCids
+        blobCids: write.blobCids,
+        backlinks: write.backlinks
       })
       results.push({
         action: 'update',
@@ -407,6 +487,7 @@ const commitPreparedWritesLocked = async (
       if (!existingCid) {
         throw new PdsRecordNotFoundError(write.uri)
       }
+      writesToCommit.push(write)
       commitOps.push({
         action: 'delete',
         path,
@@ -426,6 +507,17 @@ const commitPreparedWritesLocked = async (
     }
   }
 
+  if (writesToCommit.length === 0) {
+    return {
+      commit: null,
+      results,
+      seq: null
+    }
+  }
+
+  const storage = new PdsSqlRepoStorage(database, did)
+  await storage.cacheRev(currentRev)
+
   const encryptedSigningKey = await database.getPdsRepoSigningKey({ did })
   if (!encryptedSigningKey) {
     throw new PdsRepoNotFoundError(did)
@@ -436,7 +528,7 @@ const commitPreparedWritesLocked = async (
   })
   const repo = await Repo.load(storage, currentRootCid)
   const prevData = repo.commit.data
-  const repoOps = preparedWrites.map(preparedWriteToRepoOp)
+  const repoOps = writesToCommit.map(preparedWriteToRepoOp)
   const commit = await repo.formatCommit(repoOps, signingKey)
 
   // Mirror reference PDS: include any newly referenced record blocks that were
@@ -512,7 +604,7 @@ const commitPreparedWritesLocked = async (
  */
 export const applyPdsWrites = async (
   database: Database,
-  { did, writes, swapCommit }: ApplyPdsWritesInput,
+  { did, writes, swapCommit, validate }: ApplyPdsWritesInput,
   options: { blobStore?: PdsBlobObjectStore } = {}
 ): Promise<ApplyPdsWritesResult> => {
   if (!isValidDid(did)) {
@@ -545,7 +637,8 @@ export const applyPdsWrites = async (
       did,
       preparedWrites,
       swapCommitCid,
-      blobStore: options.blobStore
+      blobStore: options.blobStore,
+      dedupeBacklinks: validate !== false
     })
   )
 }
@@ -557,27 +650,30 @@ export const createPdsRecord = async (
     collection,
     rkey,
     record,
-    swapCommit
+    swapCommit,
+    validate
   }: {
     did: string
     collection: string
     rkey?: string
     record: Record<string, unknown>
     swapCommit?: string
+    validate?: boolean
   },
   options: { blobStore?: PdsBlobObjectStore } = {}
 ): Promise<{
   uri: string
   cid: string
-  commit: { cid: string; rev: string }
-  seq: number
+  commit: { cid: string; rev: string } | null
+  seq: number | null
 }> => {
   const result = await applyPdsWrites(
     database,
     {
       did,
       writes: [{ action: 'create', collection, rkey, record }],
-      swapCommit
+      swapCommit,
+      validate
     },
     options
   )
@@ -664,7 +760,8 @@ export const putPdsRecordLocked = async (
     did,
     preparedWrites: [prepared],
     swapCommitCid,
-    blobStore: options.blobStore
+    blobStore: options.blobStore,
+    dedupeBacklinks: false
   })
   return {
     uri: prepared.uri,
@@ -755,7 +852,8 @@ export const deletePdsRecord = async (
       did,
       preparedWrites: [prepared],
       swapCommitCid,
-      blobStore: options.blobStore
+      blobStore: options.blobStore,
+      dedupeBacklinks: false
     })
     return {
       deleted: true,

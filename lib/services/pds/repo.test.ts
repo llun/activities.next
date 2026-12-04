@@ -83,6 +83,20 @@ const ALLOWED_USERNAMES = [
   'pds-gate-suspended',
   'pds-gate-disabled',
   'pds-gate-deleting',
+  'pds-dedupe-create',
+  'pds-dedupe-batch',
+  'pds-dedupe-a',
+  'pds-dedupe-b',
+  'pds-dedupe-clear',
+  'pds-dedupe-legacy',
+  'pds-dedupe-order-del-create-first',
+  'pds-dedupe-order-del-delete-first',
+  'pds-dedupe-order-upd-subj-create-first',
+  'pds-dedupe-order-upd-subj-update-first',
+  'pds-dedupe-order-upd-same-create-first',
+  'pds-dedupe-order-upd-same-update-first',
+  'pds-dedupe-cache',
+  'pds-dedupe-rkey-order',
   'pds-read-unapproved',
   'pds-read-unconfirmed',
   'pds-read-confirmed-code',
@@ -332,7 +346,7 @@ describe('PDS repository service', () => {
     })
     const post1Uri = new AtUri(post1.uri)
     expect(post1.seq).toBeGreaterThan(lastSeq)
-    lastSeq = post1.seq
+    lastSeq = post1.seq!
 
     // Verify full repo CAR after create.
     const carAfterCreate1 = await getPdsRepoCar(database, { did })
@@ -414,11 +428,11 @@ describe('PDS repository service', () => {
     const batchResult = await applyPdsWrites(database, {
       did,
       writes: batchWrites,
-      swapCommit: post1.commit.cid
+      swapCommit: post1.commit!.cid
     })
     expect(batchResult.results).toHaveLength(12)
     expect(batchResult.seq).toBeGreaterThan(lastSeq)
-    lastSeq = batchResult.seq
+    lastSeq = batchResult.seq!
 
     // Blob ref in batch item 0 should be indexed in pds_record_blobs.
     expect(
@@ -439,7 +453,7 @@ describe('PDS repository service', () => {
 
     const diffCar = await getPdsRepoCar(database, {
       did,
-      since: post1.commit.rev
+      since: post1.commit!.rev
     })
     const verifiedDiff = await verifyDiffCar(
       repoAtCreate1,
@@ -450,7 +464,7 @@ describe('PDS repository service', () => {
     expect(verifiedDiff.writes).toHaveLength(12)
 
     const batchEvent = (
-      await database.listPdsEvents({ afterSeq: post1.seq, did })
+      await database.listPdsEvents({ afterSeq: post1.seq!, did })
     )[0]
     await verifyCommitEventInversion(batchEvent, did, fixedKey.did())
 
@@ -498,7 +512,7 @@ describe('PDS repository service', () => {
     expect(proofUpdateRes.verified).toHaveLength(1)
 
     const updateEvent = (
-      await database.listPdsEvents({ afterSeq: batchResult.seq, did })
+      await database.listPdsEvents({ afterSeq: batchResult.seq!, did })
     )[0]
     await verifyCommitEventInversion(updateEvent, did, fixedKey.did())
 
@@ -602,7 +616,7 @@ describe('PDS repository service', () => {
     expect(status).toEqual({
       did,
       active: true,
-      rev: mixed.commit.rev
+      rev: mixed.commit!.rev
     })
 
     const listedRepos = await listPdsRepos(database, { domain: TEST_DOMAIN })
@@ -610,8 +624,8 @@ describe('PDS repository service', () => {
       expect.arrayContaining([
         expect.objectContaining({
           did,
-          head: mixed.commit.cid,
-          rev: mixed.commit.rev,
+          head: mixed.commit!.cid,
+          rev: mixed.commit!.rev,
           active: true
         })
       ])
@@ -672,11 +686,11 @@ describe('PDS repository service', () => {
 
     const blocksCar = await getPdsBlocksCar(database, {
       did,
-      cids: [mixed.commit.cid, profileValue!.cid]
+      cids: [mixed.commit!.cid, profileValue!.cid]
     })
     const parsedBlocksCar = await readCar(blocksCar)
     expect(parsedBlocksCar.roots).toEqual([])
-    expect(parsedBlocksCar.blocks.has(parseCid(mixed.commit.cid))).toBe(true)
+    expect(parsedBlocksCar.blocks.has(parseCid(mixed.commit!.cid))).toBe(true)
     expect(parsedBlocksCar.blocks.has(parseCid(profileValue!.cid))).toBe(true)
 
     // Verify all events for this DID have strictly increasing seqs.
@@ -750,7 +764,7 @@ describe('PDS repository service', () => {
     )
 
     expect(results).toHaveLength(count)
-    const seqs = results.map((r) => r.seq).sort((a, b) => a - b)
+    const seqs = results.map((r) => r.seq!).sort((a, b) => a - b)
     expect(new Set(seqs).size).toBe(count)
 
     const fullCar = await getPdsRepoCar(database, { did })
@@ -1108,7 +1122,7 @@ describe('PDS repository service', () => {
 
     const diffCar = await getPdsRepoCar(database, {
       did,
-      since: r1.commit.rev
+      since: r1.commit!.rev
     })
     // Diff CAR must contain the re-referenced record block because putPdsBlocks updated repoRev.
     const parsedDiff = await readCarWithRoot(diffCar)
@@ -1573,7 +1587,7 @@ describe('PDS repository service', () => {
       })
       const committed = await applyPdsWrites(database, { did, writes })
       if (batch === 0) {
-        revAfterFirstBatch = committed.commit.rev
+        revAfterFirstBatch = committed.commit!.rev
         const firstCar = await getPdsRepoCar(database, { did })
         const parsedFirst = await readCarWithRoot(firstCar)
         repoAtFirstBatch = await Repo.load(
@@ -2134,7 +2148,7 @@ describe('PDS repository service', () => {
 
     // Repo head and existing record remained untouched.
     const head = await getPdsLatestCommit(database, { did })
-    expect(head.rev).toBe(created.commit.rev)
+    expect(head.rev).toBe(created.commit!.rev)
     expect(
       await database.getPdsRecord({
         did,
@@ -2142,5 +2156,743 @@ describe('PDS repository service', () => {
         rkey: '3koff0001'
       })
     ).not.toBeNull()
+  })
+
+  describe('backlink index and dedupe', () => {
+    const subjectCid =
+      'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454'
+    const subjectUriA =
+      'at://did:plc:subjectauthor111111111111/app.bsky.feed.post/3kpost0000001'
+    const subjectUriB =
+      'at://did:plc:subjectauthor111111111111/app.bsky.feed.post/3kpost0000002'
+    const followTargetA = 'did:plc:followtarget1111111111111'
+    const followTargetB = 'did:plc:followtarget2222222222222'
+
+    it('dedupes createPdsRecord for like, repost and follow without writing a new commit or event', async () => {
+      const did = 'did:web:dedupe-create.pds.test'
+      const actorId = await createLocalActor('pds-dedupe-create')
+      await createPdsRepo(database, {
+        did,
+        actorId,
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const cases = [
+        {
+          collection: 'app.bsky.feed.like',
+          record: {
+            $type: 'app.bsky.feed.like',
+            subject: { uri: subjectUriA, cid: subjectCid },
+            createdAt: '2026-12-01T00:00:00.000Z'
+          },
+          secondRecord: {
+            $type: 'app.bsky.feed.like',
+            subject: { uri: subjectUriA, cid: subjectCid },
+            createdAt: '2026-12-01T00:01:00.000Z'
+          }
+        },
+        {
+          collection: 'app.bsky.feed.repost',
+          record: {
+            $type: 'app.bsky.feed.repost',
+            subject: { uri: subjectUriA, cid: subjectCid },
+            createdAt: '2026-12-01T00:00:00.000Z'
+          },
+          secondRecord: {
+            $type: 'app.bsky.feed.repost',
+            subject: { uri: subjectUriA, cid: subjectCid },
+            createdAt: '2026-12-01T00:01:00.000Z'
+          }
+        },
+        {
+          collection: 'app.bsky.graph.follow',
+          record: {
+            $type: 'app.bsky.graph.follow',
+            subject: followTargetA,
+            createdAt: '2026-12-01T00:00:00.000Z'
+          },
+          secondRecord: {
+            $type: 'app.bsky.graph.follow',
+            subject: followTargetA,
+            createdAt: '2026-12-01T00:01:00.000Z'
+          }
+        }
+      ] as const
+
+      for (const item of cases) {
+        const first = await createPdsRecord(database, {
+          did,
+          collection: item.collection,
+          record: item.record
+        })
+        expect(first.commit).not.toBeNull()
+        expect(first.seq).not.toBeNull()
+
+        const eventsBefore = await database.listPdsEvents({ did })
+        const headBefore = await getPdsLatestCommit(database, { did })
+
+        const dup = await createPdsRecord(database, {
+          did,
+          collection: item.collection,
+          record: item.secondRecord
+        })
+        expect(dup).toEqual({
+          uri: first.uri,
+          cid: first.cid,
+          commit: null,
+          seq: null
+        })
+
+        expect(await database.listPdsEvents({ did })).toHaveLength(
+          eventsBefore.length
+        )
+        expect(await getPdsLatestCommit(database, { did })).toEqual(headBefore)
+        expect(
+          (await database.listPdsRecords({ did, collection: item.collection }))
+            .records
+        ).toHaveLength(1)
+      }
+    })
+
+    it('dedupes applyPdsWrites for mixed batches, all-deduped batches, and two creates for the same subject in one batch', async () => {
+      const did = 'did:web:dedupe-batch.pds.test'
+      const actorId = await createLocalActor('pds-dedupe-batch')
+      await createPdsRepo(database, {
+        did,
+        actorId,
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      // Two creates for the same subject in one batch: second dedupes to first.
+      const sameBatch = await applyPdsWrites(database, {
+        did,
+        writes: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.like',
+            rkey: '3klikebatch01',
+            record: {
+              $type: 'app.bsky.feed.like',
+              subject: { uri: subjectUriA, cid: subjectCid },
+              createdAt: '2026-12-01T00:00:00.000Z'
+            }
+          },
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.like',
+            rkey: '3klikebatch02',
+            record: {
+              $type: 'app.bsky.feed.like',
+              subject: { uri: subjectUriA, cid: subjectCid },
+              createdAt: '2026-12-01T00:00:01.000Z'
+            }
+          }
+        ]
+      })
+      expect(sameBatch.commit).not.toBeNull()
+      expect(sameBatch.results).toHaveLength(2)
+      expect(sameBatch.results[0]).toEqual(sameBatch.results[1])
+      expect(sameBatch.results[0].uri).toBe(
+        `at://${did}/app.bsky.feed.like/3klikebatch01`
+      )
+      expect(
+        (
+          await database.listPdsRecords({
+            did,
+            collection: 'app.bsky.feed.like'
+          })
+        ).records
+      ).toHaveLength(1)
+
+      // Mixed batch: one deduped like + one new post -> commits only the post.
+      const mixed = await applyPdsWrites(database, {
+        did,
+        writes: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.like',
+            record: {
+              $type: 'app.bsky.feed.like',
+              subject: { uri: subjectUriA, cid: subjectCid },
+              createdAt: '2026-12-01T00:00:02.000Z'
+            }
+          },
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.post',
+            rkey: '3kpostbatch01',
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'with deduped like',
+              createdAt: '2026-12-01T00:00:02.000Z'
+            }
+          }
+        ]
+      })
+      expect(mixed.commit).not.toBeNull()
+      expect(mixed.results[0]).toEqual(sameBatch.results[0])
+      expect(mixed.results[1].uri).toBe(
+        `at://${did}/app.bsky.feed.post/3kpostbatch01`
+      )
+
+      // All-deduped batch: no commit and no event.
+      const eventsBefore = await database.listPdsEvents({ did })
+      const allDeduped = await applyPdsWrites(database, {
+        did,
+        writes: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.like',
+            record: {
+              $type: 'app.bsky.feed.like',
+              subject: { uri: subjectUriA, cid: subjectCid },
+              createdAt: '2026-12-01T00:00:03.000Z'
+            }
+          }
+        ]
+      })
+      expect(allDeduped).toEqual({
+        commit: null,
+        seq: null,
+        results: [sameBatch.results[0]]
+      })
+      expect(await database.listPdsEvents({ did })).toHaveLength(
+        eventsBefore.length
+      )
+    })
+
+    it('skips dedupe when validate is false, keeps putPdsRecord and deletePdsRecord in step, and never dedupes blocks or another repo', async () => {
+      const didA = 'did:web:dedupe-a.pds.test'
+      const didB = 'did:web:dedupe-b.pds.test'
+      await createPdsRepo(database, {
+        did: didA,
+        actorId: await createLocalActor('pds-dedupe-a'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+      await createPdsRepo(database, {
+        did: didB,
+        actorId: await createLocalActor('pds-dedupe-b'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      // Another repo's backlink never dedupes this repo's create.
+      const followA = await createPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowa0001',
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: followTargetA,
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      const followB = await createPdsRecord(database, {
+        did: didB,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowb0001',
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: followTargetA,
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      expect(followB.commit).not.toBeNull()
+      expect(followB.uri).toBe(
+        `at://${didB}/app.bsky.graph.follow/3kfollowb0001`
+      )
+
+      // validate: false skips dedupe and writes a second record.
+      const unvalidated = await createPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowa0002',
+        validate: false,
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: followTargetA,
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(unvalidated.commit).not.toBeNull()
+      expect(unvalidated.uri).not.toBe(followA.uri)
+
+      // putPdsRecord updates the backlink index without deduping.
+      await putPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowa0002',
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: followTargetB,
+          createdAt: '2026-12-01T00:00:02.000Z'
+        }
+      })
+      expect(
+        (
+          await database.findPdsBacklinkRecords({
+            did: didA,
+            collection: 'app.bsky.graph.follow',
+            path: 'subject',
+            linkTo: followTargetB
+          })
+        ).map((r) => r.rkey)
+      ).toEqual(['3kfollowa0002'])
+
+      // deletePdsRecord removes the backlink so a later create writes a new record.
+      await deletePdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowa0002'
+      })
+      expect(
+        await database.findPdsBacklinkRecords({
+          did: didA,
+          collection: 'app.bsky.graph.follow',
+          path: 'subject',
+          linkTo: followTargetB
+        })
+      ).toEqual([])
+      const recreated = await createPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.follow',
+        rkey: '3kfollowa0003',
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: followTargetB,
+          createdAt: '2026-12-01T00:00:03.000Z'
+        }
+      })
+      expect(recreated.commit).not.toBeNull()
+      expect(recreated.uri).toBe(
+        `at://${didA}/app.bsky.graph.follow/3kfollowa0003`
+      )
+
+      // app.bsky.graph.block is not indexed and not deduped.
+      const block1 = await createPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.block',
+        rkey: '3kblock000001',
+        record: {
+          $type: 'app.bsky.graph.block',
+          subject: followTargetA,
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      const block2 = await createPdsRecord(database, {
+        did: didA,
+        collection: 'app.bsky.graph.block',
+        rkey: '3kblock000002',
+        record: {
+          $type: 'app.bsky.graph.block',
+          subject: followTargetA,
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(block1.commit).not.toBeNull()
+      expect(block2.commit).not.toBeNull()
+      expect(block2.uri).not.toBe(block1.uri)
+      expect(
+        await database.findPdsBacklinkRecords({
+          did: didA,
+          collection: 'app.bsky.graph.block',
+          path: 'subject',
+          linkTo: followTargetA
+        })
+      ).toEqual([])
+    })
+
+    it('removes the backlink when an update clears the record subject', async () => {
+      const did = 'did:web:dedupe-clear.pds.test'
+      await createPdsRepo(database, {
+        did,
+        actorId: await createLocalActor('pds-dedupe-clear'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const original = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      expect(
+        (
+          await database.findPdsBacklinkRecords({
+            did,
+            collection: 'app.bsky.feed.like',
+            path: 'subject.uri',
+            linkTo: subjectUriA
+          })
+        ).map((r) => r.rkey)
+      ).toEqual(['3kclear000001'])
+
+      // Updating the same rkey with an invalid AT-URI subject produces no backlinks
+      // and must drop the previous backlink row.
+      await putPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: 'not-an-at-uri', cid: subjectCid },
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(
+        await database.findPdsBacklinkRecords({
+          did,
+          collection: 'app.bsky.feed.like',
+          path: 'subject.uri',
+          linkTo: subjectUriA
+        })
+      ).toEqual([])
+
+      // A new createPdsRecord for the same subject must write a new record instead of deduping to the old one.
+      const replacement = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3kclear000002',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:02.000Z'
+        }
+      })
+      expect(replacement.commit).not.toBeNull()
+      expect(replacement.uri).toBe(
+        `at://${did}/app.bsky.feed.like/3kclear000002`
+      )
+      expect(replacement.uri).not.toBe(original.uri)
+    })
+
+    it('does not dedupe or delete a pre-index record that has no pds_backlinks row', async () => {
+      const did = 'did:web:dedupe-legacy.pds.test'
+      const actorId = await createLocalActor('pds-dedupe-legacy')
+      await createPdsRepo(database, {
+        did,
+        actorId,
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      // Simulate a like written before pds_backlinks existed: row in pds_records, none in pds_backlinks.
+      await database.upsertPdsRecord({
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3koldlike0001',
+        cid: subjectCid,
+        repoRev: '3koldrev00001'
+      })
+
+      const created = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3knewlike0001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriB, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      expect(created.commit).not.toBeNull()
+      expect(created.uri).toBe(`at://${did}/app.bsky.feed.like/3knewlike0001`)
+      // Pre-existing record is left untouched.
+      expect(
+        await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3koldlike0001'
+        })
+      ).not.toBeNull()
+    })
+
+    it('respects batch deletes and updates regardless of write order', async () => {
+      const subjectC = 'at://did:plc:author1/app.bsky.feed.post/3kpost000003'
+      const subjectD = 'at://did:plc:author1/app.bsky.feed.post/3kpost000004'
+
+      const makeRepo = async (slug: string) => {
+        const did = `did:web:dedupe-order-${slug}.pds.test`
+        await createPdsRepo(database, {
+          did,
+          actorId: await createLocalActor(`pds-dedupe-order-${slug}`),
+          domain: TEST_DOMAIN,
+          signingKey: fixedKey
+        })
+        return did
+      }
+
+      const likeRecord = (uri: string, createdAt: string) => ({
+        $type: 'app.bsky.feed.like',
+        subject: { uri, cid: subjectCid },
+        createdAt
+      })
+
+      // 1a & 1b: [create like(S), delete A] and [delete A, create like(S)]
+      for (const order of ['create-first', 'delete-first'] as const) {
+        const did = await makeRepo(`del-${order}`)
+        const existing = await createPdsRecord(database, {
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01',
+          record: likeRecord(subjectUriA, '2026-12-01T00:00:00.000Z')
+        })
+        const createOp = {
+          action: 'create' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikenew0001',
+          record: likeRecord(subjectUriA, '2026-12-01T00:01:00.000Z')
+        }
+        const deleteOp = {
+          action: 'delete' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01'
+        }
+        const batch = await applyPdsWrites(database, {
+          did,
+          writes:
+            order === 'create-first'
+              ? [createOp, deleteOp]
+              : [deleteOp, createOp]
+        })
+        expect(batch.commit).not.toBeNull()
+        const createResult = batch.results[order === 'create-first' ? 0 : 1]
+        expect(createResult.action).toBe('create')
+        expect(createResult.uri).toBe(
+          `at://${did}/app.bsky.feed.like/3klikenew0001`
+        )
+        expect(createResult.uri).not.toBe(existing.uri)
+        // Old record is gone; returned record exists with the returned cid.
+        expect(
+          await database.getPdsRecord({
+            did,
+            collection: 'app.bsky.feed.like',
+            rkey: '3klikeexist01'
+          })
+        ).toBeNull()
+        const stored = await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikenew0001'
+        })
+        expect(stored?.cid).toBe(createResult.cid)
+      }
+
+      // 2a & 2b: [create like(S), update A to T] and [update A to T, create like(S)]
+      for (const order of ['create-first', 'update-first'] as const) {
+        const did = await makeRepo(`upd-subj-${order}`)
+        await createPdsRecord(database, {
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01',
+          record: likeRecord(subjectUriA, '2026-12-01T00:00:00.000Z')
+        })
+        const createOp = {
+          action: 'create' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikenew0001',
+          record: likeRecord(subjectUriA, '2026-12-01T00:01:00.000Z')
+        }
+        const updateOp = {
+          action: 'update' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01',
+          record: likeRecord(subjectC, '2026-12-01T00:02:00.000Z')
+        }
+        const batch = await applyPdsWrites(database, {
+          did,
+          writes:
+            order === 'create-first'
+              ? [createOp, updateOp]
+              : [updateOp, createOp]
+        })
+        expect(batch.commit).not.toBeNull()
+        const createResult = batch.results[order === 'create-first' ? 0 : 1]
+        const updateResult = batch.results[order === 'create-first' ? 1 : 0]
+        expect(createResult.uri).toBe(
+          `at://${did}/app.bsky.feed.like/3klikenew0001`
+        )
+        const storedNew = await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikenew0001'
+        })
+        const storedUpdated = await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01'
+        })
+        expect(storedNew?.cid).toBe(createResult.cid)
+        expect(storedUpdated?.cid).toBe(updateResult.cid)
+      }
+
+      // 3a & 3b: [create like(S), update A keeping S] and [update A keeping S, create like(S)]
+      for (const order of ['create-first', 'update-first'] as const) {
+        const did = await makeRepo(`upd-same-${order}`)
+        const existing = await createPdsRecord(database, {
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01',
+          record: likeRecord(subjectD, '2026-12-01T00:00:00.000Z')
+        })
+        const createOp = {
+          action: 'create' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikenew0001',
+          record: likeRecord(subjectD, '2026-12-01T00:01:00.000Z')
+        }
+        const updateOp = {
+          action: 'update' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01',
+          record: likeRecord(subjectD, '2026-12-01T00:02:00.000Z')
+        }
+        const batch = await applyPdsWrites(database, {
+          did,
+          writes:
+            order === 'create-first'
+              ? [createOp, updateOp]
+              : [updateOp, createOp]
+        })
+        expect(batch.commit).not.toBeNull()
+        const createResult = batch.results[order === 'create-first' ? 0 : 1]
+        const updateResult = batch.results[order === 'create-first' ? 1 : 0]
+        expect(createResult.uri).toBe(existing.uri)
+        expect(createResult.cid).toBe(updateResult.cid)
+        expect(createResult.cid).not.toBe(existing.cid)
+        const stored = await database.getPdsRecord({
+          did,
+          collection: 'app.bsky.feed.like',
+          rkey: '3klikeexist01'
+        })
+        expect(stored?.cid).toBe(createResult.cid)
+        expect(
+          (
+            await database.listPdsRecords({
+              did,
+              collection: 'app.bsky.feed.like'
+            })
+          ).records
+        ).toHaveLength(1)
+      }
+    })
+
+    it('caches DB backlink matches across a batch of creates for the same subject', async () => {
+      const did = 'did:web:dedupe-cache.pds.test'
+      await createPdsRepo(database, {
+        did,
+        actorId: await createLocalActor('pds-dedupe-cache'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const existing = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3klikeexist01',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+
+      const spy = vi.spyOn(database, 'findPdsBacklinkRecords')
+      try {
+        const writes = Array.from({ length: 10 }, (_, i) => ({
+          action: 'create' as const,
+          collection: 'app.bsky.feed.like',
+          rkey: `3klikedup000${i}`,
+          record: {
+            $type: 'app.bsky.feed.like',
+            subject: { uri: subjectUriA, cid: subjectCid },
+            createdAt: `2026-12-01T00:00:${String(i + 1).padStart(2, '0')}.000Z`
+          }
+        }))
+
+        const batch = await applyPdsWrites(database, { did, writes })
+        expect(batch.commit).toBeNull()
+        expect(batch.seq).toBeNull()
+        expect(batch.results).toHaveLength(10)
+        for (const item of batch.results) {
+          expect(item).toEqual({
+            action: 'create',
+            uri: existing.uri,
+            cid: existing.cid
+          })
+        }
+        expect(spy).toHaveBeenCalledTimes(1)
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('orders duplicate backlinks oldest-rkey first and dedupes to the smaller rkey', async () => {
+      const did = 'did:web:dedupe-rkey-order.pds.test'
+      await createPdsRepo(database, {
+        did,
+        actorId: await createLocalActor('pds-dedupe-rkey-order'),
+        domain: TEST_DOMAIN,
+        signingKey: fixedKey
+      })
+
+      const first = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000001',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:00.000Z'
+        }
+      })
+      const second = await putPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000002',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:01.000Z'
+        }
+      })
+      expect(second.commit).not.toBeNull()
+
+      const indexed = await database.findPdsBacklinkRecords({
+        did,
+        collection: 'app.bsky.feed.like',
+        path: 'subject.uri',
+        linkTo: subjectUriA
+      })
+      expect(indexed.map((r) => r.rkey)).toEqual([
+        '3korder000001',
+        '3korder000002'
+      ])
+
+      const deduped = await createPdsRecord(database, {
+        did,
+        collection: 'app.bsky.feed.like',
+        rkey: '3korder000003',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: subjectUriA, cid: subjectCid },
+          createdAt: '2026-12-01T00:00:02.000Z'
+        }
+      })
+      expect(deduped).toEqual({
+        uri: first.uri,
+        cid: first.cid,
+        commit: null,
+        seq: null
+      })
+    })
   })
 })
