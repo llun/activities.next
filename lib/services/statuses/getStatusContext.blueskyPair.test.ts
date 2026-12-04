@@ -251,6 +251,62 @@ describe('getStatusContext for a grouped Bluesky pair', () => {
       ).toHaveLength(1)
     })
 
+    it('hides replies Bluesky leaves out for the viewer and marks the opened post', async () => {
+      // getPosts leaves out posts behind a block either way.
+      get.mockImplementation(async (nsid) =>
+        nsid === 'app.bsky.actor.getPreferences'
+          ? { preferences: [] }
+          : { posts: [] }
+      )
+      const mine = await getStatusContext({
+        database,
+        statusId: thread.copyId,
+        currentActor: maya
+      })
+      expect(mine.status).toMatchObject({
+        id: thread.copyId,
+        blueskyReplyDisabled: true
+      })
+      expect(mine.descendants.map((row) => row.id)).not.toContain(
+        thread.firstBlueskyReplyId
+      )
+      vi.mocked(getBlueskyAgent).mockResolvedValue(null)
+      expect(
+        (
+          await getStatusContext({
+            database,
+            statusId: thread.copyId,
+            currentActor: noor
+          })
+        ).descendants.map((row) => row.id)
+      ).toContain(thread.firstBlueskyReplyId)
+    })
+
+    it('waits for the viewer reads once per thread, not once per batch', async () => {
+      let calls = 0
+      get.mockImplementation(async (nsid) => {
+        if (nsid === 'app.bsky.actor.getPreferences') return { preferences: [] }
+        calls++
+        return new Promise(() => {})
+      })
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const pending = getStatusContext({
+          database,
+          statusId: thread.copyId,
+          currentActor: maya
+        })
+        await vi.advanceTimersByTimeAsync(3_000)
+        const context = await pending
+        expect(calls).toBe(1)
+        expect(context.descendants.map((row) => row.id)).toContain(
+          thread.firstBlueskyReplyId
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('keeps an opened post the viewer hid, as local mutes do', async () => {
       const uri = `at://${MAYA_DID}/app.bsky.feed.post/ctxq`
       get.mockImplementation(async (nsid) =>

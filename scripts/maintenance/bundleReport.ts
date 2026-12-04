@@ -81,12 +81,16 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
-  '/[actor]': { gzipBytes: kib(509), rawBytes: kib(1576) },
+  // +1 KiB gzip and +2 KiB raw for the reply button's Bluesky reply limit
+  // (measured 509.1 / 1577.1 KiB).
+  '/[actor]': { gzipBytes: kib(510), rawBytes: kib(1578) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
   // queue (offline-disabled actions, the reply box hand-off, drain triggers).
-  '/[actor]/[status]': { gzipBytes: kib(522), rawBytes: kib(1595) },
+  // Raw +1 KiB for the Bluesky reply limit in the reply button and the thread
+  // (measured 1595.4 KiB raw).
+  '/[actor]/[status]': { gzipBytes: kib(522), rawBytes: kib(1596) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured

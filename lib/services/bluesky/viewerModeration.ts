@@ -5,8 +5,12 @@ import { isRecord } from '@/lib/utils/typeGuards'
 import type { BlueskyAgent } from './agent'
 import { optionalString, parseAtUri } from './records'
 
-const VIEWER_READ_TIMEOUT_MS = 3_000
+export const BLUESKY_VIEWER_READ_TIMEOUT_MS = 3_000
 const VIEWER_POSTS_BATCH_SIZE = 25
+const VIEWER_POSTS_CONCURRENCY = 4
+// Bounds the matching work an oversized preferences answer can cause.
+const MAX_MUTED_WORDS = 1_000
+const MAX_MUTED_WORD_LENGTH = 10_000
 
 const MUTED_WORDS_PREF = 'app.bsky.actor.defs#mutedWordsPref'
 const HIDDEN_POSTS_PREF = 'app.bsky.actor.defs#hiddenPostsPref'
@@ -24,16 +28,17 @@ export type BlueskyModerationPrefs = {
   mutedWords: BlueskyMutedWord[]
 }
 
-const boundedRead = async <T>(read: () => Promise<T>, message: string) => {
+const boundedRead = async <T>(
+  read: () => Promise<T>,
+  message: string,
+  timeoutMs = BLUESKY_VIEWER_READ_TIMEOUT_MS
+) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       read(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Timeout')),
-          VIEWER_READ_TIMEOUT_MS
-        )
+        timer = setTimeout(() => reject(new Error('Timeout')), timeoutMs)
       })
     ])
   } catch {
@@ -50,6 +55,7 @@ const parseMutedWord = (item: unknown): BlueskyMutedWord | null => {
     !isRecord(item) ||
     typeof item.value !== 'string' ||
     !item.value ||
+    item.value.length > MAX_MUTED_WORD_LENGTH ||
     !Array.isArray(item.targets)
   )
     return null
@@ -62,16 +68,22 @@ const parseMutedWord = (item: unknown): BlueskyMutedWord | null => {
     actorTarget !== 'exclude-following'
   )
     return null
+  const expiresAtMs =
+    typeof expiresAt === 'string' ? Date.parse(expiresAt) : undefined
   if (
     expiresAt != null &&
-    (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt)))
+    (expiresAtMs === undefined || !Number.isFinite(expiresAtMs))
   )
     return null
   return {
     value: item.value,
     targets,
     actorTarget,
-    expiresAt: expiresAt ?? undefined
+    // In UTC, so the string comparison with now below holds for any offset.
+    expiresAt:
+      expiresAtMs === undefined
+        ? undefined
+        : new Date(expiresAtMs).toISOString()
   }
 }
 
@@ -88,6 +100,7 @@ export const parseBlueskyModerationPrefs = (
     if (!isRecord(pref) || !Array.isArray(pref.items)) continue
     if (pref.$type === MUTED_WORDS_PREF) {
       for (const item of pref.items) {
+        if (mutedWords.length >= MAX_MUTED_WORDS) break
         const word = parseMutedWord(item)
         if (word) mutedWords.push(word)
       }
@@ -113,24 +126,30 @@ export const readBlueskyModerationPrefs = (agent: BlueskyAgent) =>
     'Could not read Bluesky moderation preferences'
   )
 
-export const readBlueskyViewerPosts = (agent: BlueskyAgent, uris: string[]) =>
-  boundedRead(async () => {
-    const unique = [...new Set(uris)]
-    const batches: string[][] = []
-    for (
-      let start = 0;
-      start < unique.length;
-      start += VIEWER_POSTS_BATCH_SIZE
-    ) {
-      batches.push(unique.slice(start, start + VIEWER_POSTS_BATCH_SIZE))
-    }
-    const views = new Map<string, Record<string, unknown>>()
-    await Promise.all(
-      batches.map(async (batch) => {
+export const readBlueskyViewerPosts = (
+  agent: BlueskyAgent,
+  uris: string[],
+  timeoutMs?: number
+) =>
+  boundedRead(
+    async () => {
+      const unique = [...new Set(uris)]
+      const batches: string[][] = []
+      for (
+        let start = 0;
+        start < unique.length;
+        start += VIEWER_POSTS_BATCH_SIZE
+      ) {
+        batches.push(unique.slice(start, start + VIEWER_POSTS_BATCH_SIZE))
+      }
+      const views = new Map<string, Record<string, unknown>>()
+      const readBatch = async (batch: string[]) => {
         const answer = await agent.get<unknown>('app.bsky.feed.getPosts', {
           uris: batch
         })
-        if (!isRecord(answer) || !Array.isArray(answer.posts)) return
+        if (!isRecord(answer) || !Array.isArray(answer.posts)) {
+          throw new Error('Unexpected getPosts answer')
+        }
         for (const post of answer.posts) {
           if (
             isRecord(post) &&
@@ -139,10 +158,21 @@ export const readBlueskyViewerPosts = (agent: BlueskyAgent, uris: string[]) =>
           )
             views.set(post.uri, post)
         }
-      })
-    )
-    return views
-  }, 'Could not read Bluesky viewer state for posts')
+      }
+      for (
+        let start = 0;
+        start < batches.length;
+        start += VIEWER_POSTS_CONCURRENCY
+      ) {
+        await Promise.all(
+          batches.slice(start, start + VIEWER_POSTS_CONCURRENCY).map(readBatch)
+        )
+      }
+      return views
+    },
+    'Could not read Bluesky viewer state for posts',
+    timeoutMs
+  )
 
 export const blueskyPostUriFromStatusId = (id: string) => {
   if (!id.startsWith(BLUESKY_PROFILE_PREFIX)) return null
@@ -156,8 +186,19 @@ export const blueskyPostUriFromStatusId = (id: string) => {
 
 // Languages that do not use spaces the way word-based filtering expects.
 const LANGUAGE_EXCEPTIONS = ['ja', 'zh', 'ko', 'th', 'vi']
-const LEADING_TRAILING_PUNCTUATION = /(?:^\p{P}+|\p{P}+$)/gu
+const PUNCTUATION = /\p{P}/u
 const WORD_BOUNDARY = /[\s\n\t\r\f\v]+?/g
+
+// Upstream's /(?:^\p{P}+|\p{P}+$)/gu, without its quadratic backtracking on
+// long runs of punctuation in untrusted text.
+const trimPunctuation = (word: string) => {
+  const chars = [...word]
+  let start = 0
+  let end = chars.length
+  while (start < end && PUNCTUATION.test(chars[start])) start++
+  while (end > start && PUNCTUATION.test(chars[end - 1])) end--
+  return chars.slice(start, end).join('')
+}
 
 const tagValues = (facets: unknown): string[] => {
   if (!Array.isArray(facets)) return []
@@ -212,7 +253,7 @@ export const matchesBlueskyMutedWord = ({
       ? Boolean(actor.viewer.following)
       : false
 
-  let words: string[] | undefined
+  let words: { word: string; trimmed: string }[] | undefined
   const now = new Date().toISOString()
   outer: for (const muteWord of mutedWords) {
     const mutedWord = muteWord.value.toLowerCase()
@@ -231,13 +272,11 @@ export const matchesBlueskyMutedWord = ({
     if (/(?:\s|\p{P})+?/u.test(mutedWord) && postText.includes(mutedWord)) {
       return true
     }
-    words ??= postText.split(WORD_BOUNDARY)
-    for (const word of words) {
+    words ??= postText
+      .split(WORD_BOUNDARY)
+      .map((word) => ({ word, trimmed: trimPunctuation(word) }))
+    for (const { word, trimmed: wordTrimmedPunctuation } of words) {
       if (word === mutedWord) return true
-      const wordTrimmedPunctuation = word.replace(
-        LEADING_TRAILING_PUNCTUATION,
-        ''
-      )
       if (mutedWord === wordTrimmedPunctuation) return true
       if (mutedWord.length > wordTrimmedPunctuation.length) continue
       if (/\p{P}+/u.test(wordTrimmedPunctuation)) {

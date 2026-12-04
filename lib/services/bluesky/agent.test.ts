@@ -220,6 +220,40 @@ describe('getBlueskyAgent', () => {
       expect(refreshes).toHaveLength(1)
     })
 
+    it('refreshes once when a call on the same agent is refused after another refreshed', async () => {
+      vi.mocked(safeRemoteFetch).mockImplementation(
+        async ({ url, headers }) => {
+          const auth = (headers as Record<string, string>).Authorization
+          if (url.endsWith('refreshSession')) {
+            return respond(200, {
+              did: DID,
+              accessJwt: 'access-2',
+              refreshJwt: 'refresh-2'
+            })
+          }
+          if (auth !== 'Bearer access-1') return respond(200, { ok: true })
+          // The slow call is refused only after the fast one has refreshed.
+          if (url.includes('slow')) {
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+          return respond(401, { error: 'ExpiredToken' })
+        }
+      )
+      const agent = await getBlueskyAgent(database, actor)
+
+      await expect(
+        Promise.all([
+          agent!.get('app.bsky.feed.getTimeline', { cursor: 'slow' }),
+          agent!.get('app.bsky.feed.getTimeline')
+        ])
+      ).resolves.toEqual([{ ok: true }, { ok: true }])
+
+      const refreshes = vi
+        .mocked(safeRemoteFetch)
+        .mock.calls.filter(([o]) => o.url.endsWith('refreshSession'))
+      expect(refreshes).toHaveLength(1)
+    })
+
     it('keeps a session relinked with OAuth while an expired request ran', async () => {
       const agent = await getBlueskyAgent(database, actor)
       vi.mocked(safeRemoteFetch).mockImplementation(async () => {

@@ -75,6 +75,43 @@ describe('parseBlueskyModerationPrefs', () => {
     ])
   })
 
+  it('compares an expiry with a time zone offset in UTC', () => {
+    const { mutedWords } = parseBlueskyModerationPrefs({
+      preferences: [
+        {
+          $type: 'app.bsky.actor.defs#mutedWordsPref',
+          items: [
+            {
+              value: 'spam',
+              targets: ['content'],
+              expiresAt: '2026-12-04T12:00:00-08:00'
+            }
+          ]
+        }
+      ]
+    })
+    expect(mutedWords[0].expiresAt).toBe('2026-12-04T20:00:00.000Z')
+  })
+
+  it('keeps at most 1000 muted words and skips oversized ones', () => {
+    const { mutedWords } = parseBlueskyModerationPrefs({
+      preferences: [
+        {
+          $type: 'app.bsky.actor.defs#mutedWordsPref',
+          items: [
+            { value: 'x'.repeat(10_001), targets: ['content'] },
+            ...Array.from({ length: 1_200 }, (_, index) => ({
+              value: `word${index}`,
+              targets: ['content']
+            }))
+          ]
+        }
+      ]
+    })
+    expect(mutedWords).toHaveLength(1_000)
+    expect(mutedWords[0].value).toBe('word0')
+  })
+
   it('ignores junk input and malformed items', () => {
     expect(parseBlueskyModerationPrefs(null)).toEqual({
       hiddenPosts: new Set(),
@@ -147,6 +184,24 @@ describe('matchesBlueskyMutedWord', () => {
       matchesBlueskyMutedWord({
         mutedWords: [mutedWord('spam')],
         text: 'spam!'
+      })
+    ).toBe(true)
+  })
+
+  it('trims long punctuation runs in linear time', () => {
+    const word = `a${'!'.repeat(50_000)}a`
+    const started = performance.now()
+    expect(
+      matchesBlueskyMutedWord({
+        mutedWords: [mutedWord('zz'), mutedWord('bb')],
+        text: `${word} ${word}`
+      })
+    ).toBe(false)
+    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(
+      matchesBlueskyMutedWord({
+        mutedWords: [mutedWord('spam')],
+        text: `${'!'.repeat(20_000)}spam${'?'.repeat(20_000)}`
       })
     ).toBe(true)
   })
@@ -464,5 +519,52 @@ describe('readBlueskyViewerPosts', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('readBlueskyViewerPosts batches', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const agentWith = (get: ReturnType<typeof vi.fn>) => ({
+    did: VIEWER_DID,
+    pdsUrl: 'https://pds.example.net/',
+    get,
+    post: vi.fn(),
+    uploadBlob: vi.fn()
+  })
+  const urisOf = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, index) => `at://${AUTHOR_DID}/app.bsky.feed.post/${index}`
+    )
+
+  it('reads at most four batches at a time', async () => {
+    let inFlight = 0
+    let most = 0
+    const get = vi.fn().mockImplementation(async (_nsid, { uris }) => {
+      inFlight++
+      most = Math.max(most, inFlight)
+      for (let tick = 0; tick < 5; tick++) await Promise.resolve()
+      inFlight--
+      return { posts: uris.map((uri: string) => ({ uri })) }
+    })
+    const views = await readBlueskyViewerPosts(agentWith(get), urisOf(250))
+    expect(get).toHaveBeenCalledTimes(10)
+    expect(most).toBe(4)
+    expect(views?.size).toBe(250)
+  })
+
+  it('returns null, not an empty answer, for a malformed batch', async () => {
+    const get = vi.fn().mockResolvedValue({ nope: true })
+    await expect(
+      readBlueskyViewerPosts(agentWith(get), urisOf(2))
+    ).resolves.toBeNull()
+  })
+
+  it('gives up after the given wait', async () => {
+    const get = vi.fn().mockReturnValue(new Promise(() => {}))
+    const read = readBlueskyViewerPosts(agentWith(get), urisOf(1), 500)
+    await vi.advanceTimersByTimeAsync(500)
+    await expect(read).resolves.toBeNull()
   })
 })

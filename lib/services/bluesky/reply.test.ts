@@ -780,6 +780,28 @@ describe('Bluesky reply & delete service', () => {
       expect(post).not.toHaveBeenCalled()
     })
 
+    it('refuses with 422 when Bluesky does not show the parent to the viewer', async () => {
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
+      // A block either way: getPosts leaves the post out for this viewer.
+      get.mockResolvedValueOnce({ posts: [] })
+
+      await expect(
+        replyToBlueskyPost(database, actor, { parentStatusId, text: 'Hello' })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_REPLY_DISABLED_MESSAGE
+      })
+      expect(post).not.toHaveBeenCalled()
+    })
+
     it('still writes the reply when the reply-limit pre-check fails', async () => {
       vi.mocked(getPublicProfiles).mockResolvedValue([
         { did: PARENT_DID, handle: 'parent.bsky.social' }

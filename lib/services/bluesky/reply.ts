@@ -288,9 +288,14 @@ const writeReply = async (
   if (!parentView) {
     throw new BlueskyActionError(PARENT_NOT_ON_APPVIEW)
   }
-  // The PDS accepts gated replies that the AppView hides.
+  // The PDS accepts replies the AppView then hides: gated ones, and ones to a
+  // post Bluesky does not show this viewer (a block either way).
   const viewerPosts = await readBlueskyViewerPosts(agent, [parentRecord.uri])
-  if (isBlueskyReplyDisabled(viewerPosts?.get(parentRecord.uri))) {
+  if (
+    viewerPosts &&
+    (!viewerPosts.has(parentRecord.uri) ||
+      isBlueskyReplyDisabled(viewerPosts.get(parentRecord.uri)))
+  ) {
     throw new BlueskyActionError(BLUESKY_REPLY_DISABLED_MESSAGE)
   }
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
