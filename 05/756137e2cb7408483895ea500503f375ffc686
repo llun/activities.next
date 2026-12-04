@@ -1,0 +1,37 @@
+lib/services/bluesky/notificationsSeen.ts
+  s_3c5ce75a7f4f0b::t_efbbb8a0b62217 14
+  s_3c5ce75a7f4f0b::t_cc6a435cd80d5f 51-60,73
+  s_3c5ce75a7f4f0b::t_2d8c8a963b44fd 1-13,15-50,61-72,74-89
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_1ae5eb748a71b9 1520
+lib/services/bluesky/notifications.ts
+  s_3c5ce75a7f4f0b::t_336925b6c1752c 13,19,52,55-56,58-60,72-73,75,86-94,178,239-240,244,246,250-256,293,303-305,344,352-354,359-375,407-443,458-460,571-574,589-607,609-621,623-632,634-654,656,660-670,672,675,677-682
+app/api/v1/markers/route.test.ts
+  s_3c5ce75a7f4f0b::t_a249b91dae67a6 4,8-11,16-33,80,85,321-395
+app/api/v1/markers/route.ts
+  s_3c5ce75a7f4f0b::t_1ae0bc737cf7e1 1,5,188-195,224-239
+app/api/v1/notifications/read/route.test.ts
+  s_3c5ce75a7f4f0b::t_dc42fa30f66552 4-5,14-31,72-80,208-245
+app/api/v1/notifications/read/route.ts
+  s_3c5ce75a7f4f0b::t_bb297e61c96494 1,5,8,71-82
+lib/services/bluesky/notifications.test.ts
+  s_3c5ce75a7f4f0b::t_d695fd5077629b 15,244,350,366-371,398-403,405,411,426-429,436-581
+lib/services/bluesky/notificationsSeen.test.ts
+  s_3c5ce75a7f4f0b::t_8e6f964b83a671 1-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "05756137e2cb7408483895ea500503f375ffc686",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
