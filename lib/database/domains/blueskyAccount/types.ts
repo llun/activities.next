@@ -152,11 +152,13 @@ export interface BlueskyAccountDatabase {
    * With `hostedDid`, only while the row is still the hosted account of that
    * DID, read in the same transaction: a row written meanwhile (a link, or a
    * new hosted account) stays; the DID's ownership ends either way
-   * (`endHostedOwnership`). Answers whether a row was removed.
+   * (`endHostedOwnership`). With `did`, only while the row is still that DID's
+   * and not a hosted one. Answers whether a row was removed.
    */
   deleteBlueskyAccount(params: {
     actorId: string
     hostedDid?: string
+    did?: string
   }): Promise<boolean>
 
   getBlueskySession(params: { did: string }): Promise<string | null>

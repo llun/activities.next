@@ -190,6 +190,22 @@ describe('BlueskyAccountForm', () => {
     await waitFor(() => expect(unlinkBlueskyAccount).toHaveBeenCalled())
   })
 
+  it('says unlinking asks Bluesky to end this server’s access', () => {
+    show(linkedState())
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('asks Bluesky to end this server’s access')
+    expect(dialog).not.toHaveTextContent('app password')
+  })
+
+  it('says an app password can be deleted in Bluesky’s settings', () => {
+    show(linkedState({ authType: 'app_password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'delete the app password you used in Bluesky’s settings'
+    )
+  })
+
   it('warns when Bluesky ended the stored session', () => {
     show(linkedState({ sessionActive: false }))
     expect(screen.getByText('Bluesky ended this session.')).toBeInTheDocument()
