@@ -1,0 +1,23 @@
+lib/services/bluesky/notificationsSeen.ts
+  s_3c5ce75a7f4f0b::t_8e0e365d3c9689 62-68,79
+lib/services/bluesky/notificationsSeen.test.ts
+  s_3c5ce75a7f4f0b::t_8e0e365d3c9689 20,86-95,542-576,578-625
+  s_3c5ce75a7f4f0b::t_619982c0937dbf 577
+  s_3c5ce75a7f4f0b::t_c356a56a589274 626
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eca2897ac455968ccb628a196d51605f12d395d5",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
