@@ -1125,6 +1125,16 @@ describe('Bluesky account service', () => {
       testDpopJwk = key.privateJwk!
     })
 
+    const deferred = <T = void>() => {
+      let resolve!: (value: T | PromiseLike<T>) => void
+      let reject!: (reason?: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
     const linkAlice = (
       authType: 'oauth' | 'app_password' | 'hosted',
       did = DID
@@ -1365,16 +1375,18 @@ describe('Bluesky account service', () => {
     })
 
     it('still deletes locally when the revoke never answers', async () => {
-      const request = vi.fn().mockReturnValue(new Promise(() => {}))
+      const revokeStarted = deferred()
+      const request = vi.fn().mockImplementation(() => {
+        revokeStarted.resolve()
+        return new Promise(() => {})
+      })
       mockOAuthSession(request)
       await linkAlice('oauth')
 
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const unlink = unlinkBluesky(database, actor('actor-a'))
-        // Let the account read finish and the revoke start, then reach the
-        // deadline the unlink sets for it.
-        await vi.advanceTimersByTimeAsync(0)
+        await revokeStarted.promise
         await vi.advanceTimersByTimeAsync(5_000)
         await unlink
       } finally {
@@ -1390,16 +1402,17 @@ describe('Bluesky account service', () => {
     })
 
     it('does not delete a new session written after a slow OAuth revoke times out', async () => {
-      let finishRevoke!: () => void
-      const slowRevoke = new Promise<void>((resolve) => {
-        finishRevoke = resolve
+      const revokeStarted = deferred()
+      const slowRevoke = deferred()
+      const request = vi.fn().mockImplementation(() => {
+        revokeStarted.resolve()
+        return slowRevoke.promise
       })
-      const request = vi.fn().mockReturnValue(slowRevoke)
       // Mirrors OAuthClient.revoke's finally { sessionGetter.delStored(sub) }
       // so reverting to client.revoke deletes the replacement session.
       const revoke = vi.fn(async (did: string) => {
         try {
-          await slowRevoke
+          await slowRevoke.promise
         } finally {
           await database.deleteBlueskySession({ did })
         }
@@ -1410,7 +1423,7 @@ describe('Bluesky account service', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const unlink = unlinkBluesky(database, actor('actor-a'))
-        await vi.advanceTimersByTimeAsync(0)
+        await revokeStarted.promise
         await vi.advanceTimersByTimeAsync(5_000)
         await unlink
       } finally {
@@ -1418,7 +1431,7 @@ describe('Bluesky account service', () => {
       }
 
       await database.setBlueskySession({ did: DID, session: 'relinked' })
-      finishRevoke()
+      slowRevoke.resolve()
       await new Promise((resolve) => setTimeout(resolve, 0))
 
       expect(revoke).not.toHaveBeenCalled()
@@ -1426,25 +1439,26 @@ describe('Bluesky account service', () => {
     })
 
     it('logs a late OAuth revocation failure that rejects after the deadline', async () => {
-      let failRevoke!: (error: Error) => void
-      const slowRevoke = new Promise<void>((_, reject) => {
-        failRevoke = reject
+      const revokeStarted = deferred()
+      const slowRevoke = deferred()
+      const request = vi.fn().mockImplementation(() => {
+        revokeStarted.resolve()
+        return slowRevoke.promise
       })
-      const request = vi.fn().mockReturnValue(slowRevoke)
       mockOAuthSession(request)
       await linkAlice('oauth')
 
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const unlink = unlinkBluesky(database, actor('actor-a'))
-        await vi.advanceTimersByTimeAsync(0)
+        await revokeStarted.promise
         await vi.advanceTimersByTimeAsync(5_000)
         await unlink
       } finally {
         vi.useRealTimers()
       }
 
-      failRevoke(new Error('late 502 from auth server'))
+      slowRevoke.reject(new Error('late 502 from auth server'))
       await new Promise((resolve) => setTimeout(resolve, 0))
 
       expect(logger.warn).toHaveBeenCalledWith(
@@ -1504,9 +1518,11 @@ describe('Bluesky account service', () => {
         accessJwt: APP_PASSWORD_JWT,
         refreshJwt: 'refresh-token'
       })
+      const revokeStarted = deferred()
       let capturedSignal: AbortSignal | undefined
       vi.mocked(safeRemoteFetch).mockImplementation(({ signal }) => {
         capturedSignal = signal
+        revokeStarted.resolve()
         return new Promise(() => {})
       })
       await linkAlice('app_password')
@@ -1514,7 +1530,7 @@ describe('Bluesky account service', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const unlink = unlinkBluesky(database, actor('actor-a'))
-        await vi.advanceTimersByTimeAsync(0)
+        await revokeStarted.promise
         expect(capturedSignal).toBeInstanceOf(AbortSignal)
         expect(capturedSignal?.aborted).toBe(false)
         await vi.advanceTimersByTimeAsync(5_000)
@@ -1527,19 +1543,19 @@ describe('Bluesky account service', () => {
     })
 
     it('does not delete a row replaced by another DID during the revoke wait', async () => {
-      let finishRevoke!: () => void
-      const request = vi.fn().mockReturnValue(
-        new Promise<void>((resolve) => {
-          finishRevoke = resolve
-        })
-      )
+      const revokeStarted = deferred()
+      const slowRevoke = deferred()
+      const request = vi.fn().mockImplementation(() => {
+        revokeStarted.resolve()
+        return slowRevoke.promise
+      })
       mockOAuthSession(request)
       await linkAlice('oauth', DID)
 
       const unlink = unlinkBluesky(database, actor('actor-a'))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await revokeStarted.promise
       await linkAlice('oauth', 'did:plc:other')
-      finishRevoke()
+      slowRevoke.resolve()
       await unlink
 
       expect(
@@ -1548,20 +1564,20 @@ describe('Bluesky account service', () => {
     })
 
     it('does not delete a hosted row created during the revoke wait', async () => {
-      let finishRevoke!: () => void
-      const request = vi.fn().mockReturnValue(
-        new Promise<void>((resolve) => {
-          finishRevoke = resolve
-        })
-      )
+      const revokeStarted = deferred()
+      const slowRevoke = deferred()
+      const request = vi.fn().mockImplementation(() => {
+        revokeStarted.resolve()
+        return slowRevoke.promise
+      })
       mockOAuthSession(request)
       await linkAlice('oauth', DID)
 
       const unlink = unlinkBluesky(database, actor('actor-a'))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await revokeStarted.promise
       await database.deleteBlueskyAccount({ actorId: 'actor-a' })
       await linkAlice('hosted', DID)
-      finishRevoke()
+      slowRevoke.resolve()
       await unlink
 
       expect(
