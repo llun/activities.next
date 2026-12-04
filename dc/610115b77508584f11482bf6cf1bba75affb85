@@ -1,0 +1,33 @@
+lib/services/bluesky/notificationsSeen.test.ts
+  s_3c5ce75a7f4f0b::t_f44a3ff40a7a27 168-173,180-251,394-400,417-418
+lib/services/bluesky/notificationsSeen.ts
+  s_3c5ce75a7f4f0b::t_15ac8b7dd2d518 9,15,21,23-25,36-44,48-72,74-102,104-107,110
+app/api/v1/notifications/read/route.test.ts
+  s_3c5ce75a7f4f0b::t_1c847d8af5edb1 219-220,231-232
+app/api/v1/markers/route.ts
+  s_3c5ce75a7f4f0b::t_ac9e9e0f8f710b 234
+  s_3c5ce75a7f4f0b::t_cfd00e664cbc90 224-229,232-233,235,243-244
+lib/services/bluesky/notifications.test.ts
+  s_3c5ce75a7f4f0b::t_813f778a1e9308 447-448,456,458,468-470,492-502
+  s_3c5ce75a7f4f0b::t_0ba48c1b2a9d54 503-506
+app/api/v1/markers/route.test.ts
+  s_3c5ce75a7f4f0b::t_888cc835a64834 356-357,364,371-375,377,379,381,385-413
+  s_3c5ce75a7f4f0b::t_f44a3ff40a7a27 365-370
+  s_3c5ce75a7f4f0b::t_1f190e393921aa 414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc610115b77508584f11482bf6cf1bba75affb85",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
