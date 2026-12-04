@@ -1,0 +1,31 @@
+app/(timeline)/settings/networks/BlueskyAccountForm.test.tsx
+  s_3c5ce75a7f4f0b::t_c8ebd77ff89711 193-208
+app/(timeline)/settings/networks/BlueskyAccountForm.tsx
+  s_3c5ce75a7f4f0b::t_a9d5898e50145f 453-457
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_d5ec984a27767b 1339-1340
+lib/database/domains/blueskyAccount/queries.ts
+  s_3c5ce75a7f4f0b::t_1fc0580334bc7c 457-458,461-465,479-480
+lib/database/domains/blueskyAccount/types.ts
+  s_3c5ce75a7f4f0b::t_56fd5ffe7900ea 155-156,161
+lib/services/bluesky/account.test.ts
+  s_3c5ce75a7f4f0b::t_bbec005dc1f14e 18,25,31-33,38,1118-1450
+lib/services/bluesky/account.ts
+  s_3c5ce75a7f4f0b::t_5217d22f2663f6 32,575-661,668-679
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81fd73012cf2f3659bc24d6799c4b4071033d297",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
