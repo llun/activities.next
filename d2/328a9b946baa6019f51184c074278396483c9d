@@ -1,0 +1,23 @@
+lib/services/bluesky/viewerModeration.ts
+  s_3c5ce75a7f4f0b::t_a765fcbe8a973c 9-13,62-69,80-86,90,195
+lib/services/bluesky/viewerModeration.test.ts
+  s_3c5ce75a7f4f0b::t_52be4fb8713165 557-589
+  s_3c5ce75a7f4f0b::t_5a200c76d737ff 13
+  s_3c5ce75a7f4f0b::t_68c36c6aef6d09 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d2328a9b946baa6019f51184c074278396483c9d",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
