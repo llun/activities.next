@@ -1,0 +1,46 @@
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_72285fe95d4ab1 1473-1475
+  s_3c5ce75a7f4f0b::t_6839d7142d191c 374
+lib/components/posts/attachments.tsx
+  s_3c5ce75a7f4f0b::t_72285fe95d4ab1 314-315
+lib/services/bluesky/records.ts
+  s_3c5ce75a7f4f0b::t_72285fe95d4ab1 213-216
+lib/database/domains/bluesky/bluesky.test.ts
+  s_3c5ce75a7f4f0b::t_f9632985c6f065 641-653
+lib/services/bluesky/sync.ts
+  s_3c5ce75a7f4f0b::t_fc9f8d130d1025 166-168,180,202-209,225-228,268-272
+  s_3c5ce75a7f4f0b::t_e684c32cc40bc4 273
+docs/architecture.md
+  s_3c5ce75a7f4f0b::t_6839d7142d191c 3786-3791
+lib/database/domains/bluesky/nativeCopies.test.ts
+  s_3c5ce75a7f4f0b::t_f9632985c6f065 1024-1039
+lib/database/domains/search/searchStatusQueries.test.ts
+  s_3c5ce75a7f4f0b::t_a54472ffdf8bf0 661,671-676,726,732
+lib/database/domains/bluesky/queries.ts
+  s_3c5ce75a7f4f0b::t_525d9c59593ec0 288-292,329-331,335-337,344-349,493-498
+lib/types/domain/attachment.ts
+  s_3c5ce75a7f4f0b::t_b16169896693e3 43-47,240-243
+lib/types/domain/attachment.test.ts
+  s_3c5ce75a7f4f0b::t_551bb5231b9eea 159-173
+lib/database/domains/search/statuses.ts
+  s_3c5ce75a7f4f0b::t_27990d140cacdf 61
+  s_3c5ce75a7f4f0b::t_b16169896693e3 526-538
+lib/services/bluesky/sync.test.ts
+  s_3c5ce75a7f4f0b::t_c7dd97f57b37fa 279-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "241a813e343bf6d1a38e9662a931fee4bf20e084",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
