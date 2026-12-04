@@ -487,7 +487,7 @@ describe('isBlueskyPostHiddenForViewer', () => {
     ).toBe(true)
   })
 
-  it('hides a post whose quoted post’s media matches a muted word', () => {
+  it('hides a quote-with-media post whose media matches a muted word', () => {
     expect(
       isBlueskyPostHiddenForViewer(
         postView({

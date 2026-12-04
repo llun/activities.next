@@ -489,6 +489,7 @@ export const isBlueskyPostHiddenForViewer = (
     )
       return true
   }
+  // As @atproto/api's post.js does: a quote-with-media post's media is checked only beside a readable quote, against the quoted author.
   return (
     embed?.$type === 'app.bsky.embed.recordWithMedia#view' &&
     matchesMedia(embed.media, mutedWords, quote.author, record?.langs)
