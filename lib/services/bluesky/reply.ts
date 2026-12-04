@@ -17,6 +17,7 @@ import { isBlueskyId } from '@/lib/utils/blueskyId'
 import {
   BLUESKY_MAX_GRAPHEMES,
   BLUESKY_MAX_UTF8_BYTES,
+  BLUESKY_REPLY_DISABLED_MESSAGE,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_TOO_LONG_MESSAGE,
   countBlueskyGraphemes,
@@ -45,6 +46,10 @@ import {
   storeBlueskyPostView
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
+import {
+  isBlueskyReplyDisabled,
+  readBlueskyViewerPosts
+} from './viewerModeration'
 
 export { BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE }
 
@@ -282,6 +287,16 @@ const writeReply = async (
   const parentView = await readPublicPostByUri(parentRecord.uri)
   if (!parentView) {
     throw new BlueskyActionError(PARENT_NOT_ON_APPVIEW)
+  }
+  // The PDS accepts replies the AppView then hides: gated ones, and ones to a
+  // post Bluesky does not show this viewer (a block either way).
+  const viewerPosts = await readBlueskyViewerPosts(agent, [parentRecord.uri])
+  if (
+    viewerPosts &&
+    (!viewerPosts.has(parentRecord.uri) ||
+      isBlueskyReplyDisabled(viewerPosts.get(parentRecord.uri)))
+  ) {
+    throw new BlueskyActionError(BLUESKY_REPLY_DISABLED_MESSAGE)
   }
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
   const root: StrongRef = extractReplyRoot(parentView.record) ?? parent

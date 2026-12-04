@@ -14,6 +14,7 @@ import {
 import { useReactionState } from '@/lib/components/posts/useReactionState'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 import { Actions } from './actions'
 import type { PostMenuExtraItem } from './post-menu'
@@ -130,11 +131,13 @@ const gearItem: PostMenuExtraItem = {
 const ActionsHarness = ({
   extraMenuItems,
   isPinned,
+  onReply = vi.fn(),
   target = status
 }: {
   extraMenuItems?: PostMenuExtraItem[]
   isPinned?: boolean
   target?: StatusNote
+  onReply?: () => void
 }) => {
   const reactionState = useReactionState({
     currentActor: actor,
@@ -146,7 +149,7 @@ const ActionsHarness = ({
       currentActor={actor}
       currentTime={currentTime}
       status={target}
-      onReply={vi.fn()}
+      onReply={onReply}
       onQuote={vi.fn()}
       showActions
       editable
@@ -234,6 +237,32 @@ describe('Actions', () => {
       expect(
         within(menu).getByRole('menuitem', { name: 'Open original' })
       ).toBeInTheDocument()
+    })
+
+    it('explains a limited reply without opening the composer from the row or menu', async () => {
+      observeWidth(900)
+      const onReply = vi.fn()
+      render(
+        <ActionsHarness
+          target={{ ...blueskyPost, blueskyReplyDisabled: true }}
+          onReply={onReply}
+        />
+      )
+      const button = screen.getByRole('button', {
+        name: 'Replies are limited on Bluesky'
+      })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      button.focus()
+      expect(button).toHaveFocus()
+      fireEvent.click(button)
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        BLUESKY_REPLY_DISABLED_MESSAGE
+      )
+      const menu = await openMenu()
+      expect(
+        within(menu).queryByRole('menuitem', { name: /reply|mention/i })
+      ).not.toBeInTheDocument()
+      expect(onReply).not.toHaveBeenCalled()
     })
 
     it('keeps reacting out of the compact menu', async () => {

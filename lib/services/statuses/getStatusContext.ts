@@ -1,4 +1,15 @@
 import { Database } from '@/lib/database/types'
+import { getBlueskyAgent } from '@/lib/services/bluesky/agent'
+import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
+import {
+  BLUESKY_VIEWER_READ_TIMEOUT_MS,
+  blueskyPostUriFromStatusId,
+  consumeBlueskyViewerModerationRead,
+  isBlueskyPostHiddenForViewer,
+  isBlueskyReplyDisabled,
+  readBlueskyModerationPrefs,
+  readBlueskyViewerPosts
+} from '@/lib/services/bluesky/viewerModeration'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import {
@@ -15,7 +26,9 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
+import { logger } from '@/lib/utils/logger'
 import { isPublicId } from '@/lib/utils/publicId'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export const AUTHENTICATED_CONTEXT_LIMIT = 4096
 export const ANONYMOUS_ANCESTORS_LIMIT = 40
@@ -221,6 +234,82 @@ export async function getStatusContext({
   }
 
   const viewer = currentActor ?? null
+  let agentRead: ReturnType<typeof getBlueskyAgent> | undefined
+  let prefsRead: ReturnType<typeof readBlueskyModerationPrefs> | undefined
+  // null: a successful read that did not return the post to this viewer,
+  // which Bluesky does for a block either way (or a deleted post).
+  const views = new Map<string, Record<string, unknown> | null>()
+  let viewerReadFailed = false
+  // One wait for the whole walk, however many batches it reads.
+  let viewerReadDeadline: number | undefined
+  const markReplyDisabled = (row: Status): Status =>
+    row.type === StatusType.enum.Announce
+      ? {
+          ...row,
+          originalStatus: {
+            ...getOriginalStatus(row),
+            blueskyReplyDisabled: true
+          }
+        }
+      : { ...row, blueskyReplyDisabled: true }
+  // The opened status is only marked, never hidden: keepVisible (local mutes
+  // and blocks) does not filter it either.
+  const moderateBluesky = async (
+    rows: Status[],
+    hide = true
+  ): Promise<Status[]> => {
+    if (!currentActor) return rows
+    const uriById = new Map<string, string>()
+    for (const row of rows) {
+      if (!isBlueskyStatus(row)) continue
+      const uri = blueskyPostUriFromStatusId(getOriginalStatus(row).id)
+      if (uri) uriById.set(row.id, uri)
+    }
+    if (!uriById.size) return rows
+    agentRead ??= hasLinkedAccount(database, currentActor)
+      .then(async (linked) =>
+        linked &&
+        (await consumeBlueskyViewerModerationRead(database, currentActor.id))
+          ? getBlueskyAgent(database, currentActor)
+          : null
+      )
+      .catch((error) => {
+        logger.warn({
+          message: 'Could not prepare the Bluesky viewer reads of a thread',
+          actorId: currentActor.id,
+          err: toLoggableError(error)
+        })
+        return null
+      })
+    const agent = await agentRead
+    if (!agent) return rows
+    prefsRead ??= readBlueskyModerationPrefs(agent)
+    const missing = [...uriById.values()].filter((uri) => !views.has(uri))
+    if (missing.length && !viewerReadFailed) {
+      viewerReadDeadline ??= Date.now() + BLUESKY_VIEWER_READ_TIMEOUT_MS
+      const remaining = viewerReadDeadline - Date.now()
+      const found =
+        remaining > 0
+          ? await readBlueskyViewerPosts(agent, missing, remaining)
+          : null
+      viewerReadFailed = found === null
+      if (found) {
+        for (const uri of missing) views.set(uri, found.get(uri) ?? null)
+      }
+    }
+    const prefs = await prefsRead
+    return rows.flatMap((row): Status[] => {
+      const uri = uriById.get(row.id)
+      const view = uri ? views.get(uri) : undefined
+      if (view === undefined) return [row]
+      if (view === null) return hide ? [] : [markReplyDisabled(row)]
+      if (hide && isBlueskyPostHiddenForViewer(view, prefs, agent.did)) {
+        return []
+      }
+      return isBlueskyReplyDisabled(view) ? [markReplyDisabled(row)] : [row]
+    })
+  }
+  const [opened] = await moderateBluesky([status], false)
   // Signed out, each hosted Bluesky author is checked once for the whole walk.
   const hostedBlueskyMemo = new Map<string, Promise<boolean>>()
   // User-level domain blocks, read once for both directions (as the timelines
@@ -245,7 +334,7 @@ export async function getStatusContext({
       visible = await filterBlockedStatuses(database, currentActor.id, visible)
       visible = await filterMutedStatuses(database, currentActor.id, visible)
     }
-    return visible
+    return moderateBluesky(visible)
   }
 
   const defaultAncestorsLimit = currentActor
@@ -555,7 +644,7 @@ export async function getStatusContext({
   }
 
   return {
-    status,
+    status: opened,
     ancestors,
     descendants: copyId
       ? await mergeCopyReplies(database, status, copyId, collected)

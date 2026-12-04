@@ -6,6 +6,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote } from '@/lib/types/domain/status'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 import { InlineStatusComposer } from './inline-status-composer'
 
@@ -62,6 +63,20 @@ const profile = {
 const status = { id: 'status-1', actorId: 'actor-1' } as unknown as StatusNote
 
 describe('InlineStatusComposer', () => {
+  it('shows the reply limit when an inline reply targets a gated post', () => {
+    render(
+      <InlineStatusComposer
+        host="activities.local"
+        profile={profile}
+        mode="reply"
+        status={{ ...status, blueskyReplyDisabled: true }}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(screen.getByText(BLUESKY_REPLY_DISABLED_MESSAGE)).toBeInTheDocument()
+    expect(screen.queryByTestId('reply-box')).not.toBeInTheDocument()
+  })
+
   it('renders the compact reply box in reply mode', () => {
     render(
       <InlineStatusComposer

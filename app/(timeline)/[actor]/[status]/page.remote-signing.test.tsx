@@ -432,6 +432,31 @@ describe('Page remote-status fetch signing', () => {
     )
   })
 
+  it('hands the focused status getStatusContext marked to the thread', async () => {
+    mockResolveStatusFromPath.mockResolvedValue({
+      pathActor: PATH_ACTOR,
+      status: buildRemoteNote(),
+      statusId: REMOTE_STATUS_URL,
+      fullStatusId: REMOTE_STATUS_URL,
+      isStatusHash: false
+    })
+    vi.mocked(getStatusContext).mockResolvedValueOnce({
+      status: { ...buildRemoteNote(), blueskyReplyDisabled: true },
+      ancestors: [],
+      descendants: [],
+      hasMoreAncestors: false,
+      hasMoreDescendants: false,
+      missingParentId: ''
+    })
+
+    await renderRemoteStatusPage()
+
+    expect(vi.mocked(PagedStatusThread).mock.calls[0][0].status).toMatchObject({
+      id: REMOTE_STATUS_URL,
+      blueskyReplyDisabled: true
+    })
+  })
+
   it('keeps "Load more" for a stored status with more to load', async () => {
     mockResolveStatusFromPath.mockResolvedValue({
       pathActor: PATH_ACTOR,

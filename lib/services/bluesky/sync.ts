@@ -35,6 +35,11 @@ import {
   parseBlueskyPostView,
   storeBlueskyPostView
 } from './records'
+import {
+  isBlueskyAuthorHidden,
+  isBlueskyPostHiddenForViewer,
+  readBlueskyModerationPrefs
+} from './viewerModeration'
 
 const PAGE_LIMIT = 50
 const MAX_PAGES = 3
@@ -162,6 +167,7 @@ const runSync = async (database: Database, actor: Actor) => {
     const agent = await getBlueskyAgent(database, actor)
     // No link, or no session to use: Settings already says so.
     if (!agent) return
+    const prefs = await readBlueskyModerationPrefs(agent)
     const items: HomeItem[] = []
     // Posts already in Home on the page where the walk stops that were
     // edited on Bluesky: stored again, so a newer edit is picked up.
@@ -213,6 +219,11 @@ const runSync = async (database: Database, actor: Actor) => {
           }
           break pages
         }
+        if (
+          isBlueskyPostHiddenForViewer(item.post, prefs, agent.did) ||
+          (repost && isBlueskyAuthorHidden(reason.by))
+        )
+          continue
         items.push({
           uri,
           repostedAt: repost
@@ -278,7 +289,7 @@ const runSync = async (database: Database, actor: Actor) => {
     const homeSyncedAt = Date.now()
     let syncError: string | null = null
     try {
-      await syncBlueskyNotifications(database, actor, agent)
+      await syncBlueskyNotifications(database, actor, agent, prefs)
     } catch (error) {
       if (error instanceof BlueskySessionChangedError) {
         logger.info({

@@ -304,9 +304,12 @@ const createAppPasswordSend = (
     )
 
   return async (request: XrpcRequest): Promise<XrpcResponse> => {
-    const first = await xrpc(request, tokens.accessJwt)
+    // The token this request sent: a concurrent request may have replaced
+    // `tokens` by the time this one is refused.
+    const { accessJwt } = tokens
+    const first = await xrpc(request, accessJwt)
     if (!isTokenError(first, ['ExpiredToken'])) return first
-    tokens = await refresh(tokens.accessJwt)
+    tokens = await refresh(accessJwt)
     return xrpc(request, tokens.accessJwt)
   }
 }

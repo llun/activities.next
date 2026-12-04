@@ -34,6 +34,7 @@ import {
 } from '@/lib/components/posts/__fixtures__/timeline-context'
 import { StatusThread } from '@/lib/components/posts/status-thread'
 import type { Status } from '@/lib/types/domain/status'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 import { preloadInlineStatusComposer } from './lazy-inline-status-composer'
 
@@ -220,6 +221,24 @@ describe('StatusThread', () => {
 
     expect(screen.getByText('No replies yet')).toBeInTheDocument()
     expect(screen.getByText('Replies show up here.')).toBeInTheDocument()
+  })
+
+  it('shows the Bluesky reply limit in the empty state of a gated post', () => {
+    const focused = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/gated',
+      actor: mockAlice,
+      actorId: mockAlice.id,
+      text: 'Gated Status',
+      createdAt: BASE_TIME,
+      blueskyReplyDisabled: true
+    })
+
+    render(
+      <StatusThread host={host} status={focused} currentTime={BASE_TIME} />
+    )
+
+    expect(screen.getByText('No replies yet')).toBeInTheDocument()
+    expect(screen.getByText(BLUESKY_REPLY_DISABLED_MESSAGE)).toBeInTheDocument()
   })
 
   it('shows the hidden-replies line in place of the empty state, even in a conversation', () => {

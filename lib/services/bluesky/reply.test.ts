@@ -24,6 +24,7 @@ import {
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import type { Actor } from '@/lib/types/domain/actor'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -754,6 +755,95 @@ describe('Bluesky reply & delete service', () => {
           statusId: blueskyPostId(PARENT_DID, 'hijack')
         })
       ).toBeNull()
+    })
+
+    it('refuses with 422 and writes nothing when the viewer cannot reply', async () => {
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
+      get.mockResolvedValueOnce({
+        posts: [{ uri: PARENT_URI, viewer: { replyDisabled: true } }]
+      })
+
+      await expect(
+        replyToBlueskyPost(database, actor, { parentStatusId, text: 'Hello' })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_REPLY_DISABLED_MESSAGE
+      })
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('refuses with 422 when Bluesky does not show the parent to the viewer', async () => {
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
+      // A block either way: getPosts leaves the post out for this viewer.
+      get.mockResolvedValueOnce({ posts: [] })
+
+      await expect(
+        replyToBlueskyPost(database, actor, { parentStatusId, text: 'Hello' })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_REPLY_DISABLED_MESSAGE
+      })
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('still writes the reply when the reply-limit pre-check fails', async () => {
+      vi.mocked(getPublicProfiles).mockResolvedValue([
+        { did: PARENT_DID, handle: 'parent.bsky.social' }
+      ])
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Hello',
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      get.mockRejectedValueOnce(new Error('pre-check down'))
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+
+      await expect(
+        replyToBlueskyPost(
+          database,
+          actor,
+          { parentStatusId, text: 'Hello' },
+          { wait: noWait }
+        )
+      ).resolves.toEqual({
+        stored: true,
+        statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
+      })
+      expect(post).toHaveBeenCalled()
     })
   })
 

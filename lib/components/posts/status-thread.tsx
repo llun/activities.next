@@ -56,6 +56,7 @@ import {
 } from '@/lib/types/domain/status'
 import { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 
 export interface StatusThreadProps {
@@ -1117,7 +1118,11 @@ export const StatusThread: FC<StatusThreadProps> = ({
       ) : showEmptyReplies ? (
         <div className="p-4">
           <EmptyState icon={MessageCircle} title="No replies yet">
-            {currentActor ? 'Be the first to reply.' : 'Replies show up here.'}
+            {actualFocusedStatus.blueskyReplyDisabled
+              ? BLUESKY_REPLY_DISABLED_MESSAGE
+              : currentActor
+                ? 'Be the first to reply.'
+                : 'Replies show up here.'}
           </EmptyState>
         </div>
       ) : null}

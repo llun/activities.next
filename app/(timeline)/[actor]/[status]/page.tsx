@@ -515,6 +515,8 @@ const Page: FC<Props> = async ({ params }) => {
     })
     ancestors = threadContext.ancestors
     replies = threadContext.descendants
+    // Carries this viewer's Bluesky reply limit (getStatusContext marks it).
+    status = threadContext.status ?? status
     // Signed out, every reply from Bluesky under a hosted Bluesky post is
     // hidden (they are remote, or read signed-in only); one muted line says
     // so when there are any (decision 3).

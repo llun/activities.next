@@ -81,6 +81,7 @@ describe('syncBlueskyHome', () => {
   const { database } = testDb
   let actor: Actor
   const get = vi.fn()
+  const prefsGet = vi.fn()
 
   beforeAll(async () => {
     await testDb.prepare()
@@ -122,6 +123,8 @@ describe('syncBlueskyHome', () => {
 
   beforeEach(() => {
     get.mockReset()
+    prefsGet.mockReset()
+    prefsGet.mockResolvedValue({ preferences: [] })
     vi.mocked(syncBlueskyNotifications).mockReset()
     vi.mocked(syncBlueskyNotifications).mockResolvedValue(undefined)
     vi.mocked(getPublicPosts).mockImplementation(async (uris) =>
@@ -130,7 +133,10 @@ describe('syncBlueskyHome', () => {
     vi.mocked(getBlueskyAgent).mockResolvedValue({
       did: 'did:plc:reader',
       pdsUrl: 'https://pds.example.net/',
-      get,
+      get: (nsid: string, params?: unknown) =>
+        nsid === 'app.bsky.actor.getPreferences'
+          ? prefsGet(nsid, params)
+          : get(nsid, params),
       post: vi.fn(),
       uploadBlob: vi.fn()
     })
@@ -883,7 +889,8 @@ describe('syncBlueskyHome', () => {
     expect(syncBlueskyNotifications).toHaveBeenCalledWith(
       database,
       actor,
-      expect.objectContaining({ did: 'did:plc:reader' })
+      expect.objectContaining({ did: 'did:plc:reader' }),
+      expect.objectContaining({ mutedWords: [] })
     )
     expect(lockHeldDuringNotifications).toBe(true)
   })
@@ -1345,5 +1352,128 @@ describe('syncBlueskyHome', () => {
     const home = await homeStatusIds()
     expect(home).toContain(statusId)
     expect(home).not.toContain(announce?.id)
+  })
+
+  it('filters new Home entries without changing shared posts', async () => {
+    const muted = {
+      ...postView('mutee', 'mu1'),
+      author: { ...author('mutee'), viewer: { muted: true } }
+    }
+    const blocked = {
+      ...postView('blocker', 'bl1'),
+      author: {
+        ...author('blocker'),
+        viewer: { blocking: 'at://did:plc:reader/app.bsky.graph.block/1' }
+      }
+    }
+    const hidden = postView('hider', 'hi1')
+    const worded = postView('worder', 'wo1', { text: 'buy spam now' })
+    const reposted = postView('reposter', 're1')
+    const repost = {
+      post: reposted,
+      reason: {
+        $type: 'app.bsky.feed.defs#reasonRepost',
+        by: { ...author('booster'), viewer: { muted: true } },
+        indexedAt: '2026-01-01T00:00:00.000Z'
+      }
+    }
+    const original = postView('hider', 'hi1', {
+      text: 'Already stored for another viewer'
+    })
+    const sharedId = await storeBlueskyPostView(
+      database,
+      parseBlueskyPostView(original)!
+    )
+    publish(muted, blocked, hidden, worded, reposted)
+    prefsGet.mockResolvedValue({
+      preferences: [
+        {
+          $type: 'app.bsky.actor.defs#hiddenPostsPref',
+          items: [hidden.uri]
+        },
+        {
+          $type: 'app.bsky.actor.defs#mutedWordsPref',
+          items: [{ value: 'spam', targets: ['content'] }]
+        }
+      ]
+    })
+    get.mockResolvedValue({
+      feed: [
+        { post: muted },
+        { post: blocked },
+        { post: hidden },
+        { post: worded },
+        repost
+      ]
+    })
+
+    await syncBlueskyHome(database, actor)
+
+    const home = await homeStatusIds()
+    for (const view of [muted, blocked, hidden, worded, reposted]) {
+      const [, , viewDid, , rkey] = view.uri.split('/')
+      expect(home).not.toContain(blueskyPostId(viewDid, rkey))
+      if (view !== hidden)
+        expect(
+          await database.getBlueskyRecordByUri({ uri: view.uri })
+        ).toBeNull()
+    }
+    expect(
+      await database.getStatus({ statusId: sharedId!, withReplies: false })
+    ).toMatchObject({ text: '<p>Already stored for another viewer</p>' })
+  })
+
+  it('stops the walk at a hidden item already in Home', async () => {
+    const hidden = postView('hider', 'hi2')
+    const older = postView('hider', 'hi0')
+    publish(hidden, older)
+    get.mockResolvedValueOnce({ feed: [{ post: hidden }] })
+    await syncBlueskyHome(database, actor)
+    const hiddenId = blueskyPostId(did('hider'), 'hi2')
+    expect(await homeStatusIds()).toContain(hiddenId)
+
+    prefsGet.mockResolvedValue({
+      preferences: [
+        {
+          $type: 'app.bsky.actor.defs#hiddenPostsPref',
+          items: [hidden.uri]
+        }
+      ]
+    })
+    get.mockResolvedValueOnce({
+      feed: [{ post: hidden }, { post: older }],
+      cursor: 'next'
+    })
+    await syncBlueskyHome(database, actor)
+
+    expect(prefsGet).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(await homeStatusIds()).toContain(hiddenId)
+    expect(await database.getBlueskyRecordByUri({ uri: older.uri })).toBeNull()
+  })
+
+  it('keeps today’s behaviour when the preferences read fails', async () => {
+    const post = postView('grace', 'g1')
+    publish(post)
+    prefsGet.mockRejectedValue(new Error('preferences down'))
+    const muted = postView('muted', 'prefsdown')
+    publish(muted)
+    get.mockResolvedValue({
+      feed: [
+        { post },
+        {
+          post: {
+            ...muted,
+            author: { ...muted.author, viewer: { muted: true } }
+          }
+        }
+      ]
+    })
+
+    await syncBlueskyHome(database, actor)
+
+    expect(prefsGet).toHaveBeenCalledTimes(1)
+    expect(await homeStatusIds()).toContain(blueskyPostId(did('grace'), 'g1'))
+    expect(await database.getBlueskyRecordByUri({ uri: muted.uri })).toBeNull()
   })
 })

@@ -1,7 +1,14 @@
 import { MessageCircle } from 'lucide-react'
 import { FC } from 'react'
 
+import {
+  ACTION_BUTTON_CLASS,
+  ActionButtonError,
+  useDismissingError
+} from '@/lib/components/posts/actions/actionButtonShared'
 import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { cn } from '@/lib/utils'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 import { getReplyCount } from './replyCount'
 
@@ -17,22 +24,37 @@ interface Props {
 }
 
 export const ReplyButton: FC<Props> = ({ status, targetLabel, onReply }) => {
+  const [error, setError] = useDismissingError()
   const replyCount = getReplyCount(status)
   const target = targetLabel ?? 'post'
-  const replyLabel =
-    replyCount > 0
+  const replyDisabled = status.blueskyReplyDisabled === true
+  const replyLabel = replyDisabled
+    ? 'Replies are limited on Bluesky'
+    : replyCount > 0
       ? `Reply to ${target}, ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
       : `Reply to ${target}`
 
   return (
-    <button
-      className="flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted hover:text-reply-icon"
-      title={replyLabel}
-      aria-label={replyLabel}
-      onClick={() => onReply?.(status)}
-    >
-      <MessageCircle className="h-4 w-4" />
-      {replyCount > 0 && <span>{replyCount}</span>}
-    </button>
+    <span className="relative inline-flex items-center justify-center">
+      <button
+        className={cn(ACTION_BUTTON_CLASS, 'hover:text-reply-icon')}
+        title={replyLabel}
+        aria-label={replyLabel}
+        aria-disabled={replyDisabled || undefined}
+        onClick={() => {
+          if (replyDisabled) {
+            setError(BLUESKY_REPLY_DISABLED_MESSAGE)
+            return
+          }
+          onReply?.(status)
+        }}
+      >
+        <MessageCircle className="h-4 w-4" />
+        {replyCount > 0 && <span>{replyCount}</span>}
+      </button>
+      {error ? (
+        <ActionButtonError message={error} testId="reply-error" />
+      ) : null}
+    </span>
   )
 }
