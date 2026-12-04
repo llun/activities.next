@@ -1,0 +1,34 @@
+lib/services/bluesky/viewerModeration.ts
+  s_3c5ce75a7f4f0b::t_2008c2ad33ba30 73
+  s_3c5ce75a7f4f0b::t_d1e4a805c9fe61 72
+  s_3c5ce75a7f4f0b::t_591d0e494f124f 74
+  s_3c5ce75a7f4f0b::t_0982a102a88ce1 7
+app/(timeline)/[actor]/[status]/page.remote-signing.test.tsx
+  s_3c5ce75a7f4f0b::t_5e21b1ef32e950 435-459
+lib/components/posts/inline-status-composer.tsx
+  s_3c5ce75a7f4f0b::t_d8bac2d99ed433 6,54
+lib/components/posts/status-thread.test.tsx
+  s_3c5ce75a7f4f0b::t_e19c5de5059deb 37,226-243
+lib/services/bluesky/viewerModeration.test.ts
+  s_3c5ce75a7f4f0b::t_f4a2024c741d1f 471-515
+lib/services/statuses/getStatusContext.blueskyPair.test.ts
+  s_3c5ce75a7f4f0b::t_72120fbc2b490a 1,347-382
+lib/services/statuses/getStatusContext.ts
+  s_3c5ce75a7f4f0b::t_907d480983cd1b 29,31,276-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c956a9d6cec3d25806a97cffd7e0e43c7a5ead4a",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
