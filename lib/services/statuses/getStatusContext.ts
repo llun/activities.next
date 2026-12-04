@@ -4,6 +4,7 @@ import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
 import {
   BLUESKY_VIEWER_READ_TIMEOUT_MS,
   blueskyPostUriFromStatusId,
+  consumeBlueskyViewerModerationRead,
   isBlueskyPostHiddenForViewer,
   isBlueskyReplyDisabled,
   readBlueskyModerationPrefs,
@@ -264,8 +265,11 @@ export async function getStatusContext({
     }
     if (!uriById.size) return rows
     agentRead ??= hasLinkedAccount(database, currentActor)
-      .then((linked) =>
-        linked ? getBlueskyAgent(database, currentActor) : null
+      .then(async (linked) =>
+        linked &&
+        (await consumeBlueskyViewerModerationRead(database, currentActor.id))
+          ? getBlueskyAgent(database, currentActor)
+          : null
       )
       .catch(() => null)
     const agent = await agentRead

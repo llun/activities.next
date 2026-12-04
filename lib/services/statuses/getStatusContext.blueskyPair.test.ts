@@ -1,5 +1,9 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { getBlueskyAgent } from '@/lib/services/bluesky/agent'
+import {
+  BLUESKY_VIEWER_MODERATION_RATE_LIMIT,
+  consumeBlueskyViewerModerationRead
+} from '@/lib/services/bluesky/viewerModeration'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -336,6 +340,36 @@ describe('getStatusContext for a grouped Bluesky pair', () => {
           })
         ).status?.id
       ).toBe(thread.copyId)
+    })
+
+    // Last: it spends this viewer's budget for the rest of the file.
+    it('stops reading with the viewer’s session once their budget is spent', async () => {
+      get.mockImplementation(async (nsid, params) =>
+        nsid === 'app.bsky.actor.getPreferences'
+          ? { preferences: [] }
+          : {
+              posts: params.uris.map((uri: string) => ({
+                uri,
+                author: { viewer: { muted: true } }
+              }))
+            }
+      )
+      for (
+        let index = 0;
+        index < BLUESKY_VIEWER_MODERATION_RATE_LIMIT.limit;
+        index++
+      ) {
+        await consumeBlueskyViewerModerationRead(database, maya.id)
+      }
+      const context = await getStatusContext({
+        database,
+        statusId: thread.postId,
+        currentActor: maya
+      })
+      expect(get).not.toHaveBeenCalled()
+      expect(context.descendants.map((row) => row.id)).toContain(
+        thread.firstBlueskyReplyId
+      )
     })
   })
 

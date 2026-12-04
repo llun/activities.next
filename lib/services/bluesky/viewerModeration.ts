@@ -1,3 +1,7 @@
+import crypto from 'node:crypto'
+
+import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
+import type { Database } from '@/lib/database/types'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -11,6 +15,28 @@ const VIEWER_POSTS_CONCURRENCY = 4
 // Bounds the matching work an oversized preferences answer can cause.
 const MAX_MUTED_WORDS = 1_000
 const MAX_MUTED_WORD_LENGTH = 10_000
+// Longer text (only an invalid record has it) is matched on its start.
+const MAX_MATCHED_TEXT_LENGTH = 10_000
+// Thread requests that may read with the viewer's session; past it they show
+// what they showed before these reads existed.
+export const BLUESKY_VIEWER_MODERATION_RATE_LIMIT = {
+  limit: 120,
+  windowMs: 15 * 60 * 1000
+}
+
+/** Spends one of the viewer's thread moderation reads; false once spent. */
+export const consumeBlueskyViewerModerationRead = async (
+  database: Database,
+  actorId: string
+) => {
+  const digest = crypto.createHash('sha256').update(actorId).digest('hex')
+  const { allowed } = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-viewer-moderation:${digest}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    ...BLUESKY_VIEWER_MODERATION_RATE_LIMIT
+  })
+  return allowed
+}
 
 const MUTED_WORDS_PREF = 'app.bsky.actor.defs#mutedWordsPref'
 const HIDDEN_POSTS_PREF = 'app.bsky.actor.defs#hiddenPostsPref'
@@ -247,7 +273,7 @@ export const matchesBlueskyMutedWord = ({
       : []),
     ...tagValues(facets)
   ].map((tag) => tag.toLowerCase())
-  const postText = text.toLowerCase()
+  const postText = text.slice(0, MAX_MATCHED_TEXT_LENGTH).toLowerCase()
   const following =
     isRecord(actor) && isRecord(actor.viewer)
       ? Boolean(actor.viewer.following)

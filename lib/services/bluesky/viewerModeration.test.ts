@@ -202,7 +202,7 @@ describe('matchesBlueskyMutedWord', () => {
     expect(
       matchesBlueskyMutedWord({
         mutedWords: [mutedWord('spam')],
-        text: `${'!'.repeat(20_000)}spam${'?'.repeat(20_000)}`
+        text: `${'!'.repeat(4_000)}spam${'?'.repeat(4_000)}`
       })
     ).toBe(true)
   })
