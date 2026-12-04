@@ -588,7 +588,9 @@ describe('readBlueskyModerationPrefs', () => {
         err: { message: 'SyntaxError' }
       })
       for (const [entry] of warn.mock.calls) {
-        expect(String(entry.err.stack)).not.toContain('secret')
+        expect(String((entry as { err: Error }).err.stack)).not.toContain(
+          'secret'
+        )
       }
     } finally {
       warn.mockRestore()
