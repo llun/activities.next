@@ -232,7 +232,7 @@ export const POST = traceApiRoute(
           isPublicId(lastReadId) &&
           (previousNotificationsMarker === undefined ||
             !isPublicId(previousNotificationsMarker) ||
-            lastReadId > previousNotificationsMarker) &&
+            lastReadId > toPublicIdLookupKey(previousNotificationsMarker)) &&
           (await database.getBlueskyAccount({ actorId: currentActor.id }))
         ) {
           after(() =>

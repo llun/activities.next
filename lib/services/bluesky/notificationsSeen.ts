@@ -3,10 +3,11 @@
 // the newest one this server copied and the user has read, and moves Bluesky's
 // seenAt to that item's indexedAt: never to a later local time, and never back.
 // Best-effort: it never throws and never fails the local mark-read.
+import { isValidDatetime } from '@atproto/syntax'
+
 import type { Database } from '@/lib/database/types'
 import type { Notification } from '@/lib/types/database/operations'
 import type { Actor } from '@/lib/types/domain/actor'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -18,11 +19,23 @@ import { isBlueskyAllowed } from './policy'
 import { blueskyActorId, optionalString } from './records'
 
 const PAGE_LIMIT = 50
-const RECENT_SCAN_LIMIT = 100
 const MATCH_SCAN_LIMIT = 100
 // A local notification is stored after Bluesky indexed the item it came from;
 // this allows for the two clocks disagreeing by a little.
 const CLOCK_SLACK_MS = 60 * 1000
+
+// A datetime's milliseconds and the digits past them, so two times within the
+// same millisecond still order. Null for anything but an atproto datetime.
+type TimeKey = { ms: number; rest: number }
+const timeKey = (value: string | undefined): TimeKey | null => {
+  if (!value || !isValidDatetime(value)) return null
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) return null
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? ''
+  return { ms, rest: Number(fraction.slice(3, 12).padEnd(9, '0')) }
+}
+const isAfter = (a: TimeKey, b: TimeKey) =>
+  a.ms !== b.ms ? a.ms > b.ms : a.rest > b.rest
 
 export const markBlueskyNotificationsSeen = async (
   database: Database,
@@ -33,15 +46,6 @@ export const markBlueskyNotificationsSeen = async (
     if (!(await isBlueskyAllowed(database))) return
     const account = await database.getBlueskyAccount({ actorId: actor.id })
     if (!account) return
-    // No PDS call unless a recent notification from Bluesky is now read.
-    const recent = await database.getNotifications({
-      actorId: actor.id,
-      includeFiltered: true,
-      limit: RECENT_SCAN_LIMIT
-    })
-    if (!recent.some((row) => isBlueskyId(row.sourceActorId) && isRead(row))) {
-      return
-    }
     const agent = await getBlueskyAgent(database, actor)
     if (!agent || agent.did !== account.did) return
 
@@ -54,20 +58,20 @@ export const markBlueskyNotificationsSeen = async (
           notifications?: unknown
           seenAt?: unknown
         }>('app.bsky.notification.listNotifications', { limit: PAGE_LIMIT })
-        const blueskySeenAt = Date.parse(optionalString(response?.seenAt) ?? '')
+        const blueskySeenAt = timeKey(optionalString(response?.seenAt))
         const items = (
           Array.isArray(response?.notifications) ? response.notifications : []
         ).slice(0, PAGE_LIMIT)
 
-        let newest: { time: number; value: string } | null = null
+        let newest: { time: TimeKey; value: string } | null = null
         for (const item of items) {
           if (!isRecord(item)) continue
           const value = optionalString(item.indexedAt)
-          const indexedAt = Date.parse(value ?? '')
-          if (!value || !Number.isFinite(indexedAt)) continue
+          const time = timeKey(value)
+          if (!value || !time) continue
           // Already seen on Bluesky, or no newer than one already found.
-          if (indexedAt <= blueskySeenAt) continue
-          if (newest && indexedAt <= newest.time) continue
+          if (blueskySeenAt && !isAfter(time, blueskySeenAt)) continue
+          if (newest && !isAfter(time, newest.time)) continue
           const candidate = parseCandidate(item, agent.did)
           if (!candidate) continue
 
@@ -95,10 +99,10 @@ export const markBlueskyNotificationsSeen = async (
           const seen = existing.some(
             (row) =>
               (row.statusId ?? undefined) === statusId &&
-              indexedAt <= row.createdAt + CLOCK_SLACK_MS &&
+              time.ms <= row.createdAt + CLOCK_SLACK_MS &&
               isRead(row)
           )
-          if (seen) newest = { time: indexedAt, value }
+          if (seen) newest = { time, value }
         }
 
         if (!newest) return

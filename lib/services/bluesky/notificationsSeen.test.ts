@@ -177,7 +177,7 @@ describe('markBlueskyNotificationsSeen', () => {
     })
   })
 
-  it('makes no PDS call when no notification from Bluesky is read', async () => {
+  it('does not move seenAt when only a notification from elsewhere is read', async () => {
     await createNotification({
       type: NotificationType.enum.like,
       sourceActorId: blueskyActorId(did('alice')),
@@ -191,8 +191,156 @@ describe('markBlueskyNotificationsSeen', () => {
 
     await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
 
-    expect(getBlueskyAgent).not.toHaveBeenCalled()
-    expect(get).not.toHaveBeenCalled()
+    get.mockResolvedValue({
+      seenAt: new Date(0).toISOString(),
+      notifications: [
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt: '2026-05-06T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('counts an item indexed a little after its notification was stored (clock skew)', async () => {
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    await database.markNotificationsRead({ notificationIds: [like.id] })
+    const indexedAt = new Date(like.createdAt + 30 * 1000).toISOString()
+
+    get.mockResolvedValue({
+      seenAt: new Date(0).toISOString(),
+      notifications: [
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: indexedAt
+    })
+  })
+
+  it('orders times within one millisecond and skips an indexedAt that is not a datetime', async () => {
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    const follow = await createNotification({
+      type: NotificationType.enum.follow,
+      sourceActorId: blueskyActorId(did('bob'))
+    })
+    await database.markNotificationsRead({
+      notificationIds: [like.id, follow.id]
+    })
+
+    get.mockResolvedValue({
+      // Bluesky has seen up to earlier in the same millisecond.
+      seenAt: '2026-05-07T00:01:00.123100Z',
+      notifications: [
+        {
+          uri: `at://${did('bob')}/app.bsky.graph.follow/f1`,
+          author: profileView('bob'),
+          reason: 'follow',
+          indexedAt: 'May 7, 2026 00:02:00 GMT'
+        },
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt: '2026-05-07T00:01:00.123900Z'
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: '2026-05-07T00:01:00.123900Z'
+    })
+  })
+
+  it('never lets a slower call move seenAt back', async () => {
+    const t1 = '2026-05-08T00:01:00.000Z'
+    const t2 = '2026-05-08T00:02:00.000Z'
+    const first = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    const second = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('bob')),
+      statusId: blueskyPostId(USER_DID, 'p2')
+    })
+    // Bluesky's own state: listNotifications reports what updateSeen set.
+    let blueskySeenAt = new Date(0).toISOString()
+    const page = () => ({
+      seenAt: blueskySeenAt,
+      notifications: [
+        {
+          uri: `at://${did('bob')}/app.bsky.feed.like/l2`,
+          author: profileView('bob'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p2`,
+          indexedAt: t2
+        },
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt: t1
+        }
+      ]
+    })
+    post.mockImplementation(async (_nsid: string, body: { seenAt: string }) => {
+      blueskySeenAt = body.seenAt
+      return {}
+    })
+    // The first call (only the older notification read) reads slowly.
+    get
+      .mockImplementationOnce(async () => {
+        const answer = page()
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        return answer
+      })
+      .mockImplementation(async () => page())
+
+    const slow = markBlueskyNotificationsSeen(
+      database,
+      actor,
+      (n) => n.id === first.id
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const fast = markBlueskyNotificationsSeen(
+      database,
+      actor,
+      (n) => n.id === first.id || n.id === second.id
+    )
+    await Promise.all([slow, fast])
+
+    expect(blueskySeenAt).toBe(t2)
   })
 
   it('does not count a refollow indexed after the read notification was stored', async () => {

@@ -392,6 +392,20 @@ describe('/api/v1/markers', () => {
       expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
     })
 
+    it('compares with a stored marker in upper case as the same id', async () => {
+      await linkBluesky()
+      await database.upsertMarker({
+        actorId: ACTOR1_ID,
+        timeline: 'notifications',
+        lastReadId: '019B0000-0000-7000-8000-000000000020'
+      })
+
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000010')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+    })
+
     it('does not call it for a legacy notification id kept as the marker', async () => {
       await linkBluesky()
       const legacy = await database.createNotification({
