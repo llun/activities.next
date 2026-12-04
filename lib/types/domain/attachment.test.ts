@@ -156,6 +156,21 @@ describe('attachment', () => {
       expect(metaOf(result)).toMatchObject({ focus: { x: -0.25, y: 0.5 } })
     })
 
+    it('serializes a Bluesky video as a video of its HLS playlist, with its poster', () => {
+      const result = getMastodonAttachment({
+        ...baseAttachment,
+        mediaType: 'application/vnd.apple.mpegurl',
+        url: 'https://video.bsky.app/watch/did/cid/playlist.m3u8',
+        thumbnailUrl: 'https://video.bsky.app/watch/did/cid/thumbnail.jpg'
+      })
+
+      expect(result).toMatchObject({
+        type: 'video',
+        url: 'https://video.bsky.app/watch/did/cid/playlist.m3u8',
+        preview_url: 'https://video.bsky.app/watch/did/cid/thumbnail.jpg'
+      })
+    })
+
     it('omits the focal point on a video attachment without one', () => {
       const result = getMastodonAttachment({
         ...baseAttachment,

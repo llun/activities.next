@@ -638,6 +638,19 @@ describe('Bluesky', () => {
       expect(status.edits).toHaveLength(1)
     })
 
+    it('keeps a post first stored at a later edit when an older edit arrives', async () => {
+      const statusId = blueskyPostId(did, '3knewest')
+      const newest = Date.now() - 1000
+      await store('3knewest', 'cid-v3', '<p>third</p>', newest)
+      await store('3knewest', 'cid-v2', '<p>second</p>', newest - 1000)
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>third</p>'
+      )
+      expect(await historyOf(statusId)).toHaveLength(0)
+    })
+
     it('writes one revision for two views of the same edit time', async () => {
       const statusId = blueskyPostId(did, '3ksame')
       await store('3ksame', 'cid-v1', '<p>first</p>')

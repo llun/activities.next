@@ -371,7 +371,7 @@ product or security decision, not a gap to be closed.
 Post search (`GET /api/v2/search` with `type=statuses` or no type, and the web Search page) reads Mastodon's operators (`parseSearchQuery` in `lib/services/search/parseSearchQuery.ts`):
 
 - `from:me`, `from:user` (an account on the requested domain), `from:@user@domain` or `from:user@domain`, matched case-insensitively, with the domain read as a host (punycoded, a non-default port kept, as `actors.domain` stores it);
-- `has:media` (an image, video or audio attachment, a fitness post's route map included), `has:image`, `has:video`, `has:audio`, `has:poll`, `has:link` (the post has the link its preview card is made for) and `has:embed` (that card was fetched);
+- `has:media` (an image, video or audio attachment, a fitness post's route map included), `has:image`, `has:video` (a Bluesky video too), `has:audio`, `has:poll`, `has:link` (the post has the link its preview card is made for) and `has:embed` (that card was fetched);
 - `is:reply` and `is:sensitive` (marked sensitive or carrying a content warning);
 - `language:<code>`, the language the post declares, else the one detected from its text;
 - `before:`, `after:` and `during:` with a `YYYY-MM-DD` date, read as a UTC day: `before:` is earlier than that day, `after:` is later than it, `during:` is within it;
@@ -1470,8 +1470,9 @@ sharing. The code is in `lib/services/bluesky/`:
   dropped, and one failed post never stops the rest; media URLs that are not
   https are left out. Images and gallery images become attachments in their
   order; a video becomes one too, its poster image with a play mark that opens
-  the post on bsky.app (a video with no thumbnail is added to the text as a
-  link instead), and a link card and a quoted post are added to the text as
+  the post on bsky.app (a video without an https thumbnail and playlist is
+  added to the text as a link instead; Mastodon API clients get it as a video
+  of its HLS playlist), and a link card and a quoted post are added to the text as
   links (the card's own URL and the quoted post). A post edited on Bluesky is
   rewritten here with its previous version kept in the status edit history, so
   it shows as edited like a local post. A post

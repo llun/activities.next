@@ -40,9 +40,11 @@ export type PostBoxAttachment = z.infer<typeof PostBoxAttachment>
 export const PlaybackType = z.enum(['gifv', 'video', 'unknown'])
 export type PlaybackType = z.infer<typeof PlaybackType>
 
-// The HLS playlist a Bluesky video's `video#view` carries. It is stored as the
-// attachment's url so the poster can link to the post, but no `<video src>`
-// path plays it: the post shows the thumbnail with a play mark instead.
+// The HLS playlist a Bluesky video's `video#view` carries, stored as the
+// attachment's url with its thumbnail. No `<video src>` here plays it: the web
+// UI shows the thumbnail, a post's with a play mark linking to the post on
+// Bluesky. Mastodon API clients get it as a video, since their players
+// handle HLS.
 export const BLUESKY_VIDEO_MEDIA_TYPE = 'application/vnd.apple.mpegurl'
 
 export const Attachment = z.object({
@@ -235,7 +237,10 @@ export const getMastodonAttachment = (attachment: Attachment) => {
       blurhash: attachment.blurhash ?? null
     })
   }
-  if (attachment.mediaType.startsWith('video')) {
+  if (
+    attachment.mediaType.startsWith('video') ||
+    attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE
+  ) {
     const meta = knownDimensions && {
       ...knownDimensions,
       original: knownDimensions,

@@ -1021,6 +1021,22 @@ describe('Bluesky native copies', () => {
       refresh: true
     }
 
+    it('writes one revision when two refreshes of the same version race', async () => {
+      const { post, statusId } = await storedAt('refreshrace', 'cid-c2')
+
+      await Promise.all([
+        upsertBlueskyPost(db, { ...post, ...refreshed, cid: 'cid-c2' }),
+        upsertBlueskyPost(db, { ...post, ...refreshed, cid: 'cid-c2' })
+      ])
+
+      const history = await db
+        .selectFrom('status_history')
+        .select('id')
+        .where('statusId', '=', statusId)
+        .execute()
+      expect(history).toHaveLength(1)
+    })
+
     it('rewrites the text, media, content warning, cid and search document from the repo version', async () => {
       const { post, statusId, uri } = await storedAt('refreshok', 'cid-c2')
 

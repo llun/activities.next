@@ -311,7 +311,8 @@ const AnimationCard: FC<AnimationCardProps> = ({
 // media viewer, and it never creates a `<video>`.
 const isBlueskyVideoPoster = (attachment: Attachment, status: Status) =>
   status.network === 'bluesky' &&
-  attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE
+  attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE &&
+  Boolean(attachment.thumbnailUrl)
 
 interface BlueskyVideoPosterProps {
   attachment: Attachment

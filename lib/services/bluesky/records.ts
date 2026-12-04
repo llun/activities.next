@@ -210,9 +210,10 @@ const imagesFromView = (view: unknown): BlueskyPostAttachment[] => {
   return []
 }
 
-// A video's poster as one attachment: the thumbnail is what the post shows,
-// the playlist is where the play mark links. Without a usable thumbnail there
-// is nothing to show, so the post keeps its text link instead.
+// A video as one attachment: the thumbnail is what the post shows (with a play
+// mark linking to the post on Bluesky), the playlist is what Mastodon API
+// clients play. Without a usable thumbnail and playlist the post keeps its
+// text link instead.
 const videoFromView = (view: unknown): BlueskyPostAttachment[] => {
   if (!isRecord(view) || view.$type !== 'app.bsky.embed.video#view') return []
   const thumbnailUrl = mediaUrl(view.thumbnail)
