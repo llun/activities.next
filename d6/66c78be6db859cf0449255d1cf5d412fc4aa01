@@ -1,0 +1,20 @@
+lib/components/posts/media.test.tsx
+  s_3c5ce75a7f4f0b::t_51b866da902fb4 9-12,63-79
+  s_3c5ce75a7f4f0b::t_04ccd1ebeb47f4 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d666c78be6db859cf0449255d1cf5d412fc4aa01",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
