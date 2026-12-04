@@ -163,6 +163,9 @@ const runSync = async (database: Database, actor: Actor) => {
     // No link, or no session to use: Settings already says so.
     if (!agent) return
     const items: HomeItem[] = []
+    // Posts already in Home on the page where the walk stops that were
+    // edited on Bluesky: stored again, so a newer edit is picked up.
+    const editedUris = new Set<string>()
     let cursor: string | undefined
     pages: for (let page = 0; page < MAX_PAGES; page++) {
       const response = await agent.get<{ feed?: unknown; cursor?: unknown }>(
@@ -174,7 +177,7 @@ const runSync = async (database: Database, actor: Actor) => {
         0,
         PAGE_LIMIT
       )
-      for (const item of feed) {
+      for (const [index, item] of feed.entries()) {
         if (!isRecord(item) || !isRecord(item.post)) continue
         const uri = optionalString(item.post.uri)
         const at = uri ? parseAtUri(uri) : null
@@ -196,6 +199,18 @@ const runSync = async (database: Database, actor: Actor) => {
             statusId: blueskyPostId(at.did, at.rkey)
           }))
         ) {
+          for (const rest of feed.slice(index)) {
+            const edited =
+              isRecord(rest) && isRecord(rest.post) ? rest.post : null
+            const editedUri = optionalString(edited?.uri)
+            if (
+              editedUri &&
+              parseAtUri(editedUri)?.collection === POST_COLLECTION &&
+              optionalString(edited?.editedAt)
+            ) {
+              editedUris.add(editedUri)
+            }
+          }
           break pages
         }
         items.push({
@@ -211,7 +226,10 @@ const runSync = async (database: Database, actor: Actor) => {
 
     // A post the AppView does not return (deleted, blocked) is dropped. The
     // parents of replies come from the AppView's own records.
-    const views = await readPublicPosts(items.map((item) => item.uri))
+    const views = await readPublicPosts([
+      ...items.map((item) => item.uri),
+      ...editedUris
+    ])
     const parents = await readPublicPosts(
       [...views.values()]
         .map(parentUri)
@@ -250,6 +268,12 @@ const runSync = async (database: Database, actor: Actor) => {
       await skipOnError(item.uri, () =>
         storeHomeItem(database, actor, item, post)
       )
+    }
+    for (const uri of editedUris) {
+      const post = views.get(uri)
+      if (post) {
+        await skipOnError(uri, () => storeBlueskyPostView(database, post))
+      }
     }
     const homeSyncedAt = Date.now()
     let syncError: string | null = null

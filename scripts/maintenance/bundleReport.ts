@@ -76,10 +76,12 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // PR 3 (send queue) measured 562.0 / 1717.4: offline-disabled like, boost and
   // follow, the queue hand-off in the composers and the provider's drain
   // triggers. The sender itself (sendQueue, draftsDb) stays a lazy chunk.
-  '/': { gzipBytes: kib(565), rawBytes: kib(1725) },
+  // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
+  '/': { gzipBytes: kib(565), rawBytes: kib(1727) },
   // Raw +2 KiB: the connection status strip in the page header and its
-  // pinned fallback (measured 1572.2 KiB raw).
-  '/[actor]': { gzipBytes: kib(508), rawBytes: kib(1573) },
+  // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
+  // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
+  '/[actor]': { gzipBytes: kib(509), rawBytes: kib(1576) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -94,9 +96,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // more for the header wrapper of a merged profile's network menu (measured
   // 1251.4 KiB raw). The menu and its dropdown are a chunk of their own.
   // +2 KiB gzip and +3 KiB raw for the connection status strip in the page
-  // header and its pinned fallback (measured 399.2 / 1254.4 KiB).
-  '/[actor]/followers': { gzipBytes: kib(400), rawBytes: kib(1255) },
-  '/[actor]/following': { gzipBytes: kib(400), rawBytes: kib(1255) },
+  // header and its pinned fallback (measured 399.2 / 1254.4 KiB). +1 KiB gzip
+  // and raw for the Bluesky video poster in post media (measured 400.2 / 1255.6).
+  '/[actor]/followers': { gzipBytes: kib(401), rawBytes: kib(1256) },
+  '/[actor]/following': { gzipBytes: kib(401), rawBytes: kib(1256) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 

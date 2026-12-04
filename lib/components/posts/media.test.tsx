@@ -6,7 +6,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
-import { Attachment } from '@/lib/types/domain/attachment'
+import {
+  Attachment,
+  BLUESKY_VIDEO_MEDIA_TYPE
+} from '@/lib/types/domain/attachment'
 
 import { Media } from './media'
 
@@ -56,6 +59,24 @@ describe('Media', () => {
     createdAt: 1000,
     updatedAt: 1000
   }
+
+  it("shows a Bluesky video's poster picture and never plays its playlist", () => {
+    const { container } = render(
+      <Media
+        attachment={{
+          ...baseAttachment,
+          mediaType: BLUESKY_VIDEO_MEDIA_TYPE,
+          url: 'https://video.bsky.app/watch/did/cid/playlist.m3u8',
+          thumbnailUrl: 'https://video.bsky.app/watch/did/cid/thumbnail.jpg'
+        }}
+      />
+    )
+    expect(container.querySelector('video')).toBeNull()
+    expect(screen.getByRole('img')).toHaveAttribute(
+      'src',
+      'https://video.bsky.app/watch/did/cid/thumbnail.jpg'
+    )
+  })
 
   it('renders standard image with default center object position', () => {
     render(<Media attachment={baseAttachment} />)

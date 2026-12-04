@@ -18,6 +18,7 @@ import {
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import {
   Attachment,
+  BLUESKY_VIDEO_MEDIA_TYPE,
   isAudibleAttachment,
   isVisualAttachment
 } from '@/lib/types/domain/attachment'
@@ -99,6 +100,10 @@ const getStripItemCornerClass = (_index: number, _total: number) =>
 // beneath it) and survives both.
 const MEDIA_FOCUS_CLASS =
   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring/50'
+// The round control drawn over a media box: the gifv play/pause toggle and the
+// Bluesky video poster's play mark.
+const MEDIA_OVERLAY_BUTTON_CLASS =
+  'z-10 flex size-8 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 backdrop-blur-xs'
 // The visual media row spans the owning feed frame's inner edges, including
 // the area beneath the avatar. The offsets are relative to the row's
 // containing block (the post's text column): 4.25rem is the 40px avatar plus
@@ -286,7 +291,10 @@ const AnimationCard: FC<AnimationCardProps> = ({
         type="button"
         onClick={togglePlay}
         aria-label={isPlaying ? 'Pause animation' : 'Play animation'}
-        className="absolute bottom-2 left-2 z-10 flex size-8 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 backdrop-blur-xs"
+        className={cn(
+          'absolute bottom-2 left-2 cursor-pointer',
+          MEDIA_OVERLAY_BUTTON_CLASS
+        )}
       >
         {isPlaying ? (
           <Pause className="size-4 fill-current" aria-hidden="true" />
@@ -295,6 +303,71 @@ const AnimationCard: FC<AnimationCardProps> = ({
         )}
       </button>
     </div>
+  )
+}
+
+// A Bluesky video's poster: the thumbnail in the same box a picture gets, with
+// a play mark that opens the post on Bluesky. It is a link, never the in-app
+// media viewer, and it never creates a `<video>`.
+const isBlueskyVideoPoster = (attachment: Attachment, status: Status) =>
+  status.network === 'bluesky' &&
+  attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE &&
+  Boolean(attachment.thumbnailUrl)
+
+interface BlueskyVideoPosterProps {
+  attachment: Attachment
+  href: string
+  className?: string
+  style?: CSSProperties
+  mediaClassName?: string
+  loading?: 'lazy' | 'eager'
+  revealImmediately?: boolean
+}
+
+const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
+  attachment,
+  href,
+  className,
+  style,
+  mediaClassName,
+  loading,
+  revealImmediately
+}) => {
+  const alt = attachment.name?.trim()
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={
+        alt ? `Play video on Bluesky: ${alt}` : 'Play video on Bluesky'
+      }
+      className={cn(
+        MEDIA_BOX_CLASS,
+        // The box's zoom cursor belongs to the viewer; this is a link.
+        'cursor-pointer!',
+        MEDIA_FOCUS_CLASS,
+        className
+      )}
+      style={style}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <Media
+        className={mediaClassName}
+        attachment={attachment}
+        loading={loading}
+        revealImmediately={revealImmediately}
+      />
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2',
+          MEDIA_OVERLAY_BUTTON_CLASS
+        )}
+      >
+        <Play className="size-4 fill-current ml-0.5" aria-hidden="true" />
+      </span>
+    </a>
   )
 }
 
@@ -440,6 +513,15 @@ export const Attachments: FC<Props> = ({
               style={{ aspectRatio, width: `min(100%, ${width}px)` }}
               mediaClassName="h-full w-full object-contain rounded-none"
             />
+          ) : isBlueskyVideoPoster(attachment, status) ? (
+            <BlueskyVideoPoster
+              attachment={attachment}
+              href={status.url}
+              className="rounded-none"
+              style={{ aspectRatio, width: `min(100%, ${width}px)` }}
+              mediaClassName="h-full w-full object-cover rounded-none"
+              revealImmediately={attachment.id === prioritizedId}
+            />
           ) : (
             <button
               type="button"
@@ -535,6 +617,23 @@ export const Attachments: FC<Props> = ({
                           cornerClass
                         )}
                         loading="lazy"
+                      />
+                    ) : isBlueskyVideoPoster(attachment, status) ? (
+                      <BlueskyVideoPoster
+                        attachment={attachment}
+                        href={status.url}
+                        className={cn(
+                          'h-[240px] w-full flex-none',
+                          cornerClass
+                        )}
+                        style={{ scrollSnapAlign: 'start' }}
+                        mediaClassName={cn(
+                          'h-full w-full object-cover',
+                          cornerClass
+                        )}
+                        loading={
+                          attachment.id === prioritizedId ? 'eager' : 'lazy'
+                        }
                       />
                     ) : (
                       <button

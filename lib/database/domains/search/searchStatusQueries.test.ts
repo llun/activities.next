@@ -658,6 +658,7 @@ describe('status search queries', () => {
 
         const imagePost = await makePost('image', 70)
         const videoPost = await makePost('video', 60)
+        const blueskyVideoPost = await makePost('bluesky-video', 55)
         const audioPost = await makePost('audio', 50)
         const docPost = await makePost('doc', 45)
         const pollPost = await makePost('poll', 40, 'Poll')
@@ -667,6 +668,12 @@ describe('status search queries', () => {
 
         await attach(imagePost, 'photo', 'IMAGE/JPEG')
         await attach(videoPost, 'clip', 'video/mp4')
+        // A Bluesky video is stored as its HLS playlist.
+        await attach(
+          blueskyVideoPost,
+          'bluesky-clip',
+          'application/vnd.apple.mpegurl'
+        )
         await attach(audioPost, 'track', 'audio/mpeg')
         await attach(docPost, 'pdf', 'application/pdf')
 
@@ -716,13 +723,13 @@ describe('status search queries', () => {
         ).resolves.toEqual([imagePost])
         await expect(
           search({ q: 'has:video', currentActorId: viewer })
-        ).resolves.toEqual([videoPost])
+        ).resolves.toEqual([videoPost, blueskyVideoPost])
         await expect(
           search({ q: 'has:audio', currentActorId: viewer })
         ).resolves.toEqual([audioPost])
         await expect(
           search({ q: 'has:media', currentActorId: viewer })
-        ).resolves.toEqual([imagePost, videoPost, audioPost])
+        ).resolves.toEqual([imagePost, videoPost, blueskyVideoPost, audioPost])
         await expect(
           search({ q: 'has:poll', currentActorId: viewer })
         ).resolves.toEqual([pollPost])

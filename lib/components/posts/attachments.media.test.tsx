@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 
 import { Attachments } from './attachments'
 import {
@@ -38,6 +39,119 @@ describe('Attachments', () => {
       expect(audioElement).toBeInTheDocument()
       expect(screen.queryByRole('group')).not.toBeInTheDocument()
       expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Bluesky video posters', () => {
+    const poster = () =>
+      buildAttachment({
+        mediaType: BLUESKY_VIDEO_MEDIA_TYPE,
+        url: 'https://video.bsky.app/watch/x/playlist.m3u8',
+        thumbnailUrl: 'https://video.bsky.app/watch/x/thumbnail.jpg',
+        width: 16,
+        height: 9,
+        name: 'A clip'
+      })
+
+    const blueskyStatus = (
+      attachments: ReturnType<typeof buildAttachment>[]
+    ) => ({
+      ...buildNoteStatus(attachments),
+      network: 'bluesky' as const,
+      url: 'https://bsky.app/profile/did:plc:abc/post/3kpost'
+    })
+
+    it('renders the thumbnail as a link with a play mark, never a video', () => {
+      const onMediaSelected = vi.fn()
+      const { container } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={onMediaSelected}
+        />
+      )
+
+      const link = screen.getByRole('link', {
+        name: 'Play video on Bluesky: A clip'
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        'https://bsky.app/profile/did:plc:abc/post/3kpost'
+      )
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(link.querySelector('img')).toHaveAttribute(
+        'src',
+        'https://video.bsky.app/watch/x/thumbnail.jpg'
+      )
+      expect(link.querySelector('svg')).not.toBeNull()
+      expect(container.querySelector('video')).toBeNull()
+
+      // The poster is a link, not the in-app media viewer.
+      fireEvent.click(link)
+      expect(onMediaSelected).not.toHaveBeenCalled()
+    })
+
+    it('renders each poster in a strip as its own link', () => {
+      render(
+        <Attachments
+          status={blueskyStatus([
+            buildAttachment({ ...poster(), id: 'video-1' }),
+            buildAttachment({ ...poster(), id: 'video-2' })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      const links = screen.getAllByRole('link', {
+        name: 'Play video on Bluesky: A clip'
+      })
+      expect(links).toHaveLength(2)
+      for (const link of links) {
+        expect(link).toHaveAttribute(
+          'href',
+          'https://bsky.app/profile/did:plc:abc/post/3kpost'
+        )
+      }
+    })
+
+    it('names the link without alt text', () => {
+      render(
+        <Attachments
+          status={blueskyStatus([buildAttachment({ ...poster(), name: '' })])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky' })
+      ).toBeInTheDocument()
+    })
+
+    it('still plays an ordinary video and toggles a gifv', () => {
+      const { container } = render(
+        <Attachments
+          status={buildNoteStatus([
+            buildAttachment({
+              mediaType: 'video/mp4',
+              width: 800,
+              height: 600
+            }),
+            buildAttachment({
+              mediaType: 'video/mp4',
+              playbackType: 'gifv',
+              width: 800,
+              height: 600
+            })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+
+      const videos = Array.from(container.querySelectorAll('video'))
+      expect(videos).toHaveLength(2)
+      expect(videos[0]).toHaveAttribute('controls')
+      expect(videos[1]).not.toHaveAttribute('controls')
+      expect(
+        screen.getByRole('button', { name: /(Play|Pause) animation/ })
+      ).toBeInTheDocument()
     })
   })
 

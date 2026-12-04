@@ -17,6 +17,7 @@ import type {
   UpsertBlueskyPostParams
 } from '@/lib/database/domains/bluesky/types'
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
+import { getAttachments } from '@/lib/database/domains/media/queries'
 import { createAttachment } from '@/lib/database/domains/media/writes'
 import { getPdsRecord } from '@/lib/database/domains/pds/queries'
 import { createQueueJob } from '@/lib/database/domains/queueJob/queries'
@@ -280,10 +281,15 @@ export const lockBlueskyRecord = (trx: Db, uri: string) =>
   )
 
 // Rewrites a stored post in place from a newer version of its record (an app
-// rewrote it): its text, media, content warning and cid. Under the URI's lock
-// it writes only a version that is the record a repo hosted here holds now
-// (an older view must not overwrite a newer one), and nothing when the copy
-// was removed meanwhile, so it never stores one.
+// rewrote it): its text, media, content warning and cid, and appends the
+// previous version to `status_history` so the post reads as edited. Under the
+// URI's lock it writes only a version that is the record a repo hosted here
+// holds now, or (for any other post) a view whose `editedAt` is newer than the
+// stored version's time (`statuses.updatedAt`: its `editedAt`, else its
+// createdAt), and never the version already stored. Both are checked inside
+// the lock, so two concurrent syncs write one revision and an older view
+// never overwrites a newer one. Nothing is written when the copy was removed
+// meanwhile, so it never stores one.
 // shortcut: the reply and createdAt stay as first stored, add them if an app
 // ever rewrites those.
 const refreshBlueskyPost = async (
@@ -293,10 +299,18 @@ const refreshBlueskyPost = async (
     cid,
     text,
     attachments,
-    sensitive
+    sensitive,
+    editedAt,
+    refresh
   }: Pick<
     UpsertBlueskyPostParams,
-    'uri' | 'cid' | 'text' | 'attachments' | 'sensitive'
+    | 'uri'
+    | 'cid'
+    | 'text'
+    | 'attachments'
+    | 'sensitive'
+    | 'editedAt'
+    | 'refresh'
   >
 ) => {
   const searchStatus = await inTransaction(db, async (trx) => {
@@ -304,7 +318,6 @@ const refreshBlueskyPost = async (
     if (await isBlueskyRecordTombstoned(trx, { uri })) return null
     const at = parseAtUri(uri)
     const record = at ? await getPdsRecord(trx, at) : null
-    if (record?.cid !== cid) return null
     const row = await trx
       .selectFrom('bluesky_records')
       .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
@@ -313,22 +326,66 @@ const refreshBlueskyPost = async (
         'statuses.actorId',
         'statuses.type',
         'statuses.content',
-        'statuses.createdAt'
+        'statuses.createdAt',
+        'statuses.updatedAt',
+        'bluesky_records.cid'
       ])
       .where('bluesky_records.uri', '=', uri)
       .executeTakeFirst()
-    // A row with no author is not a stored copy this server wrote.
-    if (!row?.actorId) return null
+    // A row with no author is not a stored copy this server wrote, and a
+    // concurrent refresh may have stored this version already.
+    if (!row?.actorId || row.cid === cid) return null
+    // A hosted post keeps today's rule: only the record the repo holds now.
+    // Any other post is rewritten only by a newer edit; a view without one
+    // never rewrites it.
+    if (record) {
+      if (!refresh || record.cid !== cid) return null
+    } else {
+      if (
+        editedAt === undefined ||
+        (row.updatedAt && editedAt <= getCompatibleTime(row.updatedAt))
+      ) {
+        return null
+      }
+    }
     const { id, actorId } = row
     const createdAt = row.createdAt ?? Date.now()
+    // A hosted post's edit time is when this server noticed it; any other
+    // post's is the AppView's `editedAt`.
+    const editTime = record ? Date.now() : (editedAt as number)
+    const previousContent = getCompatibleJSON<Record<string, unknown>>(
+      row.content ?? {}
+    )
     const content = JSON.stringify({
-      ...getCompatibleJSON<Record<string, unknown>>(row.content ?? {}),
+      ...previousContent,
       text,
       sensitive
     })
     await trx
+      .insertInto('status_history')
+      .values({
+        statusId: id,
+        // The exact previousData shape updateNote writes.
+        data: JSON.stringify({
+          text:
+            typeof previousContent.text === 'string'
+              ? previousContent.text
+              : '',
+          summary:
+            typeof previousContent.summary === 'string'
+              ? previousContent.summary
+              : null,
+          sensitive: previousContent.sensitive === true,
+          attachments: await getAttachments(trx, { statusId: id }),
+          pollOptions: null
+        }),
+        createdAt: new Date(createdAt),
+        updatedAt: new Date(editTime)
+      })
+      .execute()
+    await trx
       .updateTable('statuses')
-      .set({ content, updatedAt: new Date() })
+      .set({ content, updatedAt: new Date(editTime) })
       .where('id', '=', id)
       .execute()
     await trx
@@ -376,6 +433,7 @@ export const upsertBlueskyPost = async (
     replyToStatusId,
     attachments,
     sensitive = false,
+    editedAt,
     refresh = false
   }: UpsertBlueskyPostParams
 ): Promise<{ statusId: string; created: boolean } | null> => {
@@ -390,8 +448,16 @@ export const upsertBlueskyPost = async (
       .where('id', '=', stored.statusId)
       .executeTakeFirst()
     if (status) {
-      if (refresh && stored.cid !== cid) {
-        await refreshBlueskyPost(db, { uri, cid, text, attachments, sensitive })
+      if (stored.cid !== cid && (refresh || editedAt !== undefined)) {
+        await refreshBlueskyPost(db, {
+          uri,
+          cid,
+          text,
+          attachments,
+          sensitive,
+          editedAt,
+          refresh
+        })
       }
       return { statusId: stored.statusId, created: false }
     }
@@ -424,7 +490,12 @@ export const upsertBlueskyPost = async (
       })
       await trx
         .updateTable('statuses')
-        .set({ network: BLUESKY_NETWORK })
+        // The stored version's time, which a later edit must be newer than
+        // (refreshBlueskyPost), not when it was stored here.
+        .set({
+          network: BLUESKY_NETWORK,
+          updatedAt: new Date(editedAt ?? createdAt)
+        })
         .where('id', '=', statusId)
         .execute()
       await trx
