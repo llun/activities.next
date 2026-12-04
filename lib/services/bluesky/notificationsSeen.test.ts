@@ -26,6 +26,8 @@ const profileView = (name: string) => ({
 
 describe('markBlueskyNotificationsSeen', () => {
   const testDb = createTestDatabase()
+  // A post whose stored status is not the id its uri would give (a copy).
+  const recordStatusIds = new Map<string, string>()
   const { database } = testDb
   let actor: Actor
   const get = vi.fn()
@@ -80,6 +82,21 @@ describe('markBlueskyNotificationsSeen', () => {
     post.mockReset()
     vi.mocked(getBlueskyAgent).mockReset()
     vi.mocked(getBlueskyAgent).mockResolvedValue(agent)
+    // Every post the items name is stored, as the sync would have done.
+    recordStatusIds.clear()
+    vi.spyOn(database, 'getBlueskyRecordByUri').mockImplementation(
+      async ({ uri }) => {
+        const match = uri.match(/^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/(.+)$/)
+        if (!match) return null
+        return {
+          statusId:
+            recordStatusIds.get(uri) ?? blueskyPostId(match[1], match[2]),
+          uri,
+          cid: 'bafy',
+          createdAt: 0
+        }
+      }
+    )
     await testDb.db
       .deleteFrom('notifications')
       .where('actorId', '=', actor.id)
@@ -151,6 +168,61 @@ describe('markBlueskyNotificationsSeen', () => {
     expect(post).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
       seenAt: new Date(t2).toISOString()
+    })
+  })
+
+  it("matches a post by its stored record's status, and skips a post that is not stored", async () => {
+    const t1 = Date.parse('2026-05-03T00:01:00.000Z')
+    const t2 = Date.parse('2026-05-03T00:02:00.000Z')
+    const copyUri = `at://${USER_DID}/app.bsky.feed.post/copy`
+    recordStatusIds.set(
+      copyUri,
+      `https://${TEST_DOMAIN}/users/reader/statuses/copy`
+    )
+
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: `https://${TEST_DOMAIN}/users/reader/statuses/copy`
+    })
+    await database.markNotificationsRead({ notificationIds: [like.id] })
+    vi.mocked(database.getBlueskyRecordByUri).mockImplementation(
+      async ({ uri }) =>
+        uri === copyUri
+          ? {
+              statusId: recordStatusIds.get(copyUri) as string,
+              uri,
+              cid: 'bafy',
+              createdAt: 0
+            }
+          : null
+    )
+
+    get.mockResolvedValue({
+      seenAt: new Date(t1 - 60_000).toISOString(),
+      notifications: [
+        // Not stored here: no notification can be about it.
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l9`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/gone`,
+          indexedAt: new Date(t2).toISOString()
+        },
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: copyUri,
+          indexedAt: new Date(t1).toISOString()
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: new Date(t1).toISOString()
     })
   })
 
