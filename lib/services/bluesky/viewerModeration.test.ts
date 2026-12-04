@@ -1,4 +1,7 @@
-import type { BlueskyAgent } from '@/lib/services/bluesky/agent'
+import {
+  type BlueskyAgent,
+  BlueskyRequestError
+} from '@/lib/services/bluesky/agent'
 import {
   type BlueskyMutedWord,
   isBlueskyPostHiddenForViewer,
@@ -7,6 +10,7 @@ import {
   readBlueskyModerationPrefs,
   readBlueskyViewerPosts
 } from '@/lib/services/bluesky/viewerModeration'
+import { logger } from '@/lib/utils/logger'
 
 const VIEWER_DID = `did:plc:${'v'.repeat(24)}`
 const AUTHOR_DID = `did:plc:${'a'.repeat(24)}`
@@ -549,6 +553,39 @@ describe('readBlueskyModerationPrefs', () => {
         uploadBlob: vi.fn()
       } as never)
     ).resolves.toBeNull()
+  })
+
+  it('logs request errors whole and other errors by class only', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    try {
+      const requestError = new BlueskyRequestError(
+        'app.bsky.actor.getPreferences',
+        502,
+        'UpstreamFailure'
+      )
+      const get = vi
+        .fn()
+        .mockRejectedValueOnce(requestError)
+        .mockRejectedValueOnce(
+          new SyntaxError('Unexpected token "{"value":"secret-word"" in JSON')
+        )
+      const agent = {
+        did: VIEWER_DID,
+        pdsUrl: 'https://pds.example.net/',
+        get,
+        post: vi.fn(),
+        uploadBlob: vi.fn()
+      } as never
+      await readBlueskyModerationPrefs(agent)
+      await readBlueskyModerationPrefs(agent)
+      expect(warn.mock.calls[0][0]).toMatchObject({ err: requestError })
+      expect(warn.mock.calls[1][0]).toMatchObject({
+        err: { message: 'SyntaxError' }
+      })
+      expect(JSON.stringify(warn.mock.calls[1][0])).not.toContain('secret')
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

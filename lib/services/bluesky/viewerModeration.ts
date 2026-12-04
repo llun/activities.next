@@ -4,10 +4,13 @@ import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/type
 import type { Database } from '@/lib/database/types'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
-import type { BlueskyAgent } from './agent'
+import {
+  type BlueskyAgent,
+  BlueskyRequestError,
+  BlueskyUnexpectedAnswerError
+} from './agent'
 import { optionalString, parseAtUri } from './records'
 
 export const BLUESKY_VIEWER_READ_TIMEOUT_MS = 3_000
@@ -56,6 +59,14 @@ export type BlueskyModerationPrefs = {
   mutedWords: BlueskyMutedWord[]
 }
 
+// Any other error (a JSON.parse of a 2xx body) can quote the answer, the viewer's preferences: log its class only.
+const loggableReadError = (error: unknown) =>
+  error instanceof BlueskyRequestError ||
+  error instanceof BlueskyUnexpectedAnswerError ||
+  (error instanceof Error && error.name === 'TimeoutError')
+    ? error
+    : new Error(error instanceof Error ? error.name : 'Unknown error')
+
 const boundedRead = async <T>(
   read: () => Promise<T>,
   message: string,
@@ -66,12 +77,17 @@ const boundedRead = async <T>(
     return await Promise.race([
       read(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Timeout')), timeoutMs)
+        timer = setTimeout(
+          () =>
+            reject(
+              Object.assign(new Error('Timeout'), { name: 'TimeoutError' })
+            ),
+          timeoutMs
+        )
       })
     ])
   } catch (error) {
-    // Safe to log: request errors carry only the nsid, status and the PDS's error text, never the preferences or posts.
-    logger.warn({ message, err: toLoggableError(error) })
+    logger.warn({ message, err: loggableReadError(error) })
     return null
   } finally {
     clearTimeout(timer)
@@ -176,7 +192,7 @@ export const readBlueskyViewerPosts = (
           uris: batch
         })
         if (!isRecord(answer) || !Array.isArray(answer.posts)) {
-          throw new Error('Unexpected getPosts answer')
+          throw new BlueskyUnexpectedAnswerError('app.bsky.feed.getPosts')
         }
         for (const post of answer.posts) {
           if (
