@@ -1,3 +1,4 @@
+import { JoseKey, type Jwk } from '@atproto/oauth-client-node'
 import { resolveTxt } from 'node:dns/promises'
 
 import { getConfig } from '@/lib/config'
@@ -1117,6 +1118,13 @@ describe('Bluesky account service', () => {
   })
 
   describe('unlinkBluesky', () => {
+    let testDpopJwk: Jwk
+
+    beforeAll(async () => {
+      const key = await JoseKey.generate(['ES256'])
+      testDpopJwk = key.privateJwk!
+    })
+
     const linkAlice = (
       authType: 'oauth' | 'app_password' | 'hosted',
       did = DID
@@ -1130,6 +1138,29 @@ describe('Bluesky account service', () => {
         domainHandle: true
       })
 
+    const makeOAuthStoredSession = ({
+      accessToken = 'oauth-access',
+      refreshToken = 'oauth-refresh'
+    }: {
+      accessToken?: string
+      refreshToken?: string
+    } = {}) => ({
+      type: 'oauth' as const,
+      session: {
+        dpopJwk: testDpopJwk,
+        authMethod: { method: 'private_key_jwt' as const, kid: 'k1' },
+        tokenSet: {
+          iss: 'https://bsky.social',
+          sub: DID,
+          aud: PDS,
+          scope: 'atproto transition:generic',
+          token_type: 'DPoP' as const,
+          access_token: accessToken,
+          ...(refreshToken ? { refresh_token: refreshToken } : {})
+        }
+      }
+    })
+
     const mockOAuthSession = (
       request: ReturnType<typeof vi.fn>,
       {
@@ -1140,39 +1171,129 @@ describe('Bluesky account service', () => {
         revoke?: ReturnType<typeof vi.fn>
       } = {}
     ) => {
-      vi.mocked(readStoredBlueskySession).mockResolvedValue({
-        type: 'oauth',
-        session: {
-          tokenSet: {
-            access_token: 'oauth-access',
-            ...(refreshToken ? { refresh_token: refreshToken } : {})
-          }
-        }
-      } as never)
-      const restore = vi.fn().mockResolvedValue({ server: { request } })
-      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
-        Promise.resolve({ restore, revoke }) as never
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        makeOAuthStoredSession({ refreshToken }) as never
       )
-      return { restore, revoke }
+      const usingLock = vi.fn(
+        async (_name: string, fn: () => Promise<unknown>) => fn()
+      )
+      const fromIssuer = vi.fn().mockResolvedValue({ request })
+      const restore = vi.fn()
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({
+          runtime: { usingLock },
+          serverFactory: { fromIssuer },
+          restore,
+          revoke
+        }) as never
+      )
+      return { usingLock, fromIssuer, restore, revoke }
     }
 
     it('revokes the OAuth session at Bluesky, then deletes locally', async () => {
       const request = vi.fn().mockResolvedValue(undefined)
-      const { restore, revoke } = mockOAuthSession(request)
+      const { usingLock, fromIssuer, restore, revoke } =
+        mockOAuthSession(request)
       await linkAlice('oauth')
 
       await unlinkBluesky(database, actor('actor-a'))
 
-      expect(restore).toHaveBeenCalledWith(DID, false)
+      expect(usingLock).toHaveBeenCalledWith(
+        `@atproto-oauth-client-${DID}`,
+        expect.any(Function)
+      )
+      expect(fromIssuer).toHaveBeenCalledWith(
+        'https://bsky.social',
+        { method: 'private_key_jwt', kid: 'k1' },
+        expect.anything(),
+        { allowStale: true, signal: expect.any(AbortSignal) }
+      )
       expect(request).toHaveBeenNthCalledWith(1, 'revocation', {
-        token: 'oauth-access',
-        token_type_hint: 'access_token'
-      })
-      expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
         token: 'oauth-refresh',
         token_type_hint: 'refresh_token'
       })
+      expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
+        token: 'oauth-access',
+        token_type_hint: 'access_token'
+      })
+      expect(restore).not.toHaveBeenCalled()
       expect(revoke).not.toHaveBeenCalled()
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+    })
+
+    it('revokes the refreshed OAuth tokens read inside the refresh lock', async () => {
+      const request = vi.fn().mockResolvedValue(undefined)
+      const { usingLock } = mockOAuthSession(request)
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(
+          makeOAuthStoredSession({
+            accessToken: 'stale-access',
+            refreshToken: 'stale-refresh'
+          }) as never
+        )
+        .mockResolvedValueOnce(
+          makeOAuthStoredSession({
+            accessToken: 'fresh-access',
+            refreshToken: 'fresh-refresh'
+          }) as never
+        )
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(usingLock).toHaveBeenCalledWith(
+        `@atproto-oauth-client-${DID}`,
+        expect.any(Function)
+      )
+      expect(request).toHaveBeenNthCalledWith(1, 'revocation', {
+        token: 'fresh-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
+        token: 'fresh-access',
+        token_type_hint: 'access_token'
+      })
+    })
+
+    it('still revokes the access token when revoking the refresh token fails, and logs each failure with tokenType', async () => {
+      const request = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('refresh revocation failed'))
+        .mockRejectedValueOnce(new Error('access revocation failed'))
+      mockOAuthSession(request)
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(request).toHaveBeenNthCalledWith(1, 'revocation', {
+        token: 'oauth-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
+        token: 'oauth-access',
+        token_type_hint: 'access_token'
+      })
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: DID,
+          tokenType: 'refresh_token',
+          err: expect.objectContaining({ message: 'refresh revocation failed' })
+        })
+      )
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: DID,
+          tokenType: 'access_token',
+          err: expect.objectContaining({ message: 'access revocation failed' })
+        })
+      )
+      for (const [entry] of vi.mocked(logger.warn).mock.calls) {
+        const serialized = JSON.stringify(entry)
+        expect(serialized).not.toContain('oauth-refresh')
+        expect(serialized).not.toContain('oauth-access')
+      }
       expect(
         await database.getBlueskyAccount({ actorId: 'actor-a' })
       ).toBeNull()
@@ -1446,6 +1567,97 @@ describe('Bluesky account service', () => {
       expect(
         await database.getBlueskyAccount({ actorId: 'actor-a' })
       ).toMatchObject({ did: DID, authType: 'hosted' })
+    })
+
+    it('reads a real stored app-password session from the DB before deleting locally', async () => {
+      const actualClient = await vi.importActual<
+        typeof import('@/lib/services/bluesky/client')
+      >('@/lib/services/bluesky/client')
+      vi.mocked(getConfig).mockReturnValue({
+        host: 'social.example',
+        secretPhase: 'test-secret-phase',
+        bluesky: { oauthPrivateKeys: [] }
+      } as never)
+      vi.mocked(readStoredBlueskySession).mockImplementation((...args) =>
+        actualClient.readStoredBlueskySession(...args)
+      )
+      try {
+        await linkAlice('app_password')
+        await actualClient.writeStoredBlueskySession(database, DID, {
+          type: 'app_password',
+          accessJwt: APP_PASSWORD_JWT,
+          refreshJwt: 'real-stored-refresh'
+        })
+
+        await unlinkBluesky(database, actor('actor-a'))
+
+        expect(safeRemoteFetch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            url: 'https://pds.example.net/xrpc/com.atproto.server.deleteSession',
+            method: 'POST',
+            headers: { Authorization: 'Bearer real-stored-refresh' }
+          })
+        )
+        expect(
+          await database.getBlueskyAccount({ actorId: 'actor-a' })
+        ).toBeNull()
+        expect(await database.getBlueskySession({ did: DID })).toBeNull()
+      } finally {
+        vi.mocked(readStoredBlueskySession).mockReset()
+      }
+    })
+
+    it('reads a real stored OAuth session from the DB before deleting locally', async () => {
+      const actualClient = await vi.importActual<
+        typeof import('@/lib/services/bluesky/client')
+      >('@/lib/services/bluesky/client')
+      vi.mocked(getConfig).mockReturnValue({
+        host: 'social.example',
+        secretPhase: 'test-secret-phase',
+        bluesky: { oauthPrivateKeys: [] }
+      } as never)
+      const request = vi.fn().mockResolvedValue(undefined)
+      const fromIssuer = vi.fn().mockResolvedValue({ request })
+      const usingLock = vi.fn(
+        async (_name: string, fn: () => Promise<unknown>) => fn()
+      )
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({
+          runtime: { usingLock },
+          serverFactory: { fromIssuer }
+        }) as never
+      )
+      vi.mocked(readStoredBlueskySession).mockImplementation((...args) =>
+        actualClient.readStoredBlueskySession(...args)
+      )
+      try {
+        await linkAlice('oauth')
+        await actualClient.writeStoredBlueskySession(
+          database,
+          DID,
+          makeOAuthStoredSession({
+            accessToken: 'real-oauth-access',
+            refreshToken: 'real-oauth-refresh'
+          }) as never
+        )
+
+        await unlinkBluesky(database, actor('actor-a'))
+
+        expect(request).toHaveBeenNthCalledWith(1, 'revocation', {
+          token: 'real-oauth-refresh',
+          token_type_hint: 'refresh_token'
+        })
+        expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
+          token: 'real-oauth-access',
+          token_type_hint: 'access_token'
+        })
+        expect(
+          await database.getBlueskyAccount({ actorId: 'actor-a' })
+        ).toBeNull()
+        expect(await database.getBlueskySession({ did: DID })).toBeNull()
+      } finally {
+        vi.mocked(readStoredBlueskySession).mockReset()
+      }
     })
   })
 })

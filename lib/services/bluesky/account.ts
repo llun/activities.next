@@ -1,4 +1,5 @@
 import {
+  JoseKey,
   OAuthResolverError,
   extractPdsUrl,
   isAtprotoDid
@@ -575,10 +576,15 @@ export const linkBlueskyAppPassword = async (
 // Best-effort: a slow or failing revoke must never block or fail the unlink.
 const REVOKE_TIMEOUT_MS = 5_000
 
-const logRevokeFailure = (did: string, error: unknown) =>
+const logRevokeFailure = (
+  did: string,
+  error: unknown,
+  tokenType?: 'refresh_token' | 'access_token'
+) =>
   logger.warn({
     message: 'Bluesky unlink could not end the session at Bluesky',
     did,
+    ...(tokenType ? { tokenType } : {}),
     err: toLoggableError(error)
   })
 
@@ -610,9 +616,10 @@ const withDeadline = async <T>(
 }
 
 // Ends this server's session at Bluesky without touching the stored session:
-// the OAuth grant is revoked through the session's server agent (an HTTP call
-// only), an app-password link deletes the session its refresh token names.
-// A missing session, or one being moved out, is nothing to revoke.
+// the OAuth grant is revoked through a server agent built from `serverFactory`
+// (never `restore`/`revoke`, which can delete the stored session), and an
+// app-password link deletes the session its refresh token names. A missing
+// session, or one being moved out, is nothing to revoke.
 const revokeBlueskyAccess = async (
   database: Database,
   actor: Actor,
@@ -636,23 +643,46 @@ const revokeBlueskyAccess = async (
     }
     return
   }
-  const client = getBlueskyOAuthClient(
+  const clientPromise = getBlueskyOAuthClient(
     database,
     getServedAuthority(actor.domain) ?? actor.domain
   )
-  if (!client) return
-  const session = await (await client).restore(account.did, false)
+  if (!clientPromise) return
+  const client = await clientPromise
   if (signal.aborted) return
-  const { access_token, refresh_token } = stored.session.tokenSet
-  await session.server.request('revocation', {
-    token: access_token,
-    token_type_hint: 'access_token'
-  })
-  if (refresh_token && !signal.aborted) {
-    await session.server.request('revocation', {
-      token: refresh_token,
-      token_type_hint: 'refresh_token'
-    })
+  // Re-read under the client's refresh lock so a concurrent token refresh
+  // finishes first and we revoke the tokens it wrote.
+  const fresh = await client.runtime.usingLock(
+    `@atproto-oauth-client-${account.did}`,
+    () => readStoredBlueskySession(database, account.did)
+  )
+  if (signal.aborted || !fresh || fresh.type !== 'oauth') return
+  const { tokenSet, authMethod, dpopJwk } = fresh.session
+  const dpopKey = await JoseKey.fromJWK(dpopJwk)
+  if (signal.aborted) return
+  const server = await client.serverFactory.fromIssuer(
+    tokenSet.iss,
+    authMethod,
+    dpopKey,
+    { allowStale: true, signal }
+  )
+  const tokens: Array<['refresh_token' | 'access_token', string]> = []
+  if (tokenSet.refresh_token) {
+    tokens.push(['refresh_token', tokenSet.refresh_token])
+  }
+  if (tokenSet.access_token) {
+    tokens.push(['access_token', tokenSet.access_token])
+  }
+  for (const [tokenType, token] of tokens) {
+    if (signal.aborted) return
+    try {
+      await server.request('revocation', {
+        token,
+        token_type_hint: tokenType
+      })
+    } catch (error) {
+      logRevokeFailure(account.did, error, tokenType)
+    }
   }
 }
 

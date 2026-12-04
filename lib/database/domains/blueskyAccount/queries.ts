@@ -468,20 +468,22 @@ export const deleteBlueskyAccount = async (
     const actorId = await getBlueskyOwnerActorId(trx, {
       actorId: actingActorId
     })
-    const row = await trx
-      .selectFrom('bluesky_accounts')
-      .select(['did', 'authType'])
+    let query = trx
+      .deleteFrom('bluesky_accounts')
       .where('actorId', '=', actorId)
-      .executeTakeFirst()
-    const matches =
-      row !== undefined &&
-      (hostedDid === undefined ||
-        (row.authType === 'hosted' && row.did === hostedDid)) &&
-      (did === undefined || (row.did === did && row.authType !== 'hosted'))
-    if (matches) {
+    if (hostedDid !== undefined) {
+      query = query
+        .where('authType', '=', 'hosted')
+        .where('did', '=', hostedDid)
+    }
+    if (did !== undefined) {
+      query = query.where('did', '=', did).where('authType', '!=', 'hosted')
+    }
+    const deleted = await query.returning('did').executeTakeFirst()
+    if (deleted) {
       await trx
         .deleteFrom('bluesky_sessions')
-        .where('did', '=', row.did)
+        .where('did', '=', deleted.did)
         .execute()
       await trx
         .deleteFrom('bluesky_follows')
@@ -489,10 +491,6 @@ export const deleteBlueskyAccount = async (
         .execute()
       await trx
         .deleteFrom('bluesky_interactions')
-        .where('actorId', '=', actorId)
-        .execute()
-      await trx
-        .deleteFrom('bluesky_accounts')
         .where('actorId', '=', actorId)
         .execute()
     }
@@ -503,7 +501,7 @@ export const deleteBlueskyAccount = async (
         apActorId: actingActorId
       })
     }
-    return matches
+    return deleted !== undefined
   })
 
 export const getBlueskySession = async (
