@@ -1,0 +1,25 @@
+lib/services/statuses/getStatusContext.blueskyPair.test.ts
+  s_3c5ce75a7f4f0b::t_739a12b605bd79 260-281
+  s_3c5ce75a7f4f0b::t_041fddc1228147 19
+lib/services/bluesky/viewerModeration.ts
+  s_3c5ce75a7f4f0b::t_041fddc1228147 62,66-73
+  s_3c5ce75a7f4f0b::t_be2506982bce23 95
+lib/services/bluesky/viewerModeration.test.ts
+  s_3c5ce75a7f4f0b::t_041fddc1228147 558,564-565,582-586,590-592
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce4d2fd761feb7a81d31aee333e621f35632552f",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
