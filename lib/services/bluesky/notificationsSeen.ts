@@ -61,11 +61,6 @@ export const markBlueskyNotificationsSeen = async (
         const blueskySeenAt = timeKey(optionalString(response?.seenAt))
         // A seenAt that is there but unreadable must not let it move back.
         if (response?.seenAt != null && !blueskySeenAt) return
-        // Only what the sync has copied here: after the link and up to its
-        // watermark. Anything else has no notification here to be read.
-        const copiedAfter = account.createdAt
-        const copiedUpTo = account.notificationsSeenAt
-        if (copiedUpTo === null) return
         const items = (
           Array.isArray(response?.notifications) ? response.notifications : []
         ).slice(0, PAGE_LIMIT)
@@ -76,7 +71,6 @@ export const markBlueskyNotificationsSeen = async (
           const value = optionalString(item.indexedAt)
           const time = timeKey(value)
           if (!value || !time) continue
-          if (time.ms <= copiedAfter || time.ms > copiedUpTo) continue
           // Already seen on Bluesky, or no newer than one already found.
           if (blueskySeenAt && !isAfter(time, blueskySeenAt)) continue
           if (newest && !isAfter(time, newest.time)) continue
