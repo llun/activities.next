@@ -45,6 +45,11 @@ import {
   storeBlueskyAuthor,
   storeBlueskyPostView
 } from './records'
+import {
+  type BlueskyModerationPrefs,
+  isBlueskyAuthorHidden,
+  isBlueskyPostHiddenForViewer
+} from './viewerModeration'
 
 const PAGE_LIMIT = 50
 const MAX_PAGES = 4
@@ -62,6 +67,7 @@ type NotificationCandidate =
 type UnseenEntry = {
   indexedAt: number
   candidate: NotificationCandidate | null
+  author?: unknown
 }
 
 const isHandledReason = (value: unknown): value is HandledReason =>
@@ -494,7 +500,8 @@ const notificationGivenUp = async (
 export const syncBlueskyNotifications = async (
   database: Database,
   actor: Actor,
-  agent: BlueskyAgent
+  agent: BlueskyAgent,
+  prefs: BlueskyModerationPrefs | null = null
 ): Promise<void> => {
   if (!(await isBlueskyAllowed(database))) return
 
@@ -529,7 +536,10 @@ export const syncBlueskyNotifications = async (
       }
       unseen.push({
         indexedAt,
-        candidate: parseCandidate(item, agent.did)
+        candidate: isBlueskyAuthorHidden(item.author)
+          ? null
+          : parseCandidate(item, agent.did),
+        author: item.author
       })
     }
     cursor = optionalString(response?.cursor)
@@ -592,7 +602,6 @@ export const syncBlueskyNotifications = async (
           : `${candidate.reason}:${candidate.authorDid}:${candidate.postUri}`
       const candidateUri =
         candidate.reason === 'follow' ? candidateKey : candidate.postUri
-
       try {
         if (candidate.reason === 'follow') {
           if (profile) await createFollowNotification(database, actor, profile)
@@ -601,6 +610,13 @@ export const syncBlueskyNotifications = async (
           if (
             profile &&
             post &&
+            (candidate.reason === 'like' ||
+              candidate.reason === 'repost' ||
+              !isBlueskyPostHiddenForViewer(
+                { ...post.view, author: entry.author },
+                prefs,
+                agent.did
+              )) &&
             postMatchesNotification(candidate, post, agent.did)
           ) {
             const sourceActorId = await storeBlueskyAuthor(database, profile, {

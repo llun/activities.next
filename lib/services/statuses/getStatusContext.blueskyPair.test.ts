@@ -1,15 +1,26 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { getBlueskyAgent } from '@/lib/services/bluesky/agent'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import {
+  seedMergedBlueskyProfile,
+  setHostedBlueskyPds,
+  storeMergedBlueskyPost
+} from '@/lib/stub/mergedBlueskyProfile'
 import type { Actor } from '@/lib/types/domain/actor'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
+vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/bluesky/agent')>()),
+  getBlueskyAgent: vi.fn()
+}))
+
 // The post page and the Mastodon context of a fediverse post that has a
 // grouped Bluesky copy: one thread with both networks' replies.
 describe('getStatusContext for a grouped Bluesky pair', () => {
-  const { database, prepare } = createTestDatabase()
+  const { database, db, prepare } = createTestDatabase()
   const MAYA_DID = `did:plc:${'maya'.padEnd(24, 'm')}`
   let maya: Actor
   let noor: Actor
@@ -92,6 +103,185 @@ describe('getStatusContext for a grouped Bluesky pair', () => {
       expect(stored).toMatchObject({ reply: thread.copyId })
     }
   )
+
+  describe('viewer moderation', () => {
+    const get = vi.fn()
+    beforeEach(() => {
+      vi.mocked(getBlueskyAgent).mockResolvedValue({
+        did: MAYA_DID,
+        pdsUrl: 'https://pds.example.net/',
+        get,
+        post: vi.fn(),
+        uploadBlob: vi.fn()
+      })
+    })
+    afterEach(() => {
+      get.mockReset()
+      vi.mocked(getBlueskyAgent).mockReset()
+    })
+
+    it('filters only the linked viewer’s Bluesky replies while preserving fediverse and signed-out visibility', async () => {
+      get.mockImplementation(async (nsid, params) =>
+        nsid === 'app.bsky.actor.getPreferences'
+          ? { preferences: [] }
+          : {
+              posts: params.uris.map((uri: string) => ({
+                uri,
+                author: { viewer: { muted: true } }
+              }))
+            }
+      )
+      const context = (currentActor: Actor | null) =>
+        getStatusContext({ database, statusId: thread.postId, currentActor })
+      expect(shape((await context(maya)).descendants)).toEqual([
+        [thread.fediverseReplyId, thread.postId],
+        [thread.selfReplyId, thread.postId]
+      ])
+      expect(
+        get.mock.calls.filter(
+          ([nsid]) => nsid === 'app.bsky.actor.getPreferences'
+        )
+      ).toHaveLength(1)
+      vi.mocked(getBlueskyAgent).mockClear()
+      expect((await context(noor)).descendants.map((row) => row.id)).toContain(
+        thread.firstBlueskyReplyId
+      )
+      expect(shape((await context(null)).descendants)).toEqual([
+        [thread.fediverseReplyId, thread.postId],
+        [thread.selfReplyId, thread.postId]
+      ])
+      expect(getBlueskyAgent).not.toHaveBeenCalled()
+    })
+
+    it('keeps an opened muted reply and reads nothing for signed-out readers', async () => {
+      const restore = setHostedBlueskyPds({ [TEST_DOMAIN]: true })
+      try {
+        const hosted = await seedMergedBlueskyProfile(database, db, {
+          username: 'moderationhost'
+        })
+        const parent = await storeMergedBlueskyPost(database, {
+          ...hosted,
+          rkey: 'hostedparent',
+          createdAt: Date.now() - 1000
+        })
+        const id = await storeMergedBlueskyPost(database, {
+          ...hosted,
+          rkey: 'hostedreply',
+          createdAt: Date.now(),
+          replyToStatusId: parent
+        })
+        get.mockImplementation(async (nsid, params) =>
+          nsid === 'app.bsky.actor.getPreferences'
+            ? { preferences: [] }
+            : {
+                posts: params.uris.map((uri: string) => ({
+                  uri,
+                  author: { did: hosted.did, viewer: { muted: true } }
+                }))
+              }
+        )
+        expect(
+          (
+            await getStatusContext({
+              database,
+              statusId: id,
+              currentActor: maya
+            })
+          ).status?.id
+        ).toBe(id)
+        get.mockClear()
+        expect(
+          (await getStatusContext({ database, statusId: id })).status?.id
+        ).toBe(id)
+        expect(get).not.toHaveBeenCalled()
+      } finally {
+        restore()
+      }
+    })
+
+    it('marks opened, ancestor and descendant posts once per URI, only in the linked viewer’s response', async () => {
+      const requested: string[] = []
+      get.mockImplementation(async (nsid, params) => {
+        if (nsid === 'app.bsky.actor.getPreferences') return { preferences: [] }
+        requested.push(...params.uris)
+        return {
+          posts: params.uris.map((uri: string) => ({
+            uri,
+            viewer: { replyDisabled: true }
+          }))
+        }
+      })
+      const context = await getStatusContext({
+        database,
+        statusId: thread.selfReplyCopyId,
+        currentActor: maya
+      })
+      expect(context.status).toMatchObject({
+        id: thread.selfReplyCopyId,
+        blueskyReplyDisabled: true
+      })
+      expect(context.ancestors).toMatchObject([
+        { id: thread.copyId, blueskyReplyDisabled: true }
+      ])
+      expect(context.descendants).toMatchObject([
+        { id: thread.replyToSelfCopyId, blueskyReplyDisabled: true }
+      ])
+      expect(requested).toHaveLength(3)
+      expect(
+        await database.getStatus({
+          statusId: thread.selfReplyCopyId,
+          withReplies: false
+        })
+      ).not.toHaveProperty('blueskyReplyDisabled')
+    })
+
+    it('keeps the replies and skips further viewer reads after getPosts fails', async () => {
+      get.mockRejectedValue(new Error('PDS unavailable'))
+      const context = await getStatusContext({
+        database,
+        statusId: thread.copyId,
+        currentActor: maya
+      })
+      expect(context.descendants.map((row) => row.id)).toContain(
+        thread.firstBlueskyReplyId
+      )
+      expect(context.status).not.toHaveProperty('blueskyReplyDisabled')
+      expect(
+        get.mock.calls.filter(([nsid]) => nsid === 'app.bsky.feed.getPosts')
+      ).toHaveLength(1)
+    })
+
+    it('keeps an opened post the viewer hid, as local mutes do', async () => {
+      const uri = `at://${MAYA_DID}/app.bsky.feed.post/ctxq`
+      get.mockImplementation(async (nsid) =>
+        nsid === 'app.bsky.actor.getPreferences'
+          ? {
+              preferences: [
+                { $type: 'app.bsky.actor.defs#hiddenPostsPref', items: [uri] }
+              ]
+            }
+          : { posts: [{ uri }] }
+      )
+      expect(
+        (
+          await getStatusContext({
+            database,
+            statusId: thread.copyId,
+            currentActor: maya
+          })
+        ).status?.id
+      ).toBe(thread.copyId)
+      expect(
+        (
+          await getStatusContext({
+            database,
+            statusId: thread.copyId,
+            currentActor: noor
+          })
+        ).status?.id
+      ).toBe(thread.copyId)
+    })
+  })
 
   it('keeps the walk’s limit across both lists', async () => {
     const context = await getStatusContext({

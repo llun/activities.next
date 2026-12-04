@@ -10,6 +10,9 @@ export const BLUESKY_TOO_LONG_MESSAGE =
 export const BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE =
   'Your reply is on Bluesky. It will show here after the next sync.'
 
+export const BLUESKY_REPLY_DISABLED_MESSAGE =
+  'The author limits who can reply to this post on Bluesky.'
+
 export const BLUESKY_REPLY_QUEUE_DISABLED_REASON =
   'Bluesky replies are posted right away, not queued.'
 

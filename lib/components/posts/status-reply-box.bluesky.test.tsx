@@ -28,6 +28,7 @@ import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
   BLUESKY_CROSSPOST_CUT_MESSAGE,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
+  BLUESKY_REPLY_DISABLED_MESSAGE,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON,
   BLUESKY_TOO_LONG_MESSAGE
@@ -269,55 +270,59 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
   })
 
-  it('does not lock the draft on 409 so the user can edit and press Post again', async () => {
-    vi.mocked(createNote).mockRejectedValueOnce(
-      new ApiRequestError('Another Bluesky reply is already in progress.', 409)
-    )
-
-    render(
-      <InstanceLimitsProvider maxStatusCharacters={500}>
-        <StatusReplyBox
-          profile={viewerProfile}
-          replyStatus={blueskyStatus}
-          isMediaUploadEnabled
-          onCancel={vi.fn()}
-          onPostCreated={vi.fn()}
-        />
-      </InstanceLimitsProvider>
-    )
-
-    const textarea = screen.getByRole('textbox')
-    const postButton = screen.getByRole('button', { name: 'Post' })
-    fireEvent.change(textarea, { target: { value: 'First try' } })
-    fireEvent.click(postButton)
-
-    await waitFor(() => {
-      expect(
-        screen.getByText('Another Bluesky reply is already in progress.')
-      ).toBeInTheDocument()
-    })
-    expect(textarea).not.toHaveAttribute('readonly')
-    expect(postButton).toBeEnabled()
-    expect(
-      screen.queryByText(/Your post is still being sent/i)
-    ).not.toBeInTheDocument()
-
-    vi.mocked(createNote).mockResolvedValueOnce({
-      status: {
-        ...blueskyStatus,
-        id: 'https://bsky.app/profile/did:plc:viewer/post/3kretry409'
-      },
-      attachments: []
-    })
-    fireEvent.change(textarea, { target: { value: 'Edited after 409' } })
-    fireEvent.click(postButton)
-
-    await waitFor(() => {
-      expect(createNote).toHaveBeenLastCalledWith(
-        expect.objectContaining({ message: 'Edited after 409' })
+  it.each([
+    [409, 'Another Bluesky reply is already in progress.'],
+    [422, BLUESKY_REPLY_DISABLED_MESSAGE]
+  ] as const)(
+    'shows a %i refusal and keeps the reply editable',
+    async (code, message) => {
+      vi.mocked(createNote).mockRejectedValueOnce(
+        new ApiRequestError(message, code)
       )
-    })
-  })
+
+      render(
+        <InstanceLimitsProvider maxStatusCharacters={500}>
+          <StatusReplyBox
+            profile={viewerProfile}
+            replyStatus={blueskyStatus}
+            isMediaUploadEnabled
+            onCancel={vi.fn()}
+            onPostCreated={vi.fn()}
+          />
+        </InstanceLimitsProvider>
+      )
+
+      const textarea = screen.getByRole('textbox')
+      const postButton = screen.getByRole('button', { name: 'Post' })
+      fireEvent.change(textarea, { target: { value: 'First try' } })
+      fireEvent.click(postButton)
+
+      await waitFor(() => {
+        expect(screen.getByText(message)).toBeInTheDocument()
+      })
+      expect(textarea).not.toHaveAttribute('readonly')
+      expect(postButton).toBeEnabled()
+      expect(
+        screen.queryByText(/Your post is still being sent/i)
+      ).not.toBeInTheDocument()
+
+      vi.mocked(createNote).mockResolvedValueOnce({
+        status: {
+          ...blueskyStatus,
+          id: 'https://bsky.app/profile/did:plc:viewer/post/3kretry409'
+        },
+        attachments: []
+      })
+      fireEvent.change(textarea, { target: { value: 'Edited after 409' } })
+      fireEvent.click(postButton)
+
+      await waitFor(() => {
+        expect(createNote).toHaveBeenLastCalledWith(
+          expect.objectContaining({ message: 'Edited after 409' })
+        )
+      })
+    }
+  )
 
   it('does not lock the draft on a 503 with a different error message', async () => {
     vi.mocked(createNote).mockRejectedValueOnce(

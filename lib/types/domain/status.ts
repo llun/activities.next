@@ -189,6 +189,8 @@ export const StatusNote = StatusBase.extend({
   // viewer has not bookmarked it or left it unfiled). Hydrated per viewer and
   // never federated. Optional so existing status literals stay valid.
   bookmarkFolderId: z.string().nullable().optional(),
+  // Bluesky reply limits belong to this viewer's request.
+  blueskyReplyDisabled: z.literal(true).optional(),
   totalLikes: z.number(),
   totalShares: z.number().default(0),
   // Emoji-reaction rollups in first-reaction order, with `me` relative to the

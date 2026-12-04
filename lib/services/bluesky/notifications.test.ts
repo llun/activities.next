@@ -1264,4 +1264,117 @@ describe('syncBlueskyNotifications', () => {
     ])
     expect((await account())?.notificationsSeenAt).toBe(t3)
   })
+
+  it.each([
+    { muted: true },
+    { blockedBy: true },
+    { blocking: 'at://did:plc:x/app.bsky.graph.block/1' }
+  ])(
+    'advances seenAt past a notification whose author has viewer state %o',
+    async (viewer) => {
+      const t0 = Date.parse('2026-05-01T00:00:00.000Z')
+      await database.updateBlueskyNotificationsSeenAt({
+        actorId: actor.id,
+        seenAt: t0
+      })
+      const myPost = postView('reader', 'own2')
+      publishPost(myPost)
+      publishProfile(profileView('alice'))
+      get.mockResolvedValueOnce({
+        notifications: [
+          {
+            uri: `at://${did('alice')}/app.bsky.feed.like/lk-muted`,
+            author: { ...profileView('alice'), viewer },
+            reason: 'like',
+            reasonSubject: myPost.uri,
+            indexedAt: '2026-05-01T00:01:00.000Z'
+          }
+        ]
+      })
+
+      await syncBlueskyNotifications(database, actor, agent)
+
+      expect(await notifications()).toEqual([])
+      expect((await account())?.notificationsSeenAt).toBe(
+        Date.parse('2026-05-01T00:01:00.000Z')
+      )
+    }
+  )
+
+  it('skips a reply notification for a post the viewer hid', async () => {
+    const t0 = Date.parse('2026-05-02T00:00:00.000Z')
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    const myPost = postView('reader', 'own3')
+    const replyPost = postView('carol', 'r2', {
+      text: 'hidden reply',
+      reply: { root: { uri: myPost.uri }, parent: { uri: myPost.uri } }
+    })
+    publishPost(myPost, replyPost)
+    publishProfile(profileView('carol'))
+    get.mockResolvedValueOnce({
+      notifications: [
+        {
+          uri: replyPost.uri,
+          author: profileView('carol'),
+          reason: 'reply',
+          reasonSubject: myPost.uri,
+          indexedAt: '2026-05-02T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await syncBlueskyNotifications(database, actor, agent, {
+      hiddenPosts: new Set([replyPost.uri]),
+      mutedWords: []
+    })
+
+    expect(await notifications()).toEqual([])
+    expect((await account())?.notificationsSeenAt).toBe(
+      Date.parse('2026-05-02T00:01:00.000Z')
+    )
+  })
+
+  it('skips a mention notification whose post matches a muted word', async () => {
+    const t0 = Date.parse('2026-05-03T00:00:00.000Z')
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    const mentionPost = postView('dave', 'm2', {
+      text: 'buy spam now @reader',
+      facets: [
+        {
+          index: { byteStart: 13, byteEnd: 20 },
+          features: [
+            { $type: 'app.bsky.richtext.facet#mention', did: USER_DID }
+          ]
+        }
+      ]
+    })
+    publishPost(mentionPost)
+    publishProfile(profileView('dave'))
+    get.mockResolvedValueOnce({
+      notifications: [
+        {
+          uri: mentionPost.uri,
+          author: profileView('dave'),
+          reason: 'mention',
+          indexedAt: '2026-05-03T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await syncBlueskyNotifications(database, actor, agent, {
+      hiddenPosts: new Set(),
+      mutedWords: [{ value: 'spam', targets: ['content'] }]
+    })
+
+    expect(await notifications()).toEqual([])
+    expect((await account())?.notificationsSeenAt).toBe(
+      Date.parse('2026-05-03T00:01:00.000Z')
+    )
+  })
 })

@@ -5,6 +5,7 @@ import { FC } from 'react'
 import { PostBox } from '@/lib/components/post-box/post-box'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
 import { StatusReplyBox } from './status-reply-box'
 import { StatusComposerMode } from './useInlineComposer'
@@ -48,6 +49,13 @@ export const InlineStatusComposer: FC<Props> = ({
   onUpdated
 }) => {
   if (mode === 'reply') {
+    if (status.blueskyReplyDisabled)
+      return (
+        <p className="text-sm text-muted-foreground">
+          {BLUESKY_REPLY_DISABLED_MESSAGE}
+        </p>
+      )
+
     // `contents` keeps the wrapper out of layout; it only carries the marker.
     return (
       <div className="contents" data-row-overlay>

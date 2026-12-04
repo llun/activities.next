@@ -1454,6 +1454,17 @@ sharing. The code is in `lib/services/bluesky/`:
   refreshes the account's own Bluesky actor row, so the counts a merged
   profile shows stay current for viewers who cannot trigger a read. Code:
   `lib/services/bluesky/graph.ts`.
+- **Viewer moderation.** A linked account's own Bluesky mutes, blocks,
+  hidden posts and muted words apply to what that one user sees here, never
+  to the shared rows. Home sync reads the preferences once and skips such
+  posts (and reposts by muted or blocked accounts) before they enter Home or
+  notifications; entries stored earlier stay. A thread request reads the
+  viewer state of its Bluesky posts with the viewer's session and drops the
+  hidden ancestors and replies (never the opened post) and marks reply limits,
+  which disable the reply control; a reply to a limited post is refused with
+  HTTP 422 before anything is written. Each of these reads gives up after
+  three seconds and then hides nothing. Code:
+  `lib/services/bluesky/viewerModeration.ts`.
 - **Home sync.** The Bluesky sync sweep (see
   [Queues](architecture.md#queues--dead-letter-queue-dlq-management)), and a
   job right after an account is linked, run a `SyncBlueskyHomeJob` per linked
