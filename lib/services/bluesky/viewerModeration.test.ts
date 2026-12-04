@@ -190,11 +190,13 @@ describe('matchesBlueskyMutedWord', () => {
   })
 
   it('trims long punctuation runs in linear time', () => {
-    const word = `a${'!'.repeat(50_000)}a`
+    const word = `a${'!'.repeat(4_900)}a`
     const started = performance.now()
     expect(
       matchesBlueskyMutedWord({
-        mutedWords: [mutedWord('zz'), mutedWord('bb')],
+        mutedWords: Array.from({ length: 200 }, (_, index) =>
+          mutedWord(`zz${index}`)
+        ),
         text: `${word} ${word}`
       })
     ).toBe(false)
@@ -205,6 +207,21 @@ describe('matchesBlueskyMutedWord', () => {
         text: `${'!'.repeat(4_000)}spam${'?'.repeat(4_000)}`
       })
     ).toBe(true)
+  })
+
+  it('counts oversized text as matching an active word', () => {
+    const text = `${'calm '.repeat(2_500)}spam`
+    expect(
+      matchesBlueskyMutedWord({ mutedWords: [mutedWord('spam')], text })
+    ).toBe(true)
+    expect(
+      matchesBlueskyMutedWord({
+        mutedWords: [
+          mutedWord('spam', { expiresAt: '2000-01-01T00:00:00.000Z' })
+        ],
+        text
+      })
+    ).toBe(false)
   })
 
   it('does not match and/or against andor', () => {

@@ -15,7 +15,8 @@ const VIEWER_POSTS_CONCURRENCY = 4
 // Bounds the matching work an oversized preferences answer can cause.
 const MAX_MUTED_WORDS = 1_000
 const MAX_MUTED_WORD_LENGTH = 10_000
-// Longer text (only an invalid record has it) is matched on its start.
+// Longer text (no valid post text is) counts as matching any active word,
+// rather than costing a word-by-word match.
 const MAX_MATCHED_TEXT_LENGTH = 10_000
 // Thread requests that may read with the viewer's session; past it they show
 // what they showed before these reads existed.
@@ -273,7 +274,8 @@ export const matchesBlueskyMutedWord = ({
       : []),
     ...tagValues(facets)
   ].map((tag) => tag.toLowerCase())
-  const postText = text.slice(0, MAX_MATCHED_TEXT_LENGTH).toLowerCase()
+  const postText = text.toLowerCase()
+  const oversized = text.length > MAX_MATCHED_TEXT_LENGTH
   const following =
     isRecord(actor) && isRecord(actor.viewer)
       ? Boolean(actor.viewer.following)
@@ -290,6 +292,8 @@ export const matchesBlueskyMutedWord = ({
     // `content` applies to tags as well.
     if (tags.includes(mutedWord)) return true
     if (!muteWord.targets.includes('content')) continue
+    // Not matched word by word, so a word past the cut cannot slip through.
+    if (oversized) return true
     if ((mutedWord.length === 1 || exception) && postText.includes(mutedWord)) {
       return true
     }
