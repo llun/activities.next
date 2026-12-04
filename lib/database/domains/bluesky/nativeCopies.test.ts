@@ -17,6 +17,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import type { Status } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 // Pairs of a fediverse post and its Bluesky copy, and the tombstone a removed
@@ -1048,6 +1049,60 @@ describe('Bluesky native copies', () => {
         .executeTakeFirst()
       expect(document?.documentText).toContain('second words')
       expect(document?.documentText).not.toContain('first words')
+
+      // The rewrite is an edit: the previous version is in the history.
+      const edited = (await database.getStatus({ statusId })) as Status
+      expect(edited.edits).toHaveLength(1)
+      const [previous] = (
+        await db
+          .selectFrom('status_history')
+          .select('data')
+          .where('statusId', '=', statusId)
+          .execute()
+      ).map((row) => row.data as Record<string, unknown>)
+      expect(previous).toMatchObject({
+        text: '<p>first words</p>',
+        pollOptions: null,
+        attachments: [
+          expect.objectContaining({ url: 'https://cdn.example/old.jpg' })
+        ]
+      })
+    })
+
+    it("keeps a hosted post's rule: a newer edit without refresh does not rewrite it", async () => {
+      const { post, statusId, uri } = await storedAt('hostededit', 'cid-c2')
+
+      await upsertBlueskyPost(db, {
+        ...post,
+        ...refreshed,
+        refresh: false,
+        cid: 'cid-c2',
+        editedAt: Date.now()
+      })
+
+      const status = (await database.getStatus({ statusId })) as Status
+      expect(status && 'text' in status ? status.text : null).toBe(
+        '<p>first words</p>'
+      )
+      expect(status.edits).toHaveLength(0)
+      expect((await database.getBlueskyRecordByUri({ uri }))?.cid).toBe(
+        'cid-c1'
+      )
+    })
+
+    it('leaves a tombstoned post untouched', async () => {
+      const { post, statusId, uri } = await storedAt('tombstonededit', 'cid-c2')
+      await database.deleteBlueskyNativeCopy({ uri })
+
+      expect(
+        await upsertBlueskyPost(db, {
+          ...post,
+          ...refreshed,
+          cid: 'cid-c2',
+          editedAt: Date.now()
+        })
+      ).toBeNull()
+      expect(await database.getStatus({ statusId })).toBeNull()
     })
 
     it('leaves the copy when the view is not the record the repo holds now', async () => {

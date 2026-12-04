@@ -1469,9 +1469,13 @@ sharing. The code is in `lib/services/bluesky/`:
   stored as the AppView returned them. A post it does not return (deleted,
   blocked) or that cannot be stored (an id too long for its column) is
   dropped, and one failed post never stops the rest; media URLs that are not
-  https are left out. Images become attachments in their order;
-  a link card, a quoted post and a video are added to the text as links (the
-  card's own URL, the quoted post and the post itself on bsky.app). A post
+  https are left out. Images and gallery images become attachments in their
+  order; a video becomes one too, its poster image with a play mark that opens
+  the post on bsky.app (a video with no thumbnail is added to the text as a
+  link instead), and a link card and a quoted post are added to the text as
+  links (the card's own URL and the quoted post). A post edited on Bluesky is
+  rewritten here with its previous version kept in the status edit history, so
+  it shows as edited like a local post. A post
   labelled porn, sexual, nudity, graphic-media, gore or `!warn` (by its author
   or by Bluesky's moderation) is stored as sensitive, so its media is shown
   blurred; a label added after the post was stored is not picked up, and a

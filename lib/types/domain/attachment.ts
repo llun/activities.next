@@ -40,6 +40,11 @@ export type PostBoxAttachment = z.infer<typeof PostBoxAttachment>
 export const PlaybackType = z.enum(['gifv', 'video', 'unknown'])
 export type PlaybackType = z.infer<typeof PlaybackType>
 
+// The HLS playlist a Bluesky video's `video#view` carries. It is stored as the
+// attachment's url so the poster can link to the post, but no `<video src>`
+// path plays it: the post shows the thumbnail with a play mark instead.
+export const BLUESKY_VIDEO_MEDIA_TYPE = 'application/vnd.apple.mpegurl'
+
 export const Attachment = z.object({
   id: z.string(),
   actorId: z.string(),

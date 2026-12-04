@@ -12,6 +12,7 @@ import {
   storeBlueskyAuthor,
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 
 const DID = 'did:plc:abc123'
 
@@ -151,6 +152,74 @@ describe('blueskyImagesFromEmbed', () => {
         record: {}
       })
     ).toHaveLength(2)
+  })
+
+  it('maps a gallery view like an images view, skipping other item types', () => {
+    const galleryView = {
+      $type: 'app.bsky.embed.gallery#view',
+      items: [
+        {
+          $type: 'app.bsky.embed.gallery#viewImage',
+          thumbnail: 'https://cdn.bsky.app/img/feed_thumbnail/plain/x/g1@jpeg',
+          fullsize: 'https://cdn.bsky.app/img/feed_fullsize/plain/x/g1@jpeg',
+          alt: 'A dog',
+          aspectRatio: { width: 3, height: 2 }
+        },
+        {
+          $type: 'app.bsky.embed.gallery#viewImage',
+          fullsize: 'javascript:alert(1)'
+        },
+        {
+          $type: 'app.bsky.embed.images#viewImage',
+          fullsize: 'https://cdn.bsky.app/img/feed_fullsize/plain/x/g2@jpeg'
+        }
+      ]
+    }
+    expect(blueskyImagesFromEmbed(galleryView)).toEqual([
+      {
+        url: 'https://cdn.bsky.app/img/feed_fullsize/plain/x/g1@jpeg',
+        thumbnailUrl: 'https://cdn.bsky.app/img/feed_thumbnail/plain/x/g1@jpeg',
+        mediaType: 'image/jpeg',
+        width: 3,
+        height: 2,
+        description: 'A dog'
+      }
+    ])
+    expect(
+      blueskyImagesFromEmbed({
+        $type: 'app.bsky.embed.recordWithMedia#view',
+        media: galleryView,
+        record: {}
+      })
+    ).toHaveLength(1)
+  })
+
+  it('maps a video view to its poster, and gives none without a thumbnail', () => {
+    expect(
+      blueskyImagesFromEmbed({
+        $type: 'app.bsky.embed.video#view',
+        cid: 'bafyvideo',
+        playlist: 'https://video.bsky.app/watch/x/playlist.m3u8',
+        thumbnail: 'https://video.bsky.app/watch/x/thumbnail.jpg',
+        alt: 'A clip',
+        aspectRatio: { width: 16, height: 9 }
+      })
+    ).toEqual([
+      {
+        url: 'https://video.bsky.app/watch/x/playlist.m3u8',
+        thumbnailUrl: 'https://video.bsky.app/watch/x/thumbnail.jpg',
+        mediaType: BLUESKY_VIDEO_MEDIA_TYPE,
+        width: 16,
+        height: 9,
+        description: 'A clip'
+      }
+    ])
+    expect(
+      blueskyImagesFromEmbed({
+        $type: 'app.bsky.embed.video#view',
+        playlist: 'https://video.bsky.app/watch/x/playlist.m3u8'
+      })
+    ).toEqual([])
   })
 
   it('gives none for other embeds', () => {
@@ -364,7 +433,7 @@ describe('blueskyEmbedLinksHtml', () => {
     )
   })
 
-  it('renders a link to the Bluesky post for video views', () => {
+  it('renders a link to the Bluesky post for a video without a poster', () => {
     expect(
       blueskyEmbedLinksHtml({ $type: 'app.bsky.embed.video#view' }, postUrl)
     ).toBe(`<p><a href="${postUrl}" ${attrs}>Video on Bluesky</a></p>`)
@@ -372,6 +441,19 @@ describe('blueskyEmbedLinksHtml', () => {
       blueskyEmbedLinksHtml({ $type: 'app.bsky.embed.images#view' }, postUrl)
     ).toBe('')
     expect(blueskyEmbedLinksHtml(undefined, postUrl)).toBe('')
+  })
+
+  it('drops the video link when the video is stored as a poster', () => {
+    expect(
+      blueskyEmbedLinksHtml(
+        {
+          $type: 'app.bsky.embed.video#view',
+          playlist: 'https://video.bsky.app/watch/x/playlist.m3u8',
+          thumbnail: 'https://video.bsky.app/watch/x/thumbnail.jpg'
+        },
+        postUrl
+      )
+    ).toBe('')
   })
 })
 

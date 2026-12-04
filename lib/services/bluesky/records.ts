@@ -4,6 +4,7 @@
 // server, so each value is checked before it is used.
 import type { BlueskyPostAttachment } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 import {
   BLUESKY_DID_PATTERN,
   parseBlueskyActorQuery
@@ -161,47 +162,88 @@ const positiveInteger = (value: unknown) =>
     ? (value as number)
     : undefined
 
-const imagesFromView = (view: unknown): BlueskyPostAttachment[] => {
-  if (
-    !isRecord(view) ||
-    view.$type !== 'app.bsky.embed.images#view' ||
-    !Array.isArray(view.images)
-  ) {
-    return []
-  }
-  return view.images.flatMap((image): BlueskyPostAttachment[] => {
-    if (!isRecord(image)) return []
-    const url = mediaUrl(image.fullsize)
-    if (!url) return []
-    const aspectRatio = isRecord(image.aspectRatio) ? image.aspectRatio : {}
-    const width = positiveInteger(aspectRatio.width)
-    const height = positiveInteger(aspectRatio.height)
-    return [
-      {
-        url,
-        thumbnailUrl: mediaUrl(image.thumb),
-        // The Bluesky CDN serves feed images as JPEG.
-        mediaType: 'image/jpeg',
-        ...(width && height ? { width, height } : null),
-        ...(typeof image.alt === 'string' && image.alt
-          ? { description: image.alt }
-          : null)
-      }
-    ]
-  })
+// One image of an `images#view` or `gallery#view` as an attachment. The two
+// views differ only in the thumbnail's key (`thumb` vs `thumbnail`).
+const imageAttachment = (
+  image: Record<string, unknown>,
+  thumbnail: unknown
+): BlueskyPostAttachment[] => {
+  const url = mediaUrl(image.fullsize)
+  if (!url) return []
+  const aspectRatio = isRecord(image.aspectRatio) ? image.aspectRatio : {}
+  const width = positiveInteger(aspectRatio.width)
+  const height = positiveInteger(aspectRatio.height)
+  return [
+    {
+      url,
+      thumbnailUrl: mediaUrl(thumbnail),
+      // The Bluesky CDN serves feed images as JPEG.
+      mediaType: 'image/jpeg',
+      ...(width && height ? { width, height } : null),
+      ...(typeof image.alt === 'string' && image.alt
+        ? { description: image.alt }
+        : null)
+    }
+  ]
 }
 
-// The images of a post's embed view, also inside a quote's media. Non-image
-// embeds (external cards, quotes, videos) are rendered as links by
-// `blueskyEmbedLinksHtml` instead of media attachments.
+const imagesFromView = (view: unknown): BlueskyPostAttachment[] => {
+  if (!isRecord(view)) return []
+  if (
+    view.$type === 'app.bsky.embed.images#view' &&
+    Array.isArray(view.images)
+  ) {
+    return view.images.flatMap((image) =>
+      isRecord(image) ? imageAttachment(image, image.thumb) : []
+    )
+  }
+  if (
+    view.$type === 'app.bsky.embed.gallery#view' &&
+    Array.isArray(view.items)
+  ) {
+    return view.items.flatMap((item) =>
+      isRecord(item) && item.$type === 'app.bsky.embed.gallery#viewImage'
+        ? imageAttachment(item, item.thumbnail)
+        : []
+    )
+  }
+  return []
+}
+
+// A video's poster as one attachment: the thumbnail is what the post shows,
+// the playlist is where the play mark links. Without a usable thumbnail there
+// is nothing to show, so the post keeps its text link instead.
+const videoFromView = (view: unknown): BlueskyPostAttachment[] => {
+  if (!isRecord(view) || view.$type !== 'app.bsky.embed.video#view') return []
+  const thumbnailUrl = mediaUrl(view.thumbnail)
+  const url = mediaUrl(view.playlist)
+  if (!thumbnailUrl || !url) return []
+  const aspectRatio = isRecord(view.aspectRatio) ? view.aspectRatio : {}
+  const width = positiveInteger(aspectRatio.width)
+  const height = positiveInteger(aspectRatio.height)
+  return [
+    {
+      url,
+      thumbnailUrl,
+      mediaType: BLUESKY_VIDEO_MEDIA_TYPE,
+      ...(width && height ? { width, height } : null),
+      ...(typeof view.alt === 'string' && view.alt
+        ? { description: view.alt }
+        : null)
+    }
+  ]
+}
+
+// The media of a post's embed view, also inside a quote's media: images and
+// gallery items as pictures, a video as its poster. Other embeds (external
+// cards, quotes) are rendered as links by `blueskyEmbedLinksHtml` instead.
 export const blueskyImagesFromEmbed = (
   embed: unknown
 ): BlueskyPostAttachment[] => {
   if (!isRecord(embed)) return []
-  if (embed.$type === 'app.bsky.embed.recordWithMedia#view') {
-    return imagesFromView(embed.media)
-  }
-  return imagesFromView(embed)
+  const view =
+    embed.$type === 'app.bsky.embed.recordWithMedia#view' ? embed.media : embed
+  return [...imagesFromView(view), ...videoFromView(view)]
 }
 
 const POST_COLLECTION = 'app.bsky.feed.post'
@@ -234,7 +276,10 @@ const externalLinkHtml = (
   )
 }
 
-const videoLinkHtml = (postUrl: string): string => {
+// A video with a usable thumbnail is stored as a poster attachment instead, so
+// only one without one keeps the text link to the post on Bluesky.
+const videoLinkHtml = (view: unknown, postUrl: string): string => {
+  if (videoFromView(view).length > 0) return ''
   const href = httpUrl(postUrl)
   return href ? linkParagraph(href, 'Video on Bluesky') : ''
 }
@@ -258,15 +303,15 @@ const mediaEmbedLinkHtml = (
     case 'app.bsky.embed.external#view':
       return externalLinkHtml(media, postHtml)
     case 'app.bsky.embed.video#view':
-      return videoLinkHtml(postUrl)
+      return videoLinkHtml(media, postUrl)
     default:
       return ''
   }
 }
 
-// Extra HTML paragraphs appended to a post for non-image embeds (external link
-// cards, quoted posts, videos). Skips an external card whose URI already
-// appears as a link in `postHtml`.
+// Extra HTML paragraphs appended to a post for embeds that are not media
+// attachments (external link cards, quoted posts, a video without a poster).
+// Skips an external card whose URI already appears as a link in `postHtml`.
 export const blueskyEmbedLinksHtml = (
   embed: unknown,
   postUrl: string,
@@ -284,7 +329,7 @@ export const blueskyEmbedLinksHtml = (
         quotedPostLinkHtml(embed.record)
       )
     case 'app.bsky.embed.video#view':
-      return videoLinkHtml(postUrl)
+      return videoLinkHtml(embed, postUrl)
     default:
       return ''
   }
@@ -410,7 +455,9 @@ export type BlueskyPostView = NonNullable<
  * when the author or post cannot be stored (an id too long for its column, or
  * a copy tombstoned when its fediverse post was deleted or narrowed). A
  * reply links to its Bluesky parent's status id whether or not the parent is
- * stored. `refresh` rewrites a post stored under another cid from this view.
+ * stored. `refresh` rewrites a hosted post stored under another cid from this
+ * view; any other post is rewritten when the view's `editedAt` is newer than
+ * the stored version (see `upsertBlueskyPost`).
  */
 export const storeBlueskyPostView = async (
   database: Database,
@@ -449,6 +496,12 @@ export const storeBlueskyPostView = async (
     optionalString(record.text) ?? '',
     record.facets
   )
+  // When the AppView indexed this version of an edited post. A clock ahead of
+  // ours must not make the edit look newer than it is.
+  const editedAtMs = Date.parse(optionalString(post.view.editedAt) ?? '')
+  const editedAt = Number.isFinite(editedAtMs)
+    ? Math.min(editedAtMs, now)
+    : undefined
   const stored = await database.upsertBlueskyPost({
     uri: post.uri,
     cid: post.cid,
@@ -461,6 +514,7 @@ export const storeBlueskyPostView = async (
     replyToStatusId,
     attachments: blueskyImagesFromEmbed(post.view.embed),
     sensitive: isBlueskyPostSensitive(post.view),
+    editedAt,
     refresh
   })
   // A tombstoned copy (removed with its fediverse post) is never stored again.
