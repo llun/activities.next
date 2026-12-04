@@ -15,21 +15,27 @@ import {
 } from '@/lib/services/bluesky/account'
 import {
   getBlueskyOAuthClient,
+  readStoredBlueskySession,
   writeStoredBlueskySession
 } from '@/lib/services/bluesky/client'
 import { createBlueskyIdentityResolver } from '@/lib/services/bluesky/identityResolver'
 import { getQueue } from '@/lib/services/queue'
 import type { Actor } from '@/lib/types/domain/actor'
 import { encrypt } from '@/lib/utils/crypto'
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 vi.mock('node:dns/promises', () => ({ resolveTxt: vi.fn() }))
 vi.mock('@/lib/config', () => ({ getConfig: vi.fn() }))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
+vi.mock('@/lib/utils/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+}))
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 vi.mock('@/lib/services/bluesky/client', () => ({
   BLUESKY_OAUTH_SCOPE: 'atproto transition:generic',
   getBlueskyOAuthClient: vi.fn(),
+  readStoredBlueskySession: vi.fn(),
   writeStoredBlueskySession: vi.fn()
 }))
 vi.mock('@/lib/services/bluesky/identityResolver', () => ({
@@ -1107,6 +1113,339 @@ describe('Bluesky account service', () => {
         await database.getBlueskyAccount({ actorId: 'actor-a' })
       ).toMatchObject({ authType: 'hosted', instanceHandle: null })
       expect(resolve).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('unlinkBluesky', () => {
+    const linkAlice = (
+      authType: 'oauth' | 'app_password' | 'hosted',
+      did = DID
+    ) =>
+      database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType,
+        domainHandle: true
+      })
+
+    const mockOAuthSession = (
+      request: ReturnType<typeof vi.fn>,
+      {
+        refreshToken = 'oauth-refresh',
+        revoke = vi.fn().mockResolvedValue(undefined)
+      }: {
+        refreshToken?: string
+        revoke?: ReturnType<typeof vi.fn>
+      } = {}
+    ) => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: {
+          tokenSet: {
+            access_token: 'oauth-access',
+            ...(refreshToken ? { refresh_token: refreshToken } : {})
+          }
+        }
+      } as never)
+      const restore = vi.fn().mockResolvedValue({ server: { request } })
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({ restore, revoke }) as never
+      )
+      return { restore, revoke }
+    }
+
+    it('revokes the OAuth session at Bluesky, then deletes locally', async () => {
+      const request = vi.fn().mockResolvedValue(undefined)
+      const { restore, revoke } = mockOAuthSession(request)
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(restore).toHaveBeenCalledWith(DID, false)
+      expect(request).toHaveBeenNthCalledWith(1, 'revocation', {
+        token: 'oauth-access',
+        token_type_hint: 'access_token'
+      })
+      expect(request).toHaveBeenNthCalledWith(2, 'revocation', {
+        token: 'oauth-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(revoke).not.toHaveBeenCalled()
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+    })
+
+    it('deletes the app-password session at the PDS, then deletes locally', async () => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: APP_PASSWORD_JWT,
+        refreshJwt: 'refresh-token'
+      })
+      await linkAlice('app_password')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://pds.example.net/xrpc/com.atproto.server.deleteSession',
+          method: 'POST',
+          headers: { Authorization: 'Bearer refresh-token' },
+          maxRedirects: 0,
+          signal: expect.any(AbortSignal)
+        })
+      )
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+    })
+
+    it('still deletes locally when the revoke throws, and logs it', async () => {
+      const request = vi
+        .fn()
+        .mockRejectedValue(new Error('OAuth revocation answered 500'))
+      mockOAuthSession(request)
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: DID,
+          err: expect.objectContaining({
+            message: 'OAuth revocation answered 500'
+          })
+        })
+      )
+    })
+
+    it('still deletes locally when the PDS answers an error status', async () => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: APP_PASSWORD_JWT,
+        refreshJwt: 'refresh-token'
+      })
+      vi.mocked(safeRemoteFetch).mockResolvedValue(respond(500, {}))
+      await linkAlice('app_password')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ did: DID, err: expect.anything() })
+      )
+    })
+
+    it('still deletes locally when the revoke never answers', async () => {
+      const request = vi.fn().mockReturnValue(new Promise(() => {}))
+      mockOAuthSession(request)
+      await linkAlice('oauth')
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const unlink = unlinkBluesky(database, actor('actor-a'))
+        // Let the account read finish and the revoke start, then reach the
+        // deadline the unlink sets for it.
+        await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(5_000)
+        await unlink
+      } finally {
+        vi.useRealTimers()
+      }
+
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ did: DID, err: expect.anything() })
+      )
+    })
+
+    it('does not delete a new session written after a slow OAuth revoke times out', async () => {
+      let finishRevoke!: () => void
+      const slowRevoke = new Promise<void>((resolve) => {
+        finishRevoke = resolve
+      })
+      const request = vi.fn().mockReturnValue(slowRevoke)
+      // Mirrors OAuthClient.revoke's finally { sessionGetter.delStored(sub) }
+      // so reverting to client.revoke deletes the replacement session.
+      const revoke = vi.fn(async (did: string) => {
+        try {
+          await slowRevoke
+        } finally {
+          await database.deleteBlueskySession({ did })
+        }
+      })
+      mockOAuthSession(request, { revoke })
+      await linkAlice('oauth')
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const unlink = unlinkBluesky(database, actor('actor-a'))
+        await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(5_000)
+        await unlink
+      } finally {
+        vi.useRealTimers()
+      }
+
+      await database.setBlueskySession({ did: DID, session: 'relinked' })
+      finishRevoke()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(revoke).not.toHaveBeenCalled()
+      expect(await database.getBlueskySession({ did: DID })).toBe('relinked')
+    })
+
+    it('logs a late OAuth revocation failure that rejects after the deadline', async () => {
+      let failRevoke!: (error: Error) => void
+      const slowRevoke = new Promise<void>((_, reject) => {
+        failRevoke = reject
+      })
+      const request = vi.fn().mockReturnValue(slowRevoke)
+      mockOAuthSession(request)
+      await linkAlice('oauth')
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const unlink = unlinkBluesky(database, actor('actor-a'))
+        await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(5_000)
+        await unlink
+      } finally {
+        vi.useRealTimers()
+      }
+
+      failRevoke(new Error('late 502 from auth server'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: DID,
+          err: expect.objectContaining({
+            message: 'late 502 from auth server'
+          })
+        })
+      )
+    })
+
+    it('dispatches on stored session type when it differs from account.authType', async () => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: APP_PASSWORD_JWT,
+        refreshJwt: 'refresh-token'
+      })
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://pds.example.net/xrpc/com.atproto.server.deleteSession',
+          headers: { Authorization: 'Bearer refresh-token' }
+        })
+      )
+      expect(getBlueskyOAuthClient).not.toHaveBeenCalled()
+    })
+
+    it('skips revocation when the stored session is move-out or missing', async () => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'move-out',
+        pdsUrl: PDS,
+        destDid: 'did:plc:dest',
+        handle: 'alice.example.com',
+        accessJwt: 'a',
+        refreshJwt: 'r',
+        importedRev: null,
+        switchedAt: null
+      })
+      await linkAlice('oauth')
+
+      await unlinkBluesky(database, actor('actor-a'))
+
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+      expect(getBlueskyOAuthClient).not.toHaveBeenCalled()
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+    })
+
+    it('aborts the app-password deleteSession request at the deadline', async () => {
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: APP_PASSWORD_JWT,
+        refreshJwt: 'refresh-token'
+      })
+      let capturedSignal: AbortSignal | undefined
+      vi.mocked(safeRemoteFetch).mockImplementation(({ signal }) => {
+        capturedSignal = signal
+        return new Promise(() => {})
+      })
+      await linkAlice('app_password')
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const unlink = unlinkBluesky(database, actor('actor-a'))
+        await vi.advanceTimersByTimeAsync(0)
+        expect(capturedSignal).toBeInstanceOf(AbortSignal)
+        expect(capturedSignal?.aborted).toBe(false)
+        await vi.advanceTimersByTimeAsync(5_000)
+        await unlink
+      } finally {
+        vi.useRealTimers()
+      }
+
+      expect(capturedSignal?.aborted).toBe(true)
+    })
+
+    it('does not delete a row replaced by another DID during the revoke wait', async () => {
+      let finishRevoke!: () => void
+      const request = vi.fn().mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishRevoke = resolve
+        })
+      )
+      mockOAuthSession(request)
+      await linkAlice('oauth', DID)
+
+      const unlink = unlinkBluesky(database, actor('actor-a'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await linkAlice('oauth', 'did:plc:other')
+      finishRevoke()
+      await unlink
+
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toMatchObject({ did: 'did:plc:other' })
+    })
+
+    it('does not delete a hosted row created during the revoke wait', async () => {
+      let finishRevoke!: () => void
+      const request = vi.fn().mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishRevoke = resolve
+        })
+      )
+      mockOAuthSession(request)
+      await linkAlice('oauth', DID)
+
+      const unlink = unlinkBluesky(database, actor('actor-a'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await database.deleteBlueskyAccount({ actorId: 'actor-a' })
+      await linkAlice('hosted', DID)
+      finishRevoke()
+      await unlink
+
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toMatchObject({ did: DID, authType: 'hosted' })
     })
   })
 })

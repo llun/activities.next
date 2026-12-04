@@ -454,9 +454,15 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
 // With `hostedDid`, removes only that hosted account's row and ends the DID's
 // ownership (ownership.ts) even when the row is already gone: a hosted
 // account is being deleted, moved out or cleaned up as an orphan.
+// With `did`, removes the row only while it is still that DID's and not a
+// hosted one: a re-link that landed meanwhile is a fresh link and stays.
 export const deleteBlueskyAccount = async (
   db: Db,
-  { actorId: actingActorId, hostedDid }: { actorId: string; hostedDid?: string }
+  {
+    actorId: actingActorId,
+    hostedDid,
+    did
+  }: { actorId: string; hostedDid?: string; did?: string }
 ): Promise<boolean> =>
   inTransaction(db, async (trx) => {
     const actorId = await getBlueskyOwnerActorId(trx, {
@@ -470,7 +476,8 @@ export const deleteBlueskyAccount = async (
     const matches =
       row !== undefined &&
       (hostedDid === undefined ||
-        (row.authType === 'hosted' && row.did === hostedDid))
+        (row.authType === 'hosted' && row.did === hostedDid)) &&
+      (did === undefined || (row.did === did && row.authType !== 'hosted'))
     if (matches) {
       await trx
         .deleteFrom('bluesky_sessions')

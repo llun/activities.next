@@ -450,7 +450,11 @@ export const BlueskyAccountForm = ({
       <ConfirmDialog
         open={confirmUnlink}
         title="Unlink this Bluesky account?"
-        description="This server forgets the account and its session. Your Bluesky account, posts and followers stay as they are."
+        description={
+          state.account?.authType === 'app_password'
+            ? 'This server forgets the account and its session, and asks Bluesky to end this server’s access. You can delete the app password you used in Bluesky’s settings. Your Bluesky account, posts and followers stay as they are.'
+            : 'This server forgets the account and its session, and asks Bluesky to end this server’s access. Your Bluesky account, posts and followers stay as they are.'
+        }
         cancelLabel="Cancel"
         confirmLabel="Unlink"
         destructive
