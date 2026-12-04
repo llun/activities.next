@@ -17,6 +17,7 @@ vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
 
 const did = (name: string) => `did:plc:${name.padEnd(24, 'a')}`
 const USER_DID = did('reader')
+const LINKED_AT = Date.parse('2026-01-01T00:00:00.000Z')
 
 const profileView = (name: string) => ({
   did: did(name),
@@ -82,6 +83,16 @@ describe('markBlueskyNotificationsSeen', () => {
     post.mockReset()
     vi.mocked(getBlueskyAgent).mockReset()
     vi.mocked(getBlueskyAgent).mockResolvedValue(agent)
+    // Linked before every item here, and synced past all of them.
+    await testDb.db
+      .updateTable('bluesky_accounts')
+      .set({ createdAt: new Date(LINKED_AT) })
+      .where('actorId', '=', actor.id)
+      .execute()
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: Date.now() + 24 * 60 * 60 * 1000
+    })
     // Every post the items name is stored, as the sync would have done.
     recordStatusIds.clear()
     vi.spyOn(database, 'getBlueskyRecordByUri').mockImplementation(
@@ -188,8 +199,6 @@ describe('markBlueskyNotificationsSeen', () => {
       sourceActorId: `https://${TEST_DOMAIN}/users/someone`
     })
     await database.markNotificationsRead({ notificationIds: [local.id] })
-
-    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
 
     get.mockResolvedValue({
       seenAt: new Date(0).toISOString(),
@@ -528,6 +537,91 @@ describe('markBlueskyNotificationsSeen', () => {
     })
     await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('skips items from before the link or past the sync watermark, and an unreadable seenAt', async () => {
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    await database.markNotificationsRead({ notificationIds: [like.id] })
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: Date.parse('2026-05-09T00:00:00.000Z')
+    })
+    const item = (indexedAt: string) => ({
+      uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+      author: profileView('alice'),
+      reason: 'like',
+      reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+      indexedAt
+    })
+    const records = vi.mocked(database.getBlueskyRecordByUri)
+
+    // Not synced yet, and from before the link: no lookup, no update.
+    get.mockResolvedValue({
+      seenAt: new Date(0).toISOString(),
+      notifications: [
+        item('2026-05-09T00:00:01.000Z'),
+        item('2025-12-31T00:00:00.000Z')
+      ]
+    })
+    records.mockClear()
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+    expect(records).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+
+    // Synced, but Bluesky's seenAt cannot be read: never risk moving it back.
+    get.mockResolvedValue({
+      seenAt: 'yesterday',
+      notifications: [item('2026-05-08T00:01:00.000Z')]
+    })
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+    expect(post).not.toHaveBeenCalled()
+
+    // The same item with a readable seenAt does move it.
+    get.mockResolvedValue({
+      seenAt: new Date(0).toISOString(),
+      notifications: [item('2026-05-08T00:01:00.000Z')]
+    })
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: '2026-05-08T00:01:00.000Z'
+    })
+  })
+
+  it('finds a read Bluesky notification below more than 100 others', async () => {
+    const like = await createNotification({
+      type: NotificationType.enum.like,
+      sourceActorId: blueskyActorId(did('alice')),
+      statusId: blueskyPostId(USER_DID, 'p1')
+    })
+    await database.markNotificationsRead({ notificationIds: [like.id] })
+    for (let index = 0; index < 101; index++) {
+      await createNotification({
+        type: NotificationType.enum.follow,
+        sourceActorId: `https://${TEST_DOMAIN}/users/someone-${index}`
+      })
+    }
+    get.mockResolvedValue({
+      seenAt: new Date(0).toISOString(),
+      notifications: [
+        {
+          uri: `at://${did('alice')}/app.bsky.feed.like/l1`,
+          author: profileView('alice'),
+          reason: 'like',
+          reasonSubject: `at://${USER_DID}/app.bsky.feed.post/p1`,
+          indexedAt: '2026-05-10T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await markBlueskyNotificationsSeen(database, actor, (n) => n.isRead)
+
+    expect(post).toHaveBeenCalledWith('app.bsky.notification.updateSeen', {
+      seenAt: '2026-05-10T00:01:00.000Z'
+    })
   })
 
   it('swallows a PDS error', async () => {
