@@ -91,6 +91,28 @@ describe('Attachments', () => {
       expect(onMediaSelected).not.toHaveBeenCalled()
     })
 
+    it('renders each poster in a strip as its own link', () => {
+      render(
+        <Attachments
+          status={blueskyStatus([
+            buildAttachment({ ...poster(), id: 'video-1' }),
+            buildAttachment({ ...poster(), id: 'video-2' })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      const links = screen.getAllByRole('link', {
+        name: 'Play video on Bluesky: A clip'
+      })
+      expect(links).toHaveLength(2)
+      for (const link of links) {
+        expect(link).toHaveAttribute(
+          'href',
+          'https://bsky.app/profile/did:plc:abc/post/3kpost'
+        )
+      }
+    })
+
     it('names the link without alt text', () => {
       render(
         <Attachments

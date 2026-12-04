@@ -291,10 +291,19 @@ describe('syncBlueskyHome', () => {
     }
     publish(postView('edith', 'e2'), edited)
     get.mockResolvedValueOnce({
-      feed: [{ post: postView('edith', 'e2') }, { post: edited }],
+      feed: [
+        { post: postView('edith', 'e2') },
+        { post: edited },
+        // Not a post uri: never sent to the AppView.
+        { post: { uri: 'not-an-at-uri', editedAt: edited.editedAt } }
+      ],
       cursor: 'next'
     })
     await syncBlueskyHome(database, actor)
+
+    expect(vi.mocked(getPublicPosts).mock.calls.flat(2)).not.toContain(
+      'not-an-at-uri'
+    )
 
     expect(get).toHaveBeenCalledTimes(2)
     const status = await database.getStatus({ statusId })

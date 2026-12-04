@@ -203,7 +203,11 @@ const runSync = async (database: Database, actor: Actor) => {
             const edited =
               isRecord(rest) && isRecord(rest.post) ? rest.post : null
             const editedUri = optionalString(edited?.uri)
-            if (editedUri && optionalString(edited?.editedAt)) {
+            if (
+              editedUri &&
+              parseAtUri(editedUri)?.collection === POST_COLLECTION &&
+              optionalString(edited?.editedAt)
+            ) {
               editedUris.add(editedUri)
             }
           }
