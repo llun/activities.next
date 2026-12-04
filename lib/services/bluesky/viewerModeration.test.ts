@@ -1,3 +1,4 @@
+import type { BlueskyAgent } from '@/lib/services/bluesky/agent'
 import {
   type BlueskyMutedWord,
   isBlueskyPostHiddenForViewer,
@@ -525,7 +526,7 @@ describe('readBlueskyViewerPosts', () => {
 describe('readBlueskyViewerPosts batches', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
-  const agentWith = (get: ReturnType<typeof vi.fn>) => ({
+  const agentWith = (get: BlueskyAgent['get']) => ({
     did: VIEWER_DID,
     pdsUrl: 'https://pds.example.net/',
     get,
