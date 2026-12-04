@@ -1,8 +1,11 @@
+import { after } from 'next/server'
 import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
+import { markBlueskyNotificationsSeen } from '@/lib/services/bluesky/notificationsSeen'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { Scope } from '@/lib/types/database/operations'
+import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
   ERROR_400,
@@ -65,6 +68,18 @@ export const POST = traceApiRoute(
 
       if (validIds.length > 0) {
         await database.markNotificationsRead({ notificationIds: validIds })
+        // Only a read that touched a Bluesky-sourced notification can clear
+        // Bluesky's unread count; ordinary reads make no PDS call.
+        if (notifications.some((n) => isBlueskyId(n.sourceActorId))) {
+          after(() =>
+            markBlueskyNotificationsSeen(
+              database,
+              currentActor,
+              (notification) =>
+                validIds.includes(notification.id) || notification.isRead
+            )
+          )
+        }
       }
 
       return apiResponse({

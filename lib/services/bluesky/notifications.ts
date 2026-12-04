@@ -10,11 +10,13 @@ import crypto from 'node:crypto'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
+import { buildFollowEmail } from '@/lib/services/email/templates/follow'
 import { buildLikeEmail } from '@/lib/services/email/templates/like'
 import { buildMentionEmail } from '@/lib/services/email/templates/mention'
 import { buildBoostEmail } from '@/lib/services/email/templates/reblog'
 import { buildReplyEmail } from '@/lib/services/email/templates/reply'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
+import { followGroupKey } from '@/lib/services/notifications/followGrouping'
 import {
   type EmailContent,
   sendNotificationAlerts
@@ -47,15 +49,15 @@ import {
 const PAGE_LIMIT = 50
 const MAX_PAGES = 4
 const POST_COLLECTION = 'app.bsky.feed.post'
+const FOLLOW_COLLECTION = 'app.bsky.graph.follow'
 const DEDUP_SCAN_LIMIT = 100
 
-type HandledReason = 'like' | 'repost' | 'reply' | 'mention' | 'quote'
+type PostReason = 'like' | 'repost' | 'reply' | 'mention' | 'quote'
+type HandledReason = PostReason | 'follow'
 
-type NotificationCandidate = {
-  reason: HandledReason
-  authorDid: string
-  postUri: string
-}
+type NotificationCandidate =
+  | { reason: PostReason; authorDid: string; postUri: string }
+  | { reason: 'follow'; authorDid: string }
 
 type UnseenEntry = {
   indexedAt: number
@@ -67,9 +69,10 @@ const isHandledReason = (value: unknown): value is HandledReason =>
   value === 'repost' ||
   value === 'reply' ||
   value === 'mention' ||
-  value === 'quote'
+  value === 'quote' ||
+  value === 'follow'
 
-const parseCandidate = (
+export const parseCandidate = (
   item: Record<string, unknown>,
   userDid: string
 ): NotificationCandidate | null => {
@@ -79,6 +82,15 @@ const parseCandidate = (
     : undefined
   if (!authorDid || !BLUESKY_DID_PATTERN.test(authorDid)) return null
   if (authorDid === userDid) return null
+
+  // A follow has no post: its uri is the follow record in the author's repo.
+  if (item.reason === 'follow') {
+    const at = parseAtUri(optionalString(item.uri) ?? '')
+    if (!at || at.collection !== FOLLOW_COLLECTION || at.did !== authorDid) {
+      return null
+    }
+    return { reason: 'follow', authorDid }
+  }
 
   const postUri =
     item.reason === 'like' || item.reason === 'repost'
@@ -163,6 +175,7 @@ const subjectUri = (
     case 'quote':
       return extractQuotedRecordUri(post)
     case 'mention':
+    case 'follow':
       return undefined
   }
 }
@@ -223,15 +236,24 @@ const postMatchesNotification = (
       )
     case 'quote':
       return post.at.did === candidate.authorDid && isQuoteOfUser(post, userDid)
+    case 'follow':
+      return false
   }
 }
 
-const notificationSpec = (
+export const notificationSpec = (
   reason: HandledReason,
-  statusId: string,
+  statusId: string | null,
   subjectStatusId: string | null
 ): { type: NotificationType; groupKey: string } => {
   switch (reason) {
+    case 'follow':
+      // Bucketed by the day the notification is created here, like a local
+      // follow: the Bluesky indexedAt can be days old after a sync gap.
+      return {
+        type: NotificationType.enum.follow,
+        groupKey: followGroupKey(Date.now())
+      }
     case 'like':
       return { type: NotificationType.enum.like, groupKey: `like:${statusId}` }
     case 'repost':
@@ -268,7 +290,7 @@ const hasExistingNotification = async (
     actorId: string
     type: NotificationType
     sourceActorId: string
-    statusId: string
+    statusId?: string
   }
 ): Promise<boolean> => {
   const existing = await database.getNotifications({
@@ -278,6 +300,9 @@ const hasExistingNotification = async (
     includeFiltered: true,
     limit: DEDUP_SCAN_LIMIT
   })
+  // A follow has no statusId: any recent follow from the same account is the
+  // same notification, so an unfollow and refollow does not notify twice.
+  if (!statusId) return existing.length > 0
   return existing.some((notification) => notification.statusId === statusId)
 }
 
@@ -316,7 +341,7 @@ const dispatchNotificationAlerts = async (
     actor: Actor
     type: NotificationType
     sourceActorId: string
-    statusId: string
+    statusId?: string
     notificationId: string
   }
 ) => {
@@ -324,18 +349,30 @@ const dispatchNotificationAlerts = async (
     const [targetActor, sourceActor, status] = await Promise.all([
       actor.account ? actor : database.getActorFromId({ id: actor.id }),
       database.getActorFromId({ id: sourceActorId }),
-      database.getStatus({ statusId, withReplies: false })
+      statusId
+        ? database.getStatus({ statusId, withReplies: false })
+        : Promise.resolve(null)
     ])
     if (!sourceActor) return
     const editableStatus = status ? getOriginalStatus(status) : null
     let emailContent: EmailContent | undefined
-    if (isLocalAccountActor(targetActor) && editableStatus) {
-      const rendered = buildEmailForType(type, {
-        recipient: targetActor,
-        brand: await resolveActorEmailBrand(database, targetActor),
-        actor: sourceActor,
-        status: editableStatus
-      })
+    if (
+      isLocalAccountActor(targetActor) &&
+      (editableStatus || type === NotificationType.enum.follow)
+    ) {
+      const brand = await resolveActorEmailBrand(database, targetActor)
+      const rendered = editableStatus
+        ? buildEmailForType(type, {
+            recipient: targetActor,
+            brand,
+            actor: sourceActor,
+            status: editableStatus
+          })
+        : buildFollowEmail({
+            recipient: targetActor,
+            brand,
+            actor: sourceActor
+          })
       if (rendered) {
         emailContent = {
           recipientEmail: targetActor.account.email,
@@ -367,6 +404,43 @@ const dispatchNotificationAlerts = async (
   }
 }
 
+// A follow has no post to store: the author is stored from the AppView and the
+// notification is created like a local follow, with no statusId or followId.
+const createFollowNotification = async (
+  database: Database,
+  actor: Actor,
+  profile: Record<string, unknown>
+): Promise<void> => {
+  const sourceActorId = await storeBlueskyAuthor(database, profile, {
+    full: true
+  })
+  if (!sourceActorId) return
+  if (
+    await hasExistingNotification(database, {
+      actorId: actor.id,
+      type: NotificationType.enum.follow,
+      sourceActorId
+    })
+  ) {
+    return
+  }
+  const { type, groupKey } = notificationSpec('follow', null, null)
+  const notification = await createNotificationWithPolicy(database, {
+    actorId: actor.id,
+    type,
+    sourceActorId,
+    groupKey
+  })
+  if (notification && !notification.filtered) {
+    await dispatchNotificationAlerts(database, {
+      actor,
+      type,
+      sourceActorId,
+      notificationId: notification.id
+    })
+  }
+}
+
 // Re-checks that the actor is still linked to the same DID before mutating
 // seenAt or creating notifications: returns false if unlinked, throws on relink.
 const ensureSameLink = async (
@@ -381,8 +455,9 @@ const ensureSameLink = async (
 }
 
 /**
- * Syncs Bluesky notifications (like, repost, reply, mention, quote) for a local
- * actor into the local notifications table and dispatches push/email alerts.
+ * Syncs Bluesky notifications (like, repost, reply, mention, quote, follow) for
+ * a local actor into the local notifications table and dispatches push/email
+ * alerts.
  *
  * When notificationsSeenAt is null, the watermark starts at the account link
  * time (account.createdAt), so nothing older than the link is copied while
@@ -493,7 +568,10 @@ export const syncBlueskyNotifications = async (
 
   const [profiles, posts] = await Promise.all([
     readPublicProfiles(candidates.map((c) => c.authorDid)),
-    readPublicPosts(candidates.map((c) => c.postUri))
+    // A follow has no post: its uri is the follow record, never a post.
+    readPublicPosts(
+      candidates.flatMap((c) => (c.reason === 'follow' ? [] : [c.postUri]))
+    )
   ])
 
   // Oldest first so notifications arrive in order and seenAt advances safely.
@@ -508,96 +586,100 @@ export const syncBlueskyNotifications = async (
     if (candidate) {
       if (!(await ensureSameLink(database, actor.id, agent.did))) return
       const profile = profiles.get(candidate.authorDid)
-      const post = posts.get(candidate.postUri)
+      const candidateKey =
+        candidate.reason === 'follow'
+          ? `${candidate.reason}:${candidate.authorDid}`
+          : `${candidate.reason}:${candidate.authorDid}:${candidate.postUri}`
+      const candidateUri =
+        candidate.reason === 'follow' ? candidateKey : candidate.postUri
 
-      if (
-        profile &&
-        post &&
-        postMatchesNotification(candidate, post, agent.did)
-      ) {
-        try {
-          const sourceActorId = await storeBlueskyAuthor(database, profile, {
-            full: true
-          })
-          // Always the Bluesky post, also when it is the copy of a local post:
-          // a like or repost of the copy is on the copy (shown with a Bluesky
-          // badge, its own group beside the fediverse likes), and a reply or
-          // quote of it groups under the copy.
-          const statusId = sourceActorId
-            ? await storeBlueskyPostView(database, post)
-            : null
-
-          if (sourceActorId && statusId) {
-            const { type, groupKey } = notificationSpec(
-              candidate.reason,
-              statusId,
-              postStatusId(subjectUri(candidate, post))
-            )
-            const duplicate = await hasExistingNotification(database, {
-              actorId: actor.id,
-              type,
-              sourceActorId,
-              statusId
+      try {
+        if (candidate.reason === 'follow') {
+          if (profile) await createFollowNotification(database, actor, profile)
+        } else {
+          const post = posts.get(candidate.postUri)
+          if (
+            profile &&
+            post &&
+            postMatchesNotification(candidate, post, agent.did)
+          ) {
+            const sourceActorId = await storeBlueskyAuthor(database, profile, {
+              full: true
             })
-            if (!duplicate) {
-              const notification = await createNotificationWithPolicy(
-                database,
-                {
-                  actorId: actor.id,
-                  type,
-                  sourceActorId,
-                  statusId,
-                  groupKey
-                }
+            // Always the Bluesky post, also when it is the copy of a local post:
+            // a like or repost of the copy is on the copy (shown with a Bluesky
+            // badge, its own group beside the fediverse likes), and a reply or
+            // quote of it groups under the copy.
+            const statusId = sourceActorId
+              ? await storeBlueskyPostView(database, post)
+              : null
+
+            if (sourceActorId && statusId) {
+              const { type, groupKey } = notificationSpec(
+                candidate.reason,
+                statusId,
+                postStatusId(subjectUri(candidate, post))
               )
-              if (notification && !notification.filtered) {
-                // The notification is saved: a failed push or email must not
-                // undo or block it.
-                await dispatchNotificationAlerts(database, {
-                  actor,
-                  type,
-                  sourceActorId,
-                  statusId,
-                  notificationId: notification.id
-                }).catch((error: unknown) => {
-                  logger.warn({
-                    message: 'Could not send a Bluesky notification alert',
+              const duplicate = await hasExistingNotification(database, {
+                actorId: actor.id,
+                type,
+                sourceActorId,
+                statusId
+              })
+              if (!duplicate) {
+                const notification = await createNotificationWithPolicy(
+                  database,
+                  {
                     actorId: actor.id,
-                    err: toLoggableError(error)
+                    type,
+                    sourceActorId,
+                    statusId,
+                    groupKey
+                  }
+                )
+                if (notification && !notification.filtered) {
+                  // The notification is saved: a failed push or email must not
+                  // undo or block it.
+                  await dispatchNotificationAlerts(database, {
+                    actor,
+                    type,
+                    sourceActorId,
+                    statusId,
+                    notificationId: notification.id
+                  }).catch((error: unknown) => {
+                    logger.warn({
+                      message: 'Could not send a Bluesky notification alert',
+                      actorId: actor.id,
+                      err: toLoggableError(error)
+                    })
                   })
-                })
+                }
               }
             }
           }
-        } catch (error) {
-          if (error instanceof BlueskySessionChangedError) throw error
-          // A failure may be passing (a dropped connection) or about this one
-          // notification (a record that can never be stored): stop before the
-          // watermark so it is retried, but give up on it after a few tries so
-          // it cannot block every later one.
-          if (
-            !(await notificationGivenUp(
-              database,
-              actor,
-              `${candidate.reason}:${candidate.authorDid}:${candidate.postUri}`
-            ))
-          ) {
-            logger.warn({
-              message:
-                'Could not store a Bluesky notification; retrying it next sync',
-              actorId: actor.id,
-              uri: candidate.postUri,
-              err: toLoggableError(error)
-            })
-            throw error
-          }
-          logger.error({
-            message: 'Skipped a Bluesky notification that could not be stored',
+        }
+      } catch (error) {
+        if (error instanceof BlueskySessionChangedError) throw error
+        // A failure may be passing (a dropped connection) or about this one
+        // notification (a record that can never be stored): stop before the
+        // watermark so it is retried, but give up on it after a few tries so
+        // it cannot block every later one.
+        if (!(await notificationGivenUp(database, actor, candidateKey))) {
+          logger.warn({
+            message:
+              'Could not store a Bluesky notification; retrying it next sync',
             actorId: actor.id,
-            uri: candidate.postUri,
+            uri: candidateUri,
             err: toLoggableError(error)
           })
+          throw error
         }
+        logger.error({
+          message: 'Skipped a Bluesky notification that could not be stored',
+          actorId: actor.id,
+          uri: candidateUri,
+          err: toLoggableError(error)
+        })
       }
     }
 

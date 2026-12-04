@@ -1,13 +1,35 @@
 import { NextRequest } from 'next/server'
 
 import { getTestSQLDatabaseWithInstance } from '@/lib/database/testUtils'
+import { markBlueskyNotificationsSeen } from '@/lib/services/bluesky/notificationsSeen'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
-import { NotificationType } from '@/lib/types/database/operations'
+import {
+  type Notification,
+  NotificationType
+} from '@/lib/types/database/operations'
 import { getMaxTimeOrderedIdForMs, isPublicId } from '@/lib/utils/publicId'
 
 import { GET, POST } from './route'
+
+const { afterCallbacks } = vi.hoisted(() => ({
+  afterCallbacks: [] as Array<() => unknown>
+}))
+
+vi.mock('next/server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('next/server')>()
+  return {
+    ...actual,
+    after: (callback: () => unknown) => {
+      afterCallbacks.push(callback)
+    }
+  }
+})
+
+vi.mock('@/lib/services/bluesky/notificationsSeen', () => ({
+  markBlueskyNotificationsSeen: vi.fn()
+}))
 
 const mockGetServerSession = vi.fn()
 vi.mock('@/lib/services/auth/getSession', () => ({
@@ -55,10 +77,12 @@ describe('/api/v1/markers', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    afterCallbacks.splice(0)
     mockGetServerSession.mockResolvedValue({
       user: { email: seedActor1.email }
     })
     await db.deleteFrom('markers').execute()
+    await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
   })
 
   it('GET returns an empty object when nothing is set', async () => {
@@ -291,6 +315,134 @@ describe('/api/v1/markers', () => {
           timelines: ['notifications']
         })
       ).resolves.toEqual([])
+    })
+  })
+
+  describe('Bluesky unread count', () => {
+    const postNotificationsMarker = (lastReadId: string) =>
+      POST(
+        new NextRequest('https://llun.test/api/v1/markers', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'https://llun.test'
+          },
+          body: JSON.stringify({
+            notifications: { last_read_id: lastReadId }
+          })
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+    const runAfter = async () => {
+      for (const callback of afterCallbacks.splice(0)) await callback()
+    }
+
+    const linkBluesky = () =>
+      database.saveBlueskyAccount({
+        actorId: ACTOR1_ID,
+        did: 'did:plc:reader',
+        handle: 'reader.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+
+    it('calls the helper when the notifications marker moves for a linked actor', async () => {
+      await linkBluesky()
+      const id = '019a0000-0000-7000-8000-000000000010'
+
+      await postNotificationsMarker(id)
+      // Only after the response.
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+      const [, actorArg, isRead] = vi.mocked(markBlueskyNotificationsSeen).mock
+        .calls[0]
+      expect(actorArg.id).toBe(ACTOR1_ID)
+      const row = (rowId: string, fields: Partial<Notification> = {}) =>
+        ({
+          id: rowId,
+          isRead: false,
+          filtered: false,
+          ...fields
+        }) as Notification
+      expect(isRead(row('019a0000-0000-7000-8000-00000000000f'))).toBe(true)
+      // The marker's own notification is read.
+      expect(isRead(row(id))).toBe(true)
+      expect(isRead(row('019a0000-0000-7000-8000-000000000011'))).toBe(false)
+      // Read earlier, above the marker.
+      expect(
+        isRead(row('019a0000-0000-7000-8000-000000000011', { isRead: true }))
+      ).toBe(true)
+      // A filtered notification is not in the list the marker is about.
+      expect(
+        isRead(row('019a0000-0000-7000-8000-00000000000f', { filtered: true }))
+      ).toBe(false)
+    })
+
+    it('does not call it when the marker moves back', async () => {
+      await linkBluesky()
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000020')
+      await runAfter()
+      await postNotificationsMarker('019a0000-0000-7000-8000-00000000001f')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+    })
+
+    it('compares with a stored marker in upper case as the same id', async () => {
+      await linkBluesky()
+      await database.upsertMarker({
+        actorId: ACTOR1_ID,
+        timeline: 'notifications',
+        lastReadId: '019B0000-0000-7000-8000-000000000020'
+      })
+
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000010')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+    })
+
+    it('does not call it for a legacy notification id kept as the marker', async () => {
+      await linkBluesky()
+      const legacy = await database.createNotification({
+        actorId: ACTOR1_ID,
+        type: NotificationType.enum.follow,
+        sourceActorId: ACTOR2_ID
+      })
+      const legacyId = 'c0ffee00-0000-4000-8000-0000000000aa'
+      await db
+        .updateTable('notifications')
+        .set({ id: legacyId })
+        .where('id', '=', legacy.id)
+        .execute()
+
+      await postNotificationsMarker(legacyId)
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+    })
+
+    it('does not call it when the marker does not move', async () => {
+      await linkBluesky()
+      const id = '019a0000-0000-7000-8000-000000000012'
+
+      await postNotificationsMarker(id)
+      await runAfter()
+      await postNotificationsMarker(id)
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not call it for an actor without a link', async () => {
+      await postNotificationsMarker('019a0000-0000-7000-8000-000000000013')
+      await runAfter()
+
+      expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
     })
   })
 

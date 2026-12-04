@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 
 import { getTestSQLDatabase } from '@/lib/database/testUtils'
+import { markBlueskyNotificationsSeen } from '@/lib/services/bluesky/notificationsSeen'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
 import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
@@ -8,6 +10,24 @@ import { ACTOR3_ID } from '@/lib/stub/seed/actor3'
 import { NotificationType } from '@/lib/types/database/operations'
 
 import { POST } from './route'
+
+const { afterCallbacks } = vi.hoisted(() => ({
+  afterCallbacks: [] as Array<() => unknown>
+}))
+
+vi.mock('next/server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('next/server')>()
+  return {
+    ...actual,
+    after: (callback: () => unknown) => {
+      afterCallbacks.push(callback)
+    }
+  }
+})
+
+vi.mock('@/lib/services/bluesky/notificationsSeen', () => ({
+  markBlueskyNotificationsSeen: vi.fn()
+}))
 
 let mockDatabase: ReturnType<typeof getTestSQLDatabase> | null = null
 vi.mock('@/lib/database', () => ({
@@ -48,6 +68,15 @@ describe('POST /api/v1/notifications/read', () => {
   afterEach(() => {
     mockDatabase = database
   })
+
+  beforeEach(() => {
+    afterCallbacks.splice(0)
+    vi.mocked(markBlueskyNotificationsSeen).mockReset()
+  })
+
+  const runAfter = async () => {
+    for (const callback of afterCallbacks.splice(0)) await callback()
+  }
 
   const post = (body: unknown) =>
     POST(
@@ -175,5 +204,47 @@ describe('POST /api/v1/notifications/read', () => {
 
     expect(await response.json()).toEqual({ success: true, marked_read: 1 })
     expect(await isRead(ACTOR1_ID, filtered.id)).toBe(true)
+  })
+
+  it('calls the Bluesky seen helper only when a Bluesky-sourced notification was marked', async () => {
+    const local = await create(ACTOR1_ID)
+    await post({ notification_ids: [local.id] })
+    await runAfter()
+    expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+
+    const bluesky = await create(ACTOR1_ID, {
+      sourceActorId: blueskyActorId('did:plc:reader')
+    })
+    await post({ notification_ids: [bluesky.id] })
+    // Only after the response.
+    expect(markBlueskyNotificationsSeen).not.toHaveBeenCalled()
+    await runAfter()
+
+    expect(markBlueskyNotificationsSeen).toHaveBeenCalledTimes(1)
+    const [databaseArg, actorArg, isRead] = vi.mocked(
+      markBlueskyNotificationsSeen
+    ).mock.calls[0]
+    expect(databaseArg).toBe(database)
+    expect(actorArg.id).toBe('https://llun.test/users/test1')
+    expect(isRead({ ...bluesky, isRead: false })).toBe(true)
+    expect(isRead({ ...local, isRead: false })).toBe(false)
+    // Read in an earlier request.
+    expect(isRead({ ...local, isRead: true })).toBe(true)
+  })
+
+  it('marks the notification read even when the Bluesky helper fails', async () => {
+    vi.mocked(markBlueskyNotificationsSeen).mockRejectedValue(
+      new Error('pds down')
+    )
+    const notification = await create(ACTOR1_ID, {
+      sourceActorId: blueskyActorId('did:plc:reader')
+    })
+
+    const response = await post({ notification_ids: [notification.id] })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true, marked_read: 1 })
+    expect(await isRead(ACTOR1_ID, notification.id)).toBe(true)
+    await runAfter().catch(() => undefined)
   })
 })

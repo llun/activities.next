@@ -12,6 +12,7 @@ import {
   syncBlueskyNotifications
 } from '@/lib/services/bluesky/notifications'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import { followGroupKey } from '@/lib/services/notifications/followGrouping'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { NotificationType } from '@/lib/types/database/operations'
@@ -240,7 +241,7 @@ describe('syncBlueskyNotifications', () => {
     expect((await account())?.notificationsSeenAt).toBe(Date.parse(afterLink))
   })
 
-  it('creates like, reblog, reply, mention and quote notifications oldest-first with alerts and ignores follow', async () => {
+  it('creates like, reblog, reply, mention, quote and follow notifications oldest-first with alerts', async () => {
     const t0 = Date.parse('2026-03-01T00:00:00.000Z')
     await database.updateBlueskyNotificationsSeenAt({
       actorId: actor.id,
@@ -346,7 +347,7 @@ describe('syncBlueskyNotifications', () => {
     const quoteStatusId = blueskyPostId(did('erin'), 'q1')
 
     const rows = await notifications()
-    expect(rows).toHaveLength(5)
+    expect(rows).toHaveLength(6)
     // Newest created is first in getNotifications.
     expect(
       rows.map((n) => ({
@@ -361,6 +362,12 @@ describe('syncBlueskyNotifications', () => {
         sourceActorId: blueskyActorId(did('erin')),
         statusId: quoteStatusId,
         groupKey: `quote:${myPostStatusId}`
+      },
+      {
+        type: NotificationType.enum.follow,
+        sourceActorId: blueskyActorId(did('frank')),
+        statusId: null,
+        groupKey: followGroupKey(Date.now())
       },
       {
         type: NotificationType.enum.mention,
@@ -388,14 +395,20 @@ describe('syncBlueskyNotifications', () => {
       }
     ])
 
-    // Alerts dispatched oldest-first with emails for like/reblog/reply/mention and no email for quote.
+    // The follow record is never read as a post.
+    expect(vi.mocked(getPublicPosts).mock.calls[0][0]).not.toContain(
+      `at://${did('frank')}/app.bsky.graph.follow/f1`
+    )
+
+    // Alerts dispatched oldest-first with emails for like/reblog/reply/mention/follow and no email for quote.
     const alertCalls = vi.mocked(sendNotificationAlerts).mock.calls
-    expect(alertCalls).toHaveLength(5)
+    expect(alertCalls).toHaveLength(6)
     expect(alertCalls.map(([arg]) => arg.events[0].type)).toEqual([
       NotificationType.enum.like,
       NotificationType.enum.reblog,
       NotificationType.enum.reply,
       NotificationType.enum.mention,
+      NotificationType.enum.follow,
       NotificationType.enum.quote
     ])
     expect(alertCalls[0][0].events[0].emailContent?.recipientEmail).toBe(
@@ -410,11 +423,180 @@ describe('syncBlueskyNotifications', () => {
     expect(alertCalls[3][0].events[0].emailContent?.recipientEmail).toBe(
       `reader@${TEST_DOMAIN}`
     )
-    expect(alertCalls[4][0].events[0].emailContent).toBeUndefined()
+    expect(alertCalls[4][0].events[0].emailContent?.recipientEmail).toBe(
+      `reader@${TEST_DOMAIN}`
+    )
+    expect(alertCalls[5][0].events[0].emailContent).toBeUndefined()
 
     expect((await account())?.notificationsSeenAt).toBe(
       Date.parse('2026-03-01T00:06:00.000Z')
     )
+  })
+
+  it('creates one follow notification from the Bluesky actor with no status and does not repeat it', async () => {
+    const t0 = Date.parse('2026-03-07T00:00:00.000Z')
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    publishProfile(profileView('frank'))
+    const page = {
+      notifications: [
+        {
+          uri: `at://${did('frank')}/app.bsky.graph.follow/f1`,
+          // The PDS's own view of the author is never what is stored.
+          author: { ...profileView('frank'), displayName: 'PDS FRANK' },
+          reason: 'follow',
+          indexedAt: '2026-03-07T00:01:00.000Z'
+        }
+      ]
+    }
+    get.mockResolvedValue(page)
+
+    const before = Date.now()
+    await syncBlueskyNotifications(database, actor, agent)
+    const after = Date.now()
+
+    const rows = await notifications()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      type: NotificationType.enum.follow,
+      sourceActorId: blueskyActorId(did('frank')),
+      statusId: null,
+      followId: null
+    })
+    expect([followGroupKey(before), followGroupKey(after)]).toContain(
+      rows[0].groupKey
+    )
+    // The author is stored from the AppView, not from the PDS answer.
+    expect(
+      (await database.getActorFromId({ id: blueskyActorId(did('frank')) }))
+        ?.name
+    ).toBe('FRANK')
+    expect(sendNotificationAlerts).toHaveBeenCalledTimes(1)
+    expect(
+      vi.mocked(sendNotificationAlerts).mock.calls[0][0].events[0]
+    ).toMatchObject({
+      type: NotificationType.enum.follow,
+      emailContent: { recipientEmail: `reader@${TEST_DOMAIN}` }
+    })
+
+    // Re-processing the same item (seenAt reset) does not add another.
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    await syncBlueskyNotifications(database, actor, agent)
+    expect(await notifications()).toHaveLength(1)
+    expect(sendNotificationAlerts).toHaveBeenCalledTimes(1)
+
+    // An unfollow and a new follow record a day later does not notify again.
+    get.mockResolvedValue({
+      notifications: [
+        {
+          uri: `at://${did('frank')}/app.bsky.graph.follow/f2`,
+          author: profileView('frank'),
+          reason: 'follow',
+          indexedAt: '2026-03-08T00:01:00.000Z'
+        }
+      ]
+    })
+    await syncBlueskyNotifications(database, actor, agent)
+    expect(await notifications()).toHaveLength(1)
+    expect(sendNotificationAlerts).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores a follow whose uri is not the author's follow record", async () => {
+    const t0 = Date.parse('2026-03-08T00:00:00.000Z')
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    publishProfile(profileView('frank'), profileView('grace'))
+    get.mockResolvedValueOnce({
+      notifications: [
+        // The uri belongs to another DID.
+        {
+          uri: `at://${did('grace')}/app.bsky.graph.follow/f1`,
+          author: profileView('frank'),
+          reason: 'follow',
+          indexedAt: '2026-03-08T00:04:00.000Z'
+        },
+        // Not the follow collection.
+        {
+          uri: `at://${did('frank')}/app.bsky.feed.post/f2`,
+          author: profileView('frank'),
+          reason: 'follow',
+          indexedAt: '2026-03-08T00:03:00.000Z'
+        },
+        // The user's own DID.
+        {
+          uri: `at://${USER_DID}/app.bsky.graph.follow/f3`,
+          author: profileView('reader'),
+          reason: 'follow',
+          indexedAt: '2026-03-08T00:02:00.000Z'
+        }
+      ]
+    })
+
+    await syncBlueskyNotifications(database, actor, agent)
+
+    expect(await notifications()).toEqual([])
+    expect(sendNotificationAlerts).not.toHaveBeenCalled()
+  })
+
+  it('respects notification policy for a follow', async () => {
+    const t0 = Date.parse('2026-03-09T00:00:00.000Z')
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    await database.updateNotificationPolicy({
+      actorId: actor.id,
+      for_not_following: 'filter'
+    })
+    publishProfile(profileView('stranger'), profileView('stranger2'))
+    get.mockResolvedValue({
+      notifications: [
+        {
+          uri: `at://${did('stranger')}/app.bsky.graph.follow/f1`,
+          author: profileView('stranger'),
+          reason: 'follow',
+          indexedAt: '2026-03-09T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await syncBlueskyNotifications(database, actor, agent)
+
+    const filtered = await notifications()
+    expect(filtered).toHaveLength(1)
+    expect(filtered[0].filtered).toBe(true)
+    expect(sendNotificationAlerts).not.toHaveBeenCalled()
+
+    // A dropped follow creates nothing.
+    await database.updateNotificationPolicy({
+      actorId: actor.id,
+      for_not_following: 'drop'
+    })
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: t0
+    })
+    get.mockResolvedValue({
+      notifications: [
+        {
+          uri: `at://${did('stranger2')}/app.bsky.graph.follow/f2`,
+          author: profileView('stranger2'),
+          reason: 'follow',
+          indexedAt: '2026-03-09T00:02:00.000Z'
+        }
+      ]
+    })
+    await syncBlueskyNotifications(database, actor, agent)
+
+    expect(await notifications()).toHaveLength(1)
+    expect(sendNotificationAlerts).not.toHaveBeenCalled()
   })
 
   it('re-reads posts and profiles from the public AppView and validates author DIDs', async () => {
