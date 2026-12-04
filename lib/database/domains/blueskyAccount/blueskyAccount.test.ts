@@ -1,3 +1,4 @@
+import { deleteBlueskyAccount } from '@/lib/database/domains/blueskyAccount/queries'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   TEST_DOMAIN,
@@ -602,6 +603,107 @@ describe('BlueskyAccount', () => {
     expect(
       await database.getBlueskySession({ did: 'did:plc:seven' })
     ).toBeNull()
+  })
+
+  it('leaves a non-matching DID or hosted row and its related rows intact when deleting by DID', async () => {
+    await link('actor-mismatch', 'did:plc:actual')
+    await database.setBlueskySession({ did: 'did:plc:actual', session: 's' })
+    await follow('actor-mismatch')
+    await like('actor-mismatch')
+
+    expect(
+      await database.deleteBlueskyAccount({
+        actorId: 'actor-mismatch',
+        did: 'did:plc:other'
+      })
+    ).toBe(false)
+    expect(
+      (await database.getBlueskyAccount({ actorId: 'actor-mismatch' }))?.did
+    ).toBe('did:plc:actual')
+    expect(await database.getBlueskySession({ did: 'did:plc:actual' })).toBe(
+      's'
+    )
+    expect(
+      await database.getBlueskyFollowTargetIds({ actorId: 'actor-mismatch' })
+    ).toHaveLength(1)
+
+    await database.saveBlueskyAccount({
+      actorId: 'actor-hosted-guard',
+      did: 'did:plc:hosted-guard',
+      handle: 'hosted.example.com',
+      pdsUrl: 'https://pds.example.net/',
+      authType: 'hosted',
+      domainHandle: false
+    })
+    expect(
+      await database.deleteBlueskyAccount({
+        actorId: 'actor-hosted-guard',
+        did: 'did:plc:hosted-guard'
+      })
+    ).toBe(false)
+    expect(
+      await database.getBlueskyAccount({ actorId: 'actor-hosted-guard' })
+    ).toMatchObject({ did: 'did:plc:hosted-guard', authType: 'hosted' })
+  })
+
+  it('does not delete a row that changes before the DELETE executes', async () => {
+    await link('actor-race', 'did:plc:race-old')
+    await database.setBlueskySession({
+      did: 'did:plc:race-new',
+      session: 'new'
+    })
+    await follow('actor-race')
+    await like('actor-race')
+
+    const deleted = await testDb.db.transaction().execute(async (trx) => {
+      const executor = trx.getExecutor()
+      const originalExecuteQuery = executor.executeQuery.bind(executor)
+      let raced = false
+      const spy = vi
+        .spyOn(executor, 'executeQuery')
+        .mockImplementation(async (compiledQuery, ...rest) => {
+          if (
+            !raced &&
+            /delete\s+from\s+["`]?bluesky_accounts["`]?/i.test(
+              compiledQuery.sql
+            )
+          ) {
+            raced = true
+            await trx
+              .updateTable('bluesky_accounts')
+              .set({ did: 'did:plc:race-new' })
+              .where('actorId', '=', 'actor-race')
+              .execute()
+          }
+          return originalExecuteQuery(compiledQuery, ...rest)
+        })
+      try {
+        return await deleteBlueskyAccount(trx, {
+          actorId: 'actor-race',
+          did: 'did:plc:race-old'
+        })
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    expect(deleted).toBe(false)
+    expect(
+      (await database.getBlueskyAccount({ actorId: 'actor-race' }))?.did
+    ).toBe('did:plc:race-new')
+    expect(await database.getBlueskySession({ did: 'did:plc:race-new' })).toBe(
+      'new'
+    )
+    expect(
+      await database.getBlueskyFollowTargetIds({ actorId: 'actor-race' })
+    ).toHaveLength(1)
+    expect(
+      await database.getBlueskyInteraction({
+        actorId: 'actor-race',
+        statusId: 'https://bsky.app/profile/did:plc:target/post/3k1',
+        kind: 'like'
+      })
+    ).not.toBeNull()
   })
 
   it('upserts sessions', async () => {

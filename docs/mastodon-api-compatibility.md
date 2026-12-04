@@ -1336,9 +1336,8 @@ sharing. The code is in `lib/services/bluesky/`:
   When the PDS refuses the session the account shows "Bluesky ended this
   session" until it is linked again. Unlinking (and deleting the actor), or
   linking another DID, removes the link, the stored session and the follows,
-  likes and reposts kept for it (their records live in the old DID's repository); the Bluesky
-  account is untouched, and an OAuth grant stays in the account's Bluesky
-  sessions until the user removes it there. Starting sign-in, linking with an
+  likes and reposts kept for it (their records live in the old DID's repository); unlinking also ends this server's session at Bluesky first (the OAuth grant is revoked, or the app-password session deleted), best-effort, so a slow or failing revoke never blocks it. The Bluesky
+  account itself is untouched. Starting sign-in, linking with an
   app password and checking the handle share one rate-limit window per actor,
   since each reaches other servers and an app-password try is a guess against
   the PDS.

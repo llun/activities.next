@@ -1,4 +1,5 @@
 import {
+  JoseKey,
   OAuthResolverError,
   extractPdsUrl,
   isAtprotoDid
@@ -29,6 +30,7 @@ import { getClaimableHost } from './claimableHost'
 import {
   BLUESKY_OAUTH_SCOPE,
   getBlueskyOAuthClient,
+  readStoredBlueskySession,
   writeStoredBlueskySession
 } from './client'
 import { createBlueskyIdentityResolver } from './identityResolver'
@@ -571,15 +573,140 @@ export const linkBlueskyAppPassword = async (
   await queueHomeSync(actor)
 }
 
-// Removes the link and the stored session only: the Bluesky account itself,
-// and any session the PDS still lists, are the user's to manage there.
+// Best-effort: a slow or failing revoke must never block or fail the unlink.
+const REVOKE_TIMEOUT_MS = 5_000
+
+const logRevokeFailure = (
+  did: string,
+  error: unknown,
+  tokenType?: 'refresh_token' | 'access_token'
+) =>
+  logger.warn({
+    message: 'Bluesky unlink could not end the session at Bluesky',
+    did,
+    ...(tokenType ? { tokenType } : {}),
+    err: toLoggableError(error)
+  })
+
+const withDeadline = async <T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  onLateError: (error: unknown) => void
+): Promise<T> => {
+  const controller = new AbortController()
+  const workPromise = work(controller.signal)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  try {
+    return await Promise.race([
+      workPromise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true
+          reject(new Error('Bluesky revoke timed out'))
+        }, REVOKE_TIMEOUT_MS)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
+    // A revoke that outlives the deadline must not become an unhandled
+    // rejection, and its failure is still worth a log line.
+    if (timedOut) workPromise.catch(onLateError)
+  }
+}
+
+// Ends this server's session at Bluesky without touching the stored session:
+// the OAuth grant is revoked through a server agent built from `serverFactory`
+// (never `restore`/`revoke`, which can delete the stored session), and an
+// app-password link deletes the session its refresh token names. A missing
+// session, or one being moved out, is nothing to revoke.
+const revokeBlueskyAccess = async (
+  database: Database,
+  actor: Actor,
+  account: { did: string; pdsUrl: string },
+  signal: AbortSignal
+) => {
+  const stored = await readStoredBlueskySession(database, account.did)
+  if (!stored || stored.type === 'move-out') return
+  if (stored.type === 'app_password') {
+    const response = await safeRemoteFetch({
+      url: new URL('/xrpc/com.atproto.server.deleteSession', account.pdsUrl)
+        .href,
+      method: 'POST',
+      headers: { Authorization: `Bearer ${stored.refreshJwt}` },
+      maxRedirects: 0,
+      maxBodyBytes: 64 * 1024,
+      signal
+    })
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`Bluesky deleteSession answered ${response.statusCode}`)
+    }
+    return
+  }
+  const clientPromise = getBlueskyOAuthClient(
+    database,
+    getServedAuthority(actor.domain) ?? actor.domain
+  )
+  if (!clientPromise) return
+  const client = await clientPromise
+  if (signal.aborted) return
+  // Re-read under the client's refresh lock so a concurrent token refresh
+  // finishes first and we revoke the tokens it wrote.
+  const fresh = await client.runtime.usingLock(
+    `@atproto-oauth-client-${account.did}`,
+    () => readStoredBlueskySession(database, account.did)
+  )
+  if (signal.aborted || !fresh || fresh.type !== 'oauth') return
+  const { tokenSet, authMethod, dpopJwk } = fresh.session
+  const dpopKey = await JoseKey.fromJWK(dpopJwk)
+  if (signal.aborted) return
+  const server = await client.serverFactory.fromIssuer(
+    tokenSet.iss,
+    authMethod,
+    dpopKey,
+    { allowStale: true, signal }
+  )
+  const tokens: Array<['refresh_token' | 'access_token', string]> = []
+  if (tokenSet.refresh_token) {
+    tokens.push(['refresh_token', tokenSet.refresh_token])
+  }
+  if (tokenSet.access_token) {
+    tokens.push(['access_token', tokenSet.access_token])
+  }
+  for (const [tokenType, token] of tokens) {
+    if (signal.aborted) return
+    try {
+      await server.request('revocation', {
+        token,
+        token_type_hint: tokenType
+      })
+    } catch (error) {
+      logRevokeFailure(account.did, error, tokenType)
+    }
+  }
+}
+
+// Removes the link and the stored session, ending this server's session at
+// Bluesky first (best-effort: a slow or failing revoke never blocks the
+// unlink). The Bluesky account itself, its posts and followers stay.
 // A hosted account is refused: its row goes with the account itself.
 export const unlinkBluesky = async (database: Database, actor: Actor) => {
   const account = await database.getBlueskyAccount({ actorId: actor.id })
   if (account?.authType === 'hosted') {
     throw new BlueskyLinkError(HOSTED_ACCOUNT_MANAGED_MESSAGE, 400)
   }
-  await database.deleteBlueskyAccount({ actorId: actor.id })
+  if (!account) return
+  try {
+    await withDeadline(
+      (signal) => revokeBlueskyAccess(database, actor, account, signal),
+      (error) => logRevokeFailure(account.did, error)
+    )
+  } catch (error) {
+    logRevokeFailure(account.did, error)
+  }
+  // Only the row read above: a re-link to another DID that landed during the
+  // wait is a fresh link and stays.
+  await database.deleteBlueskyAccount({ actorId: actor.id, did: account.did })
 }
 
 const DNS_NOT_FOUND = new Set(['ENOTFOUND', 'ENODATA'])

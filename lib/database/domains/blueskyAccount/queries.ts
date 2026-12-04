@@ -454,27 +454,36 @@ export const listBlueskyAccountsToSync = async (db: Db): Promise<string[]> => {
 // With `hostedDid`, removes only that hosted account's row and ends the DID's
 // ownership (ownership.ts) even when the row is already gone: a hosted
 // account is being deleted, moved out or cleaned up as an orphan.
+// With `did`, removes the row only while it is still that DID's and not a
+// hosted one: a re-link that landed meanwhile is a fresh link and stays.
 export const deleteBlueskyAccount = async (
   db: Db,
-  { actorId: actingActorId, hostedDid }: { actorId: string; hostedDid?: string }
+  {
+    actorId: actingActorId,
+    hostedDid,
+    did
+  }: { actorId: string; hostedDid?: string; did?: string }
 ): Promise<boolean> =>
   inTransaction(db, async (trx) => {
     const actorId = await getBlueskyOwnerActorId(trx, {
       actorId: actingActorId
     })
-    const row = await trx
-      .selectFrom('bluesky_accounts')
-      .select(['did', 'authType'])
+    let query = trx
+      .deleteFrom('bluesky_accounts')
       .where('actorId', '=', actorId)
-      .executeTakeFirst()
-    const matches =
-      row !== undefined &&
-      (hostedDid === undefined ||
-        (row.authType === 'hosted' && row.did === hostedDid))
-    if (matches) {
+    if (hostedDid !== undefined) {
+      query = query
+        .where('authType', '=', 'hosted')
+        .where('did', '=', hostedDid)
+    }
+    if (did !== undefined) {
+      query = query.where('did', '=', did).where('authType', '!=', 'hosted')
+    }
+    const deleted = await query.returning('did').executeTakeFirst()
+    if (deleted) {
       await trx
         .deleteFrom('bluesky_sessions')
-        .where('did', '=', row.did)
+        .where('did', '=', deleted.did)
         .execute()
       await trx
         .deleteFrom('bluesky_follows')
@@ -482,10 +491,6 @@ export const deleteBlueskyAccount = async (
         .execute()
       await trx
         .deleteFrom('bluesky_interactions')
-        .where('actorId', '=', actorId)
-        .execute()
-      await trx
-        .deleteFrom('bluesky_accounts')
         .where('actorId', '=', actorId)
         .execute()
     }
@@ -496,7 +501,7 @@ export const deleteBlueskyAccount = async (
         apActorId: actingActorId
       })
     }
-    return matches
+    return deleted !== undefined
   })
 
 export const getBlueskySession = async (
