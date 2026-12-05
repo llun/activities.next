@@ -291,7 +291,7 @@ describe('CompareView', () => {
     )
   })
 
-  it('keeps the chart readout after a tap, and clears it when the mouse leaves', async () => {
+  it('keeps the chart readout after a tap, and clears it when a mouse or pen leaves', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     const view = renderView([info('a')])
     const chart = await screen.findByRole('group', { name: /Streams chart/ })
@@ -304,6 +304,10 @@ describe('CompareView', () => {
     fireEvent.pointerLeave(chart, { pointerType: 'touch' })
     expect(readout()).not.toBeNull()
     fireEvent.pointerLeave(chart, { pointerType: 'mouse' })
+    expect(readout()).toBeNull()
+    // A hovering pen never focuses the chart, so leaving clears it too.
+    fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    fireEvent.pointerLeave(chart, { pointerType: 'pen' })
     expect(readout()).toBeNull()
   })
 

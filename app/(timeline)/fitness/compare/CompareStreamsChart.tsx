@@ -257,10 +257,10 @@ export const CompareStreamsChart: FC<Props> = ({
       onPointerMove={onPointer}
       onPointerDown={onPointer}
       // A tap keeps its readout (a touch pointer leaves as the finger lifts);
-      // a tap elsewhere blurs the chart and clears it. A sideways drag scrubs
-      // instead of panning the page.
+      // a tap elsewhere blurs the chart and clears it. A mouse or a hovering
+      // pen clears it on leaving. A sideways drag scrubs instead of panning.
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse') setHoverIndex(null)
+        if (event.pointerType !== 'touch') setHoverIndex(null)
       }}
       onBlur={() => setHoverIndex(null)}
     >
