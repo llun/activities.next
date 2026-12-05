@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 
 import { StatusContextIndicator } from './status-context'
@@ -199,5 +200,76 @@ describe('StatusContextIndicator', () => {
       />
     )
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('falls back to generic reply indicator without author or text for a hidden parent', () => {
+    const hiddenParent: TimelineParentPreview = {
+      ...mockParentPreview,
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    }
+
+    render(
+      <PostModerationProvider actorId="viewer">
+        <StatusContextIndicator
+          host="activities.local"
+          parentPreview={hiddenParent}
+          isReply={true}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(screen.getByLabelText('In reply to a post')).toBeInTheDocument()
+    expect(screen.getByText('In reply to a post')).toBeInTheDocument()
+    expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Original parent thought/)
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('replaces text snippet with warning label for a warned parent', () => {
+    const warnedParent: TimelineParentPreview = {
+      ...mockParentPreview,
+      blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+    }
+
+    render(
+      <PostModerationProvider actorId="viewer">
+        <StatusContextIndicator
+          host="activities.local"
+          parentPreview={warnedParent}
+          isReply={true}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(screen.getByLabelText('Reply to @alice')).toBeInTheDocument()
+    expect(screen.getByText('Alice Smith')).toBeInTheDocument()
+    expect(screen.getByText('CW: Misleading')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Original parent thought/)
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the viewer’s own labeled parent preview normally', () => {
+    const ownHiddenParent: TimelineParentPreview = {
+      ...mockParentPreview,
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    }
+
+    render(
+      <PostModerationProvider actorId={mockParentPreview.actor.id}>
+        <StatusContextIndicator
+          host="activities.local"
+          parentPreview={ownHiddenParent}
+          isReply={true}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(screen.getByLabelText('Reply to @alice')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Original parent thought that started discussion/)
+    ).toBeInTheDocument()
   })
 })

@@ -208,6 +208,58 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
     ? (target: Status) => openQuote(target, part.status.id)
     : undefined
 
+  const isComposingInPart = Boolean(
+    activeComposer &&
+    currentActor &&
+    (activeComposer.anchorId === part.status.id ||
+      part.insets.some((inset) => inset.id === activeComposer.anchorId))
+  )
+
+  const insetReplies = part.insets.map((inset) => (
+    <div
+      key={inset.id}
+      data-node-id={inset.id}
+      data-testid={`status-${inset.id}`}
+    >
+      <InsetReply
+        status={inset}
+        host={host}
+        currentTime={currentTime}
+        currentActor={currentActor}
+        showActions={showActions}
+        postLineLimit={0}
+        onReply={
+          canCompose ? (target) => openReply(target, inset.id) : undefined
+        }
+        onEdit={canCompose ? (target) => openEdit(target, inset.id) : undefined}
+        onQuote={
+          canCompose ? (target) => openQuote(target, inset.id) : undefined
+        }
+        onPostDeleted={onPostDeleted}
+        onOpenStatus={onOpenStatus}
+        onShowMedia={onShowMedia}
+      />
+    </div>
+  ))
+
+  const composerBlock =
+    isComposingInPart && activeComposer && currentActor ? (
+      <div className="mt-3">
+        <InlineStatusComposer
+          key={`${activeComposer.mode}-${activeComposer.anchorId}`}
+          host={host}
+          profile={currentActor}
+          mode={activeComposer.mode}
+          status={activeComposer.status}
+          isMediaUploadEnabled={isMediaUploadEnabled}
+          onCancel={close}
+          onReplyCreated={onReplyCreated}
+          onCreated={onStatusCreated}
+          onUpdated={onPostUpdated}
+        />
+      </div>
+    ) : null
+
   const { hidden } = usePostModeration(actualStatus)
   if (hidden) {
     return (
@@ -222,22 +274,18 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
           isFirst={isFirstHeader}
           isLast={isLastRendered && !railContinues}
           isOpened={isOpened}
+          hideAvatar
         />
         <div
           className={cn('min-h-0 min-w-0 flex-1', !isLastRendered && 'pb-3')}
         >
           <HiddenPostRow isReply={Boolean(actualStatus.reply)} />
+          {insetReplies}
+          {composerBlock}
         </div>
       </div>
     )
   }
-
-  const isComposingInPart = Boolean(
-    activeComposer &&
-    currentActor &&
-    (activeComposer.anchorId === part.status.id ||
-      part.insets.some((inset) => inset.id === activeComposer.anchorId))
-  )
 
   return (
     <TranslationProvider
@@ -341,57 +389,9 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
 
           {isOpened ? focusedFooter : null}
 
-          {part.insets.map((inset) => (
-            <div
-              key={inset.id}
-              data-node-id={inset.id}
-              data-testid={`status-${inset.id}`}
-            >
-              <InsetReply
-                status={inset}
-                host={host}
-                currentTime={currentTime}
-                currentActor={currentActor}
-                showActions={showActions}
-                postLineLimit={0}
-                onReply={
-                  canCompose
-                    ? (target) => openReply(target, inset.id)
-                    : undefined
-                }
-                onEdit={
-                  canCompose
-                    ? (target) => openEdit(target, inset.id)
-                    : undefined
-                }
-                onQuote={
-                  canCompose
-                    ? (target) => openQuote(target, inset.id)
-                    : undefined
-                }
-                onPostDeleted={onPostDeleted}
-                onOpenStatus={onOpenStatus}
-                onShowMedia={onShowMedia}
-              />
-            </div>
-          ))}
+          {insetReplies}
 
-          {isComposingInPart && activeComposer && currentActor ? (
-            <div className="mt-3">
-              <InlineStatusComposer
-                key={`${activeComposer.mode}-${activeComposer.anchorId}`}
-                host={host}
-                profile={currentActor}
-                mode={activeComposer.mode}
-                status={activeComposer.status}
-                isMediaUploadEnabled={isMediaUploadEnabled}
-                onCancel={close}
-                onReplyCreated={onReplyCreated}
-                onCreated={onStatusCreated}
-                onUpdated={onPostUpdated}
-              />
-            </div>
-          ) : null}
+          {composerBlock}
         </div>
       </div>
     </TranslationProvider>

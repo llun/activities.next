@@ -1,5 +1,6 @@
 import { Status } from '@/lib/types/database'
 import { Tag } from '@/lib/types/domain/tag'
+import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
 export interface TimelineParentPreview {
   id: string
@@ -17,6 +18,7 @@ export interface TimelineParentPreview {
   isLocalActor?: boolean
   spoilerText?: string
   isSensitive?: boolean
+  blueskyLabels?: BlueskyLabel[]
   createdAt: string
   inReplyToId?: string
   inReplyToUrl?: string
