@@ -10,16 +10,17 @@ import { createGalleryMarkerElement } from '@/lib/components/gallery/galleryMapM
 import { getPointBounds } from '@/lib/components/gallery/galleryPlaces'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
-import { moderationFor } from '@/lib/components/preferences/useAttachmentModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import type { GalleryMapPoint } from '@/lib/services/gallery/galleryEntities'
 import { cn } from '@/lib/utils'
+import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 import {
   type PublicMapProvider,
   buildGlProviderOptions
 } from '@/lib/utils/mapProvider'
+import { getPostModeration } from '@/lib/utils/postModeration'
 
 // The Mapbox GL / MapLibre GL surface this map drives. Both libraries share
 // this subset, so one component renders either provider.
@@ -588,7 +589,7 @@ export interface GalleryMapProps {
   /** Which map backend renders the map (Mapbox, keyless OSM, or Apple). */
   mapProvider: PublicMapProvider
   /** The gallery owner's actor id, so the viewer's own gallery is never covered. */
-  ownerActorId?: string
+  ownerActorId: string
   /**
    * The viewer asked to open a point's photo from its card. A marker tap only
    * shows the card; this is the card's "Open photo" action, so the caller
@@ -611,20 +612,24 @@ export const GalleryMap: FC<GalleryMapProps> = ({
   ownerActorId,
   onSelect
 }) => {
-  const moderationContext = usePostModerationContext()
+  const { ownActorIds, signedIn, mediaDisplay } = usePostModerationContext()
+  const isOwn = ownActorIds.includes(ownerActorId)
+  // Map points carry no labels, so label prefs can't change a marker: keep
+  // them out of the deps, or a prefs refresh rebuilds and re-frames the map.
   const isPointCovered = useCallback(
     (point: GalleryMapPoint) => {
-      const moderation = moderationFor(
+      const moderation = getPostModeration(
+        { sensitive: point.statusSensitive ?? false, blueskyLabels: undefined },
         {
-          actorId: ownerActorId ?? '',
-          sensitive: point.statusSensitive ?? false,
-          blueskyLabels: undefined
-        },
-        moderationContext
+          isOwn,
+          signedIn,
+          labelPrefs: DEFAULT_BLUESKY_LABEL_PREFS,
+          mediaDisplay
+        }
       )
       return Boolean(moderation.hidden || moderation.mediaCover)
     },
-    [ownerActorId, moderationContext]
+    [isOwn, signedIn, mediaDisplay]
   )
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [selectedTotal, setSelectedTotal] = useState<number | undefined>()

@@ -46,12 +46,31 @@ export const attachmentModerationInput = (attachment: ModeratedAttachment) => ({
   blueskyLabels: attachment.statusBlueskyLabels
 })
 
+/**
+ * Moderation of a post's media shown on its own (media tab, gallery), where
+ * no post card carries the content warning: the warning covers the media.
+ */
+export const mediaModerationFor = (
+  status: Parameters<typeof moderationFor>[0],
+  context: PostModerationContextValue
+): PostModeration => {
+  const moderation = moderationFor(status, context)
+  if (moderation.mediaCover || !moderation.warning) return moderation
+  return {
+    ...moderation,
+    mediaCover: {
+      label: moderation.warning.label,
+      detail: `Labeled by ${moderation.warning.labeledBy}`
+    }
+  }
+}
+
 /** Per-viewer moderation for a standalone attachment (media tab, gallery). */
 export const useAttachmentModeration = () => {
   const context = usePostModerationContext()
   return useCallback(
     (attachment: ModeratedAttachment): PostModeration =>
-      moderationFor(attachmentModerationInput(attachment), context),
+      mediaModerationFor(attachmentModerationInput(attachment), context),
     [context]
   )
 }

@@ -11,7 +11,7 @@ import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
 import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
 import {
   attachmentModerationInput,
-  moderationFor
+  mediaModerationFor
 } from '@/lib/components/preferences/useAttachmentModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -92,7 +92,7 @@ export const ActorMediaGallery: FC<Props> = ({
     () =>
       attachments.flatMap((attachment) => {
         const parentStatus = statusMap.get(attachment.statusId)
-        const moderation = moderationFor(
+        const moderation = mediaModerationFor(
           parentStatus ?? attachmentModerationInput(attachment),
           moderationContext
         )
@@ -158,13 +158,16 @@ export const ActorMediaGallery: FC<Props> = ({
                   key={attachment.id}
                   type="button"
                   className="group relative isolate aspect-square overflow-hidden bg-muted/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-                  onClick={() =>
+                  onClick={() => {
+                    // A viewer that a new cover closed leaves its id behind:
+                    // clear it so this tap only uncovers.
+                    setModalAttachmentId(null)
                     setRevealed((current) => {
                       const next = new Set(current)
                       next.add(attachment.id)
                       return next
                     })
-                  }
+                  }}
                   aria-label={`Show media: ${activeCover.label}`}
                   title={`${activeCover.label} · ${activeCover.detail}`}
                 >

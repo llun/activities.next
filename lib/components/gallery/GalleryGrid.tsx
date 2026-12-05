@@ -222,12 +222,15 @@ export const GalleryGrid: FC<Props> = ({
 
   const shownGroups = useMemo(
     () =>
-      groups?.map((group) => ({
-        ...group,
-        items: group.items
-          .map((item) => editedById[item.mediaId] ?? item)
-          .filter((item) => !getAttachmentModeration(item.attachment).hidden)
-      })),
+      groups
+        ?.map((group) => ({
+          ...group,
+          items: group.items
+            .map((item) => editedById[item.mediaId] ?? item)
+            .filter((item) => !getAttachmentModeration(item.attachment).hidden)
+        }))
+        // A group whose every item is hidden leaves no empty section behind.
+        .filter((group) => group.items.length > 0),
     [groups, editedById, getAttachmentModeration]
   )
   const groupSizes = useMemo(
@@ -288,6 +291,9 @@ export const GalleryGrid: FC<Props> = ({
               return
             }
             if (activeCover) {
+              // A viewer that a new cover closed leaves its id behind: clear
+              // it so this tap only uncovers.
+              setModalMediaId(null)
               setRevealed((current) => {
                 const next = new Set(current)
                 next.add(item.mediaId)

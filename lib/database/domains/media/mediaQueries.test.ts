@@ -442,12 +442,6 @@ describe('media reads', () => {
       const busyActor = actorIdOf('busy')
       const busyStatus = statusOf(busyActor, 'busy')
       await addActor(busyActor, null)
-      await seedStatus(db, {
-        id: busyStatus,
-        actorId: busyActor,
-        createdAt: 1,
-        to: [ACTIVITY_STREAM_PUBLIC]
-      })
       for (let index = 10; index < 36; index += 1) {
         await addAttachment({
           id: `${busyActor}/attachments/${index}`,

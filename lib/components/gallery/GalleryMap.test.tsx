@@ -108,7 +108,13 @@ describe('GalleryMap', () => {
   })
 
   it('shows an empty state instead of a map when no point has a place', () => {
-    render(<GalleryMap points={[]} mapProvider={{ type: 'osm' }} />)
+    render(
+      <GalleryMap
+        ownerActorId="owner"
+        points={[]}
+        mapProvider={{ type: 'osm' }}
+      />
+    )
 
     expect(
       screen.getByText('No photos or videos with a place yet')
@@ -123,7 +129,13 @@ describe('GalleryMap', () => {
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
       const points = [makePoint(0), makePoint(1)]
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
 
       await waitFor(() => expect(fake.map.addSource).toHaveBeenCalled())
       expect(fake.gl.Map).toHaveBeenCalledWith(
@@ -175,7 +187,13 @@ describe('GalleryMap', () => {
       ])
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
       await screen.findByText('OpenFreeMap')
       act(() => fake.handlers.render())
 
@@ -199,7 +217,13 @@ describe('GalleryMap', () => {
       ])
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
       await screen.findByText('OpenFreeMap')
 
       fake.state.loaded = false
@@ -228,6 +252,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={points}
           mapProvider={{ type: 'osm' }}
           onSelect={onSelect}
@@ -267,6 +292,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={[makePoint(0, { statusId: null })]}
           mapProvider={{ type: 'osm' }}
           onSelect={onSelect}
@@ -291,7 +317,11 @@ describe('GalleryMap', () => {
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
       render(
-        <GalleryMap points={[makePoint(0)]} mapProvider={{ type: 'osm' }} />
+        <GalleryMap
+          ownerActorId="owner"
+          points={[makePoint(0)]}
+          mapProvider={{ type: 'osm' }}
+        />
       )
       await screen.findByText('OpenFreeMap')
       act(() => fake.handlers.render())
@@ -313,7 +343,13 @@ describe('GalleryMap', () => {
       ])
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
       await screen.findByText('OpenFreeMap')
       act(() => fake.handlers.render())
 
@@ -348,7 +384,13 @@ describe('GalleryMap', () => {
       } as never)
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
       await screen.findByText('OpenFreeMap')
       act(() => fake.handlers.render())
       const button = within(fake.markers[0].element).getByRole('button')
@@ -387,6 +429,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={[makePoint(0), makePoint(1)]}
           mapProvider={{ type: 'osm' }}
         />
@@ -433,7 +476,13 @@ describe('GalleryMap', () => {
       } as never)
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
 
-      render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+      render(
+        <GalleryMap
+          ownerActorId="owner"
+          points={points}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
       await screen.findByText('OpenFreeMap')
       act(() => fake.handlers.render())
       fake.state.zoom = 16
@@ -465,6 +514,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={points}
           mapProvider={{ type: 'osm' }}
           onSelect={onSelect}
@@ -501,6 +551,7 @@ describe('GalleryMap', () => {
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
       const { rerender } = render(
         <GalleryMap
+          ownerActorId="owner"
           points={[makePoint(0), makePoint(1)]}
           mapProvider={{ type: 'osm' }}
         />
@@ -508,7 +559,11 @@ describe('GalleryMap', () => {
       await screen.findByText('OpenFreeMap')
 
       rerender(
-        <GalleryMap points={[makePoint(2)]} mapProvider={{ type: 'osm' }} />
+        <GalleryMap
+          ownerActorId="owner"
+          points={[makePoint(2)]}
+          mapProvider={{ type: 'osm' }}
+        />
       )
 
       await waitFor(() => expect(fake.sourceData.setData).toHaveBeenCalled())
@@ -527,7 +582,11 @@ describe('GalleryMap', () => {
       const fake = createFakeGl()
       vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
       const { unmount } = render(
-        <GalleryMap points={[makePoint(0)]} mapProvider={{ type: 'osm' }} />
+        <GalleryMap
+          ownerActorId="owner"
+          points={[makePoint(0)]}
+          mapProvider={{ type: 'osm' }}
+        />
       )
       await screen.findByText('OpenFreeMap')
 
@@ -541,6 +600,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={[makePoint(0), makePoint(1)]}
           mapProvider={{ type: 'osm' }}
         />
@@ -561,6 +621,7 @@ describe('GalleryMap', () => {
 
       const { rerender } = render(
         <GalleryMap
+          ownerActorId="owner"
           points={[makePoint(0, { precision: 'area' })]}
           mapProvider={{ type: 'osm' }}
         />
@@ -570,7 +631,11 @@ describe('GalleryMap', () => {
       ).toBeInTheDocument()
 
       rerender(
-        <GalleryMap points={[makePoint(0)]} mapProvider={{ type: 'osm' }} />
+        <GalleryMap
+          ownerActorId="owner"
+          points={[makePoint(0)]}
+          mapProvider={{ type: 'osm' }}
+        />
       )
       expect(
         screen.queryByText('Markers show the area, not the exact spot')
@@ -587,7 +652,13 @@ describe('GalleryMap', () => {
       makePoint(3, { placeName: null })
     ]
 
-    render(<GalleryMap points={points} mapProvider={{ type: 'osm' }} />)
+    render(
+      <GalleryMap
+        ownerActorId="owner"
+        points={points}
+        mapProvider={{ type: 'osm' }}
+      />
+    )
 
     const items = within(
       screen.getByRole('heading', { name: 'Places' }).parentElement!
@@ -604,6 +675,7 @@ describe('GalleryMap', () => {
     const onSelect = vi.fn()
     render(
       <GalleryMap
+        ownerActorId="owner"
         points={[makePoint(0), makePoint(1)]}
         mapProvider={{ type: 'osm' }}
         onSelect={onSelect}
@@ -628,6 +700,7 @@ describe('GalleryMap', () => {
 
       render(
         <GalleryMap
+          ownerActorId="owner"
           points={points}
           mapProvider={{ type: 'apple' }}
           onSelect={onSelect}
@@ -656,7 +729,11 @@ describe('GalleryMap', () => {
       vi.mocked(loadMapKitModule).mockRejectedValue(new Error('no mapkit'))
 
       render(
-        <GalleryMap points={[makePoint(0)]} mapProvider={{ type: 'apple' }} />
+        <GalleryMap
+          ownerActorId="owner"
+          points={[makePoint(0)]}
+          mapProvider={{ type: 'apple' }}
+        />
       )
 
       expect(await screen.findByRole('alert')).toHaveTextContent(

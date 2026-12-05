@@ -1040,7 +1040,7 @@ describe('GalleryGrid', () => {
 
       // Clicking the uncovered tile opens viewer with only visible item '2' at index 0.
       fireEvent.click(screen.getByRole('button', { name: 'Open media 2' }))
-      expect(screen.getByTestId('modal-ids')).toHaveTextContent('2')
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent(/^2$/)
       expect(screen.getByTestId('modal-selection')).toHaveTextContent('0')
       fireEvent.click(screen.getByRole('button', { name: 'Close viewer' }))
 
@@ -1053,7 +1053,7 @@ describe('GalleryGrid', () => {
 
       // Second click opens viewer with both items and selects index 0.
       fireEvent.click(screen.getByRole('button', { name: 'Open video 1' }))
-      expect(screen.getByTestId('modal-ids')).toHaveTextContent('1,2')
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent(/^1,2$/)
       expect(screen.getByTestId('modal-selection')).toHaveTextContent('0')
     })
 
@@ -1133,6 +1133,33 @@ describe('GalleryGrid', () => {
       expect(
         screen.queryByRole('dialog', { name: 'Media viewer' })
       ).not.toBeInTheDocument()
+
+      // The first tap on the newly covered tile only uncovers it.
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Show media: Media hidden' })[1]
+      )
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('covers the media of a post behind a content warning label', () => {
+      const warned = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          statusBlueskyLabels: [{ src: 'moderation', val: '!warn' }]
+        }
+      })
+
+      render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <GalleryGrid items={[warned]} />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Show media: Content warning' })
+      ).toBeInTheDocument()
     })
 
     it('leaves out items hidden by a Bluesky hide label decision', () => {
@@ -1159,7 +1186,39 @@ describe('GalleryGrid', () => {
 
       expect(screen.getAllByRole('button')).toHaveLength(1)
       fireEvent.click(screen.getByRole('button', { name: 'Open media 1' }))
-      expect(screen.getByTestId('modal-ids')).toHaveTextContent('2')
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent(/^2$/)
+    })
+
+    it('drops a group section whose every item is hidden', () => {
+      const hidden = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          statusBlueskyLabels: [{ src: 'moderation', val: 'porn' }]
+        }
+      })
+      const visible = buildGalleryItem('2')
+      const { container } = render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            labelPrefs: {
+              ...DEFAULT_BLUESKY_LABEL_PREFS,
+              adultContentEnabled: false
+            }
+          })}
+        >
+          <GalleryGrid
+            items={[hidden, visible]}
+            groups={[
+              { key: 'a', header: <h2>Hidden day</h2>, items: [hidden] },
+              { key: 'b', header: <h2>Shown day</h2>, items: [visible] }
+            ]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(container.querySelectorAll('section')).toHaveLength(1)
+      expect(screen.queryByText('Hidden day')).not.toBeInTheDocument()
+      expect(screen.getByText('Shown day')).toBeInTheDocument()
     })
   })
 })

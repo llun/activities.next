@@ -532,6 +532,41 @@ describe('ActorMediaGallery', () => {
       expect(
         screen.queryByRole('dialog', { name: 'Media viewer' })
       ).not.toBeInTheDocument()
+
+      // The first tap on the newly covered tile only uncovers it.
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Show media: Media hidden' })[1]
+      )
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Open media: Second photo' })
+      ).toBeInTheDocument()
+    })
+
+    it('covers the media of a post behind a content warning label', () => {
+      const warned = buildAttachment({
+        id: 'att-warned',
+        name: 'Warned photo',
+        statusBlueskyLabels: [{ val: '!warn', src: 'moderation' }]
+      })
+
+      render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <ActorMediaGallery actorId={ownerId} initialAttachments={[warned]} />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Show media: Content warning' })
+      ).toHaveAttribute(
+        'title',
+        'Content warning · Labeled by Bluesky Moderation'
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Open media: Warned photo' })
+      ).not.toBeInTheDocument()
     })
   })
 })

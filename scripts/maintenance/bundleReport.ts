@@ -90,8 +90,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 514.8 / 1589.4 KiB).
   // +1 KiB gzip for the post moderation fields on attachments and the shared
-  // moderation helper (measured 515.8 KiB).
-  '/[actor]': { gzipBytes: kib(516), rawBytes: kib(1590) },
+  // moderation helper (measured 515.8 KiB); +1 KiB raw for the content
+  // warning covering standalone media (measured 1590.1 KiB raw).
+  '/[actor]': { gzipBytes: kib(516), rawBytes: kib(1591) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -100,7 +101,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 1595.4 KiB raw).
   // +2 KiB gzip and +13 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 523.3 / 1608.5 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(524), rawBytes: kib(1609) },
+  // Raw +1 KiB for the content warning covering standalone media (measured
+  // 1609.1 KiB raw).
+  '/[actor]/[status]': { gzipBytes: kib(524), rawBytes: kib(1610) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured

@@ -215,7 +215,8 @@ export const getAttachmentsForActor = async (
   const limitValue = pagingInteger(limit)
   const rows = await db
     .selectFrom('attachments')
-    .innerJoin('statuses', 'statuses.id', 'attachments.statusId')
+    // Left join: an attachment with no post row stays listed, uncovered.
+    .leftJoin('statuses', 'statuses.id', 'attachments.statusId')
     .selectAll('attachments')
     .select([
       'statuses.content as statusContent',
