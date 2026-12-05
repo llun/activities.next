@@ -17,7 +17,7 @@ import {
 export type BlueskyLabelPrefsAnswer = {
   prefs: BlueskyLabelPrefs
   // True when the prefs are Bluesky's defaults because the read could not run
-  // or failed; an unlinked viewer's defaults are their real answer.
+  // or failed, a missing or ended session included: never cache those.
   fallback: boolean
 }
 
