@@ -59,6 +59,8 @@ interface FitnessFileItem {
   url: string
   statusId?: string
   importStatus?: 'pending' | 'completed' | 'failed'
+  // Only a file that finished processing has streams to compare.
+  processingStatus?: 'pending' | 'processing' | 'completed' | 'failed'
   importError?: string | null
   // Why this file's route map is missing. Separate from importError: the
   // activity itself imported fine. This page is the owner's own file list, so
@@ -373,8 +375,11 @@ export function FitnessFileManagement({
                     className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
                   >
                     <div className="flex min-w-0 flex-1 gap-3">
-                      {/* Only an imported file has streams to compare. */}
-                      {importFailed ? (
+                      {/* Only a processed file has streams to compare; a file
+                          with no status given is treated as processed. */}
+                      {importFailed ||
+                      (fitnessFile.processingStatus &&
+                        fitnessFile.processingStatus !== 'completed') ? (
                         <span className="size-4 shrink-0" aria-hidden="true" />
                       ) : (
                         <Checkbox

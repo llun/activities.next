@@ -103,6 +103,7 @@ const Page = async ({
           url: `/api/v1/fitness-files/${fitnessFile.id}`,
           statusId: fitnessFile.statusId ?? undefined,
           importStatus: fitnessFile.importStatus ?? undefined,
+          processingStatus: fitnessFile.processingStatus ?? undefined,
           importError: fitnessFile.importError ?? null,
           mapError: fitnessFile.mapError ?? null,
           hasMapData: fitnessFile.hasMapData ?? false,

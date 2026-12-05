@@ -283,7 +283,7 @@ describe('CompareView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove C' }))
     // b is made the baseline before the server answers, then a goes too.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Make baseline' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Make B the baseline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
     expect(mockReplace).toHaveBeenLastCalledWith(
       '/fitness/compare?files=b&base=b',

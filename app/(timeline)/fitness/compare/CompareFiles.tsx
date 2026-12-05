@@ -106,6 +106,7 @@ export const CompareFiles: FC<Props> = ({
                     size="sm"
                     className="h-6 px-2 text-xs"
                     onClick={() => onMakeBaseline(file.id)}
+                    aria-label={`Make ${chart.letter} the baseline`}
                   >
                     Make baseline
                   </Button>

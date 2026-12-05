@@ -45,11 +45,13 @@ describe('FitnessFileManagement', () => {
             file('c'),
             file('d'),
             file('e'),
-            file('broken', { importStatus: 'failed' })
+            file('broken', { importStatus: 'failed' }),
+            file('busy', { processingStatus: 'processing' }),
+            file('unread', { processingStatus: 'failed' })
           ]}
           currentPage={1}
           itemsPerPage={25}
-          totalItems={6}
+          totalItems={8}
         />
       )
 
@@ -59,6 +61,13 @@ describe('FitnessFileManagement', () => {
       // A file that never imported has nothing to compare.
       expect(
         screen.queryByRole('checkbox', { name: 'Compare broken.fit' })
+      ).not.toBeInTheDocument()
+      // Nor does one still processing or one that failed to process.
+      expect(
+        screen.queryByRole('checkbox', { name: 'Compare busy.fit' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('checkbox', { name: 'Compare unread.fit' })
       ).not.toBeInTheDocument()
 
       for (const id of ['c', 'a', 'b', 'd']) {
