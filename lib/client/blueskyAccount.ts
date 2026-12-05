@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { throwApiError } from '@/lib/client/http'
 import type {
   BlueskyAccountState,
@@ -5,7 +7,7 @@ import type {
 } from '@/lib/utils/blueskyAccount'
 import {
   type BlueskyLabelPrefs,
-  DEFAULT_BLUESKY_LABEL_PREFS
+  BlueskyLabelPrefsSchema
 } from '@/lib/utils/blueskyLabels'
 
 const send = async <T>(
@@ -38,18 +40,34 @@ export const getBlueskyAccount =
     return response.json()
   }
 
-/** The viewer's Bluesky label preferences; Bluesky's defaults on failure. */
+const BlueskyLabelPreferencesAnswerSchema = z.object({
+  prefs: BlueskyLabelPrefsSchema,
+  fallback: z.boolean(),
+  actorId: z.string()
+})
+
+export type BlueskyLabelPreferencesAnswer = {
+  prefs: BlueskyLabelPrefs
+  fallback: boolean
+  actorId: string
+}
+
+/** The viewer's Bluesky label preferences, or null on any failure. */
 export const getBlueskyLabelPreferences =
-  async (): Promise<BlueskyLabelPrefs> => {
+  async (): Promise<BlueskyLabelPreferencesAnswer | null> => {
     try {
       const response = await fetch('/api/v1/bluesky/label-preferences', {
         method: 'GET',
-        headers: { Accept: 'application/json' }
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
       })
-      if (!response.ok) return DEFAULT_BLUESKY_LABEL_PREFS
-      return await response.json()
+      if (!response.ok) return null
+      const parsed = BlueskyLabelPreferencesAnswerSchema.safeParse(
+        await response.json()
+      )
+      return parsed.success ? parsed.data : null
     } catch {
-      return DEFAULT_BLUESKY_LABEL_PREFS
+      return null
     }
   }
 

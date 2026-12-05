@@ -122,11 +122,13 @@ describe('parseBlueskyModerationPrefs', () => {
   it('ignores junk input and malformed items', () => {
     expect(parseBlueskyModerationPrefs(null)).toEqual({
       hiddenPosts: new Set(),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
     expect(parseBlueskyModerationPrefs('nope')).toEqual({
       hiddenPosts: new Set(),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
     expect(
       parseBlueskyModerationPrefs({
@@ -145,7 +147,8 @@ describe('parseBlueskyModerationPrefs', () => {
       })
     ).toEqual({
       hiddenPosts: new Set(['at://did:plc:x/app.bsky.feed.post/1']),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
   })
 })
@@ -326,7 +329,8 @@ describe('isBlueskyPostHiddenForViewer', () => {
     } = {}
   ) => ({
     hiddenPosts: new Set(overrides.hiddenPosts ?? []),
-    mutedWords: overrides.mutedWords ?? []
+    mutedWords: overrides.mutedWords ?? [],
+    labels: { adultContentEnabled: false, global: {}, moderation: {} }
   })
 
   it('hides a post whose author is muted, blocking or blocking the viewer', () => {

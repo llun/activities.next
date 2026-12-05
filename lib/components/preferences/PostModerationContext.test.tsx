@@ -9,7 +9,10 @@ import {
   createMockNote
 } from '@/lib/components/posts/__fixtures__/timeline-context'
 import type { Status, StatusNote } from '@/lib/types/domain/status'
-import type { BlueskyLabelPrefs } from '@/lib/utils/blueskyLabels'
+import {
+  type BlueskyLabelPrefs,
+  DEFAULT_BLUESKY_LABEL_PREFS
+} from '@/lib/utils/blueskyLabels'
 
 import {
   PostModerationProvider,
@@ -61,7 +64,11 @@ describe('PostModerationProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     window.sessionStorage.clear()
-    mockGetBlueskyLabelPreferences.mockResolvedValue(prefsWithRudeIgnored)
+    mockGetBlueskyLabelPreferences.mockResolvedValue({
+      prefs: prefsWithRudeIgnored,
+      fallback: false,
+      actorId: 'actor-1'
+    })
   })
 
   it('does not fetch preferences for a signed-out viewer', () => {
@@ -112,14 +119,12 @@ describe('PostModerationProvider', () => {
     await waitFor(() =>
       expect(screen.getByTestId('hidden').textContent).toBe('false')
     )
-    expect(window.sessionStorage.getItem('bluesky-label-prefs:actor-1')).toBe(
-      JSON.stringify(prefsWithRudeIgnored)
-    )
+    expect(
+      window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
+    ).toBe(JSON.stringify(prefsWithRudeIgnored))
 
     first.unmount()
-    mockGetBlueskyLabelPreferences.mockReturnValue(
-      new Promise<BlueskyLabelPrefs>(() => {})
-    )
+    mockGetBlueskyLabelPreferences.mockReturnValue(new Promise(() => {}))
 
     render(
       <PostModerationProvider actorId="actor-1" blueskyActorId="bsky-1">
@@ -128,6 +133,74 @@ describe('PostModerationProvider', () => {
     )
 
     expect(screen.getByTestId('hidden').textContent).toBe('false')
+  })
+
+  it('keeps the cached prefs when the answer fell back to the defaults', async () => {
+    window.sessionStorage.setItem(
+      'bluesky-label-prefs:actor-1:bsky-1',
+      JSON.stringify(prefsWithRudeIgnored)
+    )
+    mockGetBlueskyLabelPreferences.mockResolvedValue({
+      prefs: DEFAULT_BLUESKY_LABEL_PREFS,
+      fallback: true,
+      actorId: 'actor-1'
+    })
+
+    render(
+      <PostModerationProvider actorId="actor-1" blueskyActorId="bsky-1">
+        <Consumer status={rudeNote()} />
+      </PostModerationProvider>
+    )
+
+    await waitFor(() =>
+      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
+    )
+    expect(screen.getByTestId('hidden').textContent).toBe('false')
+    expect(
+      window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
+    ).toBe(JSON.stringify(prefsWithRudeIgnored))
+  })
+
+  it('keeps the cached prefs when the answer is for another actor', async () => {
+    window.sessionStorage.setItem(
+      'bluesky-label-prefs:actor-1:bsky-1',
+      JSON.stringify(prefsWithRudeIgnored)
+    )
+    mockGetBlueskyLabelPreferences.mockResolvedValue({
+      prefs: DEFAULT_BLUESKY_LABEL_PREFS,
+      fallback: false,
+      actorId: 'actor-2'
+    })
+
+    render(
+      <PostModerationProvider actorId="actor-1" blueskyActorId="bsky-1">
+        <Consumer status={rudeNote()} />
+      </PostModerationProvider>
+    )
+
+    await waitFor(() =>
+      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
+    )
+    expect(screen.getByTestId('hidden').textContent).toBe('false')
+    expect(
+      window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
+    ).toBe(JSON.stringify(prefsWithRudeIgnored))
+  })
+
+  it('ignores an invalid cached value', () => {
+    window.sessionStorage.setItem(
+      'bluesky-label-prefs:actor-1:bsky-1',
+      JSON.stringify({ adultContentEnabled: 'yes', global: {}, moderation: {} })
+    )
+    mockGetBlueskyLabelPreferences.mockReturnValue(new Promise(() => {}))
+
+    render(
+      <PostModerationProvider actorId="actor-1" blueskyActorId="bsky-1">
+        <Consumer status={rudeNote()} />
+      </PostModerationProvider>
+    )
+
+    expect(screen.getByTestId('hidden').textContent).toBe('true')
   })
 
   it('never hides or covers the viewer’s own posts', () => {

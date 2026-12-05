@@ -1475,7 +1475,8 @@ sharing. The code is in `lib/services/bluesky/`:
   (session only, three seconds, at most 120 reads per 15 minutes, Bluesky's
   defaults after that or on any failure); everyone else gets Bluesky's
   defaults. A hide label leaves the post out of timelines and notifications
-  and shows one "hidden by your Bluesky settings" row in a thread; a media
+  (notification sync skips hide-labeled replies, mentions and quotes) and shows
+  one "hidden by your Bluesky settings" row in a thread; a media
   label covers the media; any other warn label puts the post behind the
   content-warning card naming the labeler. The viewer's own posts are never
   covered, Show lasts for the view, and nothing is sent to Bluesky. The same

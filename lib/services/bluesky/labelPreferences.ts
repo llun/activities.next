@@ -8,10 +8,23 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { getBlueskyAgent } from './agent'
+import { isBlueskyAllowed } from './policy'
 import {
   consumeBlueskyViewerModerationRead,
   readBlueskyLabelPrefs
 } from './viewerModeration'
+
+export type BlueskyLabelPrefsAnswer = {
+  prefs: BlueskyLabelPrefs
+  // True when the prefs are Bluesky's defaults because the read could not run
+  // or failed; an unlinked viewer's defaults are their real answer.
+  fallback: boolean
+}
+
+const defaults = (fallback: boolean): BlueskyLabelPrefsAnswer => ({
+  prefs: DEFAULT_BLUESKY_LABEL_PREFS,
+  fallback
+})
 
 /**
  * The label preferences of the viewer's linked Bluesky account, read live (at
@@ -21,10 +34,11 @@ import {
 export const getBlueskyLabelPrefsForViewer = async (
   database: Database,
   actor: Actor
-): Promise<BlueskyLabelPrefs> => {
+): Promise<BlueskyLabelPrefsAnswer> => {
+  if (!(await isBlueskyAllowed(database))) return defaults(true)
   try {
     const agent = await getBlueskyAgent(database, actor)
-    if (!agent) return DEFAULT_BLUESKY_LABEL_PREFS
+    if (!agent) return defaults(false)
     if (
       !(await consumeBlueskyViewerModerationRead(
         database,
@@ -32,14 +46,15 @@ export const getBlueskyLabelPrefsForViewer = async (
         'label-preferences'
       ))
     ) {
-      return DEFAULT_BLUESKY_LABEL_PREFS
+      return defaults(true)
     }
-    return (await readBlueskyLabelPrefs(agent)) ?? DEFAULT_BLUESKY_LABEL_PREFS
+    const prefs = await readBlueskyLabelPrefs(agent)
+    return prefs ? { prefs, fallback: false } : defaults(true)
   } catch (error) {
     logger.warn({
       message: 'Could not read Bluesky label preferences',
       err: toLoggableError(error)
     })
-    return DEFAULT_BLUESKY_LABEL_PREFS
+    return defaults(true)
   }
 }

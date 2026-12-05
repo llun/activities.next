@@ -30,13 +30,16 @@ describe('GET /api/v1/bluesky/label-preferences', () => {
     guardCalls.length = 0
   })
 
-  it('answers the signed-in viewer’s label preferences', async () => {
+  it('answers the signed-in viewer’s label preferences, uncached', async () => {
     const prefs = {
       adultContentEnabled: true,
       global: { nudity: 'warn' },
       moderation: { rude: 'ignore' }
     }
-    vi.mocked(getBlueskyLabelPrefsForViewer).mockResolvedValue(prefs as never)
+    vi.mocked(getBlueskyLabelPrefsForViewer).mockResolvedValue({
+      prefs,
+      fallback: false
+    } as never)
 
     const response = await GET(
       new NextRequest(
@@ -51,6 +54,11 @@ describe('GET /api/v1/bluesky/label-preferences', () => {
       currentActor
     )
     expect(response.status).toBe(200)
-    await expect(response.json()).resolves.toEqual(prefs)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    await expect(response.json()).resolves.toEqual({
+      prefs,
+      fallback: false,
+      actorId: currentActor.id
+    })
   })
 })

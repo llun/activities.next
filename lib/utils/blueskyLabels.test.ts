@@ -100,6 +100,20 @@ describe('parseBlueskyPostLabels', () => {
     ).toEqual([])
   })
 
+  it('drops prototype keys as label values', () => {
+    expect(
+      parseBlueskyPostLabels(
+        view({
+          labels: [
+            { val: '__proto__', src: MOD },
+            { val: 'constructor', src: MOD }
+          ]
+        }),
+        NOW
+      )
+    ).toEqual([])
+  })
+
   it("stores 'gore' as 'graphic-media'", () => {
     expect(
       parseBlueskyPostLabels(view({ labels: [{ val: 'gore', src: MOD }] }), NOW)
@@ -235,6 +249,23 @@ describe('parseBlueskyLabelPrefs', () => {
           $type: 'app.bsky.actor.defs#contentLabelPref',
           label: 'rude',
           visibility: 'warn'
+        }
+      ])
+    ).toEqual({ adultContentEnabled: false, global: {}, moderation: {} })
+  })
+
+  it('ignores prototype keys as label names', () => {
+    expect(
+      prefs([
+        {
+          $type: 'app.bsky.actor.defs#contentLabelPref',
+          label: '__proto__',
+          visibility: 'hide'
+        },
+        {
+          $type: 'app.bsky.actor.defs#contentLabelPref',
+          label: 'constructor',
+          visibility: 'hide'
         }
       ])
     ).toEqual({ adultContentEnabled: false, global: {}, moderation: {} })

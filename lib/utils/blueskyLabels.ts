@@ -139,7 +139,9 @@ const MODERATION_LABELS: Record<string, LabelDefinition> = {
 const LABEL_ALIASES: Record<string, string> = { gore: 'graphic-media' }
 
 const labelDefinition = (value: string) => {
-  const name = LABEL_ALIASES[value] ?? value
+  const name = Object.hasOwn(LABEL_ALIASES, value)
+    ? LABEL_ALIASES[value]
+    : value
   return Object.hasOwn(GLOBAL_LABELS, name)
     ? { id: name, global: true, def: GLOBAL_LABELS[name] }
     : Object.hasOwn(MODERATION_LABELS, name)
@@ -237,6 +239,13 @@ export const DEFAULT_BLUESKY_LABEL_PREFS: BlueskyLabelPrefs = {
   moderation: {}
 }
 
+// Validates a label preferences answer from the API or the session cache.
+export const BlueskyLabelPrefsSchema = z.object({
+  adultContentEnabled: z.boolean(),
+  global: z.record(z.string(), z.enum(['hide', 'warn', 'ignore'])),
+  moderation: z.record(z.string(), z.enum(['hide', 'warn', 'ignore']))
+})
+
 const ADULT_CONTENT_PREF = 'app.bsky.actor.defs#adultContentPref'
 const CONTENT_LABEL_PREF = 'app.bsky.actor.defs#contentLabelPref'
 // Labels renamed since older apps saved their preferences.
@@ -271,7 +280,9 @@ export const parseBlueskyLabelPrefs = (answer: unknown): BlueskyLabelPrefs => {
     } else if (pref.$type === CONTENT_LABEL_PREF) {
       const visibility = parseVisibility(pref.visibility)
       if (!visibility || typeof pref.label !== 'string') continue
-      const label = LEGACY_LABEL_PREFS[pref.label] ?? pref.label
+      const label = Object.hasOwn(LEGACY_LABEL_PREFS, pref.label)
+        ? LEGACY_LABEL_PREFS[pref.label]
+        : pref.label
       if (pref.labelerDid === undefined) {
         if (Object.hasOwn(GLOBAL_LABELS, label)) {
           prefs.global[label] = visibility

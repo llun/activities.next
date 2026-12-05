@@ -320,7 +320,6 @@ const refreshBlueskyPost = async (
     text,
     attachments,
     sensitive,
-    labels,
     editedAt,
     refresh
   }: Pick<
@@ -330,7 +329,6 @@ const refreshBlueskyPost = async (
     | 'text'
     | 'attachments'
     | 'sensitive'
-    | 'labels'
     | 'editedAt'
     | 'refresh'
   >
@@ -410,9 +408,6 @@ const refreshBlueskyPost = async (
       .set({ content, updatedAt: new Date(editTime) })
       .where('id', '=', id)
       .execute()
-    if (labels !== undefined) {
-      await updateBlueskyPostLabels(trx, { statusId: id, labels })
-    }
     await trx
       .updateTable('bluesky_records')
       .set({ cid })
@@ -481,11 +476,13 @@ export const upsertBlueskyPost = async (
           text,
           attachments,
           sensitive,
-          labels,
           editedAt,
           refresh
         })
-      } else if (labels !== undefined) {
+      }
+      // Labels change without an edit, and a declined rewrite must not keep
+      // the old ones: refresh them on every upsert that carries them.
+      if (labels !== undefined) {
         await updateBlueskyPostLabels(db, { statusId: stored.statusId, labels })
       }
       return { statusId: stored.statusId, created: false }

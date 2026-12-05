@@ -3,7 +3,10 @@ import crypto from 'node:crypto'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
-import { parseBlueskyLabelPrefs } from '@/lib/utils/blueskyLabels'
+import {
+  type BlueskyLabelPrefs,
+  parseBlueskyLabelPrefs
+} from '@/lib/utils/blueskyLabels'
 import { logger } from '@/lib/utils/logger'
 import { isRecord } from '@/lib/utils/typeGuards'
 
@@ -66,6 +69,7 @@ export type BlueskyMutedWord = {
 export type BlueskyModerationPrefs = {
   hiddenPosts: Set<string>
   mutedWords: BlueskyMutedWord[]
+  labels: BlueskyLabelPrefs
 }
 
 // A PDS's error text or a JSON.parse error of its answer can quote the viewer's preferences or posts: log fixed-text errors whole, others by class and status only.
@@ -172,7 +176,7 @@ export const parseBlueskyModerationPrefs = (
       }
     }
   }
-  return { hiddenPosts, mutedWords }
+  return { hiddenPosts, mutedWords, labels: parseBlueskyLabelPrefs(answer) }
 }
 
 export const readBlueskyModerationPrefs = (agent: BlueskyAgent) =>

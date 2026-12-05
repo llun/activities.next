@@ -29,6 +29,11 @@ import {
 } from '@/lib/types/domain/status'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
+import {
+  DEFAULT_BLUESKY_LABEL_PREFS,
+  decideBlueskyLabels,
+  parseBlueskyPostLabels
+} from '@/lib/utils/blueskyLabels'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -505,6 +510,8 @@ export const syncBlueskyNotifications = async (
 ): Promise<void> => {
   if (!(await isBlueskyAllowed(database))) return
 
+  const labelPrefs = prefs?.labels ?? DEFAULT_BLUESKY_LABEL_PREFS
+
   const account = await database.getBlueskyAccount({ actorId: actor.id })
   if (!account) return
   if (account.did !== agent.did) throw new BlueskySessionChangedError()
@@ -612,11 +619,16 @@ export const syncBlueskyNotifications = async (
             post &&
             (candidate.reason === 'like' ||
               candidate.reason === 'repost' ||
-              !isBlueskyPostHiddenForViewer(
+              (!isBlueskyPostHiddenForViewer(
                 { ...post.view, author: entry.author },
                 prefs,
                 agent.did
-              )) &&
+              ) &&
+                decideBlueskyLabels(
+                  parseBlueskyPostLabels(post.view),
+                  labelPrefs,
+                  { signedIn: true }
+                )?.action !== 'hide')) &&
             postMatchesNotification(candidate, post, agent.did)
           ) {
             const sourceActorId = await storeBlueskyAuthor(database, profile, {

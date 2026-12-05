@@ -15,6 +15,7 @@ import { getBlueskyLabelPreferences } from '@/lib/client'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import {
   type BlueskyLabelPrefs,
+  BlueskyLabelPrefsSchema,
   DEFAULT_BLUESKY_LABEL_PREFS
 } from '@/lib/utils/blueskyLabels'
 import {
@@ -45,14 +46,37 @@ export const PostModerationContext =
 
 // The last answer this tab saw, so a reload applies the viewer's own
 // preferences at once rather than Bluesky's defaults until the read returns.
-const cacheKey = (actorId: string) => `bluesky-label-prefs:${actorId}`
+const CACHE_PREFIX = 'bluesky-label-prefs:'
+const cacheKey = (actorId: string, blueskyActorId: string) =>
+  `${CACHE_PREFIX}${actorId}:${blueskyActorId}`
 
-const readCachedPrefs = (actorId: string): BlueskyLabelPrefs | null => {
+const readCachedPrefs = (
+  actorId: string,
+  blueskyActorId: string
+): BlueskyLabelPrefs | null => {
   try {
-    const cached = window.sessionStorage.getItem(cacheKey(actorId))
-    return cached ? (JSON.parse(cached) as BlueskyLabelPrefs) : null
+    const cached = window.sessionStorage.getItem(
+      cacheKey(actorId, blueskyActorId)
+    )
+    if (!cached) return null
+    const parsed = BlueskyLabelPrefsSchema.safeParse(JSON.parse(cached))
+    return parsed.success ? parsed.data : null
   } catch {
     return null
+  }
+}
+
+/** Drops every cached label preference answer, as sign-out does. */
+export const clearCachedBlueskyLabelPrefs = () => {
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < window.sessionStorage.length; index++) {
+      const key = window.sessionStorage.key(index)
+      if (key?.startsWith(CACHE_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) window.sessionStorage.removeItem(key)
+  } catch {
+    // Storage blocked: nothing to clear.
   }
 }
 
@@ -80,16 +104,22 @@ export const PostModerationProvider: FC<PostModerationProviderProps> = ({
 
   useEffect(() => {
     setLabelPrefs(
-      (actorId && blueskyActorId && readCachedPrefs(actorId)) ||
+      (actorId && blueskyActorId && readCachedPrefs(actorId, blueskyActorId)) ||
         DEFAULT_BLUESKY_LABEL_PREFS
     )
     if (!actorId || !blueskyActorId) return
     let active = true
-    getBlueskyLabelPreferences().then((prefs) => {
+    getBlueskyLabelPreferences().then((answer) => {
       if (!active) return
-      setLabelPrefs(prefs)
+      // A failed read, a fallback to Bluesky's defaults, or another actor's
+      // answer keeps the cached prefs rather than replacing them.
+      if (!answer || answer.fallback || answer.actorId !== actorId) return
+      setLabelPrefs(answer.prefs)
       try {
-        window.sessionStorage.setItem(cacheKey(actorId), JSON.stringify(prefs))
+        window.sessionStorage.setItem(
+          cacheKey(actorId, blueskyActorId),
+          JSON.stringify(answer.prefs)
+        )
       } catch {
         // Storage full or blocked: the next load reads Bluesky again.
       }

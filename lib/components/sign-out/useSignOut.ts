@@ -11,6 +11,7 @@ import {
 } from '@/lib/client/share-target/pendingSharePurge'
 import { clearStagedShares } from '@/lib/client/share-target/shareTargetDb'
 import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
+import { clearCachedBlueskyLabelPrefs } from '@/lib/components/preferences/PostModerationContext'
 import { authClient } from '@/lib/services/auth/auth-client'
 
 export function useSignOut(): {
@@ -77,6 +78,8 @@ export function useSignOut(): {
             // times out, every reader purges them before reading anything.
             const markedAt = await markSharePurgePending()
             if (await clearStagedShares()) await settleSharePurge(markedAt)
+            // The next account on this device must not read this one's labels.
+            clearCachedBlueskyLabelPrefs()
             window.location.href = '/auth/signin'
           },
           onError: failed

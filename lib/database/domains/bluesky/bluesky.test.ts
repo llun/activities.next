@@ -340,6 +340,24 @@ describe('Bluesky', () => {
       )
     })
 
+    it('updates the labels when a rewrite is declined', async () => {
+      const params = labelParams('3klabeldeclined')
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...params,
+        labels: [{ val: 'porn', src: 'moderation' }]
+      }))!
+      // A newer cid with an older editedAt: refreshBlueskyPost declines it.
+      await database.upsertBlueskyPost({
+        ...params,
+        cid: 'bafynewer',
+        editedAt: Date.UTC(2026, 10, 1),
+        labels: [{ val: 'rude', src: 'moderation' }]
+      })
+      expect(await storedLabels(statusId)).toBe(
+        JSON.stringify([{ val: 'rude', src: 'moderation' }])
+      )
+    })
+
     it('leaves the labels untouched when a later upsert omits them', async () => {
       const params = labelParams('3klabelkeep')
       const labels = [{ val: 'porn', src: 'moderation' as const }]
