@@ -5,6 +5,7 @@ import { FC, useMemo, useState } from 'react'
 import { PreferencesInput, updatePreferences } from '@/lib/client'
 import { PageHeader } from '@/lib/components/page-header'
 import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
+import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
 import { FormGroup } from '@/lib/components/surface/FormGroup'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -54,7 +55,7 @@ const MEDIA_DISPLAY: { value: ExpandMedia; label: string; help: string }[] = [
   {
     value: 'show_all',
     label: 'Show all media',
-    help: 'Including media marked as sensitive.'
+    help: 'Including media marked as sensitive. Bluesky labels still follow your Bluesky settings.'
   },
   {
     value: 'hide_all',
@@ -69,6 +70,7 @@ interface Props {
 
 export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
   const { setAutoplayGifs } = usePlaybackPreferences()
+  const { setMediaDisplay } = usePostModerationContext()
   // The baseline the form diffs against. Tracked in state (seeded from the
   // server prop) so a successful save can reset it — otherwise the form would
   // stay "dirty" against the immutable prop and keep Save enabled.
@@ -125,6 +127,7 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
         setSaved(true)
         setSavedPreferences(preferences)
         setAutoplayGifs(preferences.autoplayGifs)
+        setMediaDisplay(preferences.expandMedia)
       } else {
         setError('Failed to save preferences. Please try again.')
       }

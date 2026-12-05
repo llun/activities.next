@@ -16,6 +16,7 @@ const mockGetLists = vi.fn()
 const mockGetAllServerSettings = vi.fn()
 const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
+const mockGetBlueskyAccount = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -29,7 +30,8 @@ vi.mock('@/lib/database', () => ({
     getLists: mockGetLists,
     getAllServerSettings: mockGetAllServerSettings,
     getActorSettings: mockGetActorSettings,
-    countOpenReports: mockCountOpenReports
+    countOpenReports: mockCountOpenReports,
+    getBlueskyAccount: mockGetBlueskyAccount
   }))
 }))
 
@@ -93,6 +95,30 @@ vi.mock('@/lib/components/layout/nav-preferences-context', () => ({
       data-testid="nav-preferences"
       data-order={initialOrder?.join(',')}
       data-hidden={initialHidden?.join(',')}
+    >
+      {children}
+    </div>
+  )
+}))
+
+// Stubbed: the assertions only read whose preferences the layout seeds it with.
+vi.mock('@/lib/components/preferences/PostModerationContext', () => ({
+  PostModerationProvider: ({
+    actorId,
+    blueskyActorId,
+    initialMediaDisplay,
+    children
+  }: {
+    actorId: string | null
+    blueskyActorId?: string | null
+    initialMediaDisplay?: string
+    children: ReactNode
+  }) => (
+    <div
+      data-testid="post-moderation"
+      data-actor-id={actorId ?? ''}
+      data-bluesky-actor-id={blueskyActorId ?? ''}
+      data-media-display={initialMediaDisplay ?? ''}
     >
       {children}
     </div>
@@ -196,6 +222,7 @@ describe('(timeline) Layout', () => {
     mockCountOpenReports.mockResolvedValue(3)
     mockGetLists.mockResolvedValue([])
     mockGetActorSettings.mockResolvedValue(undefined)
+    mockGetBlueskyAccount.mockResolvedValue(null)
     mockGetAllServerSettings.mockResolvedValue([
       { key: 'posts.maxCharacters', value: 1000 }
     ])
@@ -313,6 +340,47 @@ describe('(timeline) Layout', () => {
     const store = screen.getByTestId('nav-preferences')
     expect(store).toHaveAttribute('data-order', 'settings,timeline')
     expect(store).toHaveAttribute('data-hidden', 'favorites')
+  })
+
+  it('seeds post moderation with the media display and the linked Bluesky account', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    mockGetActorSettings.mockResolvedValue({ readingExpandMedia: 'hide_all' })
+    mockGetBlueskyAccount.mockResolvedValue({ did: 'did:plc:viewer' })
+
+    await renderLayout()
+
+    expect(mockGetBlueskyAccount).toHaveBeenCalledWith({
+      actorId: signedInActor.id
+    })
+    const provider = screen.getByTestId('post-moderation')
+    expect(provider).toHaveAttribute('data-actor-id', signedInActor.id)
+    expect(provider).toHaveAttribute(
+      'data-bluesky-actor-id',
+      'https://bsky.app/profile/did:plc:viewer'
+    )
+    expect(provider).toHaveAttribute('data-media-display', 'hide_all')
+    expect(provider).toContainElement(screen.getByTestId('child'))
+  })
+
+  it('seeds post moderation for a viewer with no linked account or settings', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+
+    await renderLayout()
+
+    const provider = screen.getByTestId('post-moderation')
+    expect(provider).toHaveAttribute('data-bluesky-actor-id', '')
+    expect(provider).toHaveAttribute('data-media-display', 'default')
+  })
+
+  it('gives signed-out visitors post moderation with no viewer', async () => {
+    mockGetActorFromSession.mockResolvedValue(null)
+
+    await renderLayout()
+
+    const provider = screen.getByTestId('post-moderation')
+    expect(provider).toHaveAttribute('data-actor-id', '')
+    expect(provider).toContainElement(screen.getByTestId('child'))
+    expect(mockGetBlueskyAccount).not.toHaveBeenCalled()
   })
 
   it('drops fitness from navigation when the instance turns the feature off', async () => {

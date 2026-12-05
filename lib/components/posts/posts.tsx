@@ -5,6 +5,7 @@ import { FC, useCallback, useMemo, useState } from 'react'
 import { getAlbumsOwnerId } from '@/lib/components/gallery/mediaAlbumsUi'
 import { OwnPostMediasModal } from '@/lib/components/medias-modal/own-post-medias-modal'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import { useIsPostHidden } from '@/lib/components/preferences/PostModerationContext'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
@@ -106,7 +107,7 @@ export const Posts: FC<Props> = ({
   showActions = false,
   showReadOnlyStats = false,
   currentTime,
-  statuses,
+  statuses: listStatuses,
   isPinned,
   prioritizeFirstMedia = false,
   isMediaUploadEnabled,
@@ -119,6 +120,12 @@ export const Posts: FC<Props> = ({
   onReactionsChanged
 }) => {
   const openStatusPath = useOpenStatusPath()
+  // Posts this viewer's label settings hide are left out.
+  const isPostHidden = useIsPostHidden()
+  const statuses = useMemo(
+    () => listStatuses.filter((status) => !isPostHidden(status)),
+    [listStatuses, isPostHidden]
+  )
   const [modalMedias, setModalMedias] = useState<{
     medias: Attachment[]
     tags?: Tag[]

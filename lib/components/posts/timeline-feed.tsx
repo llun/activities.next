@@ -14,6 +14,7 @@ import {
 import { getAlbumsOwnerId } from '@/lib/components/gallery/mediaAlbumsUi'
 import { OwnPostMediasModal } from '@/lib/components/medias-modal/own-post-medias-modal'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import { useIsPostHidden } from '@/lib/components/preferences/PostModerationContext'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
@@ -147,7 +148,7 @@ export const TimelineFeed: FC<TimelineFeedProps> = ({
   showActions = false,
   showReadOnlyStats = false,
   currentTime,
-  statuses,
+  statuses: pageStatuses,
   prioritizeFirstMedia = false,
   timelineContext,
   isMediaUploadEnabled,
@@ -236,6 +237,14 @@ export const TimelineFeed: FC<TimelineFeedProps> = ({
       return next
     })
   }
+
+  // Posts this viewer's label settings hide are left out (never shown and
+  // never grouped).
+  const isPostHidden = useIsPostHidden()
+  const statuses = useMemo(
+    () => pageStatuses.filter((status) => !isPostHidden(status)),
+    [pageStatuses, isPostHidden]
+  )
 
   const statusMap = useMemo(() => {
     const map = new Map<string, Status>()

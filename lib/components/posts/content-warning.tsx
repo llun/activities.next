@@ -10,6 +10,8 @@ import { Tag } from '@/lib/types/domain/tag'
 interface Props {
   children: ReactNode
   summary: string
+  // Who set the label this warning stands for (a Bluesky label's warning).
+  labeledBy?: string
   defaultOpen?: boolean
   tags?:
     | (
@@ -23,6 +25,7 @@ interface Props {
 export const ContentWarning: FC<Props> = ({
   children,
   summary,
+  labeledBy,
   defaultOpen = false,
   tags
 }) => {
@@ -46,6 +49,12 @@ export const ContentWarning: FC<Props> = ({
           <AlertTriangle className="size-4 shrink-0 text-muted-foreground" />
           <span className="break-words text-sm font-medium">
             Sensitive content — <CustomEmojiText text={summary} tags={tags} />
+            {labeledBy ? (
+              <span className="font-normal text-muted-foreground">
+                {' '}
+                · labeled by {labeledBy}
+              </span>
+            ) : null}
           </span>
         </div>
         <span

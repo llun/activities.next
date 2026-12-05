@@ -3,6 +3,10 @@ import type {
   BlueskyAccountState,
   BlueskyHandleCheck
 } from '@/lib/utils/blueskyAccount'
+import {
+  type BlueskyLabelPrefs,
+  DEFAULT_BLUESKY_LABEL_PREFS
+} from '@/lib/utils/blueskyLabels'
 
 const send = async <T>(
   path: string,
@@ -32,6 +36,21 @@ export const getBlueskyAccount =
     })
     if (!response.ok) return null
     return response.json()
+  }
+
+/** The viewer's Bluesky label preferences; Bluesky's defaults on failure. */
+export const getBlueskyLabelPreferences =
+  async (): Promise<BlueskyLabelPrefs> => {
+    try {
+      const response = await fetch('/api/v1/bluesky/label-preferences', {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      })
+      if (!response.ok) return DEFAULT_BLUESKY_LABEL_PREFS
+      return await response.json()
+    } catch {
+      return DEFAULT_BLUESKY_LABEL_PREFS
+    }
   }
 
 /** Returns the Bluesky authorization URL to open. */

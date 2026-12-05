@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { FollowRequestInitialStatus } from '@/app/(timeline)/notifications/types'
 import { markNotificationsRead } from '@/lib/client'
+import { useIsPostHidden } from '@/lib/components/preferences/PostModerationContext'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
@@ -31,6 +32,8 @@ export const NotificationsList = ({
   currentTime
 }: Props) => {
   const router = useRouter()
+  // A notification about a post this viewer's label settings hide is left out.
+  const isPostHidden = useIsPostHidden()
   const [readNotifications, setReadNotifications] = useState<Set<string>>(
     new Set()
   )
@@ -162,18 +165,23 @@ export const NotificationsList = ({
         />
       ) : null}
       <Frame divided className="overflow-hidden">
-        {notifications.map((notification) => (
-          <NotificationItem
-            key={notification.id}
-            notification={notification}
-            host={host}
-            isRead={
-              notification.isRead || readNotifications.has(notification.id)
-            }
-            currentTime={currentTime}
-            observeElement={observeElement}
-          />
-        ))}
+        {notifications
+          .filter(
+            (notification) =>
+              !notification.status || !isPostHidden(notification.status)
+          )
+          .map((notification) => (
+            <NotificationItem
+              key={notification.id}
+              notification={notification}
+              host={host}
+              isRead={
+                notification.isRead || readNotifications.has(notification.id)
+              }
+              currentTime={currentTime}
+              observeElement={observeElement}
+            />
+          ))}
       </Frame>
     </div>
   )

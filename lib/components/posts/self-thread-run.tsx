@@ -11,6 +11,7 @@ import {
   useState
 } from 'react'
 
+import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
 import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
@@ -30,6 +31,7 @@ import {
 } from './combined-post-list-item'
 import { CombinedPart } from './combinedThreadModel'
 import { formatCompactRelativeTime } from './compactRelativeTime'
+import { HiddenPostRow } from './hidden-post-row'
 import { InlineStatusComposer } from './lazy-inline-status-composer'
 import { PostBody, getPostTranslation } from './post-body'
 import { PostHeader } from './post-header'
@@ -205,6 +207,30 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
   const handleQuote = canCompose
     ? (target: Status) => openQuote(target, part.status.id)
     : undefined
+
+  const { hidden } = usePostModeration(actualStatus)
+  if (hidden) {
+    return (
+      <div
+        id={part.status.id}
+        data-node-id={part.status.id}
+        data-testid={`status-${part.status.id}`}
+        className="flex min-h-0 min-w-0 gap-3"
+      >
+        <CombinedPartRailColumn
+          actualStatus={actualStatus}
+          isFirst={isFirstHeader}
+          isLast={isLastRendered && !railContinues}
+          isOpened={isOpened}
+        />
+        <div
+          className={cn('min-h-0 min-w-0 flex-1', !isLastRendered && 'pb-3')}
+        >
+          <HiddenPostRow isReply={Boolean(actualStatus.reply)} />
+        </div>
+      </div>
+    )
+  }
 
   const isComposingInPart = Boolean(
     activeComposer &&

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
@@ -28,6 +29,7 @@ import {
   getActorProfileHref
 } from './actor'
 import { OnMediaSelectedHandle } from './attachments'
+import { HiddenPostRow } from './hidden-post-row'
 import { PostBody, getPostTranslation } from './post-body'
 import { PostHeader } from './post-header'
 import { ReactionRow } from './reaction-row'
@@ -189,6 +191,9 @@ export const Post: FC<PostProps> = (props) => {
       Boolean(props.currentActor),
       props.currentActor?.id
     )
+  // Lists leave hidden posts out; a thread keeps its place with one row.
+  const { hidden } = usePostModeration(actualStatus)
+  if (hidden) return <HiddenPostRow isReply={Boolean(actualStatus.reply)} />
 
   return (
     <TranslationProvider

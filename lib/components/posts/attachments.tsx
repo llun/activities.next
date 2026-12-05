@@ -1,6 +1,6 @@
 'use client'
 
-import { Pause, Play } from 'lucide-react'
+import { EyeOff, Pause, Play } from 'lucide-react'
 import {
   CSSProperties,
   FC,
@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { Button } from '@/lib/components/ui/button'
 import {
   Attachment,
   BLUESKY_VIDEO_MEDIA_TYPE,
@@ -25,6 +26,7 @@ import {
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 
+import { BlurhashCanvas } from './BlurhashCanvas'
 import { MediaStripEdges } from './MediaStripEdges'
 import { Media } from './media'
 import {
@@ -384,9 +386,72 @@ export const getPrioritizedAttachment = (
   return first
 }
 
+export type MediaCoverReason = { label: string; detail: string }
+
+interface MediaCoverProps {
+  cover: MediaCoverReason
+  first?: Attachment
+  onShow: () => void
+}
+
+// What stands in for a post's media until the viewer chooses Show: the first
+// picture blurred under a dark scrim (its blurhash when it has one), the reason
+// and a Show button. The media itself is not rendered, so it cannot be opened
+// or played, and its captions wait too.
+const MediaCover: FC<MediaCoverProps> = ({ cover, first, onShow }) => {
+  const aspectRatio = first ? getMediaGeometry(first).aspectRatio : '16 / 9'
+  return (
+    <div className={cn('mt-3', MEDIA_BLEED_CLASS, MEDIA_ITEM_INSET_CLASS)}>
+      <div
+        className="relative flex max-h-[420px] min-h-44 w-full items-center justify-center overflow-hidden border border-border/60 bg-muted/20"
+        style={{ aspectRatio }}
+      >
+        {first?.blurhash ? (
+          <BlurhashCanvas
+            blurhash={first.blurhash}
+            className="absolute inset-0 size-full"
+          />
+        ) : first &&
+          (first.thumbnailUrl || first.mediaType.startsWith('image')) ? (
+          // Blurred, a picture shows nothing but its colours.
+          <img
+            src={first.thumbnailUrl || first.url}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 size-full scale-125 object-cover blur-[36px]"
+          />
+        ) : null}
+        <div className="absolute inset-0 bg-black/55" aria-hidden="true" />
+        <div className="relative flex flex-col items-center gap-1 px-4 py-6 text-center text-white">
+          <EyeOff className="mb-1 size-6" aria-hidden="true" />
+          <p className="text-sm font-semibold">{cover.label}</p>
+          <p className="text-xs opacity-85">{cover.detail}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={(event) => {
+              event.stopPropagation()
+              onShow()
+            }}
+          >
+            Show
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 interface Props {
   status: Status
   onMediaSelected: OnMediaSelectedHandle
+  /**
+   * Why this viewer's media waits behind a cover (lib/utils/postModeration.ts),
+   * or null. Show reveals it for this view only.
+   */
+  cover?: MediaCoverReason | null
   /**
    * The first picture is likely the page's largest contentful paint: load it
    * revealed without the hydration fade (eager only where it would otherwise
@@ -398,8 +463,10 @@ interface Props {
 export const Attachments: FC<Props> = ({
   status,
   onMediaSelected,
+  cover = null,
   prioritizeMedia = false
 }) => {
+  const [revealed, setRevealed] = useState(false)
   const attachments = useMemo(
     () => (status.type === StatusType.enum.Note ? status.attachments : []),
     [status]
@@ -453,6 +520,15 @@ export const Attachments: FC<Props> = ({
   }, [syncActiveIndex])
   if (status.type !== StatusType.enum.Note) return null
   if (!pictures.length && !players.length) return null
+  if (cover && !revealed) {
+    return (
+      <MediaCover
+        cover={cover}
+        first={pictures[0]}
+        onShow={() => setRevealed(true)}
+      />
+    )
+  }
 
   const openMedia = (index: number) => (event: MouseEvent) => {
     event.stopPropagation()

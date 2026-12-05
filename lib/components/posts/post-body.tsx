@@ -7,6 +7,7 @@ import {
   getResolvedLinkPreviewEntry,
   subscribeStatusLinkPreview
 } from '@/lib/client/pendingLinkPreviews'
+import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
 import { Alert } from '@/lib/components/surface/Alert'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { Actor } from '@/lib/types/database'
@@ -110,6 +111,8 @@ export const PostBody: FC<PostBodyProps> = ({
   prioritizeMedia = false
 }) => {
   const actualStatus = getActualStatus(status)
+  // Hiding is the list's job (the row is skipped); covers are this body's.
+  const { warning, mediaCover } = usePostModeration(actualStatus)
   const resolvedEntry = useResolvedLinkPreviewEntry(actualStatus.id)
   const matchingResolvedPreview =
     resolvedEntry &&
@@ -365,6 +368,7 @@ export const PostBody: FC<PostBodyProps> = ({
       <Attachments
         status={actualStatus}
         onMediaSelected={onShowAttachment}
+        cover={mediaCover}
         prioritizeMedia={prioritizeMedia}
       />
       {/* The link card yields to any richer representation of what the post is
@@ -391,11 +395,19 @@ export const PostBody: FC<PostBodyProps> = ({
     </>
   )
 
-  return summary ? (
+  const content = summary ? (
     <ContentWarning summary={summary} tags={actualStatus.tags}>
       {statusBody}
     </ContentWarning>
   ) : (
     statusBody
+  )
+  // A label's warning holds the whole post, the author's own warning included.
+  return warning ? (
+    <ContentWarning summary={warning.label} labeledBy={warning.labeledBy}>
+      {content}
+    </ContentWarning>
+  ) : (
+    content
   )
 }
