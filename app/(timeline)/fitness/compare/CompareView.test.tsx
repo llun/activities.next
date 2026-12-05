@@ -174,6 +174,43 @@ describe('CompareView', () => {
     )
   })
 
+  it('builds on the server’s list once it arrives, and a Remove keeps a pending Add', async () => {
+    mockSearch = 'files=a,b'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    const candidates = [info('x'), info('y')]
+    const view = renderView([info('a'), info('b')], { candidates })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
+    // Closing the dialog and removing b before the server answers keeps x.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=a%2Cx',
+      { scroll: false }
+    )
+
+    // The server says only a is there (x failed to land): the next Add
+    // builds on that, not on the pending list.
+    mockSearch = 'files=a'
+    view.rerender(
+      <CompareView
+        files={[info('a')]}
+        unavailableCount={0}
+        candidates={candidates}
+        trainingZones={null}
+        query=""
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride y' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=a%2Cy',
+      { scroll: false }
+    )
+  })
+
   it('keeps the dialog open when the first Add moves its button to the header', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     const candidates = [info('x'), info('y')]

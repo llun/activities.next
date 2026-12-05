@@ -281,7 +281,8 @@ export const CompareView: FC<Props> = ({
   }, [summaries])
 
   // The ids just sent to the router, until the server's new list arrives, so
-  // a second Add before then builds on the first instead of replacing it.
+  // a second Add or a Remove before then builds on the first instead of
+  // replacing it. Any new list from the server settles it.
   const [pendingIds, setPendingIds] = useState<string[] | null>(null)
   const [settledIds, setSettledIds] = useState(ids)
   if (settledIds !== ids) {
@@ -313,10 +314,12 @@ export const CompareView: FC<Props> = ({
     })
   }
   const removeFile = (id: string) => {
-    const index = ids.indexOf(id)
-    const nextOffsets = offsets.filter((_, i) => i !== index)
+    const index = selectedIds.indexOf(id)
+    const nextOffsets = selectedIds
+      .map((_, i) => offsets[i] ?? 0)
+      .filter((_, i) => i !== index)
     setFiles(
-      ids.filter((item) => item !== id),
+      selectedIds.filter((item) => item !== id),
       {
         offset: nextOffsets.some(Boolean) ? nextOffsets.join(',') : null,
         base: baselineParam === id ? null : baselineParam
