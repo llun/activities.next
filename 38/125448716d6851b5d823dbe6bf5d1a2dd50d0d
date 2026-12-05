@@ -1,0 +1,60 @@
+lib/utils/blueskyLabels.ts
+  s_3c5ce75a7f4f0b::t_ba958425761bf2 166-169,185-197,200
+  s_3c5ce75a7f4f0b::t_5cff1b7103314e 316-323,351-352,364,366,369-370
+lib/utils/blueskyLabels.test.ts
+  s_3c5ce75a7f4f0b::t_ca3de85056c475 180,209-218
+  s_3c5ce75a7f4f0b::t_1bebd4bdd0d8dc 425-426,428-431
+  s_3c5ce75a7f4f0b::t_5cff1b7103314e 432-433
+  s_3c5ce75a7f4f0b::t_e8e2d19302b5a6 368,427
+  s_3c5ce75a7f4f0b::t_ba958425761bf2 62,65-70,73-112
+  s_3c5ce75a7f4f0b::t_41402025c2f3b5 434
+lib/services/bluesky/viewerModeration.test.ts
+  s_3c5ce75a7f4f0b::t_d3b7348e92ba7f 713-723
+lib/components/preferences/PostModerationContext.test.tsx
+  s_3c5ce75a7f4f0b::t_1fdaece2d79bcb 158-159,186-187
+  s_3c5ce75a7f4f0b::t_bf6631139fda21 5,156,184
+lib/components/posts/timeline-feed.test.tsx
+  s_3c5ce75a7f4f0b::t_b7aea53ef5c5ae 232-234
+lib/components/posts/attachments.tsx
+  s_3c5ce75a7f4f0b::t_bf6631139fda21 428
+lib/services/bluesky/notifications.ts
+  s_3c5ce75a7f4f0b::t_7332688111ffcb 512-514,628-635
+lib/services/bluesky/notifications.test.ts
+  s_3c5ce75a7f4f0b::t_194c2dd460d069 1343,1346,1370-1371,1373-1378,1386-1389
+  s_3c5ce75a7f4f0b::t_962fe90aae08b5 15,1390-1391
+lib/utils/postModeration.ts
+  s_3c5ce75a7f4f0b::t_5cff1b7103314e 59,61-66
+  s_3c5ce75a7f4f0b::t_130275577caf9f 67-74
+  s_3c5ce75a7f4f0b::t_a110b9f7ccc097 1,9
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_075fbb4fd51ca1 1470
+  s_3c5ce75a7f4f0b::t_799a8cdfe0d5fb 1475-1477
+  s_3c5ce75a7f4f0b::t_1b83e617c5e77f 1479-1480
+lib/utils/postModeration.test.ts
+  s_3c5ce75a7f4f0b::t_b7aea53ef5c5ae 81,86-91
+  s_3c5ce75a7f4f0b::t_130275577caf9f 62-80
+lib/components/posts/attachments.cover.test.tsx
+  s_3c5ce75a7f4f0b::t_811cbe346620c7 64-79
+lib/components/posts/posts.test.tsx
+  s_3c5ce75a7f4f0b::t_b7aea53ef5c5ae 579-581
+lib/components/posts/timeline-feed.tsx
+  s_3c5ce75a7f4f0b::t_23ed7729bcc718 126
+lib/services/timelines/getTimelineContext.ts
+  s_3c5ce75a7f4f0b::t_3d792910e7e1ea 270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "38125448716d6851b5d823dbe6bf5d1a2dd50d0d",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
