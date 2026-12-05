@@ -258,6 +258,23 @@ describe('CompareView', () => {
     replaceState.mockRestore()
   })
 
+  it('keeps a file Auto-sync can’t line up where it sits against the baseline', async () => {
+    // Flat streams give Auto-sync nothing to match, so b keeps its place 5 s
+    // after a while a, the baseline, moves to 0.
+    mockSearch = 'files=a,b&offset=5,10'
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('b')])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Auto-sync' }))
+    expect(replaceState).toHaveBeenLastCalledWith(
+      null,
+      '',
+      '/fitness/compare?files=a%2Cb&offset=0%2C5'
+    )
+    replaceState.mockRestore()
+  })
+
   it('keeps the dialog open when the first Add moves its button to the header', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     const candidates = [info('x'), info('y')]

@@ -389,7 +389,12 @@ export const CompareView: FC<Props> = ({
         referenceStart: getReferenceStart(loaded),
         lapIndex
       })
-      return found ?? offsets[index] ?? 0
+      // A file it can't sync keeps where it sits against the baseline, which
+      // itself moves to 0.
+      return (
+        found ??
+        clampOffset((offsets[index] ?? 0) - (offsets[baselineIndex] ?? 0))
+      )
     })
     // Offsets are relative to the baseline, which itself stays put.
     setOffsets(next)

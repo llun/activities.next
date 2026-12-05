@@ -346,6 +346,23 @@ describe('summaries', () => {
     expect(best[1200]).toBeUndefined()
     expect(getBestPower(makeStreams(400))).toEqual({})
   })
+
+  it('leaves no empty seconds when samples are a fraction over a second apart', () => {
+    const elapsedSeconds = Array.from(
+      { length: 400 },
+      (_, index) => index * 1.02
+    )
+    const streams: FitnessCompareStreams = {
+      totalDurationSeconds: elapsedSeconds[399],
+      elapsedSeconds,
+      power: elapsedSeconds.map(() => 300)
+    }
+    expect(getBestPower(streams, [5, 60, 300])).toEqual({
+      5: 300,
+      60: 300,
+      300: 300
+    })
+  })
 })
 
 describe('getLapAverages', () => {

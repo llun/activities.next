@@ -447,9 +447,11 @@ export const toPerSecond = (
     if (!isNumber(value)) continue
     const from = Math.max(0, Math.round(elapsed[index]))
     const next = elapsed[index + 1]
+    // Held up to where the next sample starts, so samples a fraction over a
+    // second apart leave no empty seconds between them.
     const hold =
       isNumber(next) && next - elapsed[index] <= MAX_COUNTED_INTERVAL_SECONDS
-        ? Math.max(1, Math.round(next - elapsed[index]))
+        ? Math.max(1, Math.round(next) - from)
         : 1
     for (let second = from; second < Math.min(length, from + hold); second++) {
       out[second] = value
@@ -506,7 +508,7 @@ const toPositionedSeconds = (
     const step = isNumber(next) ? next - position : 0
     const hold =
       step > 0 && step <= MAX_COUNTED_INTERVAL_SECONDS
-        ? Math.max(1, Math.round(step))
+        ? Math.max(1, Math.round(position + step) - Math.round(position))
         : 1
     const from = Math.round(position) - origin
     for (let second = from; second < Math.min(length, from + hold); second++) {
