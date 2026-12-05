@@ -233,6 +233,7 @@ export const GalleryMapView: FC<Props> = ({
           <GalleryMap
             points={visiblePoints}
             mapProvider={mapProvider}
+            ownerActorId={actorId}
             onSelect={openPhoto}
           />
         </>

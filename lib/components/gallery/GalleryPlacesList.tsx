@@ -8,9 +8,12 @@ import {
   groupPointsByPlace
 } from '@/lib/components/gallery/galleryPlaces'
 import type { GalleryMapPoint } from '@/lib/services/gallery/galleryEntities'
+import { cn } from '@/lib/utils'
 
 interface Props {
   points: readonly GalleryMapPoint[]
+  /** Whether a point's thumbnail should be blurred (covered media). */
+  isPointBlurred?: (point: GalleryMapPoint) => boolean
   /**
    * Opens one photo. With it, each place expands to list its photos; without
    * it the list is read-only.
@@ -21,22 +24,35 @@ interface Props {
 interface PlaceRowProps {
   place: GalleryPlaceGroup
   meta: string
+  isPointBlurred?: (point: GalleryMapPoint) => boolean
   onOpen?: (mediaId: string) => void
 }
 
-const PlaceRow: FC<PlaceRowProps> = ({ place, meta, onOpen }) => {
+const PlaceRow: FC<PlaceRowProps> = ({
+  place,
+  meta,
+  isPointBlurred,
+  onOpen
+}) => {
   const [isOpen, setIsOpen] = useState(false)
   const listId = useId()
   const summary = (
     <>
       <div className="flex shrink-0 -space-x-3" aria-hidden="true">
-        {place.thumbnails.map((thumbnail) => (
-          <img
-            key={thumbnail}
-            src={thumbnail}
-            alt=""
-            className="border-background size-10 rounded-none border-2 object-cover"
-          />
+        {place.thumbnails.map(({ url, point }) => (
+          <span
+            key={url}
+            className="border-background size-10 shrink-0 overflow-hidden rounded-none border-2"
+          >
+            <img
+              src={url}
+              alt=""
+              className={cn(
+                'size-full object-cover',
+                isPointBlurred?.(point) && 'scale-110 blur-md'
+              )}
+            />
+          </span>
         ))}
       </div>
       <div className="min-w-0 flex-1">
@@ -95,7 +111,11 @@ const PlaceRow: FC<PlaceRowProps> = ({ place, meta, onOpen }) => {
  * a short meta line and the number of photos. It is the accessible twin of the
  * map, so a reader who cannot use the canvas still gets every place and count.
  */
-export const GalleryPlacesList: FC<Props> = ({ points, onOpen }) => {
+export const GalleryPlacesList: FC<Props> = ({
+  points,
+  isPointBlurred,
+  onOpen
+}) => {
   const headingId = useId()
   const places = groupPointsByPlace(points)
   if (places.length === 0) return null
@@ -121,6 +141,7 @@ export const GalleryPlacesList: FC<Props> = ({ points, onOpen }) => {
               key={place.name}
               place={place}
               meta={meta}
+              isPointBlurred={isPointBlurred}
               onOpen={onOpen}
             />
           )

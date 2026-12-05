@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { Document } from '@/lib/types/activitypub/objects'
 import * as Mastodon from '@/lib/types/mastodon'
+import { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
 const FITNESS_FILE_EXTENSIONS = ['.fit', '.gpx', '.tcx']
 const FITNESS_MEDIA_TYPES = [
@@ -67,6 +68,11 @@ export const Attachment = z.object({
   // The route map a fitness job rendered for the status. The name is only its
   // alt text; this is what marks it. Never serialised for clients or peers.
   isRouteMap: z.boolean().optional(),
+  // The post's moderation inputs, read with media-grid rows (Media tab,
+  // Gallery) so the client decides covers per viewer. Never set on a status's
+  // own attachments; the Mastodon and ActivityPub serialisers leave them out.
+  statusSensitive: z.boolean().optional(),
+  statusBlueskyLabels: BlueskyLabel.array().optional(),
 
   createdAt: z.number(),
   updatedAt: z.number()

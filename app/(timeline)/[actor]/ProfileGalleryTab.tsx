@@ -303,6 +303,7 @@ const MapPanel: FC<{
       <GalleryMap
         points={points}
         mapProvider={mapProvider}
+        ownerActorId={actorId}
         onSelect={handle ? openPost : undefined}
       />
     </div>

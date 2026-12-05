@@ -81,7 +81,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // the label preferences provider (measured 565.9 / 1738.7 KiB).
   // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 569.4 / 1741.6 KiB).
-  '/': { gzipBytes: kib(570), rawBytes: kib(1742) },
+  // +2 KiB gzip and +1 KiB raw for the post moderation fields on attachments
+  // and the shared moderation helper (measured 571.0 / 1742.5 KiB).
+  '/': { gzipBytes: kib(572), rawBytes: kib(1743) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -91,7 +93,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // the label preferences provider (measured 514.8 / 1589.4 KiB).
   // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 518.1 / 1592.6 KiB).
-  '/[actor]': { gzipBytes: kib(519), rawBytes: kib(1593) },
+  // +1 KiB gzip and raw for the post moderation fields on attachments, the
+  // shared moderation helper and the content warning covering standalone
+  // media (measured 519.6 / 1593.4 KiB).
+  '/[actor]': { gzipBytes: kib(520), rawBytes: kib(1594) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -102,7 +107,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // the label preferences provider (measured 523.3 / 1608.5 KiB).
   // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 527.0 / 1611.9 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(528), rawBytes: kib(1612) },
+  // +1 KiB gzip and raw for the content warning covering standalone media
+  // (measured 528.5 / 1612.7 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(529), rawBytes: kib(1613) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured

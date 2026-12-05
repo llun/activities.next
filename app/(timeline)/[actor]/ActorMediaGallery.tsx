@@ -7,6 +7,12 @@ import { getActorMedia } from '@/lib/client'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { Media } from '@/lib/components/posts/media'
+import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
+import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
+import {
+  attachmentModerationInput,
+  mediaModerationFor
+} from '@/lib/components/preferences/useAttachmentModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
@@ -43,7 +49,11 @@ export const ActorMediaGallery: FC<Props> = ({
   network
 }) => {
   const isMediaGrid = isPixelfed || isMediaOnly
-  const [modalIndex, setModalIndex] = useState<number | null>(null)
+  const moderationContext = usePostModerationContext()
+  const [modalAttachmentId, setModalAttachmentId] = useState<string | null>(
+    null
+  )
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
   const [attachments, setAttachments] =
     useState<Attachment[]>(initialAttachments)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
@@ -78,6 +88,45 @@ export const ActorMediaGallery: FC<Props> = ({
     return map
   }, [statuses])
 
+  const entries = useMemo(
+    () =>
+      attachments.flatMap((attachment) => {
+        const parentStatus = statusMap.get(attachment.statusId)
+        const moderation = mediaModerationFor(
+          parentStatus ?? attachmentModerationInput(attachment),
+          moderationContext
+        )
+        if (moderation.hidden) return []
+        const activeCover =
+          moderation.mediaCover && !revealed.has(attachment.id)
+            ? moderation.mediaCover
+            : null
+        return [{ attachment, parentStatus, activeCover }]
+      }),
+    [attachments, statusMap, moderationContext, revealed]
+  )
+
+  const visibleAttachments = useMemo(
+    () =>
+      entries
+        .filter((entry) => entry.activeCover === null)
+        .map((entry) => entry.attachment),
+    [entries]
+  )
+
+  const visibleIndexById = useMemo(
+    () =>
+      new Map(
+        visibleAttachments.map((attachment, index) => [attachment.id, index])
+      ),
+    [visibleAttachments]
+  )
+
+  const modalIndex =
+    modalAttachmentId === null
+      ? null
+      : (visibleIndexById.get(modalAttachmentId) ?? null)
+
   const handleLoadMore = async () => {
     setIsLoadingMore(true)
     setError(null)
@@ -102,8 +151,34 @@ export const ActorMediaGallery: FC<Props> = ({
     <>
       <Frame className={cn('p-1 sm:p-2', className)}>
         <div className="grid grid-cols-3 gap-1 sm:gap-2">
-          {attachments.map((attachment, index) => {
-            const parentStatus = statusMap.get(attachment.statusId)
+          {entries.map(({ attachment, parentStatus, activeCover }, index) => {
+            if (activeCover) {
+              return (
+                <button
+                  key={attachment.id}
+                  type="button"
+                  className="group relative isolate aspect-square overflow-hidden bg-muted/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                  onClick={() => {
+                    // A viewer that a new cover closed leaves its id behind:
+                    // clear it so this tap only uncovers.
+                    setModalAttachmentId(null)
+                    setRevealed((current) => {
+                      const next = new Set(current)
+                      next.add(attachment.id)
+                      return next
+                    })
+                  }}
+                  aria-label={`Show media: ${activeCover.label}`}
+                  title={`${activeCover.label} · ${activeCover.detail}`}
+                >
+                  <MediaCoverTile
+                    attachment={attachment}
+                    label={activeCover.label}
+                  />
+                </button>
+              )
+            }
+
             const totalLikes = parentStatus?.totalLikes ?? 0
             const totalShares = parentStatus?.totalShares ?? 0
             const totalReplies =
@@ -118,7 +193,7 @@ export const ActorMediaGallery: FC<Props> = ({
                 key={attachment.id}
                 type="button"
                 className="group relative isolate aspect-square overflow-hidden bg-muted/20 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-                onClick={() => setModalIndex(index)}
+                onClick={() => setModalAttachmentId(attachment.id)}
                 aria-label={
                   attachment.name
                     ? `Open media: ${attachment.name}`
@@ -234,9 +309,9 @@ export const ActorMediaGallery: FC<Props> = ({
       )}
 
       <MediasModal
-        medias={modalIndex === null ? null : attachments}
+        medias={modalIndex === null ? null : visibleAttachments}
         initialSelection={modalIndex ?? 0}
-        onClosed={() => setModalIndex(null)}
+        onClosed={() => setModalAttachmentId(null)}
       />
     </>
   )

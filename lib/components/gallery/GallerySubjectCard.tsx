@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { Media } from '@/lib/components/posts/media'
+import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
+import { useAttachmentModeration } from '@/lib/components/preferences/useAttachmentModeration'
 import type { GallerySubjectEntry } from '@/lib/services/gallery/galleryEntities'
 
 interface Props {
@@ -19,6 +21,9 @@ const CARD_CLASS =
 
 const CardBody: FC<{ subject: GallerySubjectEntry }> = ({ subject }) => {
   const { cover } = subject
+  const getAttachmentModeration = useAttachmentModeration()
+  const moderation = getAttachmentModeration(cover.attachment)
+  const isCovered = Boolean(moderation.hidden || moderation.mediaCover)
   const name = subject.name ?? subject.scientificName ?? 'Unnamed subject'
   const attachment = cover.attachment.thumbnailUrl
     ? {
@@ -30,11 +35,15 @@ const CardBody: FC<{ subject: GallerySubjectEntry }> = ({ subject }) => {
   return (
     <>
       <span className="bg-muted/20 relative block aspect-square overflow-hidden rounded-none">
-        <Media
-          attachment={attachment}
-          loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-        />
+        {isCovered ? (
+          <MediaCoverTile attachment={cover.attachment} />
+        ) : (
+          <Media
+            attachment={attachment}
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+          />
+        )}
         <span className="absolute right-1.5 bottom-1.5 rounded-sm bg-black/60 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-white">
           <span aria-hidden="true">{subject.count}</span>
           <span className="sr-only">

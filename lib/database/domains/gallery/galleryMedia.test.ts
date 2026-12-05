@@ -1662,6 +1662,81 @@ describe('GalleryMediaDatabase', () => {
       })
     })
 
+    describe('status moderation inputs on gallery media and map rows', () => {
+      it('carries statusSensitive from the picked status onto gallery attachments and map rows', async () => {
+        const sensitiveMediaId = await createMedia('mod-sensitive', {
+          placePrecision: 'exact',
+          placeLatitude: 13.75,
+          placeLongitude: 100.5
+        })
+        const plainMediaId = await createMedia('mod-plain', {
+          placePrecision: 'exact',
+          placeLatitude: 13.76,
+          placeLongitude: 100.51
+        })
+
+        const sensitiveStatusId = status('mod-sensitive')
+        const plainStatusId = status('mod-plain')
+        await database.createNote({
+          id: sensitiveStatusId,
+          url: sensitiveStatusId,
+          actorId: ownerId,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'Sensitive photo',
+          sensitive: true
+        })
+        await database.createNote({
+          id: plainStatusId,
+          url: plainStatusId,
+          actorId: ownerId,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'Plain photo'
+        })
+        await database.createAttachment({
+          actorId: ownerId,
+          statusId: sensitiveStatusId,
+          mediaType: 'image/jpeg',
+          url: 'https://test.example/mod-sensitive.jpg',
+          width: 100,
+          height: 100,
+          mediaId: sensitiveMediaId
+        })
+        await database.createAttachment({
+          actorId: ownerId,
+          statusId: plainStatusId,
+          mediaType: 'image/jpeg',
+          url: 'https://test.example/mod-plain.jpg',
+          width: 100,
+          height: 100,
+          mediaId: plainMediaId
+        })
+
+        const mediaRows = await database.getGalleryMediaByIds({
+          actorId: ownerId,
+          audience: PUBLIC_GALLERY_AUDIENCE,
+          mediaIds: [sensitiveMediaId, plainMediaId]
+        })
+        const byMediaId = new Map(mediaRows.map((r) => [r.media.id, r]))
+        expect(
+          byMediaId.get(sensitiveMediaId)?.attachment?.statusSensitive
+        ).toBe(true)
+        expect(byMediaId.get(plainMediaId)?.attachment?.statusSensitive).toBe(
+          false
+        )
+
+        const mapRows = await database.getGalleryMapRows({
+          actorId: ownerId,
+          audience: PUBLIC_GALLERY_AUDIENCE,
+          limit: 50
+        })
+        const mapById = new Map(mapRows.map((r) => [r.id, r]))
+        expect(mapById.get(sensitiveMediaId)?.statusSensitive).toBe(true)
+        expect(mapById.get(plainMediaId)?.statusSensitive).toBeUndefined()
+      })
+    })
+
     // Compile-time pin: the audience is required on every scoped method.
     it('requires an audience on every scoped method', () => {
       type ScopedParams = Parameters<

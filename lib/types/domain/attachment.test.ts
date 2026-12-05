@@ -35,6 +35,26 @@ describe('attachment', () => {
     expect(getMastodonAttachment(map)).not.toHaveProperty('isRouteMap')
   })
 
+  it('keeps status moderation fields out of what clients and peers see', () => {
+    const moderated = {
+      ...baseAttachment,
+      statusSensitive: true,
+      statusBlueskyLabels: [{ src: 'moderation' as const, val: 'nudity' }]
+    }
+    expect(getDocumentFromAttachment(moderated)).not.toHaveProperty(
+      'statusSensitive'
+    )
+    expect(getDocumentFromAttachment(moderated)).not.toHaveProperty(
+      'statusBlueskyLabels'
+    )
+    expect(getMastodonAttachment(moderated)).not.toHaveProperty(
+      'statusSensitive'
+    )
+    expect(getMastodonAttachment(moderated)).not.toHaveProperty(
+      'statusBlueskyLabels'
+    )
+  })
+
   describe('getDocumentFromAttachment', () => {
     it('converts attachment to Document schema', () => {
       const result = getDocumentFromAttachment(baseAttachment)

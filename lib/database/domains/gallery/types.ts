@@ -237,6 +237,7 @@ export interface GalleryMapRow {
   // Null for the owner's media that is added in Gallery but not posted.
   statusId: string | null
   statusPublicId: string | null
+  statusSensitive?: boolean
 }
 
 /** One (gear, media) pair; a media with both a camera and a lens gives two. */

@@ -138,6 +138,18 @@ describe('buildGalleryAlbumMetadata', () => {
     expect(build(share({ cover: video })).openGraph?.images).toBeUndefined()
   })
 
+  it('drops the image and falls back to a plain summary card when the cover is sensitive', () => {
+    const cover = buildGalleryItem('s1')
+    cover.attachment.statusSensitive = true
+    const metadata = build(share({ cover }))
+
+    expect(metadata.openGraph?.images).toBeUndefined()
+    expect(metadata.twitter).toMatchObject({
+      card: 'summary',
+      images: undefined
+    })
+  })
+
   it('drops an empty site name', () => {
     expect(build(share(), '  ').openGraph?.siteName).toBeUndefined()
   })

@@ -29,6 +29,7 @@ import {
   getAnnounceOriginalStatusId,
   getStatusActorProfile
 } from '@/lib/database/domains/status/rows'
+import { storedBlueskyLabels } from '@/lib/database/domains/status/storedModeration'
 import type {
   GetStatusParams,
   StatusRow
@@ -60,7 +61,6 @@ import {
 } from '@/lib/types/domain/status'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
-import { BlueskyLabel, MAX_BLUESKY_LABELS } from '@/lib/utils/blueskyLabels'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 
 // Status hydration: a `statuses` row read into the domain Status, with its
@@ -70,27 +70,6 @@ import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 // per-status lookups for a whole page into a StatusHydrationContext first.
 
 const MAX_ANNOUNCE_RESOLUTION_DEPTH = 10
-
-// A stored post's labels, or undefined when the column is NULL, not a string,
-// or not a JSON array (a row written by something else): never throw on a bad
-// value, and keep only the entries that are labels.
-const storedBlueskyLabels = (value: unknown): BlueskyLabel[] | undefined => {
-  if (typeof value !== 'string') return undefined
-  let parsed: unknown
-  try {
-    parsed = getCompatibleJSON<unknown>(value)
-  } catch {
-    return undefined
-  }
-  if (!Array.isArray(parsed)) return undefined
-  const labels: BlueskyLabel[] = []
-  for (const entry of parsed) {
-    if (labels.length >= MAX_BLUESKY_LABELS) break
-    const label = BlueskyLabel.safeParse(entry)
-    if (label.success) labels.push(label.data)
-  }
-  return labels
-}
 
 export type StatusHydrationContext = {
   // statusId -> the folder the viewer filed their bookmark of it in (null when
