@@ -2,18 +2,21 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import {
   createMockNote,
   createMockPhoto,
   mockAlice,
-  mockBob
+  mockBob,
+  mockCarol
 } from '@/lib/components/posts/__fixtures__/timeline-context'
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import type { Status } from '@/lib/types/domain/status'
 
+import { InsetReply } from './combined-post-list-item'
 import { Post } from './post'
+import { SelfThreadRun } from './self-thread-run'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() })
@@ -186,5 +189,119 @@ describe('Post moderation', () => {
       screen.getByRole('button', { name: 'Open media: A heron' })
     ).toBeInTheDocument()
     expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+  })
+
+  it('replaces a hidden tucked InsetReply with the hidden reply row', () => {
+    const hiddenInset = createMockNote({
+      id: 'https://activities.local/users/bob/statuses/tucked-hidden',
+      actor: mockBob,
+      text: 'Hidden tucked reply',
+      reply: 'https://activities.local/users/alice/statuses/part-1',
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+
+    render(
+      <PostModerationProvider actorId="viewer">
+        <InsetReply
+          status={hiddenInset}
+          host="activities.local"
+          currentTime={Date.now()}
+          currentActor={mockAlice}
+          showActions
+          onOpenStatus={vi.fn()}
+          onShowMedia={vi.fn()}
+        />
+      </PostModerationProvider>
+    )
+
+    const row = screen.getByText('Reply hidden by your Bluesky settings')
+    expect(row).toBeInTheDocument()
+    expect(row.closest('div')).toHaveClass('mt-2')
+    expect(screen.queryByText('Hidden tucked reply')).not.toBeInTheDocument()
+    expect(screen.queryByText('Bob Jones')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: /Reply by/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps non-hidden insets and omits the hidden author avatar on a hidden SelfThreadRun first part', () => {
+    const part1 = createMockNote({
+      id: 'https://activities.local/users/bob/statuses/run-1',
+      actor: mockBob,
+      text: 'Hidden first thread part',
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+    const part2 = createMockNote({
+      id: 'https://activities.local/users/bob/statuses/run-2',
+      actor: mockBob,
+      text: 'Visible second thread part',
+      reply: part1.id
+    })
+    const visibleInset = createMockNote({
+      id: 'https://activities.local/users/carol/statuses/inset-visible',
+      actor: mockCarol,
+      text: 'Visible tucked reply under hidden part',
+      reply: part1.id
+    })
+    const hiddenInset = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/inset-hidden',
+      actor: mockAlice,
+      text: 'Hidden tucked reply under hidden part',
+      reply: part1.id,
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+
+    render(
+      <PostModerationProvider actorId="viewer">
+        <SelfThreadRun
+          parts={[
+            { status: part1, insets: [visibleInset, hiddenInset] },
+            { status: part2, insets: [] }
+          ]}
+          host="activities.local"
+          currentTime={Date.now()}
+          canCompose={false}
+          activeComposer={null}
+          openReply={vi.fn()}
+          openQuote={vi.fn()}
+          openEdit={vi.fn()}
+          close={vi.fn()}
+          onOpenStatus={vi.fn()}
+          onShowMedia={vi.fn()}
+        />
+      </PostModerationProvider>
+    )
+
+    const part1El = screen.getByTestId(`status-${part1.id}`)
+    expect(
+      within(part1El).getByText('Post hidden by your Bluesky settings')
+    ).toBeInTheDocument()
+    expect(
+      within(part1El).queryByText('Hidden first thread part')
+    ).not.toBeInTheDocument()
+
+    // Rail column stays with a connecting rail line, but renders no avatar for the hidden author.
+    const railColumn = part1El.firstElementChild as HTMLElement
+    expect(railColumn.querySelector('img')).toBeNull()
+    expect(railColumn.querySelector('a')).toBeNull()
+    expect(railColumn.querySelectorAll('span[aria-hidden="true"]').length).toBe(
+      2
+    )
+
+    // Visible inset under the hidden part still renders; hidden inset becomes a hidden row.
+    expect(
+      within(screen.getByTestId(`status-${visibleInset.id}`)).getByText(
+        'Visible tucked reply under hidden part'
+      )
+    ).toBeInTheDocument()
+    const hiddenInsetEl = screen.getByTestId(`status-${hiddenInset.id}`)
+    expect(
+      within(hiddenInsetEl).getByText('Reply hidden by your Bluesky settings')
+    ).toBeInTheDocument()
+    expect(
+      within(hiddenInsetEl).queryByText('Hidden tucked reply under hidden part')
+    ).not.toBeInTheDocument()
+
+    expect(screen.getByText('Visible second thread part')).toBeInTheDocument()
   })
 })

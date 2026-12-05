@@ -1902,4 +1902,44 @@ describe('TimelineFeed', () => {
       expect(rendered(rows)).toHaveLength(0)
     })
   })
+
+  it('carries blueskyLabels into client-built parent previews for warned same-page parents', () => {
+    const root = createMockNote({
+      id: 'https://activities.local/users/bob/statuses/warned-root',
+      actor: mockBob,
+      createdAt: BASE_TIME,
+      text: 'Warned parent secret text',
+      blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+    })
+    const firstReply = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/reply-1',
+      actor: mockAlice,
+      createdAt: BASE_TIME + 1000,
+      text: 'First reply to root',
+      reply: root.id
+    })
+    // Replies to root rather than firstReply, so TimelineFeed builds a
+    // client-side previewFromStatus(root) for its StatusContextIndicator.
+    const secondReply = createMockNote({
+      id: 'https://activities.local/users/carol/statuses/reply-2',
+      actor: mockCarol,
+      createdAt: BASE_TIME + 2000,
+      text: 'Second reply to root',
+      reply: root.id
+    })
+
+    render(
+      <TimelineFeed
+        host="activities.local"
+        currentTime={BASE_TIME + 3000}
+        statuses={[secondReply, firstReply, root]}
+      />
+    )
+
+    expect(screen.getByLabelText('Reply to @bob')).toBeInTheDocument()
+    expect(screen.getByText('CW: Misleading')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Warned parent secret text/)
+    ).not.toBeInTheDocument()
+  })
 })

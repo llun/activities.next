@@ -1,5 +1,6 @@
 import type { ClientBootstrapSnapshot } from '@/lib/client/offline/types'
 import { getConfig } from '@/lib/config'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getRequestFeatures } from '@/lib/services/domains/visitedFeatures'
 import {
   OAuthGuardAnyScope,
@@ -163,9 +164,15 @@ export const GET = traceApiRoute(
             ? sanitizeNavHidden(actorSettings.navHidden)
             : undefined,
           readingAutoplayGifs: actorSettings?.readingAutoplayGifs ?? false,
+          readingExpandMedia: actorSettings?.readingExpandMedia ?? 'default',
           postLineLimit: actorSettings?.postLineLimit,
           readingGroupBoosts: settingsWithOptional?.readingGroupBoosts ?? true,
           hasBlueskyAccount: isFirstParty ? Boolean(blueskyAccount) : undefined,
+          blueskyActorId: isFirstParty
+            ? blueskyAccount
+              ? blueskyActorId(blueskyAccount.did)
+              : null
+            : undefined,
           savedAt: now
         }
 

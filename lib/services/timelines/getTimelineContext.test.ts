@@ -518,4 +518,55 @@ describe('getTimelineContext', () => {
       result.ancestorsById['status-parent-id']
     )
   })
+
+  it('preserves blueskyLabels on parent previews when present', async () => {
+    const labeledParent = createMockStatus({
+      id: 'parent-labeled',
+      text: 'Labeled parent text',
+      blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+    })
+    const emptyLabeledParent = createMockStatus({
+      id: 'parent-empty-labels',
+      text: 'Bluesky post without labels',
+      blueskyLabels: []
+    })
+    const unlabeledParent = createMockStatus({
+      id: 'parent-unlabeled',
+      text: 'Fediverse parent'
+    })
+
+    const child1 = createMockStatus({ id: 'child-1', reply: 'parent-labeled' })
+    const child2 = createMockStatus({
+      id: 'child-2',
+      reply: 'parent-empty-labels'
+    })
+    const child3 = createMockStatus({
+      id: 'child-3',
+      reply: 'parent-unlabeled'
+    })
+
+    const database = {
+      getStatusesByIds: vi.fn(async () => [
+        labeledParent,
+        emptyLabeledParent,
+        unlabeledParent
+      ])
+    } as unknown as Database
+
+    const result = await getTimelineContext({
+      database,
+      currentActor: null,
+      statuses: [child1, child2, child3]
+    })
+
+    expect(result.ancestorsById['parent-labeled'].blueskyLabels).toEqual([
+      { val: 'misleading', src: 'moderation' }
+    ])
+    expect(result.ancestorsById['parent-empty-labels'].blueskyLabels).toEqual(
+      []
+    )
+    expect(
+      result.ancestorsById['parent-unlabeled'].blueskyLabels
+    ).toBeUndefined()
+  })
 })

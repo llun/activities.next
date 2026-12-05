@@ -166,6 +166,7 @@ describe('GET /api/v1/accounts/bootstrap', () => {
         navOrder: ['account', 'explore', 'lists'],
         navHidden: ['bookmarks'],
         readingAutoplayGifs: true,
+        readingExpandMedia: 'hide_all',
         postLineLimit: 12,
         readingGroupBoosts: false
       }),
@@ -228,8 +229,10 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data.navOrder).toEqual(['profile', 'explore', 'lists'])
     expect(data.navHidden).toEqual(['bookmarks'])
     expect(data.readingAutoplayGifs).toBe(true)
+    expect(data.readingExpandMedia).toBe('hide_all')
     expect(data.postLineLimit).toBe(12)
     expect(data.readingGroupBoosts).toBe(false)
+    expect(data.blueskyActorId).toBeNull()
 
     expect(data.user).toEqual({
       name: 'Alice Cooper',
@@ -270,6 +273,7 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data.navOrder).toBeUndefined()
     expect(data.navHidden).toBeUndefined()
     expect(data.readingAutoplayGifs).toBe(false)
+    expect(data.readingExpandMedia).toBe('default')
     expect(data.postLineLimit).toBeUndefined()
     expect(data.readingGroupBoosts).toBe(true)
   })
@@ -322,7 +326,11 @@ describe('GET /api/v1/accounts/bootstrap', () => {
       new NextRequest('https://llun.test/api/v1/accounts/bootstrap'),
       { params: Promise.resolve({}) }
     )
-    expect((await linked.json()).hasBlueskyAccount).toBe(true)
+    const linkedData = await linked.json()
+    expect(linkedData.hasBlueskyAccount).toBe(true)
+    expect(linkedData.blueskyActorId).toBe(
+      'https://bsky.app/profile/did:plc:alice'
+    )
     expect(mockDatabase.getBlueskyAccount).toHaveBeenCalledWith({
       actorId: 'https://llun.test/users/alice'
     })
@@ -331,7 +339,9 @@ describe('GET /api/v1/accounts/bootstrap', () => {
       new NextRequest('https://llun.test/api/v1/accounts/bootstrap'),
       { params: Promise.resolve({}) }
     )
-    expect((await unlinked.json()).hasBlueskyAccount).toBe(false)
+    const unlinkedData = await unlinked.json()
+    expect(unlinkedData.hasBlueskyAccount).toBe(false)
+    expect(unlinkedData.blueskyActorId).toBeNull()
   })
 
   it('leaves the linked Bluesky account out of a bearer-token (third-party) request', async () => {
@@ -345,7 +355,9 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     const res = await GET(req, { params: Promise.resolve({}) })
 
     expect(res.status).toBe(200)
-    expect(await res.json()).not.toHaveProperty('hasBlueskyAccount')
+    const data = await res.json()
+    expect(data).not.toHaveProperty('hasBlueskyAccount')
+    expect(data).not.toHaveProperty('blueskyActorId')
     expect(mockDatabase.getBlueskyAccount).not.toHaveBeenCalled()
   })
 

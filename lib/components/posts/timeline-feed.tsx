@@ -123,7 +123,7 @@ const previewFromStatus = (
     id: actual.id,
     url: actual.url,
     actor: {
-      id: actor.id,
+      id: actor.id || actual.actorId,
       username: actor.username,
       domain: actor.domain,
       name: actor.name ?? undefined,
@@ -135,6 +135,9 @@ const previewFromStatus = (
     isLocalActor: actual.isLocalActor,
     spoilerText,
     isSensitive,
+    ...(actual.blueskyLabels !== undefined
+      ? { blueskyLabels: actual.blueskyLabels }
+      : null),
     createdAt: new Date(actual.createdAt).toISOString(),
     visibility: getStatusVisibility(actual)
   }

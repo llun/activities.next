@@ -1,3 +1,5 @@
+'use client'
+
 import Link from 'next/link'
 import { FC } from 'react'
 
@@ -7,10 +9,15 @@ import {
 } from '@/app/(timeline)/notifications/notificationConfig'
 import type { NotificationWithStatus } from '@/app/(timeline)/notifications/types'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { ContentWarning } from '@/lib/components/posts/content-warning'
+import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
+import {
+  getActualStatus,
+  processStatusText
+} from '@/lib/utils/text/processStatusText'
 
 interface Props {
   host: string
@@ -29,8 +36,22 @@ export const StatusNotification: FC<Props> = ({
   emphasizePreview
 }) => {
   const { account, status, groupedCount } = notification
+  const { warning } = usePostModeration(getActualStatus(status))
   const name = account.display_name || account.username
   const groupedName = getGroupedName(name, groupedCount)
+  const snippet = (
+    <div
+      className={cn(
+        'mt-1 line-clamp-2 text-sm leading-relaxed [&_br]:hidden [&_p]:inline',
+        emphasizePreview ? 'text-foreground' : 'text-muted-foreground'
+      )}
+    >
+      {cleanClassName(processStatusText(host, status), {
+        host,
+        tags: 'tags' in status ? status.tags : undefined
+      })}
+    </div>
+  )
 
   return (
     <>
@@ -55,17 +76,13 @@ export const StatusNotification: FC<Props> = ({
           <CustomEmojiText text={groupedName} emojis={account.emojis} />
         </Link>
       </div>
-      <div
-        className={cn(
-          'mt-1 line-clamp-2 text-sm leading-relaxed [&_br]:hidden [&_p]:inline',
-          emphasizePreview ? 'text-foreground' : 'text-muted-foreground'
-        )}
-      >
-        {cleanClassName(processStatusText(host, status), {
-          host,
-          tags: 'tags' in status ? status.tags : undefined
-        })}
-      </div>
+      {warning ? (
+        <ContentWarning summary={warning.label} labeledBy={warning.labeledBy}>
+          {snippet}
+        </ContentWarning>
+      ) : (
+        snippet
+      )}
     </>
   )
 }

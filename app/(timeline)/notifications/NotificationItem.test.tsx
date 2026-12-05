@@ -2,9 +2,10 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { type ComponentProps } from 'react'
 
+import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { Mastodon } from '@/lib/types/activitypub'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 
@@ -792,5 +793,88 @@ describe('NotificationItem', () => {
     )
     // Held to the last word of the verb on screen, not of the type's default.
     expect(mark.parentElement?.textContent).toBe('post Bluesky')
+  })
+
+  it('puts a warn-labeled notification status snippet behind ContentWarning', () => {
+    const warnedStatus: StatusNote = {
+      ...status,
+      text: '<p>Warned notification body</p>',
+      blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+    }
+
+    render(
+      <PostModerationProvider actorId="https://llun.social/users/llun">
+        <NotificationItem
+          notification={{
+            id: 'notification-warned',
+            actorId: 'https://llun.social/users/llun',
+            type: 'mention',
+            sourceActorId: account.id,
+            statusId: warnedStatus.id,
+            isRead: true,
+            filtered: false,
+            createdAt: currentTime,
+            updatedAt: currentTime,
+            account,
+            status: warnedStatus
+          }}
+          host="llun.social"
+          isRead
+          currentTime={currentTime}
+          observeElement={vi.fn()}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(
+      screen.getByText(/Sensitive content — Misleading/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/labeled by Bluesky Moderation/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Warned notification body')
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+
+    expect(screen.getByText('Warned notification body')).toBeInTheDocument()
+  })
+
+  it('does not warn on the viewer’s own status in notifications', () => {
+    const ownWarnedStatus: StatusNote = {
+      ...status,
+      text: '<p>My own post text</p>',
+      blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+    }
+
+    render(
+      <PostModerationProvider actorId={ownWarnedStatus.actorId}>
+        <NotificationItem
+          notification={{
+            id: 'notification-own-warned',
+            actorId: ownWarnedStatus.actorId,
+            type: 'like',
+            sourceActorId: account.id,
+            statusId: ownWarnedStatus.id,
+            isRead: true,
+            filtered: false,
+            createdAt: currentTime,
+            updatedAt: currentTime,
+            account,
+            status: ownWarnedStatus
+          }}
+          host="llun.social"
+          isRead
+          currentTime={currentTime}
+          observeElement={vi.fn()}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(screen.getByText('My own post text')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Sensitive content — Misleading/)
+    ).not.toBeInTheDocument()
   })
 })
