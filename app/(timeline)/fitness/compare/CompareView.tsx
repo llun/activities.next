@@ -200,7 +200,7 @@ export const CompareView: FC<Props> = ({
   // for the kept files only.
   const offsetParam = searchParams.get('offset')
   const filesParam = searchParams.get('files')
-  const offsets = useMemo(() => {
+  const urlOffsets = useMemo(() => {
     const requestedIds = parseCompareFileIds(filesParam)
     const requestedOffsets = parseCompareOffsets(
       offsetParam,
@@ -211,6 +211,16 @@ export const CompareView: FC<Props> = ({
       return at >= 0 ? (requestedOffsets[at] ?? 0) : 0
     })
   }, [offsetParam, filesParam, ids])
+  // While a change is in flight its offsets are the ones shown and built on,
+  // so a second nudge adds to the first.
+  const pendingOffsetById = pending?.offsetById
+  const offsets = useMemo(
+    () =>
+      pendingOffsetById
+        ? ids.map((id) => pendingOffsetById[id] ?? 0)
+        : urlOffsets,
+    [pendingOffsetById, ids, urlOffsets]
+  )
   const lapNumber = Math.max(
     1,
     Number.parseInt(searchParams.get('lap') ?? '1', 10) || 1
@@ -310,7 +320,7 @@ export const CompareView: FC<Props> = ({
   }, [summaries])
 
   const currentOffsetById = (): Record<string, number> =>
-    Object.fromEntries(ids.map((id, index) => [id, offsets[index] ?? 0]))
+    Object.fromEntries(ids.map((id, index) => [id, urlOffsets[index] ?? 0]))
   const selectedIds = pending?.ids ?? ids
   const offsetById = pending?.offsetById ?? currentOffsetById()
   const [addOpen, setAddOpen] = useState(false)
@@ -348,7 +358,7 @@ export const CompareView: FC<Props> = ({
   }
   // `next` lines up with the server's `ids`. With nothing in flight, `files`
   // is written back with the offsets so both list the kept files only (see
-  // `offsets` above), and nothing is refetched. While an Add or a Remove is
+  // `urlOffsets` above), and nothing is refetched. While an Add or a Remove is
   // in flight the new offsets join the pending list instead.
   const setOffsets = (next: number[]) => {
     if (pending) {

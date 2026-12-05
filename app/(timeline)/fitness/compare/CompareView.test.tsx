@@ -247,6 +247,14 @@ describe('CompareView', () => {
       '/fitness/compare?files=a%2Cc&offset=0%2C8',
       { scroll: false }
     )
+    // A second nudge adds to the first while the page is still on its way.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move C 1 second later' })
+    )
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=a%2Cc&offset=0%2C9',
+      { scroll: false }
+    )
     replaceState.mockRestore()
   })
 
