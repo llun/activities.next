@@ -29,6 +29,7 @@ import {
   type CompareMetric,
   DEFAULT_COMPARE_METRICS,
   type FitnessCompareStreams,
+  MAX_COMPARE_FILES,
   buildCompareTimeline,
   clampOffset,
   estimateSyncOffset,
@@ -279,19 +280,35 @@ export const CompareView: FC<Props> = ({
     }
   }, [summaries])
 
+  // The ids just sent to the router, until the server's new list arrives, so
+  // a second Add before then builds on the first instead of replacing it.
+  const [pendingIds, setPendingIds] = useState<string[] | null>(null)
+  const [settledIds, setSettledIds] = useState(ids)
+  if (settledIds !== ids) {
+    setSettledIds(ids)
+    setPendingIds(null)
+  }
+  const selectedIds = pendingIds ?? ids
+  const [addOpen, setAddOpen] = useState(false)
+
   const setFiles = (
     nextIds: string[],
     extra: Record<string, string | null> = {}
-  ) =>
+  ) => {
+    setPendingIds(nextIds)
     navigate({
       files: nextIds.length > 0 ? nextIds.join(',') : null,
       ...extra
     })
+  }
 
   const addFile = (id: string) => {
-    if (ids.includes(id)) return
-    const nextOffsets = [...offsets, 0]
-    setFiles([...ids, id], {
+    if (selectedIds.includes(id) || selectedIds.length >= MAX_COMPARE_FILES) {
+      return
+    }
+    const nextOffsets = selectedIds.map((_, index) => offsets[index] ?? 0)
+    nextOffsets.push(0)
+    setFiles([...selectedIds, id], {
       offset: nextOffsets.some(Boolean) ? nextOffsets.join(',') : null
     })
   }
@@ -346,7 +363,9 @@ export const CompareView: FC<Props> = ({
   const addButton = (
     <AddActivityDialog
       candidates={candidates}
-      selectedIds={ids}
+      selectedIds={selectedIds}
+      open={addOpen}
+      onOpenChange={setAddOpen}
       query={query}
       onSearch={(next) => navigate({ q: next || null })}
       onAdd={addFile}

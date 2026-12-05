@@ -160,6 +160,53 @@ describe('CompareView', () => {
     replaceState.mockRestore()
   })
 
+  it('builds a second quick Add on the first, before the server answers', async () => {
+    mockSearch = 'files=a'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a')], { candidates: [info('x'), info('y')] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Ride y' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=a%2Cx%2Cy',
+      { scroll: false }
+    )
+  })
+
+  it('keeps the dialog open when the first Add moves its button to the header', async () => {
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    const candidates = [info('x'), info('y')]
+    const view = renderView([], { candidates })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
+    mockSearch = 'files=x'
+    view.rerender(
+      <CompareView
+        files={[info('x')]}
+        unavailableCount={0}
+        candidates={candidates}
+        trainingZones={null}
+        query=""
+      />
+    )
+    expect(
+      screen.getByRole('button', { name: 'Add Ride y' })
+    ).toBeInTheDocument()
+  })
+
+  it('draws a flat power curve without NaN', async () => {
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(0))
+    const { container } = renderView([info('a'), info('b')])
+    await screen.findByRole('group', { name: /Streams chart/ })
+    const paths = Array.from(container.querySelectorAll('path')).map(
+      (path) => path.getAttribute('d') ?? ''
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    expect(paths.some((d) => d.includes('NaN'))).toBe(false)
+  })
+
   it('removes a file through the router, keeping the others', async () => {
     mockSearch = 'files=a,b'
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))

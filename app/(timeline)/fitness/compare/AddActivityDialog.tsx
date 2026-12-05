@@ -1,7 +1,7 @@
 'use client'
 
 import { Plus } from 'lucide-react'
-import { type FC, useState } from 'react'
+import type { FC } from 'react'
 
 import { DebouncedSearchInput } from '@/lib/components/debounced-search-input'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -28,6 +28,12 @@ interface Props {
   onAdd: (id: string) => void
   /** Rendered as the trigger's look: the header button or the empty state's. */
   variant?: 'outline' | 'default'
+  /**
+   * Held by the page, so the dialog stays open when the first file moves the
+   * button from the empty state to the header.
+   */
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
 /**
@@ -41,9 +47,10 @@ export const AddActivityDialog: FC<Props> = ({
   query,
   onSearch,
   onAdd,
-  variant = 'outline'
+  variant = 'outline',
+  open,
+  onOpenChange: setOpen
 }) => {
-  const [open, setOpen] = useState(false)
   const describe = useFileMeta()
   const isFull = selectedIds.length >= MAX_COMPARE_FILES
 

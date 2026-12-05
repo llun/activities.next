@@ -250,8 +250,9 @@ export const ComparePowerCurve: FC<{
   )
   const values = curves.flatMap((curve) => Object.values(curve))
   if (values.length === 0) return null
-  const max = Math.max(...values) * 1.05
   const min = Math.max(0, Math.min(...values) * 0.85)
+  // A flat curve (all 0 W, say) still needs a range to draw in.
+  const max = Math.max(Math.max(...values) * 1.05, min + 1)
   const first = COMPARE_POWER_CURVE_DURATIONS[0]
   const last =
     COMPARE_POWER_CURVE_DURATIONS[COMPARE_POWER_CURVE_DURATIONS.length - 1]
