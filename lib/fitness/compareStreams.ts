@@ -3,8 +3,9 @@
  * endpoint serves with `?detail=streams`, lining several recordings up on one
  * x axis, and the per-file summary the comparison table shows.
  *
- * Dependency-free (types only), so the route handler, the page and the tests
- * share it without pulling server or client code into each other.
+ * It imports only the pure best-efforts maths (`@/lib/fitness/bestEfforts`),
+ * so the route handler, the page and the tests share it without pulling
+ * server or client code into each other.
  */
 import { computeBestEfforts } from '@/lib/fitness/bestEfforts'
 import type { FitnessLap } from '@/lib/services/fitness-files/activityData'

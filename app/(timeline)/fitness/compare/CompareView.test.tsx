@@ -143,6 +143,23 @@ describe('CompareView', () => {
     )
   })
 
+  it('writes the kept files back with a nudged offset', async () => {
+    mockSearch = 'files=a,b,c&offset=0,9,5'
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('c')], { unavailableCount: 1 })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Move B 1 second later' })
+    )
+    expect(replaceState).toHaveBeenLastCalledWith(
+      null,
+      '',
+      '/fitness/compare?files=a%2Cc&offset=0%2C6'
+    )
+    replaceState.mockRestore()
+  })
+
   it('removes a file through the router, keeping the others', async () => {
     mockSearch = 'files=a,b'
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))

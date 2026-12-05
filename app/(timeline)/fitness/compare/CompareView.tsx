@@ -306,8 +306,11 @@ export const CompareView: FC<Props> = ({
       }
     )
   }
+  // `files` is written back with the offsets so both list the kept files only
+  // (see `offsets` above); the ids are unchanged, so nothing is refetched.
   const setOffsets = (next: number[]) =>
     setViewParams({
+      files: ids.length > 0 ? ids.join(',') : null,
       offset: next.some(Boolean) ? next.map(clampOffset).join(',') : null
     })
   const nudge = (index: number, by: number) => {

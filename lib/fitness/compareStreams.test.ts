@@ -213,6 +213,18 @@ describe('buildCompareTimeline', () => {
     expect(values[10]).toBe(140)
   })
 
+  it('joins only gaps no longer than the bridge, however wide the bins', () => {
+    // Bins of 20 s, wider than the 12 s bridge: one empty bin is a real gap.
+    const streams = makeStreams(400, {
+      power: (second) => (second >= 200 && second < 220 ? null : 200)
+    })
+    const timeline = buildCompareTimeline([streams], {
+      axis: 'start',
+      maxBins: 20
+    })
+    expect(timeline.series.power[0].values).toContain(null)
+  })
+
   it('returns an empty timeline when there is nothing to place', () => {
     const timeline = buildCompareTimeline([makeStreams(1)], { axis: 'start' })
     expect(timeline.binCount).toBe(0)
