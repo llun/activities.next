@@ -1,0 +1,19 @@
+scripts/mock/createMockFitnessCalendarData.checksum.test.ts
+  s_3c5ce75a7f4f0b::t_0a4819e12c5a05 145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "75c808377f9509e6c946aa6308c879de0fd22d11",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
