@@ -29,6 +29,10 @@ import {
 } from '@/lib/types/domain/status'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
+import {
+  decideBlueskyLabels,
+  parseBlueskyPostLabels
+} from '@/lib/utils/blueskyLabels'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -505,6 +509,10 @@ export const syncBlueskyNotifications = async (
 ): Promise<void> => {
   if (!(await isBlueskyAllowed(database))) return
 
+  // Without the viewer's own preferences nothing is skipped: a skipped
+  // notification is never fetched again, while the list still hides it.
+  const labelPrefs = prefs?.labels ?? null
+
   const account = await database.getBlueskyAccount({ actorId: actor.id })
   if (!account) return
   if (account.did !== agent.did) throw new BlueskySessionChangedError()
@@ -612,11 +620,19 @@ export const syncBlueskyNotifications = async (
             post &&
             (candidate.reason === 'like' ||
               candidate.reason === 'repost' ||
-              !isBlueskyPostHiddenForViewer(
+              (!isBlueskyPostHiddenForViewer(
                 { ...post.view, author: entry.author },
                 prefs,
                 agent.did
-              )) &&
+              ) &&
+                !(
+                  labelPrefs &&
+                  decideBlueskyLabels(
+                    parseBlueskyPostLabels(post.view),
+                    labelPrefs,
+                    { signedIn: true }
+                  )?.action === 'hide'
+                ))) &&
             postMatchesNotification(candidate, post, agent.did)
           ) {
             const sourceActorId = await storeBlueskyAuthor(database, profile, {

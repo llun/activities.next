@@ -151,6 +151,29 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   )
 }))
 
+vi.mock('@/lib/components/preferences/PostModerationContext', () => ({
+  PostModerationProvider: ({
+    actorId,
+    blueskyActorId,
+    initialMediaDisplay,
+    children
+  }: {
+    actorId: string | null
+    blueskyActorId?: string | null
+    initialMediaDisplay?: string
+    children: ReactNode
+  }) => (
+    <div
+      data-testid="post-moderation"
+      data-actor-id={actorId ?? ''}
+      data-bluesky-actor-id={blueskyActorId ?? ''}
+      data-media-display={initialMediaDisplay ?? ''}
+    >
+      {children}
+    </div>
+  )
+}))
+
 vi.mock('@/app/Modal', () => ({
   Modal: () => <div data-testid="modal" />
 }))
@@ -953,5 +976,42 @@ describe('OfflineAppShell', () => {
     })
 
     expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
+  })
+
+  it('mounts PostModerationProvider from the bootstrap snapshot and defaults safely for older cached snapshots', async () => {
+    mockGetActiveOfflineSession.mockResolvedValue({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValue(null)
+
+    // Older cached snapshot without blueskyActorId or readingExpandMedia.
+    mockGetClientBootstrapSnapshot.mockResolvedValueOnce(dummyBootstrap)
+    const { unmount } = render(<OfflineAppShell />)
+    const timeline = await screen.findByTestId('main-timeline')
+    const defaultProvider = screen.getByTestId('post-moderation')
+    expect(defaultProvider).toHaveAttribute('data-actor-id', 'actor-1')
+    expect(defaultProvider).toHaveAttribute('data-bluesky-actor-id', '')
+    expect(defaultProvider).toHaveAttribute('data-media-display', 'default')
+    expect(defaultProvider).toContainElement(timeline)
+    unmount()
+
+    mockGetClientBootstrapSnapshot.mockResolvedValueOnce({
+      ...dummyBootstrap,
+      hasBlueskyAccount: true,
+      blueskyActorId: 'https://bsky.app/profile/did:plc:alice',
+      readingExpandMedia: 'hide_all'
+    })
+    render(<OfflineAppShell />)
+    const linkedTimeline = await screen.findByTestId('main-timeline')
+    const provider = screen.getByTestId('post-moderation')
+    expect(provider).toHaveAttribute('data-actor-id', 'actor-1')
+    expect(provider).toHaveAttribute(
+      'data-bluesky-actor-id',
+      'https://bsky.app/profile/did:plc:alice'
+    )
+    expect(provider).toHaveAttribute('data-media-display', 'hide_all')
+    expect(provider).toContainElement(linkedTimeline)
   })
 })

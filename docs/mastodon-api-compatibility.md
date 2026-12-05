@@ -1465,6 +1465,28 @@ sharing. The code is in `lib/services/bluesky/`:
   HTTP 422 before anything is written. Each of these reads gives up after
   three seconds and then hides nothing. Code:
   `lib/services/bluesky/viewerModeration.ts`.
+- **Labels.** A stored Bluesky post keeps the labels that count here
+  (`statuses.blueskyLabels`): Bluesky Moderation's (`did:plc:ar7c4by46qjdydhdevvrndac`)
+  and the author's own self-labels on the post, plus the account labels atproto applies to posts;
+  other labelers' are ignored. The web UI applies them per viewer at render
+  time, never to the shared row (`lib/utils/postModeration.ts`): a signed-in
+  viewer with a linked account follows that account's own label preferences,
+  read once per page load from `GET /api/v1/bluesky/label-preferences`
+  (session only, with a short timeout and a per-viewer rate limit; on a
+  timeout, a spent limit or any failure the page keeps the last answer that
+  tab had, else Bluesky's defaults); everyone else gets Bluesky's
+  defaults. A hide label leaves the post out of timelines and notifications
+  (notification sync skips hide-labeled replies, mentions and quotes when it
+  could read the viewer's preferences) and shows
+  one "hidden by your Bluesky settings" row in a thread; a media
+  label covers the media; any other warn label puts the post behind the
+  content-warning card naming the labeler (a post with both keeps its media
+  cover after the card's Show). The viewer's own posts are never
+  covered, Show lasts for the view, and nothing is sent to Bluesky. The same
+  media cover applies the `sensitive` flag of every other post, by Settings ›
+  Preferences › Media display (`default` covers, `show_all` never, `hide_all`
+  covers all media). The Mastodon API serves statuses unchanged. Code:
+  `lib/utils/blueskyLabels.ts`.
 - **Home sync.** The Bluesky sync sweep (see
   [Queues](architecture.md#queues--dead-letter-queue-dlq-management)), and a
   job right after an account is linked, run a `SyncBlueskyHomeJob` per linked

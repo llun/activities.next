@@ -4,8 +4,14 @@
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
+import {
+  createMockNote,
+  mockAlice
+} from '@/lib/components/posts/__fixtures__/timeline-context'
+import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
+import type { Status } from '@/lib/types/domain/status'
 
 import { NotificationsList } from './NotificationsList'
 
@@ -32,7 +38,7 @@ const account = {
 
 const makeNotification = (
   id: string,
-  overrides: Partial<GroupedNotification> = {}
+  overrides: Partial<GroupedNotification> & { status?: Status | null } = {}
 ) =>
   ({
     id,
@@ -45,7 +51,10 @@ const makeNotification = (
     updatedAt: currentTime,
     account,
     ...overrides
-  }) as GroupedNotification & { account: Mastodon.Account }
+  }) as GroupedNotification & {
+    account: Mastodon.Account
+    status?: Status | null
+  }
 
 // The component creates exactly one IntersectionObserver; capture it so a test
 // can report rows as scrolled into view.
@@ -103,6 +112,38 @@ describe('NotificationsList', () => {
     cleanup()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('leaves out a notification about a post the viewer’s label settings hide', () => {
+    const hidden = createMockNote({
+      id: 'https://bsky.app/profile/did:plc:a/post/1',
+      actor: mockAlice,
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+    const own = createMockNote({
+      id: 'https://llun.test/users/me/statuses/1',
+      actorId: 'https://llun.test/users/me',
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+    render(
+      <PostModerationProvider actorId="https://llun.test/users/me">
+        <NotificationsList
+          notifications={[
+            makeNotification('n-hidden', { type: 'mention', status: hidden }),
+            makeNotification('n-own', { type: 'like', status: own })
+          ]}
+          host="llun.test"
+          currentTime={currentTime}
+        />
+      </PostModerationProvider>
+    )
+
+    expect(
+      document.querySelector('[data-notification-id="n-hidden"]')
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-notification-id="n-own"]')
+    ).not.toBeNull()
   })
 
   it('observes only unread rows', () => {

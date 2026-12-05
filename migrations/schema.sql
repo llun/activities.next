@@ -1729,7 +1729,8 @@ CREATE TABLE public.statuses (
     "applicationName" character varying(255),
     "applicationWebsite" character varying(255),
     "publicId" character varying(36),
-    network character varying(16)
+    network character varying(16),
+    "blueskyLabels" text
 );
 
 CREATE TABLE public.strava_archive_imports (

@@ -80,4 +80,24 @@ describe('ContentWarning', () => {
     expect(screen.getByText(/Sensitive content — CW/)).toBeInTheDocument()
     expect(screen.getByText(/beware/)).toBeInTheDocument()
   })
+
+  it('names who set the label and keeps the content collapsed until Show', () => {
+    render(
+      <ContentWarning summary="Misleading" labeledBy="Bluesky Moderation">
+        <p>Hidden details</p>
+      </ContentWarning>
+    )
+
+    expect(
+      screen.getByText(/Sensitive content — Misleading/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/labeled by Bluesky Moderation/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Hidden details')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+
+    expect(screen.getByText('Hidden details')).toBeInTheDocument()
+  })
 })

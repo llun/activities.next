@@ -3,6 +3,7 @@ import type { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import type { TimelineParentPreview } from '@/lib/types/domain/timeline'
+import type { MediaDisplay } from '@/lib/utils/postModeration'
 
 export const MAX_CACHED_STATUSES_PER_TIMELINE = 200
 export const MAX_CACHED_ACTORS = 3
@@ -75,11 +76,16 @@ export interface ClientBootstrapSnapshot {
   navOrder?: NavItemId[]
   navHidden?: NavItemId[]
   readingAutoplayGifs: boolean
+  // Absent from an older cached copy; read it as 'default'.
+  readingExpandMedia?: MediaDisplay
   postLineLimit?: PostLineLimit
   readingGroupBoosts: boolean
   // Absent from a bearer (third-party) response and an older cached copy;
   // read it as none.
   hasBlueskyAccount?: boolean
+  // Absent from a bearer (third-party) response and an older cached copy;
+  // read it as null.
+  blueskyActorId?: string | null
   savedAt: number
 }
 

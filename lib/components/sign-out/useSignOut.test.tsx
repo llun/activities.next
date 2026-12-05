@@ -118,6 +118,29 @@ describe('useSignOut', () => {
     expect(clearStagedShares).not.toHaveBeenCalled()
   })
 
+  it('clears the cached Bluesky label preferences before leaving', async () => {
+    window.sessionStorage.setItem(
+      'bluesky-label-prefs:actor-1:bsky-1',
+      '{"adultContentEnabled":false,"global":{},"moderation":{}}'
+    )
+    window.sessionStorage.setItem('unrelated', 'kept')
+    vi.mocked(authClient.signOut).mockImplementation((async (
+      options: SignOutOptions
+    ) => {
+      await options.fetchOptions.onSuccess()
+    }) as never)
+    const { result } = renderHook(() => useSignOut())
+
+    await act(async () => {
+      await result.current.signOut()
+    })
+
+    expect(
+      window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
+    ).toBeNull()
+    expect(window.sessionStorage.getItem('unrelated')).toBe('kept')
+  })
+
   it('ignores a second call while one is in flight', async () => {
     // Never settles, so the first call stays in flight.
     vi.mocked(authClient.signOut).mockReturnValue(new Promise(() => {}))

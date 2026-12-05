@@ -19,6 +19,7 @@ import { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
 import { Tag } from '@/lib/types/domain/tag'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
+import { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { isHttpUrl } from '@/lib/utils/isHttpUrl'
 
 export { StatusFitnessFile }
@@ -191,6 +192,10 @@ export const StatusNote = StatusBase.extend({
   bookmarkFolderId: z.string().nullable().optional(),
   // Bluesky reply limits belong to this viewer's request.
   blueskyReplyDisabled: z.literal(true).optional(),
+  // A Bluesky post's labels (lib/utils/blueskyLabels.ts), stored with the
+  // shared post and applied per viewer when it renders. Absent on other posts
+  // and on Bluesky posts stored before labels were kept.
+  blueskyLabels: BlueskyLabel.array().optional(),
   totalLikes: z.number(),
   totalShares: z.number().default(0),
   // Emoji-reaction rollups in first-reaction order, with `me` relative to the

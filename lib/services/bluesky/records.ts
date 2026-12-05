@@ -10,6 +10,7 @@ import {
   parseBlueskyActorQuery
 } from '@/lib/utils/accountHandle'
 import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
+import { parseBlueskyPostLabels } from '@/lib/utils/blueskyLabels'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 export { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -515,6 +516,7 @@ export const storeBlueskyPostView = async (
     replyToStatusId,
     attachments: blueskyImagesFromEmbed(post.view.embed),
     sensitive: isBlueskyPostSensitive(post.view),
+    labels: parseBlueskyPostLabels(post.view),
     editedAt,
     refresh
   })

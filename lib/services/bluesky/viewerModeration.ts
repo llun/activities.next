@@ -3,6 +3,10 @@ import crypto from 'node:crypto'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
+import {
+  type BlueskyLabelPrefs,
+  parseBlueskyLabelPrefs
+} from '@/lib/utils/blueskyLabels'
 import { logger } from '@/lib/utils/logger'
 import { isRecord } from '@/lib/utils/typeGuards'
 
@@ -29,14 +33,22 @@ export const BLUESKY_VIEWER_MODERATION_RATE_LIMIT = {
   windowMs: 15 * 60 * 1000
 }
 
-/** Spends one of the viewer's thread moderation reads; false once spent. */
+/**
+ * Spends one of the viewer's moderation reads; false once spent. Thread reads
+ * and label preference reads (one per page load) count separately.
+ */
 export const consumeBlueskyViewerModerationRead = async (
   database: Database,
-  actorId: string
+  actorId: string,
+  purpose: 'thread' | 'label-preferences' = 'thread'
 ) => {
   const digest = crypto.createHash('sha256').update(actorId).digest('hex')
+  const name =
+    purpose === 'thread'
+      ? 'bluesky-viewer-moderation'
+      : 'bluesky-label-preferences'
   const { allowed } = await database.consumeRateLimit({
-    key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-viewer-moderation:${digest}`,
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}${name}:${digest}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     ...BLUESKY_VIEWER_MODERATION_RATE_LIMIT
   })
@@ -57,6 +69,7 @@ export type BlueskyMutedWord = {
 export type BlueskyModerationPrefs = {
   hiddenPosts: Set<string>
   mutedWords: BlueskyMutedWord[]
+  labels: BlueskyLabelPrefs
 }
 
 // A PDS's error text or a JSON.parse error of its answer can quote the viewer's preferences or posts: log fixed-text errors whole, others by class and status only.
@@ -163,7 +176,7 @@ export const parseBlueskyModerationPrefs = (
       }
     }
   }
-  return { hiddenPosts, mutedWords }
+  return { hiddenPosts, mutedWords, labels: parseBlueskyLabelPrefs(answer) }
 }
 
 export const readBlueskyModerationPrefs = (agent: BlueskyAgent) =>
@@ -173,6 +186,14 @@ export const readBlueskyModerationPrefs = (agent: BlueskyAgent) =>
         await agent.get('app.bsky.actor.getPreferences')
       ),
     'Could not read Bluesky moderation preferences'
+  )
+
+/** The viewer's label preferences, or null when Bluesky did not answer. */
+export const readBlueskyLabelPrefs = (agent: BlueskyAgent) =>
+  boundedRead(
+    async () =>
+      parseBlueskyLabelPrefs(await agent.get('app.bsky.actor.getPreferences')),
+    'Could not read Bluesky label preferences'
   )
 
 export const readBlueskyViewerPosts = (

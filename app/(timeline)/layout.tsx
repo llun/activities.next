@@ -16,9 +16,11 @@ import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigat
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
+import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { SessionKeepAlive } from '@/lib/components/session-keep-alive'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { getActorProfile, getMention } from '@/lib/types/domain/actor'
@@ -73,9 +75,11 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
     return (
       <InstanceLimitsProvider {...instanceLimits}>
         <PlaybackPreferencesProvider actorId={null} initialAutoplayGifs={false}>
-          <PendingProfileNavigationProvider>
-            {children}
-          </PendingProfileNavigationProvider>
+          <PostModerationProvider actorId={null}>
+            <PendingProfileNavigationProvider>
+              {children}
+            </PendingProfileNavigationProvider>
+          </PostModerationProvider>
         </PlaybackPreferencesProvider>
       </InstanceLimitsProvider>
     )
@@ -122,12 +126,15 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // sidebar, and the navigation the user customized (their order, and the items
   // they tucked under "More"), which every nav surface — and the settings
   // manager that edits them — starts from.
-  const [unreadCount, openReportCount, lists, actorSettings] =
+  // The linked Bluesky account decides whose label preferences apply, and its
+  // posts are the viewer's own (never covered).
+  const [unreadCount, openReportCount, lists, actorSettings, blueskyAccount] =
     await Promise.all([
       database.getNotificationsCount({ actorId: actor.id, onlyUnread: true }),
       isAdmin ? database.countOpenReports({ limit: 100 }) : 0,
       database.getLists({ actorId: actor.id }),
-      database.getActorSettings({ actorId: actor.id })
+      database.getActorSettings({ actorId: actor.id }),
+      database.getBlueskyAccount({ actorId: actor.id })
     ])
 
   const formattedActors = actors.map((a) => ({
@@ -154,62 +161,70 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
         actorId={actor.id}
         initialAutoplayGifs={actorSettings?.readingAutoplayGifs ?? false}
       >
-        <NavPreferencesProvider
-          initialOrder={actorSettings?.navOrder}
-          initialHidden={actorSettings?.navHidden}
+        <PostModerationProvider
+          actorId={actor.id}
+          blueskyActorId={
+            blueskyAccount ? blueskyActorId(blueskyAccount.did) : null
+          }
+          initialMediaDisplay={actorSettings?.readingExpandMedia ?? 'default'}
         >
-          <MobileNavigationProvider>
-            <PendingProfileNavigationProvider>
-              <DraftsProvider
-                accountId={actor.account?.id ?? ''}
-                actorId={actor.id}
-              >
-                <div className="min-h-dvh">
-                  <Sidebar
-                    user={user}
-                    currentActor={currentActor}
-                    actors={formattedActors}
-                    unreadCount={unreadCount}
-                    openReportCount={openReportCount}
-                    fitnessUrl={fitnessUrl}
-                    galleryUrl={galleryUrl}
-                    isAdmin={isAdmin}
-                    lists={formattedLists}
-                    features={features}
-                  />
-                  <MobileNav
-                    user={user}
-                    currentActor={currentActor}
-                    actors={formattedActors}
-                    unreadCount={unreadCount}
-                    openReportCount={openReportCount}
-                    fitnessUrl={fitnessUrl}
-                    galleryUrl={galleryUrl}
-                    isAdmin={isAdmin}
-                    lists={formattedLists}
-                    features={features}
-                  />
-                  <main
-                    data-app-shell=""
-                    className={cn(
-                      'flex min-h-dvh flex-col overflow-x-clip pb-6',
-                      'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
-                    )}
-                  >
-                    <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
-                      <ConnectionStatusBar />
-                      {children}
-                    </div>
-                    <PendingProfileOverlay variant="signed-in" />
-                  </main>
-                  <Modal />
-                  <SessionKeepAlive />
-                  <ConnectionAnnouncer />
-                </div>
-              </DraftsProvider>
-            </PendingProfileNavigationProvider>
-          </MobileNavigationProvider>
-        </NavPreferencesProvider>
+          <NavPreferencesProvider
+            initialOrder={actorSettings?.navOrder}
+            initialHidden={actorSettings?.navHidden}
+          >
+            <MobileNavigationProvider>
+              <PendingProfileNavigationProvider>
+                <DraftsProvider
+                  accountId={actor.account?.id ?? ''}
+                  actorId={actor.id}
+                >
+                  <div className="min-h-dvh">
+                    <Sidebar
+                      user={user}
+                      currentActor={currentActor}
+                      actors={formattedActors}
+                      unreadCount={unreadCount}
+                      openReportCount={openReportCount}
+                      fitnessUrl={fitnessUrl}
+                      galleryUrl={galleryUrl}
+                      isAdmin={isAdmin}
+                      lists={formattedLists}
+                      features={features}
+                    />
+                    <MobileNav
+                      user={user}
+                      currentActor={currentActor}
+                      actors={formattedActors}
+                      unreadCount={unreadCount}
+                      openReportCount={openReportCount}
+                      fitnessUrl={fitnessUrl}
+                      galleryUrl={galleryUrl}
+                      isAdmin={isAdmin}
+                      lists={formattedLists}
+                      features={features}
+                    />
+                    <main
+                      data-app-shell=""
+                      className={cn(
+                        'flex min-h-dvh flex-col overflow-x-clip pb-6',
+                        'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
+                      )}
+                    >
+                      <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
+                        <ConnectionStatusBar />
+                        {children}
+                      </div>
+                      <PendingProfileOverlay variant="signed-in" />
+                    </main>
+                    <Modal />
+                    <SessionKeepAlive />
+                    <ConnectionAnnouncer />
+                  </div>
+                </DraftsProvider>
+              </PendingProfileNavigationProvider>
+            </MobileNavigationProvider>
+          </NavPreferencesProvider>
+        </PostModerationProvider>
       </PlaybackPreferencesProvider>
     </InstanceLimitsProvider>
   )

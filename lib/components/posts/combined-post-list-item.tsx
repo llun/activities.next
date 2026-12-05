@@ -4,6 +4,7 @@ import { formatDistance } from 'date-fns/formatDistance'
 import { Rows3 } from 'lucide-react'
 import { FC, memo } from 'react'
 
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
@@ -27,6 +28,7 @@ import { ReplyButton } from './actions/reply-button'
 import { ActorAvatar, getActorDisplayName } from './actor'
 import { CombinedPart } from './combinedThreadModel'
 import { formatCompactRelativeTime } from './compactRelativeTime'
+import { HiddenPostRow } from './hidden-post-row'
 import { InlineStatusComposer } from './lazy-inline-status-composer'
 import { PostBody, getPostTranslation } from './post-body'
 import { PostHeader } from './post-header'
@@ -138,16 +140,18 @@ export interface CombinedPartRailColumnProps {
   isFirst: boolean
   isLast: boolean
   isOpened?: boolean
+  hideAvatar?: boolean
 }
 
 export const CombinedPartRailColumn: FC<CombinedPartRailColumnProps> = ({
   actualStatus,
   isFirst,
   isLast,
-  isOpened = false
+  isOpened = false,
+  hideAvatar = false
 }) => (
   <div className="relative w-10 shrink-0">
-    {isFirst ? (
+    {isFirst && !hideAvatar ? (
       <>
         <ActorAvatar
           actor={actualStatus.actor}
@@ -163,7 +167,9 @@ export const CombinedPartRailColumn: FC<CombinedPartRailColumnProps> = ({
       </>
     ) : (
       <>
-        <span aria-hidden="true" className={cn(RAIL_LINE, 'top-0 h-[7px]')} />
+        {isFirst ? null : (
+          <span aria-hidden="true" className={cn(RAIL_LINE, 'top-0 h-[7px]')} />
+        )}
         {isLast ? null : (
           <span
             aria-hidden="true"
@@ -296,6 +302,10 @@ export const InsetReply: FC<InsetReplyProps> = ({
   onShowMedia
 }) => {
   const actualStatus = getActualStatus(status)
+  const { hidden } = usePostModeration(actualStatus)
+  if (hidden) {
+    return <HiddenPostRow isReply className="mt-2" />
+  }
   const isOwnPost =
     Boolean(actualStatus.isLocalActor) &&
     currentActor?.id === actualStatus.actorId

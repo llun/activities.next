@@ -77,20 +77,26 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // follow, the queue hand-off in the composers and the provider's drain
   // triggers. The sender itself (sendQueue, draftsDb) stays a lazy chunk.
   // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
-  '/': { gzipBytes: kib(565), rawBytes: kib(1727) },
+  // +1 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
+  // the label preferences provider (measured 565.9 / 1738.7 KiB).
+  '/': { gzipBytes: kib(566), rawBytes: kib(1739) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
   // +1 KiB gzip and +2 KiB raw for the reply button's Bluesky reply limit
   // (measured 509.1 / 1577.1 KiB).
-  '/[actor]': { gzipBytes: kib(510), rawBytes: kib(1578) },
+  // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
+  // the label preferences provider (measured 514.8 / 1589.4 KiB).
+  '/[actor]': { gzipBytes: kib(515), rawBytes: kib(1590) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
   // queue (offline-disabled actions, the reply box hand-off, drain triggers).
   // Raw +1 KiB for the Bluesky reply limit in the reply button and the thread
   // (measured 1595.4 KiB raw).
-  '/[actor]/[status]': { gzipBytes: kib(522), rawBytes: kib(1596) },
+  // +2 KiB gzip and +13 KiB raw for Bluesky label moderation in posts and
+  // the label preferences provider (measured 523.3 / 1608.5 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(524), rawBytes: kib(1609) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured
@@ -102,8 +108,11 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +2 KiB gzip and +3 KiB raw for the connection status strip in the page
   // header and its pinned fallback (measured 399.2 / 1254.4 KiB). +1 KiB gzip
   // and raw for the Bluesky video poster in post media (measured 400.2 / 1255.6).
-  '/[actor]/followers': { gzipBytes: kib(401), rawBytes: kib(1256) },
-  '/[actor]/following': { gzipBytes: kib(401), rawBytes: kib(1256) },
+  // +2 KiB gzip and +6 KiB raw for the label preferences provider the
+  // timeline layout mounts (measured 402.3 / 1261.8 KiB); the per-post hooks
+  // stay out of it (usePostModeration.ts).
+  '/[actor]/followers': { gzipBytes: kib(403), rawBytes: kib(1262) },
+  '/[actor]/following': { gzipBytes: kib(403), rawBytes: kib(1262) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 

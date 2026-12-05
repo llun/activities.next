@@ -12,11 +12,13 @@ import {
   syncBlueskyNotifications
 } from '@/lib/services/bluesky/notifications'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
+import type { BlueskyModerationPrefs } from '@/lib/services/bluesky/viewerModeration'
 import { followGroupKey } from '@/lib/services/notifications/followGrouping'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { NotificationType } from '@/lib/types/database/operations'
 import type { Actor } from '@/lib/types/domain/actor'
+import { BLUESKY_MODERATION_DID } from '@/lib/utils/blueskyLabels'
 import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/services/bluesky/appview', () => ({
@@ -1328,13 +1330,63 @@ describe('syncBlueskyNotifications', () => {
 
     await syncBlueskyNotifications(database, actor, agent, {
       hiddenPosts: new Set([replyPost.uri]),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
 
     expect(await notifications()).toEqual([])
     expect((await account())?.notificationsSeenAt).toBe(
       Date.parse('2026-05-02T00:01:00.000Z')
     )
+  })
+
+  const syncRudeReply = async (prefs: BlueskyModerationPrefs | null) => {
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: Date.parse('2026-05-04T00:00:00.000Z')
+    })
+    const myPost = postView('reader', 'own4')
+    const replyPost = postView('erin', 'r3', {
+      text: 'rude reply',
+      reply: { root: { uri: myPost.uri }, parent: { uri: myPost.uri } }
+    })
+    const labeledReply = {
+      ...replyPost,
+      labels: [{ val: 'rude', src: BLUESKY_MODERATION_DID }]
+    }
+    publishPost(myPost, labeledReply)
+    publishProfile(profileView('erin'))
+    get.mockResolvedValueOnce({
+      notifications: [
+        {
+          uri: replyPost.uri,
+          author: profileView('erin'),
+          reason: 'reply',
+          reasonSubject: myPost.uri,
+          indexedAt: '2026-05-04T00:01:00.000Z'
+        }
+      ]
+    })
+    await syncBlueskyNotifications(database, actor, agent, prefs)
+  }
+
+  it('skips a reply notification for a post the viewer’s label settings hide', async () => {
+    await syncRudeReply({
+      hiddenPosts: new Set(),
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
+    })
+
+    expect(await notifications()).toEqual([])
+    expect((await account())?.notificationsSeenAt).toBe(
+      Date.parse('2026-05-04T00:01:00.000Z')
+    )
+  })
+
+  it('keeps a labeled reply notification when the viewer’s preferences could not be read', async () => {
+    await syncRudeReply(null)
+
+    expect(await notifications()).toHaveLength(1)
   })
 
   it('skips a mention notification whose post matches a muted word', async () => {
@@ -1369,7 +1421,8 @@ describe('syncBlueskyNotifications', () => {
 
     await syncBlueskyNotifications(database, actor, agent, {
       hiddenPosts: new Set(),
-      mutedWords: [{ value: 'spam', targets: ['content'] }]
+      mutedWords: [{ value: 'spam', targets: ['content'] }],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
 
     expect(await notifications()).toEqual([])

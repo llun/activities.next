@@ -1,7 +1,10 @@
+'use client'
+
 import { CornerDownRight } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import { cn } from '@/lib/utils'
 import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
@@ -20,8 +23,18 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
   className,
   host
 }) => {
+  const moderation = usePostModeration(
+    parentPreview
+      ? {
+          actorId: parentPreview.actor.id,
+          sensitive: parentPreview.isSensitive,
+          blueskyLabels: parentPreview.blueskyLabels
+        }
+      : { actorId: '' }
+  )
+
   // Case 1: Known parent preview with permitted context
-  if (parentPreview) {
+  if (parentPreview && !moderation.hidden) {
     const actor = parentPreview.actor
     const displayName = actor.name || actor.username
     const handle = actor.domain
@@ -29,9 +42,11 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
       : `@${actor.username}`
     const accessibleLabel = `Reply to @${actor.username}`
 
-    const hasCw = Boolean(
-      parentPreview.isSensitive || parentPreview.spoilerText
-    )
+    const cwLabel =
+      moderation.warning?.label ||
+      parentPreview.spoilerText ||
+      (parentPreview.isSensitive ? 'Sensitive content' : null)
+    const hasCw = Boolean(cwLabel)
     const rawSnippet = parentPreview.text || parentPreview.contentHtml || ''
     const snippetHtml =
       hasCw || !rawSnippet
@@ -71,9 +86,9 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
         <span className="shrink-0 text-muted-foreground/80 truncate max-w-[140px]">
           {handle}
         </span>
-        {hasCw ? (
+        {cwLabel ? (
           <span className="shrink-0 rounded-sm border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning-text">
-            CW: {parentPreview.spoilerText || 'Sensitive content'}
+            CW: {cwLabel}
           </span>
         ) : snippet ? (
           <span className="truncate text-muted-foreground/70">· {snippet}</span>
@@ -97,8 +112,9 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
     return content
   }
 
-  // Case 2: Reply target exists, but parent context is not available or unknown
-  if (isReply) {
+  // Case 2: Reply target exists, but parent context is not available, unknown,
+  // or hidden by the viewer's Bluesky label settings.
+  if (isReply || parentPreview) {
     return (
       <div
         className={cn(

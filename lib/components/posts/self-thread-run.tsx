@@ -11,6 +11,7 @@ import {
   useState
 } from 'react'
 
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
 import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
@@ -30,6 +31,7 @@ import {
 } from './combined-post-list-item'
 import { CombinedPart } from './combinedThreadModel'
 import { formatCompactRelativeTime } from './compactRelativeTime'
+import { HiddenPostRow } from './hidden-post-row'
 import { InlineStatusComposer } from './lazy-inline-status-composer'
 import { PostBody, getPostTranslation } from './post-body'
 import { PostHeader } from './post-header'
@@ -213,6 +215,78 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
       part.insets.some((inset) => inset.id === activeComposer.anchorId))
   )
 
+  const insetReplies = part.insets.map((inset) => (
+    <div
+      key={inset.id}
+      data-node-id={inset.id}
+      data-testid={`status-${inset.id}`}
+    >
+      <InsetReply
+        status={inset}
+        host={host}
+        currentTime={currentTime}
+        currentActor={currentActor}
+        showActions={showActions}
+        postLineLimit={0}
+        onReply={
+          canCompose ? (target) => openReply(target, inset.id) : undefined
+        }
+        onEdit={canCompose ? (target) => openEdit(target, inset.id) : undefined}
+        onQuote={
+          canCompose ? (target) => openQuote(target, inset.id) : undefined
+        }
+        onPostDeleted={onPostDeleted}
+        onOpenStatus={onOpenStatus}
+        onShowMedia={onShowMedia}
+      />
+    </div>
+  ))
+
+  const composerBlock =
+    isComposingInPart && activeComposer && currentActor ? (
+      <div className="mt-3">
+        <InlineStatusComposer
+          key={`${activeComposer.mode}-${activeComposer.anchorId}`}
+          host={host}
+          profile={currentActor}
+          mode={activeComposer.mode}
+          status={activeComposer.status}
+          isMediaUploadEnabled={isMediaUploadEnabled}
+          onCancel={close}
+          onReplyCreated={onReplyCreated}
+          onCreated={onStatusCreated}
+          onUpdated={onPostUpdated}
+        />
+      </div>
+    ) : null
+
+  const { hidden } = usePostModeration(actualStatus)
+  if (hidden) {
+    return (
+      <div
+        id={part.status.id}
+        data-node-id={part.status.id}
+        data-testid={`status-${part.status.id}`}
+        className="flex min-h-0 min-w-0 gap-3"
+      >
+        <CombinedPartRailColumn
+          actualStatus={actualStatus}
+          isFirst={isFirstHeader}
+          isLast={isLastRendered && !railContinues}
+          isOpened={isOpened}
+          hideAvatar
+        />
+        <div
+          className={cn('min-h-0 min-w-0 flex-1', !isLastRendered && 'pb-3')}
+        >
+          <HiddenPostRow isReply={Boolean(actualStatus.reply)} />
+          {insetReplies}
+          {composerBlock}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <TranslationProvider
       key={actualStatus.id}
@@ -315,57 +389,9 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
 
           {isOpened ? focusedFooter : null}
 
-          {part.insets.map((inset) => (
-            <div
-              key={inset.id}
-              data-node-id={inset.id}
-              data-testid={`status-${inset.id}`}
-            >
-              <InsetReply
-                status={inset}
-                host={host}
-                currentTime={currentTime}
-                currentActor={currentActor}
-                showActions={showActions}
-                postLineLimit={0}
-                onReply={
-                  canCompose
-                    ? (target) => openReply(target, inset.id)
-                    : undefined
-                }
-                onEdit={
-                  canCompose
-                    ? (target) => openEdit(target, inset.id)
-                    : undefined
-                }
-                onQuote={
-                  canCompose
-                    ? (target) => openQuote(target, inset.id)
-                    : undefined
-                }
-                onPostDeleted={onPostDeleted}
-                onOpenStatus={onOpenStatus}
-                onShowMedia={onShowMedia}
-              />
-            </div>
-          ))}
+          {insetReplies}
 
-          {isComposingInPart && activeComposer && currentActor ? (
-            <div className="mt-3">
-              <InlineStatusComposer
-                key={`${activeComposer.mode}-${activeComposer.anchorId}`}
-                host={host}
-                profile={currentActor}
-                mode={activeComposer.mode}
-                status={activeComposer.status}
-                isMediaUploadEnabled={isMediaUploadEnabled}
-                onCancel={close}
-                onReplyCreated={onReplyCreated}
-                onCreated={onStatusCreated}
-                onUpdated={onPostUpdated}
-              />
-            </div>
-          ) : null}
+          {composerBlock}
         </div>
       </div>
     </TranslationProvider>

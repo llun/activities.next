@@ -293,6 +293,119 @@ describe('Bluesky', () => {
       ).toBeNull()
     })
 
+    const storedLabels = async (statusId: string) =>
+      (
+        await testDb.db
+          .selectFrom('statuses')
+          .select('blueskyLabels')
+          .where('id', '=', statusId)
+          .executeTakeFirst()
+      )?.blueskyLabels
+
+    const labelParams = (rkey: string) => ({
+      uri: `at://${did}/app.bsky.feed.post/${rkey}`,
+      cid: `bafy${rkey}`,
+      did,
+      rkey,
+      actorId,
+      text: '<p>Labels</p>',
+      createdAt: Date.UTC(2026, 10, 10),
+      attachments: []
+    })
+
+    it("stores a post's labels as JSON and reads them back", async () => {
+      const labels = [{ val: 'porn', src: 'moderation' as const }]
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...labelParams('3klabels'),
+        labels
+      }))!
+      expect(await storedLabels(statusId)).toBe(JSON.stringify(labels))
+      expect(await database.getStatus({ statusId })).toMatchObject({
+        blueskyLabels: labels
+      })
+    })
+
+    it('updates the labels of a stored post on a later upsert', async () => {
+      const params = labelParams('3klabelupdate')
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...params,
+        labels: [{ val: 'porn', src: 'moderation' }]
+      }))!
+      await database.upsertBlueskyPost({
+        ...params,
+        labels: [{ val: 'rude', src: 'moderation' }]
+      })
+      expect(await storedLabels(statusId)).toBe(
+        JSON.stringify([{ val: 'rude', src: 'moderation' }])
+      )
+    })
+
+    it('updates the labels when a rewrite is declined', async () => {
+      const params = labelParams('3klabeldeclined')
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...params,
+        labels: [{ val: 'porn', src: 'moderation' }]
+      }))!
+      // A newer cid with an older editedAt: refreshBlueskyPost declines it.
+      await database.upsertBlueskyPost({
+        ...params,
+        cid: 'bafynewer',
+        editedAt: Date.UTC(2026, 10, 1),
+        labels: [{ val: 'rude', src: 'moderation' }]
+      })
+      expect(await storedLabels(statusId)).toBe(
+        JSON.stringify([{ val: 'rude', src: 'moderation' }])
+      )
+    })
+
+    it('leaves the labels untouched when a later upsert omits them', async () => {
+      const params = labelParams('3klabelkeep')
+      const labels = [{ val: 'porn', src: 'moderation' as const }]
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...params,
+        labels
+      }))!
+      await database.upsertBlueskyPost(params)
+      expect(await storedLabels(statusId)).toBe(JSON.stringify(labels))
+    })
+
+    it('stores an empty array for a post with no labels', async () => {
+      const { statusId } = (await database.upsertBlueskyPost({
+        ...labelParams('3klabelnone'),
+        labels: []
+      }))!
+      expect(await storedLabels(statusId)).toBe('[]')
+      expect(await database.getStatus({ statusId })).toMatchObject({
+        blueskyLabels: []
+      })
+    })
+
+    it('has no labels field for a row stored without them', async () => {
+      const { statusId } = (await database.upsertBlueskyPost(
+        labelParams('3klabelnull')
+      ))!
+      expect(await storedLabels(statusId)).toBeNull()
+      const status = await database.getStatus({ statusId })
+      expect(status).not.toBeNull()
+      expect(status).not.toHaveProperty('blueskyLabels')
+    })
+
+    it('has no labels field for a row with garbage text', async () => {
+      const { statusId } = (await database.upsertBlueskyPost(
+        labelParams('3klabelgarbage')
+      ))!
+      for (const value of ['not json', '{"a":1}']) {
+        await testDb.db
+          .updateTable('statuses')
+          .set({ blueskyLabels: value })
+          .where('id', '=', statusId)
+          .execute()
+        const status = await database.getStatus({ statusId })
+        expect(status).not.toBeNull()
+        expect(status).not.toHaveProperty('blueskyLabels')
+      }
+    })
+
     it('reads a multi-image post back in its stored order', async () => {
       const urls = ['a', 'b', 'c', 'd'].map(
         (name) => `https://cdn.bsky.app/${name}.jpg`

@@ -552,4 +552,32 @@ describe('Posts', () => {
       expect(container.querySelector('img.opacity-100')).toBeNull()
     })
   })
+
+  it('leaves out a status this viewer’s label settings hide', () => {
+    const hidden = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/hidden',
+      actor: mockAlice,
+      text: 'Hidden by labels',
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+    const visible = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/visible',
+      actor: mockAlice,
+      text: 'Visible post'
+    })
+
+    render(
+      <Posts
+        host="activities.local"
+        currentTime={pollStatusCurrentTime}
+        statuses={[hidden, visible]}
+      />
+    )
+
+    expect(screen.getByText('Visible post')).toBeInTheDocument()
+    expect(screen.queryByText('Hidden by labels')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/hidden by your Bluesky settings/)
+    ).not.toBeInTheDocument()
+  })
 })

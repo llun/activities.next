@@ -12,6 +12,7 @@ import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-
 import { ReactionRow } from '@/lib/components/posts/reaction-row'
 import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useReactionState } from '@/lib/components/posts/useReactionState'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import {
   StatStrip,
@@ -200,6 +201,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
     status
   })
 
+  const { mediaCover } = usePostModeration(status)
   const actorName = status.actor?.name || status.actor?.username || 'Athlete'
   const actorHandle = status.actor ? getMention(status.actor, true) : null
   const activityLabel = getActivityLabel(fitness?.activityType ?? undefined)
@@ -451,6 +453,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
           <Attachments
             status={mediaStatus}
             onMediaSelected={(medias, index) => onShowAttachment(medias, index)}
+            cover={mediaCover}
           />
 
           {tiles.length > 0 ? (

@@ -4,9 +4,11 @@ import {
 } from '@/lib/services/bluesky/agent'
 import {
   type BlueskyMutedWord,
+  consumeBlueskyViewerModerationRead,
   isBlueskyPostHiddenForViewer,
   matchesBlueskyMutedWord,
   parseBlueskyModerationPrefs,
+  readBlueskyLabelPrefs,
   readBlueskyModerationPrefs,
   readBlueskyViewerPosts
 } from '@/lib/services/bluesky/viewerModeration'
@@ -120,11 +122,13 @@ describe('parseBlueskyModerationPrefs', () => {
   it('ignores junk input and malformed items', () => {
     expect(parseBlueskyModerationPrefs(null)).toEqual({
       hiddenPosts: new Set(),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
     expect(parseBlueskyModerationPrefs('nope')).toEqual({
       hiddenPosts: new Set(),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
     expect(
       parseBlueskyModerationPrefs({
@@ -143,7 +147,8 @@ describe('parseBlueskyModerationPrefs', () => {
       })
     ).toEqual({
       hiddenPosts: new Set(['at://did:plc:x/app.bsky.feed.post/1']),
-      mutedWords: []
+      mutedWords: [],
+      labels: { adultContentEnabled: false, global: {}, moderation: {} }
     })
   })
 })
@@ -324,7 +329,8 @@ describe('isBlueskyPostHiddenForViewer', () => {
     } = {}
   ) => ({
     hiddenPosts: new Set(overrides.hiddenPosts ?? []),
-    mutedWords: overrides.mutedWords ?? []
+    mutedWords: overrides.mutedWords ?? [],
+    labels: { adultContentEnabled: false, global: {}, moderation: {} }
   })
 
   it('hides a post whose author is muted, blocking or blocking the viewer', () => {
@@ -675,5 +681,63 @@ describe('readBlueskyViewerPosts batches', () => {
     const read = readBlueskyViewerPosts(agentWith(get), urisOf(1), 500)
     await vi.advanceTimersByTimeAsync(500)
     await expect(read).resolves.toBeNull()
+  })
+})
+
+describe('readBlueskyLabelPrefs', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('reads the label preferences from getPreferences', async () => {
+    const get = vi.fn().mockResolvedValue({
+      preferences: [
+        { $type: 'app.bsky.actor.defs#adultContentPref', enabled: true }
+      ]
+    })
+    await expect(
+      readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    ).resolves.toEqual({
+      adultContentEnabled: true,
+      global: {},
+      moderation: {}
+    })
+    expect(get).toHaveBeenCalledWith('app.bsky.actor.getPreferences')
+  })
+
+  it('returns null when the read throws', async () => {
+    const get = vi.fn().mockRejectedValue(new Error('down'))
+    await expect(
+      readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    ).resolves.toBeNull()
+  })
+
+  it('returns null when the read does not answer in 3 s', async () => {
+    const get = vi.fn().mockReturnValue(new Promise(() => {}))
+    const pending = readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    let settled = false
+    void pending.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(pending).resolves.toBeNull()
+  })
+})
+
+describe('consumeBlueskyViewerModerationRead', () => {
+  it('keeps thread reads and label preference reads in separate budgets', async () => {
+    const consumeRateLimit = vi.fn().mockResolvedValue({ allowed: true })
+    const database = { consumeRateLimit } as never
+    await consumeBlueskyViewerModerationRead(database, 'actor-1')
+    await consumeBlueskyViewerModerationRead(
+      database,
+      'actor-1',
+      'label-preferences'
+    )
+    const [thread, labels] = consumeRateLimit.mock.calls.map(
+      ([params]) => params.key
+    )
+    expect(thread).toContain('bluesky-viewer-moderation:')
+    expect(labels).toContain('bluesky-label-preferences:')
+    expect(labels).not.toContain('actor-1')
   })
 })

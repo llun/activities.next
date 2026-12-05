@@ -8,6 +8,7 @@ import {
   TimelineContext,
   TimelineParentPreview
 } from '@/lib/types/domain/timeline'
+import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 
 interface ParentRef {
@@ -266,7 +267,8 @@ export async function getTimelineContext({
     const rawActor = (actorProfile ?? {}) as Record<string, unknown>
 
     const actor = {
-      id: (rawActor.id as string) ?? status.actorId ?? '',
+      // `||`: an empty id would fail the viewer's own-post check.
+      id: (rawActor.id as string) || status.actorId || '',
       username: (rawActor.username as string) ?? '',
       domain: (rawActor.domain as string) ?? '',
       name:
@@ -289,6 +291,9 @@ export async function getTimelineContext({
 
     const visibility =
       (s.visibility as Status['visibility']) ?? getStatusVisibility(status)
+    const blueskyLabels = Array.isArray(s.blueskyLabels)
+      ? (s.blueskyLabels as BlueskyLabel[])
+      : undefined
 
     const preview: TimelineParentPreview = {
       id: status.id,
@@ -300,6 +305,7 @@ export async function getTimelineContext({
       isLocalActor,
       spoilerText,
       isSensitive,
+      ...(blueskyLabels !== undefined ? { blueskyLabels } : null),
       createdAt,
       inReplyToId: parentRef?.parentId,
       inReplyToUrl: parentRef?.parentUrl,
