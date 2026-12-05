@@ -81,8 +81,8 @@ export const formatPdsCommitEvent = async ({
   time?: string
 }): Promise<Uint8Array> => {
   const blocksToSend = new BlockMap()
-  blocksToSend.addMap(commitData.newBlocks)
-  blocksToSend.addMap(commitData.relevantBlocks)
+  blocksToSend.addBlocks(commitData.newBlocks)
+  blocksToSend.addBlocks(commitData.relevantBlocks)
 
   const encodedOps: LexValue[] = ops.map((op) => {
     const entry: LexMap = {

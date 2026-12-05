@@ -1,10 +1,9 @@
-import { type Cid, parseCid } from '@atproto/lex-data'
+import { type Cid, parseCid, ui8ConcatAsync } from '@atproto/lex-data'
 import { lexToJson } from '@atproto/lex-json'
 import {
   type CarBlock,
   CidSet,
   cborToLexRecord,
-  concatBytesAsync,
   def,
   getRecords,
   nodeDataDef,
@@ -245,7 +244,7 @@ const fetchAndYieldLeafBatch = async function* (
         `Missing MST leaf blocks for ${did}: ${got.missing.length}`
       )
     }
-    for (const block of got.blocks.entries()) {
+    for (const block of got.blocks) {
       yield { cid: block.cid, bytes: block.bytes }
     }
     subBatch = []
@@ -392,7 +391,7 @@ export const getPdsRepoCar = async (
     maxPageBytes?: number
   }
 ): Promise<Uint8Array> =>
-  concatBytesAsync(await getPdsRepoCarStream(database, params))
+  ui8ConcatAsync(await getPdsRepoCarStream(database, params))
 
 export const getPdsBlocksCarStream = async (
   database: Database,
@@ -485,7 +484,7 @@ export const getPdsBlocksCarStream = async (
           got.missing.map((cid) => cid.toString())
         )
       }
-      for (const block of got.blocks.entries()) {
+      for (const block of got.blocks) {
         yield { cid: block.cid, bytes: block.bytes }
       }
     }
@@ -504,7 +503,7 @@ export const getPdsBlocksCar = async (
     maxPageBytes?: number
   }
 ): Promise<Uint8Array> =>
-  concatBytesAsync(await getPdsBlocksCarStream(database, params))
+  ui8ConcatAsync(await getPdsBlocksCarStream(database, params))
 
 export const getPdsRecordProofCarStream = async (
   database: Database,
@@ -549,7 +548,7 @@ export const getPdsRecordProofCar = async (
     allowUnavailable?: boolean
   }
 ): Promise<Uint8Array> =>
-  concatBytesAsync(await getPdsRecordProofCarStream(database, params))
+  ui8ConcatAsync(await getPdsRecordProofCarStream(database, params))
 
 export const getPdsLatestCommit = async (
   database: Database,
