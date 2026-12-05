@@ -125,6 +125,24 @@ describe('CompareView', () => {
     expect(mockGetFitnessCompareStreams).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps each file’s offset when the server left an asked-for file out', async () => {
+    // b was deleted: c keeps its own 5 s, not b's place in the list.
+    mockSearch = 'files=a,b,c&offset=0,9,5'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('c')], { unavailableCount: 1 })
+
+    const offset = await screen.findByRole('group', { name: 'B offset' })
+    expect(within(offset).getByText('+5 s')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith(
+        '/fitness/compare?files=c&offset=5',
+        { scroll: false }
+      )
+    )
+  })
+
   it('removes a file through the router, keeping the others', async () => {
     mockSearch = 'files=a,b'
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))

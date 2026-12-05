@@ -29,8 +29,8 @@ import {
   getHeartRateZones,
   getPowerZones
 } from '@/lib/fitness/trainingZones'
-import type { FitnessLap } from '@/lib/services/fitness-files/activityData'
 import { cn } from '@/lib/utils'
+import { formatFitnessDistance } from '@/lib/utils/fitness'
 
 import type { CompareChartFile } from './CompareStreamsChart'
 import { formatSignedDuration, formatSignedNumber } from './compareFormat'
@@ -78,7 +78,8 @@ const STAT_ROWS: StatRow[] = [
   {
     label: 'Distance',
     get: (summary) => summary.distanceMeters,
-    format: (value) => `${(value / 1000).toFixed(2)} km`,
+    format: (value) =>
+      formatFitnessDistance(value, { fallback: '0.00 km' }) ?? '',
     formatDelta: (value) => `${formatSignedNumber(value / 1000, 2)} km`
   },
   {
@@ -475,12 +476,13 @@ export const CompareZones: FC<{
   return sections.length > 0 ? <>{sections}</> : null
 }
 
-const formatLapCell = (
-  streams: FitnessCompareStreams,
-  lap: FitnessLap | undefined
-) => {
-  if (!lap) return <span className="text-muted-foreground">—</span>
-  const { avgPower, avgHeartRate } = getLapAverages(streams, lap)
+const formatLapCell = (streams: FitnessCompareStreams, lapIndex: number) => {
+  const lap = streams.laps?.[lapIndex]
+  const averages = getLapAverages(streams, lapIndex)
+  if (!lap || !averages) {
+    return <span className="text-muted-foreground">—</span>
+  }
+  const { avgPower, avgHeartRate } = averages
   return (
     <>
       <span className="block">
@@ -529,7 +531,7 @@ export const CompareLaps: FC<{
                     'text-right align-top font-mono whitespace-nowrap tabular-nums'
                   )}
                 >
-                  {formatLapCell(item, item.laps?.[lapIndex])}
+                  {formatLapCell(item, lapIndex)}
                 </td>
               ))}
             </tr>

@@ -6,6 +6,7 @@
  * Dependency-free (types only), so the route handler, the page and the tests
  * share it without pulling server or client code into each other.
  */
+import { computeBestEfforts } from '@/lib/fitness/bestEfforts'
 import type { FitnessLap } from '@/lib/services/fitness-files/activityData'
 
 /** One recording's samples as parallel columns, owner-only, never trimmed. */
@@ -171,8 +172,35 @@ export const getAvailableAxes = (
   if (isSameSession(files)) axes.push('clock')
   axes.push('start')
   if (files.length > 0 && files.every(hasDistance)) axes.push('distance')
-  if (files.some((file) => (file.laps?.length ?? 0) >= 2)) axes.push('lap')
+  if (getSharedLapCount(files) >= 2) axes.push('lap')
   return axes
+}
+
+/** The number of laps every file has: the laps the lap axis can start from. */
+export const getSharedLapCount = (files: FitnessCompareStreams[]): number =>
+  files.length > 0
+    ? Math.min(...files.map((file) => file.laps?.length ?? 0))
+    : 0
+
+/**
+ * Each lap's start in the file's own sample seconds. A lap's
+ * `startElapsedSeconds` counts from the session start, but samples count from
+ * the first sample (a GPS file's first fix, for one), so a lap with a clock
+ * time is placed by it, as the activity page's lap splits are.
+ */
+export const getLapStarts = (streams: FitnessCompareStreams): number[] =>
+  (streams.laps ?? []).map((lap) =>
+    isNumber(lap.startTimestamp) && isNumber(streams.startTimestamp)
+      ? Math.max(0, (lap.startTimestamp - streams.startTimestamp) / 1000)
+      : lap.startElapsedSeconds
+  )
+
+/** The epoch ms the clock axis measures every file from: the earliest start. */
+export const getReferenceStart = (
+  files: FitnessCompareStreams[]
+): number | undefined => {
+  const starts = files.map((file) => file.startTimestamp).filter(isNumber)
+  return starts.length > 0 ? Math.min(...starts) : undefined
 }
 
 export const getDefaultAxis = (files: FitnessCompareStreams[]): CompareAxis =>
@@ -236,8 +264,7 @@ export const getSamplePositions = (
       return elapsed.map((seconds) => base + seconds + offset)
     }
     case 'lap': {
-      const lap = streams.laps?.[options.lapIndex ?? 0]
-      const lapStart = lap ? lap.startElapsedSeconds : 0
+      const lapStart = getLapStarts(streams)[options.lapIndex ?? 0] ?? 0
       return elapsed.map((seconds) => seconds - lapStart + offset)
     }
     case 'start':
@@ -309,8 +336,7 @@ export const buildCompareTimeline = (
     maxBins?: number
   }
 ): CompareTimeline => {
-  const starts = files.map((file) => file.startTimestamp).filter(isNumber)
-  const referenceStart = starts.length > 0 ? Math.min(...starts) : undefined
+  const referenceStart = getReferenceStart(files)
   const positions = files.map((file, index) =>
     getSamplePositions(file, {
       axis: options.axis,
@@ -357,11 +383,10 @@ export const buildCompareTimeline = (
     )
   )
   const binWidth = span / binCount
-  const bridgeBins = Math.max(
-    1,
-    Math.floor(
-      (options.axis === 'distance' ? BRIDGE_METERS : BRIDGE_SECONDS) / binWidth
-    )
+  // Only empty bins that together span no more than the bridge length are
+  // joined; when one bin is already wider, an empty bin is a real gap.
+  const bridgeBins = Math.floor(
+    (options.axis === 'distance' ? BRIDGE_METERS : BRIDGE_SECONDS) / binWidth
   )
 
   const series = empty()
@@ -458,16 +483,53 @@ const pearson = (a: number[], b: number[]): number => {
 }
 
 /**
+ * A metric as one value per whole second of its axis position, each sample
+ * held until the next (a jump longer than `MAX_COUNTED_INTERVAL_SECONDS` left
+ * empty). `origin` is the position of `values[0]`.
+ */
+const toPositionedSeconds = (
+  streams: FitnessCompareStreams,
+  metric: CompareMetric,
+  positions: Array<number | null>
+): { origin: number; values: Array<number | null> } => {
+  const source = streams[metric]
+  const placed = positions.filter(isNumber)
+  if (!source || placed.length === 0) return { origin: 0, values: [] }
+  const origin = Math.floor(Math.min(...placed))
+  const length = Math.ceil(Math.max(...placed)) - origin + 1
+  const values: Array<number | null> = Array.from({ length }, () => null)
+  positions.forEach((position, index) => {
+    const value = source[index]
+    if (!isNumber(position) || !isNumber(value)) return
+    const next = positions[index + 1]
+    const step = isNumber(next) ? next - position : 0
+    const hold =
+      step > 0 && step <= MAX_COUNTED_INTERVAL_SECONDS
+        ? Math.max(1, Math.round(step))
+        : 1
+    const from = Math.round(position) - origin
+    for (let second = from; second < Math.min(length, from + hold); second++) {
+      values[second] = value
+    }
+  })
+  return { origin, values }
+}
+
+/**
  * The offset (seconds, to add to `other`) that best lines its power up with
  * the baseline's, or its heart rate when either has no power: the shift within
- * `AUTO_SYNC_WINDOW_SECONDS` of the clock (or start) alignment with the highest
- * correlation. Null when there is not enough shared signal.
+ * `AUTO_SYNC_WINDOW_SECONDS` of where the axis already puts it with the
+ * highest correlation. The search runs on the axis's own positions (clock
+ * time, moving time with pauses cut short, or time from the chosen lap), so
+ * the offset it finds is the one the chart needs. Null when there is not
+ * enough shared signal, or on the distance axis, which has no offset.
  */
 export const estimateSyncOffset = (
   baseline: FitnessCompareStreams,
   other: FitnessCompareStreams,
-  options: { useClock: boolean }
+  options: Omit<ComparePositionOptions, 'offsetSeconds'>
 ): number | null => {
+  if (options.axis === 'distance') return null
   const metric: CompareMetric | null =
     hasMetric(baseline, 'power') && hasMetric(other, 'power')
       ? 'power'
@@ -475,14 +537,16 @@ export const estimateSyncOffset = (
         ? 'heartRate'
         : null
   if (!metric) return null
-  const a = toPerSecond(baseline, metric)
-  const b = toPerSecond(other, metric)
-  const clockShift =
-    options.useClock &&
-    isNumber(baseline.startTimestamp) &&
-    isNumber(other.startTimestamp)
-      ? Math.round((other.startTimestamp - baseline.startTimestamp) / 1000)
-      : 0
+  const a = toPositionedSeconds(
+    baseline,
+    metric,
+    getSamplePositions(baseline, options)
+  )
+  const b = toPositionedSeconds(
+    other,
+    metric,
+    getSamplePositions(other, options)
+  )
 
   let bestOffset: number | null = null
   let bestScore = Number.NEGATIVE_INFINITY
@@ -493,15 +557,14 @@ export const estimateSyncOffset = (
     offset <= AUTO_SYNC_WINDOW_SECONDS;
     offset++
   ) {
-    // Other's second `j` sits at baseline second `j + clockShift + offset`.
-    const shift = clockShift + offset
+    // Other's position `p` is drawn at `p + offset`, beside the baseline's.
     const xs: number[] = []
     const ys: number[] = []
-    for (let j = 0; j < b.length; j++) {
-      const i = j + shift
-      if (i < 0 || i >= a.length) continue
-      const va = a[i]
-      const vb = b[j]
+    for (let j = 0; j < b.values.length; j++) {
+      const i = b.origin + j + offset - a.origin
+      if (i < 0 || i >= a.values.length) continue
+      const va = a.values[i]
+      const vb = b.values[j]
       if (va === null || vb === null) continue
       xs.push(va)
       ys.push(vb)
@@ -646,21 +709,15 @@ export const getBestPower = (
   durations: number[] = COMPARE_POWER_CURVE_DURATIONS
 ): Record<number, number> => {
   const perSecond = toPerSecond(streams, 'power')
-  const values = perSecond.map((value) => value ?? 0)
-  const best: Record<number, number> = {}
-  if (!perSecond.some((value) => value !== null)) return best
-  for (const duration of durations) {
-    if (duration > values.length) continue
-    let sum = 0
-    for (let index = 0; index < duration; index++) sum += values[index]
-    let max = sum
-    for (let index = duration; index < values.length; index++) {
-      sum += values[index] - values[index - duration]
-      if (sum > max) max = sum
-    }
-    best[duration] = max / duration
-  }
-  return best
+  if (!perSecond.some((value) => value !== null)) return {}
+  // Pauses count as 0 W, as on the activity page's power curve.
+  return Object.fromEntries(
+    computeBestEfforts(
+      perSecond.map((value) => value ?? 0),
+      1,
+      durations
+    ).map((effort) => [effort.durationSeconds, effort.watts])
+  )
 }
 
 /**
@@ -669,10 +726,16 @@ export const getBestPower = (
  */
 export const getLapAverages = (
   streams: FitnessCompareStreams,
-  lap: FitnessLap
-): { avgPower: number | null; avgHeartRate: number | null } => {
-  const from = lap.startElapsedSeconds
-  const to = from + lap.durationSeconds
+  lapIndex: number
+): { avgPower: number | null; avgHeartRate: number | null } | null => {
+  const lap = streams.laps?.[lapIndex]
+  if (!lap) return null
+  // A lap runs to the next lap's start (a TCX lap's own duration leaves out
+  // paused time), the way the activity page's lap splits are cut.
+  const starts = getLapStarts(streams)
+  const from = starts[lapIndex]
+  const next = starts[lapIndex + 1]
+  const to = isNumber(next) && next > from ? next : from + lap.durationSeconds
   const mean = (metric: CompareMetric) => {
     const source = streams[metric]
     if (!source) return null

@@ -34,9 +34,12 @@ import {
   estimateSyncOffset,
   getAvailableAxes,
   getDefaultAxis,
+  getReferenceStart,
+  getSharedLapCount,
   hasMetric,
   isSameSession,
   parseCompareAxis,
+  parseCompareFileIds,
   parseCompareOffsets,
   summariseStreams
 } from '@/lib/fitness/compareStreams'
@@ -136,32 +139,21 @@ export const CompareView: FC<Props> = ({
   const ids = useMemo(() => files.map((file) => file.id), [files])
   const { byId, retry } = useCompareStreams(ids)
 
+  const patchedUrl = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams.toString())
+    for (const [name, value] of Object.entries(patch)) {
+      if (value === null || value === '') next.delete(name)
+      else next.set(name, value)
+    }
+    const search = next.toString()
+    return search ? `${pathname}?${search}` : pathname
+  }
   // `files` and `q` are read on the server, so they go through the router;
   // the rest only shapes the chart, so it changes the URL in place.
-  const navigate = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(searchParams.toString())
-    for (const [name, value] of Object.entries(patch)) {
-      if (value === null || value === '') next.delete(name)
-      else next.set(name, value)
-    }
-    const search = next.toString()
-    router.replace(search ? `${pathname}?${search}` : pathname, {
-      scroll: false
-    })
-  }
-  const setViewParams = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(searchParams.toString())
-    for (const [name, value] of Object.entries(patch)) {
-      if (value === null || value === '') next.delete(name)
-      else next.set(name, value)
-    }
-    const search = next.toString()
-    window.history.replaceState(
-      null,
-      '',
-      search ? `${pathname}?${search}` : pathname
-    )
-  }
+  const navigate = (patch: Record<string, string | null>) =>
+    router.replace(patchedUrl(patch), { scroll: false })
+  const setViewParams = (patch: Record<string, string | null>) =>
+    window.history.replaceState(null, '', patchedUrl(patch))
 
   const chartFiles: CompareChartFile[] = files.map((_, index) => ({
     letter: COMPARE_FILE_LETTERS[index],
@@ -172,11 +164,23 @@ export const CompareView: FC<Props> = ({
     0,
     baselineParam ? ids.indexOf(baselineParam) : 0
   )
+  // `offset` lines up with the ids in `?files=`, which may still list files
+  // the server left out (deleted, processing, someone else's): each kept file
+  // takes the offset at its own place there. The next change writes both back
+  // for the kept files only.
   const offsetParam = searchParams.get('offset')
-  const offsets = useMemo(
-    () => parseCompareOffsets(offsetParam, ids.length),
-    [offsetParam, ids.length]
-  )
+  const filesParam = searchParams.get('files')
+  const offsets = useMemo(() => {
+    const requestedIds = parseCompareFileIds(filesParam)
+    const requestedOffsets = parseCompareOffsets(
+      offsetParam,
+      requestedIds.length
+    )
+    return ids.map((id) => {
+      const at = requestedIds.indexOf(id)
+      return at >= 0 ? (requestedOffsets[at] ?? 0) : 0
+    })
+  }, [offsetParam, filesParam, ids])
   const lapNumber = Math.max(
     1,
     Number.parseInt(searchParams.get('lap') ?? '1', 10) || 1
@@ -231,9 +235,7 @@ export const CompareView: FC<Props> = ({
   const [differenceChoice, setDifferenceChoice] = useState<boolean | null>(null)
   const showDifference = canShowDifference && (differenceChoice ?? sameSession)
 
-  const maxLaps = loaded
-    ? Math.max(0, ...loaded.map((item) => item.laps?.length ?? 0))
-    : 0
+  const maxLaps = loaded ? getSharedLapCount(loaded) : 0
   const lapIndex = Math.min(lapNumber, Math.max(1, maxLaps)) - 1
   const isTimeAxis = axis !== 'distance'
 
@@ -319,7 +321,9 @@ export const CompareView: FC<Props> = ({
     const next = loaded.map((item, index) => {
       if (index === baselineIndex) return 0
       const found = estimateSyncOffset(base, item, {
-        useClock: axis === 'clock'
+        axis,
+        referenceStart: getReferenceStart(loaded),
+        lapIndex
       })
       return found ?? offsets[index] ?? 0
     })

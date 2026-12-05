@@ -1,4 +1,5 @@
 import {
+  COMPARE_FILE_LETTERS,
   type FitnessCompareStreams,
   MAX_COMPARE_FILES,
   MAX_COMPARE_OFFSET_SECONDS,
@@ -8,7 +9,9 @@ import {
   getBestPower,
   getDefaultAxis,
   getLapAverages,
+  getLapStarts,
   getNormalizedPower,
+  getSamplePositions,
   isSameSession,
   parseCompareAxis,
   parseCompareFileIds,
@@ -71,7 +74,9 @@ describe('parseCompareFileIds', () => {
     ])
     expect(parseCompareFileIds(['a', 'b,c'])).toEqual(['a', 'b', 'c'])
     expect(parseCompareFileIds(undefined)).toEqual([])
-    expect(parseCompareFileIds('1,2,3,4,5').length).toBe(MAX_COMPARE_FILES)
+    expect(parseCompareFileIds('1,2,3,4,5')).toEqual(['1', '2', '3', '4'])
+    // Every file the page shows needs a letter (and a colour).
+    expect(MAX_COMPARE_FILES).toBe(COMPARE_FILE_LETTERS.length)
   })
 })
 
@@ -117,6 +122,41 @@ describe('axes', () => {
     const indoor = makeStreams(100, { power: workout, start: null })
     expect(getAvailableAxes([outdoor, outdoor])).toContain('distance')
     expect(getAvailableAxes([outdoor, indoor])).not.toContain('distance')
+  })
+
+  it('offers From lap only when every file has two or more laps', () => {
+    const lap = (startElapsedSeconds: number) => ({
+      startElapsedSeconds,
+      durationSeconds: 50,
+      distanceMeters: 0
+    })
+    const lapped = { ...makeStreams(100), laps: [lap(0), lap(50)] }
+    const unlapped = makeStreams(100)
+    expect(getAvailableAxes([lapped, lapped])).toContain('lap')
+    expect(getAvailableAxes([lapped, unlapped])).not.toContain('lap')
+  })
+})
+
+describe('lap starts', () => {
+  it('places a lap by its clock time, so a late first sample does not shift it', () => {
+    // The first GPS fix came 40 s after Start: the samples count from the fix,
+    // the lap's own offset from Start.
+    const streams: FitnessCompareStreams = {
+      ...makeStreams(600, { start: START + 40_000 }),
+      laps: [
+        {
+          startElapsedSeconds: 300,
+          startTimestamp: START + 300_000,
+          durationSeconds: 300,
+          distanceMeters: 0
+        },
+        { startElapsedSeconds: 500, durationSeconds: 100, distanceMeters: 0 }
+      ]
+    }
+    expect(getLapStarts(streams)).toEqual([260, 500])
+    expect(getSamplePositions(streams, { axis: 'lap', lapIndex: 0 })[260]).toBe(
+      0
+    )
   })
 })
 
@@ -188,17 +228,72 @@ describe('estimateSyncOffset', () => {
       start: START + 4_000,
       power: (second) => workout(second + 11)
     })
-    expect(estimateSyncOffset(baseline, other, { useClock: true })).toBe(7)
-    expect(estimateSyncOffset(baseline, other, { useClock: false })).toBe(11)
+    expect(
+      estimateSyncOffset(baseline, other, {
+        axis: 'clock',
+        referenceStart: START
+      })
+    ).toBe(7)
+    expect(estimateSyncOffset(baseline, other, { axis: 'start' })).toBe(11)
+    expect(estimateSyncOffset(baseline, other, { axis: 'distance' })).toBeNull()
+  })
+
+  it('searches the moving time the From start axis draws, pauses cut short', () => {
+    const baseline = makeStreams(1_800, { power: workout })
+    // The same ride 5 s later, with a 200 s stop in the recording at 300 s.
+    const elapsedSeconds = [
+      ...Array.from({ length: 300 }, (_, index) => index),
+      ...Array.from({ length: 1_300 }, (_, index) => 500 + index)
+    ]
+    const other: FitnessCompareStreams = {
+      totalDurationSeconds: 1_799,
+      startTimestamp: START,
+      elapsedSeconds,
+      power: elapsedSeconds.map((seconds) =>
+        workout((seconds < 300 ? seconds : seconds - 200) - 5)
+      )
+    }
+    const offset = estimateSyncOffset(baseline, other, { axis: 'start' })
+    expect(offset).toBe(-5)
+    // With that offset the chart puts the same effort at the same place.
+    const positions = getSamplePositions(other, {
+      axis: 'start',
+      offsetSeconds: offset ?? 0
+    })
+    expect(positions[elapsedSeconds.indexOf(1_000)]).toBe(795)
+    expect(baseline.power?.[795]).toBe(
+      other.power?.[elapsedSeconds.indexOf(1_000)]
+    )
+  })
+
+  it('searches from the chosen lap on the lap axis, not from the starts', () => {
+    const lap = (startElapsedSeconds: number) => ({
+      startElapsedSeconds,
+      durationSeconds: 600,
+      distanceMeters: 0
+    })
+    const baseline = {
+      ...makeStreams(1_500, { power: workout }),
+      laps: [lap(0), lap(600)]
+    }
+    // Lap 2 starts 30 s later in this file, and the effort is 30 s later too:
+    // the lap axis already lines them up.
+    const other = {
+      ...makeStreams(1_500, { power: (second) => workout(second - 30) }),
+      laps: [lap(0), lap(630)]
+    }
+    expect(
+      estimateSyncOffset(baseline, other, { axis: 'lap', lapIndex: 1 })
+    ).toBe(0)
   })
 
   it('gives up without a shared signal', () => {
     const baseline = makeStreams(900, { power: workout })
     const flat = makeStreams(900, { power: () => 200 })
-    expect(estimateSyncOffset(baseline, flat, { useClock: false })).toBeNull()
+    expect(estimateSyncOffset(baseline, flat, { axis: 'start' })).toBeNull()
     const heartOnly = makeStreams(900, { heartRate: () => 140 })
     expect(
-      estimateSyncOffset(baseline, heartOnly, { useClock: false })
+      estimateSyncOffset(baseline, heartOnly, { axis: 'start' })
     ).toBeNull()
   })
 })
@@ -235,7 +330,7 @@ describe('summaries', () => {
     })
     const best = getBestPower(streams, [5, 60, 300, 1200])
     expect(best[5]).toBe(900)
-    expect(best[60]).toBeCloseTo((5 * 900 + 55 * 200) / 60, 5)
+    expect(best[60]).toBe(Math.round((5 * 900 + 55 * 200) / 60))
     expect(best[1200]).toBeUndefined()
     expect(getBestPower(makeStreams(400))).toEqual({})
   })
@@ -243,24 +338,36 @@ describe('summaries', () => {
 
 describe('getLapAverages', () => {
   it('uses the file’s lap figures, else the samples inside the lap', () => {
-    const streams = makeStreams(200, {
-      power: (second) => (second < 100 ? 150 : 250),
-      heartRate: () => 140
+    const streams: FitnessCompareStreams = {
+      ...makeStreams(200, {
+        power: (second) => (second < 60 ? 150 : second < 100 ? 50 : 250),
+        heartRate: () => 140
+      }),
+      laps: [
+        // A TCX duration leaves out a pause: the lap still runs to the next.
+        {
+          startElapsedSeconds: 0,
+          durationSeconds: 60,
+          distanceMeters: 0
+        },
+        { startElapsedSeconds: 100, durationSeconds: 100, distanceMeters: 0 },
+        {
+          startElapsedSeconds: 150,
+          durationSeconds: 50,
+          distanceMeters: 0,
+          avgPower: 180
+        }
+      ]
+    }
+    expect(getLapAverages(streams, 0)).toEqual({
+      avgPower: 110,
+      avgHeartRate: 140
     })
-    expect(
-      getLapAverages(streams, {
-        startElapsedSeconds: 100,
-        durationSeconds: 100,
-        distanceMeters: 0
-      })
-    ).toEqual({ avgPower: 250, avgHeartRate: 140 })
-    expect(
-      getLapAverages(streams, {
-        startElapsedSeconds: 0,
-        durationSeconds: 100,
-        distanceMeters: 0,
-        avgPower: 180
-      }).avgPower
-    ).toBe(180)
+    expect(getLapAverages(streams, 1)).toEqual({
+      avgPower: 250,
+      avgHeartRate: 140
+    })
+    expect(getLapAverages(streams, 2)?.avgPower).toBe(180)
+    expect(getLapAverages(streams, 3)).toBeNull()
   })
 })

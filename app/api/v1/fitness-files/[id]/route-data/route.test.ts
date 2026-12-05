@@ -1713,6 +1713,48 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
         params: Promise.resolve({ id: fitnessFile!.id })
       })
       expect(otherAccount.status).toBe(404)
+
+      // The same answer as a missing file, so nothing tells the two apart.
+      mockGetServerSession.mockResolvedValueOnce(null)
+      const missing = await GET(createStreamsRequest(), {
+        params: Promise.resolve({ id: 'missing-streams-file' })
+      })
+      expect(missing.status).toBe(404)
+      expect(await otherAccount.json()).toEqual(await missing.json())
+
+      // Without `detail=streams` the same visitor still gets the public map.
+      mockGetServerSession.mockResolvedValueOnce({
+        user: { email: seedActor2.email }
+      })
+      const map = await GET(createRequest(), {
+        params: Promise.resolve({ id: fitnessFile!.id })
+      })
+      expect(map.status).toBe(200)
+    })
+
+    it('does not answer the streams view with 304 for the map’s ETag', async () => {
+      const fitnessFile = await createPublicFile('streams-etag-test')
+      mockGetServerSession.mockResolvedValueOnce({
+        user: { email: seedActor1.email }
+      })
+      const map = await GET(createRequest(), {
+        params: Promise.resolve({ id: fitnessFile!.id })
+      })
+      const mapEtag = map.headers.get('ETag')
+      expect(mapEtag).toBeTruthy()
+
+      mockGetServerSession.mockResolvedValueOnce({
+        user: { email: seedActor1.email }
+      })
+      const streams = await GET(
+        new NextRequest(
+          'https://llun.test/api/v1/fitness-files/file-id/route-data?detail=streams',
+          { headers: { 'if-none-match': mapEtag! } }
+        ),
+        { params: Promise.resolve({ id: fitnessFile!.id }) }
+      )
+      expect(streams.status).toBe(200)
+      expect(streams.headers.get('ETag')).not.toBe(mapEtag)
     })
   })
 })

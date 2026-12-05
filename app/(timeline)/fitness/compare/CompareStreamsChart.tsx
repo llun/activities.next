@@ -174,9 +174,10 @@ export const CompareStreamsChart: FC<Props> = ({
 
   const binCount = timeline.binCount
   const [domainStart, domainEnd] = timeline.domain
+  // Bins are drawn at `bin / (binCount - 1)` across the plot, so the readout
+  // names the same place the line and the cross are.
   const positionAt = (bin: number) =>
-    domainStart +
-    ((bin + 0.5) / Math.max(1, binCount)) * (domainEnd - domainStart)
+    domainStart + (bin / Math.max(1, binCount - 1)) * (domainEnd - domainStart)
 
   const ticks = Array.from({ length: TICK_COUNT }, (_, index) =>
     formatAxisValue(
