@@ -130,7 +130,7 @@ describe('NotificationsList', () => {
         <NotificationsList
           notifications={[
             makeNotification('n-hidden', { type: 'mention', status: hidden }),
-            makeNotification('n-own', { type: 'favourite', status: own })
+            makeNotification('n-own', { type: 'like', status: own })
           ]}
           host="llun.test"
           currentTime={currentTime}
