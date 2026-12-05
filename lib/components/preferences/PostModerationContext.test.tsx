@@ -157,6 +157,7 @@ describe('PostModerationProvider', () => {
     )
     // Let the provider handle the answer before checking it was ignored.
     await act(async () => {})
+    expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('hidden').textContent).toBe('false')
     expect(
       window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
@@ -185,6 +186,7 @@ describe('PostModerationProvider', () => {
     )
     // Let the provider handle the answer before checking it was ignored.
     await act(async () => {})
+    expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('hidden').textContent).toBe('false')
     expect(
       window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')

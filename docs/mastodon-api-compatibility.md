@@ -1480,7 +1480,8 @@ sharing. The code is in `lib/services/bluesky/`:
   could read the viewer's preferences) and shows
   one "hidden by your Bluesky settings" row in a thread; a media
   label covers the media; any other warn label puts the post behind the
-  content-warning card naming the labeler. The viewer's own posts are never
+  content-warning card naming the labeler (a post with both keeps its media
+  cover after the card's Show). The viewer's own posts are never
   covered, Show lasts for the view, and nothing is sent to Bluesky. The same
   media cover applies the `sensitive` flag of every other post, by Settings ›
   Preferences › Media display (`default` covers, `show_all` never, `hide_all`
