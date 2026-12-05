@@ -5,6 +5,6 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@upstash/qstash": "^2.12.2"
+    "@upstash/qstash": "^2.13.0"
   }
 }

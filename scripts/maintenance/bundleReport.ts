@@ -79,7 +79,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
   // +1 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 565.9 / 1738.7 KiB).
-  '/': { gzipBytes: kib(566), rawBytes: kib(1739) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 569.4 / 1741.6 KiB).
+  '/': { gzipBytes: kib(570), rawBytes: kib(1742) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -87,7 +89,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 509.1 / 1577.1 KiB).
   // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 514.8 / 1589.4 KiB).
-  '/[actor]': { gzipBytes: kib(515), rawBytes: kib(1590) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 518.1 / 1592.6 KiB).
+  '/[actor]': { gzipBytes: kib(519), rawBytes: kib(1593) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -96,7 +100,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 1595.4 KiB raw).
   // +2 KiB gzip and +13 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 523.3 / 1608.5 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(524), rawBytes: kib(1609) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 527.0 / 1611.9 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(528), rawBytes: kib(1612) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured
@@ -111,8 +117,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +2 KiB gzip and +6 KiB raw for the label preferences provider the
   // timeline layout mounts (measured 402.3 / 1261.8 KiB); the per-post hooks
   // stay out of it (usePostModeration.ts).
-  '/[actor]/followers': { gzipBytes: kib(403), rawBytes: kib(1262) },
-  '/[actor]/following': { gzipBytes: kib(403), rawBytes: kib(1262) },
+  // +3 KiB gzip and +1 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 405.2 / 1262.0 KiB).
+  '/[actor]/followers': { gzipBytes: kib(406), rawBytes: kib(1263) },
+  '/[actor]/following': { gzipBytes: kib(406), rawBytes: kib(1263) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 

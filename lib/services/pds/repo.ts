@@ -249,12 +249,10 @@ export const createPdsRepo = async (
     time
   })
 
-  const blocks = Array.from(initCommit.newBlocks.entries()).map(
-    ({ cid, bytes }) => ({
-      cid: cid.toString(),
-      bytes
-    })
-  )
+  const blocks = Array.from(initCommit.newBlocks).map(({ cid, bytes }) => ({
+    cid: cid.toString(),
+    bytes
+  }))
 
   const { repo, events } = await database.initializePdsRepo({
     did,
@@ -536,7 +534,7 @@ const commitPreparedWritesLocked = async (
   const newRecordBlocks = commit.relevantBlocks.getMany(newRecordCids)
   if (newRecordBlocks.missing.length > 0) {
     const missingBlocks = await storage.getBlocks(newRecordBlocks.missing)
-    commit.relevantBlocks.addMap(missingBlocks.blocks)
+    commit.relevantBlocks.addBlocks(missingBlocks.blocks)
   }
 
   const now = new Date()
@@ -548,12 +546,10 @@ const commitPreparedWritesLocked = async (
     time: now.toISOString()
   })
 
-  const blocks = Array.from(commit.newBlocks.entries()).map(
-    ({ cid, bytes }) => ({
-      cid: cid.toString(),
-      bytes
-    })
-  )
+  const blocks = Array.from(commit.newBlocks).map(({ cid, bytes }) => ({
+    cid: cid.toString(),
+    bytes
+  }))
   const removedBlockCids = commit.removedCids
     .toList()
     .map((cid) => cid.toString())

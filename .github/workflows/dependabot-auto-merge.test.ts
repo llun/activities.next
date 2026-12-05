@@ -114,7 +114,7 @@ describe('dependabot auto-merge workflow', () => {
     const read = names.indexOf('Read both lockfiles as data')
     const check = names.indexOf('Check for new package names')
     const versions = names.indexOf(
-      'Check the new versions are at least 7 days old'
+      'Check the new versions are at least 1 day old'
     )
     const enable = names.indexOf('Enable auto-merge for Dependabot PRs')
     const review = names.indexOf('Ask a human to review the new packages')
@@ -130,7 +130,7 @@ describe('dependabot auto-merge workflow', () => {
     for (const guarded of [
       'Read both lockfiles as data',
       'Check for new package names',
-      'Check the new versions are at least 7 days old'
+      'Check the new versions are at least 1 day old'
     ]) {
       expect(step(guarded).block).toContain(
         "if: steps.trusted.outputs.ok == 'true'"
@@ -142,14 +142,14 @@ describe('dependabot auto-merge workflow', () => {
     )
   })
 
-  it('checks every new version is at least 7 days old', () => {
-    const versions = step('Check the new versions are at least 7 days old')
+  it('checks every new version is at least 1 day old', () => {
+    const versions = step('Check the new versions are at least 1 day old')
 
     expect(versions.block).toContain('id: versions')
     const body = runBody(versions.block)
     expect(body).toContain('--changed-versions')
     expect(body).toContain('npm view --json -- "$locator" time')
-    expect(body).toContain('"$age" -lt 7')
+    expect(body).toContain('"$age" -lt 1')
     expect(step('Enable auto-merge for Dependabot PRs').block).toContain(
       "steps.versions.outputs.found == 'false'"
     )
