@@ -40,25 +40,44 @@ describe('groupPointsByPlace', () => {
   })
 
   it('keeps at most three distinct thumbnails, counts subjects and finds the last date', () => {
+    const first = point({
+      mediaId: 'm1',
+      placeName: 'P',
+      thumbnailUrl: 'a',
+      subjectName: 'Kingfisher',
+      takenAt: '2026-01-02T00:00:00.000Z'
+    })
+    const third = point({
+      mediaId: 'm3',
+      placeName: 'P',
+      thumbnailUrl: 'b',
+      subjectName: 'Roller',
+      takenAt: '2026-03-04T00:00:00.000Z'
+    })
+    const fourth = point({
+      mediaId: 'm4',
+      placeName: 'P',
+      thumbnailUrl: 'c',
+      takenAt: 'not a date'
+    })
     const [group] = groupPointsByPlace([
+      first,
       point({
+        mediaId: 'm2',
         placeName: 'P',
         thumbnailUrl: 'a',
-        subjectName: 'Kingfisher',
-        takenAt: '2026-01-02T00:00:00.000Z'
+        subjectName: 'Kingfisher'
       }),
-      point({ placeName: 'P', thumbnailUrl: 'a', subjectName: 'Kingfisher' }),
-      point({
-        placeName: 'P',
-        thumbnailUrl: 'b',
-        subjectName: 'Roller',
-        takenAt: '2026-03-04T00:00:00.000Z'
-      }),
-      point({ placeName: 'P', thumbnailUrl: 'c', takenAt: 'not a date' }),
-      point({ placeName: 'P', thumbnailUrl: 'd' })
+      third,
+      fourth,
+      point({ mediaId: 'm5', placeName: 'P', thumbnailUrl: 'd' })
     ])
 
-    expect(group.thumbnails).toEqual(['a', 'b', 'c'])
+    expect(group.thumbnails).toEqual([
+      { url: 'a', point: first },
+      { url: 'b', point: third },
+      { url: 'c', point: fourth }
+    ])
     expect(group.subjectCount).toBe(2)
     expect(group.lastTakenAt).toBe('2026-03-04T00:00:00.000Z')
     expect(group.count).toBe(5)

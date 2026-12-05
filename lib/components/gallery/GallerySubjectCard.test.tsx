@@ -5,7 +5,12 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
 import { buildGallerySubject } from '@/lib/components/gallery/__fixtures__/galleryItems'
+import {
+  PostModerationContext,
+  type PostModerationContextValue
+} from '@/lib/components/preferences/PostModerationContext'
 import type { Attachment } from '@/lib/types/domain/attachment'
+import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 
 import { GallerySubjectCard, getGallerySubjectHref } from './GallerySubjectCard'
 
@@ -74,5 +79,37 @@ describe('GallerySubjectCard', () => {
       />
     )
     expect(screen.getAllByText('Ramphastos sulfuratus')).toHaveLength(1)
+  })
+
+  it('blurs a covered subject cover without showing label text', () => {
+    const base = buildGallerySubject('a')
+    const covered = {
+      ...base,
+      cover: {
+        ...base.cover,
+        attachment: {
+          ...base.cover.attachment,
+          statusSensitive: true
+        }
+      }
+    }
+    const moderation: PostModerationContextValue = {
+      signedIn: true,
+      ownActorIds: [],
+      labelPrefs: DEFAULT_BLUESKY_LABEL_PREFS,
+      mediaDisplay: 'default',
+      setMediaDisplay: () => {}
+    }
+
+    render(
+      <PostModerationContext.Provider value={moderation}>
+        <GallerySubjectCard subject={covered} href="/x" />
+      </PostModerationContext.Provider>
+    )
+
+    const img = document.querySelector('img')
+    expect(img).toHaveClass('blur-[36px]')
+    expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/x')
   })
 })

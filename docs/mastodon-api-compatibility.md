@@ -1485,8 +1485,17 @@ sharing. The code is in `lib/services/bluesky/`:
   covered, Show lasts for the view, and nothing is sent to Bluesky. The same
   media cover applies the `sensitive` flag of every other post, by Settings ›
   Preferences › Media display (`default` covers, `show_all` never, `hide_all`
-  covers all media). The Mastodon API serves statuses unchanged. Code:
-  `lib/utils/blueskyLabels.ts`.
+  covers all media). Media shown outside its post follows the same decision,
+  with a content warning covering the media since no post card carries it:
+  in the profile Media tab and Gallery grids a covered item is a blurred
+  tile with its label that a first tap uncovers, the full-screen viewer
+  leaves out what is still covered, and a hidden post's media is left out;
+  album and subject cards blur covered or hidden media with no label, and
+  the map blurs by the `sensitive` flag and Media display only (map points
+  carry no labels). The media reads, including
+  `GET /api/v1/accounts/:id/media`, carry the post's `statusSensitive` and
+  `statusBlueskyLabels` for this. The Mastodon API serves statuses
+  unchanged. Code: `lib/utils/blueskyLabels.ts`.
 - **Home sync.** The Bluesky sync sweep (see
   [Queues](architecture.md#queues--dead-letter-queue-dlq-management)), and a
   job right after an account is linked, run a `SyncBlueskyHomeJob` per linked

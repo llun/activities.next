@@ -348,6 +348,7 @@ export interface GalleryMapPoint {
   countryCode: string | null
   thumbnailUrl: string | null
   takenAt: string | null
+  statusSensitive?: boolean
 }
 
 export interface GalleryMapResponse {

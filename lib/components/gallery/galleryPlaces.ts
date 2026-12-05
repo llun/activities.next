@@ -3,10 +3,15 @@ import type { GalleryMapPoint } from '@/lib/services/gallery/galleryEntities'
 export const UNNAMED_PLACE = 'Unnamed place'
 const MAX_PLACE_THUMBNAILS = 3
 
+export interface GalleryPlaceThumbnail {
+  url: string
+  point: GalleryMapPoint
+}
+
 export interface GalleryPlaceGroup {
   name: string
   count: number
-  thumbnails: string[]
+  thumbnails: GalleryPlaceThumbnail[]
   /** Distinct subject names seen at the place. */
   subjectCount: number
   /** ISO timestamp of the newest capture date at the place, if any is known. */
@@ -52,9 +57,11 @@ export const groupPointsByPlace = (
     if (
       point.thumbnailUrl &&
       group.thumbnails.length < MAX_PLACE_THUMBNAILS &&
-      !group.thumbnails.includes(point.thumbnailUrl)
+      !group.thumbnails.some(
+        (thumbnail) => thumbnail.url === point.thumbnailUrl
+      )
     ) {
-      group.thumbnails.push(point.thumbnailUrl)
+      group.thumbnails.push({ url: point.thumbnailUrl, point })
     }
     if (point.subjectName) group.subjects.add(point.subjectName)
     if (
