@@ -301,7 +301,8 @@ export const toGalleryMapPoint = (
     subjectName: row.subjectName,
     thumbnailUrl:
       row.statusId === null ? toUnpostedThumbnail(row) : row.thumbnailUrl,
-    takenAt: toTakenAtIso(row.takenAt)
+    takenAt: toTakenAtIso(row.takenAt),
+    ...(row.statusSensitive ? { statusSensitive: true } : {})
   }
 
   if (ctx.viewer === 'owner') {

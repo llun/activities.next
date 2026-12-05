@@ -442,6 +442,12 @@ describe('media reads', () => {
       const busyActor = actorIdOf('busy')
       const busyStatus = statusOf(busyActor, 'busy')
       await addActor(busyActor, null)
+      await seedStatus(db, {
+        id: busyStatus,
+        actorId: busyActor,
+        createdAt: 1,
+        to: [ACTIVITY_STREAM_PUBLIC]
+      })
       for (let index = 10; index < 36; index += 1) {
         await addAttachment({
           id: `${busyActor}/attachments/${index}`,
@@ -456,6 +462,106 @@ describe('media reads', () => {
       expect(attachments).toHaveLength(25)
       expect(attachments[0].id).toBe(`${busyActor}/attachments/35`)
       expect(attachments[24].id).toBe(`${busyActor}/attachments/11`)
+    })
+
+    it('reads statusSensitive and statusBlueskyLabels from the joined status', async () => {
+      const modActor = actorIdOf('mod-actor')
+      await addActor(modActor, null)
+      const sensitiveStatus = statusOf(modActor, 'sensitive')
+      const plainStatus = statusOf(modActor, 'plain')
+      const bskyStatus = statusOf(modActor, 'bsky')
+      const nonBskyWithLabelsStatus = statusOf(modActor, 'non-bsky-labels')
+
+      for (const id of [
+        sensitiveStatus,
+        plainStatus,
+        bskyStatus,
+        nonBskyWithLabelsStatus
+      ]) {
+        await seedStatus(db, {
+          id,
+          actorId: modActor,
+          createdAt: 1,
+          to: [ACTIVITY_STREAM_PUBLIC]
+        })
+      }
+
+      const rawLabels = JSON.stringify([{ src: 'moderation', val: 'nudity' }])
+      await db
+        .updateTable('statuses')
+        .set({ content: JSON.stringify({ text: 's', sensitive: true }) })
+        .where('id', '=', sensitiveStatus)
+        .execute()
+      await db
+        .updateTable('statuses')
+        .set({
+          network: 'bluesky',
+          blueskyLabels: rawLabels
+        })
+        .where('id', '=', bskyStatus)
+        .execute()
+      await db
+        .updateTable('statuses')
+        .set({
+          blueskyLabels: rawLabels
+        })
+        .where('id', '=', nonBskyWithLabelsStatus)
+        .execute()
+
+      await addAttachment({
+        id: `${modActor}/attachments/sensitive`,
+        actorId: modActor,
+        statusId: sensitiveStatus,
+        createdAt: 4000
+      })
+      await addAttachment({
+        id: `${modActor}/attachments/plain`,
+        actorId: modActor,
+        statusId: plainStatus,
+        createdAt: 3000
+      })
+      await addAttachment({
+        id: `${modActor}/attachments/bsky`,
+        actorId: modActor,
+        statusId: bskyStatus,
+        createdAt: 2000
+      })
+      await addAttachment({
+        id: `${modActor}/attachments/non-bsky`,
+        actorId: modActor,
+        statusId: nonBskyWithLabelsStatus,
+        createdAt: 1000
+      })
+
+      const attachments = await database.getAttachmentsForActor({
+        actorId: modActor
+      })
+      const byId = new Map(attachments.map((a) => [a.id, a]))
+
+      expect(
+        byId.get(`${modActor}/attachments/sensitive`)?.statusSensitive
+      ).toBe(true)
+      expect(
+        byId.get(`${modActor}/attachments/sensitive`)?.statusBlueskyLabels
+      ).toBeUndefined()
+
+      expect(byId.get(`${modActor}/attachments/plain`)?.statusSensitive).toBe(
+        false
+      )
+      expect(
+        byId.get(`${modActor}/attachments/plain`)?.statusBlueskyLabels
+      ).toBeUndefined()
+
+      expect(byId.get(`${modActor}/attachments/bsky`)?.statusSensitive).toBe(
+        false
+      )
+      expect(
+        byId.get(`${modActor}/attachments/bsky`)?.statusBlueskyLabels
+      ).toEqual([{ src: 'moderation', val: 'nudity' }])
+
+      expect(
+        byId.get(`${modActor}/attachments/non-bsky`)?.statusBlueskyLabels
+      ).toBeUndefined()
     })
   })
 

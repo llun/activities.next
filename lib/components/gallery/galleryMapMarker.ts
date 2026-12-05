@@ -22,6 +22,8 @@ export interface GalleryMarkerOptions {
   count: number
   /** Accessible name of the marker button. */
   label: string
+  /** Blur the marker thumbnail (covered media). */
+  blurred?: boolean
   onClick: () => void
 }
 
@@ -29,6 +31,7 @@ export const createGalleryMarkerElement = ({
   thumbnailUrl,
   count,
   label,
+  blurred = false,
   onClick
 }: GalleryMarkerOptions): HTMLElement => {
   const size = count > 1 ? CLUSTER_SIZE_PX : SINGLE_SIZE_PX
@@ -63,10 +66,23 @@ export const createGalleryMarkerElement = ({
     image.draggable = false
     image.style.width = '100%'
     image.style.height = '100%'
-    image.style.borderRadius = '9999px'
     image.style.objectFit = 'cover'
     image.style.display = 'block'
-    button.appendChild(image)
+    if (blurred) {
+      image.style.filter = 'blur(6px)'
+      image.style.transform = 'scale(1.25)'
+      const frame = document.createElement('span')
+      frame.style.display = 'block'
+      frame.style.width = '100%'
+      frame.style.height = '100%'
+      frame.style.borderRadius = '9999px'
+      frame.style.overflow = 'hidden'
+      frame.appendChild(image)
+      button.appendChild(frame)
+    } else {
+      image.style.borderRadius = '9999px'
+      button.appendChild(image)
+    }
   }
 
   if (count > 1) {

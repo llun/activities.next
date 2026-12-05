@@ -79,7 +79,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
   // +1 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 565.9 / 1738.7 KiB).
-  '/': { gzipBytes: kib(566), rawBytes: kib(1739) },
+  // +1 KiB gzip and +1 KiB raw for the post moderation fields on attachments
+  // and the shared moderation helper (measured 566.9 / 1739.2 KiB).
+  '/': { gzipBytes: kib(567), rawBytes: kib(1740) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -87,7 +89,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 509.1 / 1577.1 KiB).
   // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 514.8 / 1589.4 KiB).
-  '/[actor]': { gzipBytes: kib(515), rawBytes: kib(1590) },
+  // +1 KiB gzip for the post moderation fields on attachments and the shared
+  // moderation helper (measured 515.8 KiB).
+  '/[actor]': { gzipBytes: kib(516), rawBytes: kib(1590) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send

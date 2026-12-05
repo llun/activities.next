@@ -37,6 +37,7 @@ interface MemberData {
   // Position in `points`, which the server returns newest first; the lowest is
   // the newest member.
   order: number
+  blurred: boolean
 }
 interface ClusterAnnotation {
   coordinate: MapKitCoordinate
@@ -48,6 +49,8 @@ type ClusteringMap = MapKitMapSurface & {
 
 export interface GalleryMapKitProps {
   points: GalleryMapPoint[]
+  /** Whether a point's thumbnail should be blurred (covered media). */
+  isPointBlurred?: (point: GalleryMapPoint) => boolean
   /** A single photo's marker was tapped. */
   onPick: (mediaId: string) => void
   /**
@@ -67,6 +70,7 @@ export interface GalleryMapKitProps {
  */
 export const GalleryMapKit: FC<GalleryMapKitProps> = ({
   points,
+  isPointBlurred,
   onPick,
   onPickGroup,
   onUnavailable
@@ -77,15 +81,17 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
   const annotationsRef = useRef<MapKitAnnotation[]>([])
   const [isReady, setIsReady] = useState(false)
   const pointsRef = useRef(points)
+  const isPointBlurredRef = useRef(isPointBlurred)
   const onPickRef = useRef(onPick)
   const onPickGroupRef = useRef(onPickGroup)
   const onUnavailableRef = useRef(onUnavailable)
   useEffect(() => {
     pointsRef.current = points
+    isPointBlurredRef.current = isPointBlurred
     onPickRef.current = onPick
     onPickGroupRef.current = onPickGroup
     onUnavailableRef.current = onUnavailable
-  }, [points, onPick, onPickGroup, onUnavailable])
+  }, [points, isPointBlurred, onPick, onPickGroup, onUnavailable])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -125,6 +131,7 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
                   thumbnailUrl: representative?.data?.thumbnailUrl ?? null,
                   count: members.length,
                   label: `${members.length} photos and videos close together, zoom in`,
+                  blurred: Boolean(representative?.data?.blurred),
                   onClick: () => {
                     const { span } = map.region
                     if (
@@ -197,6 +204,7 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
       map.removeAnnotation(annotation)
     }
     annotationsRef.current = pointsRef.current.map((point, order) => {
+      const blurred = Boolean(isPointBlurredRef.current?.(point))
       const annotation = new mapkit.Annotation(
         new mapkit.Coordinate(point.latitude, point.longitude),
         () =>
@@ -206,6 +214,7 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
             label: point.subjectName
               ? `${point.subjectName}, open details`
               : 'Photo or video, open details',
+            blurred,
             onClick: () => onPickRef.current(point.mediaId)
           }),
         {
@@ -214,7 +223,8 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
           data: {
             mediaId: point.mediaId,
             thumbnailUrl: point.thumbnailUrl,
-            order
+            order,
+            blurred
           } satisfies MemberData
         }
       )
@@ -235,7 +245,7 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
       )
       map.region = region
     }
-  }, [isReady, points])
+  }, [isReady, points, isPointBlurred])
 
   return (
     <>

@@ -37,6 +37,7 @@ import {
   updateAttachmentPlayback,
   updateMedia
 } from '@/lib/database/domains/media/writes'
+import { storedPostModerationInputs } from '@/lib/database/domains/status/storedModeration'
 import type { Db } from '@/lib/database/kysely'
 import { getCounterValue } from '@/lib/database/kysely/counter'
 import type { Attachments } from '@/lib/database/kysely/db'
@@ -214,19 +215,38 @@ export const getAttachmentsForActor = async (
   const limitValue = pagingInteger(limit)
   const rows = await db
     .selectFrom('attachments')
-    .selectAll()
-    .where('actorId', '=', actorId)
+    .innerJoin('statuses', 'statuses.id', 'attachments.statusId')
+    .selectAll('attachments')
+    .select([
+      'statuses.content as statusContent',
+      'statuses.network as statusNetwork',
+      'statuses.blueskyLabels as statusBlueskyLabelsRaw'
+    ])
+    .where('attachments.actorId', '=', actorId)
     .$if(visibleStatusIds !== null, (qb) =>
       qb.where('attachments.statusId', 'in', visibleStatusIds!)
     )
     .$if(Boolean(maxCreatedAt), (qb) =>
-      qb.where('createdAt', '<', timestampValue(maxCreatedAt!))
+      qb.where('attachments.createdAt', '<', timestampValue(maxCreatedAt!))
     )
-    .orderBy('createdAt', 'desc')
-    .orderBy('id', 'desc')
+    .orderBy('attachments.createdAt', 'desc')
+    .orderBy('attachments.id', 'desc')
     .$if(limitValue !== null, (qb) => qb.limit(limitValue!))
     .execute()
-  return toAttachments(rows)
+  return rows.flatMap((row) => {
+    const attachment = toAttachment(row)
+    if (!attachment) return []
+    return [
+      {
+        ...attachment,
+        ...storedPostModerationInputs({
+          content: row.statusContent,
+          network: row.statusNetwork,
+          blueskyLabels: row.statusBlueskyLabelsRaw
+        })
+      }
+    ]
+  })
 }
 
 export const getMediasWithStatusForAccount = async (

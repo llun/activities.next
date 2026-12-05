@@ -11,7 +11,12 @@ import {
 } from '@testing-library/react'
 
 import { buildGalleryItem } from '@/lib/components/gallery/__fixtures__/galleryItems'
+import {
+  PostModerationContext,
+  type PostModerationContextValue
+} from '@/lib/components/preferences/PostModerationContext'
 import type { Attachment } from '@/lib/types/domain/attachment'
+import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 
 import { GalleryGrid } from './GalleryGrid'
 import { GALLERY_GRID_CLASSES } from './galleryGridClasses'
@@ -992,6 +997,169 @@ describe('GalleryGrid', () => {
         expect(viewerTile).not.toHaveClass('focus-visible:outline-foreground')
         expect(viewerTile).not.toHaveClass('focus-visible:outline-offset-2')
       })
+    })
+  })
+
+  describe('per-viewer media moderation', () => {
+    const moderationValue = (
+      overrides: Partial<PostModerationContextValue> = {}
+    ): PostModerationContextValue => ({
+      signedIn: true,
+      ownActorIds: [],
+      labelPrefs: DEFAULT_BLUESKY_LABEL_PREFS,
+      mediaDisplay: 'default',
+      setMediaDisplay: () => {},
+      ...overrides
+    })
+
+    it('covers a sensitive tile, reveals on first click, opens viewer on second, and filters viewer items', () => {
+      const sensitiveItem = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          mediaType: 'video/mp4',
+          statusSensitive: true
+        }
+      })
+      const normalItem = buildGalleryItem('2')
+
+      render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <GalleryGrid items={[sensitiveItem, normalItem]} />
+        </PostModerationContext.Provider>
+      )
+
+      const coverButton = screen.getByRole('button', {
+        name: 'Show media: Sensitive media'
+      })
+      expect(coverButton).toHaveAttribute(
+        'title',
+        'Sensitive media · Marked sensitive by the author'
+      )
+      expect(screen.getByText('Sensitive media')).toBeInTheDocument()
+      expect(screen.queryByTestId('video-marker')).not.toBeInTheDocument()
+
+      // Clicking the uncovered tile opens viewer with only visible item '2' at index 0.
+      fireEvent.click(screen.getByRole('button', { name: 'Open media 2' }))
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent('2')
+      expect(screen.getByTestId('modal-selection')).toHaveTextContent('0')
+      fireEvent.click(screen.getByRole('button', { name: 'Close viewer' }))
+
+      // First click on covered tile reveals it without opening viewer.
+      fireEvent.click(coverButton)
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('video-marker')).toBeInTheDocument()
+
+      // Second click opens viewer with both items and selects index 0.
+      fireEvent.click(screen.getByRole('button', { name: 'Open video 1' }))
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent('1,2')
+      expect(screen.getByTestId('modal-selection')).toHaveTextContent('0')
+    })
+
+    it('maps onEdit index through the filtered visible list', () => {
+      const covered = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          statusSensitive: true
+        }
+      })
+      const visible = buildGalleryItem('2')
+
+      render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <GalleryGrid
+            items={[covered, visible]}
+            albumsOwnerId="https://activities.local/users/other"
+          />
+        </PostModerationContext.Provider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open media 2' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      expect(editorProps.current?.initialMediaId).toBe('2')
+    })
+
+    it('never covers the viewer’s own media', () => {
+      const sensitiveItem = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          statusSensitive: true
+        }
+      })
+
+      render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            ownActorIds: [sensitiveItem.attachment.actorId],
+            mediaDisplay: 'hide_all'
+          })}
+        >
+          <GalleryGrid items={[sensitiveItem]} />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Open media 1' })
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+    })
+
+    it('closes the viewer cleanly when moderation covers the open item', () => {
+      const first = buildGalleryItem('1')
+      const second = buildGalleryItem('2')
+
+      const { rerender } = render(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'default' })}
+        >
+          <GalleryGrid items={[first, second]} />
+        </PostModerationContext.Provider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open media 2' }))
+      expect(
+        screen.getByRole('dialog', { name: 'Media viewer' })
+      ).toBeInTheDocument()
+
+      rerender(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'hide_all' })}
+        >
+          <GalleryGrid items={[first, second]} />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('leaves out items hidden by a Bluesky hide label decision', () => {
+      const hidden = buildGalleryItem('1', {
+        attachment: {
+          ...buildGalleryItem('1').attachment,
+          statusBlueskyLabels: [{ src: 'moderation', val: 'porn' }]
+        }
+      })
+      const visible = buildGalleryItem('2')
+
+      render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            labelPrefs: {
+              ...DEFAULT_BLUESKY_LABEL_PREFS,
+              adultContentEnabled: false
+            }
+          })}
+        >
+          <GalleryGrid items={[hidden, visible]} />
+        </PostModerationContext.Provider>
+      )
+
+      expect(screen.getAllByRole('button')).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Open media 1' }))
+      expect(screen.getByTestId('modal-ids')).toHaveTextContent('2')
     })
   })
 })

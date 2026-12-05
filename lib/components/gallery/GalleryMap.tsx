@@ -1,7 +1,7 @@
 'use client'
 
 import { Lock, MapPin, X } from 'lucide-react'
-import { FC, useEffect, useMemo, useRef, useState } from 'react'
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { GalleryMapKit } from '@/lib/components/gallery/GalleryMapKit'
 import { GalleryPlacesList } from '@/lib/components/gallery/GalleryPlacesList'
@@ -9,6 +9,8 @@ import { formatGalleryDate } from '@/lib/components/gallery/galleryCategories'
 import { createGalleryMarkerElement } from '@/lib/components/gallery/galleryMapMarker'
 import { getPointBounds } from '@/lib/components/gallery/galleryPlaces'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
+import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
+import { moderationFor } from '@/lib/components/preferences/useAttachmentModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
@@ -144,6 +146,7 @@ const readClusterMembers = (
 interface GalleryGlMapProps {
   points: GalleryMapPoint[]
   mapProvider: Exclude<PublicMapProvider, { type: 'apple' }>
+  isPointBlurred: (point: GalleryMapPoint) => boolean
   onPick: (mediaId: string) => void
   onPickGroup: (mediaIds: string[], total?: number) => void
   onUnavailable: (reason: FallbackReason) => void
@@ -152,6 +155,7 @@ interface GalleryGlMapProps {
 const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
   points,
   mapProvider,
+  isPointBlurred,
   onPick,
   onPickGroup,
   onUnavailable
@@ -159,9 +163,12 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<GalleryGlMap | null>(null)
   const clearMarkersRef = useRef<() => void>(() => {})
+  const renderMarkersRef = useRef<() => void>(() => {})
   // The points the source currently holds, so the data effect skips a no-op.
   const appliedPointsRef = useRef<GalleryMapPoint[] | null>(null)
+  const appliedBlurRef = useRef(isPointBlurred)
   const pointsRef = useRef(points)
+  const isPointBlurredRef = useRef(isPointBlurred)
   const onPickRef = useRef(onPick)
   const onPickGroupRef = useRef(onPickGroup)
   const onUnavailableRef = useRef(onUnavailable)
@@ -169,10 +176,11 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
 
   useEffect(() => {
     pointsRef.current = points
+    isPointBlurredRef.current = isPointBlurred
     onPickRef.current = onPick
     onPickGroupRef.current = onPickGroup
     onUnavailableRef.current = onUnavailable
-  }, [points, onPick, onPickGroup, onUnavailable])
+  }, [points, isPointBlurred, onPick, onPickGroup, onUnavailable])
 
   // Keyed on the descriptor's fields, not its identity, so an inline prop
   // literal doesn't tear the map down on every parent render.
@@ -261,6 +269,7 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
                 : point.subjectName
                   ? `${point.subjectName}, open details`
                   : 'Photo or video, open details',
+              blurred: isPointBlurredRef.current(point),
               onClick: () => {
                 if (!isCluster) {
                   onPickRef.current(point.mediaId)
@@ -302,6 +311,7 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
             }
           }
         }
+        renderMarkersRef.current = renderMarkers
 
         map.on('load', () => {
           if (cancelled) return
@@ -309,6 +319,7 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
           try {
             map.resize()
             appliedPointsRef.current = pointsRef.current
+            appliedBlurRef.current = isPointBlurredRef.current
             map.addSource(SOURCE_ID, {
               type: 'geojson',
               data: buildFeatureCollection(pointsRef.current),
@@ -352,6 +363,7 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
       cancelled = true
       if (loadWatchdog) clearTimeout(loadWatchdog)
       resizeObserver?.disconnect()
+      renderMarkersRef.current = () => {}
       clearMarkers()
       mapRef.current?.remove()
       mapRef.current = null
@@ -378,6 +390,21 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
     }
   }, [isLoaded, points])
 
+  // Redraw cached DOM markers when per-viewer blur decisions change.
+  useEffect(() => {
+    if (
+      !isLoaded ||
+      !mapRef.current ||
+      appliedBlurRef.current === isPointBlurred
+    ) {
+      return
+    }
+    appliedBlurRef.current = isPointBlurred
+    isPointBlurredRef.current = isPointBlurred
+    clearMarkersRef.current()
+    renderMarkersRef.current()
+  }, [isLoaded, isPointBlurred])
+
   return (
     <>
       <div ref={containerRef} className="h-full w-full" />
@@ -393,6 +420,7 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
 
 interface SelectionCardProps {
   point: GalleryMapPoint
+  blurred?: boolean
   onClose: () => void
   onOpen?: (mediaId: string) => void
 }
@@ -422,7 +450,12 @@ const CloseButton: FC<{ label: string; onClose: () => void }> = ({
   </Button>
 )
 
-const SelectionCard: FC<SelectionCardProps> = ({ point, onClose, onOpen }) => {
+const SelectionCard: FC<SelectionCardProps> = ({
+  point,
+  blurred = false,
+  onClose,
+  onOpen
+}) => {
   const meta = describePoint(point)
   return (
     <div
@@ -431,11 +464,16 @@ const SelectionCard: FC<SelectionCardProps> = ({ point, onClose, onOpen }) => {
       className={cn(CARD_CLASS, 'flex items-center gap-3 p-2')}
     >
       {point.thumbnailUrl ? (
-        <img
-          src={point.thumbnailUrl}
-          alt=""
-          className="size-14 shrink-0 rounded-none object-cover"
-        />
+        <span className="size-14 shrink-0 overflow-hidden rounded-none">
+          <img
+            src={point.thumbnailUrl}
+            alt=""
+            className={cn(
+              'size-full object-cover',
+              blurred && 'scale-110 blur-md'
+            )}
+          />
+        </span>
       ) : null}
       <div className="min-w-0 flex-1 text-sm">
         <p className="truncate font-medium">
@@ -471,6 +509,7 @@ interface SelectionListCardProps {
   points: GalleryMapPoint[]
   /** The cluster's full size, when it is larger than the members listed. */
   total?: number
+  isPointBlurred: (point: GalleryMapPoint) => boolean
   onClose: () => void
   onOpen?: (mediaId: string) => void
   onFocusPoint: (mediaId: string) => void
@@ -484,6 +523,7 @@ interface SelectionListCardProps {
 const SelectionListCard: FC<SelectionListCardProps> = ({
   points,
   total,
+  isPointBlurred,
   onClose,
   onOpen,
   onFocusPoint
@@ -510,11 +550,16 @@ const SelectionListCard: FC<SelectionListCardProps> = ({
               }
             >
               {point.thumbnailUrl ? (
-                <img
-                  src={point.thumbnailUrl}
-                  alt=""
-                  className="size-10 shrink-0 rounded-none object-cover"
-                />
+                <span className="size-10 shrink-0 overflow-hidden rounded-none">
+                  <img
+                    src={point.thumbnailUrl}
+                    alt=""
+                    className={cn(
+                      'size-full object-cover',
+                      isPointBlurred(point) && 'scale-110 blur-md'
+                    )}
+                  />
+                </span>
               ) : null}
               <span className="min-w-0">
                 <span className="block truncate">
@@ -542,6 +587,8 @@ export interface GalleryMapProps {
   points: GalleryMapPoint[]
   /** Which map backend renders the map (Mapbox, keyless OSM, or Apple). */
   mapProvider: PublicMapProvider
+  /** The gallery owner's actor id, so the viewer's own gallery is never covered. */
+  ownerActorId?: string
   /**
    * The viewer asked to open a point's photo from its card. A marker tap only
    * shows the card; this is the card's "Open photo" action, so the caller
@@ -561,8 +608,24 @@ export interface GalleryMapProps {
 export const GalleryMap: FC<GalleryMapProps> = ({
   points,
   mapProvider,
+  ownerActorId,
   onSelect
 }) => {
+  const moderationContext = usePostModerationContext()
+  const isPointCovered = useCallback(
+    (point: GalleryMapPoint) => {
+      const moderation = moderationFor(
+        {
+          actorId: ownerActorId ?? '',
+          sensitive: point.statusSensitive ?? false,
+          blueskyLabels: undefined
+        },
+        moderationContext
+      )
+      return Boolean(moderation.hidden || moderation.mediaCover)
+    },
+    [ownerActorId, moderationContext]
+  )
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [selectedTotal, setSelectedTotal] = useState<number | undefined>()
   const [fallbackReason, setFallbackReason] = useState<FallbackReason | null>(
@@ -628,6 +691,7 @@ export const GalleryMap: FC<GalleryMapProps> = ({
           {mapProvider.type === 'apple' ? (
             <GalleryMapKit
               points={points}
+              isPointBlurred={isPointCovered}
               onPick={pickOne}
               onPickGroup={pickGroup}
               onUnavailable={() => setFallbackReason('render-failed')}
@@ -636,6 +700,7 @@ export const GalleryMap: FC<GalleryMapProps> = ({
             <GalleryGlMapSurface
               points={points}
               mapProvider={mapProvider}
+              isPointBlurred={isPointCovered}
               onPick={pickOne}
               onPickGroup={pickGroup}
               onUnavailable={setFallbackReason}
@@ -644,6 +709,7 @@ export const GalleryMap: FC<GalleryMapProps> = ({
           {selectedPoints.length === 1 ? (
             <SelectionCard
               point={selectedPoints[0]}
+              blurred={isPointCovered(selectedPoints[0])}
               onClose={() => setSelectedIds([])}
               onOpen={onSelect}
             />
@@ -651,6 +717,7 @@ export const GalleryMap: FC<GalleryMapProps> = ({
             <SelectionListCard
               points={selectedPoints}
               total={selectedTotal}
+              isPointBlurred={isPointCovered}
               onClose={() => setSelectedIds([])}
               onOpen={onSelect}
               onFocusPoint={pickOne}
@@ -664,7 +731,11 @@ export const GalleryMap: FC<GalleryMapProps> = ({
         </div>
       )}
 
-      <GalleryPlacesList points={points} onOpen={onSelect} />
+      <GalleryPlacesList
+        points={points}
+        isPointBlurred={isPointCovered}
+        onOpen={onSelect}
+      />
     </div>
   )
 }

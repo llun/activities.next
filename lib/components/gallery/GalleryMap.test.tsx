@@ -12,7 +12,13 @@ import {
 } from '@testing-library/react'
 
 import { createMapKitTestDouble } from '@/lib/components/fitness/mapkitTestDouble'
+import { createGalleryMarkerElement } from '@/lib/components/gallery/galleryMapMarker'
+import {
+  PostModerationContext,
+  type PostModerationContextValue
+} from '@/lib/components/preferences/PostModerationContext'
 import type { GalleryMapPoint } from '@/lib/services/gallery/galleryEntities'
+import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 import { loadMapKitModule } from '@/lib/utils/mapkit'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
@@ -659,6 +665,194 @@ describe('GalleryMap', () => {
       expect(
         screen.getByRole('heading', { name: 'Places' })
       ).toBeInTheDocument()
+    })
+  })
+
+  describe('per-viewer media moderation', () => {
+    const ownerActorId = 'https://activities.local/users/owner'
+    const moderationValue = (
+      overrides: Partial<PostModerationContextValue> = {}
+    ): PostModerationContextValue => ({
+      signedIn: true,
+      ownActorIds: [],
+      labelPrefs: DEFAULT_BLUESKY_LABEL_PREFS,
+      mediaDisplay: 'default',
+      setMediaDisplay: () => {},
+      ...overrides
+    })
+
+    it('applies a CSS blur filter in createGalleryMarkerElement when blurred is true', () => {
+      const blurredEl = createGalleryMarkerElement({
+        thumbnailUrl: 'https://cdn.example/thumb.jpg',
+        count: 1,
+        label: 'Blurred',
+        blurred: true,
+        onClick: () => {}
+      })
+      const blurredImg = blurredEl.querySelector('img')
+      expect(blurredImg?.style.filter).toContain('blur')
+
+      const plainEl = createGalleryMarkerElement({
+        thumbnailUrl: 'https://cdn.example/thumb.jpg',
+        count: 1,
+        label: 'Plain',
+        onClick: () => {}
+      })
+      const plainImg = plainEl.querySelector('img')
+      expect(plainImg?.style.filter).toBe('')
+    })
+
+    it('blurs covered point marker and SelectionCard thumbnails for visitors, and does not blur own gallery', async () => {
+      const double = createMapKitTestDouble()
+      vi.mocked(loadMapKitModule).mockResolvedValue(double.mapkit as never)
+      const sensitivePoint = makePoint(0, { statusSensitive: true })
+      const plainPoint = makePoint(1, { statusSensitive: false })
+
+      const { unmount } = render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <GalleryMap
+            points={[sensitivePoint, plainPoint]}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'apple' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      await waitFor(() => expect(double.annotations).toHaveLength(2))
+      expect(
+        double.annotations[0].element?.querySelector('img')?.style.filter
+      ).toContain('blur')
+      expect(
+        double.annotations[1].element?.querySelector('img')?.style.filter
+      ).toBe('')
+
+      fireEvent.click(
+        double.annotations[0].element!.querySelector('button') as HTMLElement
+      )
+      const card = screen.getByRole('group', { name: 'Selected photo' })
+      expect(card.querySelector('img')).toHaveClass('blur-md', 'scale-110')
+      expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+      unmount()
+
+      // Own gallery is never blurred.
+      const ownDouble = createMapKitTestDouble()
+      vi.mocked(loadMapKitModule).mockResolvedValue(ownDouble.mapkit as never)
+      render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            ownActorIds: [ownerActorId],
+            mediaDisplay: 'hide_all'
+          })}
+        >
+          <GalleryMap
+            points={[sensitivePoint]}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'apple' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      await waitFor(() => expect(ownDouble.annotations).toHaveLength(1))
+      expect(
+        ownDouble.annotations[0].element?.querySelector('img')?.style.filter
+      ).toBe('')
+      fireEvent.click(
+        ownDouble.annotations[0].element!.querySelector('button') as HTMLElement
+      )
+      const ownCard = screen.getByRole('group', { name: 'Selected photo' })
+      expect(ownCard.querySelector('img')).not.toHaveClass('blur-md')
+    })
+
+    it('blurs covered thumbnails in GalleryPlacesList and leaves own gallery unblurred', () => {
+      const fake = createFakeGl()
+      vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
+      const sensitivePoint = makePoint(0, { statusSensitive: true })
+      const plainPoint = makePoint(1, { statusSensitive: false })
+
+      const { rerender } = render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <GalleryMap
+            points={[sensitivePoint, plainPoint]}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'osm' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      const places = screen.getByRole('heading', { name: 'Places' })
+        .parentElement as HTMLElement
+      const imgs = places.querySelectorAll('img')
+      expect(imgs).toHaveLength(2)
+      expect(imgs[0]).toHaveClass('blur-md', 'scale-110')
+      expect(imgs[1]).not.toHaveClass('blur-md')
+
+      rerender(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            ownActorIds: [ownerActorId],
+            mediaDisplay: 'hide_all'
+          })}
+        >
+          <GalleryMap
+            points={[sensitivePoint, plainPoint]}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'osm' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      const ownImgs = places.querySelectorAll('img')
+      expect(ownImgs[0]).not.toHaveClass('blur-md')
+      expect(ownImgs[1]).not.toHaveClass('blur-md')
+    })
+
+    it('clears and redraws GL markers when per-viewer blur settings change for the same points', async () => {
+      const points = [makePoint(0, { statusSensitive: false })]
+      const fake = createFakeGl([
+        {
+          properties: { idx: 0 },
+          geometry: { coordinates: [points[0].longitude, points[0].latitude] }
+        }
+      ])
+      vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
+
+      const { rerender } = render(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'default' })}
+        >
+          <GalleryMap
+            points={points}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'osm' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      await waitFor(() => expect(fake.map.addSource).toHaveBeenCalled())
+      act(() => fake.handlers.render?.())
+      expect(fake.markers).toHaveLength(1)
+      expect(fake.markers[0].element.querySelector('img')?.style.filter).toBe(
+        ''
+      )
+
+      // Rerender with the exact same `points` array, now covered by hide_all.
+      rerender(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'hide_all' })}
+        >
+          <GalleryMap
+            points={points}
+            ownerActorId={ownerActorId}
+            mapProvider={{ type: 'osm' }}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(fake.markers[0].remove).toHaveBeenCalled()
+      expect(fake.markers).toHaveLength(2)
+      expect(
+        fake.markers[1].element.querySelector('img')?.style.filter
+      ).toContain('blur')
     })
   })
 })

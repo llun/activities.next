@@ -3,6 +3,8 @@
 import { FC } from 'react'
 
 import { Media } from '@/lib/components/posts/media'
+import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
+import { useAttachmentModeration } from '@/lib/components/preferences/useAttachmentModeration'
 import type { GalleryItemEntity } from '@/lib/services/gallery/galleryEntities'
 import { cn } from '@/lib/utils'
 
@@ -29,20 +31,36 @@ export const GalleryAlbumThumb: FC<Props> = ({
   loading = 'lazy',
   quality = 'thumbnail',
   revealImmediately
-}) => (
-  <Media
-    attachment={
-      item.attachment.thumbnailUrl &&
-      !(quality === 'full' && FULL_SIZE_TYPES.test(item.attachment.mediaType))
-        ? {
-            ...item.attachment,
-            mediaType: 'image/jpeg',
-            url: item.attachment.thumbnailUrl
-          }
-        : item.attachment
-    }
-    loading={loading}
-    revealImmediately={revealImmediately}
-    className={cn('h-full w-full object-cover', className)}
-  />
-)
+}) => {
+  const getAttachmentModeration = useAttachmentModeration()
+  const moderation = getAttachmentModeration(item.attachment)
+  if (moderation.hidden || moderation.mediaCover) {
+    return (
+      <span
+        className={cn(
+          'relative block h-full w-full overflow-hidden',
+          className
+        )}
+      >
+        <MediaCoverTile attachment={item.attachment} />
+      </span>
+    )
+  }
+  return (
+    <Media
+      attachment={
+        item.attachment.thumbnailUrl &&
+        !(quality === 'full' && FULL_SIZE_TYPES.test(item.attachment.mediaType))
+          ? {
+              ...item.attachment,
+              mediaType: 'image/jpeg',
+              url: item.attachment.thumbnailUrl
+            }
+          : item.attachment
+      }
+      loading={loading}
+      revealImmediately={revealImmediately}
+      className={cn('h-full w-full object-cover', className)}
+    />
+  )
+}

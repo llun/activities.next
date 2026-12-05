@@ -9,6 +9,8 @@ import { GALLERY_GRID_CLASSES } from '@/lib/components/gallery/galleryGridClasse
 import { useRovingGridFocus } from '@/lib/components/gallery/useRovingGridFocus'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { Media } from '@/lib/components/posts/media'
+import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
+import { useAttachmentModeration } from '@/lib/components/preferences/useAttachmentModeration'
 import type { GalleryItemEntity } from '@/lib/services/gallery/galleryEntities'
 import { cn } from '@/lib/utils'
 
@@ -146,7 +148,9 @@ export const GalleryGrid: FC<Props> = ({
   showHiddenBadge = true,
   className
 }) => {
-  const [modalIndex, setModalIndex] = useState<number | null>(null)
+  const getAttachmentModeration = useAttachmentModeration()
+  const [modalMediaId, setModalMediaId] = useState<string | null>(null)
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
   // The photo Edit details is open on, by media id.
   const [editingId, setEditingId] = useState<string | null>(null)
   // Tiles as the owner's edits left them. Tied to the `items` they were made
@@ -158,10 +162,11 @@ export const GalleryGrid: FC<Props> = ({
   const editedById = edits.base === items ? edits.byId : EMPTY_EDITS
   const shownItems = useMemo(
     () =>
-      Object.keys(editedById).length === 0
+      (Object.keys(editedById).length === 0
         ? items
-        : items.map((item) => editedById[item.mediaId] ?? item),
-    [items, editedById]
+        : items.map((item) => editedById[item.mediaId] ?? item)
+      ).filter((item) => !getAttachmentModeration(item.attachment).hidden),
+    [items, editedById, getAttachmentModeration]
   )
   const editingItems = useMemo(
     () =>
@@ -185,6 +190,28 @@ export const GalleryGrid: FC<Props> = ({
     },
     [items]
   )
+  // A new array resets the viewer's open overlay and details cache, so it only
+  // changes when the visible items do.
+  const visibleItems = useMemo(
+    () =>
+      shownItems.filter(
+        (item) =>
+          !getAttachmentModeration(item.attachment).mediaCover ||
+          revealed.has(item.mediaId)
+      ),
+    [shownItems, getAttachmentModeration, revealed]
+  )
+  const attachments = useMemo(
+    () => visibleItems.map((item) => item.attachment),
+    [visibleItems]
+  )
+  const visibleIndexById = useMemo(
+    () => new Map(visibleItems.map((item, idx) => [item.mediaId, idx])),
+    [visibleItems]
+  )
+  const modalIndex =
+    modalMediaId === null ? null : (visibleIndexById.get(modalMediaId) ?? null)
+
   const changedAlbums = useRef(new Set<string>())
   // Read when a write settles, which can be after the viewer closed (and so
   // after the render this callback was made in).
@@ -192,28 +219,32 @@ export const GalleryGrid: FC<Props> = ({
   viewerOpen.current = modalIndex !== null
   const albumsChangedRef = useRef(onAlbumsChanged)
   albumsChangedRef.current = onAlbumsChanged
-  // A new array resets the viewer's open overlay and details cache, so it only
-  // changes when the items do.
-  const attachments = useMemo(
-    () => shownItems.map((item) => item.attachment),
-    [shownItems]
-  )
 
+  const shownGroups = useMemo(
+    () =>
+      groups?.map((group) => ({
+        ...group,
+        items: group.items
+          .map((item) => editedById[item.mediaId] ?? item)
+          .filter((item) => !getAttachmentModeration(item.attachment).hidden)
+      })),
+    [groups, editedById, getAttachmentModeration]
+  )
   const groupSizes = useMemo(
-    () => groups?.map((group) => group.items.length),
-    [groups]
+    () => shownGroups?.map((group) => group.items.length),
+    [shownGroups]
   )
   // One roving tab stop for the grid while tiles toggle (Select mode).
   const roving = useRovingGridFocus({
     enabled: Boolean(selection),
-    count: items.length,
+    count: shownItems.length,
     groupSizes
   })
-  // The flat tile index across groups: the position in `items`, which a
+  // The flat tile index across groups: the position in `shownItems`, which a
   // grouped host passes as the groups' items flattened in order.
   const indexById = useMemo(
-    () => new Map(items.map((item, index) => [item.mediaId, index])),
-    [items]
+    () => new Map(shownItems.map((item, index) => [item.mediaId, index])),
+    [shownItems]
   )
 
   const renderTile = (item: GalleryItemEntity, index: number) => {
@@ -228,6 +259,9 @@ export const GalleryGrid: FC<Props> = ({
     const isSelected = selection?.selected.has(item.mediaId) ?? false
     const isAnchor = selection?.anchorId === item.mediaId
     const isPriorityTile = prioritizeFirst && index === 0 && !isVideo(item)
+    const mediaCover = getAttachmentModeration(item.attachment).mediaCover
+    const activeCover =
+      mediaCover && !revealed.has(item.mediaId) ? mediaCover : null
     return (
       <li key={item.mediaId} className="min-w-0">
         <button
@@ -248,11 +282,21 @@ export const GalleryGrid: FC<Props> = ({
             groups &&
               'max-md:scroll-mt-[calc(56px+env(safe-area-inset-top,0px)+var(--status-strip-h,0px)+3rem)] max-sm:scroll-mt-[calc(56px+env(safe-area-inset-top,0px)+var(--status-strip-h,0px)+5rem)] md:scroll-mt-[calc(79px+var(--status-strip-h,0px)+3rem)]'
           )}
-          onClick={(event) =>
-            selection
-              ? selection.onToggle(item, { shiftKey: event.shiftKey })
-              : setModalIndex(index)
-          }
+          onClick={(event) => {
+            if (selection) {
+              selection.onToggle(item, { shiftKey: event.shiftKey })
+              return
+            }
+            if (activeCover) {
+              setRevealed((current) => {
+                const next = new Set(current)
+                next.add(item.mediaId)
+                return next
+              })
+              return
+            }
+            setModalMediaId(item.mediaId)
+          }}
           onKeyDown={
             selection
               ? (event) => {
@@ -279,34 +323,51 @@ export const GalleryGrid: FC<Props> = ({
           tabIndex={roving.getTabIndex(index)}
           data-grid-index={selection ? index : undefined}
           onFocus={selection ? () => roving.onFocusTile(index) : undefined}
-          aria-label={itemLabel(
-            item,
-            index,
-            selection ? 'Select' : 'Open',
-            Boolean(groups)
-          )}
+          aria-label={
+            !selection && activeCover
+              ? `Show media: ${activeCover.label}`
+              : itemLabel(
+                  item,
+                  index,
+                  selection ? 'Select' : 'Open',
+                  Boolean(groups)
+                )
+          }
+          title={
+            !selection && activeCover
+              ? `${activeCover.label} · ${activeCover.detail}`
+              : undefined
+          }
           aria-pressed={selection ? isSelected : undefined}
         >
-          <Media
-            attachment={
-              item.attachment.thumbnailUrl
-                ? {
-                    ...item.attachment,
-                    mediaType: 'image/jpeg',
-                    url: item.attachment.thumbnailUrl
-                  }
-                : item.attachment
-            }
-            loading={isPriorityTile ? 'eager' : 'lazy'}
-            revealImmediately={isPriorityTile}
-            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-          />
+          {activeCover ? (
+            <MediaCoverTile
+              attachment={item.attachment}
+              label={activeCover.label}
+            />
+          ) : (
+            <Media
+              attachment={
+                item.attachment.thumbnailUrl
+                  ? {
+                      ...item.attachment,
+                      mediaType: 'image/jpeg',
+                      url: item.attachment.thumbnailUrl
+                    }
+                  : item.attachment
+              }
+              loading={isPriorityTile ? 'eager' : 'lazy'}
+              revealImmediately={isPriorityTile}
+              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+            />
+          )}
           {/* Quiet round icon badges, top-right, side by side. The titles are
               decoration: the tile's accessible name speaks the state. The
               wrapper (a span: buttons take phrasing content only) renders
               only when a badge shows. */}
-          {(showHiddenBadge && item.inGallery === false) ||
-          item.posted === false ? (
+          {!activeCover &&
+          ((showHiddenBadge && item.inGallery === false) ||
+            item.posted === false) ? (
             <span
               aria-hidden="true"
               className="absolute top-1.5 right-1.5 flex gap-1"
@@ -343,7 +404,7 @@ export const GalleryGrid: FC<Props> = ({
               {isSelected ? <Check className="size-3.5" /> : null}
             </span>
           ) : null}
-          {isVideo(item) ? (
+          {!activeCover && isVideo(item) ? (
             <span
               data-testid="video-marker"
               className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center rounded-sm bg-black/60 p-1 text-white"
@@ -364,17 +425,14 @@ export const GalleryGrid: FC<Props> = ({
 
   return (
     <>
-      {groups ? (
+      {shownGroups ? (
         <div onKeyDown={roving.onKeyDown}>
-          {groups.map((group) => (
+          {shownGroups.map((group) => (
             <section key={group.key}>
               {group.header}
               <ul className={cn(GALLERY_GRID_CLASSES, className)} data-grid>
                 {group.items.map((item) =>
-                  renderTile(
-                    editedById[item.mediaId] ?? item,
-                    indexById.get(item.mediaId) ?? 0
-                  )
+                  renderTile(item, indexById.get(item.mediaId) ?? 0)
                 )}
               </ul>
             </section>
@@ -396,7 +454,7 @@ export const GalleryGrid: FC<Props> = ({
         albumsOwnerId={albumsOwnerId}
         onEdit={
           albumsOwnerId
-            ? (index) => setEditingId(shownItems[index]?.mediaId ?? null)
+            ? (index) => setEditingId(visibleItems[index]?.mediaId ?? null)
             : undefined
         }
         onAlbumsChange={(albumId) => {
@@ -408,7 +466,7 @@ export const GalleryGrid: FC<Props> = ({
         }}
         onClosed={() => {
           viewerOpen.current = false
-          setModalIndex(null)
+          setModalMediaId(null)
           onViewerClosed?.()
           if (changedAlbums.current.size === 0) return
           const changed = [...changedAlbums.current]
@@ -429,7 +487,7 @@ export const GalleryGrid: FC<Props> = ({
           onDeleted={
             onItemsDeleted
               ? (ids) => {
-                  setModalIndex(null)
+                  setModalMediaId(null)
                   onItemsDeleted(ids)
                 }
               : undefined

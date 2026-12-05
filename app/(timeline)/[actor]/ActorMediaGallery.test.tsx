@@ -4,9 +4,25 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
+import {
+  PostModerationContext,
+  type PostModerationContextValue
+} from '@/lib/components/preferences/PostModerationContext'
 import { Attachment } from '@/lib/types/domain/attachment'
+import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 
 import { ActorMediaGallery } from './ActorMediaGallery'
+
+const moderationValue = (
+  overrides: Partial<PostModerationContextValue> = {}
+): PostModerationContextValue => ({
+  signedIn: true,
+  ownActorIds: [],
+  labelPrefs: DEFAULT_BLUESKY_LABEL_PREFS,
+  mediaDisplay: 'default',
+  setMediaDisplay: () => {},
+  ...overrides
+})
 
 const currentTime = new Date('2026-04-26T10:00:00.000Z').getTime()
 
@@ -264,5 +280,258 @@ describe('ActorMediaGallery', () => {
       screen.getByRole('button', { name: 'Open media: Pixelfed photo' })
     ).toBeInTheDocument()
     expect(screen.queryByText('Load more')).not.toBeInTheDocument()
+  })
+
+  describe('per-viewer media moderation', () => {
+    const ownerId = 'https://activities.local/users/llun'
+
+    it('covers a sensitive tile with label and no counts, reveals on first click, opens modal on second, and filters modal to visible items', () => {
+      const sensitive = buildAttachment({
+        id: 'att-sensitive',
+        name: 'Sensitive photo',
+        statusId: `${ownerId}/statuses/post-sensitive`,
+        statusSensitive: true
+      })
+      const normal = buildAttachment({
+        id: 'att-normal',
+        name: 'Normal photo',
+        statusId: `${ownerId}/statuses/post-normal`,
+        statusSensitive: false
+      })
+      const sensitiveStatus = {
+        id: `${ownerId}/statuses/post-sensitive`,
+        url: `${ownerId}/statuses/post-sensitive`,
+        actorId: ownerId,
+        actor: null,
+        type: 'Note' as const,
+        text: 'Sensitive',
+        sensitive: true,
+        to: [],
+        cc: [],
+        edits: [],
+        reply: '',
+        replies: [],
+        totalReplies: 5,
+        actorAnnounceStatusId: null,
+        isActorLiked: false,
+        isActorBookmarked: false,
+        totalLikes: 99,
+        totalShares: 3,
+        attachments: [sensitive],
+        tags: [],
+        createdAt: currentTime,
+        updatedAt: currentTime,
+        isLocalActor: true
+      }
+
+      render(
+        <PostModerationContext.Provider value={moderationValue()}>
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[sensitive, normal]}
+            statuses={[sensitiveStatus]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      const coverButton = screen.getByRole('button', {
+        name: 'Show media: Sensitive media'
+      })
+      expect(coverButton).toHaveAttribute(
+        'title',
+        'Sensitive media · Marked sensitive by the author'
+      )
+      expect(screen.getByText('Sensitive media')).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('media-overlay-att-sensitive')
+      ).not.toBeInTheDocument()
+      expect(screen.queryByTitle('99 favorites')).not.toBeInTheDocument()
+      expect(screen.getAllByText('ALT')).toHaveLength(1)
+
+      // Clicking the uncovered tile opens the modal with ONLY the visible item.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Open media: Normal photo' })
+      )
+      expect(
+        screen.getByRole('dialog', { name: 'Media viewer' })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Next media' })
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Close media dialog' })
+      )
+
+      // First click on covered tile reveals it without opening the modal.
+      fireEvent.click(coverButton)
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId('media-overlay-att-sensitive')
+      ).toBeInTheDocument()
+
+      // Second click opens the modal, now with both visible items.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Open media: Sensitive photo' })
+      )
+      expect(
+        screen.getByRole('dialog', { name: 'Media viewer' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Next media' })
+      ).toBeInTheDocument()
+    })
+
+    it('leaves out attachments of posts hidden by Bluesky label preferences', () => {
+      const hidden = buildAttachment({
+        id: 'att-hidden',
+        name: 'Hidden photo',
+        statusBlueskyLabels: [{ src: 'moderation', val: 'porn' }]
+      })
+      const visible = buildAttachment({
+        id: 'att-visible',
+        name: 'Visible photo'
+      })
+
+      render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            labelPrefs: {
+              ...DEFAULT_BLUESKY_LABEL_PREFS,
+              adultContentEnabled: false
+            }
+          })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[hidden, visible]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(screen.queryByText('Hidden photo')).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Open media: Visible photo' })
+      ).toBeInTheDocument()
+      expect(screen.getAllByRole('button')).toHaveLength(1)
+    })
+
+    it('never covers the viewer’s own media', () => {
+      const ownSensitive = buildAttachment({
+        id: 'att-own',
+        name: 'Own sensitive',
+        statusSensitive: true
+      })
+
+      render(
+        <PostModerationContext.Provider
+          value={moderationValue({
+            ownActorIds: [ownerId],
+            mediaDisplay: 'hide_all'
+          })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[ownSensitive]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Open media: Own sensitive' })
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+    })
+
+    it('respects mediaDisplay show_all and hide_all', () => {
+      const sensitive = buildAttachment({
+        id: 'att-sens',
+        name: 'Sensitive photo',
+        statusSensitive: true
+      })
+      const plain = buildAttachment({
+        id: 'att-plain',
+        name: 'Plain photo',
+        statusSensitive: false
+      })
+
+      const { rerender } = render(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'show_all' })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[sensitive, plain]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Open media: Sensitive photo' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Open media: Plain photo' })
+      ).toBeInTheDocument()
+
+      rerender(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'hide_all' })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[sensitive, plain]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.getAllByRole('button', { name: 'Show media: Media hidden' })
+      ).toHaveLength(2)
+    })
+
+    it('closes the viewer cleanly when moderation covers the open item', () => {
+      const first = buildAttachment({
+        id: 'att-1',
+        name: 'First photo'
+      })
+      const second = buildAttachment({
+        id: 'att-2',
+        name: 'Second photo'
+      })
+
+      const { rerender } = render(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'default' })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[first, second]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Open media: Second photo' })
+      )
+      expect(
+        screen.getByRole('dialog', { name: 'Media viewer' })
+      ).toBeInTheDocument()
+
+      rerender(
+        <PostModerationContext.Provider
+          value={moderationValue({ mediaDisplay: 'hide_all' })}
+        >
+          <ActorMediaGallery
+            actorId={ownerId}
+            initialAttachments={[first, second]}
+          />
+        </PostModerationContext.Provider>
+      )
+
+      expect(
+        screen.queryByRole('dialog', { name: 'Media viewer' })
+      ).not.toBeInTheDocument()
+    })
   })
 })

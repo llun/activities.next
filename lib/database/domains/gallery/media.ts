@@ -42,6 +42,7 @@ import {
   toMediaRowId
 } from '@/lib/database/domains/media/rows'
 import type { Media } from '@/lib/database/domains/media/types'
+import { storedPostModerationInputs } from '@/lib/database/domains/status/storedModeration'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { timestampValue } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
@@ -110,6 +111,9 @@ const pickAttachments = async (
       .selectAll('gallery_attachments')
       .select([
         'gallery_statuses.publicId as galleryStatusPublicId',
+        'gallery_statuses.content as galleryStatusContent',
+        'gallery_statuses.network as galleryStatusNetwork',
+        'gallery_statuses.blueskyLabels as galleryStatusBlueskyLabels',
         'medias.id as galleryMediaId',
         // The live file of the media, read with the attachment it is shown
         // through.
@@ -128,7 +132,14 @@ const pickAttachments = async (
     for (const row of rows) {
       const parsed = parseGalleryAttachmentRow(row)
       if (!parsed) continue
-      const attachment = withLiveFile(parsed, row)
+      const attachment: Attachment = {
+        ...withLiveFile(parsed, row),
+        ...storedPostModerationInputs({
+          content: row.galleryStatusContent,
+          network: row.galleryStatusNetwork,
+          blueskyLabels: row.galleryStatusBlueskyLabels
+        })
+      }
       const mediaId = String(row.galleryMediaId)
       const current = picked.get(mediaId)
       if (
@@ -495,7 +506,8 @@ export const getGalleryMapRows = async (
           mimeType: String(row.originalMimeType ?? '')
         },
         statusId: pick?.statusId ?? null,
-        statusPublicId: pick?.statusPublicId ?? null
+        statusPublicId: pick?.statusPublicId ?? null,
+        ...(attachment?.statusSensitive ? { statusSensitive: true } : {})
       }
     ]
   })

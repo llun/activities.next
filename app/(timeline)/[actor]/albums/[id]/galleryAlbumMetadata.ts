@@ -39,7 +39,7 @@ const getCardImage = (
   origin: string,
   alt: string
 ): { url: string; width?: number; height?: number; alt: string } | null => {
-  if (!cover) return null
+  if (!cover || cover.attachment.statusSensitive) return null
   const { attachment } = cover
   const isStill = FULL_SIZE_TYPES.test(attachment.mediaType)
   const source = isStill ? attachment.url : attachment.thumbnailUrl
