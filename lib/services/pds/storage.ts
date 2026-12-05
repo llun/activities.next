@@ -96,7 +96,9 @@ export class PdsSqlRepoStorage
     return (await this.getBytes(cid)) !== null
   }
 
-  async getBlocks(cids: Cid[]): Promise<{ blocks: BlockMap; missing: Cid[] }> {
+  async getBlocks(
+    cids: Iterable<Cid>
+  ): Promise<{ blocks: BlockMap; missing: Cid[] }> {
     const blocks = new BlockMap()
     const unresolved: Cid[] = []
 
@@ -147,8 +149,8 @@ export class PdsSqlRepoStorage
   }
 
   async putMany(toPut: BlockMap, _rev: string): Promise<void> {
-    this.stagedBlocks.addMap(toPut)
-    this.cache.addMap(toPut)
+    this.stagedBlocks.addBlocks(toPut)
+    this.cache.addBlocks(toPut)
     for (const cid of toPut.cids()) {
       this.stagedRemovedCids.delete(cid)
     }
@@ -209,8 +211,11 @@ export class PdsReadOnlyRepoStorage extends ReadableBlockstore {
     return sizes.length > 0
   }
 
-  async getBlocks(cids: Cid[]): Promise<{ blocks: BlockMap; missing: Cid[] }> {
+  async getBlocks(
+    cidsToRead: Iterable<Cid>
+  ): Promise<{ blocks: BlockMap; missing: Cid[] }> {
     const blocks = new BlockMap()
+    const cids = Array.from(cidsToRead)
     if (cids.length === 0) {
       return { blocks, missing: [] }
     }

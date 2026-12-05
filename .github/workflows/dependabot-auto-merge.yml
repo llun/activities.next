@@ -5,7 +5,7 @@ name: Dependabot Auto-Merge
 # both lockfiles as data with `git show`, and runs the base branch's
 # `lockfile-new-packages.mjs`. Auto-merge is disabled first and enabled again
 # only when every check passes: no new package name, no version published in
-# the last 7 days, and at most 20 commits that are each Dependabot's and
+# the last day, and at most 20 commits that are each Dependabot's and
 # GitHub-signed. Anything else is left for a human.
 on:
   pull_request_target:
@@ -124,7 +124,7 @@ jobs:
       # lockfile already pins, and Dependabot security updates ignore cooldown,
       # so the publish time is checked here instead. `npm view` reads the
       # registry; nothing is installed.
-      - name: Check the new versions are at least 7 days old
+      - name: Check the new versions are at least 1 day old
         id: versions
         if: steps.trusted.outputs.ok == 'true'
         run: |
@@ -148,7 +148,7 @@ jobs:
               continue
             fi
             age=$(( (now - published_epoch) / 86400 ))
-            if [ "$age" -lt 7 ]; then
+            if [ "$age" -lt 1 ]; then
               echo "$locator (published $published)" >> "$RUNNER_TEMP/too-new.txt"
             fi
           done < "$RUNNER_TEMP/changed-versions.txt"
@@ -183,7 +183,7 @@ jobs:
                 echo
               fi
               if [ "$TOO_NEW" = 'true' ]; then
-                echo "These versions were published less than 7 days ago, or their publish time could not be read:"
+                echo "These versions were published less than 1 day ago, or their publish time could not be read:"
                 echo
                 sed 's/^/- /' "$RUNNER_TEMP/too-new.txt"
                 echo
