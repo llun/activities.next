@@ -1,0 +1,45 @@
+lib/database/domains/bluesky/types.ts
+  s_1aec3378c8c032::t_84c3f1d1d7216c 6,42-44
+lib/database/domains/status/statusWriteQueries.test.ts
+  s_1aec3378c8c032::t_19af7db0b13bf7 645,1393
+lib/database/kysely/db.ts
+  s_1aec3378c8c032::t_273374afe88b83 1628
+migrations/index.ts
+  s_1aec3378c8c032::t_837755af70a80e 49,108-109
+migrations/names.ts
+  s_1aec3378c8c032::t_97339a38b8a207 49-50
+migrations/schema.sql
+  s_1aec3378c8c032::t_f092fb712a8919 1732-1733
+migrations/schema.sqlite.sql
+  s_1aec3378c8c032::t_34f78a81271681 7
+lib/database/domains/bluesky/bluesky.test.ts
+  s_1aec3378c8c032::t_8ced5b3491b80c 296-390
+lib/database/domains/bluesky/queries.ts
+  s_1aec3378c8c032::t_9c1df101dec85f 55,284-302,323,333,413-415,461,484,488-489,526-529
+lib/database/domains/status/hydration.ts
+  s_1aec3378c8c032::t_c9fb9f45ab0c2c 63,74-94,762-765,831
+lib/services/bluesky/records.test.ts
+  s_1aec3378c8c032::t_3e867a0d8b0b6f 16,607-633
+lib/services/bluesky/records.ts
+  s_1aec3378c8c032::t_fc0bee853ffa53 13,519
+lib/types/domain/status.ts
+  s_1aec3378c8c032::t_59da4279dd13f3 22
+migrations/20261205085540_add_status_bluesky_labels.ts
+  s_1aec3378c8c032::t_67364f2486c277 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4f367ce39d4ef877e36279627127f642acd9884a",
+  "prompts": {},
+  "sessions": {
+    "s_1aec3378c8c032": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "274049ae-7f4a-4594-9537-a0828fdc4d5f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
