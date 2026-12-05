@@ -28,8 +28,9 @@ const defaults = (fallback: boolean): BlueskyLabelPrefsAnswer => ({
 
 /**
  * The label preferences of the viewer's linked Bluesky account, read live (at
- * most BLUESKY_VIEWER_READ_TIMEOUT_MS); Bluesky's defaults when the viewer has
- * none linked, Bluesky is slow or failing, or the viewer's reads are spent.
+ * most BLUESKY_VIEWER_READ_TIMEOUT_MS); Bluesky's defaults, flagged as a
+ * fallback, when there is no usable session, Bluesky is slow or failing, or the
+ * viewer's reads are spent.
  */
 export const getBlueskyLabelPrefsForViewer = async (
   database: Database,
@@ -38,7 +39,9 @@ export const getBlueskyLabelPrefsForViewer = async (
   if (!(await isBlueskyAllowed(database))) return defaults(true)
   try {
     const agent = await getBlueskyAgent(database, actor)
-    if (!agent) return defaults(false)
+    // No agent is also a linked account whose session Bluesky ended: a
+    // fallback, so the tab keeps its last real answer.
+    if (!agent) return defaults(true)
     if (
       !(await consumeBlueskyViewerModerationRead(
         database,

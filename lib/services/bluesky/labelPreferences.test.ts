@@ -52,11 +52,11 @@ describe('getBlueskyLabelPrefsForViewer', () => {
     expect(getBlueskyAgent).not.toHaveBeenCalled()
   })
 
-  it('answers the defaults with no linked account, without spending a read', async () => {
+  it('answers a fallback with no usable Bluesky session, without spending a read', async () => {
     vi.mocked(getBlueskyAgent).mockResolvedValue(null)
     await expect(
       getBlueskyLabelPrefsForViewer(database, actor)
-    ).resolves.toEqual({ prefs: DEFAULT_BLUESKY_LABEL_PREFS, fallback: false })
+    ).resolves.toEqual({ prefs: DEFAULT_BLUESKY_LABEL_PREFS, fallback: true })
     expect(consumeBlueskyViewerModerationRead).not.toHaveBeenCalled()
   })
 
