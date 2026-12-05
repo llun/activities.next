@@ -215,7 +215,7 @@ export const getAttachmentsForActor = async (
   const limitValue = pagingInteger(limit)
   const rows = await db
     .selectFrom('attachments')
-    // Left join: an attachment with no post row stays listed, uncovered.
+    // Left join: an attachment with no post row stays listed, with no post moderation.
     .leftJoin('statuses', 'statuses.id', 'attachments.statusId')
     .selectAll('attachments')
     .select([
