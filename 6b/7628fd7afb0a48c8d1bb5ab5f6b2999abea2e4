@@ -1,0 +1,74 @@
+lib/components/posts/post.tsx
+  s_3c5ce75a7f4f0b::t_f8fd528e90ec70 8,32,194-196
+lib/client/blueskyAccount.ts
+  s_3c5ce75a7f4f0b::t_80ff86cb74f7b7 6-9,41-49,51-53
+  s_3c5ce75a7f4f0b::t_8560b86e9dda61 50
+  s_3c5ce75a7f4f0b::t_10d43201c61e04 54-55
+app/(timeline)/layout.test.tsx
+  s_3c5ce75a7f4f0b::t_62f92bf5bd22be 19,33-34,104-127,225,345-375,378-384
+  s_3c5ce75a7f4f0b::t_f913183464430d 376-377
+  s_3c5ce75a7f4f0b::t_faa65ae3c51f3a 385
+lib/services/bluesky/viewerModeration.ts
+  s_3c5ce75a7f4f0b::t_25c32239dabf60 6,33-36,39-40,43-46,48,187-192
+  s_3c5ce75a7f4f0b::t_128fb9ed049cb8 193-194
+lib/components/preferences/PostModerationContext.tsx
+  s_3c5ce75a7f4f0b::t_4c2bb9217983de 1-6,8-14,16-24,26-123,137-141,161
+  s_3c5ce75a7f4f0b::t_a7fbf317dc5409 7,15,25,124,135-136,142-144,149-160
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 125-134,145-148
+lib/components/posts/timeline-feed.tsx
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 17
+  s_3c5ce75a7f4f0b::t_4318908778e93c 151,241-247
+  s_3c5ce75a7f4f0b::t_59ac013988882f 248
+lib/components/posts/hidden-post-row.tsx
+  s_3c5ce75a7f4f0b::t_116ac2407dcb9a 21
+  s_3c5ce75a7f4f0b::t_f8fd528e90ec70 1-20,22-23
+app/api/v1/bluesky/label-preferences/route.ts
+  s_3c5ce75a7f4f0b::t_a3a1c02d71720a 1-22
+lib/components/settings/PreferencesSettings.tsx
+  s_3c5ce75a7f4f0b::t_f5d978eebbc786 58
+  s_3c5ce75a7f4f0b::t_f27dffd105a77f 8,73,130
+app/(timeline)/layout.tsx
+  s_3c5ce75a7f4f0b::t_f3a7b094ef3d51 19,23,78-82,129-131,136-137,164-169,227
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 171-226
+app/(timeline)/[actor]/[status]/ActivityPostFrame.tsx
+  s_3c5ce75a7f4f0b::t_1a0e0675453a6e 204
+  s_3c5ce75a7f4f0b::t_244bca0354704f 456
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 15
+lib/components/posts/self-thread-run.tsx
+  s_3c5ce75a7f4f0b::t_f8fd528e90ec70 211-234
+  s_3c5ce75a7f4f0b::t_116ac2407dcb9a 14,34
+lib/components/posts/post-body.tsx
+  s_3c5ce75a7f4f0b::t_244bca0354704f 10,114-115,371,398,405-411
+  s_3c5ce75a7f4f0b::t_ce9c1af04d987b 412
+lib/utils/postModeration.ts
+  s_3c5ce75a7f4f0b::t_1d3db7c4ee64b8 1-70
+app/(timeline)/notifications/NotificationsList.tsx
+  s_3c5ce75a7f4f0b::t_4318908778e93c 35-36,168-173
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 8,174-184
+lib/services/bluesky/labelPreferences.ts
+  s_3c5ce75a7f4f0b::t_a3a1c02d71720a 1-45
+lib/components/posts/posts.tsx
+  s_3c5ce75a7f4f0b::t_4318908778e93c 110
+  s_3c5ce75a7f4f0b::t_f1ce025a783801 8,123-128
+lib/components/posts/content-warning.tsx
+  s_3c5ce75a7f4f0b::t_244bca0354704f 13-14,28,52-57
+lib/components/posts/attachments.tsx
+  s_3c5ce75a7f4f0b::t_fc49675b070d14 3,19,29,389-413,416-446,450-454,466,469,523-531
+  s_3c5ce75a7f4f0b::t_b2c6578a954fe9 414-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b7628fd7afb0a48c8d1bb5ab5f6b2999abea2e4",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
