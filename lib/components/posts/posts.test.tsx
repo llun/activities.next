@@ -576,5 +576,8 @@ describe('Posts', () => {
 
     expect(screen.getByText('Visible post')).toBeInTheDocument()
     expect(screen.queryByText('Hidden by labels')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/hidden by your Bluesky settings/)
+    ).not.toBeInTheDocument()
   })
 })

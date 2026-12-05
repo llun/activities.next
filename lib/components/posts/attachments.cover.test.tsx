@@ -61,6 +61,22 @@ describe('Attachments media cover', () => {
     expect(screen.queryByText('Nudity')).not.toBeInTheDocument()
   })
 
+  it('covers the media again in the next view after Show', () => {
+    const status = buildNoteStatus([buildAttachment({ name: 'A heron' })])
+    const { unmount } = render(
+      <Attachments status={status} onMediaSelected={vi.fn()} cover={cover} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    unmount()
+
+    render(
+      <Attachments status={status} onMediaSelected={vi.fn()} cover={cover} />
+    )
+
+    expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument()
+    expect(screen.queryByText('A heron')).not.toBeInTheDocument()
+  })
+
   it('renders the media as before when there is no cover', () => {
     render(
       <Attachments

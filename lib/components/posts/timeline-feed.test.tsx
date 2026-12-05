@@ -229,6 +229,9 @@ describe('TimelineFeed', () => {
 
     expect(screen.getByText('Visible post')).toBeInTheDocument()
     expect(screen.queryByText('Hidden by labels')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/hidden by your Bluesky settings/)
+    ).not.toBeInTheDocument()
   })
 
   it('renders compact parent preview for standalone reply when parent is in timelineContext', () => {

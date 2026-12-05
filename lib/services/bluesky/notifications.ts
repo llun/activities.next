@@ -30,7 +30,6 @@ import {
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import {
-  DEFAULT_BLUESKY_LABEL_PREFS,
   decideBlueskyLabels,
   parseBlueskyPostLabels
 } from '@/lib/utils/blueskyLabels'
@@ -510,7 +509,9 @@ export const syncBlueskyNotifications = async (
 ): Promise<void> => {
   if (!(await isBlueskyAllowed(database))) return
 
-  const labelPrefs = prefs?.labels ?? DEFAULT_BLUESKY_LABEL_PREFS
+  // Without the viewer's own preferences nothing is skipped: a skipped
+  // notification is never fetched again, while the list still hides it.
+  const labelPrefs = prefs?.labels ?? null
 
   const account = await database.getBlueskyAccount({ actorId: actor.id })
   if (!account) return
@@ -624,11 +625,14 @@ export const syncBlueskyNotifications = async (
                 prefs,
                 agent.did
               ) &&
-                decideBlueskyLabels(
-                  parseBlueskyPostLabels(post.view),
-                  labelPrefs,
-                  { signedIn: true }
-                )?.action !== 'hide')) &&
+                !(
+                  labelPrefs &&
+                  decideBlueskyLabels(
+                    parseBlueskyPostLabels(post.view),
+                    labelPrefs,
+                    { signedIn: true }
+                  )?.action === 'hide'
+                ))) &&
             postMatchesNotification(candidate, post, agent.did)
           ) {
             const sourceActorId = await storeBlueskyAuthor(database, profile, {

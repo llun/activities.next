@@ -163,10 +163,10 @@ export const MAX_BLUESKY_LABELS = 32
 
 /**
  * The labels of an AppView post view that count here: Bluesky Moderation's
- * and the author's own, on the post or on its author's account (an account
- * label applies to every post of the account). Negations and expired labels
- * are dropped, as are values this server does not know and self-labels an
- * author may not set.
+ * and the author's own, on the post, plus the account labels that atproto
+ * applies to every post of the account. Negations and expired labels are
+ * dropped, as are values this server does not know and self-labels an author
+ * may not set.
  */
 export const parseBlueskyPostLabels = (
   view: unknown,
@@ -182,9 +182,22 @@ export const parseBlueskyPostLabels = (
           isRecord(label) ? { ...label, src: authorDid } : label
         )
       : []
+  // As atproto: profile-record labels and account media labels only blur the
+  // avatar and banner (not done here), so they never reach the posts.
+  const accountLabels = (Array.isArray(author.labels) ? author.labels : [])
+    .filter(
+      (label) =>
+        isRecord(label) &&
+        (label.uri === authorDid || label.val === '!no-unauthenticated')
+    )
+    .filter((label) => {
+      const known =
+        typeof label.val === 'string' ? labelDefinition(label.val) : null
+      return known?.def.blurs !== 'media'
+    })
   const candidates = [
     ...(Array.isArray(view.labels) ? view.labels : []),
-    ...(Array.isArray(author.labels) ? author.labels : []),
+    ...accountLabels,
     ...recordSelfLabels
   ]
   const labels = new Map<string, BlueskyLabel>()
@@ -300,7 +313,14 @@ export const parseBlueskyLabelPrefs = (answer: unknown): BlueskyLabelPrefs => {
 
 export type BlueskyLabelDecision =
   | { action: 'hide' }
-  | { action: 'warn' | 'media'; label: string; labeledBy: string }
+  | { action: 'media'; label: string; labeledBy: string }
+  | {
+      action: 'warn'
+      label: string
+      labeledBy: string
+      // A media label as well: its cover stays on after the warning's Show.
+      media?: { label: string; labeledBy: string }
+    }
 
 const labeledBy = (label: BlueskyLabel) =>
   label.src === 'author' ? 'the author' : BLUESKY_MODERATION_NAME
@@ -328,8 +348,8 @@ export const decideBlueskyLabels = (
   prefs: BlueskyLabelPrefs,
   { signedIn, now = Date.now() }: { signedIn: boolean; now?: number }
 ): BlueskyLabelDecision | null => {
-  let warn: BlueskyLabelDecision | null = null
-  let media: BlueskyLabelDecision | null = null
+  let warn: { label: string; labeledBy: string } | null = null
+  let media: { label: string; labeledBy: string } | null = null
   for (const label of labels ?? []) {
     if (label.exp !== undefined && label.exp <= now) continue
     const known = labelDefinition(label.val)
@@ -341,10 +361,11 @@ export const decideBlueskyLabels = (
     if (visibility === 'ignore') continue
     if (visibility === 'hide') return { action: 'hide' }
     if (def.blurs === 'content' && !warn) {
-      warn = { action: 'warn', label: def.name, labeledBy: labeledBy(label) }
+      warn = { label: def.name, labeledBy: labeledBy(label) }
     } else if (def.blurs === 'media' && !media) {
-      media = { action: 'media', label: def.name, labeledBy: labeledBy(label) }
+      media = { label: def.name, labeledBy: labeledBy(label) }
     }
   }
-  return warn ?? media
+  if (warn) return { action: 'warn', ...warn, ...(media ? { media } : null) }
+  return media ? { action: 'media', ...media } : null
 }

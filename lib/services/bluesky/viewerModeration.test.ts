@@ -710,6 +710,17 @@ describe('readBlueskyLabelPrefs', () => {
       readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
     ).resolves.toBeNull()
   })
+
+  it('returns null when the read does not answer in 3 s', async () => {
+    const get = vi.fn().mockReturnValue(new Promise(() => {}))
+    const pending = readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    let settled = false
+    void pending.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(pending).resolves.toBeNull()
+  })
 })
 
 describe('consumeBlueskyViewerModerationRead', () => {

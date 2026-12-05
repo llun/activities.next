@@ -123,6 +123,7 @@ const previewFromStatus = (
     id: actual.id,
     url: actual.url,
     actor: {
+      // An empty id would fail the viewer's own-post check.
       id: actor.id || actual.actorId,
       username: actor.username,
       domain: actor.domain,

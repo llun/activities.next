@@ -425,7 +425,7 @@ const MediaCover: FC<MediaCoverProps> = ({ cover, first, onShow }) => {
         <div className="relative flex flex-col items-center gap-1 px-4 py-6 text-center text-white">
           <EyeOff className="mb-1 size-6" aria-hidden="true" />
           <p className="text-sm font-semibold">{cover.label}</p>
-          <p className="text-xs opacity-85">{cover.detail}</p>
+          <p className="text-xs">{cover.detail}</p>
           <Button
             type="button"
             variant="secondary"

@@ -2,7 +2,6 @@ import {
   BLUESKY_MODERATION_DID,
   type BlueskyLabel,
   type BlueskyLabelPrefs,
-  MAX_BLUESKY_LABELS,
   decideBlueskyLabels,
   parseBlueskyLabelPrefs,
   parseBlueskyPostLabels
@@ -60,13 +59,57 @@ describe('parseBlueskyPostLabels', () => {
     }
   })
 
-  it("keeps the author's account labels", () => {
+  it("keeps the author's account labels that apply to posts", () => {
     expect(
       parseBlueskyPostLabels(
-        view({ author: { did: AUTHOR, labels: [{ val: 'porn', src: MOD }] } }),
+        view({
+          author: {
+            did: AUTHOR,
+            labels: [{ val: '!warn', src: MOD, uri: AUTHOR }]
+          }
+        }),
         NOW
       )
-    ).toEqual([{ val: 'porn', src: 'moderation' }])
+    ).toEqual([{ val: '!warn', src: 'moderation' }])
+  })
+
+  it('drops account media labels and profile labels, as atproto does', () => {
+    const profileUri = `at://${AUTHOR}/app.bsky.actor.profile/self`
+    expect(
+      parseBlueskyPostLabels(
+        view({
+          author: {
+            did: AUTHOR,
+            labels: [
+              { val: 'porn', src: MOD, uri: AUTHOR },
+              { val: 'porn', src: AUTHOR, uri: profileUri },
+              { val: '!warn', src: MOD, uri: profileUri }
+            ]
+          }
+        }),
+        NOW
+      )
+    ).toEqual([])
+  })
+
+  it('keeps a profile !no-unauthenticated label', () => {
+    expect(
+      parseBlueskyPostLabels(
+        view({
+          author: {
+            did: AUTHOR,
+            labels: [
+              {
+                val: '!no-unauthenticated',
+                src: AUTHOR,
+                uri: `at://${AUTHOR}/app.bsky.actor.profile/self`
+              }
+            ]
+          }
+        }),
+        NOW
+      )
+    ).toEqual([{ val: '!no-unauthenticated', src: 'author' }])
   })
 
   it('drops a negated label', () => {
@@ -134,7 +177,7 @@ describe('parseBlueskyPostLabels', () => {
     ).toEqual([{ val: 'porn', src: 'moderation', exp: NOW + 2000 }])
   })
 
-  it('keeps at most MAX_BLUESKY_LABELS', () => {
+  it('keeps one entry per labeler and value', () => {
     const values = [
       'porn',
       'sexual',
@@ -163,9 +206,16 @@ describe('parseBlueskyPostLabels', () => {
       val: values[index % values.length],
       src: MOD
     }))
-    expect(
-      parseBlueskyPostLabels(view({ labels }), NOW).length
-    ).toBeLessThanOrEqual(MAX_BLUESKY_LABELS)
+    expect(parseBlueskyPostLabels(view({ labels }), NOW)).toEqual(
+      parseBlueskyPostLabels(
+        view({ labels: labels.slice(0, values.length) }),
+        NOW
+      )
+    )
+  })
+
+  it('pins Bluesky Moderation to its published DID', () => {
+    expect(BLUESKY_MODERATION_DID).toBe('did:plc:ar7c4by46qjdydhdevvrndac')
   })
 })
 
@@ -315,7 +365,7 @@ describe('decideBlueskyLabels', () => {
     expect(decide([label('nudity')])).toBeNull()
     expect(
       decide([label('nudity')], {
-        prefs: prefs({ global: { nudity: 'warn' } })
+        prefs: prefs({ adultContentEnabled: true, global: { nudity: 'warn' } })
       })
     ).toEqual({
       action: 'media',
@@ -371,6 +421,16 @@ describe('decideBlueskyLabels', () => {
       action: 'warn',
       label: 'Content warning',
       labeledBy: 'Bluesky Moderation'
+    })
+    expect(
+      decide([label('nudity'), label('!warn')], {
+        prefs: prefs({ adultContentEnabled: true, global: { nudity: 'warn' } })
+      })
+    ).toEqual({
+      action: 'warn',
+      label: 'Content warning',
+      labeledBy: 'Bluesky Moderation',
+      media: { label: 'Nudity', labeledBy: 'Bluesky Moderation' }
     })
   })
 

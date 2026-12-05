@@ -59,13 +59,36 @@ describe('getPostModeration', () => {
     ).toEqual({ label: 'Misleading', labeledBy: 'Bluesky Moderation' })
   })
 
-  it('covers the media of a media label set to warn', () => {
+  it('keeps the media cover under a label warning', () => {
+    expect(
+      getPostModeration(
+        {
+          sensitive: false,
+          blueskyLabels: [
+            { val: 'nudity', src: 'moderation' },
+            { val: '!warn', src: 'moderation' }
+          ]
+        },
+        viewer({ labelPrefs: nudityWarn })
+      )
+    ).toEqual({
+      hidden: false,
+      warning: { label: 'Content warning', labeledBy: 'Bluesky Moderation' },
+      mediaCover: { label: 'Nudity', detail: 'Labeled by Bluesky Moderation' }
+    })
+  })
+
+  it('covers only the media of a media label set to warn', () => {
     expect(
       getPostModeration(
         { sensitive: false, blueskyLabels: [{ val: 'nudity', src: 'author' }] },
         viewer({ labelPrefs: nudityWarn })
-      ).mediaCover
-    ).toEqual({ label: 'Nudity', detail: 'Labeled by the author' })
+      )
+    ).toEqual({
+      hidden: false,
+      warning: null,
+      mediaCover: { label: 'Nudity', detail: 'Labeled by the author' }
+    })
   })
 
   it('lets a labeled Bluesky post’s labels decide over its sensitive flag', () => {

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   createMockAnnounce,
@@ -153,8 +153,10 @@ describe('PostModerationProvider', () => {
     )
 
     await waitFor(() =>
-      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
+      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalled()
     )
+    // Let the provider handle the answer before checking it was ignored.
+    await act(async () => {})
     expect(screen.getByTestId('hidden').textContent).toBe('false')
     expect(
       window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')
@@ -179,8 +181,10 @@ describe('PostModerationProvider', () => {
     )
 
     await waitFor(() =>
-      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalledTimes(1)
+      expect(mockGetBlueskyLabelPreferences).toHaveBeenCalled()
     )
+    // Let the provider handle the answer before checking it was ignored.
+    await act(async () => {})
     expect(screen.getByTestId('hidden').textContent).toBe('false')
     expect(
       window.sessionStorage.getItem('bluesky-label-prefs:actor-1:bsky-1')

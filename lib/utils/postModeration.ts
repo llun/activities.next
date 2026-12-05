@@ -1,3 +1,4 @@
+import type { Actor } from '@/lib/types/domain/actor'
 import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import {
   type BlueskyLabelPrefs,
@@ -5,7 +6,7 @@ import {
 } from '@/lib/utils/blueskyLabels'
 
 /** Settings › Preferences › Media display. */
-export type MediaDisplay = 'default' | 'show_all' | 'hide_all'
+export type MediaDisplay = NonNullable<Actor['readingExpandMedia']>
 
 export type PostModeration = {
   // Left out of timelines and notifications; one muted row in a thread.
@@ -55,16 +56,21 @@ export const getPostModeration = (
     decision?.action === 'warn'
       ? { label: decision.label, labeledBy: decision.labeledBy }
       : null
-  const mediaCover =
+  const mediaLabel =
     decision?.action === 'media'
-      ? { label: decision.label, detail: `Labeled by ${decision.labeledBy}` }
-      : !labeled && status.sensitive && mediaDisplay === 'default'
-        ? { label: 'Sensitive media', detail: 'Marked sensitive by the author' }
-        : mediaDisplay === 'hide_all'
-          ? {
-              label: 'Media hidden',
-              detail: 'Hidden by your media display setting'
-            }
-          : null
+      ? decision
+      : decision?.action === 'warn'
+        ? decision.media
+        : undefined
+  const mediaCover = mediaLabel
+    ? { label: mediaLabel.label, detail: `Labeled by ${mediaLabel.labeledBy}` }
+    : !labeled && status.sensitive && mediaDisplay === 'default'
+      ? { label: 'Sensitive media', detail: 'Marked sensitive by the author' }
+      : mediaDisplay === 'hide_all'
+        ? {
+            label: 'Media hidden',
+            detail: 'Hidden by your media display setting'
+          }
+        : null
   return { hidden: false, warning, mediaCover }
 }

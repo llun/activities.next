@@ -267,6 +267,7 @@ export async function getTimelineContext({
     const rawActor = (actorProfile ?? {}) as Record<string, unknown>
 
     const actor = {
+      // `||`: an empty id would fail the viewer's own-post check.
       id: (rawActor.id as string) || status.actorId || '',
       username: (rawActor.username as string) ?? '',
       domain: (rawActor.domain as string) ?? '',
