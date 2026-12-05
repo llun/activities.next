@@ -1465,6 +1465,24 @@ sharing. The code is in `lib/services/bluesky/`:
   HTTP 422 before anything is written. Each of these reads gives up after
   three seconds and then hides nothing. Code:
   `lib/services/bluesky/viewerModeration.ts`.
+- **Labels.** A stored Bluesky post keeps the labels that count here
+  (`statuses.blueskyLabels`): Bluesky Moderation's (`did:plc:ar7c4by46qjdydhdevvrndac`)
+  and the author's own self-labels, on the post or on the author's account;
+  other labelers' are ignored. The web UI applies them per viewer at render
+  time, never to the shared row (`lib/utils/postModeration.ts`): a signed-in
+  viewer with a linked account follows that account's own label preferences,
+  read once per page load from `GET /api/v1/bluesky/label-preferences`
+  (session only, three seconds, at most 120 reads per 15 minutes, Bluesky's
+  defaults after that or on any failure); everyone else gets Bluesky's
+  defaults. A hide label leaves the post out of timelines and notifications
+  and shows one "hidden by your Bluesky settings" row in a thread; a media
+  label covers the media; any other warn label puts the post behind the
+  content-warning card naming the labeler. The viewer's own posts are never
+  covered, Show lasts for the view, and nothing is sent to Bluesky. The same
+  media cover applies the `sensitive` flag of every other post, by Settings ›
+  Preferences › Media display (`default` covers, `show_all` never, `hide_all`
+  covers all media). The Mastodon API serves statuses unchanged. Code:
+  `lib/utils/blueskyLabels.ts`.
 - **Home sync.** The Bluesky sync sweep (see
   [Queues](architecture.md#queues--dead-letter-queue-dlq-management)), and a
   job right after an account is linked, run a `SyncBlueskyHomeJob` per linked
