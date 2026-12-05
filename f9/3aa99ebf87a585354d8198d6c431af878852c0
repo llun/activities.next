@@ -1,0 +1,21 @@
+lib/services/bluesky/labelPreferences.test.ts
+  s_3c5ce75a7f4f0b::t_a74ce42f9434ed 55,59
+lib/services/bluesky/labelPreferences.ts
+  s_3c5ce75a7f4f0b::t_a74ce42f9434ed 31-33,42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f93aa99ebf87a585354d8198d6c431af878852c0",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
