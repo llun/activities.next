@@ -1,0 +1,51 @@
+app/(timeline)/notifications/NotificationItem.test.tsx
+  s_3c5ce75a7f4f0b::t_629614bde9884a 5,8,797-879
+app/(timeline)/notifications/components/StatusNotification.tsx
+  s_3c5ce75a7f4f0b::t_dd12b60585895a 1-2,12-13,17-20,39,42-54,79-85
+app/api/v1/accounts/bootstrap/route.test.ts
+  s_3c5ce75a7f4f0b::t_b20839508ffe52 169,232,235,276,329-333,342-344,358-360
+app/api/v1/accounts/bootstrap/route.ts
+  s_3c5ce75a7f4f0b::t_7ae5da6cd8847e 3,167,171-175
+lib/client/offline/types.ts
+  s_3c5ce75a7f4f0b::t_3783dc14e76514 6,79-80,86-88
+lib/components/offline/OfflineAppShell.test.tsx
+  s_3c5ce75a7f4f0b::t_3f6f5a0e6980fc 154-176,980-1016
+lib/components/offline/OfflineAppShell.tsx
+  s_3c5ce75a7f4f0b::t_fad4f40d3a902d 50,497-500,502-541,543-571,573-651
+lib/components/posts/combined-post-list-item.tsx
+  s_3c5ce75a7f4f0b::t_6d1f7c7c5bf408 7,31,143,150-151,154,170-172,305-308
+lib/components/posts/post.hidden.test.tsx
+  s_3c5ce75a7f4f0b::t_79050c4cf9cee3 5,11-12,17,19,193-306
+lib/components/posts/self-thread-run.tsx
+  s_3c5ce75a7f4f0b::t_be75020f8bab7f 211-262,277,283-284,392,394
+lib/components/posts/status-context.test.tsx
+  s_3c5ce75a7f4f0b::t_911f5079d47324 8,204-274
+lib/components/posts/status-context.tsx
+  s_3c5ce75a7f4f0b::t_785560bc5de79a 1-2,7,26-35,37,45-49,89,91,115-117
+lib/components/posts/timeline-feed.test.tsx
+  s_3c5ce75a7f4f0b::t_9d3201f00fc137 1905-1944
+lib/components/posts/timeline-feed.tsx
+  s_3c5ce75a7f4f0b::t_645e5e7930a38b 126,138-140
+lib/services/timelines/getTimelineContext.test.ts
+  s_3c5ce75a7f4f0b::t_ae5b507f114f0c 521-571
+lib/services/timelines/getTimelineContext.ts
+  s_3c5ce75a7f4f0b::t_46ed5eb1a72fe6 11,270,293-295,307
+lib/types/domain/timeline.ts
+  s_3c5ce75a7f4f0b::t_666278ef64b110 3,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9e6248c2540e733acdda768d3ce20308efa5cde",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
