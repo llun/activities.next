@@ -1,0 +1,53 @@
+app/api/v1/bluesky/label-preferences/route.test.ts
+  s_0f27e3552bb93e::t_00a6867e04187b 33,39-42,57-62
+app/api/v1/bluesky/label-preferences/route.ts
+  s_0f27e3552bb93e::t_5fedbb5dce5e02 11-16,21-26,29-30,32
+docs/mastodon-api-compatibility.md
+  s_0f27e3552bb93e::t_e68abd59d9ce97 1478-1479
+lib/client/blueskyAccount.ts
+  s_0f27e3552bb93e::t_6a05c436d470d9 1-2,10,43-55,57,61-62,64-68,70
+lib/components/preferences/PostModerationContext.test.tsx
+  s_0f27e3552bb93e::t_3d0fd1a76d1a33 12-15,67-71,122-140,143-147,149-156,158-173,181-183,185-203
+lib/components/preferences/PostModerationContext.tsx
+  s_0f27e3552bb93e::t_17de09cad4fa92 18,49-51,53-56,58-63,69-82,107,112,114-117,119-122
+lib/components/sign-out/useSignOut.test.tsx
+  s_0f27e3552bb93e::t_6d2e293ac17d53 121-143
+lib/components/sign-out/useSignOut.ts
+  s_0f27e3552bb93e::t_0932a9b77bbf74 14,81-82
+lib/database/domains/bluesky/bluesky.test.ts
+  s_0f27e3552bb93e::t_7e2e32a60d42a2 343-360
+lib/database/domains/bluesky/queries.ts
+  s_0f27e3552bb93e::t_807cf311de57a6 482-485
+lib/services/bluesky/labelPreferences.test.ts
+  s_0f27e3552bb93e::t_166326f7a67f7f 3,13,30,37-39,47-54,57-59,65-67,73-75,81-83
+lib/services/bluesky/labelPreferences.ts
+  s_0f27e3552bb93e::t_1f35572906486e 11,17-28,37-38,41,49,51-52,58
+lib/services/bluesky/notifications.test.ts
+  s_0f27e3552bb93e::t_e8125d1aa455b2 20,1332-1333,1342-1378,1411-1412
+lib/services/bluesky/notifications.ts
+  s_0f27e3552bb93e::t_796dd5a5c75a76 32-36,513-514,622,626-631
+lib/services/bluesky/viewerModeration.test.ts
+  s_0f27e3552bb93e::t_d0b249ebaaa829 125-126,130-131,150-151,332-333
+lib/services/bluesky/viewerModeration.ts
+  s_0f27e3552bb93e::t_c1d3a3ee4b47b4 6-9,72,179
+lib/utils/blueskyLabels.test.ts
+  s_0f27e3552bb93e::t_b90c834a5947fb 103-116,256-272
+lib/utils/blueskyLabels.ts
+  s_0f27e3552bb93e::t_c42cfa7f33de84 142-144,242-248,283-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c1e0d714889360cb39e8a9f932b8e7cd631bb7c",
+  "prompts": {},
+  "sessions": {
+    "s_0f27e3552bb93e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e697899-33b4-4d90-9cfb-c6fa5371b15e",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
