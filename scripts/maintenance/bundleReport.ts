@@ -108,8 +108,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 527.0 / 1611.9 KiB).
   // +1 KiB gzip and raw for the content warning covering standalone media
-  // (measured 528.5 / 1612.7 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(529), rawBytes: kib(1613) },
+  // (measured 528.5 / 1612.7 KiB), +1 KiB raw for the Compare recordings link
+  // in the recordings picker (measured 528.5 / 1613.0 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(529), rawBytes: kib(1614) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured
