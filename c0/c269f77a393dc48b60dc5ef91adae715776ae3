@@ -1,0 +1,43 @@
+app/(timeline)/[actor]/ActorMediaGallery.test.tsx
+  s_3c5ce75a7f4f0b::t_1b3b71e9d44598 535-569
+scripts/maintenance/bundleReport.ts
+  s_3c5ce75a7f4f0b::t_17e9d32f409f21 93-95,104-106
+lib/components/gallery/GalleryGrid.test.tsx
+  s_3c5ce75a7f4f0b::t_eeda1d2c5e3421 1043,1056,1189
+  s_3c5ce75a7f4f0b::t_7a877fea057f18 1136-1162,1190-1221
+lib/components/gallery/GalleryMap.test.tsx
+  s_3c5ce75a7f4f0b::t_9e670383c8d4d1 133-134,137,191-192,195,221-222,225,255,295,320-322,324,347-348,351,388-389,392,432,480-481,484,517,554,562-563,566,585-587,589,603,624,634-636,638,703,732-736
+  s_3c5ce75a7f4f0b::t_b24d60794d1da7 111-117,132,135-136,138,190,193-194,196,220,223-224,226,323,346,349-350,352,387,390-391,393,479,482-483,485,564-565,588,637,655-661,678
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_4d0a3acd880911 1488-1498
+lib/components/gallery/GalleryMap.tsx
+  s_3c5ce75a7f4f0b::t_eeda1d2c5e3421 592
+  s_3c5ce75a7f4f0b::t_c02fdeb1048bf0 615-618,621-622,624-628,632
+  s_3c5ce75a7f4f0b::t_3af7e123714efb 18,23
+lib/components/preferences/useAttachmentModeration.ts
+  s_3c5ce75a7f4f0b::t_e81d82087e970f 49-67,73
+lib/components/gallery/GalleryGrid.tsx
+  s_3c5ce75a7f4f0b::t_eeda1d2c5e3421 225-233
+  s_3c5ce75a7f4f0b::t_90d1b717785259 294-296
+app/(timeline)/[actor]/ActorMediaGallery.tsx
+  s_3c5ce75a7f4f0b::t_e81d82087e970f 14,95
+  s_3c5ce75a7f4f0b::t_90d1b717785259 161-164,170
+lib/database/domains/media/queries.ts
+  s_3c5ce75a7f4f0b::t_eeda1d2c5e3421 218-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c0c269f77a393dc48b60dc5ef91adae715776ae3",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
