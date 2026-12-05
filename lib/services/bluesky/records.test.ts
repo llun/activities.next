@@ -13,6 +13,7 @@ import {
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
+import { BLUESKY_MODERATION_DID } from '@/lib/utils/blueskyLabels'
 
 const DID = 'did:plc:abc123'
 
@@ -601,6 +602,33 @@ describe('storing AppView views', () => {
     expect(
       await database.getStatus({ statusId: statusId as string })
     ).toMatchObject({ sensitive: true })
+  })
+
+  it("stores the post's labels from the view", async () => {
+    const post = parseBlueskyPostView({
+      uri: `at://${ALICE}/app.bsky.feed.post/labeled1`,
+      cid: 'cid-labeled1',
+      author: { did: ALICE, handle: 'alice.bsky.social' },
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Labeled',
+        createdAt: '2026-01-01T00:00:00.000Z'
+      },
+      labels: [
+        { val: 'porn', src: BLUESKY_MODERATION_DID },
+        { val: 'porn', src: 'did:plc:other' }
+      ]
+    })
+    expect(post).not.toBeNull()
+    const statusId = await storeBlueskyPostView(
+      database,
+      post as NonNullable<typeof post>
+    )
+    expect(
+      await database.getStatus({ statusId: statusId as string })
+    ).toMatchObject({
+      blueskyLabels: [{ val: 'porn', src: 'moderation' }]
+    })
   })
 
   it('stores embed links for a card-only post and skips duplicate card links', async () => {

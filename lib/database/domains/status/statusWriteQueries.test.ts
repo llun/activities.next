@@ -642,6 +642,7 @@ describe('createNote', () => {
       replyHash: null,
       originalStatusId: null,
       network: null,
+      blueskyLabels: null,
       createdAt,
       updatedAt: now
     })
@@ -1389,6 +1390,7 @@ describe('createAnnounce', () => {
       replyHash: null,
       originalStatusId: original,
       network: null,
+      blueskyLabels: null,
       createdAt: now - 2_000,
       updatedAt: now
     })

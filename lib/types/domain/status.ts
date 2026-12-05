@@ -18,8 +18,8 @@ import { PollChoice } from '@/lib/types/domain/pollChoice'
 import { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
 import { Tag } from '@/lib/types/domain/tag'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
-import { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
+import { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { isHttpUrl } from '@/lib/utils/isHttpUrl'
 
 export { StatusFitnessFile }

@@ -3,6 +3,7 @@
 // the at:// record behind each post, and the follows an actor made on
 // Bluesky.
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
+import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
 export type UpsertBlueskyActorParams = {
   did: string
@@ -38,6 +39,9 @@ export type UpsertBlueskyPostParams = {
   attachments: BlueskyPostAttachment[]
   // A content-warning label (adult or graphic media): media shown blurred.
   sensitive?: boolean
+  // The post's Bluesky labels (lib/utils/blueskyLabels.ts), stored as JSON.
+  // Undefined leaves the stored column untouched.
+  labels?: BlueskyLabel[]
   // When the AppView indexed this version of an edited post. A post stored
   // under another cid is rewritten in place from these values when this is
   // newer than the stored version; a view without it never rewrites one.

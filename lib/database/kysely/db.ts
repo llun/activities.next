@@ -1625,6 +1625,7 @@ export interface Statuses {
   actorId: Nullable<string>
   applicationName: Nullable<string>
   applicationWebsite: Nullable<string>
+  blueskyLabels: Nullable<string>
   content: Nullable<string>
   createdAt: WithDefault<Nullable<Timestamp>>
   id: string

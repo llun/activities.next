@@ -52,6 +52,7 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
+import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
 const BLUESKY_NETWORK = 'bluesky'
 
@@ -280,6 +281,25 @@ export const lockBlueskyRecord = (trx: Db, uri: string) =>
       .readBigInt64BE()
   )
 
+// Labels change without an edit (a moderator adds one later), so every upsert
+// of a stored post refreshes them; the WHERE keeps an unchanged value off the
+// row. An empty array is stored as '[]', not NULL, so a post with no labels is
+// distinguishable from one stored before the column existed.
+const updateBlueskyPostLabels = async (
+  db: Db,
+  { statusId, labels }: { statusId: string; labels: BlueskyLabel[] }
+) => {
+  const value = JSON.stringify(labels)
+  await db
+    .updateTable('statuses')
+    .set({ blueskyLabels: value })
+    .where('id', '=', statusId)
+    .where((eb) =>
+      eb.or([eb('blueskyLabels', 'is', null), eb('blueskyLabels', '<>', value)])
+    )
+    .execute()
+}
+
 // Rewrites a stored post in place from a newer version of its record (an app
 // rewrote it): its text, media, content warning and cid, and appends the
 // previous version to `status_history` so the post reads as edited. Under the
@@ -300,6 +320,7 @@ const refreshBlueskyPost = async (
     text,
     attachments,
     sensitive,
+    labels,
     editedAt,
     refresh
   }: Pick<
@@ -309,6 +330,7 @@ const refreshBlueskyPost = async (
     | 'text'
     | 'attachments'
     | 'sensitive'
+    | 'labels'
     | 'editedAt'
     | 'refresh'
   >
@@ -388,6 +410,9 @@ const refreshBlueskyPost = async (
       .set({ content, updatedAt: new Date(editTime) })
       .where('id', '=', id)
       .execute()
+    if (labels !== undefined) {
+      await updateBlueskyPostLabels(trx, { statusId: id, labels })
+    }
     await trx
       .updateTable('bluesky_records')
       .set({ cid })
@@ -433,6 +458,7 @@ export const upsertBlueskyPost = async (
     replyToStatusId,
     attachments,
     sensitive = false,
+    labels,
     editedAt,
     refresh = false
   }: UpsertBlueskyPostParams
@@ -455,9 +481,12 @@ export const upsertBlueskyPost = async (
           text,
           attachments,
           sensitive,
+          labels,
           editedAt,
           refresh
         })
+      } else if (labels !== undefined) {
+        await updateBlueskyPostLabels(db, { statusId: stored.statusId, labels })
       }
       return { statusId: stored.statusId, created: false }
     }
@@ -494,7 +523,10 @@ export const upsertBlueskyPost = async (
         // (refreshBlueskyPost), not when it was stored here.
         .set({
           network: BLUESKY_NETWORK,
-          updatedAt: new Date(editedAt ?? createdAt)
+          updatedAt: new Date(editedAt ?? createdAt),
+          ...(labels !== undefined
+            ? { blueskyLabels: JSON.stringify(labels) }
+            : {})
         })
         .where('id', '=', statusId)
         .execute()

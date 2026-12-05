@@ -46,7 +46,8 @@ export const MIGRATION_NAMES = [
   '20261130140638_add_account_birth_date',
   '20261130223002_add_fitness_planned_routes',
   '20261201222837_pds_session_refresh_tokens',
-  '20261203182229_add_pds_backlinks'
+  '20261203182229_add_pds_backlinks',
+  '20261205085540_add_status_bluesky_labels'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]
