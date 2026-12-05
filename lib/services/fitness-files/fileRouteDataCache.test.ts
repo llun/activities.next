@@ -6,12 +6,15 @@ import {
 } from '@/lib/services/fitness-files/activityData'
 import {
   MAX_CACHED_ROUTE_SAMPLE_POINTS,
+  MAX_COMPARE_STREAM_POINTS,
+  MAX_ROUTE_SAMPLE_POINTS,
   PRE_PARSED_ROUTE_DATA_VERSION,
   createPreParsedRouteDataPayload,
   hasPreParsedRouteData,
   loadPreParsedRouteData,
   resolveRouteDataFromPreParsed,
-  savePreParsedRouteData
+  savePreParsedRouteData,
+  toCompareStreams
 } from '@/lib/services/fitness-files/fileRouteDataCache'
 import { FitnessPrivacyLocation } from '@/lib/services/fitness-files/privacy'
 import { seedDatabase } from '@/lib/stub/database'
@@ -339,6 +342,57 @@ describe('fileRouteDataCache', () => {
       expect(
         payload.routeSamples![payload.routeSamples!.length - 1].elapsedSeconds
       ).toBe(totalPoints)
+    })
+  })
+
+  describe('toCompareStreams', () => {
+    const START = new Date('2026-01-01T10:00:00.000Z').getTime()
+    const indoorPayload = (count: number) =>
+      createPreParsedRouteDataPayload({
+        coordinates: [],
+        trackPoints: [],
+        metricPoints: Array.from({ length: count }, (_, index) => ({
+          timestamp: new Date(START + index * 1000),
+          power: 200 + (index % 7),
+          heartRate: index === 1 ? undefined : 140
+        })),
+        totalDistanceMeters: 0,
+        totalDurationSeconds: count - 1
+      })
+
+    it('turns an indoor recording into columns, keeping gaps as null', () => {
+      const streams = toCompareStreams(indoorPayload(3))
+      expect(streams.elapsedSeconds).toEqual([0, 1, 2])
+      expect(streams.startTimestamp).toBe(START)
+      expect(streams.power).toEqual([200, 201, 202])
+      expect(streams.heartRate).toEqual([140, null, 140])
+      // No stream in the file means no column, not a column of nulls.
+      expect(streams.altitude).toBeUndefined()
+      expect(streams.distanceMeters).toBeUndefined()
+    })
+
+    it('keeps full detail for the Compare page but serves the overview cut', () => {
+      const payload = indoorPayload(10_000)
+      expect(payload.metricSamples!.length).toBeGreaterThan(
+        MAX_COMPARE_STREAM_POINTS
+      )
+      expect(payload.metricSamples!.length).toBeLessThanOrEqual(
+        MAX_CACHED_ROUTE_SAMPLE_POINTS
+      )
+      const streams = toCompareStreams(payload)
+      expect(streams.elapsedSeconds.length).toBeLessThanOrEqual(
+        MAX_COMPARE_STREAM_POINTS
+      )
+      expect(streams.elapsedSeconds.length).toBeGreaterThan(
+        MAX_ROUTE_SAMPLE_POINTS
+      )
+      const served = resolveRouteDataFromPreParsed(payload, {
+        canViewHiddenZone: true,
+        privacyLocations: []
+      })
+      expect(served.metricSamples!.length).toBeLessThanOrEqual(
+        MAX_ROUTE_SAMPLE_POINTS
+      )
     })
   })
 

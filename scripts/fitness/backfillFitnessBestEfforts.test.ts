@@ -2,7 +2,10 @@ import { getDatabase } from '@/lib/database'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { getFitnessFileBuffer } from '@/lib/services/fitness-files'
-import { savePreParsedRouteData } from '@/lib/services/fitness-files/fileRouteDataCache'
+import {
+  PRE_PARSED_ROUTE_DATA_VERSION,
+  savePreParsedRouteData
+} from '@/lib/services/fitness-files/fileRouteDataCache'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
@@ -102,7 +105,7 @@ describe('backfillFitnessBestEffortsScript', () => {
       fitnessFileId: ride.fitnessFileId,
       actorId: ACTOR1_ID,
       payload: {
-        version: 1,
+        version: PRE_PARSED_ROUTE_DATA_VERSION,
         totalDurationSeconds: 600,
         powerSeries: new Array(600).fill(watts)
       }
@@ -119,7 +122,7 @@ describe('backfillFitnessBestEffortsScript', () => {
       fitnessFileId: cachedRide.fitnessFileId,
       actorId: ACTOR1_ID,
       payload: {
-        version: 1,
+        version: PRE_PARSED_ROUTE_DATA_VERSION,
         totalDurationSeconds: 600,
         powerSeries: new Array(600).fill(240)
       }
@@ -235,7 +238,7 @@ describe('backfillFitnessBestEffortsScript', () => {
       fitnessFileId: ride.fitnessFileId,
       actorId: ACTOR1_ID,
       payload: {
-        version: 1,
+        version: PRE_PARSED_ROUTE_DATA_VERSION,
         totalDurationSeconds: 600,
         powerSeries: new Array(600).fill(350)
       }

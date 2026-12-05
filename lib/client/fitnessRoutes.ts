@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { FitnessActivitySummary } from '@/lib/fitness/calendar/types'
+import type { FitnessCompareStreams } from '@/lib/fitness/compareStreams'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { ApiRequestError, parseApiError } from './http'
@@ -73,6 +74,38 @@ export interface FitnessRouteDataResponse {
   calories?: number
   /** Present only when the activity has no GPS track. */
   metricSamples?: FitnessMetricSample[]
+}
+
+/**
+ * The Compare page's streams for one of the viewer's own fitness files: every
+ * recorded stream as columns at up to one sample a second, GPS or not.
+ */
+export const getFitnessCompareStreams = async (
+  fitnessFileId: string
+): Promise<FitnessCompareStreams> => {
+  const response = await fetch(
+    `/api/v1/fitness-files/${encodeURIComponent(fitnessFileId)}/route-data?detail=streams`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json'
+      }
+    }
+  )
+
+  if (!response.ok) {
+    const errorDetails = await parseApiError(
+      response,
+      'Failed to load activity streams.'
+    )
+    throw new ApiRequestError(errorDetails, response.status)
+  }
+
+  const data = (await response.json()) as FitnessCompareStreams | null
+  if (!data || !Array.isArray(data.elapsedSeconds)) {
+    throw new ApiRequestError('Activity streams were malformed.', 500)
+  }
+  return data
 }
 
 /**

@@ -25,7 +25,7 @@ import path from 'path'
 // this list for a colour that means one of those.
 const DATA_PALETTE_FILES: Record<string, string> = {
   'lib/components/fitness/palette.ts':
-    'Fitness chart series colours (elevation, speed, power, heart rate, cadence, temperature, grade): each series keeps its own fixed colour in both themes so the line, crosshair dot and legend chip match.',
+    'Fitness chart series colours (elevation, speed, power, heart rate, cadence, temperature, grade) and the Compare page file colours (A–D): each series or file keeps its own fixed colour so the line, crosshair dot and legend chip match.',
   'lib/components/photo-editor/histogramPalette.ts':
     'Photo editor histogram colours (true red, green and blue channels on a dark frame): the channels must stay R/G/B in both themes and the frame must stay dark for the additive screen blending to read correctly.'
 }

@@ -81,3 +81,43 @@ export const ANALYSIS_SERIES_COLOURS: Record<
 
 /** The chart colour when a chart is drawn without a series of its own. */
 export const DEFAULT_ANALYSIS_SERIES_COLOUR = ANALYSIS_SERIES_COLOURS.speed
+
+/**
+ * One colour per file on the Compare page (A, B, C, D), so a file reads the
+ * same in every chart row, the summary table, the power curve and the zone
+ * bars. Each chart row is one metric, named in its label, so these never need
+ * to say which metric a line is. Picked apart from each other in hue (orange,
+ * blue, violet, green) and a step lighter in dark mode, where the 600 steps
+ * lose contrast on the near-black page.
+ */
+export interface CompareFileColour {
+  /** The line, as an SVG `stroke-*` utility. */
+  stroke: string
+  /** A swatch, a letter tile or an HTML bar. */
+  bg: string
+  /** The swatch's outline in a legend chip. */
+  border: string
+}
+
+export const COMPARE_FILE_COLOURS: readonly CompareFileColour[] = [
+  {
+    stroke: 'stroke-orange-600 dark:stroke-orange-400',
+    bg: 'bg-orange-600 dark:bg-orange-400',
+    border: 'border-orange-600 dark:border-orange-400'
+  },
+  {
+    stroke: 'stroke-sky-600 dark:stroke-sky-400',
+    bg: 'bg-sky-600 dark:bg-sky-400',
+    border: 'border-sky-600 dark:border-sky-400'
+  },
+  {
+    stroke: 'stroke-violet-600 dark:stroke-violet-400',
+    bg: 'bg-violet-600 dark:bg-violet-400',
+    border: 'border-violet-600 dark:border-violet-400'
+  },
+  {
+    stroke: 'stroke-emerald-600 dark:stroke-emerald-400',
+    bg: 'bg-emerald-600 dark:bg-emerald-400',
+    border: 'border-emerald-600 dark:border-emerald-400'
+  }
+]
