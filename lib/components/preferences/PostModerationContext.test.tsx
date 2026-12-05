@@ -16,13 +16,12 @@ import {
 
 import {
   PostModerationProvider,
-  useIsPostHidden,
-  usePostModeration,
   usePostModerationContext
 } from './PostModerationContext'
+import { useIsPostHidden, usePostModeration } from './usePostModeration'
 
 const mockGetBlueskyLabelPreferences = vi.fn()
-vi.mock('@/lib/client', () => ({
+vi.mock('@/lib/client/blueskyAccount', () => ({
   getBlueskyLabelPreferences: () => mockGetBlueskyLabelPreferences()
 }))
 

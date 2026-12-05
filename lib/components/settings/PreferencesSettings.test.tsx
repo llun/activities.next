@@ -20,8 +20,7 @@ const mockUpdatePreferences = vi.fn()
 
 vi.mock('@/lib/client', () => ({
   updatePreferences: (preferences: unknown) =>
-    mockUpdatePreferences(preferences),
-  getBlueskyLabelPreferences: vi.fn()
+    mockUpdatePreferences(preferences)
 }))
 
 const initialPreferences: PreferencesInput = {

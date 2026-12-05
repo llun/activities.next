@@ -10,7 +10,7 @@ import {
 import type { NotificationWithStatus } from '@/app/(timeline)/notifications/types'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { ContentWarning } from '@/lib/components/posts/content-warning'
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'

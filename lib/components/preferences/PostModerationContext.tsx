@@ -4,26 +4,21 @@ import {
   FC,
   ReactNode,
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState
 } from 'react'
 
-import { getBlueskyLabelPreferences } from '@/lib/client'
-import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+// Not the `@/lib/client` barrel: the provider wraps every timeline page, and
+// the per-post hooks live in `./usePostModeration` for the same reason.
+import { getBlueskyLabelPreferences } from '@/lib/client/blueskyAccount'
 import {
   type BlueskyLabelPrefs,
   BlueskyLabelPrefsSchema,
   DEFAULT_BLUESKY_LABEL_PREFS
 } from '@/lib/utils/blueskyLabels'
-import {
-  type MediaDisplay,
-  type PostModeration,
-  getPostModeration
-} from '@/lib/utils/postModeration'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import type { MediaDisplay } from '@/lib/utils/postModeration'
 
 export interface PostModerationContextValue {
   signedIn: boolean
@@ -150,42 +145,3 @@ export const PostModerationProvider: FC<PostModerationProviderProps> = ({
 }
 
 export const usePostModerationContext = () => useContext(PostModerationContext)
-
-const moderationFor = (
-  status: Pick<
-    StatusNote | StatusPoll,
-    'actorId' | 'sensitive' | 'blueskyLabels'
-  >,
-  {
-    signedIn,
-    ownActorIds,
-    labelPrefs,
-    mediaDisplay
-  }: PostModerationContextValue
-) =>
-  getPostModeration(status, {
-    isOwn: ownActorIds.includes(status.actorId),
-    signedIn,
-    labelPrefs,
-    mediaDisplay
-  })
-
-/** What the current viewer sees of a post (its covers, or that it is hidden). */
-export const usePostModeration = (
-  status: Pick<
-    StatusNote | StatusPoll,
-    'actorId' | 'sensitive' | 'blueskyLabels'
-  >
-): PostModeration => moderationFor(status, usePostModerationContext())
-
-/**
- * Whether a row is hidden from the current viewer (a boost by what it boosts),
- * for lists that leave hidden posts out.
- */
-export const useIsPostHidden = () => {
-  const context = usePostModerationContext()
-  return useCallback(
-    (status: Status) => moderationFor(getActualStatus(status), context).hidden,
-    [context]
-  )
-}

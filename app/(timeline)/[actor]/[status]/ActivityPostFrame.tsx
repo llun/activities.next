@@ -12,7 +12,7 @@ import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-
 import { ReactionRow } from '@/lib/components/posts/reaction-row'
 import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useReactionState } from '@/lib/components/posts/useReactionState'
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import {
   StatStrip,

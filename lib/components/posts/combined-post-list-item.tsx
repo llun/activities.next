@@ -4,7 +4,7 @@ import { formatDistance } from 'date-fns/formatDistance'
 import { Rows3 } from 'lucide-react'
 import { FC, memo } from 'react'
 
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'

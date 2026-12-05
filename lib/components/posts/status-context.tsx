@@ -4,7 +4,7 @@ import { CornerDownRight } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import { cn } from '@/lib/utils'
 import { processStatusTextContent } from '@/lib/utils/text/processStatusText'

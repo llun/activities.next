@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import { ActorProfile } from '@/lib/types/domain/actor'

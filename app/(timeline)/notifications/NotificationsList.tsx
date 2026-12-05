@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { FollowRequestInitialStatus } from '@/app/(timeline)/notifications/types'
 import { markNotificationsRead } from '@/lib/client'
-import { useIsPostHidden } from '@/lib/components/preferences/PostModerationContext'
+import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'

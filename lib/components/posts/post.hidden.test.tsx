@@ -45,8 +45,7 @@ vi.mock('@/lib/client', () => ({
   reactToStatus: vi.fn(),
   unreactFromStatus: vi.fn(),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
-  getStatusById: vi.fn().mockResolvedValue(null),
-  getBlueskyLabelPreferences: vi.fn()
+  getStatusById: vi.fn().mockResolvedValue(null)
 }))
 
 const renderPost = (

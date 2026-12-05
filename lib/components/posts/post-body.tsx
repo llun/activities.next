@@ -7,7 +7,7 @@ import {
   getResolvedLinkPreviewEntry,
   subscribeStatusLinkPreview
 } from '@/lib/client/pendingLinkPreviews'
-import { usePostModeration } from '@/lib/components/preferences/PostModerationContext'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { Alert } from '@/lib/components/surface/Alert'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { Actor } from '@/lib/types/database'
