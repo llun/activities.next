@@ -137,7 +137,7 @@ export const hasMetric = (
 ): boolean => Boolean(streams[metric]?.some(isNumber))
 
 export const hasDistance = (streams: FitnessCompareStreams): boolean =>
-  Boolean(streams.distanceMeters?.some(isNumber))
+  Boolean(streams.distanceMeters?.some((value) => isNumber(value) && value > 0))
 
 /** The clock span a recording covers, or null without clock time. */
 export const getClockSpan = (
@@ -209,23 +209,24 @@ export const getDefaultAxis = (files: FitnessCompareStreams[]): CompareAxis =>
 
 /**
  * Seconds from the start with pauses cut short: a gap longer than
- * `PAUSE_GAP_SECONDS` between two samples counts as one typical interval.
+ * `PAUSE_GAP_SECONDS`, or three typical intervals for a file recorded less
+ * often than that, counts as one typical interval.
  */
 export const toMovingSeconds = (elapsed: number[]): number[] => {
   if (elapsed.length === 0) return []
   const steps: number[] = []
   for (let index = 1; index < elapsed.length; index++) {
     const step = elapsed[index] - elapsed[index - 1]
-    if (step > 0 && step <= PAUSE_GAP_SECONDS) steps.push(step)
+    if (step > 0) steps.push(step)
   }
   steps.sort((a, b) => a - b)
   const typical = steps.length > 0 ? steps[Math.floor(steps.length / 2)] : 1
+  const pauseGap = Math.max(PAUSE_GAP_SECONDS, typical * 3)
   const moving = [0]
   for (let index = 1; index < elapsed.length; index++) {
     const step = elapsed[index] - elapsed[index - 1]
     moving.push(
-      moving[index - 1] +
-        (step > PAUSE_GAP_SECONDS ? typical : Math.max(0, step))
+      moving[index - 1] + (step > pauseGap ? typical : Math.max(0, step))
     )
   }
   return moving

@@ -275,6 +275,38 @@ describe('CompareView', () => {
     replaceState.mockRestore()
   })
 
+  it('keeps a baseline picked during a Remove when another file is removed', async () => {
+    mockSearch = 'files=a,b,c'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('b'), info('c')])
+    await screen.findByRole('group', { name: /Streams chart/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove C' }))
+    // b is made the baseline before the server answers, then a goes too.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Make baseline' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=b&base=b',
+      { scroll: false }
+    )
+  })
+
+  it('keeps the chart readout after a tap, and clears it when the mouse leaves', async () => {
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    const view = renderView([info('a')])
+    const chart = await screen.findByRole('group', { name: /Streams chart/ })
+    const readout = () =>
+      view.container.querySelector('.pointer-events-none.absolute.top-0')
+
+    fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    expect(readout()).not.toBeNull()
+    // A finger lifting fires a touch pointerleave: the readout stays.
+    fireEvent.pointerLeave(chart, { pointerType: 'touch' })
+    expect(readout()).not.toBeNull()
+    fireEvent.pointerLeave(chart, { pointerType: 'mouse' })
+    expect(readout()).toBeNull()
+  })
+
   it('keeps the dialog open when the first Add moves its button to the header', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     const candidates = [info('x'), info('y')]

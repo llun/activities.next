@@ -122,6 +122,9 @@ describe('axes', () => {
     const indoor = makeStreams(100, { power: workout, start: null })
     expect(getAvailableAxes([outdoor, outdoor])).toContain('distance')
     expect(getAvailableAxes([outdoor, indoor])).not.toContain('distance')
+    // A trainer that writes distance 0 throughout has no distance to plot.
+    const zeros = makeStreams(100, { distance: () => 0 })
+    expect(getAvailableAxes([outdoor, zeros])).not.toContain('distance')
   })
 
   it('offers From lap only when every file has two or more laps', () => {
@@ -163,6 +166,10 @@ describe('lap starts', () => {
 describe('toMovingSeconds', () => {
   it('cuts a long pause down to one typical step', () => {
     expect(toMovingSeconds([0, 1, 2, 300, 301])).toEqual([0, 1, 2, 3, 4])
+    // Recorded every 15 s: those are steps, not pauses.
+    expect(toMovingSeconds([0, 15, 30, 45, 600, 615])).toEqual([
+      0, 15, 30, 45, 60, 75
+    ])
   })
 })
 

@@ -249,14 +249,19 @@ export const CompareStreamsChart: FC<Props> = ({
 
   return (
     <div
-      className="@container relative rounded-lg border bg-background outline-none focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
+      className="@container relative touch-pan-y rounded-lg border bg-background outline-none focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
       role="group"
       aria-label="Streams chart. Use the left and right arrow keys to move through it."
       tabIndex={0}
       onKeyDown={onKeyDown}
       onPointerMove={onPointer}
       onPointerDown={onPointer}
-      onPointerLeave={() => setHoverIndex(null)}
+      // A tap keeps its readout (a touch pointer leaves as the finger lifts);
+      // a tap elsewhere blurs the chart and clears it. A sideways drag scrubs
+      // instead of panning the page.
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') setHoverIndex(null)
+      }}
       onBlur={() => setHoverIndex(null)}
     >
       <span className="sr-only" aria-live="polite">

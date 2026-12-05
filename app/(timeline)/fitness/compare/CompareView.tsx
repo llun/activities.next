@@ -353,7 +353,11 @@ export const CompareView: FC<Props> = ({
     setFiles(
       selectedIds.filter((item) => item !== id),
       offsetById,
-      { base: baselineParam === id ? null : baselineParam }
+      // Only a removed baseline changes `base`; one picked while a change is
+      // in flight is in the pending query string, not in `baselineParam`.
+      new URLSearchParams(pending?.search ?? search).get('base') === id
+        ? { base: null }
+        : {}
     )
   }
   // `next` lines up with the server's `ids`. With nothing in flight, `files`
