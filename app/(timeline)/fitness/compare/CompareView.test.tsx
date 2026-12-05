@@ -211,6 +211,45 @@ describe('CompareView', () => {
     )
   })
 
+  it('keeps each file’s offset across two Removes before the server answers', async () => {
+    mockSearch = 'files=a,b,c&offset=0,0,7'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('b'), info('c')])
+    await screen.findByRole('group', { name: /Streams chart/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=b%2Cc&offset=0%2C7',
+      { scroll: false }
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=c&offset=7',
+      { scroll: false }
+    )
+  })
+
+  it('sends a nudge made during a Remove through the router, on the pending list', async () => {
+    mockSearch = 'files=a,b,c&offset=0,0,7&base=b'
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('b'), info('c')])
+    await screen.findByRole('group', { name: /Streams chart/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move C 1 second later' })
+    )
+    // The nudge keeps the Remove (and its cleared baseline) instead of
+    // writing the old list back in place.
+    expect(replaceState).not.toHaveBeenCalled()
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/fitness/compare?files=a%2Cc&offset=0%2C8',
+      { scroll: false }
+    )
+    replaceState.mockRestore()
+  })
+
   it('keeps the dialog open when the first Add moves its button to the header', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     const candidates = [info('x'), info('y')]

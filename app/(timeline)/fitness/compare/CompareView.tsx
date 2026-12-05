@@ -140,21 +140,50 @@ export const CompareView: FC<Props> = ({
   const ids = useMemo(() => files.map((file) => file.id), [files])
   const { byId, retry } = useCompareStreams(ids)
 
-  const patchedUrl = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(searchParams.toString())
+  // What was last asked of the router, until it lands: the ids and their
+  // offsets (kept by id, since a pending list's order is not the server's)
+  // and the whole query string. Edits made before the server answers build
+  // on it instead of on the URL still shown, so a second Add, a Remove or a
+  // nudge keeps the first change. Any new URL or list from the server
+  // settles it.
+  const [pending, setPending] = useState<{
+    ids: string[]
+    offsetById: Record<string, number>
+    search: string
+  } | null>(null)
+  const search = searchParams.toString()
+  const [settled, setSettled] = useState({ search, ids })
+  if (settled.search !== search || settled.ids !== ids) {
+    setSettled({ search, ids })
+    setPending(null)
+  }
+  const patchedSearch = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(pending?.search ?? search)
     for (const [name, value] of Object.entries(patch)) {
       if (value === null || value === '') next.delete(name)
       else next.set(name, value)
     }
-    const search = next.toString()
-    return search ? `${pathname}?${search}` : pathname
+    return next.toString()
   }
+  const toUrl = (query: string) => (query ? `${pathname}?${query}` : pathname)
   // `files` and `q` are read on the server, so they go through the router;
-  // the rest only shapes the chart, so it changes the URL in place.
-  const navigate = (patch: Record<string, string | null>) =>
-    router.replace(patchedUrl(patch), { scroll: false })
-  const setViewParams = (patch: Record<string, string | null>) =>
-    window.history.replaceState(null, '', patchedUrl(patch))
+  // the rest only shapes the chart, so it changes the URL in place, unless a
+  // navigation is still in flight, which would land over it.
+  const navigate = (
+    patch: Record<string, string | null>,
+    nextFiles?: { ids: string[]; offsetById: Record<string, number> }
+  ) => {
+    const nextSearch = patchedSearch(patch)
+    setPending({
+      ...(nextFiles ?? pending ?? { ids, offsetById: currentOffsetById() }),
+      search: nextSearch
+    })
+    router.replace(toUrl(nextSearch), { scroll: false })
+  }
+  const setViewParams = (patch: Record<string, string | null>) => {
+    if (pending) navigate(patch)
+    else window.history.replaceState(null, '', toUrl(patchedSearch(patch)))
+  }
 
   const chartFiles: CompareChartFile[] = files.map((_, index) => ({
     letter: COMPARE_FILE_LETTERS[index],
@@ -280,59 +309,61 @@ export const CompareView: FC<Props> = ({
     }
   }, [summaries])
 
-  // The ids just sent to the router, until the server's new list arrives, so
-  // a second Add or a Remove before then builds on the first instead of
-  // replacing it. Any new list from the server settles it.
-  const [pendingIds, setPendingIds] = useState<string[] | null>(null)
-  const [settledIds, setSettledIds] = useState(ids)
-  if (settledIds !== ids) {
-    setSettledIds(ids)
-    setPendingIds(null)
-  }
-  const selectedIds = pendingIds ?? ids
+  const currentOffsetById = (): Record<string, number> =>
+    Object.fromEntries(ids.map((id, index) => [id, offsets[index] ?? 0]))
+  const selectedIds = pending?.ids ?? ids
+  const offsetById = pending?.offsetById ?? currentOffsetById()
   const [addOpen, setAddOpen] = useState(false)
 
   const setFiles = (
     nextIds: string[],
+    nextOffsetById: Record<string, number>,
     extra: Record<string, string | null> = {}
   ) => {
-    setPendingIds(nextIds)
-    navigate({
-      files: nextIds.length > 0 ? nextIds.join(',') : null,
-      ...extra
-    })
+    const nextOffsets = nextIds.map((id) => nextOffsetById[id] ?? 0)
+    navigate(
+      {
+        files: nextIds.length > 0 ? nextIds.join(',') : null,
+        offset: nextOffsets.some(Boolean)
+          ? nextOffsets.map(clampOffset).join(',')
+          : null,
+        ...extra
+      },
+      { ids: nextIds, offsetById: nextOffsetById }
+    )
   }
 
   const addFile = (id: string) => {
     if (selectedIds.includes(id) || selectedIds.length >= MAX_COMPARE_FILES) {
       return
     }
-    const nextOffsets = selectedIds.map((_, index) => offsets[index] ?? 0)
-    nextOffsets.push(0)
-    setFiles([...selectedIds, id], {
-      offset: nextOffsets.some(Boolean) ? nextOffsets.join(',') : null
-    })
+    setFiles([...selectedIds, id], { ...offsetById, [id]: 0 })
   }
   const removeFile = (id: string) => {
-    const index = selectedIds.indexOf(id)
-    const nextOffsets = selectedIds
-      .map((_, i) => offsets[i] ?? 0)
-      .filter((_, i) => i !== index)
     setFiles(
       selectedIds.filter((item) => item !== id),
-      {
-        offset: nextOffsets.some(Boolean) ? nextOffsets.join(',') : null,
-        base: baselineParam === id ? null : baselineParam
-      }
+      offsetById,
+      { base: baselineParam === id ? null : baselineParam }
     )
   }
-  // `files` is written back with the offsets so both list the kept files only
-  // (see `offsets` above); the ids are unchanged, so nothing is refetched.
-  const setOffsets = (next: number[]) =>
+  // `next` lines up with the server's `ids`. With nothing in flight, `files`
+  // is written back with the offsets so both list the kept files only (see
+  // `offsets` above), and nothing is refetched. While an Add or a Remove is
+  // in flight the new offsets join the pending list instead.
+  const setOffsets = (next: number[]) => {
+    if (pending) {
+      const nextOffsetById = { ...pending.offsetById }
+      ids.forEach((id, index) => {
+        if (id in nextOffsetById) nextOffsetById[id] = next[index] ?? 0
+      })
+      setFiles(pending.ids, nextOffsetById)
+      return
+    }
     setViewParams({
       files: ids.length > 0 ? ids.join(',') : null,
       offset: next.some(Boolean) ? next.map(clampOffset).join(',') : null
     })
+  }
   const nudge = (index: number, by: number) => {
     const next = [...offsets]
     next[index] = clampOffset((next[index] ?? 0) + by)
