@@ -42,7 +42,12 @@ const nextConfig: NextConfig = {
     // `next build` runs `yarn add --dev typescript` itself mid-build and
     // rewrites package.json. See docs/setup.md -> Build, Test, and Development
     // Commands.
-    useTypeScriptCli: true
+    useTypeScriptCli: true,
+    // Next 16.5 defaults this to 'security': `next dev` then appends a
+    // "Next.js upgrade reminders" block to AGENTS.md on every start, and
+    // `next build` checks for upgrades in the background. Dependency upgrades
+    // here go through Dependabot and reviewed PRs instead.
+    agentUpgrade: false
   },
   // sharp's native *.node binary dlopen's its libvips shared library via a
   // native RPATH, which the standalone tracer (@vercel/nft) cannot follow.
