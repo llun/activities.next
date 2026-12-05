@@ -1,0 +1,52 @@
+app/(timeline)/MainPageTimeline.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 60
+lib/components/posts/post.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 8
+lib/components/posts/timeline-feed.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 17
+lib/components/posts/status-context.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 7
+app/(timeline)/notifications/components/StatusNotification.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 13
+lib/components/posts/self-thread-run.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 14
+lib/components/settings/PreferencesSettings.test.tsx
+  s_3c5ce75a7f4f0b::t_41b36fd328f555 23
+lib/components/posts/combined-post-list-item.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 7
+app/(timeline)/[actor]/[status]/ActivityPostFrame.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 15
+lib/components/preferences/PostModerationContext.test.tsx
+  s_3c5ce75a7f4f0b::t_02f35800f46b21 21
+  s_3c5ce75a7f4f0b::t_aef253e555ef1f 24
+app/(timeline)/notifications/NotificationsList.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 8
+scripts/maintenance/bundleReport.ts
+  s_3c5ce75a7f4f0b::t_410742305e1378 80-82,88-90,97-99,111-115
+lib/components/posts/post-body.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 10
+lib/components/posts/post.hidden.test.tsx
+  s_3c5ce75a7f4f0b::t_41b36fd328f555 48
+lib/components/posts/posts.tsx
+  s_3c5ce75a7f4f0b::t_7363f14277378d 8
+lib/components/preferences/PostModerationContext.tsx
+  s_3c5ce75a7f4f0b::t_efbcfcdb6e2cee 13-15,21
+lib/components/preferences/usePostModeration.ts
+  s_3c5ce75a7f4f0b::t_034533997faede 1-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98d699537aa4aa86f54741bcb3225defbfe7d270",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
