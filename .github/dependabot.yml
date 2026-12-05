@@ -4,12 +4,12 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
-    # Yarn's npmMinimalAgeGate (7 days, in .yarnrc.yml) rejects versions
+    # Yarn's npmMinimalAgeGate (1 day, in .yarnrc.yml) rejects versions
     # published more recently, so Dependabot must not propose them (its PRs
     # would fail `yarn install`). Security updates ignore cooldown, so a fix
     # younger than the gate needs an `npmPreapprovedPackages` entry to install.
     cooldown:
-      default-days: 8
+      default-days: 2
     groups:
       # The better-auth stack pins exact cross-package peer versions: better-auth
       # and @better-auth/core require a specific @better-fetch/fetch (e.g.
@@ -97,7 +97,7 @@ updates:
     schedule:
       interval: 'weekly'
     cooldown:
-      default-days: 8
+      default-days: 2
     # Actions are pinned to commit SHAs; one grouped PR moves them all.
     groups:
       actions:

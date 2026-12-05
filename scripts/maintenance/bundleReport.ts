@@ -79,9 +79,11 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
   // +1 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 565.9 / 1738.7 KiB).
-  // +1 KiB gzip and +1 KiB raw for the post moderation fields on attachments
-  // and the shared moderation helper (measured 566.9 / 1739.2 KiB).
-  '/': { gzipBytes: kib(567), rawBytes: kib(1740) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 569.4 / 1741.6 KiB).
+  // +2 KiB gzip and +1 KiB raw for the post moderation fields on attachments
+  // and the shared moderation helper (measured 571.0 / 1742.5 KiB).
+  '/': { gzipBytes: kib(572), rawBytes: kib(1743) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -89,10 +91,12 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 509.1 / 1577.1 KiB).
   // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 514.8 / 1589.4 KiB).
-  // +1 KiB gzip for the post moderation fields on attachments and the shared
-  // moderation helper (measured 515.8 KiB); +1 KiB raw for the content
-  // warning covering standalone media (measured 1590.1 KiB raw).
-  '/[actor]': { gzipBytes: kib(516), rawBytes: kib(1591) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 518.1 / 1592.6 KiB).
+  // +1 KiB gzip and raw for the post moderation fields on attachments, the
+  // shared moderation helper and the content warning covering standalone
+  // media (measured 519.6 / 1593.4 KiB).
+  '/[actor]': { gzipBytes: kib(520), rawBytes: kib(1594) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -101,9 +105,11 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // (measured 1595.4 KiB raw).
   // +2 KiB gzip and +13 KiB raw for Bluesky label moderation in posts and
   // the label preferences provider (measured 523.3 / 1608.5 KiB).
-  // Raw +1 KiB for the content warning covering standalone media (measured
-  // 1609.1 KiB raw).
-  '/[actor]/[status]': { gzipBytes: kib(524), rawBytes: kib(1610) },
+  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 527.0 / 1611.9 KiB).
+  // +1 KiB gzip and raw for the content warning covering standalone media
+  // (measured 528.5 / 1612.7 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(529), rawBytes: kib(1613) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured
@@ -118,8 +124,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +2 KiB gzip and +6 KiB raw for the label preferences provider the
   // timeline layout mounts (measured 402.3 / 1261.8 KiB); the per-post hooks
   // stay out of it (usePostModeration.ts).
-  '/[actor]/followers': { gzipBytes: kib(403), rawBytes: kib(1262) },
-  '/[actor]/following': { gzipBytes: kib(403), rawBytes: kib(1262) },
+  // +3 KiB gzip and +1 KiB raw for the Next.js 16.5 dependency refresh, which
+  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 405.2 / 1262.0 KiB).
+  '/[actor]/followers': { gzipBytes: kib(406), rawBytes: kib(1263) },
+  '/[actor]/following': { gzipBytes: kib(406), rawBytes: kib(1263) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 
