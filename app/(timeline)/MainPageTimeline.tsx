@@ -57,6 +57,7 @@ import { TimelineFeed } from '@/lib/components/posts/timeline-feed'
 import { getStatusReplyTargetId } from '@/lib/components/posts/timelineModel'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import { useIsPostHidden } from '@/lib/components/preferences/PostModerationContext'
 import { RefreshButton } from '@/lib/components/refresh-button'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -321,6 +322,10 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   const [newerPostsCount, setNewerPostsCount] = useState<number>(0)
   const newerPostsCountRef = useRef(newerPostsCount)
   newerPostsCountRef.current = newerPostsCount
+  // The new-posts pill leaves out what the feed won't show this viewer.
+  const isPostHidden = useIsPostHidden()
+  const isPostHiddenRef = useRef(isPostHidden)
+  isPostHiddenRef.current = isPostHidden
   const [hasMoreNewerPosts, setHasMoreNewerPosts] = useState<boolean>(false)
   const stagedPageRef = useRef<GetTimelineResult | null>(null)
   const stagedFetchedAtRef = useRef<number | null>(null)
@@ -1629,7 +1634,10 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
             ].map((s) => s.id)
           )
           const freshNewCount = result.statuses.filter(
-            (s) => !currentIds.has(s.id) && !stagedIds.has(s.id)
+            (s) =>
+              !currentIds.has(s.id) &&
+              !stagedIds.has(s.id) &&
+              !isPostHiddenRef.current(s)
           ).length
           if (freshNewCount > 0) {
             setNewerPostsCount(freshNewCount)

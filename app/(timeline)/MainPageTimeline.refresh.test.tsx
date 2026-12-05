@@ -974,6 +974,48 @@ describe('MainPageTimeline', () => {
       }
     })
 
+    it('leaves posts the viewer’s labels hide out of the new-posts count', async () => {
+      vi.useFakeTimers()
+      try {
+        const post1 = createStatus('https://activities.local/users/llun/s/1')
+        const newPostA = createStatus(
+          'https://activities.local/users/llun/s/new-a'
+        )
+        const hiddenPost = createStatus(
+          'https://activities.local/users/llun/s/new-hidden',
+          { blueskyLabels: [{ val: '!hide', src: 'moderation' }] }
+        )
+
+        render(
+          <MainPageTimeline
+            host="activities.local"
+            currentTime={FIXED_CURRENT_TIME}
+            profile={profile}
+            isMediaUploadEnabled={false}
+            statuses={[post1]}
+          />
+        )
+
+        vi.mocked(getTimeline).mockResolvedValueOnce({
+          statuses: [hiddenPost, newPostA],
+          nextMaxStatusId: null,
+          prevMinStatusId: 'https://activities.local/users/llun/s/new-hidden'
+        })
+
+        await act(async () => {
+          vi.advanceTimersByTime(15000)
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+
+        expect(
+          screen.getByRole('button', { name: '1 new post' })
+        ).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('shows the pill when a poll at the top detects new posts', async () => {
       vi.useFakeTimers()
       try {
