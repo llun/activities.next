@@ -5,12 +5,14 @@ import {
   Clock,
   Flame,
   Gauge,
+  GitCompareArrows,
   HeartPulse,
   Mountain,
   Route,
   Trophy,
   Zap
 } from 'lucide-react'
+import Link from 'next/link'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
@@ -20,6 +22,7 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
+import { Button } from '@/lib/components/ui/button'
 import {
   type TrainingZoneSettings,
   getHeartRateZones,
@@ -990,6 +993,20 @@ export const FitnessStatusDetail: FC<Props> = ({
             icon={Activity}
             meta={
               !isRouteAnalysisUnavailable && analysis ? analysisMeta : undefined
+            }
+            actions={
+              // The owner can line this recording up against another one.
+              isOwner && fitness ? (
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    href={`/fitness/compare?files=${encodeURIComponent(fitness.id)}`}
+                    prefetch={false}
+                  >
+                    <GitCompareArrows aria-hidden="true" />
+                    Compare
+                  </Link>
+                </Button>
+              ) : undefined
             }
           >
             {isRouteAnalysisUnavailable ? (

@@ -21,6 +21,67 @@ describe('FitnessFileManagement', () => {
     vi.restoreAllMocks()
   })
 
+  describe('compare', () => {
+    const file = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      fileName: `${id}.fit`,
+      fileType: 'fit' as const,
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 1024,
+      createdAt: Date.now(),
+      url: `/api/v1/fitness-files/${id}`,
+      ...extra
+    })
+
+    it('links the ticked files to the Compare page, in the order ticked, up to four', () => {
+      render(
+        <FitnessFileManagement
+          used={0}
+          limit={10485760}
+          fitnessFiles={[
+            file('a'),
+            file('b'),
+            file('c'),
+            file('d'),
+            file('e'),
+            file('broken', { importStatus: 'failed' })
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={6}
+        />
+      )
+
+      expect(
+        screen.queryByRole('link', { name: /Compare/ })
+      ).not.toBeInTheDocument()
+      // A file that never imported has nothing to compare.
+      expect(
+        screen.queryByRole('checkbox', { name: 'Compare broken.fit' })
+      ).not.toBeInTheDocument()
+
+      for (const id of ['c', 'a', 'b', 'd']) {
+        fireEvent.click(
+          screen.getByRole('checkbox', { name: `Compare ${id}.fit` })
+        )
+      }
+      expect(screen.getByRole('link', { name: /Compare 4/ })).toHaveAttribute(
+        'href',
+        '/fitness/compare?files=c,a,b,d'
+      )
+      expect(
+        screen.getByRole('checkbox', { name: 'Compare e.fit' })
+      ).toBeDisabled()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Compare a.fit' }))
+      expect(screen.getByRole('link', { name: /Compare 3/ })).toHaveAttribute(
+        'href',
+        '/fitness/compare?files=c,b,d'
+      )
+    })
+  })
+
   describe('pagination state sync', () => {
     it('updates displayed files when fitnessFiles prop changes', async () => {
       const firstPageFiles = [

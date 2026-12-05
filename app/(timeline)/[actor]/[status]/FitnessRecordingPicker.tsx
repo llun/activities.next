@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   FilePlus,
+  GitCompareArrows,
   Watch
 } from 'lucide-react'
 import Link from 'next/link'
@@ -21,6 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
+import { MAX_COMPARE_FILES } from '@/lib/fitness/compareStreams'
 import { ACCEPTED_FITNESS_FILE_EXTENSIONS } from '@/lib/services/fitness-files/constants'
 import { cn } from '@/lib/utils'
 import {
@@ -107,6 +109,36 @@ const DownloadRecordingButton: FC<{
         </>
       ) : null}
     </a>
+  )
+}
+
+/**
+ * Opens the Compare page with this activity's recordings, the one on screen
+ * first, so the owner can line the devices up stream by stream.
+ */
+const CompareRecordingsLink: FC<{
+  files: StatusFitnessFileItem[]
+  selected: StatusFitnessFileItem
+}> = ({ files, selected }) => {
+  const ids = [
+    selected.id,
+    ...files
+      .filter(
+        (file) =>
+          file.id !== selected.id && file.processingStatus === 'completed'
+      )
+      .map((file) => file.id)
+  ].slice(0, MAX_COMPARE_FILES)
+  return (
+    <Link
+      href={`/fitness/compare?files=${ids.map(encodeURIComponent).join(',')}`}
+      prefetch={false}
+      title="Compare recordings"
+      aria-label="Compare recordings"
+      className={OUTLINE_SQUARE_BUTTON}
+    >
+      <GitCompareArrows className="size-3.5" aria-hidden="true" />
+    </Link>
   )
 }
 
@@ -412,6 +444,9 @@ export const RecordingLine: FC<{
             onMakePrimary={isOwner ? onMakePrimary : undefined}
             makingPrimaryId={makingPrimaryId}
           />
+          {isOwner ? (
+            <CompareRecordingsLink files={files} selected={selected} />
+          ) : null}
           {download}
           {add}
         </div>

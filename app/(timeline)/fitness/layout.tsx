@@ -4,6 +4,7 @@ import {
   Activity,
   Files,
   Flame,
+  GitCompareArrows,
   HeartPulse,
   Lock,
   Plug,
@@ -29,6 +30,11 @@ const groups: SectionNavGroup[] = [
     items: [
       { name: 'Overview', url: '/fitness', icon: <Activity /> },
       { name: 'Records', url: '/fitness/records', icon: <Trophy /> },
+      {
+        name: 'Compare',
+        url: '/fitness/compare',
+        icon: <GitCompareArrows />
+      },
       { name: 'Gear', url: '/fitness/gear', icon: <Wrench /> },
       { name: 'Heatmaps', url: '/fitness/heatmap', icon: <Flame /> },
       { name: 'Routes', url: '/fitness/routes', icon: <Route /> },

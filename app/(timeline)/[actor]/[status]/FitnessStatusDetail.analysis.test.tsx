@@ -158,6 +158,14 @@ describe('FitnessStatusDetail analysis', () => {
     resetFitnessStatusDetailMocks()
   })
 
+  describe('compare', () => {
+    it('offers the owner a Compare link for the recording on screen', async () => {
+      const analysis = await renderAnalysis()
+      const link = within(analysis).getByRole('link', { name: 'Compare' })
+      expect(link.getAttribute('href')).toMatch(/^\/fitness\/compare\?files=/)
+    })
+  })
+
   describe('graph display', () => {
     it('offers a chip per series the file has, the default ones pressed, overlaid in one chart', async () => {
       const analysis = await renderAnalysis()

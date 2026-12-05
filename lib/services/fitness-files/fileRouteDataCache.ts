@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import type { FitnessCompareStreams } from '@/lib/fitness/compareStreams'
 import {
   FitnessActivityData,
   FitnessLap,
@@ -20,7 +21,10 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 // Bump whenever the parser output, sample mapping, or rounding changes so
 // cached rows written by an older version are treated as cache misses and
 // re-derived on the next read or `backfillFitnessRouteData` run.
-export const PRE_PARSED_ROUTE_DATA_VERSION = 1
+// v2: no-GPS metric samples are cached at `MAX_CACHED_ROUTE_SAMPLE_POINTS`
+// (cut to `MAX_ROUTE_SAMPLE_POINTS` when served), like route samples, so the
+// Compare page's `?detail=streams` gets indoor files at full detail too.
+export const PRE_PARSED_ROUTE_DATA_VERSION = 2
 // Bump whenever read-time privacy trimming (`privacy.ts`),
 // `MAX_ROUTE_SAMPLE_POINTS`, or `toResponseSegments` response shaping changes
 // so HTTP ETags invalidate without requiring stored rows to be re-parsed.
@@ -30,6 +34,9 @@ export const MAX_ROUTE_SAMPLE_POINTS = 1_500
 // served sample budget so privacy-zone boundaries stay accurate while bounding
 // row size and JSON parse time on multi-hour activities.
 export const MAX_CACHED_ROUTE_SAMPLE_POINTS = 15_000
+// The owner-only `?detail=streams` payload of the Compare page: one sample a
+// second for two hours, every other second for four.
+export const MAX_COMPARE_STREAM_POINTS = 7_200
 
 export interface PreParsedRouteSample {
   lat: number
@@ -179,7 +186,7 @@ export const toMetricSamples = (
     ?.timestamp?.getTime()
   const indices = downsamplePoints(
     points.map((_, index) => index),
-    MAX_ROUTE_SAMPLE_POINTS
+    MAX_CACHED_ROUTE_SAMPLE_POINTS
   )
 
   return indices.map((index) => {
@@ -479,8 +486,70 @@ export const resolveRouteDataFromPreParsed = (
     preParsed.metricSamples &&
     preParsed.metricSamples.length > 0
   ) {
-    response.metricSamples = preParsed.metricSamples
+    response.metricSamples = downsamplePoints(
+      preParsed.metricSamples,
+      MAX_ROUTE_SAMPLE_POINTS
+    )
   }
 
   return response
+}
+
+const toColumn = <T>(
+  samples: T[],
+  read: (sample: T) => number | undefined
+): Array<number | null> | undefined => {
+  let hasValue = false
+  const column = samples.map((sample) => {
+    const value = read(sample)
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      hasValue = true
+      return value
+    }
+    return null
+  })
+  return hasValue ? column : undefined
+}
+
+/**
+ * The Compare page's payload: every stream as a column, cut to
+ * `MAX_COMPARE_STREAM_POINTS`, with or without GPS. Owner-only (the route
+ * refuses anyone else), so privacy zones are not trimmed and no position is
+ * included.
+ */
+export const toCompareStreams = (
+  preParsed: PreParsedRouteDataPayload
+): FitnessCompareStreams => {
+  const source: PreParsedMetricSample[] =
+    preParsed.routeSamples && preParsed.routeSamples.length > 0
+      ? preParsed.routeSamples
+      : (preParsed.metricSamples ?? [])
+  const samples = downsamplePoints(source, MAX_COMPARE_STREAM_POINTS)
+  const first = samples[0]
+  const startTimestamp =
+    typeof first?.timestamp === 'number'
+      ? first.timestamp - first.elapsedSeconds * 1000
+      : undefined
+  const streams: FitnessCompareStreams = {
+    totalDurationSeconds: preParsed.totalDurationSeconds,
+    elapsedSeconds: samples.map((sample) => sample.elapsedSeconds)
+  }
+  if (typeof startTimestamp === 'number') {
+    streams.startTimestamp = startTimestamp
+  }
+  const columns = {
+    power: toColumn(samples, (sample) => sample.power),
+    heartRate: toColumn(samples, (sample) => sample.heartRate),
+    cadence: toColumn(samples, (sample) => sample.cadence),
+    speed: toColumn(samples, (sample) => sample.speed),
+    altitude: toColumn(samples, (sample) => sample.altitude),
+    distanceMeters: toColumn(samples, (sample) => sample.distanceMeters)
+  }
+  for (const [key, column] of Object.entries(columns)) {
+    if (column) streams[key as keyof typeof columns] = column
+  }
+  if (preParsed.laps && preParsed.laps.length > 0) {
+    streams.laps = preParsed.laps
+  }
+  return streams
 }

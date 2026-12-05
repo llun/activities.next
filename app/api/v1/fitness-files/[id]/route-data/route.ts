@@ -12,7 +12,8 @@ import {
   createPreParsedRouteDataPayload,
   loadPreParsedRouteData,
   resolveRouteDataFromPreParsed,
-  savePreParsedRouteData
+  savePreParsedRouteData,
+  toCompareStreams
 } from '@/lib/services/fitness-files/fileRouteDataCache'
 import {
   isParseableFitnessFileType,
@@ -117,6 +118,10 @@ export const GET = traceApiRoute(
     }
 
     const { id } = await context.params
+    // `?detail=streams` is the Compare page's owner-only payload: every stream
+    // as columns at up to one sample a second, privacy zones not trimmed.
+    const wantsStreams =
+      new URL(req.url).searchParams.get('detail') === 'streams'
 
     try {
       const currentActor = await resolveOptionalSessionActor(database)
@@ -144,6 +149,17 @@ export const GET = traceApiRoute(
         currentAccountId && ownerAccountId === currentAccountId
       )
       let isPubliclyAccessible = false
+
+      if (wantsStreams && !isOwnerAccount) {
+        // Same answer as a missing file, so the payload says nothing about
+        // whose files exist.
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: ERROR_404,
+          responseStatusCode: 404
+        })
+      }
 
       if (!isOwnerAccount) {
         if (!fileMetadata.statusId) {
@@ -227,7 +243,7 @@ export const GET = traceApiRoute(
         JSON.stringify(privacyLocations)
       ).slice(0, 16)
       const buildEtag = (timestamp: number) =>
-        `W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r${ROUTE_DATA_RESPONSE_VERSION}-${id}-${timestamp}-${isOwnerAccount ? 'owner' : 'viewer'}-${privacyHash}"`
+        `W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r${ROUTE_DATA_RESPONSE_VERSION}-${id}-${timestamp}-${isOwnerAccount ? 'owner' : 'viewer'}${wantsStreams ? '-streams' : ''}-${privacyHash}"`
 
       const cacheControl = isAnonymousPublicRequest
         ? 'public, max-age=60, must-revalidate'
@@ -314,10 +330,12 @@ export const GET = traceApiRoute(
         })
       }
 
-      const payload = resolveRouteDataFromPreParsed(preParsed, {
-        canViewHiddenZone: isOwnerAccount,
-        privacyLocations
-      })
+      const payload = wantsStreams
+        ? toCompareStreams(preParsed)
+        : resolveRouteDataFromPreParsed(preParsed, {
+            canViewHiddenZone: isOwnerAccount,
+            privacyLocations
+          })
 
       return apiResponse({
         req,

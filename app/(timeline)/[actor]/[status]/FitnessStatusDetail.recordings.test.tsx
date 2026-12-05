@@ -260,6 +260,34 @@ describe('FitnessStatusDetail recordings', () => {
     })
   })
 
+  describe('compare', () => {
+    it('gives the owner a link comparing the recordings, the one on screen first', async () => {
+      mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
+      renderDetail()
+
+      await chooseRecording('Forerunner 965', 'Edge 840')
+
+      expect(
+        await screen.findByRole('link', { name: 'Compare recordings' })
+      ).toHaveAttribute('href', '/fitness/compare?files=fit-edge,fit-watch')
+    })
+
+    it('gives a visitor no compare link', async () => {
+      mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
+      renderDetail({ currentActor: notMe })
+
+      await screen.findByRole('button', {
+        name: recordingTriggerName('Forerunner 965')
+      })
+      expect(
+        screen.queryByRole('link', { name: 'Compare recordings' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('link', { name: 'Compare' })
+      ).not.toBeInTheDocument()
+    })
+  })
+
   describe('device link', () => {
     it('gives the owner a link to the selected recording’s device page', async () => {
       mockGetFitnessFilesByStatus.mockResolvedValue([

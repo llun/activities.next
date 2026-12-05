@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
+import { PRE_PARSED_ROUTE_DATA_VERSION } from '@/lib/services/fitness-files/fileRouteDataCache'
 import { seedDatabase } from '@/lib/stub/database'
 import {
   ACTOR1_FOLLOWER_URL,
@@ -212,7 +213,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       'public, max-age=60, must-revalidate'
     )
     expect(response.headers.get('Vary')).toBe('Authorization, Cookie')
-    expect(response.headers.get('ETag')).toMatch(/^W\/"route-v1-r1-/)
+    expect(response.headers.get('ETag')).toMatch(
+      new RegExp(`^W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r1-`)
+    )
 
     const payload = (await response.json()) as {
       samples: Array<{ elapsedSeconds: number; isHiddenByPrivacy: boolean }>
@@ -1328,9 +1331,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       await database.upsertFitnessFileRouteData({
         fitnessFileId: fitnessFile!.id,
         actorId: ACTOR1_ID,
-        sourceVersion: 1,
+        sourceVersion: PRE_PARSED_ROUTE_DATA_VERSION,
         routeData: JSON.stringify({
-          version: 1,
+          version: PRE_PARSED_ROUTE_DATA_VERSION,
           totalDurationSeconds: 400,
           routeSamples: [
             {
@@ -1445,7 +1448,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       })
       expect(ownerResponse.status).toBe(200)
       const ownerEtag = ownerResponse.headers.get('ETag')
-      expect(ownerEtag).toMatch(/^W\/"route-v1-r1-.*-owner-/)
+      expect(ownerEtag).toMatch(
+        new RegExp(`^W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r1-.*-owner-`)
+      )
 
       mockGetServerSession.mockResolvedValueOnce(null)
       const viewerResponse = await GET(
@@ -1456,7 +1461,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       )
       expect(viewerResponse.status).toBe(200)
       const viewerEtag = viewerResponse.headers.get('ETag')
-      expect(viewerEtag).toMatch(/^W\/"route-v1-r1-.*-viewer-/)
+      expect(viewerEtag).toMatch(
+        new RegExp(`^W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r1-.*-viewer-`)
+      )
       expect(viewerEtag).not.toBe(ownerEtag)
     })
 
@@ -1481,7 +1488,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       })
       expect(firstResponse.status).toBe(200)
       const firstEtag = firstResponse.headers.get('ETag')
-      expect(firstEtag).toMatch(/^W\/"route-v1-r1-.*-owner-/)
+      expect(firstEtag).toMatch(
+        new RegExp(`^W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r1-.*-owner-`)
+      )
 
       await savePrivacyLocation()
 
@@ -1494,7 +1503,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       )
       expect(secondResponse.status).toBe(200)
       const secondEtag = secondResponse.headers.get('ETag')
-      expect(secondEtag).toMatch(/^W\/"route-v1-r1-.*-owner-/)
+      expect(secondEtag).toMatch(
+        new RegExp(`^W/"route-v${PRE_PARSED_ROUTE_DATA_VERSION}-r1-.*-owner-`)
+      )
       expect(secondEtag).not.toBe(firstEtag)
     })
 
@@ -1537,7 +1548,7 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       })
       expect(cachedRow).not.toBeNull()
       expect(cachedRow!.actorId).toBe(ACTOR1_ID)
-      expect(cachedRow!.sourceVersion).toBe(1)
+      expect(cachedRow!.sourceVersion).toBe(PRE_PARSED_ROUTE_DATA_VERSION)
       const parsed = JSON.parse(cachedRow!.routeData)
       expect(parsed.routeSamples).toBeDefined()
     })
@@ -1568,9 +1579,9 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       await database.upsertFitnessFileRouteData({
         fitnessFileId: fitnessFile!.id,
         actorId: ACTOR1_ID,
-        sourceVersion: 1,
+        sourceVersion: PRE_PARSED_ROUTE_DATA_VERSION,
         routeData: JSON.stringify({
-          version: 1,
+          version: PRE_PARSED_ROUTE_DATA_VERSION,
           totalDurationSeconds: 600,
           routeSamples: [
             {
@@ -1640,6 +1651,68 @@ describe('GET /api/v1/fitness-files/[id]/route-data', () => {
       } finally {
         await clearPrivacyLocation()
       }
+    })
+  })
+
+  describe('detail=streams', () => {
+    const createStreamsRequest = () =>
+      new NextRequest(
+        'https://llun.test/api/v1/fitness-files/file-id/route-data?detail=streams'
+      )
+
+    const createPublicFile = async (name: string) => {
+      const status = await database.createNote({
+        id: `${ACTOR1_ID}/statuses/${name}`,
+        url: `${ACTOR1_ID}/statuses/${name}`,
+        actorId: ACTOR1_ID,
+        text: 'Streams test',
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [ACTOR1_FOLLOWER_URL]
+      })
+      return database.createFitnessFile({
+        actorId: ACTOR1_ID,
+        statusId: status.id,
+        path: `fitness/${name}.fit`,
+        fileName: `${name}.fit`,
+        fileType: 'fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1_024
+      })
+    }
+
+    it('serves the owner one column per stream, with the clock start', async () => {
+      const fitnessFile = await createPublicFile('streams-owner-test')
+      mockGetServerSession.mockResolvedValueOnce({
+        user: { email: seedActor1.email }
+      })
+      const response = await GET(createStreamsRequest(), {
+        params: Promise.resolve({ id: fitnessFile!.id })
+      })
+      expect(response.status).toBe(200)
+      expect(response.headers.get('ETag')).toMatch(/-streams-/)
+      const payload = await response.json()
+      expect(payload.elapsedSeconds).toEqual([0, 300])
+      expect(payload.startTimestamp).toBe(
+        new Date('2026-01-01T10:00:00.000Z').getTime()
+      )
+      expect(payload.routeSamples).toBeUndefined()
+    })
+
+    it('answers 404 to anyone but the owner, even on a public activity', async () => {
+      const fitnessFile = await createPublicFile('streams-visitor-test')
+      mockGetServerSession.mockResolvedValueOnce(null)
+      const anonymous = await GET(createStreamsRequest(), {
+        params: Promise.resolve({ id: fitnessFile!.id })
+      })
+      expect(anonymous.status).toBe(404)
+
+      mockGetServerSession.mockResolvedValueOnce({
+        user: { email: seedActor2.email }
+      })
+      const otherAccount = await GET(createStreamsRequest(), {
+        params: Promise.resolve({ id: fitnessFile!.id })
+      })
+      expect(otherAccount.status).toBe(404)
     })
   })
 })

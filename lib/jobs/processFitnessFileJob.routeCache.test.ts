@@ -2,6 +2,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { PROCESS_FITNESS_FILE_JOB_NAME } from '@/lib/jobs/names'
 import { processFitnessFileJob } from '@/lib/jobs/processFitnessFileJob'
 import { FITNESS_FILE_ROUTE_SOURCE_VERSION } from '@/lib/services/fitness-files/fileRouteCache'
+import { PRE_PARSED_ROUTE_DATA_VERSION } from '@/lib/services/fitness-files/fileRouteDataCache'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Actor } from '@/lib/types/domain/actor'
@@ -119,7 +120,7 @@ describe('processFitnessFileJob', () => {
       expect(routeData).toMatchObject({
         fitnessFileId,
         actorId: actor.id,
-        sourceVersion: 1
+        sourceVersion: PRE_PARSED_ROUTE_DATA_VERSION
       })
       const parsed = JSON.parse(routeData!.routeData)
       expect(parsed.routeSamples).toHaveLength(2)
