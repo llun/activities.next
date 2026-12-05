@@ -44,9 +44,10 @@ const nextConfig: NextConfig = {
     // Commands.
     useTypeScriptCli: true,
     // Next 16.5 defaults this to 'security': `next dev` then appends a
-    // "Next.js upgrade reminders" block to AGENTS.md on every start, and
-    // `next build` checks for upgrades in the background. Dependency upgrades
-    // here go through Dependabot and reviewed PRs instead.
+    // "Next.js upgrade reminders" block to AGENTS.md on every start, and both
+    // `next dev` and `next build` check Next's advisories and nudge for an
+    // upgrade (the DevTools security warning included). Vulnerable versions
+    // reach this repo as Dependabot alerts and go through reviewed PRs.
     agentUpgrade: false
   },
   // sharp's native *.node binary dlopen's its libvips shared library via a
