@@ -1,0 +1,110 @@
+lib/components/gallery/GalleryMap.tsx
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 13
+  s_0f27e3552bb93e::t_3370a17ba2f4c0 4,12,149,158,166,169,171,179,183,272,314,322,366,393-407,423,453-458,467-476,512,526,553-562,590-591,611,614-628,694,703,712,720,734-738
+lib/components/gallery/GalleryGrid.tsx
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 13
+  s_4fb28ab57323fe::t_b3782f8f8eed19 12,151-153,165,167-169,193-214,223-232,234-235,240,243,246-247,262-264,285-299,326-340,343-363,368-370,407,428,430,435,457,469,490
+app/(timeline)/[actor]/ActorMediaGallery.tsx
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 15
+  s_4fb28ab57323fe::t_a00909173ca953 10-14,52-56,91-129,154-178,193,309,311
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_f244d77c71420e 1488-1495
+app/(timeline)/gallery/albums/GalleryAlbumThumb.tsx
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 7
+  s_4fb28ab57323fe::t_3950da5b5250fa 6,34-66
+lib/components/preferences/useAttachmentModeration.ts
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 1-57
+lib/types/domain/attachment.ts
+  s_3c5ce75a7f4f0b::t_1a8e991608653c 73
+  s_3c5ce75a7f4f0b::t_65aa3b420836a5 71-72
+  s_3c5ce75a7f4f0b::t_ab88739b5b4070 5,74-75
+scripts/maintenance/bundleReport.ts
+  s_3c5ce75a7f4f0b::t_4eae5592b6677e 82-84,92-94
+lib/components/preferences/usePostModeration.ts
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 5-6,8
+lib/components/gallery/GallerySubjectCard.tsx
+  s_3c5ce75a7f4f0b::t_c39908dfcb7003 8
+  s_0f27e3552bb93e::t_c29b0d7f1c5446 7,24-26,38-46
+app/(timeline)/[actor]/ActorMediaGallery.test.tsx
+  s_0f27e3552bb93e::t_413c9c657370c0 7-10,12,16-26,284-536
+app/(timeline)/[actor]/albums/[id]/galleryAlbumMetadata.test.ts
+  s_0f27e3552bb93e::t_55696dfeabc845 141-152
+app/(timeline)/[actor]/albums/[id]/galleryAlbumMetadata.ts
+  s_4fb28ab57323fe::t_6705efff17c60e 42
+app/(timeline)/gallery/albums/GalleryAlbumThumb.test.tsx
+  s_0f27e3552bb93e::t_bb71a34e43caf7 1-105
+lib/components/gallery/GalleryGrid.test.tsx
+  s_0f27e3552bb93e::t_017a9b478a6a65 14-17,19,1002-1164
+lib/components/gallery/GalleryMap.test.tsx
+  s_0f27e3552bb93e::t_7756ec0d9b2c4c 15-19,21,670-857
+lib/components/gallery/GalleryPlacesList.tsx
+  s_4fb28ab57323fe::t_35ab7f37e88418 11,15-16,27,31-36,42-55,114-118,144
+lib/components/gallery/galleryPlaces.test.ts
+  s_0f27e3552bb93e::t_c542ef92c22c59 43-62,64,66,69,71-73,76-80
+lib/components/gallery/galleryPlaces.ts
+  s_4fb28ab57323fe::t_432d4deb438d71 6-10,14,60-62,64
+app/(timeline)/[actor]/ProfileGalleryTab.tsx
+  s_0f27e3552bb93e::t_8dd637aeab3d2a 306
+app/(timeline)/gallery/map/GalleryMapView.tsx
+  s_0f27e3552bb93e::t_f29dce04b04ced 236
+lib/components/gallery/GalleryMapKit.tsx
+  s_0f27e3552bb93e::t_2dd63e163245a4 40,52-53,73,84,90,94,134,207,217,226-227,248
+lib/components/gallery/GallerySubjectCard.test.tsx
+  s_0f27e3552bb93e::t_a777bb7c8695ee 8-11,13,83-114
+lib/components/gallery/galleryMapMarker.ts
+  s_0f27e3552bb93e::t_ed84cf76f0fcb3 25-26,34,71-85
+lib/components/posts/media-cover-tile.tsx
+  s_0f27e3552bb93e::t_69c9f3fc3a0b42 1-48
+lib/database/domains/gallery/galleryMedia.test.ts
+  s_0f27e3552bb93e::t_eb5d6994514992 1665-1739
+lib/database/domains/gallery/media.ts
+  s_0f27e3552bb93e::t_b5cf3a824cd0cf 45,114-116,135-142,509-510
+lib/database/domains/gallery/types.ts
+  s_0f27e3552bb93e::t_14f9a6af621066 240
+lib/database/domains/media/mediaQueries.test.ts
+  s_0f27e3552bb93e::t_d202e35860be15 445-450,466-565
+lib/database/domains/media/queries.ts
+  s_0f27e3552bb93e::t_1dfcd71c030b70 40,218-225,230,232-233,236-249
+lib/database/domains/status/hydration.ts
+  s_0f27e3552bb93e::t_e59ca49e3e5197 32
+lib/database/domains/status/storedModeration.ts
+  s_0f27e3552bb93e::t_afe3d773f0dbe0 1-60
+lib/services/gallery/galleryEntities.ts
+  s_0f27e3552bb93e::t_a34988c779d1cb 351
+lib/services/gallery/galleryProjection.ts
+  s_0f27e3552bb93e::t_08499843471768 304-305
+lib/types/domain/attachment.test.ts
+  s_0f27e3552bb93e::t_61d90ff9859b5f 38-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5cd63a43ea0a4aa40ce77e288ed2b2752a7818c2",
+  "prompts": {},
+  "sessions": {
+    "s_0f27e3552bb93e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e697899-33b4-4d90-9cfb-c6fa5371b15e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_4fb28ab57323fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "143ac5cb-61e1-4174-a644-dcb4b80dc66b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
