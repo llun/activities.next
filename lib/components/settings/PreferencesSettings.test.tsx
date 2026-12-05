@@ -9,6 +9,10 @@ import {
   PlaybackPreferencesProvider,
   usePlaybackPreferences
 } from '@/lib/components/preferences/PlaybackPreferencesContext'
+import {
+  PostModerationProvider,
+  usePostModerationContext
+} from '@/lib/components/preferences/PostModerationContext'
 
 import { PreferencesSettings } from './PreferencesSettings'
 
@@ -16,7 +20,8 @@ const mockUpdatePreferences = vi.fn()
 
 vi.mock('@/lib/client', () => ({
   updatePreferences: (preferences: unknown) =>
-    mockUpdatePreferences(preferences)
+    mockUpdatePreferences(preferences),
+  getBlueskyLabelPreferences: vi.fn()
 }))
 
 const initialPreferences: PreferencesInput = {
@@ -144,6 +149,27 @@ describe('PreferencesSettings', () => {
 
     expect(await screen.findByText('Saved')).toBeInTheDocument()
     expect(screen.getByTestId('context-val').textContent).toBe('true')
+  })
+
+  it('updates the post covers’ media display when it is saved', async () => {
+    const Consumer = () => {
+      const { mediaDisplay } = usePostModerationContext()
+      return <div data-testid="media-display">{mediaDisplay}</div>
+    }
+
+    render(
+      <PostModerationProvider actorId="act-1" initialMediaDisplay="default">
+        <Consumer />
+        <PreferencesSettings initialPreferences={initialPreferences} />
+      </PostModerationProvider>
+    )
+
+    fireEvent.click(screen.getByText('Hide all media'))
+    expect(screen.getByTestId('media-display').textContent).toBe('default')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(screen.getByTestId('media-display').textContent).toBe('hide_all')
   })
 
   describe('media display rows', () => {

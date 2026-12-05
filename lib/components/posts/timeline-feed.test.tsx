@@ -206,6 +206,31 @@ describe('TimelineFeed', () => {
     ).toBeInTheDocument()
   })
 
+  it('leaves out a status this viewer’s label settings hide', () => {
+    const hidden = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/hidden',
+      actor: mockAlice,
+      text: 'Hidden by labels',
+      blueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    })
+    const visible = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/visible',
+      actor: mockAlice,
+      text: 'Visible post'
+    })
+
+    render(
+      <TimelineFeed
+        host="activities.local"
+        currentTime={BASE_TIME + 1000}
+        statuses={[hidden, visible]}
+      />
+    )
+
+    expect(screen.getByText('Visible post')).toBeInTheDocument()
+    expect(screen.queryByText('Hidden by labels')).not.toBeInTheDocument()
+  })
+
   it('renders compact parent preview for standalone reply when parent is in timelineContext', () => {
     const parentId =
       'https://activities.local/users/bob/statuses/parent-thought'

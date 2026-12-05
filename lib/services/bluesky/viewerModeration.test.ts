@@ -4,9 +4,11 @@ import {
 } from '@/lib/services/bluesky/agent'
 import {
   type BlueskyMutedWord,
+  consumeBlueskyViewerModerationRead,
   isBlueskyPostHiddenForViewer,
   matchesBlueskyMutedWord,
   parseBlueskyModerationPrefs,
+  readBlueskyLabelPrefs,
   readBlueskyModerationPrefs,
   readBlueskyViewerPosts
 } from '@/lib/services/bluesky/viewerModeration'
@@ -675,5 +677,52 @@ describe('readBlueskyViewerPosts batches', () => {
     const read = readBlueskyViewerPosts(agentWith(get), urisOf(1), 500)
     await vi.advanceTimersByTimeAsync(500)
     await expect(read).resolves.toBeNull()
+  })
+})
+
+describe('readBlueskyLabelPrefs', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('reads the label preferences from getPreferences', async () => {
+    const get = vi.fn().mockResolvedValue({
+      preferences: [
+        { $type: 'app.bsky.actor.defs#adultContentPref', enabled: true }
+      ]
+    })
+    await expect(
+      readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    ).resolves.toEqual({
+      adultContentEnabled: true,
+      global: {},
+      moderation: {}
+    })
+    expect(get).toHaveBeenCalledWith('app.bsky.actor.getPreferences')
+  })
+
+  it('returns null when the read throws', async () => {
+    const get = vi.fn().mockRejectedValue(new Error('down'))
+    await expect(
+      readBlueskyLabelPrefs({ did: VIEWER_DID, get } as never)
+    ).resolves.toBeNull()
+  })
+})
+
+describe('consumeBlueskyViewerModerationRead', () => {
+  it('keeps thread reads and label preference reads in separate budgets', async () => {
+    const consumeRateLimit = vi.fn().mockResolvedValue({ allowed: true })
+    const database = { consumeRateLimit } as never
+    await consumeBlueskyViewerModerationRead(database, 'actor-1')
+    await consumeBlueskyViewerModerationRead(
+      database,
+      'actor-1',
+      'label-preferences'
+    )
+    const [thread, labels] = consumeRateLimit.mock.calls.map(
+      ([params]) => params.key
+    )
+    expect(thread).toContain('bluesky-viewer-moderation:')
+    expect(labels).toContain('bluesky-label-preferences:')
+    expect(labels).not.toContain('actor-1')
   })
 })
