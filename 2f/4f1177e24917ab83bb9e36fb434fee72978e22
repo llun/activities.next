@@ -1,0 +1,19 @@
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_3c5ce75a7f4f0b::t_b8230d039e5bcc 258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f4f1177e24917ab83bb9e36fb434fee72978e22",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
