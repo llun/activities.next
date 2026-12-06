@@ -154,30 +154,35 @@ const revokeCurrentSession = async (
   await revokeStoredSession(database, actor, account, fresh, signal)
 }
 
-/**
- * Ends the account's current session at Bluesky, best effort: it never throws
- * and stops at the deadline. Used by unlink, where the stored session is still
- * the one to revoke.
- */
-export const revokeBlueskyAccess = async (
-  database: Database,
-  actor: Actor,
-  account: { did: string; pdsUrl: string }
+// Best effort: never throws, and stops at the deadline.
+const bestEffort = async (
+  did: string,
+  work: (signal: AbortSignal) => Promise<void>
 ) => {
   try {
-    await withDeadline(
-      (signal) => revokeCurrentSession(database, actor, account, signal),
-      (error) => logRevokeFailure(account.did, error)
-    )
+    await withDeadline(work, (error) => logRevokeFailure(did, error))
   } catch (error) {
-    logRevokeFailure(account.did, error)
+    logRevokeFailure(did, error)
   }
 }
 
 /**
- * Revokes a stored session's grant at Bluesky, best effort: it never throws
- * and stops at the deadline. `stored` is the value read before the link was
- * replaced, since saving a link deletes the old session row.
+ * Ends the account's current session at Bluesky, best effort. Used where the
+ * stored session is still the one to revoke (unlink, profile deletion).
+ */
+export const revokeBlueskyAccess = (
+  database: Database,
+  actor: Actor,
+  account: { did: string; pdsUrl: string }
+) =>
+  bestEffort(account.did, (signal) =>
+    revokeCurrentSession(database, actor, account, signal)
+  )
+
+/**
+ * Revokes a stored session's grant at Bluesky, best effort. `stored` is the
+ * value read before the link was replaced, since saving a link deletes the old
+ * session row.
  */
 export const revokeBlueskyGrant = async (
   database: Database,
@@ -186,12 +191,7 @@ export const revokeBlueskyGrant = async (
   stored: StoredBlueskySession
 ) => {
   if (stored.type === 'move-out') return
-  try {
-    await withDeadline(
-      (signal) => revokeStoredSession(database, actor, account, stored, signal),
-      (error) => logRevokeFailure(account.did, error)
-    )
-  } catch (error) {
-    logRevokeFailure(account.did, error)
-  }
+  await bestEffort(account.did, (signal) =>
+    revokeStoredSession(database, actor, account, stored, signal)
+  )
 }

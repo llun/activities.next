@@ -285,7 +285,8 @@ export const BlueskyAccountForm = ({
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>
                 This link has full access to your Bluesky account. Sign in again
-                to give this server only what it uses.
+                to give this server only what it uses, if your Bluesky server
+                allows it.
               </span>
               <Button
                 type="button"

@@ -382,7 +382,7 @@ describe('BlueskyAccountForm', () => {
     show(linkedState({ fullAccess: true }))
     expect(
       screen.getByText(
-        'This link has full access to your Bluesky account. Sign in again to give this server only what it uses.'
+        'This link has full access to your Bluesky account. Sign in again to give this server only what it uses, if your Bluesky server allows it.'
       )
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))

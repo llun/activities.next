@@ -454,6 +454,20 @@ const queueHomeSync = async (actor: Actor) => {
   }
 }
 
+// The actor's current link and its stored session, read before a new link
+// replaces them so the old grant can be revoked afterwards. Best effort, like
+// that revoke: an unreadable row must not block linking again.
+const readReplacedLink = async (database: Database, actor: Actor) => {
+  const account = await database.getBlueskyAccount({ actorId: actor.id })
+  if (!account || account.authType === 'hosted') return null
+  return {
+    account,
+    stored: await readStoredBlueskySession(database, account.did).catch(
+      () => null
+    )
+  }
+}
+
 export type BlueskyCallbackResult =
   'linked' | 'did_taken' | 'insufficient_scope' | 'failed'
 
@@ -473,21 +487,7 @@ export const completeBlueskyOAuth = async (
   if (!client) return 'failed'
   // The link this sign-in replaces, read before the callback overwrites the
   // stored session: its grant is revoked once the new link is saved.
-  const previousAccount = await database.getBlueskyAccount({
-    actorId: actor.id
-  })
-  const previous =
-    previousAccount && previousAccount.authType !== 'hosted'
-      ? {
-          account: previousAccount,
-          // Best effort, like the revoke it feeds: an unreadable row must not
-          // block linking again.
-          stored: await readStoredBlueskySession(
-            database,
-            previousAccount.did
-          ).catch(() => null)
-        }
-      : null
+  const previous = await readReplacedLink(database, actor)
   // The callback has already stored the new grant for the DID, replacing what
   // was there (the library revokes an earlier OAuth grant for it itself). On
   // any outcome but a link that grant is not used: put back this actor's own
@@ -660,19 +660,7 @@ export const linkBlueskyAppPassword = async (
     )
   }
   // The link this one replaces, read before saving deletes its session row.
-  const previousAccount = await database.getBlueskyAccount({
-    actorId: actor.id
-  })
-  const previous =
-    previousAccount && previousAccount.authType !== 'hosted'
-      ? {
-          account: previousAccount,
-          stored: await readStoredBlueskySession(
-            database,
-            previousAccount.did
-          ).catch(() => null)
-        }
-      : null
+  const previous = await readReplacedLink(database, actor)
   await saveLink(database, actor, identity, 'app_password')
   await writeStoredBlueskySession(database, identity.did, {
     type: 'app_password',
