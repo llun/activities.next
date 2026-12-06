@@ -1,0 +1,47 @@
+lib/database/domains/moderation/queries.ts
+  s_3c5ce75a7f4f0b::t_033bc49835bedd 462-464,470-477
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_ae53b413e96be1 2200-2201
+lib/database/domains/servedDomain/queries.ts
+  s_3c5ce75a7f4f0b::t_fe2dccaf6c1bab 246-248,256-265
+lib/services/pds/bearerAuth.ts
+  s_3c5ce75a7f4f0b::t_9fdf4f95d396ea 1,10,14-21,31-94,97-99,104-127,130,154,166-183
+lib/services/pds/oauth/accessToken.test.ts
+  s_3c5ce75a7f4f0b::t_0de919c1aadd72 211-212
+lib/services/pds/oauth/accessToken.ts
+  s_3c5ce75a7f4f0b::t_caace7103c8871 9-13,26-29,32-35,55,184,191,218-224,229-230
+lib/services/pds/oauth/resourceAuth.test.ts
+  s_3c5ce75a7f4f0b::t_e048987adfd6b4 1-455
+lib/services/pds/oauth/route.ts
+  s_3c5ce75a7f4f0b::t_969441a19428a9 8,15,55-79
+lib/services/pds/oauth/sessionEnding.test.ts
+  s_3c5ce75a7f4f0b::t_efcbf1f3f2bcab 1-148
+lib/services/pds/rateLimit.ts
+  s_3c5ce75a7f4f0b::t_9c3a407fe47ff5 330-360
+lib/services/pds/serviceProxy.ts
+  s_3c5ce75a7f4f0b::t_b068d391262d50 30,912-913
+lib/services/pds/sessionXrpc.ts
+  s_3c5ce75a7f4f0b::t_27bec210d66d3b 15-19,28,109-110,122-124,316,320,322-328
+lib/services/pds/sessions.test.ts
+  s_3c5ce75a7f4f0b::t_3e308e912d4bad 182-183
+lib/services/pds/sessions.ts
+  s_3c5ce75a7f4f0b::t_d18071b87fc365 365,372-374,395-396
+lib/services/pds/writeXrpc.ts
+  s_3c5ce75a7f4f0b::t_b5739c0bc5b077 14-18,477,501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c26a21aa0726ed002d6b9022d2dcc609670e3a7",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
