@@ -47,7 +47,7 @@ import {
 import type { ComparePageData } from '@/lib/services/fitness-files/compareFiles'
 import { cn } from '@/lib/utils'
 
-import { AddActivityDialog } from './AddActivityDialog'
+import { AddRecordingDialog } from './AddRecordingDialog'
 import { CompareFiles } from './CompareFiles'
 import {
   type CompareChartFile,
@@ -124,15 +124,17 @@ const useCompareStreams = (ids: string[]) => {
 }
 
 interface Props extends ComparePageData {
-  query: string
+  /** The activity's own page, for Back. */
+  statusPath: string
 }
 
 export const CompareView: FC<Props> = ({
+  activityTitle,
   files,
   unavailableCount,
   candidates,
   trainingZones,
-  query
+  statusPath
 }) => {
   const router = useRouter()
   const pathname = usePathname()
@@ -166,7 +168,7 @@ export const CompareView: FC<Props> = ({
     return next.toString()
   }
   const toUrl = (query: string) => (query ? `${pathname}?${query}` : pathname)
-  // `files` and `q` are read on the server, so they go through the router;
+  // `files` is read on the server, so it goes through the router;
   // the rest only shapes the chart, so it changes the URL in place, unless a
   // navigation is still in flight, which would land over it.
   const navigate = (
@@ -350,6 +352,9 @@ export const CompareView: FC<Props> = ({
     setFiles([...selectedIds, id], { ...offsetById, [id]: 0 })
   }
   const removeFile = (id: string) => {
+    // The last recording stays: with no `files` the server would put the
+    // activity's first four back.
+    if (selectedIds.length <= 1 || !selectedIds.includes(id)) return
     setFiles(
       selectedIds.filter((item) => item !== id),
       offsetById,
@@ -413,24 +418,24 @@ export const CompareView: FC<Props> = ({
     setChosenMetrics(next)
   }
 
-  const addButton = (
-    <AddActivityDialog
-      candidates={candidates}
-      selectedIds={selectedIds}
-      open={addOpen}
-      onOpenChange={setAddOpen}
-      query={query}
-      onSearch={(next) => navigate({ q: next || null })}
-      onAdd={addFile}
-      variant={files.length === 0 ? 'default' : 'outline'}
-    />
-  )
+  const addButton =
+    candidates.length > 0 ? (
+      <AddRecordingDialog
+        candidates={candidates}
+        selectedIds={selectedIds}
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdd={addFile}
+        variant={files.length === 0 ? 'default' : 'outline'}
+      />
+    ) : undefined
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Compare"
-        description="Line up power, heart rate and other streams from up to four recordings, with or without a map."
+        title="Compare recordings"
+        description={activityTitle}
+        back={{ href: statusPath, accessibleName: 'Back to activity' }}
         actions={files.length > 0 ? addButton : undefined}
       />
 
@@ -440,23 +445,24 @@ export const CompareView: FC<Props> = ({
           live={false}
           title={
             unavailableCount === 1
-              ? '1 activity is not available'
-              : `${unavailableCount} activities are not available`
+              ? '1 recording is not available'
+              : `${unavailableCount} recordings are not available`
           }
         >
-          It was deleted, it is still processing, or it is not one of yours.
+          It was deleted, it is still processing, or it is not part of this
+          activity.
         </Alert>
       ) : null}
 
       {files.length === 0 ? (
         <EmptyState
           icon={GitCompareArrows}
-          title="Pick activities to compare"
+          title="Pick recordings to compare"
           titleAs="h2"
           action={addButton}
         >
-          Add two to four: the same ride from two devices, such as a trainer and
-          a virtual-ride app, or rides from different days.
+          Add two to four of this activity&rsquo;s recordings, such as a trainer
+          and a virtual-ride app on the same ride.
         </EmptyState>
       ) : (
         <>
@@ -466,7 +472,7 @@ export const CompareView: FC<Props> = ({
               title={`Couldn't load ${chartFiles[index].letter}'s streams`}
               onRetry={() => retry(file.id)}
             >
-              {file.title}
+              {file.label}
             </Alert>
           ))}
 

@@ -1,21 +1,23 @@
+import type { StatusFitnessFileItem } from '@/lib/client/fitnessFiles'
 import type { Database } from '@/lib/database/types'
+import { MAX_COMPARE_FILES } from '@/lib/fitness/compareStreams'
 import type { TrainingZoneSettings } from '@/lib/fitness/trainingZones'
 import { getActivityPresentation } from '@/lib/services/fitness-files/activityPresentation'
 import { getActivityTitle } from '@/lib/services/fitness-files/activityTitle'
+import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
-import type { FitnessFile } from '@/lib/types/database/fitnessFile'
 import type { Actor } from '@/lib/types/domain/actor'
-import type { Status } from '@/lib/types/domain/status'
-import { StatusType } from '@/lib/types/domain/status'
-import { getStatusDetailPath } from '@/lib/utils/getStatusDetailPath'
+import { type Status, StatusType } from '@/lib/types/domain/status'
+import { getDeviceDisplayLabel } from '@/lib/utils/fitnessDeviceBrands'
 
-/** How many files the Add activity picker lists for one search. */
-export const COMPARE_PICKER_LIMIT = 30
-
-/** What the Compare page shows about one file, before its streams load. */
+/** What the Compare page shows about one recording, before its streams load. */
 export interface CompareFileInfo {
   id: string
-  title: string
+  /**
+   * The device that recorded it, else its file name: what tells recordings of
+   * one activity apart (the recording picker's `getRecordingLabel`).
+   */
+  label: string
   /** "Indoor cycling", "Running", … */
   activityLabel: string
   /** Epoch ms; a number, never a Date, across the server/client boundary. */
@@ -23,21 +25,24 @@ export interface CompareFileInfo {
   durationSeconds: number | null
   distanceMeters: number | null
   fileName: string
-  /** The head unit or app that recorded it, when the file says. */
-  deviceName: string | null
   hasMapData: boolean
   isPrimary: boolean
-  statusPath: string | null
 }
 
 export interface ComparePageData {
+  /** The activity's title, as its post shows it. */
+  activityTitle: string
+  /** The recordings on the page, in the order asked for. */
   files: CompareFileInfo[]
   /**
-   * Requested ids left out: not the viewer's own, deleted, or not processed
-   * (no streams to compare yet).
+   * Asked-for ids left out: not one of this activity's recordings, deleted,
+   * or not processed (no streams to compare yet).
    */
   unavailableCount: number
+  /** This activity's other processed recordings, for Add recording. */
   candidates: CompareFileInfo[]
+  /** How many processed recordings the activity has in all. */
+  recordingCount: number
   trainingZones: TrainingZoneSettings | null
 }
 
@@ -51,116 +56,87 @@ const toTime = (value: unknown): number | null => {
   return null
 }
 
-const toDeviceName = (file: FitnessFile): string | null => {
-  const name = file.deviceName?.trim()
-  const maker = file.deviceManufacturer?.trim()
-  if (name && maker && !name.toLowerCase().startsWith(maker.toLowerCase())) {
-    return `${maker} ${name}`
-  }
-  return name || maker || null
-}
-
-const toInfo = (
-  file: FitnessFile,
-  status: Status | undefined
-): CompareFileInfo => {
-  const post =
-    status && status.type !== StatusType.enum.Announce ? status : undefined
-  return {
-    id: file.id,
-    title: getActivityTitle({
-      postSummary: post?.summary,
-      postText: post?.text,
-      description: file.description,
-      fileName: file.fileName
-    }),
-    activityLabel: getActivityPresentation(file.activityType).label,
-    startTime: toTime(file.activityStartTime) ?? toTime(file.createdAt),
-    durationSeconds: file.totalDurationSeconds ?? null,
-    distanceMeters: file.totalDistanceMeters ?? null,
-    fileName: file.fileName,
-    deviceName: toDeviceName(file),
-    hasMapData: Boolean(file.hasMapData),
-    isPrimary: Boolean(file.isPrimary),
-    statusPath: post ? getStatusDetailPath(post) : null
-  }
-}
+const toInfo = (file: StatusFitnessFileItem): CompareFileInfo => ({
+  id: file.id,
+  label:
+    file.deviceGearName?.trim() ||
+    getDeviceDisplayLabel(file.deviceName, file.deviceManufacturer) ||
+    file.fileName,
+  activityLabel: getActivityPresentation(file.activityType).label,
+  startTime: toTime(file.activityStartTime),
+  durationSeconds: file.totalDurationSeconds ?? null,
+  distanceMeters: file.totalDistanceMeters ?? null,
+  fileName: file.fileName,
+  hasMapData: Boolean(file.hasMapData),
+  isPrimary: Boolean(file.isPrimary)
+})
 
 /**
- * Everything the Compare page needs from the database: the requested files
- * that belong to the viewer's account (in the order asked for), how many were
- * left out, the picker's files for `query`, and the viewer's zone inputs.
- * Owner-only by construction: another account's file is never read past its
- * owner check, and is counted only as "not available".
+ * Whether `actor` may compare the recordings of `status`: only the owner of a
+ * local fitness post, as for the activity page's other owner controls.
+ */
+export const canCompareStatusRecordings = (
+  status: Status,
+  actor: Actor | null | undefined
+): boolean =>
+  Boolean(
+    actor &&
+    status.type === StatusType.enum.Note &&
+    status.isLocalActor &&
+    status.actorId === actor.id
+  )
+
+/**
+ * Everything the Compare page of one activity needs: the recordings asked for
+ * (only this activity's own, processed ones, in the order asked; the first
+ * `MAX_COMPARE_FILES` of them all when none are asked for), how many asked-for
+ * ids were left out, the activity's other recordings for Add recording, and
+ * the owner's zone inputs. The caller has checked `canCompareStatusRecordings`.
  */
 export const getComparePageData = async (
   database: Database,
-  { actor, fileIds, query }: { actor: Actor; fileIds: string[]; query?: string }
+  {
+    actor,
+    status,
+    fileIds
+  }: { actor: Actor; status: Status; fileIds: string[] }
 ): Promise<ComparePageData> => {
-  const accountId = actor.account?.id
-  const [requested, candidateFiles, trainingZones] = await Promise.all([
-    fileIds.length > 0
-      ? database.getFitnessFilesByIds({ fitnessFileIds: fileIds })
-      : Promise.resolve([] as FitnessFile[]),
-    database.getFitnessFilesByActor({
-      actorId: actor.id,
-      query: query?.trim() || undefined,
-      processingStatus: 'completed',
-      limit: COMPARE_PICKER_LIMIT
-    }),
+  const [statusFiles, trainingZones] = await Promise.all([
+    getStatusFitnessFiles(database, status.id),
     getTrainingZoneSettings(database, actor.id)
   ])
+  // Primary first, then by start time (the database's order for a status).
+  const recordings = statusFiles.filter(
+    (file) =>
+      file.processingStatus === 'completed' && file.actorId === status.actorId
+  )
+  const byId = new Map(recordings.map((file) => [file.id, file]))
 
-  // A file of another actor on the same account (a second profile) is still
-  // the viewer's own, as on the Files page.
-  const ownerByActorId = new Map<string, boolean>([[actor.id, true]])
-  const isOwn = async (file: FitnessFile) => {
-    if (file.deletedAt) return false
-    if (!ownerByActorId.has(file.actorId)) {
-      const fileActor = await database.getActorFromId({ id: file.actorId })
-      ownerByActorId.set(
-        file.actorId,
-        Boolean(accountId && fileActor?.account?.id === accountId)
-      )
-    }
-    return ownerByActorId.get(file.actorId) === true
-  }
+  const selected =
+    fileIds.length > 0
+      ? fileIds
+          .map((id) => byId.get(id))
+          .filter((file): file is StatusFitnessFileItem => Boolean(file))
+          .slice(0, MAX_COMPARE_FILES)
+      : recordings.slice(0, MAX_COMPARE_FILES)
+  const selectedIds = new Set(selected.map((file) => file.id))
 
-  const owned: FitnessFile[] = []
-  for (const id of fileIds) {
-    const file = requested.find((item) => item.id === id)
-    if (file && file.processingStatus === 'completed' && (await isOwn(file))) {
-      owned.push(file)
-    }
-  }
-
-  const statusIds = [
-    ...new Set(
-      [...owned, ...candidateFiles]
-        .map((file) => file.statusId)
-        .filter((id): id is string => Boolean(id))
-    )
-  ]
-  // The owner reads their own posts whatever their visibility, as the
-  // calendar day details and Records do.
-  const statuses =
-    statusIds.length > 0
-      ? await database.getStatusesByIds({
-          statusIds,
-          currentActorId: actor.id,
-          withReplies: false
-        })
-      : []
-  const statusById = new Map(statuses.map((status) => [status.id, status]))
-  const statusFor = (file: FitnessFile) =>
-    file.statusId ? statusById.get(file.statusId) : undefined
+  const post = status.type === StatusType.enum.Note ? status : undefined
+  const primary = recordings.find((file) => file.isPrimary) ?? recordings[0]
 
   return {
-    files: owned.map((file) => toInfo(file, statusFor(file))),
-    unavailableCount: fileIds.length - owned.length,
-    candidates: candidateFiles
-      .filter((file) => !file.deletedAt)
-      .map((file) => toInfo(file, statusFor(file))),
+    activityTitle: getActivityTitle({
+      postSummary: post?.summary,
+      postText: post?.text,
+      description: primary?.description,
+      fileName: primary?.fileName ?? ''
+    }),
+    files: selected.map(toInfo),
+    unavailableCount: fileIds.filter((id) => !byId.has(id)).length,
+    candidates: recordings
+      .filter((file) => !selectedIds.has(file.id))
+      .map(toInfo),
+    recordingCount: recordings.length,
     trainingZones
   }
 }

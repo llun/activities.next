@@ -65,6 +65,8 @@ interface Props {
   hasMoreAncestors?: boolean
   hasMoreDescendants?: boolean
   fitnessFiles?: StatusFitnessFileItem[]
+  /** The status's own page, for the owner's Compare links. */
+  statusPath?: string | null
   /** Owner only: per fitness file, the power durations that are all-time bests. */
   personalRecordDurations?: Record<string, number[]>
   /** The fitness author's zone inputs, for the activity's zone charts. */
@@ -85,6 +87,7 @@ export const StatusBox: FC<Props> = ({
   hasMoreDescendants,
   fitnessFiles,
   personalRecordDurations,
+  statusPath,
   trainingZones
 }) => {
   const router = useRouter()
@@ -123,6 +126,7 @@ export const StatusBox: FC<Props> = ({
             isMediaUploadEnabled={isMediaUploadEnabled}
             initialFitnessFiles={fitnessFiles}
             personalRecordDurations={personalRecordDurations}
+            statusPath={statusPath}
             trainingZones={trainingZones}
             onShowAttachment={(allMedias, index) => {
               setModalMedias({

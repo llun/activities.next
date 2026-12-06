@@ -261,20 +261,38 @@ describe('FitnessStatusDetail recordings', () => {
   })
 
   describe('compare', () => {
-    it('gives the owner a link comparing the recordings, the one on screen first', async () => {
+    it('gives the owner a link comparing this activity’s recordings, the one on screen first', async () => {
       mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
-      renderDetail()
+      renderDetail({ statusPath: '/@me/ride-1' })
 
       await chooseRecording('Forerunner 965', 'Edge 840')
 
       expect(
         await screen.findByRole('link', { name: 'Compare recordings' })
-      ).toHaveAttribute('href', '/fitness/compare?files=fit-edge,fit-watch')
+      ).toHaveAttribute('href', '/@me/ride-1/compare?files=fit-edge,fit-watch')
+    })
+
+    it('offers no compare link until two recordings are processed', async () => {
+      mockGetFitnessFilesByStatus.mockResolvedValue([
+        watch(),
+        headUnit({ processingStatus: 'processing' })
+      ])
+      renderDetail({ statusPath: '/@me/ride-1' })
+
+      await screen.findByRole('button', {
+        name: recordingTriggerName('Forerunner 965')
+      })
+      expect(
+        screen.queryByRole('link', { name: 'Compare recordings' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('link', { name: 'Compare' })
+      ).not.toBeInTheDocument()
     })
 
     it('gives a visitor no compare link', async () => {
       mockGetFitnessFilesByStatus.mockResolvedValue([watch(), headUnit()])
-      renderDetail({ currentActor: notMe })
+      renderDetail({ currentActor: notMe, statusPath: '/@me/ride-1' })
 
       await screen.findByRole('button', {
         name: recordingTriggerName('Forerunner 965')

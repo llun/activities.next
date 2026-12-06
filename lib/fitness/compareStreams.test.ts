@@ -7,6 +7,7 @@ import {
   estimateSyncOffset,
   getAvailableAxes,
   getBestPower,
+  getCompareRecordingsHref,
   getDefaultAxis,
   getLapAverages,
   getLapStarts,
@@ -63,6 +64,42 @@ const RIDE = (() => {
   })
 })()
 const workout = (second: number) => RIDE[second] ?? 0
+
+describe('getCompareRecordingsHref', () => {
+  const done = (id: string) => ({ id, processingStatus: 'completed' })
+
+  it('links the activity’s Compare page, the recording on screen first', () => {
+    expect(
+      getCompareRecordingsHref('/@me/ride', [done('a'), done('b')], 'b')
+    ).toBe('/@me/ride/compare?files=b,a')
+  })
+
+  it('is null until two recordings are processed', () => {
+    expect(getCompareRecordingsHref('/@me/ride', [done('a')], 'a')).toBeNull()
+    expect(
+      getCompareRecordingsHref(
+        '/@me/ride',
+        [done('a'), { id: 'b', processingStatus: 'processing' }],
+        'a'
+      )
+    ).toBeNull()
+  })
+
+  it('names at most four, leaving out the unprocessed', () => {
+    const files = [
+      done('a'),
+      { id: 'p', processingStatus: 'failed' },
+      done('b'),
+      done('c'),
+      done('d'),
+      done('e')
+    ]
+    expect(getCompareRecordingsHref('/@me/ride', files, 'p')).toBe(
+      '/@me/ride/compare?files=a,b,c,d'
+    )
+    expect(MAX_COMPARE_FILES).toBe(4)
+  })
+})
 
 describe('parseCompareFileIds', () => {
   it('keeps ids in order, drops duplicates and junk, and stops at the cap', () => {

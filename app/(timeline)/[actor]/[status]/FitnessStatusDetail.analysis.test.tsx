@@ -159,10 +159,42 @@ describe('FitnessStatusDetail analysis', () => {
   })
 
   describe('compare', () => {
-    it('offers the owner a Compare link for the recording on screen', async () => {
-      const analysis = await renderAnalysis()
-      const link = within(analysis).getByRole('link', { name: 'Compare' })
-      expect(link.getAttribute('href')).toMatch(/^\/fitness\/compare\?files=/)
+    it('offers no Compare for an activity with one recording', async () => {
+      const analysis = await renderAnalysis({ statusPath: '/@me/ride-1' })
+      expect(
+        within(analysis).queryByRole('link', { name: 'Compare' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('offers the owner Compare for an activity with two processed recordings', async () => {
+      mockGetFitnessFilesByStatus.mockResolvedValue([
+        buildFitnessFile(),
+        buildFitnessFile({ id: 'fit-second', isPrimary: false })
+      ])
+      const analysis = await renderAnalysis({ statusPath: '/@me/ride-1' })
+      const link = await within(analysis).findByRole('link', {
+        name: 'Compare'
+      })
+      expect(link.getAttribute('href')).toMatch(
+        /^\/@me\/ride-1\/compare\?files=.*fit-second/
+      )
+    })
+
+    it('offers a visitor no Compare, however many recordings', async () => {
+      mockGetFitnessFilesByStatus.mockResolvedValue([
+        buildFitnessFile(),
+        buildFitnessFile({ id: 'fit-second', isPrimary: false })
+      ])
+      const analysis = await renderAnalysis({
+        statusPath: '/@me/ride-1',
+        currentActor: notMe
+      })
+      await waitFor(() =>
+        expect(mockGetFitnessFilesByStatus).toHaveBeenCalled()
+      )
+      expect(
+        within(analysis).queryByRole('link', { name: 'Compare' })
+      ).not.toBeInTheDocument()
     })
   })
 

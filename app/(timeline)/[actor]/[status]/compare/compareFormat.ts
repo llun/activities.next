@@ -45,25 +45,3 @@ export const formatSignedNumber = (value: number, digits = 0): string => {
 /** A file offset on the stepper: "+4 s", "−12 s", "0 s". */
 export const formatOffset = (seconds: number): string =>
   `${formatSignedNumber(seconds)} s`
-
-// Dates print in the viewer's own zone only after hydration (UTC before), so
-// the server's text and the first client render agree.
-const localDate = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric'
-})
-const utcDate = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC'
-})
-
-export const formatFileDate = (
-  time: number | null,
-  hasHydrated: boolean
-): string | null =>
-  time === null ? null : (hasHydrated ? localDate : utcDate).format(time)

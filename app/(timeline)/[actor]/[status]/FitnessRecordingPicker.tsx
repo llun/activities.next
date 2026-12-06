@@ -22,7 +22,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
-import { MAX_COMPARE_FILES } from '@/lib/fitness/compareStreams'
 import { ACCEPTED_FITNESS_FILE_EXTENSIONS } from '@/lib/services/fitness-files/constants'
 import { cn } from '@/lib/utils'
 import {
@@ -113,25 +112,13 @@ const DownloadRecordingButton: FC<{
 }
 
 /**
- * Opens the Compare page with this activity's recordings, the one on screen
+ * Opens the Compare page of this activity's recordings, the one on screen
  * first, so the owner can line the devices up stream by stream.
  */
-const CompareRecordingsLink: FC<{
-  files: StatusFitnessFileItem[]
-  selected: StatusFitnessFileItem
-}> = ({ files, selected }) => {
-  const ids = [
-    selected.id,
-    ...files
-      .filter(
-        (file) =>
-          file.id !== selected.id && file.processingStatus === 'completed'
-      )
-      .map((file) => file.id)
-  ].slice(0, MAX_COMPARE_FILES)
+const CompareRecordingsLink: FC<{ href: string }> = ({ href }) => {
   return (
     <Link
-      href={`/fitness/compare?files=${ids.map(encodeURIComponent).join(',')}`}
+      href={href}
       prefetch={false}
       title="Compare recordings"
       aria-label="Compare recordings"
@@ -398,6 +385,8 @@ export const RecordingLine: FC<{
   makingPrimaryId: string | null
   /** Set for the owner only; see `AddRecordingButton`. */
   addRecording?: AddRecordingControl
+  /** Set for the owner only, when two recordings are processed. */
+  compareHref?: string | null
 }> = ({
   files,
   selected,
@@ -407,7 +396,8 @@ export const RecordingLine: FC<{
   onSelect,
   onMakePrimary,
   makingPrimaryId,
-  addRecording
+  addRecording,
+  compareHref
 }) => {
   if (!selected) return null
 
@@ -444,8 +434,8 @@ export const RecordingLine: FC<{
             onMakePrimary={isOwner ? onMakePrimary : undefined}
             makingPrimaryId={makingPrimaryId}
           />
-          {isOwner ? (
-            <CompareRecordingsLink files={files} selected={selected} />
+          {isOwner && compareHref ? (
+            <CompareRecordingsLink href={compareHref} />
           ) : null}
           {download}
           {add}
