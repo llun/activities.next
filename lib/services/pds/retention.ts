@@ -36,7 +36,8 @@ export const pruneExpiredPdsSessions = (
 
 /**
  * Deletes expired OAuth authorization requests (a PAR that was never
- * consented to or exchanged) and OAuth sessions past their maximum lifetime.
+ * consented to or exchanged) and OAuth sessions past their maximum lifetime
+ * or whose refresh token has lapsed.
  */
 export const pruneExpiredPdsOAuth = async (
   database: Database,

@@ -704,6 +704,7 @@ export interface PdsDatabase {
   /** Compare-and-set on `refreshTokenHash`; false when it no longer matches. */
   rotatePdsOAuthSession(params: RotatePdsOAuthSessionParams): Promise<boolean>
   deletePdsOAuthSession(params: { id: string }): Promise<boolean>
+  /** Deletes sessions past their lifetime or whose refresh token lapsed. */
   deleteExpiredPdsOAuthSessions(params: {
     before: Date | number
   }): Promise<number>

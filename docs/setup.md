@@ -406,7 +406,7 @@ Turn the switch on only where the app sees each client's address: behind the PDS
 
 The server needs `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`, the HMAC keys that sign app session tokens (see [Environment Variables](environment-variables.md)). Generate a secret with `openssl rand -base64 32`, keep it in your secret store, and put a new key first when rotating. Without it app sign-in is refused.
 
-With the domain's `oauth` flag on, apps can also sign in with OAuth (the atproto profile: PAR, PKCE, DPoP and client metadata documents) instead of an app password. It is off by default and needs the switch above and `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`; with it off the OAuth endpoints answer `404` or `501`. The owner approves each client on the website, and a client asking for nothing beyond what it was already granted is approved without the screen.
+With the domain's `oauth` flag on, apps can also sign in with OAuth (the atproto profile: PAR, PKCE, DPoP and client metadata documents) instead of an app password. It is off by default and needs the switch above and `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`; with it off the OAuth endpoints answer `404` or `501`, and the consent API the sign-in page calls answers `403`. The owner approves each client on the website, and a client asking for nothing beyond what it was already granted is approved without the screen, except a loopback (development) client or a public native app, whose id any local program can claim, and a request with `prompt=consent` or `prompt=login`: those always show the screen.
 
 The member then:
 

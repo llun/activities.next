@@ -2294,9 +2294,17 @@ export const authorizePdsOAuthRequest = async (
   db: Db,
   { id, did, codeHash, codeExpiresAt }: AuthorizePdsOAuthRequestParams
 ): Promise<boolean> => {
+  const codeExpiry = timestampValue(codeExpiresAt)
   const result = await db
     .updateTable('pds_oauth_requests')
-    .set({ did, codeHash, codeExpiresAt: toDate(codeExpiresAt) })
+    .set((eb) => ({
+      did,
+      codeHash,
+      codeExpiresAt: toDate(codeExpiresAt),
+      // A claim needs the request alive too, so a consent near the end of the
+      // request's life still leaves the code its full lifetime.
+      expiresAt: sql<Date>`case when ${eb.ref('expiresAt')} < ${codeExpiry} then ${codeExpiry} else ${eb.ref('expiresAt')} end`
+    }))
     .where('id', '=', id)
     // A request is consented once; a second consent must not replace its code.
     .where('did', 'is', null)
@@ -2445,9 +2453,13 @@ export const deleteExpiredPdsOAuthSessions = async (
   db: Db,
   { before }: { before: Date | number }
 ): Promise<number> => {
+  const cutoff = timestampValue(before)
+  // A session whose refresh token lapsed can never get another access token.
   const result = await db
     .deleteFrom('pds_oauth_sessions')
-    .where('expiresAt', '<', timestampValue(before))
+    .where((eb) =>
+      eb.or([eb('expiresAt', '<', cutoff), eb('refreshExpiresAt', '<', cutoff)])
+    )
     .executeTakeFirst()
   return Number(result.numDeletedRows)
 }

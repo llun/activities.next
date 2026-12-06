@@ -12,6 +12,7 @@ import {
   PdsInvalidTokenError,
   PdsSessionKeysMissingError
 } from './errors'
+import { getPdsDomainForRequest } from './host'
 import {
   PDS_OAUTH_CHAT_SCOPE,
   PDS_OAUTH_GENERIC_SCOPE,
@@ -202,4 +203,25 @@ export const pdsAuthErrorResponse = (
     return response
   }
   return baseAuthErrorResponse(error, isHead)
+}
+
+/**
+ * Sets a fresh `DPoP-Nonce` on an XRPC answer to an `Authorization: DPoP`
+ * request on a PDS hostname with OAuth on, so the client's cached nonce never
+ * goes stale and its next call (a streamed uploadBlob, which cannot be
+ * retried) needs no 401 round trip. The route calls this on every answer.
+ */
+export const withPdsDpopNonce = (
+  response: Response,
+  req: Request
+): Response => {
+  if (!getDpopAccessToken(req)) return response
+  const keys = getPdsSessionKeys()
+  // The config flag only: a database read here could fail an answer whose
+  // write already happened. A domain whose sign-in switch is off refuses the
+  // token anyway, and a nonce alone grants nothing.
+  const pdsDomain = getPdsDomainForRequest(req.headers)
+  if (!keys || !pdsDomain?.enabled || !pdsDomain.oauth) return response
+  response.headers.set('DPoP-Nonce', getDpopNonce(keys))
+  return response
 }

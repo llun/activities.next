@@ -297,6 +297,8 @@ describe('atproto OAuth sign-in end to end', () => {
       '/xrpc/com.atproto.server.getSession'
     )
     expect(sessionResponse.status).toBe(200)
+    // A successful answer refreshes the client's nonce, so no call needs a retry.
+    expect(sessionResponse.headers.get('dpop-nonce')).toBeTruthy()
     const sessionBody = await sessionResponse.json()
     expect(sessionBody.did).toBe(DID)
     expect(sessionBody.handle).toBe(HANDLE)
@@ -319,6 +321,7 @@ describe('atproto OAuth sign-in end to end', () => {
       }
     )
     expect(writeResponse.status).toBe(200)
+    expect(writeResponse.headers.get('dpop-nonce')).toBeTruthy()
     await expect(writeResponse.json()).resolves.toMatchObject({
       uri: expect.stringContaining(`at://${DID}/app.bsky.feed.post/`)
     })

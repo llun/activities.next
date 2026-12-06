@@ -12,9 +12,14 @@ import { consumeOAuthJti } from './jti'
 // was minted in and the one either side, so three minutes.
 const NONCE_WINDOW_MS = 60_000
 const NONCE_LABEL = 'atproto-oauth-dpop-nonce'
-const PROOF_MAX_AGE_SECONDS = 10
+// The server nonce bounds a proof's freshness, so `iat` only has to fall within
+// the nonce's three-minute life: a client whose clock is off by more than a few
+// seconds can still sign in (@atproto/oauth-client never retries a refused iat).
+export const PROOF_MAX_SKEW_SECONDS = (3 * NONCE_WINDOW_MS) / 1000
 const DPOP_ALGORITHMS = ['ES256', 'ES256K']
-const PROOF_JTI_WINDOW_MS = 60_000
+// A proof is acceptable from `iat - skew` to `iat + skew`, so a spent jti is
+// remembered for that whole span and a replay never outlives it.
+const PROOF_JTI_WINDOW_MS = 2 * PROOF_MAX_SKEW_SECONDS * 1000
 
 const deriveNonceKey = (secret: Buffer): Buffer =>
   Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), NONCE_LABEL, 32))
@@ -105,7 +110,7 @@ export const verifyDpopProof = async ({
   }
   if (
     typeof payload.iat !== 'number' ||
-    Math.abs(now / 1000 - payload.iat) > PROOF_MAX_AGE_SECONDS
+    Math.abs(now / 1000 - payload.iat) > PROOF_MAX_SKEW_SECONDS
   ) {
     throw invalidDpopProofError('DPoP proof iat is outside the allowed window')
   }

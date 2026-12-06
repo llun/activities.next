@@ -1,9 +1,10 @@
 import { exportJWK } from 'jose'
 
 import { type PdsSessionKeys, getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import { createInMemoryRateLimitDatabase } from '@/lib/database/testing/inMemoryRateLimit'
 import type { Database } from '@/lib/database/types'
 
-import { verifyDpopProof } from './dpop'
+import { PROOF_MAX_SKEW_SECONDS, getDpopNonce, verifyDpopProof } from './dpop'
 import { PdsOAuthDpopNonceError } from './errors'
 import {
   type DpopKey,
@@ -137,6 +138,66 @@ describe('verifyDpopProof', () => {
     })
     await expect(verify(proof)).rejects.toMatchObject({
       error: 'invalid_dpop_proof'
+    })
+  })
+
+  describe('client clock skew', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const nowSeconds = () => Math.floor(Date.now() / 1000)
+
+    it.each([-60, 60])(
+      'accepts a proof whose iat is %i s off with a fresh nonce',
+      async (offset) => {
+        const proof = await makeDpopProof({
+          key,
+          method: 'POST',
+          url: URL,
+          nonce: currentDpopNonce(),
+          iat: nowSeconds() + offset
+        })
+        await expect(verify(proof)).resolves.toMatchObject({ jkt: key.jkt })
+      }
+    )
+
+    it.each([-1, 1])(
+      'refuses a proof whose iat is past the skew window (sign %i)',
+      async (sign) => {
+        const proof = await makeDpopProof({
+          key,
+          method: 'POST',
+          url: URL,
+          nonce: currentDpopNonce(),
+          iat: nowSeconds() + sign * (PROOF_MAX_SKEW_SECONDS + 1)
+        })
+        await expect(verify(proof)).rejects.toMatchObject({
+          error: 'invalid_dpop_proof'
+        })
+      }
+    )
+
+    it('refuses a replay for as long as the skewed proof stays acceptable', async () => {
+      database = createInMemoryRateLimitDatabase() as unknown as Database
+      // The start of a nonce window, so the nonce is still valid 100 s later.
+      const start = Math.ceil(Date.now() / 60_000) * 60_000
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(start)
+      const proof = await makeDpopProof({
+        key,
+        method: 'POST',
+        url: URL,
+        nonce: getDpopNonce(keys, start),
+        iat: start / 1000 - 60,
+        jti: 'skewed-replay'
+      })
+      await expect(verify(proof)).resolves.toBeDefined()
+
+      vi.setSystemTime(start + 100_000)
+      await expect(verify(proof)).rejects.toMatchObject({
+        error: 'invalid_dpop_proof'
+      })
     })
   })
 })

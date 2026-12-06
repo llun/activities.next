@@ -2701,4 +2701,102 @@ describe('PDS database domain', () => {
         .execute()
     ).toEqual([])
   })
+
+  describe('OAuth requests and sessions', () => {
+    const OAUTH_DID = 'did:plc:oauthexpiry'
+    const CLIENT_ID = 'https://app.example/client-metadata.json'
+
+    beforeAll(async () => {
+      await database.createPdsRepo({
+        did: OAUTH_DID,
+        actorId: 'https://a.example/users/oauthexpiry',
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:encrypted-oauth',
+        signingKeyDid: 'did:key:zQ3shOAuthExpiry'
+      })
+    })
+
+    const createRequest = (id: string, expiresAt: number) =>
+      database.createPdsOAuthRequest({
+        id,
+        domain: TEST_DOMAIN,
+        clientId: CLIENT_ID,
+        clientAuth: { method: 'none' },
+        parameters: {},
+        dpopJkt: 'jkt',
+        expiresAt
+      })
+
+    const claim = (id: string, now: number) =>
+      database.claimPdsOAuthRequest({
+        id,
+        codeHash: `${id}-code`,
+        clientId: CLIENT_ID,
+        domain: TEST_DOMAIN,
+        now
+      })
+
+    it('keeps a request consented near the end of its life alive for its code', async () => {
+      const now = Date.now()
+      await createRequest('req-late-consent', now + 5_000)
+      await database.authorizePdsOAuthRequest({
+        id: 'req-late-consent',
+        did: OAUTH_DID,
+        codeHash: 'req-late-consent-code',
+        codeExpiresAt: now + 60_000
+      })
+      await expect(
+        claim('req-late-consent', now + 59_000)
+      ).resolves.toMatchObject({ id: 'req-late-consent', did: OAUTH_DID })
+    })
+
+    it('keeps a request expiry later than the code expiry when consenting', async () => {
+      const now = Date.now()
+      await createRequest('req-early-consent', now + 300_000)
+      await database.authorizePdsOAuthRequest({
+        id: 'req-early-consent',
+        did: OAUTH_DID,
+        codeHash: 'req-early-consent-code',
+        codeExpiresAt: now + 60_000
+      })
+      await expect(
+        database.getPdsOAuthRequest({ id: 'req-early-consent' })
+      ).resolves.toMatchObject({ expiresAt: now + 300_000 })
+      await expect(claim('req-early-consent', now + 61_000)).resolves.toBeNull()
+    })
+
+    it('prunes sessions past their lifetime or whose refresh token lapsed', async () => {
+      const now = Date.now()
+      const createSession = (
+        id: string,
+        expiresAt: number,
+        refreshExpiresAt: number
+      ) =>
+        database.createPdsOAuthSession({
+          id,
+          did: OAUTH_DID,
+          domain: TEST_DOMAIN,
+          clientId: CLIENT_ID,
+          clientAuth: { method: 'none' },
+          scope: 'atproto',
+          dpopJkt: 'jkt',
+          refreshTokenHash: `${id}-refresh`,
+          refreshExpiresAt,
+          expiresAt
+        })
+      await createSession('ses-live', now + 60_000, now + 60_000)
+      await createSession('ses-expired', now - 1_000, now - 1_000)
+      await createSession('ses-refresh-lapsed', now + 60_000, now - 1_000)
+
+      await expect(
+        database.deleteExpiredPdsOAuthSessions({ before: now })
+      ).resolves.toBe(2)
+      await expect(
+        database.getPdsOAuthSession({ id: 'ses-live' })
+      ).resolves.not.toBeNull()
+      await expect(
+        database.getPdsOAuthSession({ id: 'ses-refresh-lapsed' })
+      ).resolves.toBeNull()
+    })
+  })
 })
