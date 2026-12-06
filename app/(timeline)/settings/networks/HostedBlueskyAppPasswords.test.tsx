@@ -222,6 +222,40 @@ describe('HostedBlueskyAppPasswords', () => {
       ).toBeInTheDocument()
     })
 
+    it('hides the password until the eye shows it', async () => {
+      await createOne()
+      const field = screen.getByLabelText('App password')
+      expect(field).toHaveAttribute('type', 'password')
+      expect(screen.getByLabelText('Hosting provider')).toHaveAttribute(
+        'type',
+        'text'
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Show app password' }))
+      expect(field).toHaveAttribute('type', 'text')
+      fireEvent.click(screen.getByRole('button', { name: 'Hide app password' }))
+      expect(field).toHaveAttribute('type', 'password')
+    })
+
+    it('copies the hidden password and says Copied on the button', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      })
+      await createOne()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[2])
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith('abcd-efgh-ijkl-mnop')
+      )
+      expect(
+        await screen.findByRole('button', { name: 'Copied' })
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText('App password')).toHaveAttribute(
+        'type',
+        'password'
+      )
+    })
+
     it('copies each value to the clipboard', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', {
@@ -247,7 +281,9 @@ describe('HostedBlueskyAppPasswords', () => {
       expect(
         await screen.findByText('Selected — copy it with your keyboard')
       ).toBeInTheDocument()
-      expect(document.activeElement).toBe(field)
+      // a browser will not copy out of a password box, so it is shown first
+      expect(field).toHaveAttribute('type', 'text')
+      await waitFor(() => expect(document.activeElement).toBe(field))
       expect(field.selectionStart).toBe(0)
       expect(field.selectionEnd).toBe(field.value.length)
     })

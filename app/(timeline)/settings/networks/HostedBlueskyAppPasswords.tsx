@@ -1,5 +1,6 @@
 'use client'
 
+import { Check, Eye, EyeOff } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import {
@@ -13,6 +14,8 @@ import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { Switch } from '@/lib/components/ui/switch'
+import { useCopyToClipboard } from '@/lib/hooks/useCopyToClipboard'
+import { cn } from '@/lib/utils'
 import type {
   HostedBlueskyAppPassword,
   HostedBlueskyCreatedAppPassword
@@ -26,46 +29,84 @@ const errorMessage = (error: unknown) =>
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const formatDate = (epochMs: number) => dateFormat.format(new Date(epochMs))
 
-// A read-only value with a Copy button. Without the clipboard API (a plain
-// HTTP page, a refused permission) the text is selected for the owner to copy.
+// A read-only value with the usual Copy button. Where no clipboard works, the
+// text is shown and selected for the owner to copy with the keyboard. `secret`
+// hides it behind an eye toggle. Below `sm` Copy goes under the box, so the
+// whole value fits on a phone.
 const CopyField = ({
   id,
   label,
-  value
+  value,
+  secret = false
 }: {
   id: string
   label: string
   value: string
+  secret?: boolean
 }) => {
   const inputRef = useRef<HTMLInputElement>(null)
+  const [shown, setShown] = useState(!secret)
   const [note, setNote] = useState('')
+  const [selectRequest, setSelectRequest] = useState(0)
+  const { copied, copy } = useCopyToClipboard(2000)
 
-  const copy = async () => {
-    try {
-      if (!navigator.clipboard) throw new Error('No clipboard')
-      await navigator.clipboard.writeText(value)
-      setNote('Copied')
-    } catch {
-      inputRef.current?.focus()
-      inputRef.current?.select()
-      setNote('Selected — copy it with your keyboard')
-    }
+  // Selects after the render that showed the value: a browser will not copy
+  // out of a password box.
+  useEffect(() => {
+    if (selectRequest === 0) return
+    inputRef.current?.focus()
+    inputRef.current?.select()
+  }, [selectRequest])
+
+  const copyValue = async () => {
+    setNote('')
+    if (await copy(value)) return
+    setShown(true)
+    setNote('Selected — copy it with your keyboard')
+    setSelectRequest((current) => current + 1)
   }
 
   return (
     <FormRow label={label} htmlFor={id}>
       <div className="space-y-1">
-        <div className="flex gap-2">
-          <Input
-            ref={inputRef}
-            id={id}
-            readOnly
-            className="min-w-0 flex-1 font-mono"
-            value={value}
-            onFocus={(event) => event.target.select()}
-          />
-          <Button type="button" variant="outline" onClick={() => void copy()}>
-            Copy
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full min-w-0 sm:flex-1">
+            <Input
+              ref={inputRef}
+              id={id}
+              readOnly
+              type={shown ? 'text' : 'password'}
+              autoComplete="off"
+              className={cn('font-mono', secret && 'pr-10')}
+              value={value}
+              onFocus={(event) => event.target.select()}
+            />
+            {secret ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground absolute top-1/2 right-1 -translate-y-1/2"
+                aria-label={`${shown ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
+                aria-controls={id}
+                onClick={() => setShown((current) => !current)}
+              >
+                {shown ? (
+                  <EyeOff className="size-4" aria-hidden />
+                ) : (
+                  <Eye className="size-4" aria-hidden />
+                )}
+              </Button>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="shrink-0"
+            onClick={() => void copyValue()}
+          >
+            {copied ? <Check className="size-3" aria-hidden /> : null}
+            {copied ? 'Copied' : 'Copy'}
           </Button>
         </div>
         {note ? (
@@ -169,6 +210,7 @@ export const HostedBlueskyAppPasswords = ({
           id="hosted-bluesky-app-password-value"
           label="App password"
           value={created.password}
+          secret
         />
         <FormRow label="In the Bluesky app">
           <p className="text-sm">

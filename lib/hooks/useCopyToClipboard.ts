@@ -3,8 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 interface UseCopyToClipboard {
   /** True for `resetMs` after a successful copy, for transient UI feedback. */
   copied: boolean
-  /** Copies `text`, then flips `copied` true → false after `resetMs`. */
-  copy: (text: string) => Promise<void>
+  /**
+   * Copies `text`, then flips `copied` true → false after `resetMs`. Resolves
+   * whether the copy worked, so a caller can fall back (select the text).
+   */
+  copy: (text: string) => Promise<boolean>
 }
 
 /**
@@ -75,10 +78,11 @@ export const useCopyToClipboard = (resetMs = 1600): UseCopyToClipboard => {
       const ok = await writeToClipboard(text)
       // The write may be async, so the component can unmount while it is in
       // flight — skip the state update / timer if it did, or if it failed.
-      if (!ok || !mountedRef.current) return
+      if (!ok || !mountedRef.current) return ok
       setCopied(true)
       clearTimeout(timeoutRef.current)
       timeoutRef.current = setTimeout(() => setCopied(false), resetMs)
+      return true
     },
     [resetMs]
   )
