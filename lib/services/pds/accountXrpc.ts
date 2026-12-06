@@ -391,9 +391,13 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
       const rawLxm = params.get('lxm')
       const exp = params.get('exp')
 
+      // Only an OAuth app's token keeps the fragment, so only there must it
+      // be a well-formed service reference.
       if (
         !isValidDid(aud) ||
-        (requestedAud !== aud && !isAtprotoDidRefAbsolute(requestedAud))
+        (kind !== 'app-password' &&
+          requestedAud !== aud &&
+          !isAtprotoDidRefAbsolute(requestedAud))
       ) {
         return invalidRequest('Invalid aud', isHead)
       }
@@ -435,7 +439,10 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
       assertPdsPermission(session, (permissions) =>
         permissions.assertRpc({ aud: requestedAud, lxm })
       )
-      const tokenAud = kind === 'app-password' ? aud : requestedAud
+      // This PDS checks its own upload tokens against its bare DID, and is the
+      // only service there.
+      const tokenAud =
+        kind === 'app-password' || isOwnUpload ? aud : requestedAud
       // The rpc: check above decided direct messages for an OAuth session.
       if (
         kind === 'app-password' &&

@@ -7,6 +7,7 @@ import { getPdsConfig, getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import {
+  handleCheckAccountStatus,
   handleGetPreferences,
   handleGetServiceAuth
 } from '@/lib/services/pds/accountXrpc'
@@ -25,6 +26,7 @@ import { createPdsSession } from '@/lib/services/pds/sessions'
 import {
   handleApplyWrites,
   handleCreateRecord,
+  handleDeleteRecord,
   handlePutRecord,
   handleUploadBlob
 } from '@/lib/services/pds/writeXrpc'
@@ -645,17 +647,19 @@ describe('OAuth access tokens on PDS XRPC', () => {
         rkey: 'self',
         record: { $type: 'app.bsky.actor.profile', displayName: 'OAuth' }
       }
-      await expectInsufficientScope(
-        await write(
-          handlePutRecord,
-          'com.atproto.repo.putRecord',
-          await granted(
-            'gr-put-create',
-            'atproto repo:app.bsky.actor.profile?action=create'
-          ),
-          body
+      for (const action of ['create', 'update']) {
+        await expectInsufficientScope(
+          await write(
+            handlePutRecord,
+            'com.atproto.repo.putRecord',
+            await granted(
+              `gr-put-${action}`,
+              `atproto repo:app.bsky.actor.profile?action=${action}`
+            ),
+            body
+          )
         )
-      )
+      }
       const both = await write(
         handlePutRecord,
         'com.atproto.repo.putRecord',
@@ -696,6 +700,75 @@ describe('OAuth access tokens on PDS XRPC', () => {
         )
       )
       expect((await database.getPdsRepo({ did }))!.rev).toBe(before)
+    })
+
+    it('checks each write by its own action', async () => {
+      const post = (action: string) =>
+        granted(
+          `gr-action-${action}-${crypto.randomUUID()}`,
+          `atproto repo:app.bsky.feed.post?action=${action}`
+        )
+      const target = {
+        repo: did,
+        collection: 'app.bsky.feed.post',
+        rkey: '3kabc'
+      }
+      await expectInsufficientScope(
+        await write(
+          handleDeleteRecord,
+          'com.atproto.repo.deleteRecord',
+          await post('update'),
+          target
+        )
+      )
+      const deleted = await write(
+        handleDeleteRecord,
+        'com.atproto.repo.deleteRecord',
+        await post('delete'),
+        target
+      )
+      expect(deleted.status).not.toBe(403)
+
+      const batch = async (action: string, write: Record<string, unknown>) =>
+        handleApplyWrites({
+          req: await dpopRequest({
+            path: '/xrpc/com.atproto.repo.applyWrites',
+            ...(await post(action)),
+            body: { repo: did, writes: [write] }
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'com.atproto.repo.applyWrites',
+          isHead: false
+        })
+      await expectInsufficientScope(
+        await batch('update', {
+          $type: 'com.atproto.repo.applyWrites#delete',
+          collection: 'app.bsky.feed.post',
+          rkey: '3kabc'
+        })
+      )
+      await expectInsufficientScope(
+        await batch('create', {
+          $type: 'com.atproto.repo.applyWrites#update',
+          collection: 'app.bsky.feed.post',
+          rkey: '3kabc',
+          value: createRecordBody().record
+        })
+      )
+    })
+
+    it('gives any app its own account status', async () => {
+      const res = await handleCheckAccountStatus({
+        req: await dpopRequest({
+          path: '/xrpc/com.atproto.server.checkAccountStatus',
+          method: 'GET',
+          ...(await granted('gr-status', 'atproto'))
+        }),
+        pdsDomain: pdsDomain(),
+        nsid: 'com.atproto.server.checkAccountStatus',
+        isHead: false
+      })
+      expect(res.status).toBe(200)
     })
 
     it('uploads only the file types the app was granted', async () => {
@@ -773,6 +846,28 @@ describe('OAuth access tokens on PDS XRPC', () => {
       )
     })
 
+    it('checks a proxied call against the service atproto-proxy names', async () => {
+      const session = await granted(
+        'gr-proxy-named',
+        `atproto rpc:app.bsky.feed.getTimeline?aud=${appViewAud()}`
+      )
+      await expectInsufficientScope(
+        await handleServiceProxy({
+          req: await dpopRequest({
+            path: '/xrpc/app.bsky.feed.getTimeline',
+            method: 'GET',
+            ...session,
+            headers: {
+              'atproto-proxy': `${getPdsAppViewService().did}#other_service`
+            }
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'app.bsky.feed.getTimeline',
+          isHead: false
+        })
+      )
+    })
+
     it('refuses a proxied method the app was not granted before any call', async () => {
       const session = await granted(
         'gr-proxy',
@@ -827,6 +922,32 @@ describe('OAuth access tokens on PDS XRPC', () => {
         'gr-service-generic',
         'atproto transition:generic'
       )
+      const genericToken = await ask('app.bsky.feed.getTimeline', generic)
+      expect(genericToken.status).toBe(200)
+      expect(
+        decodeJwt(((await genericToken.json()) as { token: string }).token).aud
+      ).toBe(getPdsAppViewService().ref)
+      // This PDS checks its own upload tokens against its bare DID.
+      const ownUpload = await ask(
+        'com.atproto.repo.uploadBlob',
+        generic,
+        `${pdsDomain().did}#atproto_pds`
+      )
+      expect(ownUpload.status).toBe(200)
+      expect(
+        decodeJwt(((await ownUpload.json()) as { token: string }).token).aud
+      ).toBe(pdsDomain().did)
+      // An explicit chat permission reaches chat on its own.
+      const chat = getPdsChatService()
+      const chatToken = await ask(
+        'chat.bsky.convo.getLog',
+        await granted(
+          'gr-service-chat',
+          `atproto rpc:chat.bsky.convo.getLog?aud=${encodeURIComponent(chat.ref)}`
+        ),
+        chat.ref
+      )
+      expect(chatToken.status).toBe(200)
       await expectInsufficientScope(
         await ask('CHAT.bsky.convo.getLog', generic, getPdsChatService().did)
       )

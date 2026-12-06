@@ -6,6 +6,7 @@ import {
   getRecords
 } from '@atproto/repo'
 
+import { blueskyFetch } from '@/lib/services/bluesky/fetch'
 import { safeImageFetch } from '@/lib/utils/safeImageDownload'
 
 import {
@@ -20,10 +21,13 @@ vi.mock('node:dns/promises', () => ({
     resolveTxt = dns.resolveTxt
   }
 }))
-const did = vi.hoisted(() => ({ resolve: vi.fn() }))
+const did = vi.hoisted(() => ({ resolve: vi.fn(), options: [] as unknown[] }))
 vi.mock('@atproto-labs/did-resolver', () => ({
   DidResolverCommon: class {
     resolve = did.resolve
+    constructor(options: unknown) {
+      did.options.push(options)
+    }
   }
 }))
 vi.mock('@/lib/utils/safeImageDownload', () => ({ safeImageFetch: vi.fn() }))
@@ -117,6 +121,11 @@ describe('resolvePdsPermissionSet', () => {
       title: 'Basic access'
     })
     expect(dns.resolveTxt).toHaveBeenCalledWith('_lexicon.example.app')
+    // The DID document comes through the outbound guards, never plain HTTP.
+    expect(did.options.at(-1)).toMatchObject({
+      fetch: blueskyFetch,
+      allowHttp: false
+    })
     const url = new URL(vi.mocked(safeImageFetch).mock.calls[0][0])
     expect(url.origin).toBe(PDS)
     expect(url.pathname).toBe('/xrpc/com.atproto.sync.getRecord')

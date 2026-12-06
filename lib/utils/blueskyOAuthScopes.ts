@@ -160,10 +160,8 @@ export const describeBlueskyOAuthScopes = (
     account.some((permission) => permission.attr === 'email')
   const askedForSettings =
     identity.length > 0 ||
-    account.some(
-      (permission) =>
-        permission.attr !== 'email' || permission.action.includes('manage')
-    )
+    // Reading the account's status or repo changes nothing.
+    account.some((permission) => permission.action.includes('manage'))
 
   const can = generic
     ? [

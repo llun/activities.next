@@ -123,6 +123,16 @@ describe('describeBlueskyOAuthScopes with granular permissions', () => {
     ).toContain('See your email address')
   })
 
+  it('says settings stay on the website only when asked to change them', () => {
+    expect(
+      describeBlueskyOAuthScopes(['atproto', 'account:status']).cannot
+    ).not.toContain('account settings')
+    expect(
+      describeBlueskyOAuthScopes(['atproto', 'account:status?action=manage'])
+        .cannot
+    ).toContain('stay on this website')
+  })
+
   it('names every record type Bluesky knows, in any order', () => {
     const [line] = describeBlueskyOAuthScopes([
       'atproto',

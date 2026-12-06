@@ -206,6 +206,23 @@ describe('handlePdsOAuthPar', () => {
       expect(stored).toHaveLength(0)
     })
 
+    it('refuses permissions too long for an access token', async () => {
+      vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+        type: 'permission-set',
+        permissions: Array.from({ length: 100 }, (_, i) => ({
+          type: 'permission',
+          resource: 'rpc',
+          lxm: [`app.example.method${i}WithAQuiteLongDescriptiveName`],
+          aud: '*'
+        }))
+      })
+      const scopes = ['atproto', 'include:app.example.authBasic']
+      await expect(
+        run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+      expect(stored).toHaveLength(0)
+    })
+
     it('refuses more than ten permission sets', async () => {
       const scopes = [
         'atproto',

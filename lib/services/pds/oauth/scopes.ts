@@ -13,7 +13,7 @@ export const PDS_OAUTH_MAX_INCLUDES = 10
 
 /**
  * What an OAuth session may do, from its granted scope (granular permissions,
- * with `include:` sets already expanded at the code exchange). The transition
+ * with `include:` sets already expanded at PAR). The transition
  * scopes keep their meaning; `transition:chat.bsky` reaches direct messages
  * only together with `transition:generic`, as it always has here.
  */
