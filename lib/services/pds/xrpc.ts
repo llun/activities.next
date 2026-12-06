@@ -14,7 +14,7 @@ export const XRPC_CORS_ALLOW_METHODS = 'GET, POST, HEAD, OPTIONS'
 export const XRPC_CORS_ALLOW_HEADERS =
   'authorization, content-type, atproto-accept-labelers, atproto-proxy, dpop'
 export const XRPC_CORS_EXPOSE_HEADERS =
-  'content-type, content-length, content-disposition, retry-after, atproto-content-labelers, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy'
+  'content-type, content-length, content-disposition, retry-after, atproto-content-labelers, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy, dpop-nonce, www-authenticate'
 
 export const XRPC_CAR_CONTENT_TYPE = 'application/vnd.ipld.car'
 export const XRPC_BLOB_CSP = "default-src 'none'; sandbox"

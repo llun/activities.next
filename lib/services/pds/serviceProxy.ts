@@ -27,6 +27,7 @@ import { isRecord } from '@/lib/utils/typeGuards'
 
 import {
   getPdsBearerToken,
+  isPdsDpopAuthError,
   pdsAuthErrorResponse,
   requirePdsAccessAuth
 } from './bearerAuth'
@@ -39,6 +40,7 @@ import {
 } from './errors'
 import { isPdsClientSignInEnabled } from './hostingPolicy'
 import { loadPdsSigningKey } from './keys'
+import { getDpopAccessToken } from './oauth/dpop'
 import {
   OUTSIDE_SERVICE_MAX_BODY_BYTES,
   OUTSIDE_SERVICE_TIMEOUT_MS,
@@ -908,7 +910,8 @@ const isHostedRepo = async (
 // which apps refresh on, and missing session keys stay the server's 500.
 const repoReadAuthFailure = (error: unknown, isHead: boolean): Response =>
   error instanceof PdsExpiredTokenError ||
-  error instanceof PdsSessionKeysMissingError
+  error instanceof PdsSessionKeysMissingError ||
+  isPdsDpopAuthError(error)
     ? pdsAuthErrorResponse(error, isHead)
     : xrpcErrorResponse({
         error: 'AuthenticationRequired',
@@ -927,7 +930,9 @@ const repoReadAuthFailure = (error: unknown, isHead: boolean): Response =>
 export const handleRepoReadXrpc: PdsXrpcHandler = async (context) => {
   const { req, pdsDomain, isHead } = context
   const repo = (req.nextUrl ?? new URL(req.url)).searchParams.get('repo')
-  if (!repo || !getPdsBearerToken(req)) return handlePublicReadXrpc(context)
+  if (!repo || (!getPdsBearerToken(req) && !getDpopAccessToken(req))) {
+    return handlePublicReadXrpc(context)
+  }
   const database = getDatabase()
   if (!database) return xrpcInternalErrorResponse(isHead)
   try {

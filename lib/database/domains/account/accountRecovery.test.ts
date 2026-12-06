@@ -147,6 +147,87 @@ describe('account recovery', () => {
       .execute()
   }
 
+  // A hosted Bluesky account with an atproto OAuth session, a pending request
+  // and an authorized client, as signing in to an app leaves behind.
+  const seedHostedOAuth = async ({
+    actorId,
+    suffix
+  }: {
+    actorId: string
+    suffix: string
+  }) => {
+    const did = `did:plc:${suffix
+      .replace(/[^a-z0-9]/g, '')
+      .padEnd(24, 'o')
+      .slice(0, 24)}`
+    const clientId = 'https://app.example/client-metadata.json'
+    await database.createPdsRepo({
+      did,
+      actorId,
+      domain: TEST_DOMAIN,
+      signingKey: `v1:key-${suffix}`,
+      signingKeyDid: `did:key:zQ3sh${suffix}`,
+      status: 'active'
+    })
+    const now = Date.now()
+    await database.createPdsOAuthSession({
+      id: `oauth-${suffix}`,
+      did,
+      domain: TEST_DOMAIN,
+      clientId,
+      clientAuth: { method: 'none' },
+      scope: 'atproto',
+      dpopJkt: `jkt-${suffix}`,
+      refreshTokenHash: `hash-${suffix}`,
+      refreshExpiresAt: now + 60_000,
+      expiresAt: now + 60_000
+    })
+    await database.createPdsOAuthRequest({
+      id: `req-${suffix}`,
+      domain: TEST_DOMAIN,
+      clientId,
+      clientAuth: { method: 'none' },
+      parameters: {},
+      dpopJkt: `jkt-${suffix}`,
+      expiresAt: now + 60_000
+    })
+    await db
+      .updateTable('pds_oauth_requests')
+      .set({ did })
+      .where('id', '=', `req-${suffix}`)
+      .execute()
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId,
+      scope: 'atproto'
+    })
+    return did
+  }
+
+  const hostedOAuthCounts = async (did: string) => ({
+    sessions: (
+      await db
+        .selectFrom('pds_oauth_sessions')
+        .select('id')
+        .where('did', '=', did)
+        .execute()
+    ).length,
+    requests: (
+      await db
+        .selectFrom('pds_oauth_requests')
+        .select('id')
+        .where('did', '=', did)
+        .execute()
+    ).length,
+    clients: (
+      await db
+        .selectFrom('pds_oauth_authorized_clients')
+        .select('clientId')
+        .where('did', '=', did)
+        .execute()
+    ).length
+  })
+
   const consentIds = async (userId: string) =>
     (
       await db
@@ -398,6 +479,26 @@ describe('account recovery', () => {
       // still exists, so the sessions must go first.
       expect(sessionDelete).toBeLessThan(tokenDelete)
     })
+
+    it("ends the account's hosted atproto OAuth grants", async () => {
+      const target = await createAccount('reset-oauth')
+      const did = await seedHostedOAuth({
+        actorId: target.actorId,
+        suffix: 'reset-oauth'
+      })
+      const passwordResetCode = await requestReset(target.email)
+
+      await database.resetPasswordWithCode({
+        passwordResetCode,
+        newPasswordHash: 'reset-hash'
+      })
+
+      expect(await hostedOAuthCounts(did)).toEqual({
+        sessions: 0,
+        requests: 0,
+        clients: 0
+      })
+    })
   })
 
   describe('changePassword', () => {
@@ -420,6 +521,27 @@ describe('account recovery', () => {
       expect(await tokenIds({ userId: target.accountId })).toEqual({
         access: [],
         refresh: []
+      })
+    })
+
+    it("ends the account's hosted atproto OAuth grants when signOutApps is true", async () => {
+      const target = await createAccount('change-oauth')
+      const did = await seedHostedOAuth({
+        actorId: target.actorId,
+        suffix: 'change-oauth'
+      })
+
+      await database.changePassword({
+        accountId: target.accountId,
+        newPasswordHash: 'changed-hash',
+        signOutApps: true,
+        expectedPasswordHash: TEST_PASSWORD_HASH
+      })
+
+      expect(await hostedOAuthCounts(did)).toEqual({
+        sessions: 0,
+        requests: 0,
+        clients: 0
       })
     })
 

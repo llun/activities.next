@@ -8,6 +8,7 @@ import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import {
   pruneDeletedPdsRepos,
   pruneExpiredPdsEvents,
+  pruneExpiredPdsOAuth,
   pruneExpiredPdsSessions,
   pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
@@ -292,6 +293,20 @@ export const startActorDeletionSweep = (
       } catch (error) {
         logger.error({
           message: 'Expired PDS app session sweep failed',
+          err: toLoggableError(error)
+        })
+      }
+      try {
+        const prunedPdsOAuth = await pruneExpiredPdsOAuth(database)
+        if (prunedPdsOAuth > 0) {
+          logger.info({
+            message: 'Pruned expired PDS OAuth requests and sessions',
+            count: prunedPdsOAuth
+          })
+        }
+      } catch (error) {
+        logger.error({
+          message: 'Expired PDS OAuth sweep failed',
           err: toLoggableError(error)
         })
       }

@@ -13,7 +13,8 @@ const entry = (domain: string, hostname: string, enabled: boolean) => ({
   allowEmails: [],
   allowActors: [],
   relays: [],
-  clientSignIn: false
+  clientSignIn: false,
+  oauth: false
 })
 
 const CONFIG: BlueskyPdsConfig = {

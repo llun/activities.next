@@ -325,6 +325,27 @@ export const revokeAccountOAuthTokens = (
     // prompt and mint a fresh code after the reset, and keeps it listed under
     // /account/sessions.
     await trx.deleteFrom('oauthConsent').where(consentScope).execute()
+
+    // The account's hosted Bluesky accounts' atproto OAuth grants end with
+    // them: sessions, pending requests and the authorized-client records, so
+    // the consent screen shows again.
+    const pdsDids = () =>
+      trx
+        .selectFrom('pds_repos')
+        .select('did')
+        .where('actorId', 'in', actorIds())
+    await trx
+      .deleteFrom('pds_oauth_sessions')
+      .where('did', 'in', pdsDids())
+      .execute()
+    await trx
+      .deleteFrom('pds_oauth_requests')
+      .where('did', 'in', pdsDids())
+      .execute()
+    await trx
+      .deleteFrom('pds_oauth_authorized_clients')
+      .where('did', 'in', pdsDids())
+      .execute()
   })
 
 export const oauthQueries = {

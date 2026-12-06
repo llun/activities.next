@@ -82,7 +82,8 @@ describe('Bluesky PDS config', () => {
         allowEmails: ['alice@example.com'],
         allowActors: ['alice@example.com', 'bob@example.com'],
         relays: ['https://bsky.network'],
-        clientSignIn: false
+        clientSignIn: false,
+        oauth: false
       },
       'disabled.example.com': {
         domain: 'disabled.example.com',
@@ -92,7 +93,8 @@ describe('Bluesky PDS config', () => {
         allowEmails: ['carol@example.com'],
         allowActors: [],
         relays: ['https://bsky.network'],
-        clientSignIn: false
+        clientSignIn: false,
+        oauth: false
       }
     })
 
@@ -214,7 +216,8 @@ describe('Bluesky PDS config', () => {
         allowEmails: ['c@example.com'],
         allowActors: [],
         relays: ['https://bsky.network'],
-        clientSignIn: false
+        clientSignIn: false,
+        oauth: false
       }
     })
     expect(getPdsDomainForHostname('self.example.com')).toBeNull()

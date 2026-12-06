@@ -159,7 +159,8 @@ export const HOSTED_BLUESKY_RATE_LIMITS = {
   create: 3,
   handle: 10,
   recovery: 10,
-  move: 3
+  move: 3,
+  consent: 30
 } as const
 
 export type HostedBlueskyRateLimitAction =
@@ -325,6 +326,41 @@ export const recordPdsLoginFailure = async (
       windowMs: PDS_LOGIN_FAILURE_WINDOW_MS
     })
   }
+}
+
+// atproto OAuth protocol endpoints (PAR, token, revoke): per client IP and per
+// domain, as the sign-in limits are, so a flood costs counter updates only.
+export const PDS_OAUTH_CLIENT_LIMIT = 60
+export const PDS_OAUTH_DOMAIN_LIMIT = 3000
+export const PDS_OAUTH_WINDOW_MS = 5 * 60_000
+
+/** Spends one OAuth endpoint call for the client and, when asked, the domain. */
+export const consumePdsOAuthRateLimit = async (
+  database: Database,
+  req: NextRequest | Request,
+  domain: string,
+  { domainWide = true }: { domainWide?: boolean } = {}
+): Promise<PdsRateLimitResult> => {
+  const clientKey = getPdsClientRateLimitKey(req)
+  const client = await database.consumeRateLimit({
+    key: clientKey
+      ? `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-client:${digestClientKey(clientKey)}`
+      : `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-client:anonymous:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey ? PDS_OAUTH_CLIENT_LIMIT : PDS_OAUTH_DOMAIN_LIMIT,
+    windowMs: PDS_OAUTH_WINDOW_MS
+  })
+  if (!client.allowed) return { ...client, reportable: Boolean(clientKey) }
+  // Only PAR spends the domain-wide bucket: token refreshes and revocations
+  // must not drain it.
+  if (!domainWide) return { ...client, reportable: Boolean(clientKey) }
+  const domainLimit = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-domain:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_OAUTH_DOMAIN_LIMIT,
+    windowMs: PDS_OAUTH_WINDOW_MS
+  })
+  return { ...domainLimit, reportable: false }
 }
 
 // Signed-in Bluesky app calls a PDS forwards to another service (AppView,

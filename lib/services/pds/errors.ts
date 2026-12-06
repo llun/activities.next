@@ -394,6 +394,16 @@ export class PdsInvalidTokenError extends PdsError {
   }
 }
 
+/**
+ * An OAuth access token whose granted scopes do not cover the method: an
+ * `atproto`-only token may read its own session, nothing else.
+ */
+export class PdsInsufficientScopeError extends PdsError {
+  constructor(message = 'This app was not granted access to this method') {
+    super(message, 'InsufficientScope', 403)
+  }
+}
+
 /** A session-only XRPC method was called without a bearer token. */
 export class PdsAuthenticationRequiredError extends PdsError {
   constructor(message = 'Authentication Required') {

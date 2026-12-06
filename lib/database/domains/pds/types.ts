@@ -374,6 +374,90 @@ export interface PdsReplacedRefreshToken {
   graceExpiresAt: number
 }
 
+/** How an OAuth client authenticated at the authorization server. */
+export type PdsOAuthClientAuth =
+  { method: 'none' } | { method: 'private_key_jwt'; kid: string }
+
+/** A pushed authorization request, before and after consent. */
+export interface PdsOAuthRequest {
+  id: string
+  domain: string
+  clientId: string
+  clientAuth: PdsOAuthClientAuth
+  parameters: Record<string, unknown>
+  dpopJkt: string
+  did: string | null
+  codeHash: string | null
+  codeExpiresAt: number | null
+  expiresAt: number
+  createdAt: number
+}
+
+export type CreatePdsOAuthRequestParams = {
+  id: string
+  domain: string
+  clientId: string
+  clientAuth: PdsOAuthClientAuth
+  parameters: Record<string, unknown>
+  dpopJkt: string
+  expiresAt: Date | number
+}
+
+export type AuthorizePdsOAuthRequestParams = {
+  id: string
+  did: string
+  codeHash: string
+  codeExpiresAt: Date | number
+}
+
+/** An authorized OAuth client session; only the refresh token's hash is kept. */
+export interface PdsOAuthSession {
+  id: string
+  did: string
+  domain: string
+  clientId: string
+  clientAuth: PdsOAuthClientAuth
+  scope: string
+  dpopJkt: string
+  refreshTokenHash: string
+  refreshExpiresAt: number
+  expiresAt: number
+  createdAt: number
+  updatedAt: number
+  lastUsedAt: number | null
+}
+
+export type CreatePdsOAuthSessionParams = {
+  id: string
+  did: string
+  domain: string
+  clientId: string
+  clientAuth: PdsOAuthClientAuth
+  scope: string
+  dpopJkt: string
+  refreshTokenHash: string
+  refreshExpiresAt: Date | number
+  expiresAt: Date | number
+}
+
+export type RotatePdsOAuthSessionParams = {
+  id: string
+  /** Rotates only while this is still the session's refresh token hash. */
+  expectedRefreshTokenHash: string
+  nextRefreshTokenHash: string
+  refreshExpiresAt: Date | number
+  lastUsedAt?: Date | number
+}
+
+/** The scopes a DID has already approved for a client. */
+export interface PdsOAuthAuthorizedClient {
+  did: string
+  clientId: string
+  scope: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
   getPdsRepo(params: GetPdsRepoParams): Promise<PdsRepo | null>
@@ -584,4 +668,53 @@ export interface PdsDatabase {
     appPasswordId: string
   }): Promise<number>
   deleteExpiredPdsSessions(params: { before: Date | number }): Promise<number>
+
+  createPdsOAuthRequest(
+    params: CreatePdsOAuthRequestParams
+  ): Promise<PdsOAuthRequest>
+  getPdsOAuthRequest(params: { id: string }): Promise<PdsOAuthRequest | null>
+  /** Records consent: the DID and the single-use code's hash and expiry. */
+  authorizePdsOAuthRequest(
+    params: AuthorizePdsOAuthRequestParams
+  ): Promise<boolean>
+  /**
+   * Atomically claims a code: deletes the request row when `id`, `codeHash`,
+   * `clientId` and `domain` match and it has not expired, and returns it.
+   * Null means the code was already used or never existed.
+   */
+  claimPdsOAuthRequest(params: {
+    id: string
+    codeHash: string
+    clientId: string
+    domain: string
+    now: Date | number
+  }): Promise<PdsOAuthRequest | null>
+  deletePdsOAuthRequest(params: { id: string }): Promise<boolean>
+  deleteExpiredPdsOAuthRequests(params: {
+    before: Date | number
+  }): Promise<number>
+
+  createPdsOAuthSession(
+    params: CreatePdsOAuthSessionParams
+  ): Promise<PdsOAuthSession>
+  getPdsOAuthSession(params: { id: string }): Promise<PdsOAuthSession | null>
+  getPdsOAuthSessionByRefreshTokenHash(params: {
+    refreshTokenHash: string
+  }): Promise<PdsOAuthSession | null>
+  /** Compare-and-set on `refreshTokenHash`; false when it no longer matches. */
+  rotatePdsOAuthSession(params: RotatePdsOAuthSessionParams): Promise<boolean>
+  deletePdsOAuthSession(params: { id: string }): Promise<boolean>
+  deleteExpiredPdsOAuthSessions(params: {
+    before: Date | number
+  }): Promise<number>
+
+  getPdsOAuthAuthorizedClient(params: {
+    did: string
+    clientId: string
+  }): Promise<PdsOAuthAuthorizedClient | null>
+  upsertPdsOAuthAuthorizedClient(params: {
+    did: string
+    clientId: string
+    scope: string
+  }): Promise<void>
 }
