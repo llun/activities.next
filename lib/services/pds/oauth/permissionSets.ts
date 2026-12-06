@@ -109,10 +109,13 @@ const fetchVerifiedLexicon = async (
 ): Promise<unknown> => {
   const resolver = new DidResolverCommon({
     fetch: blueskyFetch,
-    plcDirectoryUrl: getPlcDirectoryUrl()
+    plcDirectoryUrl: getPlcDirectoryUrl(),
+    allowHttp: false
   })
+  // One deadline for the whole lookup, redirects included.
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
   const document = await resolver.resolve(did as `did:plc:${string}`, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    signal
   })
   const { key, pds } = extractAtprotoData(document)
   if (!key || !pds) throw new Error('The DID document has no key or PDS')
@@ -124,7 +127,8 @@ const fetchVerifiedLexicon = async (
     rkey: nsid
   }).toString()
   const response = await safeImageFetch(url.toString(), {
-    timeoutMs: FETCH_TIMEOUT_MS
+    timeoutMs: FETCH_TIMEOUT_MS,
+    signal
   })
   if (!response?.ok) throw new Error('The lexicon record was not found')
   const bytes = new Uint8Array(

@@ -8,16 +8,8 @@ import type { Actor } from '@/lib/types/domain/actor'
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { getPdsOAuthConsentRequest, submitPdsOAuthConsent } from './consent'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
-import {
-  PdsPermissionSetError,
-  resolvePdsPermissionSet
-} from './permissionSets'
 
 vi.mock('./clientMetadata', () => ({ resolvePdsOAuthClient: vi.fn() }))
-vi.mock('./permissionSets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./permissionSets')>()),
-  resolvePdsPermissionSet: vi.fn()
-}))
 vi.mock('./gate', () => ({
   isPdsOAuthEnabled: vi.fn(),
   getPdsOAuthIssuer: vi.fn()
@@ -133,35 +125,19 @@ describe('atproto OAuth consent', () => {
       })
     })
 
-    it('describes a permission set by the permissions it holds', async () => {
-      vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
-        type: 'permission-set',
-        title: 'Basic app access',
-        permissions: [
-          {
-            type: 'permission',
-            resource: 'repo',
-            collection: ['app.example.post'],
-            action: ['create']
-          },
-          // Outside the set's own authority: never granted.
-          {
-            type: 'permission',
-            resource: 'repo',
-            collection: ['app.bsky.feed.post']
-          }
-        ]
-      })
+    // PAR expanded the set into granted_scope; the screen never reads it again.
+    const includeRequest = request({
+      parameters: {
+        redirect_uri: REDIRECT_URI,
+        scope: 'atproto include:app.example.authBasic',
+        granted_scope: 'atproto repo:app.example.post?action=create',
+        state: 'state-1'
+      }
+    })
+
+    it('describes a permission set by what PAR granted for it', async () => {
       const database = createDatabase({
-        getPdsOAuthRequest: vi.fn().mockResolvedValue(
-          request({
-            parameters: {
-              redirect_uri: REDIRECT_URI,
-              scope: 'atproto include:app.example.authBasic',
-              state: 'state-1'
-            }
-          })
-        )
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(includeRequest)
       })
       const view = await getPdsOAuthConsentRequest({
         database,
@@ -176,29 +152,43 @@ describe('atproto OAuth consent', () => {
       ])
     })
 
-    it('shows an error card when a permission set cannot be loaded', async () => {
-      vi.mocked(resolvePdsPermissionSet).mockRejectedValue(
-        new PdsPermissionSetError('app.example.authBasic')
-      )
-      const database = createDatabase({
-        getPdsOAuthRequest: vi.fn().mockResolvedValue(
-          request({
-            parameters: {
-              redirect_uri: REDIRECT_URI,
-              scope: 'atproto include:app.example.authBasic',
-              state: 'state-1'
-            }
-          })
-        )
-      })
-      await expect(
+    it('asks again when a permission set grants more than was approved', async () => {
+      const approved = (scope: string) =>
         getPdsOAuthConsentRequest({
-          database,
+          database: createDatabase({
+            getPdsOAuthRequest: vi.fn().mockResolvedValue(includeRequest),
+            getPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue({ scope })
+          }),
           actor,
           requestUri: REQUEST_URI,
           servedDomain: DOMAIN
         })
-      ).rejects.toMatchObject({ code: 'InvalidRequest', statusCode: 400 })
+      // The set's name alone never stands for what it grants today.
+      await expect(
+        approved('atproto include:app.example.authBasic')
+      ).resolves.toMatchObject({ autoApprove: false })
+      await expect(
+        approved('atproto repo:app.example.post?action=create')
+      ).resolves.toMatchObject({ autoApprove: true })
+    })
+
+    it('records the permissions granted, not the set, as the approval', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(includeRequest)
+      })
+      await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
+        did: 'did:plc:alice',
+        decision: 'allow'
+      })
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto repo:app.example.post?action=create'
+      })
     })
 
     it('auto-approves only when the client already holds every scope', async () => {

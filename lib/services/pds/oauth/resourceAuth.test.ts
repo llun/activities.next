@@ -1,4 +1,5 @@
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { decodeJwt } from 'jose'
 import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 
@@ -172,7 +173,8 @@ describe('OAuth access tokens on PDS XRPC', () => {
     token,
     key,
     nonce = currentDpopNonce(),
-    body
+    body,
+    headers = {}
   }: {
     path: string
     query?: string
@@ -181,6 +183,7 @@ describe('OAuth access tokens on PDS XRPC', () => {
     key: Awaited<ReturnType<typeof generateDpopKey>>
     nonce?: string
     body?: unknown
+    headers?: Record<string, string>
   }) => {
     const proof = await makeDpopProof({
       key,
@@ -194,7 +197,8 @@ describe('OAuth access tokens on PDS XRPC', () => {
       headers: {
         'content-type': 'application/json',
         authorization: `DPoP ${token}`,
-        dpop: proof
+        dpop: proof,
+        ...headers
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     })
@@ -746,6 +750,27 @@ describe('OAuth access tokens on PDS XRPC', () => {
         )
       )
       expect(allowed.status).toBe(200)
+
+      // Preferences always come from here: naming another service in
+      // atproto-proxy never borrows that service's permission.
+      const elsewhere = 'did:web:feeds.example#svc'
+      const spoofed = await granted(
+        'gr-prefs-spoof',
+        `atproto rpc:app.bsky.actor.getPreferences?aud=${encodeURIComponent(elsewhere)}`
+      )
+      await expectInsufficientScope(
+        await handleGetPreferences({
+          req: await dpopRequest({
+            path: '/xrpc/app.bsky.actor.getPreferences',
+            method: 'GET',
+            ...spoofed,
+            headers: { 'atproto-proxy': elsewhere }
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'app.bsky.actor.getPreferences',
+          isHead: false
+        })
+      )
     })
 
     it('refuses a proxied method the app was not granted before any call', async () => {
@@ -773,23 +798,38 @@ describe('OAuth access tokens on PDS XRPC', () => {
         'gr-service-auth',
         `atproto rpc:app.bsky.feed.getTimeline?aud=${appViewAud()}`
       )
-      const ask = async (lxm: string) =>
+      const ask = async (
+        lxm: string,
+        asking = session,
+        aud = getPdsAppViewService().ref
+      ) =>
         handleGetServiceAuth({
           req: await dpopRequest({
             path: GET_SERVICE_AUTH,
-            query: `?${new URLSearchParams({
-              aud: getPdsAppViewService().ref,
-              lxm
-            })}`,
+            query: `?${new URLSearchParams({ aud, lxm })}`,
             method: 'GET',
-            ...session
+            ...asking
           }),
           pdsDomain: pdsDomain(),
           nsid: 'com.atproto.server.getServiceAuth',
           isHead: false
         })
-      expect((await ask('app.bsky.feed.getTimeline')).status).toBe(200)
+      const issued = await ask('app.bsky.feed.getTimeline')
+      expect(issued.status).toBe(200)
+      // Signed for the service asked for, so it reaches no other one there.
+      const { token } = (await issued.json()) as { token: string }
+      expect(decodeJwt(token).aud).toBe(getPdsAppViewService().ref)
       await expectInsufficientScope(await ask('app.bsky.feed.getAuthorFeed'))
+
+      // The method is checked as it is signed: an upper-case authority is
+      // still chat, which generic access alone doesn't reach.
+      const generic = await granted(
+        'gr-service-generic',
+        'atproto transition:generic'
+      )
+      await expectInsufficientScope(
+        await ask('CHAT.bsky.convo.getLog', generic, getPdsChatService().did)
+      )
     })
 
     it('shows the email for account:email', async () => {

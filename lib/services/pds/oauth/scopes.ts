@@ -49,11 +49,11 @@ export const findUnsupportedPdsOAuthScope = (
 }
 
 /** The `include:` scopes of a list, parsed. */
-export const getIncludeScopes = (scopes: string[]): IncludeScope[] =>
+const getIncludeScopes = (scopes: string[]): IncludeScope[] =>
   scopes.flatMap((value) => IncludeScope.fromString(value) ?? [])
 
 /** Each included permission set, by NSID. Throws `PdsPermissionSetError`. */
-export const resolveIncludedPermissionSets = async (
+const resolveIncludedPermissionSets = async (
   scopes: string[]
 ): Promise<Map<string, LexiconPermissionSet>> => {
   const nsids = [...new Set(getIncludeScopes(scopes).map((s) => s.nsid))]
@@ -61,6 +61,20 @@ export const resolveIncludedPermissionSets = async (
     nsids.map((nsid) => resolvePdsPermissionSet(nsid))
   )
   return new Map(nsids.map((nsid, index) => [nsid, sets[index]]))
+}
+
+/**
+ * The scope a request grants: PAR expands it once (`granted_scope`), so the
+ * screen, the approval and the session all hold the same permissions however
+ * a permission set changes later. A request from before that holds no
+ * permission set, so its own scope is the grant.
+ */
+export const getPdsOAuthGrantedScope = (
+  parameters: Record<string, unknown>
+): string => {
+  const { granted_scope: granted, scope } = parameters
+  if (typeof granted === 'string') return granted
+  return typeof scope === 'string' ? scope : 'atproto'
 }
 
 /**

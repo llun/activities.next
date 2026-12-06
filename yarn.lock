@@ -4102,9 +4102,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "activities.next@workspace:."
   dependencies:
+    "@atproto-labs/did-resolver": "npm:^0.4.0"
     "@atproto-labs/identity-resolver": "npm:^0.5.0"
     "@atproto/common": "npm:^0.8.15"
     "@atproto/crypto": "npm:^0.5.9"
+    "@atproto/did": "npm:^0.5.7"
     "@atproto/jwk-jose": "npm:^0.2.5"
     "@atproto/lex-cbor": "npm:^0.1.11"
     "@atproto/lex-data": "npm:^0.1.11"

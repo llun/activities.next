@@ -87,7 +87,9 @@ const repoLines = (permissions: RepoPermission[]): string[] => {
     )
     const other = all.filter((collection) => !COLLECTION_NAMES[collection])
     const parts = [
-      ...(known.length > 0 ? [`your ${nameSome(known)}`] : []),
+      // Every kind Bluesky names is listed: the app picks the order, so a cut
+      // list could hide the ones that matter.
+      ...(known.length > 0 ? [`your ${joinWords(known)}`] : []),
       ...(other.length > 0 ? [`records of type ${nameSome(other)}`] : [])
     ]
     return `${doing} ${parts.join(', and ')}`
@@ -100,8 +102,11 @@ const rpcLines = (permissions: RpcPermission[]): string[] => {
   let chat = false
   for (const permission of permissions) {
     for (const lxm of permission.lxm) {
-      if (lxm === '*') lines.push('Use Bluesky services as you')
-      else if (lxm.startsWith('chat.bsky.')) chat = true
+      // Any method can be a chat one, so `*` says messages too.
+      if (lxm === '*') {
+        lines.push('Use Bluesky services as you')
+        chat = true
+      } else if (lxm.toLowerCase().startsWith('chat.bsky.')) chat = true
       else methods.add(lxm.slice(lxm.lastIndexOf('.') + 1))
     }
   }
@@ -151,10 +156,8 @@ export const describeBlueskyOAuthScopes = (
   const granular = repo.length + rpc.length + blob.length > 0
   const email =
     scopes.includes('transition:email') ||
-    account.some(
-      (permission) =>
-        permission.attr === 'email' && permission.action.includes('read')
-    )
+    // `manage` holds `read`: either one lets the app see the address.
+    account.some((permission) => permission.attr === 'email')
   const askedForSettings =
     identity.length > 0 ||
     account.some(

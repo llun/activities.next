@@ -102,6 +102,41 @@ describe('describeBlueskyOAuthScopes with granular permissions', () => {
     expect(can).toContain('Read and send your direct messages')
     expect(cannot).not.toContain('direct messages')
   })
+
+  // Each of these grants what the screen must say, however it is written.
+  it('says messages for any method, and email for managing it', () => {
+    const generic = describeBlueskyOAuthScopes([
+      'atproto',
+      'transition:generic',
+      'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat'
+    ])
+    expect(generic.can).toContain('Read and send your direct messages')
+    expect(generic.cannot).not.toContain('direct messages')
+    expect(
+      describeBlueskyOAuthScopes([
+        'atproto',
+        'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat'
+      ]).can
+    ).toContain('Read and send your direct messages')
+    expect(
+      describeBlueskyOAuthScopes(['atproto', 'account:email?action=manage']).can
+    ).toContain('See your email address')
+  })
+
+  it('names every record type Bluesky knows, in any order', () => {
+    const [line] = describeBlueskyOAuthScopes([
+      'atproto',
+      'repo:app.bsky.graph.listitem?action=create',
+      'repo:app.bsky.feed.threadgate?action=create',
+      'repo:app.bsky.feed.postgate?action=create',
+      'repo:app.bsky.feed.generator?action=create',
+      'repo:app.bsky.graph.starterpack?action=create',
+      'repo:app.bsky.actor.status?action=create',
+      'repo:app.bsky.graph.follow?action=create'
+    ]).can
+    expect(line).toContain('follows')
+    expect(line).not.toContain('more')
+  })
 })
 
 describe('oauthScopesCover', () => {

@@ -207,7 +207,7 @@ export const getPdsProxyService = (nsid: string): PdsProxyService | null => {
  * (`aud`): the `atproto-proxy` header when sent, else the service this server
  * sends the method to. Null when the method has no service here.
  */
-export const getPdsRequestedProxyAud = (
+const getPdsRequestedProxyAud = (
   req: Pick<Request, 'headers'>,
   nsid: string
 ): string | null =>
@@ -746,7 +746,8 @@ const runProxyForSession = async (
   const configured = getPdsProxyService(nsid)
   if (!configured) return xrpcMethodNotImplementedResponse(isHead)
   // An OAuth session's rpc: permission, for the service the app addressed,
-  // before any lookup, body read or token.
+  // before any lookup, body read or token. Routing and the chat rule both read
+  // `chat.bsky.` case-sensitively, so `CHAT.bsky.…` never reaches chat here.
   const aud = getPdsRequestedProxyAud(req, nsid) ?? configured.ref
   try {
     assertPdsPermission(session, (permissions) =>

@@ -1,3 +1,4 @@
+import { isAtprotoDidRefAbsolute } from '@atproto/did'
 import { isValidDid, isValidHandle, isValidNsid } from '@atproto/syntax'
 
 import { getBlueskyVideoDid } from '@/lib/config/blueskyPds'
@@ -7,6 +8,7 @@ import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 import {
   type PdsAccessPrincipal,
   type PdsAuthorize,
+  assertPdsPermission,
   isPdsDpopAuthError,
   pdsAuthErrorResponse,
   pdsXrpcErrorResponse,
@@ -27,7 +29,6 @@ import {
   getPdsAppViewService,
   getPdsChatService,
   getPdsModerationService,
-  getPdsRequestedProxyAud,
   loadPdsRepoKeypair,
   readPdsRequestBody,
   xrpcInternalErrorResponse
@@ -178,14 +179,12 @@ const isPlainPreference = (item: unknown): boolean =>
   typeof (item as { $type?: unknown }).$type === 'string'
 
 // A method served here that Bluesky's AppView owns: an OAuth session needs
-// the rpc: permission for it, addressed as the app addressed it.
+// the rpc: permission for it on the AppView, whatever atproto-proxy names,
+// since the answer always comes from here.
 const authorizeAppViewCall =
-  ({ req, nsid }: PdsXrpcHandlerContext): PdsAuthorize =>
+  ({ nsid }: PdsXrpcHandlerContext): PdsAuthorize =>
   (permissions) =>
-    permissions.assertRpc({
-      aud: getPdsRequestedProxyAud(req, nsid) ?? getPdsAppViewService().ref,
-      lxm: nsid
-    })
+    permissions.assertRpc({ aud: getPdsAppViewService().ref, lxm: nsid })
 
 /** `app.bsky.actor.getPreferences`, from `pds_preferences`. */
 export const handleGetPreferences: PdsXrpcHandler = (context) =>
@@ -383,14 +382,21 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
 export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
   withSession(
     context,
-    async (database, { did, kind, privileged }) => {
+    async (database, session) => {
+      const { did, kind, privileged } = session
       const { isHead, pdsDomain } = context
       const params = searchParamsOf(context.req)
-      const aud = params.get('aud')?.split('#')[0] ?? ''
+      const requestedAud = params.get('aud') ?? ''
+      const aud = requestedAud.split('#')[0]
       const rawLxm = params.get('lxm')
       const exp = params.get('exp')
 
-      if (!isValidDid(aud)) return invalidRequest('Invalid aud', isHead)
+      if (
+        !isValidDid(aud) ||
+        (requestedAud !== aud && !isAtprotoDidRefAbsolute(requestedAud))
+      ) {
+        return invalidRequest('Invalid aud', isHead)
+      }
       if (!rawLxm) return invalidRequest('lxm is required', isHead)
       if (!isValidNsid(rawLxm)) return invalidRequest('Invalid lxm', isHead)
       // An NSID's authority is case-insensitive: compare it lower-cased, so
@@ -422,7 +428,15 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
           isHead
         )
       }
-      // An OAuth session's rpc: check already decided direct messages.
+      // An OAuth session needs the rpc: permission for the method as it is
+      // signed (authority lower-cased, so `CHAT.bsky.…` is still chat) and the
+      // audience as asked. Its token keeps that audience, fragment and all, so
+      // a permission for one service of a DID never reaches another.
+      assertPdsPermission(session, (permissions) =>
+        permissions.assertRpc({ aud: requestedAud, lxm })
+      )
+      const tokenAud = kind === 'app-password' ? aud : requestedAud
+      // The rpc: check above decided direct messages for an OAuth session.
       if (
         kind === 'app-password' &&
         !privileged &&
@@ -470,24 +484,14 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
       const token = await createServiceAuthToken({
         keypair: await loadPdsRepoKeypair(database, did),
         iss: did,
-        aud,
+        aud: tokenAud,
         lxm,
         ...(expiresAt !== undefined ? { exp: expiresAt } : {}),
         now: now * 1000
       })
       return xrpcJsonResponse({ token }, { isHead })
     },
-    {
-      // The audience and method exactly as asked, as the reference PDS checks.
-      authorize: (permissions) => {
-        const params = searchParamsOf(context.req)
-        permissions.assertRpc({
-          aud: params.get('aud') ?? '',
-          lxm: params.get('lxm') ?? '*'
-        })
-      },
-      rateLimited: true
-    }
+    { authorize: 'in-handler', rateLimited: true }
   )
 
 /** `com.atproto.server.checkAccountStatus`: the local repo's counts. */

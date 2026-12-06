@@ -8,10 +8,7 @@ import { resolvePdsOAuthClient } from './clientMetadata'
 import { verifyDpopProof } from './dpop'
 import { PdsOAuthError, invalidDpopProofError } from './errors'
 import { PdsPermissionSetError } from './permissionSets'
-import {
-  findUnsupportedPdsOAuthScope,
-  resolveIncludedPermissionSets
-} from './scopes'
+import { buildPdsOAuthTokenScope, findUnsupportedPdsOAuthScope } from './scopes'
 
 /**
  * The fixed scopes this server advertises. Granular permissions (`repo:`,
@@ -130,9 +127,11 @@ export const handlePdsOAuthPar = async ({
   if (scopes.some((scope) => !clientScopes.includes(scope))) {
     throw invalidScope('scope is not allowed by the client')
   }
-  // A permission set that can't be loaded now fails here, not on the screen.
+  // Each permission set is read once, here: the screen, the approval and the
+  // session all use this, so a set changed later never widens what was shown.
+  let grantedScope: string
   try {
-    await resolveIncludedPermissionSets(scopes)
+    grantedScope = await buildPdsOAuthTokenScope(scopes.join(' '))
   } catch (error) {
     if (error instanceof PdsPermissionSetError) {
       throw invalidScope(error.message)
@@ -166,6 +165,7 @@ export const handlePdsOAuthPar = async ({
       code_challenge_method: 'S256',
       redirect_uri: redirectUri,
       scope: scopes.join(' '),
+      granted_scope: grantedScope,
       state,
       ...(loginHint ? { login_hint: loginHint } : {}),
       ...(responseMode ? { response_mode: responseMode } : {}),

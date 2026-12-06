@@ -171,12 +171,24 @@ describe('handlePdsOAuthPar', () => {
     it('accepts every kind of permission the client allows', async () => {
       vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
         type: 'permission-set',
-        permissions: []
+        permissions: [
+          {
+            type: 'permission',
+            resource: 'repo',
+            collection: ['app.example.note']
+          }
+        ]
       })
       await expect(
         run({ client_id: clientAllowing(GRANULAR), scope: GRANULAR.join(' ') })
       ).resolves.toMatchObject({ requestUri: expect.any(String) })
-      expect(stored[0].parameters).toMatchObject({ scope: GRANULAR.join(' ') })
+      // The set is read once, here: what it grants now is what is granted.
+      expect(stored[0].parameters).toMatchObject({
+        scope: GRANULAR.join(' '),
+        granted_scope: [...GRANULAR.slice(0, -1), 'repo:app.example.note'].join(
+          ' '
+        )
+      })
       expect(resolvePdsPermissionSet).toHaveBeenCalledWith(
         'app.example.authBasic'
       )

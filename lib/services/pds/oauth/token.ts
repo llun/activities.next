@@ -23,8 +23,7 @@ import {
   invalidDpopProofError,
   invalidGrantError
 } from './errors'
-import { PdsPermissionSetError } from './permissionSets'
-import { buildPdsOAuthTokenScope } from './scopes'
+import { getPdsOAuthGrantedScope } from './scopes'
 
 // The reference provider's lifetimes: a public client's session lasts at most
 // two weeks from sign-in (its refresh token until then); a confidential
@@ -166,7 +165,6 @@ const exchangeAuthorizationCode = async ({
   const parameters = request.parameters as {
     redirect_uri?: unknown
     code_challenge?: unknown
-    scope?: unknown
   }
   if (parameters.redirect_uri !== redirectUri) {
     throw invalidGrantError('redirect_uri does not match the request')
@@ -178,19 +176,8 @@ const exchangeAuthorizationCode = async ({
   if (!challenge || hashOAuthToken(codeVerifier) !== challenge) {
     throw invalidGrantError('PKCE verification failed')
   }
-  const approvedScope =
-    typeof parameters.scope === 'string' ? parameters.scope : 'atproto'
-  // The session holds concrete permissions: each permission set as it reads
-  // now. A refresh keeps them, so a later change to a set never widens it.
-  let scope: string
-  try {
-    scope = await buildPdsOAuthTokenScope(approvedScope)
-  } catch (error) {
-    if (error instanceof PdsPermissionSetError) {
-      throw invalidGrantError(error.message)
-    }
-    throw error
-  }
+  // The permissions PAR expanded and the screen showed; a refresh keeps them.
+  const scope = getPdsOAuthGrantedScope(request.parameters)
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
@@ -203,7 +190,6 @@ const exchangeAuthorizationCode = async ({
     domain,
     clientId: client.clientId,
     clientAuth,
-    approvedScope,
     scope,
     dpopJkt: jkt,
     refreshTokenHash: hashOAuthToken(refreshToken),
