@@ -1297,19 +1297,49 @@ Settings → Other networks also links a profile to a Bluesky account on any PDS
 sharing. The code is in `lib/services/bluesky/`:
 
 - **Bluesky sign-in (atproto OAuth).** The server is a confidential client
-  (`private_key_jwt`, DPoP, PAR, scope `atproto transition:generic`) through
-  `@atproto/oauth-client-node`. Its client metadata is
-  `GET /api/v1/bluesky/client-metadata.json` (that URL is the `client_id`),
-  its public keys `GET /api/v1/bluesky/jwks.json`, and the authorization server
-  returns to `GET /api/v1/bluesky/callback`, which needs the signed-in actor
-  that started the sign-in: the OAuth `state` carries that actor's id and a
+  (`private_key_jwt`, DPoP, PAR) through `@atproto/oauth-client-node`. Sign-in
+  asks only for what this server uses (`BLUESKY_OAUTH_SCOPE` in `client.ts`):
+  `atproto`, `repo:` create and delete on the record collections it writes,
+  `blob:` for the image types it uploads, and `rpc:` for the `app.bsky`
+  methods it calls (reads, plus marking notifications seen), each scoped to
+  Bluesky's AppView (`aud=did:web:api.bsky.app%23bsky_appview`). A call
+  outside that set fails for a narrow link, so a new call means a new scope.
+  Each served domain has two client documents: the scoped one
+  (`GET /api/v1/bluesky/client-metadata-scoped.json`) lists only that set and
+  starts new sign-ins; the legacy one
+  (`GET /api/v1/bluesky/client-metadata.json`) lists only
+  `atproto transition:generic`, so links made before the narrow scopes keep
+  refreshing on every server. A server that refuses the scoped client or
+  scope (`invalid_client_metadata` or `invalid_scope`) is asked once more for
+  full access through the legacy client. Each stored session records which
+  client it belongs to, and only that client refreshes or revokes it.
+  Every `app.bsky` call made with an OAuth session carries the `atproto-proxy`
+  header naming that AppView, because the user's PDS forwards it there;
+  `com.atproto` calls do not. A
+  callback whose grant covers neither set is refused and its tokens revoked;
+  if it was signing in again to a linked account, the link keeps its earlier
+  session when that is still alive (an app password, or a grant through the
+  other client document), and otherwise shows as ended until the next sign-in
+  (an OAuth client revokes its own earlier grant as the new one arrives). A
+  sign-in again to the same account that passes both checks but then fails
+  on this server (a DID directory timeout, say) keeps the new grant for the
+  same reason.
+  An OAuth link whose grant is full access shows a note in Settings with a
+  Sign in again button that starts the same sign-in; it narrows the grant
+  where the PDS offers the granular scopes.
+  The sign-in's client metadata is
+  `GET /api/v1/bluesky/client-metadata.json` (the legacy client, whose URL is
+  its `client_id`) and `GET /api/v1/bluesky/client-metadata-scoped.json` (the
+  scoped client), its public keys `GET /api/v1/bluesky/jwks.json`, and the
+  authorization server returns to `GET /api/v1/bluesky/callback`, which needs
+  the signed-in actor that started the sign-in: the OAuth `state` carries that actor's id and a
   callback finished by another actor is refused. Each served domain is its
-  own client (`client_id` on that domain): sign-in starts and returns on the
-  domain the actor lives on (starting it from another served domain is refused
-  with a pointer there, since the session cookie would be missing on return),
-  and later calls use that domain's client. A DID
-  another profile on the server holds is refused before the redirect, because
-  finishing the sign-in makes the OAuth client revoke and replace the stored
+  own pair of clients (`client_id` on that domain): sign-in starts and returns
+  on the domain the actor lives on (starting it from another served domain is
+  refused with a pointer there, since the session cookie would be missing on
+  return), and later calls use that domain's client of the session's kind. A
+  DID another profile on the server holds is refused before the redirect,
+  because finishing the sign-in makes the OAuth client revoke and replace the stored
   session for that DID; a user who switches accounts on the authorization
   server gets past that check, so the callback still refuses the link and
   session readers go by the session's own kind. The browser is only sent to
@@ -1336,7 +1366,12 @@ sharing. The code is in `lib/services/bluesky/`:
   When the PDS refuses the session the account shows "Bluesky ended this
   session" until it is linked again. Unlinking (and deleting the actor), or
   linking another DID, removes the link, the stored session and the follows,
-  likes and reposts kept for it (their records live in the old DID's repository); unlinking also ends this server's session at Bluesky first (the OAuth grant is revoked, or the app-password session deleted), best-effort, so a slow or failing revoke never blocks it. The Bluesky
+  likes and reposts kept for it (their records live in the old DID's repository).
+  A grant this server stops using is revoked at Bluesky, best-effort and
+  stopping at a five-second deadline so it never blocks the action: on unlink,
+  on profile deletion, when the link moves to another account, when signing in
+  again replaces the old grant, and when a sign-in is refused. Unlinking
+  revokes the OAuth grant or deletes the app-password session; the Bluesky
   account itself is untouched. Starting sign-in, linking with an
   app password and checking the handle share one rate-limit window per actor,
   since each reaches other servers and an app-password try is a guess against

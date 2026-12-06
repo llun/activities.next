@@ -10,6 +10,7 @@ import {
   loadHostedAgent
 } from '@/lib/services/bluesky/agent'
 import {
+  BLUESKY_APPVIEW_SERVICE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -388,12 +389,75 @@ describe('getBlueskyAgent', () => {
       ).toEqual({ feed: [] })
       expect(getBlueskyOAuthClient).toHaveBeenCalledWith(
         database,
-        'social.example'
+        'social.example',
+        'legacy'
       )
       expect(restore).toHaveBeenCalledWith(DID)
       expect(fetchHandler).toHaveBeenCalledWith(
         '/xrpc/app.bsky.feed.getTimeline?limit=10',
-        { method: 'GET' }
+        {
+          method: 'GET',
+          headers: { 'atproto-proxy': BLUESKY_APPVIEW_SERVICE }
+        }
+      )
+    })
+
+    it('restores a scoped session through the scoped client', async () => {
+      await writeStoredBlueskySession(database, DID, {
+        type: 'oauth',
+        session: {} as never,
+        client: 'scoped'
+      })
+      fetchHandler.mockResolvedValue(
+        new Response(JSON.stringify({ feed: [] }), { status: 200 })
+      )
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.get('app.bsky.feed.getTimeline')
+
+      expect(getBlueskyOAuthClient).toHaveBeenCalledWith(
+        database,
+        'social.example',
+        'scoped'
+      )
+    })
+
+    it('sends the AppView proxy header with the body type on app.bsky posts', async () => {
+      fetchHandler.mockResolvedValue(new Response(null, { status: 200 }))
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.post('app.bsky.notification.updateSeen', {
+        seenAt: '2026-01-01T00:00:00.000Z'
+      })
+
+      expect(fetchHandler).toHaveBeenCalledWith(
+        '/xrpc/app.bsky.notification.updateSeen',
+        {
+          method: 'POST',
+          body: JSON.stringify({ seenAt: '2026-01-01T00:00:00.000Z' }),
+          headers: {
+            'Content-Type': 'application/json',
+            'atproto-proxy': BLUESKY_APPVIEW_SERVICE
+          }
+        }
+      )
+    })
+
+    it('does not send the AppView proxy header on com.atproto calls', async () => {
+      fetchHandler.mockResolvedValue(
+        new Response(JSON.stringify({ uri: 'at://x' }), { status: 200 })
+      )
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.post('com.atproto.repo.createRecord', { repo: DID })
+
+      expect(fetchHandler).toHaveBeenCalledWith(
+        '/xrpc/com.atproto.repo.createRecord',
+        {
+          method: 'POST',
+          body: JSON.stringify({ repo: DID }),
+          headers: { 'Content-Type': 'application/json' }
+        }
       )
     })
 
@@ -461,6 +525,29 @@ describe('getBlueskyAgent', () => {
       expect(await readStoredBlueskySession(database, DID)).toMatchObject({
         type: 'app_password',
         accessJwt: 'access-2'
+      })
+    })
+
+    it('keeps a session relinked through the other client while the request ran', async () => {
+      restore.mockImplementation(async () => {
+        // Signing in again moved the link to the scoped client, so this
+        // (legacy) client no longer sees a session of its own.
+        await writeStoredBlueskySession(database, DID, {
+          type: 'oauth',
+          session: { relinked: true } as never,
+          client: 'scoped'
+        })
+        throw new TokenRefreshError(DID, 'refused')
+      })
+      const agent = await getBlueskyAgent(database, actor)
+
+      const error = await agent!
+        .get('app.bsky.feed.getTimeline')
+        .catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(BlueskySessionChangedError)
+      expect(await readStoredBlueskySession(database, DID)).toMatchObject({
+        type: 'oauth',
+        client: 'scoped'
       })
     })
   })

@@ -10,6 +10,7 @@ import {
 } from '@/lib/jobs/sendNoteJob'
 import { purgeAccountArchives } from '@/lib/services/accountArchive/purge'
 import { purgeActorAccountImports } from '@/lib/services/accountImport/purge'
+import { revokeBlueskyAccess } from '@/lib/services/bluesky/revoke'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
@@ -297,6 +298,22 @@ export const deleteActorJob = createJobHandle(
       // they go the same way as the exports above, before the actor is marked
       // `deleting`, so a failure here is retried from `scheduled`.
       await purgeActorAccountImports({ database, actorId })
+
+      // The linked Bluesky grant stops being used here; revoke it before the
+      // rows go. Best effort: it never throws and stops at its own deadline.
+      try {
+        const blueskyAccount = await database.getBlueskyAccount({ actorId })
+        if (blueskyAccount && blueskyAccount.authType !== 'hosted') {
+          await revokeBlueskyAccess(database, actor, blueskyAccount)
+        }
+      } catch (error) {
+        logger.warn({
+          message:
+            'Bluesky grant could not be revoked before deleting the actor',
+          actorId,
+          err: toLoggableError(error)
+        })
+      }
 
       // Delete raw PDS blob files before the actor is marked `deleting` so any
       // storage error retries while `pds_blobs` rows still identify the keys.

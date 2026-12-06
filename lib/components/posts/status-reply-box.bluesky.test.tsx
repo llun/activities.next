@@ -127,6 +127,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
       authType: 'oauth',
       domainHandle: false,
       sessionActive: true,
+      fullAccess: false,
       lastSyncedAt: null,
       syncError: null,
       crosspostByDefault: true
@@ -530,6 +531,7 @@ const linkedCrosspostAccount = (crosspostByDefault = true) => ({
   authType: 'oauth' as const,
   domainHandle: false,
   sessionActive: true,
+  fullAccess: false,
   lastSyncedAt: null,
   syncError: null,
   crosspostByDefault

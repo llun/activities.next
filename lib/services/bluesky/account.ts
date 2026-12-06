@@ -1,6 +1,6 @@
 import {
-  JoseKey,
   OAuthResolverError,
+  OAuthResponseError,
   extractPdsUrl,
   isAtprotoDid
 } from '@atproto/oauth-client-node'
@@ -28,13 +28,18 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { getClaimableHost } from './claimableHost'
 import {
+  BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  blueskyOAuthClientKind,
+  describeBlueskyGrant,
   getBlueskyOAuthClient,
+  readBlueskyOAuthStateKind,
   readStoredBlueskySession,
   writeStoredBlueskySession
 } from './client'
 import { createBlueskyIdentityResolver } from './identityResolver'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import { revokeBlueskyAccess, revokeBlueskyGrant } from './revoke'
 
 const INVALID_HANDLE = 'handle.invalid'
 
@@ -187,6 +192,11 @@ export const getBlueskyAccountState = async (
     account && !hosted
       ? await database.getBlueskySession({ did: account.did })
       : null
+  // Only an OAuth grant can be full access; an app password always is.
+  const stored =
+    account?.authType === 'oauth'
+      ? await readStoredBlueskySession(database, account.did).catch(() => null)
+      : null
   const host = getClaimableHost(actor)
   let instanceHandle: BlueskyAccountState['instanceHandle'] = null
   let hostedHolds = false
@@ -250,6 +260,9 @@ export const getBlueskyAccountState = async (
           authType: account.authType,
           domainHandle: account.domainHandle,
           sessionActive: hosted || isLinkedSession(session),
+          fullAccess:
+            stored?.type === 'oauth' &&
+            describeBlueskyGrant(stored.session.tokenSet.scope) === 'full',
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,
@@ -325,7 +338,7 @@ export const startBlueskyOAuth = async (
       400
     )
   }
-  const client = getBlueskyOAuthClient(database, domain)
+  const client = getBlueskyOAuthClient(database, domain, 'scoped')
   if (!client) {
     throw new BlueskyLinkError(
       'Bluesky sign-in is not set up on this server. Use an app password.',
@@ -352,14 +365,40 @@ export const startBlueskyOAuth = async (
     )
   }
   // Outside the try: a key that will not load is our fault, not the PDS's.
-  const oauthClient = await client
-  let url: URL
-  try {
-    url = await oauthClient.authorize(did, {
-      scope: BLUESKY_OAUTH_SCOPE,
+  let oauthClient = await client
+  const authorize = (scope: string) =>
+    oauthClient.authorize(did, {
+      scope,
       // Read back in the callback, which refuses another actor's sign-in.
       state: actor.id
     })
+  let url: URL
+  try {
+    try {
+      url = await authorize(BLUESKY_OAUTH_SCOPE)
+    } catch (error) {
+      // A server that does not know the granular scopes refuses the client
+      // document that lists them (`invalid_client_metadata`) or the scope
+      // itself; ask for full access there instead, through the legacy client.
+      if (
+        !(error instanceof OAuthResponseError) ||
+        (error.error !== 'invalid_client_metadata' &&
+          error.error !== 'invalid_scope')
+      ) {
+        throw error
+      }
+      // Warn when the client document was refused: an old server, but also
+      // our scoped document failing to load would land every sign-in here.
+      logger[error.error === 'invalid_client_metadata' ? 'warn' : 'info']({
+        message: 'Bluesky server only offers full access; asking for it',
+        actorId: actor.id,
+        err: toLoggableError(error)
+      })
+      const legacy = getBlueskyOAuthClient(database, domain, 'legacy')
+      if (!legacy) throw error
+      oauthClient = await legacy
+      url = await authorize(BLUESKY_LEGACY_OAUTH_SCOPE)
+    }
   } catch (error) {
     // The account's servers had no usable sign-in for us (no OAuth metadata,
     // an auth method or scope we can't use, a PAR refusal or outage). Only a
@@ -425,7 +464,22 @@ const queueHomeSync = async (actor: Actor) => {
   }
 }
 
-export type BlueskyCallbackResult = 'linked' | 'did_taken' | 'failed'
+// The actor's current link and its stored session, read before a new link
+// replaces them so the old grant can be revoked afterwards. Best effort, like
+// that revoke: an unreadable row must not block linking again.
+const readReplacedLink = async (database: Database, actor: Actor) => {
+  const account = await database.getBlueskyAccount({ actorId: actor.id })
+  if (!account || account.authType === 'hosted') return null
+  return {
+    account,
+    stored: await readStoredBlueskySession(database, account.did).catch(
+      () => null
+    )
+  }
+}
+
+export type BlueskyCallbackResult =
+  'linked' | 'did_taken' | 'insufficient_scope' | 'failed'
 
 export const completeBlueskyOAuth = async (
   database: Database,
@@ -435,17 +489,49 @@ export const completeBlueskyOAuth = async (
   if (!(await isBlueskyAllowed(database))) return 'failed'
   if (await hasHostedBlueskyAccount(database, actor)) return 'failed'
   // The same canonical domain startBlueskyOAuth used: the session is tied to
-  // that client_id.
+  // that client_id. The state names which of the two clients started it.
+  const state = params.get('state')
+  const kind = state
+    ? await readBlueskyOAuthStateKind(database, state)
+    : 'legacy'
   const client = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain
+    getServedAuthority(actor.domain) ?? actor.domain,
+    kind
   )
   if (!client) return 'failed'
-  // The callback stores a session for the DID before we decide; on any
-  // outcome but a link, drop it unless a link uses the DID.
-  const dropUnlinkedSession = async (did: string) => {
-    if (!(await database.getBlueskyAccountByDid({ did }))) {
+  // The link this sign-in replaces, read before the callback overwrites the
+  // stored session: its grant is revoked once the new link is saved.
+  const previous = await readReplacedLink(database, actor)
+  // The callback has already stored the new grant for the DID, replacing what
+  // was there (the library revokes an earlier OAuth grant of its own client
+  // first). On any outcome but a link that grant is not used: put back this
+  // actor's own session if the library left it alive (an app password, or an
+  // OAuth grant of the other client), else drop the row, even when a link uses
+  // the DID. shortcut: another profile's grant of the other client is dropped
+  // here unrevoked (the library never saw it); reaching it needs that Bluesky
+  // account's own sign-in. Then revoke the new grant from the copy read here.
+  const dropRefusedGrant = async (did: string) => {
+    const stored = await readStoredBlueskySession(database, did).catch(
+      () => null
+    )
+    if (
+      previous?.account.did === did &&
+      previous.stored &&
+      (previous.stored.type !== 'oauth' ||
+        blueskyOAuthClientKind(previous.stored) !== kind)
+    ) {
+      await writeStoredBlueskySession(database, did, previous.stored)
+    } else {
       await database.deleteBlueskySession({ did })
+    }
+    if (stored?.type === 'oauth') {
+      await revokeBlueskyGrant(
+        database,
+        actor,
+        { did, pdsUrl: stored.session.tokenSet.aud },
+        stored
+      )
     }
   }
   let result: { session: { did: string }; state?: string | null }
@@ -469,8 +555,24 @@ export const completeBlueskyOAuth = async (
       message: 'Bluesky OAuth callback for another actor refused',
       actorId: actor.id
     })
-    await dropUnlinkedSession(did)
+    await dropRefusedGrant(did)
     return 'failed'
+  }
+  // A grant that covers neither the narrow set nor full access cannot run
+  // this server's calls; refuse it rather than store a broken link.
+  // Unreadable is treated like missing: refused, never a 500.
+  const stored = await readStoredBlueskySession(database, did).catch(() => null)
+  if (
+    stored?.type !== 'oauth' ||
+    describeBlueskyGrant(stored.session.tokenSet.scope) === 'insufficient'
+  ) {
+    logger.warn({
+      message: 'Bluesky OAuth grant does not cover what this server uses',
+      actorId: actor.id,
+      did
+    })
+    await dropRefusedGrant(did)
+    return 'insufficient_scope'
   }
 
   try {
@@ -484,8 +586,29 @@ export const completeBlueskyOAuth = async (
         err: toLoggableError(error)
       })
     }
-    await dropUnlinkedSession(did)
+    // A failure on our side after the grant passed both checks, signing in
+    // again to the same account through the same client: the library already
+    // revoked the old grant, so keep the new one rather than end the link.
+    const keepsNewGrant =
+      !taken &&
+      previous?.account.did === did &&
+      (!previous.stored ||
+        (previous.stored.type === 'oauth' &&
+          blueskyOAuthClientKind(previous.stored) === kind))
+    if (!keepsNewGrant) await dropRefusedGrant(did)
     return taken ? 'did_taken' : 'failed'
+  }
+  // The old grant is no longer used here: signing in again replaced it (an
+  // app password or an earlier OAuth grant), or the link moved to another
+  // account. A sign-in that handed back the same grant keeps it.
+  if (
+    previous?.stored &&
+    (previous.account.did !== did ||
+      previous.stored.type !== 'oauth' ||
+      previous.stored.session.tokenSet.refresh_token !==
+        stored.session.tokenSet.refresh_token)
+  ) {
+    await revokeBlueskyGrant(database, actor, previous.account, previous.stored)
   }
   await queueHomeSync(actor)
   return 'linked'
@@ -564,126 +687,21 @@ export const linkBlueskyAppPassword = async (
       'Use an app password, like abcd-efgh-ijkl-mnop, not your main password.'
     )
   }
+  // The link this one replaces, read before saving deletes its session row.
+  const previous = await readReplacedLink(database, actor)
   await saveLink(database, actor, identity, 'app_password')
   await writeStoredBlueskySession(database, identity.did, {
     type: 'app_password',
     accessJwt: body.accessJwt,
     refreshJwt: body.refreshJwt
   })
+  // The session this replaces is no longer used here, whether it was another
+  // account's or this one's (an OAuth grant or an earlier app password): the
+  // session just created is always a new one.
+  if (previous?.stored) {
+    await revokeBlueskyGrant(database, actor, previous.account, previous.stored)
+  }
   await queueHomeSync(actor)
-}
-
-// Best-effort: a slow or failing revoke must never block or fail the unlink.
-const REVOKE_TIMEOUT_MS = 5_000
-
-const logRevokeFailure = (
-  did: string,
-  error: unknown,
-  tokenType?: 'refresh_token' | 'access_token'
-) =>
-  logger.warn({
-    message: 'Bluesky unlink could not end the session at Bluesky',
-    did,
-    ...(tokenType ? { tokenType } : {}),
-    err: toLoggableError(error)
-  })
-
-const withDeadline = async <T>(
-  work: (signal: AbortSignal) => Promise<T>,
-  onLateError: (error: unknown) => void
-): Promise<T> => {
-  const controller = new AbortController()
-  const workPromise = work(controller.signal)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let timedOut = false
-  try {
-    return await Promise.race([
-      workPromise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          timedOut = true
-          reject(new Error('Bluesky revoke timed out'))
-        }, REVOKE_TIMEOUT_MS)
-      })
-    ])
-  } finally {
-    clearTimeout(timer)
-    controller.abort()
-    // A revoke that outlives the deadline must not become an unhandled
-    // rejection, and its failure is still worth a log line.
-    if (timedOut) workPromise.catch(onLateError)
-  }
-}
-
-// Ends this server's session at Bluesky without touching the stored session:
-// the OAuth grant is revoked through a server agent built from `serverFactory`
-// (never `restore`/`revoke`, which can delete the stored session), and an
-// app-password link deletes the session its refresh token names. A missing
-// session, or one being moved out, is nothing to revoke.
-const revokeBlueskyAccess = async (
-  database: Database,
-  actor: Actor,
-  account: { did: string; pdsUrl: string },
-  signal: AbortSignal
-) => {
-  const stored = await readStoredBlueskySession(database, account.did)
-  if (!stored || stored.type === 'move-out') return
-  if (stored.type === 'app_password') {
-    const response = await safeRemoteFetch({
-      url: new URL('/xrpc/com.atproto.server.deleteSession', account.pdsUrl)
-        .href,
-      method: 'POST',
-      headers: { Authorization: `Bearer ${stored.refreshJwt}` },
-      maxRedirects: 0,
-      maxBodyBytes: 64 * 1024,
-      signal
-    })
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw new Error(`Bluesky deleteSession answered ${response.statusCode}`)
-    }
-    return
-  }
-  const clientPromise = getBlueskyOAuthClient(
-    database,
-    getServedAuthority(actor.domain) ?? actor.domain
-  )
-  if (!clientPromise) return
-  const client = await clientPromise
-  if (signal.aborted) return
-  // Re-read under the client's refresh lock so a concurrent token refresh
-  // finishes first and we revoke the tokens it wrote.
-  const fresh = await client.runtime.usingLock(
-    `@atproto-oauth-client-${account.did}`,
-    () => readStoredBlueskySession(database, account.did)
-  )
-  if (signal.aborted || !fresh || fresh.type !== 'oauth') return
-  const { tokenSet, authMethod, dpopJwk } = fresh.session
-  const dpopKey = await JoseKey.fromJWK(dpopJwk)
-  if (signal.aborted) return
-  const server = await client.serverFactory.fromIssuer(
-    tokenSet.iss,
-    authMethod,
-    dpopKey,
-    { allowStale: true, signal }
-  )
-  const tokens: Array<['refresh_token' | 'access_token', string]> = []
-  if (tokenSet.refresh_token) {
-    tokens.push(['refresh_token', tokenSet.refresh_token])
-  }
-  if (tokenSet.access_token) {
-    tokens.push(['access_token', tokenSet.access_token])
-  }
-  for (const [tokenType, token] of tokens) {
-    if (signal.aborted) return
-    try {
-      await server.request('revocation', {
-        token,
-        token_type_hint: tokenType
-      })
-    } catch (error) {
-      logRevokeFailure(account.did, error, tokenType)
-    }
-  }
 }
 
 // Removes the link and the stored session, ending this server's session at
@@ -696,14 +714,7 @@ export const unlinkBluesky = async (database: Database, actor: Actor) => {
     throw new BlueskyLinkError(HOSTED_ACCOUNT_MANAGED_MESSAGE, 400)
   }
   if (!account) return
-  try {
-    await withDeadline(
-      (signal) => revokeBlueskyAccess(database, actor, account, signal),
-      (error) => logRevokeFailure(account.did, error)
-    )
-  } catch (error) {
-    logRevokeFailure(account.did, error)
-  }
+  await revokeBlueskyAccess(database, actor, account)
   // Only the row read above: a re-link to another DID that landed during the
   // wait is a fresh link and stays.
   await database.deleteBlueskyAccount({ actorId: actor.id, did: account.did })

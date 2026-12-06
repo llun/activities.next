@@ -147,6 +147,7 @@ describe('PostBox replying to a Bluesky post', () => {
         authType: 'oauth',
         domainHandle: false,
         sessionActive: true,
+        fullAccess: false,
         lastSyncedAt: null,
         syncError: null,
         crosspostByDefault: true
@@ -190,6 +191,7 @@ describe('PostBox replying to a Bluesky post', () => {
       authType: 'oauth',
       domainHandle: false,
       sessionActive: true,
+      fullAccess: false,
       lastSyncedAt: null,
       syncError: null,
       crosspostByDefault: true
