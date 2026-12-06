@@ -387,19 +387,19 @@ describe('BlueskyAccountForm', () => {
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
     await waitFor(() =>
-      expect(startBlueskySignIn).toHaveBeenCalledWith('alice.example.com')
-    )
-    await waitFor(() =>
       expect(assign).toHaveBeenCalledWith(
         'https://bsky.social/oauth/authorize?request=abc'
       )
     )
+    expect(startBlueskySignIn).toHaveBeenCalledWith('did:plc:abc123')
   })
 
-  it('does not show the full-access note on a narrow or app-password link', () => {
+  it('does not show the full-access note on a narrow or app-password link, or without sign-in', () => {
     show(linkedState({ fullAccess: false }))
     expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
     show(linkedState({ authType: 'app_password', fullAccess: true }))
+    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
+    show(linkedState({ fullAccess: true }, { oauthAvailable: false }))
     expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
   })
 

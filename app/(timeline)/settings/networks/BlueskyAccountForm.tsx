@@ -280,7 +280,10 @@ export const BlueskyAccountForm = ({
         <FormRow label="Server" hint="The PDS that holds this account.">
           <code className="text-xs break-all">{account.pdsUrl}</code>
         </FormRow>
-        {!hosted && account.authType === 'oauth' && account.fullAccess ? (
+        {!hosted &&
+        state.oauthAvailable &&
+        account.authType === 'oauth' &&
+        account.fullAccess ? (
           <FormRow label="Access">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>
@@ -296,7 +299,8 @@ export const BlueskyAccountForm = ({
                 onClick={() =>
                   void run('signin', async () => {
                     window.location.assign(
-                      await startBlueskySignIn(account.handle)
+                      // The DID, not the cached handle, which may be stale.
+                      await startBlueskySignIn(account.did)
                     )
                   })
                 }

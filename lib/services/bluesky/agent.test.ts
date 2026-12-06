@@ -401,6 +401,27 @@ describe('getBlueskyAgent', () => {
       )
     })
 
+    it('sends the AppView proxy header with the body type on app.bsky posts', async () => {
+      fetchHandler.mockResolvedValue(new Response(null, { status: 200 }))
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.post('app.bsky.notification.updateSeen', {
+        seenAt: '2026-01-01T00:00:00.000Z'
+      })
+
+      expect(fetchHandler).toHaveBeenCalledWith(
+        '/xrpc/app.bsky.notification.updateSeen',
+        {
+          method: 'POST',
+          body: JSON.stringify({ seenAt: '2026-01-01T00:00:00.000Z' }),
+          headers: {
+            'Content-Type': 'application/json',
+            'atproto-proxy': BLUESKY_APPVIEW_SERVICE
+          }
+        }
+      )
+    })
+
     it('does not send the AppView proxy header on com.atproto calls', async () => {
       fetchHandler.mockResolvedValue(
         new Response(JSON.stringify({ uri: 'at://x' }), { status: 200 })

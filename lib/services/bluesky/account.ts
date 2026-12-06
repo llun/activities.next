@@ -542,7 +542,8 @@ export const completeBlueskyOAuth = async (
   }
   // A grant that covers neither the narrow set nor full access cannot run
   // this server's calls; refuse it rather than store a broken link.
-  const stored = await readStoredBlueskySession(database, did)
+  // Unreadable is treated like missing: refused, never a 500.
+  const stored = await readStoredBlueskySession(database, did).catch(() => null)
   if (
     stored?.type !== 'oauth' ||
     describeBlueskyGrant(stored.session.tokenSet.scope) === 'insufficient'

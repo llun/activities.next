@@ -100,6 +100,8 @@ describe('Bluesky account service', () => {
   })
 
   beforeEach(() => {
+    // Factory mocks keep their implementation across clearAllMocks.
+    vi.mocked(getBlueskyOAuthClient).mockReset()
     publish.mockResolvedValue(undefined)
     vi.mocked(getQueue).mockReturnValue({ publish } as never)
     vi.mocked(readStoredBlueskySession).mockReset().mockResolvedValue(null)
@@ -554,6 +556,7 @@ describe('Bluesky account service', () => {
         scope: BLUESKY_LEGACY_OAUTH_SCOPE,
         state: 'actor-a'
       })
+      expect(authorize).toHaveBeenCalledTimes(2)
       expect(logger.info).toHaveBeenCalledWith(
         expect.objectContaining({
           message: expect.stringContaining('full access')

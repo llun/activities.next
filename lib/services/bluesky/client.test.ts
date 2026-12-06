@@ -229,30 +229,27 @@ describe('Bluesky OAuth scopes', () => {
   const APPVIEW_AUD = 'did:web:api.bsky.app%23bsky_appview'
 
   it('asks for exactly what the server uses', () => {
-    const tokens = BLUESKY_OAUTH_SCOPE.split(' ')
-    expect(tokens).toContain('atproto')
-    for (const collection of [
-      'app.bsky.feed.post',
-      'app.bsky.feed.like',
-      'app.bsky.feed.repost',
-      'app.bsky.graph.follow'
-    ]) {
-      expect(tokens).toContain(`repo:${collection}?action=create&action=delete`)
-    }
-    for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
-      expect(tokens).toContain(`blob:${type}`)
-    }
-    for (const nsid of [
-      'app.bsky.actor.getPreferences',
-      'app.bsky.actor.getProfile',
-      'app.bsky.feed.getPosts',
-      'app.bsky.feed.getTimeline',
-      'app.bsky.notification.listNotifications',
-      'app.bsky.notification.updateSeen'
-    ]) {
-      expect(tokens).toContain(`rpc:${nsid}?aud=${APPVIEW_AUD}`)
-    }
-    expect(tokens).not.toContain('transition:generic')
+    const expected = [
+      'atproto',
+      ...[
+        'app.bsky.feed.post',
+        'app.bsky.feed.like',
+        'app.bsky.feed.repost',
+        'app.bsky.graph.follow'
+      ].map((collection) => `repo:${collection}?action=create&action=delete`),
+      ...['image/jpeg', 'image/png', 'image/webp'].map(
+        (type) => `blob:${type}`
+      ),
+      ...[
+        'app.bsky.actor.getPreferences',
+        'app.bsky.actor.getProfile',
+        'app.bsky.feed.getPosts',
+        'app.bsky.feed.getTimeline',
+        'app.bsky.notification.listNotifications',
+        'app.bsky.notification.updateSeen'
+      ].map((nsid) => `rpc:${nsid}?aud=${APPVIEW_AUD}`)
+    ]
+    expect(BLUESKY_OAUTH_SCOPE.split(' ').sort()).toEqual(expected.sort())
   })
 
   it('describes a grant as narrow, full or insufficient', () => {
