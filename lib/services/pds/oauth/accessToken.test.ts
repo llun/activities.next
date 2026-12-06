@@ -87,15 +87,19 @@ describe('OAuth access tokens', () => {
     await testDb.destroy()
   })
 
-  const createSession = async (id: string, sessionJkt: string) => {
+  const createSession = async (
+    id: string,
+    sessionJkt: string,
+    { domain = TEST_DOMAIN, scope = 'atproto' } = {}
+  ) => {
     const now = Date.now()
     await database.createPdsOAuthSession({
       id,
       did,
-      domain: TEST_DOMAIN,
+      domain,
       clientId: CLIENT_ID,
       clientAuth: { method: 'none' },
-      scope: 'atproto',
+      scope,
       dpopJkt: sessionJkt,
       refreshTokenHash: hash(`${id}.refresh`),
       refreshExpiresAt: now + 60_000,
@@ -152,6 +156,29 @@ describe('OAuth access tokens', () => {
     await expect(
       verifyOAuthAccessToken(database, token, { domain: 'other.example' })
     ).rejects.toMatchObject({ code: 'InvalidToken' })
+  })
+
+  it('refuses a token whose session row is on another domain', async () => {
+    const { jkt } = await generateDpopKey()
+    await createSession('req-token-row-domain', jkt, {
+      domain: 'other.test'
+    })
+    const token = sign('req-token-row-domain', jkt)
+    await expect(
+      verifyOAuthAccessToken(database, token, { domain: TEST_DOMAIN })
+    ).rejects.toMatchObject({ code: 'InvalidToken' })
+  })
+
+  it("answers the session row's scope, not the token's claim", async () => {
+    const { jkt } = await generateDpopKey()
+    await createSession('req-token-row-scope', jkt, {
+      scope: 'atproto transition:generic'
+    })
+    // The token claims `atproto` only; the live row grants more.
+    const token = sign('req-token-row-scope', jkt)
+    await expect(
+      verifyOAuthAccessToken(database, token, { domain: TEST_DOMAIN })
+    ).resolves.toMatchObject({ scope: 'atproto transition:generic' })
   })
 
   it('refuses a token whose session is gone', async () => {

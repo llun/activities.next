@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
 import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
+import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
 
@@ -61,20 +62,22 @@ const requireAudience = (domain: string): string => {
 
 // The account must still be able to act on this PDS right now: turned off,
 // moved out, deleted or moderated ends the grant, as it ends an app session.
+// Only an account answer is invalid_grant: anything else (a database blip) is
+// rethrown as a server_error, or the client would drop a good session.
 const requireActiveAccount = async (
   database: Database,
   { did, domain }: { did: string; domain: string }
 ): Promise<void> => {
+  let status: string
   try {
-    const { status } = await getHostedSessionPrincipal(database, {
-      did,
-      domain
-    })
-    if (status !== 'active') throw invalidGrantError('Account may not sign in')
+    status = (await getHostedSessionPrincipal(database, { did, domain })).status
   } catch (error) {
-    if (error instanceof PdsOAuthError) throw error
-    throw invalidGrantError('Account may not sign in')
+    if (error instanceof PdsError) {
+      throw invalidGrantError('Account may not sign in')
+    }
+    throw error
   }
+  if (status !== 'active') throw invalidGrantError('Account may not sign in')
 }
 
 const mergeScopes = (existing: string | null, granted: string): string =>

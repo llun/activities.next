@@ -243,6 +243,39 @@ describe('OAuth access tokens on PDS XRPC', () => {
       isHead: false
     })
     expect(res.status).toBe(403)
+    expect(res.headers.get('www-authenticate')).toBe(
+      'DPoP error="insufficient_scope"'
+    )
+    expect(res.headers.get('dpop-nonce')).toBeTruthy()
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'InsufficientScope'
+    })
+  })
+
+  it('refuses a chat-only token on a write: transition:chat.bsky needs transition:generic', async () => {
+    const key = await generateDpopKey()
+    await createOAuthSession({
+      id: 'req-write-chat-only',
+      jkt: key.jkt,
+      scope: 'atproto transition:chat.bsky'
+    })
+    const token = sign({
+      sessionId: 'req-write-chat-only',
+      jkt: key.jkt,
+      scope: 'atproto transition:chat.bsky'
+    })
+    const res = await handleCreateRecord({
+      req: await dpopRequest({
+        path: CREATE_RECORD,
+        token,
+        key,
+        body: createRecordBody()
+      }),
+      pdsDomain: pdsDomain(),
+      nsid: 'com.atproto.repo.createRecord',
+      isHead: false
+    })
+    expect(res.status).toBe(403)
     await expect(res.json()).resolves.toMatchObject({
       error: 'InsufficientScope'
     })
@@ -462,15 +495,43 @@ describe('OAuth access tokens on PDS XRPC', () => {
     })
     expect(refused.status).toBe(400)
 
+    // transition:chat.bsky alone is not app-password-level access: refused.
+    await createOAuthSession({
+      id: 'req-chat-only',
+      jkt: key.jkt,
+      scope: 'atproto transition:chat.bsky'
+    })
+    const chatOnly = sign({
+      sessionId: 'req-chat-only',
+      jkt: key.jkt,
+      scope: 'atproto transition:chat.bsky'
+    })
+    const chatOnlyRes = await handleGetServiceAuth({
+      req: await dpopRequest({
+        path: GET_SERVICE_AUTH,
+        query,
+        method: 'GET',
+        token: chatOnly,
+        key
+      }),
+      pdsDomain: pdsDomain(),
+      nsid: 'com.atproto.server.getServiceAuth',
+      isHead: false
+    })
+    expect(chatOnlyRes.status).toBe(403)
+    await expect(chatOnlyRes.json()).resolves.toMatchObject({
+      error: 'InsufficientScope'
+    })
+
     await createOAuthSession({
       id: 'req-chat-scope',
       jkt: key.jkt,
-      scope: 'atproto transition:chat.bsky'
+      scope: 'atproto transition:generic transition:chat.bsky'
     })
     const withChat = sign({
       sessionId: 'req-chat-scope',
       jkt: key.jkt,
-      scope: 'atproto transition:chat.bsky'
+      scope: 'atproto transition:generic transition:chat.bsky'
     })
     const allowed = await handleGetServiceAuth({
       req: await dpopRequest({

@@ -4,11 +4,7 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 
-import {
-  PdsOAuthDpopNonceError,
-  PdsOAuthError,
-  invalidDpopProofError
-} from './errors'
+import { PdsOAuthDpopNonceError, invalidDpopProofError } from './errors'
 import { decodeJwtPart, isPublicJwk, verifyJwtWithJwk } from './jose'
 import { consumeOAuthJti } from './jti'
 
@@ -151,6 +147,3 @@ export const getDpopAccessToken = (req: Request): string | null => {
   const match = req.headers.get('authorization')?.match(/^DPoP +(\S+)$/i)
   return match ? match[1] : null
 }
-
-export const oauthErrorFromDpop = (error: unknown): PdsOAuthError =>
-  error instanceof PdsOAuthError ? error : invalidDpopProofError()

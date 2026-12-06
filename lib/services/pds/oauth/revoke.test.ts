@@ -76,17 +76,19 @@ describe('handlePdsOAuthRevoke', () => {
 
   const createSession = async ({
     id,
-    clientId = LOOPBACK_CLIENT
+    clientId = LOOPBACK_CLIENT,
+    domain = TEST_DOMAIN
   }: {
     id: string
     clientId?: string
+    domain?: string
   }) => {
     const refreshToken = `${id}.${crypto.randomBytes(16).toString('base64url')}`
     const now = Date.now()
     await database.createPdsOAuthSession({
       id,
       did,
-      domain: TEST_DOMAIN,
+      domain,
       clientId,
       clientAuth: { method: 'none' },
       scope: 'atproto',
@@ -146,4 +148,14 @@ describe('handlePdsOAuthRevoke', () => {
       database.getPdsOAuthSession({ id: 'req-revoke-other' })
     ).resolves.not.toBeNull()
   })
+
+  it.each(['access', 'refresh'] as const)(
+    'does not end a session on another domain named by its %s token',
+    async (kind) => {
+      const id = `req-revoke-domain-${kind}`
+      const tokens = await createSession({ id, domain: 'other.test' })
+      await revoke(kind === 'access' ? tokens.accessToken : tokens.refreshToken)
+      await expect(database.getPdsOAuthSession({ id })).resolves.not.toBeNull()
+    }
+  )
 })

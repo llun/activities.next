@@ -63,7 +63,7 @@ const CLIENT_METADATA: OAuthClientMetadataInput = {
   redirect_uris: [REDIRECT_URI],
   response_types: ['code'],
   grant_types: ['authorization_code', 'refresh_token'],
-  scope: 'atproto',
+  scope: 'atproto transition:generic',
   token_endpoint_auth_method: 'none',
   dpop_bound_access_tokens: true
 }
@@ -202,7 +202,7 @@ describe('atproto OAuth sign-in end to end', () => {
     vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
   })
 
-  it('signs in, calls XRPC, refreshes and revokes', async () => {
+  it('signs in, reads and writes over XRPC, refreshes and revokes', async () => {
     const stateStore = memoryStore<unknown>()
     const sessionStore = memoryStore<unknown>()
     const client = new NodeOAuthClient({
@@ -231,7 +231,9 @@ describe('atproto OAuth sign-in end to end', () => {
     })
 
     // authorize() pushes the request (PAR) and answers the authorize URL.
-    const authorizeUrl = await client.authorize(HANDLE)
+    const authorizeUrl = await client.authorize(HANDLE, {
+      scope: 'atproto transition:generic'
+    })
     expect(authorizeUrl.origin).toBe(TEST_ISSUER)
     expect(authorizeUrl.searchParams.get('request_uri')).toMatch(
       /^urn:ietf:params:oauth:request_uri:/
@@ -299,6 +301,28 @@ describe('atproto OAuth sign-in end to end', () => {
     expect(sessionBody.did).toBe(DID)
     expect(sessionBody.handle).toBe(HANDLE)
 
+    // transition:generic covers a write, made with a DPoP proof.
+    const writeResponse = await session.fetchHandler(
+      '/xrpc/com.atproto.repo.createRecord',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          repo: DID,
+          collection: 'app.bsky.feed.post',
+          record: {
+            $type: 'app.bsky.feed.post',
+            text: 'hello over OAuth',
+            createdAt: new Date().toISOString()
+          }
+        })
+      }
+    )
+    expect(writeResponse.status).toBe(200)
+    await expect(writeResponse.json()).resolves.toMatchObject({
+      uri: expect.stringContaining(`at://${DID}/app.bsky.feed.post/`)
+    })
+
     // A forced refresh rotates the token.
     const before = (
       (await sessionStore.get(DID)) as { tokenSet: { access_token: string } }
@@ -310,8 +334,18 @@ describe('atproto OAuth sign-in end to end', () => {
     expect(after).not.toBe(before)
     expect(restored.did).toBe(DID)
 
-    // Revoking ends the session.
+    // Revoking ends the session. The client swallows revoke errors, so the
+    // server-side row is what proves it.
+    const sessionId = JSON.parse(
+      Buffer.from(after.split('.')[1], 'base64url').toString()
+    ).sid as string
+    await expect(
+      database.getPdsOAuthSession({ id: sessionId })
+    ).resolves.not.toBeNull()
     await client.revoke(DID)
+    await expect(
+      database.getPdsOAuthSession({ id: sessionId })
+    ).resolves.toBeNull()
     await expect(client.restore(DID)).rejects.toThrow()
   })
 })

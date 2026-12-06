@@ -64,7 +64,7 @@ export const oauthRedirectResponse = (
   return new Response(null, { status: 303, headers })
 }
 
-/** The gate is off: the endpoint does not exist on this host. */
+/** Not a PDS host: the endpoint does not exist here. */
 export const oauthNotFoundResponse = (): Response =>
   oauthJsonResponse({ error: 'Not Found' }, { status: 404 })
 

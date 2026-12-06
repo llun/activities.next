@@ -17,7 +17,6 @@ export const GET = traceApiRoute(
     const location = await handlePdsOAuthAuthorize({
       database: context.database,
       domain: context.domain,
-      servedDomain: context.domain,
       clientId: context.params.get('client_id'),
       requestUri: context.params.get('request_uri')
     })

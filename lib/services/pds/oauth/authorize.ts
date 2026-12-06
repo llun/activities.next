@@ -13,14 +13,12 @@ import { parsePdsOAuthRequestUri } from './par'
 export const handlePdsOAuthAuthorize = async ({
   database,
   domain,
-  servedDomain,
   clientId,
   requestUri,
   now = Date.now()
 }: {
   database: Database
   domain: string
-  servedDomain: string
   clientId: string | null
   requestUri: string | null
   now?: number
@@ -48,5 +46,5 @@ export const handlePdsOAuthAuthorize = async ({
     request_uri: requestUri,
     client_id: clientId
   })
-  return `https://${servedDomain}/oauth/bluesky?${query.toString()}`
+  return `https://${domain}/oauth/bluesky?${query.toString()}`
 }

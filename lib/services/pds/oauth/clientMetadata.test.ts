@@ -1,3 +1,4 @@
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
@@ -214,7 +215,85 @@ describe('resolvePdsOAuthClient', () => {
       'http://localhost?redirect_uri=http://127.0.0.1/callback&scope=atproto'
     )
     expect(client.metadata.redirect_uris).toEqual(['http://127.0.0.1/callback'])
+    // consent.ts relies on this: a loopback client is a public native one.
+    expect(client.metadata).toMatchObject({
+      application_type: 'native',
+      token_endpoint_auth_method: 'none'
+    })
     expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an http URL', 'http://app.example/client-metadata.json'],
+    ['a fragment', 'https://app.example/client-metadata.json#frag'],
+    ['an IP host', 'https://203.0.113.7/client-metadata.json']
+  ])('refuses a client_id with %s before any fetch', async (_, clientId) => {
+    respond(document({ client_id: clientId }))
+    await expect(resolvePdsOAuthClient(clientId)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+  })
+
+  it('answers invalid_client and logs when the document fetch fails', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    try {
+      vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('refused'))
+      await expect(resolvePdsOAuthClient(CLIENT_ID)).rejects.toMatchObject({
+        error: 'invalid_client'
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: CLIENT_ID,
+          err: expect.objectContaining({ message: 'refused' })
+        })
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('logs and answers no keys when the jwks_uri fetch fails', async () => {
+    respond(
+      document({
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_signing_alg: 'ES256',
+        jwks_uri: 'https://app.example/jwks.json'
+      })
+    )
+    const client = await resolvePdsOAuthClient(CLIENT_ID)
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    try {
+      vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('refused'))
+      await expect(getClientJwks(client)).resolves.toEqual([])
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ clientId: CLIENT_ID })
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('keeps only public keys from an inline JWKS', async () => {
+    const { jwk } = await generateDpopKey()
+    const client = {
+      clientId: CLIENT_ID,
+      metadata: {
+        ...document({
+          token_endpoint_auth_method: 'private_key_jwt',
+          token_endpoint_auth_signing_alg: 'ES256'
+        }),
+        jwks: {
+          keys: [
+            { ...jwk, kid: 'private-1', d: 'private' },
+            { ...jwk, kid: 'key-1' }
+          ]
+        }
+      }
+    } as unknown as Awaited<ReturnType<typeof resolvePdsOAuthClient>>
+    await expect(getClientJwks(client)).resolves.toEqual([
+      { ...jwk, kid: 'key-1' }
+    ])
   })
 
   it('reads the client keys from an inline JWKS', async () => {

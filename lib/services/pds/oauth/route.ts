@@ -94,44 +94,33 @@ export const withPdsOAuthRoute = (
       }
     }
 
-    let params: URLSearchParams
-    if (req.method === 'GET') {
-      params = req.nextUrl.searchParams
-    } else {
-      const contentType = req.headers.get('content-type') ?? ''
-      if (
-        !contentType
-          .toLowerCase()
-          .startsWith('application/x-www-form-urlencoded')
-      ) {
-        return oauthJsonResponse(
-          {
-            error: 'invalid_request',
-            error_description:
-              'Content-Type must be application/x-www-form-urlencoded'
-          },
-          { status: 400, nonce }
-        )
-      }
-      let body: string
-      try {
-        body = await readRequestTextWithLimit(req, OAUTH_BODY_MAX_BYTES)
-      } catch (error) {
-        if (isRequestBodyTooLargeError(error)) {
+    // The body read runs inside the try: a failed read other than too large
+    // is a JSON server_error with the CORS and DPoP-Nonce headers.
+    try {
+      let params: URLSearchParams
+      if (req.method === 'GET') {
+        params = req.nextUrl.searchParams
+      } else {
+        const contentType = req.headers.get('content-type') ?? ''
+        if (
+          !contentType
+            .toLowerCase()
+            .startsWith('application/x-www-form-urlencoded')
+        ) {
           return oauthJsonResponse(
             {
               error: 'invalid_request',
-              error_description: 'Request body is too large'
+              error_description:
+                'Content-Type must be application/x-www-form-urlencoded'
             },
-            { status: 413, nonce }
+            { status: 400, nonce }
           )
         }
-        throw error
+        params = new URLSearchParams(
+          await readRequestTextWithLimit(req, OAUTH_BODY_MAX_BYTES)
+        )
       }
-      params = new URLSearchParams(body)
-    }
 
-    try {
       return await handler({
         req,
         database,
@@ -146,6 +135,15 @@ export const withPdsOAuthRoute = (
     } catch (error) {
       if (error instanceof PdsOAuthError) {
         return oauthErrorResponse(error, { nonce })
+      }
+      if (isRequestBodyTooLargeError(error)) {
+        return oauthJsonResponse(
+          {
+            error: 'invalid_request',
+            error_description: 'Request body is too large'
+          },
+          { status: 413, nonce }
+        )
       }
       logger.error({
         message: 'atproto OAuth endpoint failed',

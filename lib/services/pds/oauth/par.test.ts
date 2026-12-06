@@ -160,6 +160,26 @@ describe('handlePdsOAuthPar', () => {
     })
   })
 
+  it('caps state at 2048 characters', async () => {
+    await expect(run({ state: 's'.repeat(2048) })).resolves.toMatchObject({
+      requestUri: expect.any(String)
+    })
+    await expect(run({ state: 's'.repeat(2049) })).rejects.toMatchObject({
+      error: 'invalid_request',
+      message: 'state is too long'
+    })
+  })
+
+  it('caps login_hint at 2048 characters', async () => {
+    await expect(run({ login_hint: 'h'.repeat(2048) })).resolves.toMatchObject({
+      requestUri: expect.any(String)
+    })
+    await expect(run({ login_hint: 'h'.repeat(2049) })).rejects.toMatchObject({
+      error: 'invalid_request',
+      message: 'login_hint is too long'
+    })
+  })
+
   it('refuses a request without a DPoP proof', async () => {
     await expect(
       handlePdsOAuthPar({

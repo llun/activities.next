@@ -1,4 +1,5 @@
 import type { Database } from '@/lib/database/types'
+import { PdsAccountDeactivatedError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
 import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
@@ -164,7 +165,7 @@ describe('atproto OAuth consent', () => {
 
     it('leaves out a repo the hosting policy no longer allows', async () => {
       vi.mocked(requireHostingStillAllowed).mockRejectedValue(
-        new Error('not allowed')
+        new PdsAccountDeactivatedError('did:plc:alice')
       )
       const database = createDatabase()
       const view = await getPdsOAuthConsentRequest({
@@ -178,6 +179,40 @@ describe('atproto OAuth consent', () => {
     it('never auto-approves a loopback client', async () => {
       const clientId =
         'http://localhost?redirect_uri=http://127.0.0.1/callback&scope=atproto'
+      vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
+        clientId,
+        metadata: {
+          client_id: clientId,
+          application_type: 'native',
+          token_endpoint_auth_method: 'none'
+        }
+      } as never)
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(request({ clientId })),
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto transition:generic' })
+      })
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.autoApprove).toBe(false)
+    })
+
+    it('answers a database failure while listing accounts with the error, not an empty list', async () => {
+      vi.mocked(getHostedSessionPrincipal).mockRejectedValue(
+        new Error('database unavailable')
+      )
+      const database = createDatabase()
+      await expect(
+        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+      ).rejects.toThrow('database unavailable')
+    })
+
+    it('never auto-approves a public native client that is not loopback', async () => {
+      const clientId = 'https://app.example/native-client.json'
       vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
         clientId,
         metadata: {

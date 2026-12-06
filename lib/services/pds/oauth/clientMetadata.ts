@@ -6,7 +6,9 @@ import {
 } from '@atproto/oauth-types'
 import type { JWK } from 'jose'
 
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { invalidClientError } from './errors'
 import { isPublicJwk } from './jose'
@@ -149,9 +151,9 @@ const fetchClientMetadata = async (
   }
   if (url.protocol !== 'https:') throw invalidClientError()
 
-  let body: string
+  let response: Awaited<ReturnType<typeof safeRemoteFetch>>
   try {
-    const response = await safeRemoteFetch({
+    response = await safeRemoteFetch({
       url: clientId,
       method: 'GET',
       headers: { Accept: 'application/json' },
@@ -159,11 +161,16 @@ const fetchClientMetadata = async (
       maxRedirects: 0,
       timeoutInMilliseconds: CLIENT_METADATA_TIMEOUT_MS
     })
-    if (response.statusCode !== 200) throw invalidClientError()
-    body = response.body
-  } catch {
+  } catch (error) {
+    logger.warn({
+      message: 'atproto OAuth client metadata fetch failed',
+      clientId,
+      err: toLoggableError(error)
+    })
     throw invalidClientError()
   }
+  if (response.statusCode !== 200) throw invalidClientError()
+  const body = response.body
 
   let json: unknown
   try {
@@ -219,7 +226,12 @@ export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
     // Public keys only: a JWKS with a private or symmetric key is not one a
     // client signs assertions with.
     return Array.isArray(keys) ? keys.filter(isPublicJwk) : []
-  } catch {
+  } catch (error) {
+    logger.warn({
+      message: 'atproto OAuth client jwks_uri fetch failed',
+      clientId: client.clientId,
+      err: toLoggableError(error)
+    })
     return []
   }
 }

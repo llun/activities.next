@@ -323,6 +323,68 @@ describe('handlePdsOAuthToken', () => {
     ).resolves.toBeNull()
   })
 
+  it('keeps the session when a reused code comes with another DPoP key', async () => {
+    const { key, requestId, code } = await startFlow()
+    await exchange({ key, code })
+    const otherKey = await generateDpopKey()
+    await expect(exchange({ key: otherKey, code })).rejects.toMatchObject({
+      error: 'invalid_grant'
+    })
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.not.toBeNull()
+  })
+
+  it('keeps the session when another client presents a reused code', async () => {
+    const { key, requestId, code } = await startFlow()
+    await exchange({ key, code })
+    const otherClient = 'https://app.example/other-client.json'
+    mockClientDocument(otherClient)
+    await expect(
+      exchange({
+        key,
+        code,
+        clientId: otherClient,
+        redirectUri: WEB_REDIRECT_URI
+      })
+    ).rejects.toMatchObject({ error: 'invalid_grant' })
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.not.toBeNull()
+  })
+
+  it.each([
+    ['42 characters', 'v'.repeat(42)],
+    ['129 characters', 'v'.repeat(129)],
+    ['an illegal character', `${'v'.repeat(42)}+`]
+  ])(
+    'refuses a code_verifier of %s even when its S256 matches',
+    async (_, verifier) => {
+      const { key, code } = await startFlow({
+        extra: { code_challenge: hash(verifier) }
+      })
+      await expect(exchange({ key, code, verifier })).rejects.toMatchObject({
+        error: 'invalid_grant',
+        message: 'Invalid code_verifier'
+      })
+    }
+  )
+
+  it('answers a database failure during the account check with the error, not invalid_grant', async () => {
+    const { key, code } = await startFlow()
+    const spy = vi
+      .spyOn(database, 'getPdsRepo')
+      .mockRejectedValueOnce(new Error('database unavailable'))
+    try {
+      const failure = await exchange({ key, code }).catch((error) => error)
+      expect(failure).toBeInstanceOf(Error)
+      expect(failure.message).toBe('database unavailable')
+      expect(failure).not.toHaveProperty('error')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('refuses a PKCE verifier that does not match', async () => {
     const { key, code } = await startFlow()
     await expect(
@@ -564,6 +626,18 @@ describe('handlePdsOAuthToken', () => {
     const assertion = await confidentialAssertion(clientId, {
       iat: now + 20,
       exp: now + 20
+    })
+    await expect(parWithAssertion(clientId, assertion)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('refuses a client assertion issued more than 30 seconds in the future', async () => {
+    const clientId = 'https://app.example/future-iat.json'
+    const now = Math.floor(Date.now() / 1000)
+    const assertion = await confidentialAssertion(clientId, {
+      iat: now + 60,
+      exp: now + 90
     })
     await expect(parWithAssertion(clientId, assertion)).rejects.toMatchObject({
       error: 'invalid_client'

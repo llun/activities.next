@@ -102,8 +102,11 @@ const listAccounts = async (
         domain
       })
       if (status !== 'active') continue
-    } catch {
-      continue
+    } catch (error) {
+      // An account answer leaves the profile out; anything else (a database
+      // blip) is a server error, not an empty list.
+      if (error instanceof PdsError) continue
+      throw error
     }
     accounts.push({
       did: repo.did,
@@ -142,14 +145,13 @@ const resolveClient = async (clientId: string) => {
   }
 }
 
-// A loopback or public native client's id can be claimed by any local app, so
-// it never skips the consent screen; nor does a request that asks for it.
+// A public native client's id can be claimed by any local app, so it never
+// skips the consent screen; nor does a request that asks for it. Every
+// loopback client resolves as one (resolveLoopbackClient).
 const mayAutoApprove = (
-  clientId: string,
   client: Awaited<ReturnType<typeof resolvePdsOAuthClient>>,
   prompt: string | null
 ): boolean => {
-  if (clientId.startsWith('http://localhost')) return false
   if (
     client.metadata.application_type === 'native' &&
     client.metadata.token_endpoint_auth_method === 'none'
@@ -205,11 +207,7 @@ export const getPdsOAuthConsentRequest = async ({
     accounts,
     autoApprove:
       Boolean(authorized && coversScopes(authorized.scope, scopes)) &&
-      mayAutoApprove(
-        request.clientId,
-        client,
-        stringParameter(request.parameters, 'prompt')
-      )
+      mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   }
 }
 

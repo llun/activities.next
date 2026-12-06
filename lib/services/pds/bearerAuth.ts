@@ -125,19 +125,23 @@ export const requirePdsAccessAuth = async (
     if (!principal) throw new PdsAuthenticationRequiredError()
     // An `atproto`-only token is identity-only: it may read its own session
     // (getSession opts out) but nothing else. `transition:generic` is
-    // app-password-level access; `transition:chat.bsky` is privileged and
-    // covers the chat methods.
+    // app-password-level access and every other method needs it;
+    // `transition:chat.bsky` only adds the privileged chat methods on top.
     if (
       !identityOnly &&
-      !hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE) &&
-      !hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE)
+      !hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE)
     ) {
-      throw new PdsInsufficientScopeError()
+      throw new PdsDpopAuthError(
+        new PdsInsufficientScopeError(),
+        'insufficient_scope'
+      )
     }
     return {
       did: principal.did,
       sid: principal.sessionId,
-      privileged: hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
+      privileged:
+        hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE) &&
+        hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
       status: principal.status,
       kind: 'oauth',
       scope: principal.scope
