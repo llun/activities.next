@@ -23,6 +23,7 @@ import {
   invalidDpopProofError,
   invalidGrantError
 } from './errors'
+import { getPdsOAuthGrantedScope } from './scopes'
 
 // The reference provider's lifetimes: a public client's session lasts at most
 // two weeks from sign-in (its refresh token until then); a confidential
@@ -164,7 +165,6 @@ const exchangeAuthorizationCode = async ({
   const parameters = request.parameters as {
     redirect_uri?: unknown
     code_challenge?: unknown
-    scope?: unknown
   }
   if (parameters.redirect_uri !== redirectUri) {
     throw invalidGrantError('redirect_uri does not match the request')
@@ -176,8 +176,8 @@ const exchangeAuthorizationCode = async ({
   if (!challenge || hashOAuthToken(codeVerifier) !== challenge) {
     throw invalidGrantError('PKCE verification failed')
   }
-  const scope =
-    typeof parameters.scope === 'string' ? parameters.scope : 'atproto'
+  // The permissions PAR expanded and the screen showed; a refresh keeps them.
+  const scope = getPdsOAuthGrantedScope(request.parameters)
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`

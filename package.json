@@ -55,14 +55,17 @@
     ]
   },
   "dependencies": {
+    "@atproto-labs/did-resolver": "^0.4.0",
     "@atproto-labs/identity-resolver": "^0.5.0",
     "@atproto/common": "^0.8.15",
     "@atproto/crypto": "^0.5.9",
+    "@atproto/did": "^0.5.7",
     "@atproto/jwk-jose": "^0.2.5",
     "@atproto/lex-cbor": "^0.1.11",
     "@atproto/lex-data": "^0.1.11",
     "@atproto/lex-json": "^0.1.11",
     "@atproto/oauth-client-node": "^0.5.24",
+    "@atproto/oauth-scopes": "^0.6.0",
     "@atproto/oauth-types": "^0.9.0",
     "@atproto/repo": "^0.12.0",
     "@atproto/syntax": "^0.8.0",

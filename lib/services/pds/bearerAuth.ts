@@ -1,3 +1,5 @@
+import { ScopeMissingError } from '@atproto/oauth-scopes'
+
 import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 
@@ -21,6 +23,7 @@ import {
 } from './oauth/accessToken'
 import { getDpopAccessToken, getDpopNonce } from './oauth/dpop'
 import { PdsOAuthDpopNonceError, PdsOAuthError } from './oauth/errors'
+import { PdsScopePermissions } from './oauth/scopes'
 import type { PdsSessionStatus } from './principal'
 import { verifyPdsAccessToken } from './sessions'
 import { xrpcErrorFromThrown, xrpcErrorResponse } from './xrpc'
@@ -44,7 +47,20 @@ export type PdsAccessPrincipal = {
   kind: 'app-password' | 'oauth'
   /** OAuth only: the granted scopes. */
   scope?: string
+  /** OAuth only: what the granted scopes allow. */
+  permissions?: PdsScopePermissions
 }
+
+/**
+ * What an OAuth session must be allowed before a method runs: a check that
+ * throws when the session's permissions don't cover the call, or
+ * `'in-handler'` for a method whose check needs the request body (repo
+ * writes) or a target only the handler resolves (proxied calls), which then
+ * calls `assertPdsPermission` itself. An app password is never checked here:
+ * it is `transition:generic` by design.
+ */
+export type PdsAuthorize =
+  ((permissions: PdsScopePermissions) => void) | 'in-handler'
 
 // The public path of an XRPC request, which the DPoP proof's `htu` names:
 // the PDS hostname plus this path, never the forwarded request URL.
@@ -96,6 +112,32 @@ const toDpopAuthError = (error: unknown): PdsDpopAuthError => {
 }
 
 /**
+ * Runs `check` against an OAuth principal's permissions; an app password
+ * passes. A refusal is `InsufficientScope` (403) with the DPoP headers: answer
+ * it with `pdsAuthErrorResponse` (or `pdsXrpcErrorResponse`).
+ */
+export const assertPdsPermission = (
+  principal: Pick<PdsAccessPrincipal, 'kind' | 'permissions'>,
+  check: (permissions: PdsScopePermissions) => void
+): void => {
+  if (principal.kind !== 'oauth') return
+  const refuse = (message?: string) =>
+    new PdsDpopAuthError(
+      new PdsInsufficientScopeError(message),
+      'insufficient_scope'
+    )
+  if (!principal.permissions) throw refuse()
+  try {
+    check(principal.permissions)
+  } catch (error) {
+    if (error instanceof ScopeMissingError) {
+      throw refuse(`This app was not granted ${error.scope}`)
+    }
+    throw error
+  }
+}
+
+/**
  * The session behind the request's access token, checked live (see
  * `verifyPdsAccessToken` and `verifyPdsOAuthResourceRequest`). Throws
  * `AuthenticationRequired` without a token; `pdsAuthErrorResponse` answers
@@ -107,8 +149,8 @@ export const requirePdsAccessAuth = async (
   {
     domain,
     allowInactive = false,
-    identityOnly = false
-  }: { domain: string; allowInactive?: boolean; identityOnly?: boolean }
+    authorize
+  }: { domain: string; allowInactive?: boolean; authorize: PdsAuthorize }
 ): Promise<PdsAccessPrincipal> => {
   if (getDpopAccessToken(req)) {
     let principal: Awaited<ReturnType<typeof verifyPdsOAuthResourceRequest>>
@@ -124,29 +166,21 @@ export const requirePdsAccessAuth = async (
       throw toDpopAuthError(error)
     }
     if (!principal) throw new PdsAuthenticationRequiredError()
-    // An `atproto`-only token is identity-only: it may read its own session
-    // (getSession opts out) but nothing else. `transition:generic` is
-    // app-password-level access and every other method needs it;
-    // `transition:chat.bsky` only adds the privileged chat methods on top.
-    if (
-      !identityOnly &&
-      !hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE)
-    ) {
-      throw new PdsDpopAuthError(
-        new PdsInsufficientScopeError(),
-        'insufficient_scope'
-      )
-    }
-    return {
+    const access: PdsAccessPrincipal = {
       did: principal.did,
       sid: principal.sessionId,
+      // Direct-message settings and chat service tokens: the transition
+      // scopes' meaning, as an app password's "Allow direct messages".
       privileged:
         hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE) &&
         hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
       status: principal.status,
       kind: 'oauth',
-      scope: principal.scope
+      scope: principal.scope,
+      permissions: new PdsScopePermissions(principal.scope)
     }
+    if (authorize !== 'in-handler') assertPdsPermission(access, authorize)
+    return access
   }
   const token = getPdsBearerToken(req)
   if (!token) throw new PdsAuthenticationRequiredError()
@@ -204,6 +238,19 @@ export const pdsAuthErrorResponse = (
   }
   return baseAuthErrorResponse(error, isHead)
 }
+
+/**
+ * The XRPC error answer for anything a handler throws: a DPoP failure (a
+ * refused permission among them) with its DPoP headers, anything else as
+ * `xrpcErrorFromThrown` maps it.
+ */
+export const pdsXrpcErrorResponse = (
+  error: unknown,
+  isHead = false
+): Response =>
+  error instanceof PdsDpopAuthError
+    ? pdsAuthErrorResponse(error, isHead)
+    : xrpcErrorFromThrown(error, isHead)
 
 /**
  * Sets a fresh `DPoP-Nonce` on an XRPC answer to an `Authorization: DPoP`

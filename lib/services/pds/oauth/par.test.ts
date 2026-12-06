@@ -13,6 +13,15 @@ import {
   setPdsOAuthEnv
 } from './fixtures/testSupport'
 import { handlePdsOAuthPar } from './par'
+import {
+  PdsPermissionSetError,
+  resolvePdsPermissionSet
+} from './permissionSets'
+
+vi.mock('./permissionSets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./permissionSets')>()),
+  resolvePdsPermissionSet: vi.fn()
+}))
 
 const PAR_URL = `${TEST_ISSUER}/api/atproto-oauth/par`
 const VERIFIER = 'a-very-long-code-verifier-for-pkce-tests-0123456789'
@@ -139,12 +148,104 @@ describe('handlePdsOAuthPar', () => {
     })
   })
 
-  it('refuses an unsupported scope with the granular-permissions message', async () => {
-    await expect(
-      run({ scope: 'atproto repo:app.bsky.feed.post' })
-    ).rejects.toMatchObject({
-      error: 'invalid_scope',
-      message: 'Granular permissions are not supported yet'
+  describe('granular permissions', () => {
+    const GRANULAR = [
+      'atproto',
+      'repo:app.bsky.feed.post?action=create',
+      'rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview',
+      'blob:image/*',
+      'account:email',
+      'identity:handle',
+      'include:app.example.authBasic'
+    ]
+    const clientAllowing = (scopes: string[]) =>
+      `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: scopes.join(' ')
+      })}`
+
+    afterEach(() => {
+      vi.mocked(resolvePdsPermissionSet).mockReset()
+    })
+
+    it('accepts every kind of permission the client allows', async () => {
+      vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+        type: 'permission-set',
+        permissions: [
+          {
+            type: 'permission',
+            resource: 'repo',
+            collection: ['app.example.note']
+          }
+        ]
+      })
+      await expect(
+        run({ client_id: clientAllowing(GRANULAR), scope: GRANULAR.join(' ') })
+      ).resolves.toMatchObject({ requestUri: expect.any(String) })
+      // The set is read once, here: what it grants now is what is granted.
+      expect(stored[0].parameters).toMatchObject({
+        scope: GRANULAR.join(' '),
+        granted_scope: [...GRANULAR.slice(0, -1), 'repo:app.example.note'].join(
+          ' '
+        )
+      })
+      expect(resolvePdsPermissionSet).toHaveBeenCalledWith(
+        'app.example.authBasic'
+      )
+    })
+
+    it.each([
+      ['space:', 'space:com.example.forum?action=read'],
+      ['an unknown resource', 'files:everything'],
+      ['an unreadable permission', 'repo:not a collection']
+    ])('refuses %s', async (_label, value) => {
+      const scopes = ['atproto', value]
+      await expect(
+        run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+      expect(stored).toHaveLength(0)
+    })
+
+    it('refuses permissions too long for an access token', async () => {
+      vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+        type: 'permission-set',
+        permissions: Array.from({ length: 100 }, (_, i) => ({
+          type: 'permission',
+          resource: 'rpc',
+          lxm: [`app.example.method${i}WithAQuiteLongDescriptiveName`],
+          aud: '*'
+        }))
+      })
+      const scopes = ['atproto', 'include:app.example.authBasic']
+      await expect(
+        run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+      expect(stored).toHaveLength(0)
+    })
+
+    it('refuses more than ten permission sets', async () => {
+      const scopes = [
+        'atproto',
+        ...Array.from({ length: 11 }, (_, i) => `include:app.example.set${i}`)
+      ]
+      await expect(
+        run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+      expect(resolvePdsPermissionSet).not.toHaveBeenCalled()
+    })
+
+    it('refuses a permission set that cannot be loaded', async () => {
+      vi.mocked(resolvePdsPermissionSet).mockRejectedValue(
+        new PdsPermissionSetError('app.example.authBasic')
+      )
+      const scopes = ['atproto', 'include:app.example.authBasic']
+      await expect(
+        run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
+      ).rejects.toMatchObject({
+        error: 'invalid_scope',
+        message: 'The permission set app.example.authBasic could not be loaded'
+      })
+      expect(stored).toHaveLength(0)
     })
   })
 

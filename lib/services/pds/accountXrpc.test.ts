@@ -998,6 +998,8 @@ describe('PDS account XRPC handlers', () => {
       for (const [aud, lxm] of [
         ['did:web:api.bsky.app', 'app.bsky.feed.getFeedSkeleton'],
         ['did:web:api.bsky.app#bsky_appview', 'app.bsky.actor.getProfile'],
+        // An app password's token drops the fragment, whatever it holds.
+        ['did:web:api.bsky.app#', 'app.bsky.actor.getProfile'],
         ['did:web:api.bsky.chat', 'chat.bsky.convo.listConvos'],
         [
           'did:plc:ar7c4by46qjdydhdevvrndac',

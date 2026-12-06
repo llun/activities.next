@@ -25,7 +25,6 @@ import {
   PdsInvalidTokenError
 } from './errors'
 import { isHostingAllowed } from './hostingPolicy'
-import { PDS_OAUTH_EMAIL_SCOPE, hasOAuthScope } from './oauth/accessToken'
 import type { PdsSessionStatus } from './principal'
 import {
   consumePdsLoginAccountLimit,
@@ -313,17 +312,19 @@ export const handleGetSession: PdsXrpcHandler = async ({
   if (!database) return internalError(isHead)
   try {
     // The one method that answers an inactive account's status, not an error.
-    // An `atproto`-only token may read it: identity-only access.
+    // Any OAuth session may read it, an `atproto`-only one too.
     const session = await requirePdsAccessAuth(database, req, {
       domain: pdsDomain.domain,
       allowInactive: true,
-      identityOnly: true
+      authorize: () => undefined
     })
     const repo = await database.getPdsRepo({ did: session.did })
     if (!repo) throw new PdsInvalidTokenError()
     const includeEmail =
       session.kind === 'app-password' ||
-      hasOAuthScope(session.scope ?? '', PDS_OAUTH_EMAIL_SCOPE)
+      Boolean(
+        session.permissions?.allowsAccount({ attr: 'email', action: 'read' })
+      )
     return xrpcJsonResponse(
       await accountView(database, repo, session.status, { includeEmail }),
       { isHead }

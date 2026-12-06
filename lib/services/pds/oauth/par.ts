@@ -7,8 +7,16 @@ import { authenticatePdsOAuthClient } from './clientAuth'
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { verifyDpopProof } from './dpop'
 import { PdsOAuthError, invalidDpopProofError } from './errors'
+import { PdsPermissionSetError } from './permissionSets'
+import { buildPdsOAuthTokenScope, findUnsupportedPdsOAuthScope } from './scopes'
 
-/** The scopes this server serves; granular permissions are a later PR. */
+/** The longest granted scope, once permission sets are expanded. */
+export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
+
+/**
+ * The fixed scopes this server advertises. Granular permissions (`repo:`,
+ * `rpc:`, `blob:`, `account:`, `identity:`, `include:`) are served too.
+ */
 export const PDS_OAUTH_SUPPORTED_SCOPES: readonly string[] = [
   'atproto',
   'transition:generic',
@@ -116,17 +124,12 @@ export const handlePdsOAuthPar = async ({
   if (!scopes.includes('atproto')) {
     throw invalidScope('scope must include atproto')
   }
-  const unsupported = scopes.filter(
-    (scope) => !PDS_OAUTH_SUPPORTED_SCOPES.includes(scope)
-  )
-  if (unsupported.length > 0) {
-    throw invalidScope('Granular permissions are not supported yet')
-  }
+  const unsupported = findUnsupportedPdsOAuthScope(scopes)
+  if (unsupported) throw invalidScope(unsupported)
   const clientScopes = parseScopes(client.metadata.scope ?? null)
   if (scopes.some((scope) => !clientScopes.includes(scope))) {
     throw invalidScope('scope is not allowed by the client')
   }
-
   const state = params.get('state')
   if (!state) throw invalidRequest('state is required')
   if (state.length > 2048) throw invalidRequest('state is too long')
@@ -140,6 +143,22 @@ export const handlePdsOAuthPar = async ({
   if (loginHint !== null && loginHint.length > 2048) {
     throw invalidRequest('login_hint is too long')
   }
+  // Each permission set is read once, here: the screen, the approval and the
+  // session all use this, so a set changed later never widens what was shown.
+  let grantedScope: string
+  try {
+    grantedScope = await buildPdsOAuthTokenScope(scopes.join(' '))
+  } catch (error) {
+    if (error instanceof PdsPermissionSetError) {
+      throw invalidScope(error.message)
+    }
+    throw error
+  }
+  // Every access token carries it: a grant past this would not fit a header.
+  if (grantedScope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
+    throw invalidScope('This app asks for more permissions than can be granted')
+  }
+
   const prompt = params.get('prompt')
   const id = `req-${crypto.randomBytes(16).toString('base64url')}`
   await database.createPdsOAuthRequest({
@@ -153,6 +172,7 @@ export const handlePdsOAuthPar = async ({
       code_challenge_method: 'S256',
       redirect_uri: redirectUri,
       scope: scopes.join(' '),
+      granted_scope: grantedScope,
       state,
       ...(loginHint ? { login_hint: loginHint } : {}),
       ...(responseMode ? { response_mode: responseMode } : {}),

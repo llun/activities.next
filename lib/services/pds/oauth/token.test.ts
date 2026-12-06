@@ -17,8 +17,16 @@ import {
   setPdsOAuthEnv
 } from './fixtures/testSupport'
 import { handlePdsOAuthPar, parsePdsOAuthRequestUri } from './par'
+import {
+  PdsPermissionSetError,
+  resolvePdsPermissionSet
+} from './permissionSets'
 import { handlePdsOAuthToken } from './token'
 
+vi.mock('./permissionSets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./permissionSets')>()),
+  resolvePdsPermissionSet: vi.fn()
+}))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({
   safeRemoteFetch: vi.fn()
 }))
@@ -316,6 +324,52 @@ describe('handlePdsOAuthToken', () => {
       clientId: LOOPBACK_CLIENT
     })
     expect(authorized?.scope).toBe('atproto')
+  })
+
+  it('grants a permission set as PAR read it, however it changes later', async () => {
+    const scope = 'atproto include:app.example.authBasic'
+    const granted = 'atproto repo:app.example.post?action=create'
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope
+    })}`
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        {
+          type: 'permission',
+          resource: 'repo',
+          collection: ['app.example.post'],
+          action: ['create']
+        }
+      ]
+    })
+    const { key, requestId, code } = await startFlow({
+      clientId,
+      extra: { scope }
+    })
+    // What consent records: the permissions shown, not the set's name.
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId,
+      scope: granted
+    })
+    // The exchange never reads the set again: one that can't be loaded now
+    // still gives the session what was shown.
+    vi.mocked(resolvePdsPermissionSet).mockRejectedValue(
+      new PdsPermissionSetError('app.example.authBasic')
+    )
+    const result = await exchange({ key, code, clientId })
+    expect(result.scope).toBe(granted)
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.toMatchObject({ scope: granted })
+    const refreshed = await refresh({
+      key,
+      refreshToken: result.refresh_token,
+      clientId
+    })
+    expect(refreshed.scope).toBe(granted)
   })
 
   it('ends the session when a code is reused', async () => {

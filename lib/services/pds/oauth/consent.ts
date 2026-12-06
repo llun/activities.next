@@ -16,6 +16,7 @@ import { displayClientName } from './clientName'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
+import { getPdsOAuthGrantedScope } from './scopes'
 import { hashOAuthToken } from './token'
 
 /** How long the consent code may be exchanged (60 seconds). */
@@ -36,6 +37,11 @@ export type PdsOAuthConsentRequestView = {
     clientUri: string | null
   }
   scopes: string[]
+  /**
+   * What allowing grants: `scopes` with each permission set expanded, at PAR,
+   * to the permissions it holds, which the screen describes.
+   */
+  grantedScopes: string[]
   accounts: PdsOAuthConsentAccount[]
   autoApprove: boolean
 }
@@ -196,6 +202,9 @@ export const getPdsOAuthConsentRequest = async ({
   const request = await loadRequest(database, requestUri, servedDomain, now)
   const client = await resolveClient(request.clientId)
   const scopes = splitOAuthScopes(stringParameter(request.parameters, 'scope'))
+  const grantedScopes = splitOAuthScopes(
+    getPdsOAuthGrantedScope(request.parameters)
+  )
   const accounts = await listAccounts(
     database,
     actor,
@@ -219,10 +228,12 @@ export const getPdsOAuthConsentRequest = async ({
       clientUri: client.metadata.client_uri ?? null
     },
     scopes,
+    grantedScopes,
     accounts,
     autoApprove:
-      Boolean(authorized && oauthScopesCover(authorized.scope, scopes)) &&
-      mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
+      Boolean(
+        authorized && oauthScopesCover(authorized.scope, grantedScopes)
+      ) && mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   }
 }
 
@@ -287,9 +298,9 @@ export const submitPdsOAuthConsent = async ({
     }
     await consumeHostedBlueskyRateLimit(database, actor.id, 'consent')
     const code = `${request.id}.${crypto.randomBytes(24).toString('base64url')}`
-    const scopes = splitOAuthScopes(
-      stringParameter(request.parameters, 'scope')
-    )
+    // The approval holds the permissions granted, never a permission set's
+    // name, so a set that grows later asks again.
+    const scopes = splitOAuthScopes(getPdsOAuthGrantedScope(request.parameters))
     const existing = await database.getPdsOAuthAuthorizedClient({
       did: owned.did,
       clientId: request.clientId

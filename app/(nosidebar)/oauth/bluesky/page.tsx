@@ -70,7 +70,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
         requestUri={requestUri ?? ''}
         view={{
           client: { name: view.client.name, host: view.client.host },
-          scopes: view.scopes,
+          scopes: view.grantedScopes,
           accounts: view.accounts,
           autoApprove: view.autoApprove
         }}

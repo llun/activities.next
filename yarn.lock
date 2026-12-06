@@ -348,6 +348,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@atproto/oauth-scopes@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@atproto/oauth-scopes@npm:0.6.0"
+  dependencies:
+    "@atproto/did": "npm:^0.5.7"
+    "@atproto/syntax": "npm:^0.8.0"
+  checksum: 10c0/4b32ced753a0b2516a10d8744141b26159ea8b6c016f7ca84ddbd6f799f98d7ffa2acb146ca86d97557981a73e24a503d67cf93323c5820d74c13ed2ffd61cf0
+  languageName: node
+  linkType: hard
+
 "@atproto/oauth-types@npm:^0.9.0":
   version: 0.9.0
   resolution: "@atproto/oauth-types@npm:0.9.0"
@@ -4092,14 +4102,17 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "activities.next@workspace:."
   dependencies:
+    "@atproto-labs/did-resolver": "npm:^0.4.0"
     "@atproto-labs/identity-resolver": "npm:^0.5.0"
     "@atproto/common": "npm:^0.8.15"
     "@atproto/crypto": "npm:^0.5.9"
+    "@atproto/did": "npm:^0.5.7"
     "@atproto/jwk-jose": "npm:^0.2.5"
     "@atproto/lex-cbor": "npm:^0.1.11"
     "@atproto/lex-data": "npm:^0.1.11"
     "@atproto/lex-json": "npm:^0.1.11"
     "@atproto/oauth-client-node": "npm:^0.5.24"
+    "@atproto/oauth-scopes": "npm:^0.6.0"
     "@atproto/oauth-types": "npm:^0.9.0"
     "@atproto/repo": "npm:^0.12.0"
     "@atproto/syntax": "npm:^0.8.0"

@@ -26,6 +26,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import {
+  assertPdsPermission,
   getPdsBearerToken,
   isPdsDpopAuthError,
   pdsAuthErrorResponse,
@@ -200,6 +201,18 @@ export const getPdsProxyService = (nsid: string): PdsProxyService | null => {
   }
   return null
 }
+
+/**
+ * The service a call is addressed to, as an OAuth `rpc:` permission names it
+ * (`aud`): the `atproto-proxy` header when sent, else the service this server
+ * sends the method to. Null when the method has no service here.
+ */
+const getPdsRequestedProxyAud = (
+  req: Pick<Request, 'headers'>,
+  nsid: string
+): string | null =>
+  req.headers.get('atproto-proxy')?.trim() ||
+  (getPdsProxyService(nsid)?.ref ?? null)
 
 export const xrpcInternalErrorResponse = (isHead = false): Response =>
   xrpcErrorResponse({
@@ -526,7 +539,11 @@ const authenticate = async (
   { req, pdsDomain, isHead }: PdsXrpcHandlerContext
 ): Promise<PdsSession | Response> => {
   try {
-    return await requirePdsAccessAuth(database, req, pdsDomain)
+    // Checked in runProxyForSession, which every proxied call goes through.
+    return await requirePdsAccessAuth(database, req, {
+      domain: pdsDomain.domain,
+      authorize: 'in-handler'
+    })
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)
   }
@@ -728,6 +745,17 @@ const runProxyForSession = async (
 ): Promise<Response> => {
   const configured = getPdsProxyService(nsid)
   if (!configured) return xrpcMethodNotImplementedResponse(isHead)
+  // An OAuth session's rpc: permission, for the service the app addressed,
+  // before any lookup, body read or token. Routing and the chat rule both read
+  // `chat.bsky.` case-sensitively, so `CHAT.bsky.…` never reaches chat here.
+  const aud = getPdsRequestedProxyAud(req, nsid) ?? configured.ref
+  try {
+    assertPdsPermission(session, (permissions) =>
+      permissions.assertRpc({ aud, lxm: nsid })
+    )
+  } catch (error) {
+    return pdsAuthErrorResponse(error, isHead)
+  }
 
   const method = req.method === 'POST' ? 'POST' : 'GET'
   const target = await resolveProxyTarget(
@@ -757,8 +785,13 @@ const runProxyForSession = async (
       target
     )
   }
-  // The live app password's setting, never the token's scope claim.
-  if (target.privileged && !session.privileged) {
+  // The live app password's setting, never the token's scope claim. An OAuth
+  // session's rpc: check above already decided direct messages.
+  if (
+    target.privileged &&
+    session.kind === 'app-password' &&
+    !session.privileged
+  ) {
     return xrpcErrorResponse({
       error: 'InvalidToken',
       message: `Bad token method: this app password can't use direct messages. Create one with "Allow direct messages" in Settings › Other networks on ${pdsDomain.domain}.`,
@@ -944,7 +977,12 @@ export const handleRepoReadXrpc: PdsXrpcHandler = async (context) => {
     }
     let session: PdsSession
     try {
-      session = await requirePdsAccessAuth(database, req, pdsDomain)
+      // A hosted repo's read is public; another server's is proxied and
+      // checked there.
+      session = await requirePdsAccessAuth(database, req, {
+        domain: pdsDomain.domain,
+        authorize: 'in-handler'
+      })
     } catch (error) {
       return repoReadAuthFailure(error, isHead)
     }
