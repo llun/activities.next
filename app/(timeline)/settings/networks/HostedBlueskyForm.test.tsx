@@ -1032,6 +1032,30 @@ describe('HostedBlueskyForm', () => {
       expect(notice.closest('[data-slot="frame"], form')).toBeNull()
     })
 
+    it('shows a failed sign out above the card, never as the move form’s error', async () => {
+      const app = {
+        clientId: 'https://skeet.example/client-metadata.json',
+        name: 'Skeet',
+        host: 'skeet.example',
+        allowedAt: Date.UTC(2026, 10, 1)
+      }
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([app])
+      vi.mocked(signOutHostedBlueskyOAuthApp).mockRejectedValue(
+        new Error('Unable to sign the app out.')
+      )
+      show(state({ repo: activeRepo, oauth: true }))
+      // The move form is open: its own error slot must not take this failure.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Move to another server' })
+      )
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Sign out of Skeet' })
+      )
+      const alert = await screen.findByText('Unable to sign the app out.')
+      expect(alert.closest('[data-slot="frame"], form')).toBeNull()
+      expect(screen.getAllByText('Unable to sign the app out.')).toHaveLength(1)
+    })
+
     it('hides the row once the account moved out', () => {
       show(state({ repo: activeRepo, oauth: true, movedTo: 'bsky.social' }))
       expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()

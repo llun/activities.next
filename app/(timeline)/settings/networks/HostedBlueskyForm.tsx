@@ -118,6 +118,8 @@ export const HostedBlueskyForm = ({
   const [state, setState] = useState(initialState)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
+  // Signed-in apps' own failures: never the move form's error slot.
+  const [appsError, setAppsError] = useState('')
   const [status, setStatus] = useState('')
   const [handle, setHandle] = useState(
     initialState.handleChoices[0]?.handle ?? ''
@@ -741,10 +743,10 @@ export const HostedBlueskyForm = ({
             <HostedBlueskySignedInApps
               onError={(message) => {
                 setStatus('')
-                setError(message)
+                setAppsError(message)
               }}
               onSignedOut={(name) => {
-                setError('')
+                setAppsError('')
                 setStatus(`Signed out of ${name}.`)
               }}
             />
@@ -1058,7 +1060,10 @@ export const HostedBlueskyForm = ({
 
   return (
     <div className="space-y-4">
-      {status && !error ? <Alert tone="success" title={status} /> : null}
+      {status && !error && !appsError ? (
+        <Alert tone="success" title={status} />
+      ) : null}
+      {appsError ? <Alert title={appsError} /> : null}
       {error && !(moveFormOpen && !moving && !moved) ? (
         <Alert title={error} />
       ) : null}
