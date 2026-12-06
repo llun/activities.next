@@ -289,9 +289,10 @@ describe('HostedBlueskyAppPasswords', () => {
         })
         const copied = screen.getByRole('button', { name: 'Copied' })
         expect(copied.querySelector('svg')).not.toBeNull()
-        expect(screen.getAllByRole('status')[1]).toHaveTextContent(
-          'Username copied'
-        )
+        const status = screen.getAllByRole('status')[1]
+        expect(status).toHaveTextContent('Username copied')
+        // announced to screen readers only
+        expect(status).toHaveClass('sr-only')
         act(() => {
           vi.advanceTimersByTime(1999)
         })
@@ -319,6 +320,9 @@ describe('HostedBlueskyAppPasswords', () => {
       ).toBeInTheDocument()
       // a browser will not copy out of a password box, so it is shown first
       expect(field).toHaveAttribute('type', 'text')
+      expect(
+        screen.getByText('Selected — copy it with your keyboard')
+      ).not.toHaveClass('sr-only')
       await waitFor(() => expect(document.activeElement).toBe(field))
       expect(field.selectionStart).toBe(0)
       expect(field.selectionEnd).toBe(field.value.length)
