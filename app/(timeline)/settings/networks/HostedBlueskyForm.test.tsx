@@ -16,6 +16,7 @@ import {
   deleteHostedBlueskyAccount,
   finishHostedBlueskyMoveOut,
   getHostedBlueskyMoveOut,
+  getHostedBlueskyOAuthApps,
   sendHostedBlueskyMoveOutRepo,
   startHostedBlueskyMoveOut,
   updateHostedBlueskyAccount
@@ -39,7 +40,9 @@ vi.mock('@/lib/client', () => ({
   startHostedBlueskyMoveOut: vi.fn(),
   updateHostedBlueskyAccount: vi.fn(),
   createHostedBlueskyAppPassword: vi.fn(),
-  revokeHostedBlueskyAppPassword: vi.fn()
+  revokeHostedBlueskyAppPassword: vi.fn(),
+  getHostedBlueskyOAuthApps: vi.fn(),
+  signOutHostedBlueskyOAuthApp: vi.fn()
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 
@@ -83,6 +86,7 @@ const state = (
   movedTo: null,
   moveOut: null,
   clientSignIn: false,
+  oauth: false,
   ...overrides
 })
 
@@ -985,6 +989,37 @@ describe('HostedBlueskyForm', () => {
     expect(within(dialog).queryByText(/to confirm/)).not.toBeInTheDocument()
   })
 
+  describe('Signed-in apps', () => {
+    it('shows the row while the account is on and Bluesky sign-in is on', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([])
+      show(state({ repo: activeRepo, oauth: true }))
+      expect(screen.getByText('Signed-in apps')).toBeInTheDocument()
+      expect(
+        await screen.findByText('No apps signed in yet.')
+      ).toBeInTheDocument()
+    })
+
+    it('hides the row while Bluesky sign-in is off', () => {
+      show(state({ repo: activeRepo, oauth: false }))
+      expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()
+      expect(getHostedBlueskyOAuthApps).not.toHaveBeenCalled()
+    })
+
+    it('keeps the row while hosting is limited, so apps can still be signed out', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([])
+      show(state({ repo: activeRepo, oauth: true, available: false }))
+      expect(screen.getByText('Signed-in apps')).toBeInTheDocument()
+      expect(
+        await screen.findByText('No apps signed in yet.')
+      ).toBeInTheDocument()
+    })
+
+    it('hides the row once the account moved out', () => {
+      show(state({ repo: activeRepo, oauth: true, movedTo: 'bsky.social' }))
+      expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()
+    })
+  })
+
   describe('App passwords', () => {
     const appPasswords = [
       { name: 'Phone', privileged: false, createdAt: 1, lastUsedAt: null }
@@ -1032,7 +1067,8 @@ describe('HostedBlueskyForm', () => {
       vi.mocked(updateHostedBlueskyAccount).mockResolvedValue(
         state({
           repo: { ...activeRepo, status: 'deactivated' },
-          clientSignIn: true
+          clientSignIn: true,
+          oauth: false
         })
       )
       const { unmount } = showWith(

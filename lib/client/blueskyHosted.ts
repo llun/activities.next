@@ -9,7 +9,8 @@ import type {
   HostedBlueskyMoveOutPreferencesResult,
   HostedBlueskyMoveOutRepoResult,
   HostedBlueskyMoveOutStartResult,
-  HostedBlueskyMoveOutState
+  HostedBlueskyMoveOutState,
+  HostedBlueskyOAuthApp
 } from '@/lib/utils/blueskyHosted'
 
 const HOSTED_PATH = '/api/v1/bluesky/hosted'
@@ -171,3 +172,53 @@ export const revokeHostedBlueskyAppPassword = async (
       { name }
     )
   ).appPasswords
+
+const OAUTH_APPS_PATH = '/api/v1/bluesky/hosted/oauth/apps'
+
+/** The apps signed in to the hosted account with Bluesky sign-in. */
+export const getHostedBlueskyOAuthApps = async (): Promise<
+  HostedBlueskyOAuthApp[]
+> => {
+  const response = await fetch(OAUTH_APPS_PATH, {
+    method: 'GET',
+    headers: { Accept: 'application/json' }
+  })
+  if (!response.ok) {
+    await throwApiError(response, 'Unable to load signed-in apps.')
+  }
+  return (await response.json()).apps
+}
+
+/** Signs an app out on every device; it must ask again to sign in. */
+export const signOutHostedBlueskyOAuthApp = async (
+  clientId: string
+): Promise<void> => {
+  await send<unknown>(
+    OAUTH_APPS_PATH,
+    'DELETE',
+    'Unable to sign the app out.',
+    { clientId }
+  )
+}
+
+/**
+ * Answers a Bluesky sign-in request from the sign-in screen; the answer is the
+ * app's redirect URL to send the browser to. Allow names the account.
+ */
+export const answerHostedBlueskyOAuthRequest = async (
+  input:
+    | { requestUri: string; decision: 'allow'; did: string }
+    | { requestUri: string; decision: 'deny' }
+): Promise<string> =>
+  (
+    await send<{ redirect: string }>(
+      '/api/v1/bluesky/hosted/oauth/consent',
+      'POST',
+      'Unable to answer the sign-in request.',
+      {
+        request_uri: input.requestUri,
+        decision: input.decision,
+        ...(input.decision === 'allow' ? { did: input.did } : {})
+      }
+    )
+  ).redirect

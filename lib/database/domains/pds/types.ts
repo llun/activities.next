@@ -697,6 +697,13 @@ export interface PdsDatabase {
   createPdsOAuthSession(
     params: CreatePdsOAuthSessionParams
   ): Promise<PdsOAuthSession>
+  /**
+   * Creates the session only while the DID still approves the client for
+   * every scope in it; null otherwise (the app was signed out).
+   */
+  createApprovedPdsOAuthSession(
+    params: CreatePdsOAuthSessionParams
+  ): Promise<PdsOAuthSession | null>
   getPdsOAuthSession(params: { id: string }): Promise<PdsOAuthSession | null>
   getPdsOAuthSessionByRefreshTokenHash(params: {
     refreshTokenHash: string
@@ -717,5 +724,17 @@ export interface PdsDatabase {
     did: string
     clientId: string
     scope: string
+  }): Promise<void>
+  /** The DID's approved clients, newest approval first. */
+  listPdsOAuthAuthorizedClients(params: {
+    did: string
+  }): Promise<PdsOAuthAuthorizedClient[]>
+  /**
+   * Signs a client out of a DID: its sessions, its answered requests and its
+   * approval, in one transaction.
+   */
+  deletePdsOAuthAuthorizedClient(params: {
+    did: string
+    clientId: string
   }): Promise<void>
 }

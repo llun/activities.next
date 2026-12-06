@@ -2798,5 +2798,128 @@ describe('PDS database domain', () => {
         database.getPdsOAuthSession({ id: 'ses-refresh-lapsed' })
       ).resolves.toBeNull()
     })
+
+    it('signs one client out of one DID: sessions, answered requests and approval', async () => {
+      const OTHER_DID = 'did:plc:oauthsignoutother'
+      const OTHER_CLIENT = 'https://other.example/client-metadata.json'
+      await database.createPdsRepo({
+        did: OTHER_DID,
+        actorId: 'https://a.example/users/oauthsignoutother',
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:encrypted-oauth-other',
+        signingKeyDid: 'did:key:zQ3shOAuthSignOutOther'
+      })
+      const now = Date.now()
+      const session = (id: string, did: string, clientId: string) =>
+        database.createPdsOAuthSession({
+          id,
+          did,
+          domain: TEST_DOMAIN,
+          clientId,
+          clientAuth: { method: 'none' },
+          scope: 'atproto transition:generic',
+          dpopJkt: 'jkt',
+          refreshTokenHash: `${id}-refresh`,
+          refreshExpiresAt: now + 60_000,
+          expiresAt: now + 60_000
+        })
+      await session('ses-out-1', OAUTH_DID, CLIENT_ID)
+      await session('ses-out-2', OAUTH_DID, CLIENT_ID)
+      await session('ses-keep-client', OAUTH_DID, OTHER_CLIENT)
+      await session('ses-keep-did', OTHER_DID, CLIENT_ID)
+      await createRequest('req-out-answered', now + 300_000)
+      await database.authorizePdsOAuthRequest({
+        id: 'req-out-answered',
+        did: OAUTH_DID,
+        codeHash: 'req-out-answered-code',
+        codeExpiresAt: now + 60_000
+      })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: OAUTH_DID,
+        clientId: CLIENT_ID,
+        scope: 'atproto'
+      })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: OAUTH_DID,
+        clientId: OTHER_CLIENT,
+        scope: 'atproto'
+      })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: OTHER_DID,
+        clientId: CLIENT_ID,
+        scope: 'atproto'
+      })
+
+      await database.deletePdsOAuthAuthorizedClient({
+        did: OAUTH_DID,
+        clientId: CLIENT_ID
+      })
+
+      for (const id of ['ses-out-1', 'ses-out-2']) {
+        await expect(database.getPdsOAuthSession({ id })).resolves.toBeNull()
+      }
+      for (const id of ['ses-keep-client', 'ses-keep-did']) {
+        await expect(
+          database.getPdsOAuthSession({ id })
+        ).resolves.not.toBeNull()
+      }
+      await expect(
+        database.getPdsOAuthRequest({ id: 'req-out-answered' })
+      ).resolves.toBeNull()
+      await expect(
+        database.listPdsOAuthAuthorizedClients({ did: OAUTH_DID })
+      ).resolves.toEqual([
+        expect.objectContaining({ did: OAUTH_DID, clientId: OTHER_CLIENT })
+      ])
+      await expect(
+        database.listPdsOAuthAuthorizedClients({ did: OTHER_DID })
+      ).resolves.toEqual([
+        expect.objectContaining({ did: OTHER_DID, clientId: CLIENT_ID })
+      ])
+    })
+
+    it('creates a session only while the approval covers its scope', async () => {
+      const DID = 'did:plc:oauthapprovedsession'
+      const CLIENT = 'https://approved.example/client-metadata.json'
+      await database.createPdsRepo({
+        did: DID,
+        actorId: 'https://a.example/users/oauthapprovedsession',
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:encrypted-oauth-approved',
+        signingKeyDid: 'did:key:zQ3shOAuthApproved'
+      })
+      const now = Date.now()
+      const create = (id: string, scope: string) =>
+        database.createApprovedPdsOAuthSession({
+          id,
+          did: DID,
+          domain: TEST_DOMAIN,
+          clientId: CLIENT,
+          clientAuth: { method: 'none' },
+          scope,
+          dpopJkt: 'jkt',
+          refreshTokenHash: `${id}-refresh`,
+          refreshExpiresAt: now + 60_000,
+          expiresAt: now + 60_000
+        })
+
+      await expect(create('ses-unapproved', 'atproto')).resolves.toBeNull()
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: DID,
+        clientId: CLIENT,
+        scope: 'atproto'
+      })
+      await expect(
+        create('ses-wider', 'atproto transition:generic')
+      ).resolves.toBeNull()
+      await expect(create('ses-approved', 'atproto')).resolves.toMatchObject({
+        id: 'ses-approved',
+        did: DID,
+        clientId: CLIENT
+      })
+      for (const id of ['ses-unapproved', 'ses-wider']) {
+        await expect(database.getPdsOAuthSession({ id })).resolves.toBeNull()
+      }
+    })
   })
 })

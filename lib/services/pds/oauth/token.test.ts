@@ -146,6 +146,12 @@ describe('handlePdsOAuthToken', () => {
     })
     const requestId = parsePdsOAuthRequestUri(par.requestUri)!
     const code = `${requestId}.${crypto.randomBytes(16).toString('base64url')}`
+    // What consent does: record the approval, then issue the code.
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId,
+      scope: extra.scope ?? 'atproto'
+    })
     await database.authorizePdsOAuthRequest({
       id: requestId,
       did,
@@ -532,6 +538,11 @@ describe('handlePdsOAuthToken', () => {
     })
     const requestId = parsePdsOAuthRequestUri(par.requestUri)!
     const code = `${requestId}.${crypto.randomBytes(16).toString('base64url')}`
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId: CONFIDENTIAL_CLIENT,
+      scope: 'atproto'
+    })
     await database.authorizePdsOAuthRequest({
       id: requestId,
       did,
@@ -665,30 +676,29 @@ describe('handlePdsOAuthToken', () => {
     })
   })
 
-  it('merges the granted scopes into the authorized client', async () => {
-    const clientId = 'https://app.example/merge.json'
-    mockClientDocument(clientId)
+  it('makes no session when the approval no longer covers the code', async () => {
+    const { key, requestId, code } = await startFlow()
+    // The approval no longer covers what the code grants (as after Sign out
+    // and a narrower approval since): no session is made.
     await database.upsertPdsOAuthAuthorizedClient({
       did,
-      clientId,
-      scope: 'atproto transition:chat.bsky'
+      clientId: LOOPBACK_CLIENT,
+      scope: 'transition:generic'
     })
-    const { key, code } = await startFlow({
-      clientId,
-      extra: {
-        redirect_uri: WEB_REDIRECT_URI,
-        scope: 'atproto transition:generic'
-      }
+    await expect(exchange({ key, code })).rejects.toMatchObject({
+      error: 'invalid_grant'
     })
-    await exchange({ key, code, clientId, redirectUri: WEB_REDIRECT_URI })
-    const authorized = await database.getPdsOAuthAuthorizedClient({
+    expect(await database.getPdsOAuthSession({ id: requestId })).toBeNull()
+  })
+
+  it('refuses the code when Sign out ran before the exchange', async () => {
+    const { key, code } = await startFlow()
+    await database.deletePdsOAuthAuthorizedClient({
       did,
-      clientId
+      clientId: LOOPBACK_CLIENT
     })
-    expect(authorized?.scope.split(' ').sort()).toEqual([
-      'atproto',
-      'transition:chat.bsky',
-      'transition:generic'
-    ])
+    await expect(exchange({ key, code })).rejects.toMatchObject({
+      error: 'invalid_grant'
+    })
   })
 })

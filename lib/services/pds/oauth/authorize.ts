@@ -6,9 +6,9 @@ import { parsePdsOAuthRequestUri } from './par'
 /**
  * Resolves the authorize request to the consent page on the served domain:
  * `client_id` and `request_uri` must name a live stored request of that client
- * on this PDS domain. Answers the URL to redirect to (the page arrives in a
- * later PR). A bad request is a plain 400: without a stored request there is
- * no validated redirect URI to send an error back to.
+ * on this PDS domain. Answers the URL of the sign-in page to redirect to. A bad
+ * request is a plain 400: without a stored request there is no validated
+ * redirect URI to send an error back to.
  */
 export const handlePdsOAuthAuthorize = async ({
   database,

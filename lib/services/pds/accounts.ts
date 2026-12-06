@@ -81,6 +81,7 @@ import {
   revokeMoveOutTokens
 } from './moveSession'
 import { getMovedToHost } from './moved'
+import { isPdsOAuthEnabled } from './oauth/gate'
 import {
   PLC_DIRECTORY_TIMEOUT_MS,
   PlcDirectoryError,
@@ -589,6 +590,10 @@ export const getHostedBlueskyAccountState = async ({
     liveRepo && !movedTo
       ? await isPdsClientSignInEnabled(database, liveRepo.domain)
       : false
+  const oauth =
+    liveRepo && !movedTo
+      ? await isPdsOAuthEnabled(database, liveRepo.domain)
+      : false
   let moveOut: HostedBlueskyMoveOutSummary | null = null
   if (liveRepo) {
     const stored = await readStoredBlueskySession(database, liveRepo.did)
@@ -615,7 +620,8 @@ export const getHostedBlueskyAccountState = async ({
       customHandleAllowed: false,
       movedTo,
       moveOut,
-      clientSignIn
+      clientSignIn,
+      oauth
     }
   }
 
@@ -634,7 +640,8 @@ export const getHostedBlueskyAccountState = async ({
     customHandleAllowed: Boolean(liveRepo && !movedTo),
     movedTo,
     moveOut,
-    clientSignIn
+    clientSignIn,
+    oauth
   }
 }
 

@@ -101,7 +101,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view).toEqual({
         client: {
@@ -132,7 +133,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.autoApprove).toBe(true)
 
@@ -144,7 +146,8 @@ describe('atproto OAuth consent', () => {
       const next = await getPdsOAuthConsentRequest({
         database: narrower,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(next.autoApprove).toBe(false)
     })
@@ -158,7 +161,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.accounts).toEqual([])
     })
@@ -171,7 +175,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.accounts).toEqual([])
     })
@@ -196,7 +201,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.autoApprove).toBe(false)
     })
@@ -207,7 +213,12 @@ describe('atproto OAuth consent', () => {
       )
       const database = createDatabase()
       await expect(
-        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+        getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN
+        })
       ).rejects.toThrow('database unavailable')
     })
 
@@ -230,33 +241,92 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.autoApprove).toBe(false)
     })
 
-    it('never auto-approves when the request asks for prompt=consent', async () => {
-      const database = createDatabase({
-        getPdsOAuthRequest: vi.fn().mockResolvedValue(
-          request({
-            parameters: {
-              redirect_uri: REDIRECT_URI,
-              scope: 'atproto transition:generic',
-              state: 'state-1',
-              prompt: 'consent'
-            }
-          })
-        ),
-        getPdsOAuthAuthorizedClient: vi
-          .fn()
-          .mockResolvedValue({ scope: 'atproto transition:generic' })
-      })
+    it.each([
+      'consent',
+      'login',
+      'select_account',
+      'none consent',
+      'login  none'
+    ])(
+      'never auto-approves when the request asks for prompt=%s',
+      async (prompt) => {
+        const database = createDatabase({
+          getPdsOAuthRequest: vi.fn().mockResolvedValue(
+            request({
+              parameters: {
+                redirect_uri: REDIRECT_URI,
+                scope: 'atproto transition:generic',
+                state: 'state-1',
+                prompt
+              }
+            })
+          ),
+          getPdsOAuthAuthorizedClient: vi
+            .fn()
+            .mockResolvedValue({ scope: 'atproto transition:generic' })
+        })
+        const view = await getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN
+        })
+        expect(view.autoApprove).toBe(false)
+      }
+    )
+
+    it('refuses a request opened on another served domain', async () => {
+      const database = createDatabase()
+      await expect(
+        getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: 'other.example'
+        })
+      ).rejects.toMatchObject({ statusCode: 404 })
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: 'other.example',
+          did: 'did:plc:alice',
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 404 })
+      expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+      expect(database.upsertPdsOAuthAuthorizedClient).not.toHaveBeenCalled()
+    })
+
+    it('matches the served domain whatever its case', async () => {
       const view = await getPdsOAuthConsentRequest({
-        database,
+        database: createDatabase(),
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: 'Social.Example'
       })
-      expect(view.autoApprove).toBe(false)
+      expect(view.accounts).toHaveLength(1)
+    })
+
+    it('shows a hidden-character or blank client_name safely', async () => {
+      vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
+        clientId: CLIENT_ID,
+        metadata: { client_id: CLIENT_ID, client_name: '\u202e\u200b ' }
+      } as never)
+      const view = await getPdsOAuthConsentRequest({
+        database: createDatabase(),
+        actor,
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
+      })
+      expect(view.client.name).toBe('app.example')
     })
 
     it('restricts the accounts to a matching login_hint', async () => {
@@ -275,7 +345,8 @@ describe('atproto OAuth consent', () => {
       const view = await getPdsOAuthConsentRequest({
         database,
         actor,
-        requestUri: REQUEST_URI
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
       })
       expect(view.accounts.map((account) => account.did)).toEqual([
         'did:plc:alice'
@@ -289,7 +360,12 @@ describe('atproto OAuth consent', () => {
           .mockResolvedValue(request({ expiresAt: Date.now() - 1 }))
       })
       await expect(
-        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+        getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN
+        })
       ).rejects.toMatchObject({ statusCode: 404 })
     })
 
@@ -300,7 +376,12 @@ describe('atproto OAuth consent', () => {
           .mockResolvedValue(request({ did: 'did:plc:alice' }))
       })
       await expect(
-        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+        getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN
+        })
       ).rejects.toMatchObject({ statusCode: 409 })
     })
 
@@ -308,7 +389,12 @@ describe('atproto OAuth consent', () => {
       vi.mocked(isPdsOAuthEnabled).mockResolvedValue(false)
       const database = createDatabase()
       await expect(
-        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+        getPdsOAuthConsentRequest({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN
+        })
       ).rejects.toMatchObject({ statusCode: 403 })
     })
   })
@@ -320,6 +406,7 @@ describe('atproto OAuth consent', () => {
         database,
         actor,
         requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
         did: 'did:plc:alice',
         decision: 'allow'
       })
@@ -348,6 +435,7 @@ describe('atproto OAuth consent', () => {
         database,
         actor,
         requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
         did: 'did:plc:alice',
         decision: 'allow'
       })
@@ -364,6 +452,7 @@ describe('atproto OAuth consent', () => {
         database,
         actor,
         requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
         did: 'did:plc:alice',
         decision: 'deny'
       })
@@ -377,6 +466,44 @@ describe('atproto OAuth consent', () => {
       expect(database.deletePdsOAuthRequest).toHaveBeenCalledWith({
         id: 'req-1'
       })
+    })
+
+    it('lets an actor with no hosted account deny with no DID', async () => {
+      vi.mocked(getHostedSessionPrincipal).mockResolvedValue(null as never)
+      const database = createDatabase({
+        getPdsRepo: vi.fn().mockResolvedValue(null)
+      })
+      const result = await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
+        did: null,
+        decision: 'deny'
+      })
+      const url = new URL(result.redirect)
+      expect(url.searchParams.get('error')).toBe('access_denied')
+      expect(url.searchParams.get('code')).toBeNull()
+      expect(database.deletePdsOAuthRequest).toHaveBeenCalledWith({
+        id: 'req-1'
+      })
+      expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+    })
+
+    it('refuses an allow with no DID', async () => {
+      const database = createDatabase()
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          servedDomain: DOMAIN,
+          did: null,
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 403 })
+      expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+      expect(database.upsertPdsOAuthAuthorizedClient).not.toHaveBeenCalled()
     })
 
     it('puts the answer in the fragment for response_mode=fragment', async () => {
@@ -396,6 +523,7 @@ describe('atproto OAuth consent', () => {
         database,
         actor,
         requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
         did: 'did:plc:alice',
         decision: 'allow'
       })
@@ -413,6 +541,7 @@ describe('atproto OAuth consent', () => {
           database,
           actor,
           requestUri: REQUEST_URI,
+          servedDomain: DOMAIN,
           did: 'did:plc:mallory',
           decision: 'allow'
         })
@@ -431,6 +560,7 @@ describe('atproto OAuth consent', () => {
           database,
           actor,
           requestUri: REQUEST_URI,
+          servedDomain: DOMAIN,
           did: 'did:plc:alice',
           decision: 'allow'
         })
@@ -448,6 +578,7 @@ describe('atproto OAuth consent', () => {
           database,
           actor,
           requestUri: REQUEST_URI,
+          servedDomain: DOMAIN,
           did: 'did:plc:alice',
           decision: 'allow'
         })
@@ -462,6 +593,7 @@ describe('atproto OAuth consent', () => {
           database,
           actor,
           requestUri: REQUEST_URI,
+          servedDomain: DOMAIN,
           did: 'did:plc:alice',
           decision: 'allow'
         })

@@ -39,6 +39,7 @@ import type {
 } from '@/lib/utils/blueskyHosted'
 
 import { HostedBlueskyAppPasswords } from './HostedBlueskyAppPasswords'
+import { HostedBlueskySignedInApps } from './HostedBlueskySignedInApps'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
@@ -734,6 +735,10 @@ export const HostedBlueskyForm = ({
                 </div>
               )}
             </FormRow>
+          ) : null}
+          {/* Sign out only takes access away, so it stays while limited. */}
+          {active && !moved && state.oauth ? (
+            <HostedBlueskySignedInApps />
           ) : null}
           <FormRow label="Account">
             <div className="flex flex-wrap items-center gap-2">

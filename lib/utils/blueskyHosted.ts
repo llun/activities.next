@@ -50,6 +50,9 @@ export interface HostedBlueskyAccountState {
   // Whether the domain's "Sign in from Bluesky apps" switch is on, so the
   // card offers app passwords.
   clientSignIn: boolean
+  // Whether Bluesky sign-in (atproto OAuth) is on for the repo's domain, so
+  // the card lists signed-in apps.
+  oauth: boolean
 }
 
 // One app password as Settings › Other networks lists it; the password itself
@@ -59,6 +62,15 @@ export interface HostedBlueskyAppPassword {
   privileged: boolean
   createdAt: number
   lastUsedAt: number | null
+}
+
+// One app signed in with Bluesky sign-in, as Settings › Other networks lists
+// it: `name` comes from the app's own metadata (its address when that fails).
+export interface HostedBlueskyOAuthApp {
+  clientId: string
+  name: string
+  host: string
+  allowedAt: number
 }
 
 // `POST /api/v1/bluesky/hosted/app-passwords`: the new password, shown once,

@@ -12,27 +12,37 @@ export const dynamic = 'force-dynamic'
 
 const METHODS: HttpMethod[] = ['POST']
 
-const ConsentBody = z.object({
-  request_uri: z.string().min(1),
-  did: z.string().min(1),
-  decision: z.enum(['allow', 'deny'])
-})
+// Allow names the account; deny may come from someone with no account here.
+const ConsentBody = z.discriminatedUnion('decision', [
+  z.object({
+    request_uri: z.string().min(1),
+    did: z.string().min(1),
+    decision: z.literal('allow')
+  }),
+  z.object({
+    request_uri: z.string().min(1),
+    decision: z.literal('deny')
+  })
+])
 
 export const POST = traceApiRoute(
   'submitHostedBlueskyOAuthConsent',
-  withPdsOAuthConsentRoute(async (req: NextRequest, { actor, database }) => {
-    const parsed = ConsentBody.safeParse(await req.json().catch(() => null))
-    if (!parsed.success) return apiCorsError(req, METHODS, 400)
-    const response = await hostedBlueskyRouteResponse(req, METHODS, () =>
-      submitPdsOAuthConsent({
-        database,
-        actor,
-        requestUri: parsed.data.request_uri,
-        did: parsed.data.did,
-        decision: parsed.data.decision
-      })
-    )
-    response.headers.set('Cache-Control', 'no-store')
-    return response
-  })
+  withPdsOAuthConsentRoute(
+    async (req: NextRequest, { actor, database, servedDomain }) => {
+      const parsed = ConsentBody.safeParse(await req.json().catch(() => null))
+      if (!parsed.success) return apiCorsError(req, METHODS, 400)
+      const response = await hostedBlueskyRouteResponse(req, METHODS, () =>
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: parsed.data.request_uri,
+          did: parsed.data.decision === 'allow' ? parsed.data.did : null,
+          decision: parsed.data.decision,
+          servedDomain
+        })
+      )
+      response.headers.set('Cache-Control', 'no-store')
+      return response
+    }
+  )
 )

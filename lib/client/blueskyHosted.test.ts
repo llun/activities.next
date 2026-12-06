@@ -1,14 +1,17 @@
 import fetchMock from 'jest-fetch-mock'
 
 import {
+  answerHostedBlueskyOAuthRequest,
   cancelHostedBlueskyMoveOut,
   copyHostedBlueskyMoveOutBlobs,
   createHostedBlueskyAppPassword,
   finishHostedBlueskyMoveOut,
   getHostedBlueskyAppPasswords,
   getHostedBlueskyMoveOut,
+  getHostedBlueskyOAuthApps,
   revokeHostedBlueskyAppPassword,
   sendHostedBlueskyMoveOutRepo,
+  signOutHostedBlueskyOAuthApp,
   startHostedBlueskyMoveOut
 } from './blueskyHosted'
 
@@ -157,5 +160,83 @@ describe('hosted Bluesky app passwords', () => {
     await expect(
       createHostedBlueskyAppPassword({ name: 'Phone', privileged: false })
     ).rejects.toThrow('Current password is incorrect')
+  })
+})
+
+describe('hosted Bluesky signed-in apps', () => {
+  const PATH = '/api/v1/bluesky/hosted/oauth/apps'
+  const apps = [
+    {
+      clientId: 'https://a.example/c.json',
+      name: 'A',
+      host: 'a.example',
+      allowedAt: 1
+    }
+  ]
+
+  beforeEach(() => {
+    fetchMock.resetMocks()
+    fetchMock.doMock()
+  })
+  afterEach(() => {
+    fetchMock.dontMock()
+  })
+
+  it('lists and signs out through the apps route', async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ apps }))
+    await expect(getHostedBlueskyOAuthApps()).resolves.toEqual(apps)
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    })
+
+    fetchMock.mockResponseOnce(JSON.stringify({}))
+    await expect(
+      signOutHostedBlueskyOAuthApp('https://a.example/c.json')
+    ).resolves.toBeUndefined()
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientId: 'https://a.example/c.json' })
+    })
+  })
+
+  it('posts allow with the did and deny without one', async () => {
+    const CONSENT = '/api/v1/bluesky/hosted/oauth/consent'
+    fetchMock.mockResponseOnce(JSON.stringify({ redirect: 'https://app/cb' }))
+    await expect(
+      answerHostedBlueskyOAuthRequest({
+        requestUri: 'urn:r',
+        decision: 'allow',
+        did: 'did:plc:a'
+      })
+    ).resolves.toBe('https://app/cb')
+    expect(fetchMock).toHaveBeenLastCalledWith(CONSENT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        request_uri: 'urn:r',
+        decision: 'allow',
+        did: 'did:plc:a'
+      })
+    })
+
+    fetchMock.mockResponseOnce(JSON.stringify({ redirect: 'https://app/cb' }))
+    await answerHostedBlueskyOAuthRequest({
+      requestUri: 'urn:r',
+      decision: 'deny'
+    })
+    expect(fetchMock).toHaveBeenLastCalledWith(CONSENT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_uri: 'urn:r', decision: 'deny' })
+    })
+  })
+
+  it('surfaces the server’s refusal', async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ error: 'Nope' }), {
+      status: 403
+    })
+    await expect(getHostedBlueskyOAuthApps()).rejects.toThrow()
   })
 })
