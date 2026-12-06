@@ -4,6 +4,7 @@ import { getServedAuthority } from '@/lib/utils/host'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
+  BLUESKY_APPVIEW_SERVICE,
   createBlueskyLock,
   deleteStoredBlueskySession,
   getBlueskyOAuthClient,
@@ -179,6 +180,15 @@ const createOAuthSend = (database: Database, actor: Actor, did: string) => {
     body,
     contentType
   }: XrpcRequest): Promise<XrpcResponse> => {
+    // app.bsky reads are served by Bluesky's AppView, which the PDS forwards
+    // to only when the request names it.
+    const headers: Record<string, string> = {}
+    if (path.startsWith('/xrpc/app.bsky.')) {
+      headers['atproto-proxy'] = BLUESKY_APPVIEW_SERVICE
+    }
+    if (body !== undefined) {
+      headers['Content-Type'] = contentType ?? 'application/json'
+    }
     let response: Response
     try {
       // fetchHandler handles DPoP, nonce retries and refresh under the lock.
@@ -188,10 +198,10 @@ const createOAuthSend = (database: Database, actor: Actor, did: string) => {
         ...(body !== undefined
           ? {
               // A fresh view, so the DOM's BodyInit accepts the bytes.
-              body: body instanceof Uint8Array ? new Uint8Array(body) : body,
-              headers: { 'Content-Type': contentType ?? 'application/json' }
+              body: body instanceof Uint8Array ? new Uint8Array(body) : body
             }
-          : {})
+          : {}),
+        ...(Object.keys(headers).length > 0 ? { headers } : {})
       })
     } catch (error) {
       // Loaded here, not at the top: `@atproto/*` is ESM-only and this module

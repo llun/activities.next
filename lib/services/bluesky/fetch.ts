@@ -1,7 +1,20 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 // Statuses whose Response must have a null body.
 const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304])
+
+// A revoke runs inside `withBlueskyFetchSignal`: the atproto client's
+// `server.request` takes no signal, so the deadline reaches the network
+// through this store instead.
+const signalStore = new AsyncLocalStorage<AbortSignal>()
+
+/** Runs `fn` with `signal` aborting every blueskyFetch call it makes. */
+export const withBlueskyFetchSignal = <T>(
+  signal: AbortSignal,
+  fn: () => Promise<T>
+): Promise<T> => signalStore.run(signal, fn)
 
 // A WHATWG `fetch` for the atproto libraries (OAuth, DID and handle
 // resolution, PDS calls) that sends every request through `safeRemoteFetch`:
@@ -22,6 +35,7 @@ export const blueskyFetch = async (
     method === 'GET' || method === 'HEAD'
       ? undefined
       : new Uint8Array(await request.arrayBuffer())
+  const stored = signalStore.getStore()
   const result = await safeRemoteFetch({
     url: request.url,
     method: method as 'GET',
@@ -29,7 +43,7 @@ export const blueskyFetch = async (
     ...(body !== undefined ? { bodyBytes: body } : {}),
     maxRedirects: request.redirect === 'follow' ? undefined : 0,
     allowCrossHostRedirects: false,
-    signal: request.signal
+    signal: stored ? AbortSignal.any([stored, request.signal]) : request.signal
   })
   const headers = new Headers()
   for (const [name, value] of Object.entries(result.headers)) {

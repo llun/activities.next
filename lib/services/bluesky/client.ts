@@ -13,9 +13,74 @@ import { decrypt, encrypt } from '@/lib/utils/crypto'
 
 import { blueskyFetch } from './fetch'
 
-// `transition:generic` covers the posts, likes, reposts and follows the later
-// client steps write; every PDS with OAuth accepts it.
-export const BLUESKY_OAUTH_SCOPE = 'atproto transition:generic'
+// The AppView every app.bsky read goes through: the user's PDS forwards the
+// call to Bluesky's AppView, which is why each rpc scope names it as audience.
+export const BLUESKY_APPVIEW_SERVICE = 'did:web:api.bsky.app#bsky_appview'
+
+// The collections this server writes (create) and removes (delete).
+const BLUESKY_REPO_COLLECTIONS = [
+  'app.bsky.feed.post',
+  'app.bsky.feed.like',
+  'app.bsky.feed.repost',
+  'app.bsky.graph.follow'
+]
+// The image types a post or profile uploads.
+const BLUESKY_BLOB_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+// The app.bsky reads this server makes, all through Bluesky's AppView.
+const BLUESKY_APPVIEW_RPC = [
+  'app.bsky.actor.getPreferences',
+  'app.bsky.actor.getProfile',
+  'app.bsky.feed.getPosts',
+  'app.bsky.feed.getTimeline',
+  'app.bsky.notification.listNotifications',
+  'app.bsky.notification.updateSeen'
+]
+
+// `#` separates a permission from its parameters, so the service DID's own
+// `#` is percent-encoded inside the scope string.
+const BLUESKY_APPVIEW_AUD = BLUESKY_APPVIEW_SERVICE.replace('#', '%23')
+
+// Exactly what this server uses: the atproto base, create/delete on the
+// collections it writes, the image types it uploads, and the AppView reads.
+// An app.bsky call goes through the user's PDS to Bluesky's AppView, so each
+// rpc scope names that AppView as its audience.
+export const BLUESKY_OAUTH_SCOPE = [
+  'atproto',
+  ...BLUESKY_REPO_COLLECTIONS.map(
+    (collection) => `repo:${collection}?action=create&action=delete`
+  ),
+  ...BLUESKY_BLOB_TYPES.map((type) => `blob:${type}`),
+  ...BLUESKY_APPVIEW_RPC.map((nsid) => `rpc:${nsid}?aud=${BLUESKY_APPVIEW_AUD}`)
+].join(' ')
+
+// What sign-in asked for before the narrow scopes: full repo write and any
+// RPC. A PDS that does not know the granular scopes still accepts this.
+export const BLUESKY_LEGACY_OAUTH_SCOPE = 'atproto transition:generic'
+
+// The client metadata lists both sets: a grant made before the narrow scopes
+// refreshes against this same metadata, and an older PDS falls back to the
+// legacy scope at sign-in.
+export const BLUESKY_CLIENT_SCOPE = [
+  ...new Set([
+    ...BLUESKY_OAUTH_SCOPE.split(' '),
+    ...BLUESKY_LEGACY_OAUTH_SCOPE.split(' ')
+  ])
+].join(' ')
+
+/**
+ * What a grant covers: the narrow set this server asks for, full access
+ * (`transition:generic`), or neither (refuse it).
+ */
+export const describeBlueskyGrant = (
+  scope: string | undefined
+): 'narrow' | 'full' | 'insufficient' => {
+  const granted = new Set((scope ?? '').split(/\s+/).filter(Boolean))
+  if (!granted.has('atproto')) return 'insufficient'
+  if (granted.has('transition:generic')) return 'full'
+  return BLUESKY_OAUTH_SCOPE.split(' ').every((token) => granted.has(token))
+    ? 'narrow'
+    : 'insufficient'
+}
 
 const STATE_TTL_MS = 60 * 60 * 1000
 // Longer than the slowest refresh chain (identity, token call, nonce retry),
@@ -172,7 +237,7 @@ const buildClient = async (
       client_name: config.serviceName || config.host,
       client_uri: buildBaseURL(domain),
       redirect_uris: [redirectUri as `https://${string}`],
-      scope: BLUESKY_OAUTH_SCOPE,
+      scope: BLUESKY_CLIENT_SCOPE,
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       application_type: 'web',

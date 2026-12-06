@@ -998,6 +998,7 @@ describe('StatusReplyBox on-device drafts', () => {
       authType: 'oauth',
       domainHandle: false,
       sessionActive: true,
+      fullAccess: false,
       lastSyncedAt: null,
       syncError: null,
       crosspostByDefault: true

@@ -45,6 +45,7 @@ const account: BlueskyLinkedAccount = {
   authType: 'oauth',
   domainHandle: true,
   sessionActive: true,
+  fullAccess: false,
   lastSyncedAt: null,
   syncError: null,
   crosspostByDefault: true
@@ -363,6 +364,43 @@ describe('BlueskyAccountForm', () => {
         'This Bluesky account is already linked to another profile on this server.'
       )
     ).toBeInTheDocument()
+  })
+
+  it('shows the insufficient-scope message from the callback', () => {
+    show(unlinkedState, 'insufficient_scope')
+    expect(
+      screen.getByText(
+        'Bluesky didn’t grant the access this server needs. Try again and allow it, or use an app password.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('offers to sign in again on a full-access OAuth link', async () => {
+    vi.mocked(startBlueskySignIn).mockResolvedValue(
+      'https://bsky.social/oauth/authorize?request=abc'
+    )
+    show(linkedState({ fullAccess: true }))
+    expect(
+      screen.getByText(
+        'This link has full access to your Bluesky account. Sign in again to give this server only what it uses.'
+      )
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    await waitFor(() =>
+      expect(startBlueskySignIn).toHaveBeenCalledWith('alice.example.com')
+    )
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(
+        'https://bsky.social/oauth/authorize?request=abc'
+      )
+    )
+  })
+
+  it('does not show the full-access note on a narrow or app-password link', () => {
+    show(linkedState({ fullAccess: false }))
+    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
+    show(linkedState({ authType: 'app_password', fullAccess: true }))
+    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
   })
 
   describe('Post to Bluesky by default', () => {

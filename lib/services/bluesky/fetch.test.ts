@@ -1,6 +1,6 @@
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
-import { blueskyFetch } from './fetch'
+import { blueskyFetch, withBlueskyFetchSignal } from './fetch'
 
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
 
@@ -114,5 +114,40 @@ describe('blueskyFetch', () => {
     await expect(blueskyFetch('https://10.0.0.1/')).rejects.toThrow(
       'private address'
     )
+  })
+
+  it('aborts a call made inside withBlueskyFetchSignal', async () => {
+    vi.mocked(safeRemoteFetch).mockResolvedValue({
+      body: '{}',
+      bodyTruncated: false,
+      headers: {},
+      statusCode: 200,
+      url: 'https://pds.example.net/xrpc/x'
+    })
+    const controller = new AbortController()
+
+    const call = withBlueskyFetchSignal(controller.signal, () =>
+      blueskyFetch('https://pds.example.net/xrpc/x')
+    )
+    controller.abort()
+    await call
+
+    const sent = vi.mocked(safeRemoteFetch).mock.calls[0][0]
+    expect(sent.signal?.aborted).toBe(true)
+  })
+
+  it('leaves a call outside the runner on its own signal', async () => {
+    vi.mocked(safeRemoteFetch).mockResolvedValue({
+      body: '{}',
+      bodyTruncated: false,
+      headers: {},
+      statusCode: 200,
+      url: 'https://pds.example.net/xrpc/x'
+    })
+
+    await blueskyFetch('https://pds.example.net/xrpc/x')
+
+    const sent = vi.mocked(safeRemoteFetch).mock.calls[0][0]
+    expect(sent.signal?.aborted).toBe(false)
   })
 })

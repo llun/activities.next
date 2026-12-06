@@ -125,6 +125,7 @@ describe('PostMenu for Bluesky posts', () => {
         authType: 'oauth',
         domainHandle: false,
         sessionActive: true,
+        fullAccess: false,
         lastSyncedAt: null,
         syncError: null,
         crosspostByDefault: true
@@ -184,6 +185,7 @@ describe('PostMenu for Bluesky posts', () => {
       authType: 'oauth',
       domainHandle: false,
       sessionActive: true,
+      fullAccess: false,
       lastSyncedAt: null,
       syncError: null,
       crosspostByDefault: true

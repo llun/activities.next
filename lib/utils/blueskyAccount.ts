@@ -13,6 +13,9 @@ export interface BlueskyLinkedAccount {
   // False once the PDS refused the stored session: link again to fix it.
   // Always true for a hosted account, which has no session.
   sessionActive: boolean
+  // An OAuth link whose grant is full access (`transition:generic`), made
+  // before this server asked only for what it uses. Sign in again to narrow it.
+  fullAccess: boolean
   // ISO time of the last Home sync that finished; null before the first.
   lastSyncedAt: string | null
   // Why the latest Home sync failed; null once one succeeds.

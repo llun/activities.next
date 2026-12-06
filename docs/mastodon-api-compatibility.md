@@ -1297,8 +1297,27 @@ Settings → Other networks also links a profile to a Bluesky account on any PDS
 sharing. The code is in `lib/services/bluesky/`:
 
 - **Bluesky sign-in (atproto OAuth).** The server is a confidential client
-  (`private_key_jwt`, DPoP, PAR, scope `atproto transition:generic`) through
-  `@atproto/oauth-client-node`. Its client metadata is
+  (`private_key_jwt`, DPoP, PAR) through `@atproto/oauth-client-node`. Sign-in
+  asks only for what this server uses: `atproto`, create and delete on
+  `app.bsky.feed.post`, `app.bsky.feed.like`, `app.bsky.feed.repost` and
+  `app.bsky.graph.follow`, blob uploads of `image/jpeg`, `image/png` and
+  `image/webp`, and the `app.bsky` reads it makes (`actor.getPreferences`,
+  `actor.getProfile`, `feed.getPosts`, `feed.getTimeline`,
+  `notification.listNotifications`, `notification.updateSeen`), each scoped to
+  Bluesky's AppView (`aud=did:web:api.bsky.app%23bsky_appview`). A PDS that
+  refuses the granular scopes (`invalid_scope`) is asked once more for
+  `atproto transition:generic`, the full-access scope sign-in used before; the
+  client metadata lists both sets, so a grant made earlier keeps refreshing.
+  Every `app.bsky` call carries the `atproto-proxy` header naming that AppView,
+  because the user's PDS forwards it there; `com.atproto` calls do not. A
+  callback whose grant covers neither set is refused and its tokens revoked;
+  if it was signing in again to a linked account, the link keeps its
+  app-password session if that is what it had, and otherwise shows as ended
+  until the next sign-in (the OAuth client revokes the earlier grant as the
+  new one arrives).
+  An OAuth link whose grant is full access shows a note in Settings with a
+  Sign in again button that starts the same sign-in, narrowing the grant.
+  Its client metadata is
   `GET /api/v1/bluesky/client-metadata.json` (that URL is the `client_id`),
   its public keys `GET /api/v1/bluesky/jwks.json`, and the authorization server
   returns to `GET /api/v1/bluesky/callback`, which needs the signed-in actor
@@ -1336,7 +1355,12 @@ sharing. The code is in `lib/services/bluesky/`:
   When the PDS refuses the session the account shows "Bluesky ended this
   session" until it is linked again. Unlinking (and deleting the actor), or
   linking another DID, removes the link, the stored session and the follows,
-  likes and reposts kept for it (their records live in the old DID's repository); unlinking also ends this server's session at Bluesky first (the OAuth grant is revoked, or the app-password session deleted), best-effort, so a slow or failing revoke never blocks it. The Bluesky
+  likes and reposts kept for it (their records live in the old DID's repository).
+  A grant this server stops using is revoked at Bluesky, best-effort and
+  stopping at a five-second deadline so it never blocks the action: on unlink,
+  on profile deletion, when the link moves to another account, when signing in
+  again replaces the old grant, and when a sign-in is refused. Unlinking
+  revokes the OAuth grant or deletes the app-password session; the Bluesky
   account itself is untouched. Starting sign-in, linking with an
   app password and checking the handle share one rate-limit window per actor,
   since each reaches other servers and an app-password try is a guess against

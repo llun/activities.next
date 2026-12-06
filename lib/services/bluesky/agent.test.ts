@@ -10,6 +10,7 @@ import {
   loadHostedAgent
 } from '@/lib/services/bluesky/agent'
 import {
+  BLUESKY_APPVIEW_SERVICE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -393,7 +394,28 @@ describe('getBlueskyAgent', () => {
       expect(restore).toHaveBeenCalledWith(DID)
       expect(fetchHandler).toHaveBeenCalledWith(
         '/xrpc/app.bsky.feed.getTimeline?limit=10',
-        { method: 'GET' }
+        {
+          method: 'GET',
+          headers: { 'atproto-proxy': BLUESKY_APPVIEW_SERVICE }
+        }
+      )
+    })
+
+    it('does not send the AppView proxy header on com.atproto calls', async () => {
+      fetchHandler.mockResolvedValue(
+        new Response(JSON.stringify({ uri: 'at://x' }), { status: 200 })
+      )
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.post('com.atproto.repo.createRecord', { repo: DID })
+
+      expect(fetchHandler).toHaveBeenCalledWith(
+        '/xrpc/com.atproto.repo.createRecord',
+        {
+          method: 'POST',
+          body: JSON.stringify({ repo: DID }),
+          headers: { 'Content-Type': 'application/json' }
+        }
       )
     })
 

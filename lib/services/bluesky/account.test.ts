@@ -1,4 +1,8 @@
-import { JoseKey, type Jwk } from '@atproto/oauth-client-node'
+import {
+  JoseKey,
+  type Jwk,
+  OAuthResponseError
+} from '@atproto/oauth-client-node'
 import { resolveTxt } from 'node:dns/promises'
 
 import { getConfig } from '@/lib/config'
@@ -15,6 +19,8 @@ import {
   updateBlueskyCrosspostDefault
 } from '@/lib/services/bluesky/account'
 import {
+  BLUESKY_LEGACY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -33,8 +39,8 @@ vi.mock('@/lib/utils/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }))
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
-vi.mock('@/lib/services/bluesky/client', () => ({
-  BLUESKY_OAUTH_SCOPE: 'atproto transition:generic',
+vi.mock('@/lib/services/bluesky/client', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getBlueskyOAuthClient: vi.fn(),
   readStoredBlueskySession: vi.fn(),
   writeStoredBlueskySession: vi.fn()
@@ -96,6 +102,7 @@ describe('Bluesky account service', () => {
   beforeEach(() => {
     publish.mockResolvedValue(undefined)
     vi.mocked(getQueue).mockReturnValue({ publish } as never)
+    vi.mocked(readStoredBlueskySession).mockReset().mockResolvedValue(null)
     vi.mocked(getConfig).mockReturnValue({
       host: 'social.example',
       bluesky: { oauthPrivateKeys: [] }
@@ -353,9 +360,122 @@ describe('Bluesky account service', () => {
       ).rejects.toMatchObject({ status: 409 })
       expect(writeStoredBlueskySession).toHaveBeenCalledTimes(1)
     })
+
+    it('revokes the previous account’s grant when linking another DID', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: 'did:plc:old',
+        handle: 'old.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      const request = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({
+          serverFactory: {
+            fromIssuer: vi.fn().mockResolvedValue({ request })
+          }
+        }) as never
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: {
+          dpopJwk: (await JoseKey.generate(['ES256'])).privateJwk,
+          authMethod: { method: 'private_key_jwt', kid: 'k1' },
+          tokenSet: {
+            iss: 'https://bsky.social',
+            sub: 'did:plc:old',
+            aud: PDS,
+            scope: BLUESKY_OAUTH_SCOPE,
+            token_type: 'DPoP',
+            access_token: 'old-access',
+            refresh_token: 'old-refresh'
+          }
+        }
+      } as never)
+
+      await linkBlueskyAppPassword(database, actor('actor-a'), {
+        identifier: 'alice.example.com',
+        password: 'abcd-efgh-ijkl-mnop'
+      })
+
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'old-refresh',
+        token_type_hint: 'refresh_token'
+      })
+    })
+
+    it('ends the earlier session when the same account links again', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'app_password',
+        domainHandle: true
+      })
+      vi.mocked(readStoredBlueskySession).mockResolvedValueOnce({
+        type: 'app_password',
+        accessJwt: 'old-access',
+        refreshJwt: 'old-refresh'
+      } as never)
+
+      await linkBlueskyAppPassword(database, actor('actor-a'), {
+        identifier: 'alice.example.com',
+        password: 'abcd-efgh-ijkl-mnop'
+      })
+
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: `${PDS}xrpc/com.atproto.server.deleteSession`,
+          headers: { Authorization: 'Bearer old-refresh' }
+        })
+      )
+    })
   })
 
   describe('OAuth', () => {
+    let dpopJwk: Jwk
+
+    beforeAll(async () => {
+      dpopJwk = (await JoseKey.generate(['ES256'])).privateJwk!
+    })
+
+    // What the callback stores for the DID, with the narrow grant.
+    const storedOAuthSession = (
+      refreshToken = 'new-refresh',
+      scope = BLUESKY_OAUTH_SCOPE
+    ) => ({
+      type: 'oauth' as const,
+      session: {
+        dpopJwk,
+        authMethod: { method: 'private_key_jwt' as const, kid: 'k1' },
+        tokenSet: {
+          iss: 'https://bsky.social',
+          sub: DID,
+          aud: PDS,
+          scope,
+          token_type: 'DPoP' as const,
+          access_token: 'new-access',
+          refresh_token: refreshToken
+        }
+      }
+    })
+
+    const mockOAuthClient = (
+      callback: ReturnType<typeof vi.fn>,
+      request = vi.fn().mockResolvedValue(undefined)
+    ) =>
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({
+          callback,
+          serverFactory: {
+            fromIssuer: vi.fn().mockResolvedValue({ request })
+          }
+        }) as never
+      )
+
     it('refuses starting or finishing sign-in when federation policy disallows Bluesky', async () => {
       const authorize = vi.fn()
       const callback = vi.fn()
@@ -404,9 +524,56 @@ describe('Bluesky account service', () => {
       ).toBe('https://auth.example.net/authorize?x=1')
       // Resolved first, so the sign-in is bound to that DID.
       expect(authorize).toHaveBeenCalledWith(DID, {
-        scope: 'atproto transition:generic',
+        scope: BLUESKY_OAUTH_SCOPE,
         state: 'actor-a'
       })
+    })
+
+    it('asks for full access once when the server refuses the narrow scopes', async () => {
+      const authorize = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new OAuthResponseError(new Response(null, { status: 400 }), {
+            error: 'invalid_scope'
+          })
+        )
+        .mockResolvedValueOnce(
+          new URL('https://auth.example.net/authorize?x=1')
+        )
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({ authorize }) as never
+      )
+      expect(
+        await startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).toBe('https://auth.example.net/authorize?x=1')
+      expect(authorize).toHaveBeenNthCalledWith(1, DID, {
+        scope: BLUESKY_OAUTH_SCOPE,
+        state: 'actor-a'
+      })
+      expect(authorize).toHaveBeenNthCalledWith(2, DID, {
+        scope: BLUESKY_LEGACY_OAUTH_SCOPE,
+        state: 'actor-a'
+      })
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('full access')
+        })
+      )
+    })
+
+    it('does not retry another sign-in error', async () => {
+      const authorize = vi.fn().mockRejectedValue(
+        new OAuthResponseError(new Response(null, { status: 400 }), {
+          error: 'invalid_client'
+        })
+      )
+      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
+        Promise.resolve({ authorize }) as never
+      )
+      await expect(
+        startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).rejects.toMatchObject({ status: 502 })
+      expect(authorize).toHaveBeenCalledTimes(1)
     })
 
     it('refuses a DID another actor holds before the authorization server sees it', async () => {
@@ -545,12 +712,11 @@ describe('Bluesky account service', () => {
     })
 
     it('links the account in the callback', async () => {
-      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
-        Promise.resolve({
-          callback: vi
-            .fn()
-            .mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
-        }) as never
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession() as never
       )
       expect(
         await completeBlueskyOAuth(
@@ -592,13 +758,14 @@ describe('Bluesky account service', () => {
         ...(await resolve()),
         did: 'did:plc:other'
       })
-      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
-        Promise.resolve({
-          callback: vi.fn().mockResolvedValue({
-            session: { did: 'did:plc:unlinked' },
-            state: 'actor-a'
-          })
-        }) as never
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({
+          session: { did: 'did:plc:unlinked' },
+          state: 'actor-a'
+        })
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession() as never
       )
       await database.setBlueskySession({
         did: 'did:plc:unlinked',
@@ -641,12 +808,11 @@ describe('Bluesky account service', () => {
 
     it('drops the stored session when the link cannot be saved', async () => {
       await database.setBlueskySession({ did: DID, session: 'stored' })
-      vi.mocked(getBlueskyOAuthClient).mockReturnValue(
-        Promise.resolve({
-          callback: vi
-            .fn()
-            .mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
-        }) as never
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession() as never
       )
       resolve.mockRejectedValueOnce(new Error('plc.directory timed out'))
       expect(
@@ -672,6 +838,271 @@ describe('Bluesky account service', () => {
           new URLSearchParams('error=access_denied')
         )
       ).toBe('failed')
+    })
+
+    it('refuses a grant that covers neither set and revokes it', async () => {
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession('new-refresh', 'atproto') as never
+      )
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('insufficient_scope')
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toBeNull()
+      expect(await database.getBlueskySession({ did: DID })).toBeNull()
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'new-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('does not cover')
+        })
+      )
+    })
+
+    it('drops and revokes a refused grant when signing in again to a linked account', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      // What the callback wrote over the link's session.
+      await database.setBlueskySession({ did: DID, session: 'refused' })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(storedOAuthSession('old-refresh') as never)
+        .mockResolvedValue(
+          storedOAuthSession('new-refresh', 'atproto') as never
+        )
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('insufficient_scope')
+      expect(await database.getBlueskySession({ did: DID })).toBeNull()
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'new-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(request).not.toHaveBeenCalledWith(
+        'revocation',
+        expect.objectContaining({ token: 'old-refresh' })
+      )
+    })
+
+    it('puts back the app-password session when signing in with OAuth is refused', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'app_password',
+        domainHandle: true
+      })
+      const previous = {
+        type: 'app_password',
+        accessJwt: 'old-access',
+        refreshJwt: 'old-refresh'
+      }
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(previous as never)
+        .mockResolvedValue(
+          storedOAuthSession('new-refresh', 'atproto') as never
+        )
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('insufficient_scope')
+      expect(writeStoredBlueskySession).toHaveBeenCalledWith(
+        database,
+        DID,
+        previous
+      )
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'new-refresh',
+        token_type_hint: 'refresh_token'
+      })
+      expect(safeRemoteFetch).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining('deleteSession')
+        })
+      )
+    })
+
+    it('still links when the replaced session cannot be read', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockRejectedValueOnce(new Error('cannot decrypt'))
+        .mockResolvedValue(storedOAuthSession('new-refresh') as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+    })
+
+    it('revokes the old grant when signing in again replaces it', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(storedOAuthSession('old-refresh') as never)
+        .mockResolvedValueOnce(storedOAuthSession('new-refresh') as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'old-refresh',
+        token_type_hint: 'refresh_token'
+      })
+    })
+
+    it('keeps the old grant when signing in again returns the same one', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession('same-refresh') as never
+      )
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(request).not.toHaveBeenCalled()
+    })
+
+    it('ends the app-password session when the same account signs in with OAuth', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'app_password',
+        domainHandle: true
+      })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce({
+          type: 'app_password',
+          accessJwt: 'old-access',
+          refreshJwt: 'old-refresh'
+        } as never)
+        .mockResolvedValueOnce(storedOAuthSession('new-refresh') as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: `${PDS}xrpc/com.atproto.server.deleteSession`,
+          headers: { Authorization: 'Bearer old-refresh' }
+        })
+      )
+      expect(request).not.toHaveBeenCalled()
+    })
+
+    it('revokes the previous account’s grant when the link moves to another DID', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: 'did:plc:old',
+        handle: 'old.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(storedOAuthSession('old-refresh') as never)
+        .mockResolvedValueOnce(storedOAuthSession('new-refresh') as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(request).toHaveBeenCalledWith('revocation', {
+        token: 'old-refresh',
+        token_type_hint: 'refresh_token'
+      })
     })
   })
 
@@ -719,6 +1150,40 @@ describe('Bluesky account service', () => {
         (await getBlueskyAccountState(database, actor('actor-a'))).account
           ?.sessionActive
       ).toBe(true)
+    })
+
+    it('reports a full-access OAuth grant, and only for OAuth', async () => {
+      await linkAlice()
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: 'atproto transition:generic' } }
+      } as never)
+      expect(
+        (await getBlueskyAccountState(database, actor('actor-a'))).account
+          ?.fullAccess
+      ).toBe(true)
+
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }
+      } as never)
+      expect(
+        (await getBlueskyAccountState(database, actor('actor-a'))).account
+          ?.fullAccess
+      ).toBe(false)
+
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'app_password',
+        domainHandle: true
+      })
+      expect(
+        (await getBlueskyAccountState(database, actor('actor-a'))).account
+          ?.fullAccess
+      ).toBe(false)
     })
 
     it('reports a move-out session as not a live link', async () => {

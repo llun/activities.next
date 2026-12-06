@@ -43,6 +43,11 @@ const CALLBACK_NOTICES: Record<
   failed: {
     tone: 'error',
     title: 'Bluesky sign-in did not finish. Please try again.'
+  },
+  insufficient_scope: {
+    tone: 'error',
+    title:
+      'Bluesky didn’t grant the access this server needs. Try again and allow it, or use an app password.'
   }
 }
 
@@ -275,6 +280,31 @@ export const BlueskyAccountForm = ({
         <FormRow label="Server" hint="The PDS that holds this account.">
           <code className="text-xs break-all">{account.pdsUrl}</code>
         </FormRow>
+        {!hosted && account.authType === 'oauth' && account.fullAccess ? (
+          <FormRow label="Access">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>
+                This link has full access to your Bluesky account. Sign in again
+                to give this server only what it uses.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run('signin', async () => {
+                    window.location.assign(
+                      await startBlueskySignIn(account.handle)
+                    )
+                  })
+                }
+              >
+                {busy === 'signin' ? 'Opening Bluesky…' : 'Sign in again'}
+              </Button>
+            </div>
+          </FormRow>
+        ) : null}
         <FormRow
           label="Post to Bluesky by default"
           htmlFor="bluesky-crosspost-default"

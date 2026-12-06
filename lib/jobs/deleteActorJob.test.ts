@@ -55,6 +55,11 @@ vi.mock('@/lib/services/queue', () => ({
   getQueue: vi.fn()
 }))
 
+const mockRevokeBlueskyAccess = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/services/bluesky/revoke', () => ({
+  revokeBlueskyAccess: mockRevokeBlueskyAccess
+}))
+
 // The sends are asserted at this seam: the stub accounts carry placeholder keys
 // that cannot sign a real request.
 vi.mock('@/lib/activities', async () => {
@@ -111,6 +116,7 @@ describe('deleteActorJob', () => {
     fetchMock.resetMocks()
     mockRequests(fetchMock)
     vi.clearAllMocks()
+    mockRevokeBlueskyAccess.mockReset().mockResolvedValue(undefined)
     // A factory mock keeps its implementation through clearAllMocks, so a
     // test that rejects or inspects the send would leak into the next one.
     vi.mocked(deleteActor).mockReset().mockResolvedValue(true)
@@ -1078,6 +1084,82 @@ describe('deleteActorJob', () => {
       } finally {
         await fs.rm(tempDir, { recursive: true, force: true })
       }
+    })
+  })
+
+  describe('Bluesky grant revocation', () => {
+    const createLinkedActor = async (
+      authType: 'oauth' | 'app_password' | 'hosted'
+    ) => {
+      const suffix = `${Date.now()}-${authType}`
+      const username = `bsky-del-${suffix}`
+      const actorId = `https://test.social/users/${username}`
+      await database.createAccount({
+        email: `${username}@test.social`,
+        username,
+        domain: 'test.social',
+        passwordHash: 'hash',
+        privateKey: `privateKey-${suffix}`,
+        publicKey: `publicKey-${suffix}`
+      })
+      const did = `did:plc:${username.replace(/[^a-z0-9]/g, '')}`
+      await database.saveBlueskyAccount({
+        actorId,
+        did,
+        handle: `${username}.bsky.social`,
+        pdsUrl: 'https://bsky.social',
+        authType,
+        domainHandle: false
+      })
+      return { actorId, did }
+    }
+
+    const runDeletion = async (actorId: string) => {
+      await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+      await deleteActorJob(database, {
+        id: `delete-bsky-${actorId}-${Date.now()}`,
+        name: DELETE_ACTOR_JOB_NAME,
+        data: { actorId }
+      })
+    }
+
+    it.each(['oauth', 'app_password'] as const)(
+      'revokes a %s link before deleting the actor',
+      async (authType) => {
+        const { actorId, did } = await createLinkedActor(authType)
+
+        await runDeletion(actorId)
+
+        expect(mockRevokeBlueskyAccess).toHaveBeenCalledWith(
+          database,
+          expect.objectContaining({ id: actorId }),
+          expect.objectContaining({ did, authType })
+        )
+        expect(await database.getActorFromId({ id: actorId })).toBeNull()
+      }
+    )
+
+    it('does not revoke for a hosted account', async () => {
+      const { actorId } = await createLinkedActor('hosted')
+
+      await runDeletion(actorId)
+
+      expect(mockRevokeBlueskyAccess).not.toHaveBeenCalled()
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
+    })
+
+    it('still deletes the actor when the revoke fails', async () => {
+      const { actorId } = await createLinkedActor('oauth')
+      mockRevokeBlueskyAccess.mockRejectedValue(new Error('revoke down'))
+
+      await runDeletion(actorId)
+
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('could not be revoked')
+        })
+      )
     })
   })
 })

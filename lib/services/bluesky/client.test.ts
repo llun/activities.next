@@ -3,8 +3,12 @@ import { JoseKey } from '@atproto/oauth-client-node'
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
+  BLUESKY_CLIENT_SCOPE,
+  BLUESKY_LEGACY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE,
   createBlueskyLock,
   deleteStoredBlueskySession,
+  describeBlueskyGrant,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -51,7 +55,7 @@ describe('Bluesky OAuth client', () => {
       jwks_uri: 'https://social.example/api/v1/bluesky/jwks.json',
       token_endpoint_auth_method: 'private_key_jwt',
       dpop_bound_access_tokens: true,
-      scope: 'atproto transition:generic'
+      scope: BLUESKY_CLIENT_SCOPE
     })
     // As the jwks route serializes it.
     const published = JSON.parse(JSON.stringify(client.jwks))
@@ -218,5 +222,58 @@ describe('Bluesky OAuth client', () => {
     release()
     expect(await Promise.all([first, second])).toEqual([1, 2])
     expect(events).toEqual(['first start', 'first end', 'second'])
+  })
+})
+
+describe('Bluesky OAuth scopes', () => {
+  const APPVIEW_AUD = 'did:web:api.bsky.app%23bsky_appview'
+
+  it('asks for exactly what the server uses', () => {
+    const tokens = BLUESKY_OAUTH_SCOPE.split(' ')
+    expect(tokens).toContain('atproto')
+    for (const collection of [
+      'app.bsky.feed.post',
+      'app.bsky.feed.like',
+      'app.bsky.feed.repost',
+      'app.bsky.graph.follow'
+    ]) {
+      expect(tokens).toContain(`repo:${collection}?action=create&action=delete`)
+    }
+    for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
+      expect(tokens).toContain(`blob:${type}`)
+    }
+    for (const nsid of [
+      'app.bsky.actor.getPreferences',
+      'app.bsky.actor.getProfile',
+      'app.bsky.feed.getPosts',
+      'app.bsky.feed.getTimeline',
+      'app.bsky.notification.listNotifications',
+      'app.bsky.notification.updateSeen'
+    ]) {
+      expect(tokens).toContain(`rpc:${nsid}?aud=${APPVIEW_AUD}`)
+    }
+    expect(tokens).not.toContain('transition:generic')
+  })
+
+  it('describes a grant as narrow, full or insufficient', () => {
+    expect(describeBlueskyGrant(BLUESKY_OAUTH_SCOPE)).toBe('narrow')
+    expect(
+      describeBlueskyGrant(BLUESKY_OAUTH_SCOPE.split(' ').reverse().join(' '))
+    ).toBe('narrow')
+    expect(describeBlueskyGrant('atproto transition:generic')).toBe('full')
+    expect(describeBlueskyGrant('atproto')).toBe('insufficient')
+    expect(describeBlueskyGrant('transition:generic')).toBe('insufficient')
+    expect(describeBlueskyGrant(undefined)).toBe('insufficient')
+  })
+
+  it('lists both sets in the client metadata, with atproto once', () => {
+    const tokens = BLUESKY_CLIENT_SCOPE.split(' ')
+    expect(tokens.filter((token) => token === 'atproto')).toHaveLength(1)
+    for (const token of [
+      ...BLUESKY_OAUTH_SCOPE.split(' '),
+      ...BLUESKY_LEGACY_OAUTH_SCOPE.split(' ')
+    ]) {
+      expect(tokens).toContain(token)
+    }
   })
 })
