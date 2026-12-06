@@ -1327,7 +1327,7 @@ sharing. The code is in `lib/services/bluesky/`:
   An OAuth link whose grant is full access shows a note in Settings with a
   Sign in again button that starts the same sign-in; it narrows the grant
   where the PDS offers the granular scopes.
-  Its client metadata is
+  The sign-in's client metadata is
   `GET /api/v1/bluesky/client-metadata.json` (the legacy client, whose URL is
   its `client_id`) and `GET /api/v1/bluesky/client-metadata-scoped.json` (the
   scoped client), its public keys `GET /api/v1/bluesky/jwks.json`, and the
