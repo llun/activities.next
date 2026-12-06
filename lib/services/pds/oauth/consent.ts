@@ -6,8 +6,13 @@ import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
 import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
 import type { Actor } from '@/lib/types/domain/actor'
+import {
+  oauthScopesCover,
+  splitOAuthScopes
+} from '@/lib/utils/blueskyOAuthScopes'
 
 import { resolvePdsOAuthClient } from './clientMetadata'
+import { displayClientName } from './clientName'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
@@ -41,20 +46,23 @@ const stringParameter = (
 ): string | null =>
   typeof parameters[key] === 'string' ? (parameters[key] as string) : null
 
-const parseScopes = (value: string | null): string[] =>
-  (value ?? '').split(' ').filter(Boolean)
-
-// A live, unanswered request on a domain whose OAuth gate is on. A request
-// that was already consented is refused: its code is the only way forward.
+// A live, unanswered request, opened on the served domain it was made for, on
+// a domain whose OAuth gate is on. A request that was already consented is
+// refused: its code is the only way forward.
 const loadRequest = async (
   database: Database,
   requestUri: string | null,
+  servedDomain: string,
   now: number
 ) => {
   const id = requestUri ? parsePdsOAuthRequestUri(requestUri) : null
   if (!id) throw new PdsError('Invalid request_uri', 'InvalidRequest', 400)
   const request = await database.getPdsOAuthRequest({ id })
-  if (!request || request.expiresAt <= now) {
+  if (
+    !request ||
+    request.expiresAt <= now ||
+    request.domain.toLowerCase() !== servedDomain.toLowerCase()
+  ) {
     throw new PdsError(
       'This sign-in request has expired.',
       'RequestExpired',
@@ -123,11 +131,6 @@ const listAccounts = async (
   return matched.length > 0 ? matched : accounts
 }
 
-const coversScopes = (authorized: string | null, scopes: string[]): boolean => {
-  const held = parseScopes(authorized)
-  return scopes.every((scope) => held.includes(scope))
-}
-
 // A client document that cannot be resolved is the app's fault, not the
 // server's: answer a 4xx through the hosted route's mapping, not a 500.
 const resolveClient = async (clientId: string) => {
@@ -146,8 +149,15 @@ const resolveClient = async (clientId: string) => {
 }
 
 // A public native client's id can be claimed by any local app, so it never
-// skips the consent screen; nor does a request that asks for it. Every
+// skips the consent screen; nor does a request whose `prompt` (a space-separated
+// list) asks for the screen, a fresh sign-in or an account choice. Every
 // loopback client resolves as one (resolveLoopbackClient).
+const PROMPTS_THAT_SHOW_THE_SCREEN = new Set([
+  'consent',
+  'login',
+  'select_account'
+])
+
 const mayAutoApprove = (
   client: Awaited<ReturnType<typeof resolvePdsOAuthClient>>,
   prompt: string | null
@@ -158,7 +168,9 @@ const mayAutoApprove = (
   ) {
     return false
   }
-  return prompt !== 'consent' && prompt !== 'login'
+  return !splitOAuthScopes(prompt).some((value) =>
+    PROMPTS_THAT_SHOW_THE_SCREEN.has(value)
+  )
 }
 
 /**
@@ -171,16 +183,19 @@ export const getPdsOAuthConsentRequest = async ({
   database,
   actor,
   requestUri,
+  servedDomain,
   now = Date.now()
 }: {
   database: Database
   actor: Actor
   requestUri: string | null
+  /** The served domain the page was opened on (`headerHost`). */
+  servedDomain: string
   now?: number
 }): Promise<PdsOAuthConsentRequestView> => {
-  const request = await loadRequest(database, requestUri, now)
+  const request = await loadRequest(database, requestUri, servedDomain, now)
   const client = await resolveClient(request.clientId)
-  const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
+  const scopes = splitOAuthScopes(stringParameter(request.parameters, 'scope'))
   const accounts = await listAccounts(
     database,
     actor,
@@ -197,7 +212,7 @@ export const getPdsOAuthConsentRequest = async ({
   const host = new URL(request.clientId).hostname
   return {
     client: {
-      name: client.metadata.client_name ?? host,
+      name: displayClientName(client.metadata.client_name, host),
       clientId: request.clientId,
       host,
       logoUri: client.metadata.logo_uri ?? null,
@@ -206,7 +221,7 @@ export const getPdsOAuthConsentRequest = async ({
     scopes,
     accounts,
     autoApprove:
-      Boolean(authorized && coversScopes(authorized.scope, scopes)) &&
+      Boolean(authorized && oauthScopesCover(authorized.scope, scopes)) &&
       mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   }
 }
@@ -223,24 +238,20 @@ export const submitPdsOAuthConsent = async ({
   requestUri,
   did,
   decision,
+  servedDomain,
   now = Date.now()
 }: {
   database: Database
   actor: Actor
   requestUri: string
-  did: string
+  /** The account to sign in; a deny names none (there may be none here). */
+  did: string | null
   decision: 'allow' | 'deny'
+  /** The served domain the answer came from (`headerHost`). */
+  servedDomain: string
   now?: number
 }): Promise<{ redirect: string }> => {
-  const request = await loadRequest(database, requestUri, now)
-  const accounts = await listAccounts(database, actor, request.domain, null)
-  if (!accounts.some((account) => account.did === did)) {
-    throw new PdsError(
-      'That Bluesky account is not yours.',
-      'AccountNotOwned',
-      403
-    )
-  }
+  const request = await loadRequest(database, requestUri, servedDomain, now)
   const issuer = getPdsOAuthIssuer(request.domain)
   if (!issuer) {
     throw new PdsError(
@@ -265,26 +276,37 @@ export const submitPdsOAuthConsent = async ({
     await database.deletePdsOAuthRequest({ id: request.id })
     parameters.set('error', 'access_denied')
   } else {
+    const accounts = await listAccounts(database, actor, request.domain, null)
+    const owned = accounts.find((account) => account.did === did)
+    if (!owned) {
+      throw new PdsError(
+        'That Bluesky account is not yours.',
+        'AccountNotOwned',
+        403
+      )
+    }
     await consumeHostedBlueskyRateLimit(database, actor.id, 'consent')
     const code = `${request.id}.${crypto.randomBytes(24).toString('base64url')}`
-    const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
+    const scopes = splitOAuthScopes(
+      stringParameter(request.parameters, 'scope')
+    )
     const existing = await database.getPdsOAuthAuthorizedClient({
-      did,
+      did: owned.did,
       clientId: request.clientId
     })
     const merged = [
-      ...new Set([...parseScopes(existing?.scope ?? null), ...scopes])
+      ...new Set([...splitOAuthScopes(existing?.scope ?? null), ...scopes])
     ]
     // Record the grant first: if issuing the code then fails, the request is
     // still unanswered and can be retried.
     await database.upsertPdsOAuthAuthorizedClient({
-      did,
+      did: owned.did,
       clientId: request.clientId,
       scope: merged.join(' ')
     })
     const authorized = await database.authorizePdsOAuthRequest({
       id: request.id,
-      did,
+      did: owned.did,
       codeHash: hashOAuthToken(code),
       codeExpiresAt: now + CONSENT_CODE_TTL_MS
     })

@@ -87,7 +87,8 @@ const state: HostedBlueskyAccountState = {
   customHandleAllowed: false,
   movedTo: null,
   moveOut: null,
-  clientSignIn: false
+  clientSignIn: false,
+  oauth: false
 }
 
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {

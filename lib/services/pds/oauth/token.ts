@@ -80,14 +80,6 @@ const requireActiveAccount = async (
   if (status !== 'active') throw invalidGrantError('Account may not sign in')
 }
 
-const mergeScopes = (existing: string | null, granted: string): string =>
-  [
-    ...new Set([
-      ...(existing ?? '').split(' ').filter(Boolean),
-      ...granted.split(' ').filter(Boolean)
-    ])
-  ].join(' ')
-
 const sessionLifetimes = (
   clientAuth: PdsOAuthClientAuthentication,
   now: number
@@ -190,7 +182,9 @@ const exchangeAuthorizationCode = async ({
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
   const { expiresAt, refreshExpiresAt } = sessionLifetimes(clientAuth, now)
-  await database.createPdsOAuthSession({
+  // Consent recorded the approval; Sign out removes it with the app's
+  // sessions. The session is made only while the approval still stands.
+  const session = await database.createApprovedPdsOAuthSession({
     id: sessionId,
     did: request.did,
     domain,
@@ -202,19 +196,9 @@ const exchangeAuthorizationCode = async ({
     refreshExpiresAt,
     expiresAt
   })
-  await database.upsertPdsOAuthAuthorizedClient({
-    did: request.did,
-    clientId: client.clientId,
-    scope: mergeScopes(
-      (
-        await database.getPdsOAuthAuthorizedClient({
-          did: request.did,
-          clientId: client.clientId
-        })
-      )?.scope ?? null,
-      scope
-    )
-  })
+  if (!session) {
+    throw invalidGrantError('The app is no longer allowed for this account')
+  }
 
   return {
     access_token: signOAuthAccessToken({

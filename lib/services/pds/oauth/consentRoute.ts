@@ -2,12 +2,19 @@ import type { NextRequest } from 'next/server'
 
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { hasSameOriginProof } from '@/lib/services/guards/sameOriginProof'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import type { Actor } from '@/lib/types/domain/actor'
 import { apiErrorResponse } from '@/lib/utils/response'
 
-export type PdsOAuthConsentContext = { actor: Actor; database: Database }
+export type PdsOAuthConsentContext = {
+  actor: Actor
+  database: Database
+  /** The served domain the call arrived on; a request answers only there. */
+  servedDomain: string
+}
 
 /**
  * The consent API's guard: the same-origin check and signed-in session the
@@ -29,5 +36,10 @@ export const withPdsOAuthConsentRoute =
     const resolved = await resolveSessionActor(database)
     if (resolved.type === 'unauthenticated') return apiErrorResponse(401)
     if (resolved.type === 'blocked') return apiErrorResponse(403)
-    return handler(req, { actor: resolved.actor, database })
+    await ensureServedDomainsFresh()
+    return handler(req, {
+      actor: resolved.actor,
+      database,
+      servedDomain: headerHost(req.headers)
+    })
   }

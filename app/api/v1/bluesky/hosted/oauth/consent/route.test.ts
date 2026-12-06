@@ -27,16 +27,19 @@ vi.mock('@/lib/services/pds/oauth/consent', () => ({
   submitPdsOAuthConsent: vi.fn()
 }))
 
-const call = (headers: Record<string, string> = { Origin: ORIGIN }) =>
+const call = (
+  headers: Record<string, string> = { Origin: ORIGIN },
+  body: unknown = {
+    request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
+    did: 'did:plc:alice',
+    decision: 'allow'
+  }
+) =>
   POST(
     new NextRequest(`${ORIGIN}/api/v1/bluesky/hosted/oauth/consent`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
-        did: 'did:plc:alice',
-        decision: 'allow'
-      })
+      body: JSON.stringify(body)
     }),
     { params: Promise.resolve({}) }
   )
@@ -72,5 +75,35 @@ describe('/api/v1/bluesky/hosted/oauth/consent', () => {
     expect(await response.json()).toEqual({
       redirect: 'https://app.example/callback?code=req-1.secret'
     })
+    // The answer only counts on the domain the request was made for.
+    expect(submitPdsOAuthConsent).toHaveBeenCalledWith(
+      expect.objectContaining({ servedDomain: 'social.example' })
+    )
+  })
+
+  it('accepts a deny without a did', async () => {
+    const response = await call(
+      { Origin: ORIGIN },
+      {
+        request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
+        decision: 'deny'
+      }
+    )
+    expect(response.status).toBe(200)
+    expect(submitPdsOAuthConsent).toHaveBeenCalledWith(
+      expect.objectContaining({ did: null, decision: 'deny' })
+    )
+  })
+
+  it('refuses an allow without a did', async () => {
+    const response = await call(
+      { Origin: ORIGIN },
+      {
+        request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
+        decision: 'allow'
+      }
+    )
+    expect(response.status).toBe(400)
+    expect(submitPdsOAuthConsent).not.toHaveBeenCalled()
   })
 })

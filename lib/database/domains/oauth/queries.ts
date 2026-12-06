@@ -334,16 +334,18 @@ export const revokeAccountOAuthTokens = (
         .selectFrom('pds_repos')
         .select('did')
         .where('actorId', 'in', actorIds())
+    // Approvals first: a code exchange takes that row's lock before it adds a
+    // session (createApprovedPdsOAuthSession), so none lands after this.
+    await trx
+      .deleteFrom('pds_oauth_authorized_clients')
+      .where('did', 'in', pdsDids())
+      .execute()
     await trx
       .deleteFrom('pds_oauth_sessions')
       .where('did', 'in', pdsDids())
       .execute()
     await trx
       .deleteFrom('pds_oauth_requests')
-      .where('did', 'in', pdsDids())
-      .execute()
-    await trx
-      .deleteFrom('pds_oauth_authorized_clients')
       .where('did', 'in', pdsDids())
       .execute()
   })

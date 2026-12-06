@@ -39,6 +39,7 @@ import type {
 } from '@/lib/utils/blueskyHosted'
 
 import { HostedBlueskyAppPasswords } from './HostedBlueskyAppPasswords'
+import { HostedBlueskySignedInApps } from './HostedBlueskySignedInApps'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
@@ -117,6 +118,8 @@ export const HostedBlueskyForm = ({
   const [state, setState] = useState(initialState)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
+  // Signed-in apps' own failures: never the move form's error slot.
+  const [appsError, setAppsError] = useState('')
   const [status, setStatus] = useState('')
   const [handle, setHandle] = useState(
     initialState.handleChoices[0]?.handle ?? ''
@@ -158,6 +161,7 @@ export const HostedBlueskyForm = ({
   const run = async (name: string, action: () => Promise<void>) => {
     setBusy(name)
     setError('')
+    setAppsError('')
     setStatus('')
     try {
       await action()
@@ -193,6 +197,7 @@ export const HostedBlueskyForm = ({
     setEditingHandle(true)
     setHandleDraft(state.repo?.handle ?? state.handleChoices[0]?.handle ?? '')
     setError('')
+    setAppsError('')
   }
 
   const saveHandle = () =>
@@ -214,6 +219,7 @@ export const HostedBlueskyForm = ({
     setBusy('recovery')
     setRecoveryError('')
     setStatus('')
+    setAppsError('')
     try {
       applyState(
         await updateHostedBlueskyAccount({ recoveryKeyDid, currentPassword })
@@ -249,6 +255,7 @@ export const HostedBlueskyForm = ({
       closeDelete()
       setEditingHandle(false)
       setRecoveryKey('')
+      setAppsError('')
       setStatus('Bluesky account deleted.')
     } catch (error) {
       setDeleteError(errorMessage(error))
@@ -395,6 +402,7 @@ export const HostedBlueskyForm = ({
     setBusy('switch')
     setSwitchError('')
     setStatus('')
+    setAppsError('')
     try {
       const result = await finishHostedBlueskyMoveOut(switchPassword)
       applyState(result.state)
@@ -735,6 +743,19 @@ export const HostedBlueskyForm = ({
               )}
             </FormRow>
           ) : null}
+          {/* Sign out only takes access away, so it stays while limited. */}
+          {active && !moved && state.oauth ? (
+            <HostedBlueskySignedInApps
+              onError={(message) => {
+                setStatus('')
+                setAppsError(message)
+              }}
+              onSignedOut={(name) => {
+                setAppsError('')
+                setStatus(`Signed out of ${name}.`)
+              }}
+            />
+          ) : null}
           <FormRow label="Account">
             <div className="flex flex-wrap items-center gap-2">
               {moved && !moving ? (
@@ -1045,6 +1066,7 @@ export const HostedBlueskyForm = ({
   return (
     <div className="space-y-4">
       {status && !error ? <Alert tone="success" title={status} /> : null}
+      {appsError ? <Alert title={appsError} /> : null}
       {error && !(moveFormOpen && !moving && !moved) ? (
         <Alert title={error} />
       ) : null}

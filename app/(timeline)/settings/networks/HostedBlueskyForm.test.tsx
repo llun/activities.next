@@ -16,7 +16,9 @@ import {
   deleteHostedBlueskyAccount,
   finishHostedBlueskyMoveOut,
   getHostedBlueskyMoveOut,
+  getHostedBlueskyOAuthApps,
   sendHostedBlueskyMoveOutRepo,
+  signOutHostedBlueskyOAuthApp,
   startHostedBlueskyMoveOut,
   updateHostedBlueskyAccount
 } from '@/lib/client'
@@ -39,7 +41,9 @@ vi.mock('@/lib/client', () => ({
   startHostedBlueskyMoveOut: vi.fn(),
   updateHostedBlueskyAccount: vi.fn(),
   createHostedBlueskyAppPassword: vi.fn(),
-  revokeHostedBlueskyAppPassword: vi.fn()
+  revokeHostedBlueskyAppPassword: vi.fn(),
+  getHostedBlueskyOAuthApps: vi.fn(),
+  signOutHostedBlueskyOAuthApp: vi.fn()
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 
@@ -83,6 +87,7 @@ const state = (
   movedTo: null,
   moveOut: null,
   clientSignIn: false,
+  oauth: false,
   ...overrides
 })
 
@@ -985,6 +990,97 @@ describe('HostedBlueskyForm', () => {
     expect(within(dialog).queryByText(/to confirm/)).not.toBeInTheDocument()
   })
 
+  describe('Signed-in apps', () => {
+    it('shows the row while the account is on and Bluesky sign-in is on', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([])
+      show(state({ repo: activeRepo, oauth: true }))
+      expect(screen.getByText('Signed-in apps')).toBeInTheDocument()
+      expect(
+        await screen.findByText('No apps signed in yet.')
+      ).toBeInTheDocument()
+    })
+
+    it('hides the row while Bluesky sign-in is off', () => {
+      show(state({ repo: activeRepo, oauth: false }))
+      expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()
+      expect(getHostedBlueskyOAuthApps).not.toHaveBeenCalled()
+    })
+
+    it('keeps the row while hosting is limited, so apps can still be signed out', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([])
+      show(state({ repo: activeRepo, oauth: true, available: false }))
+      expect(screen.getByText('Signed-in apps')).toBeInTheDocument()
+      expect(
+        await screen.findByText('No apps signed in yet.')
+      ).toBeInTheDocument()
+    })
+
+    it('confirms a sign out above the card, not inside it', async () => {
+      const app = {
+        clientId: 'https://skeet.example/client-metadata.json',
+        name: 'Skeet',
+        host: 'skeet.example',
+        allowedAt: Date.UTC(2026, 10, 1)
+      }
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([app])
+      vi.mocked(signOutHostedBlueskyOAuthApp).mockResolvedValue(undefined)
+      show(state({ repo: activeRepo, oauth: true }))
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Sign out of Skeet' })
+      )
+      const notice = await screen.findByText('Signed out of Skeet.')
+      expect(notice.closest('[data-slot="frame"], form')).toBeNull()
+    })
+
+    it('shows a failed sign out above the card, never as the move form’s error', async () => {
+      const app = {
+        clientId: 'https://skeet.example/client-metadata.json',
+        name: 'Skeet',
+        host: 'skeet.example',
+        allowedAt: Date.UTC(2026, 10, 1)
+      }
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([app])
+      vi.mocked(signOutHostedBlueskyOAuthApp).mockRejectedValue(
+        new Error('Unable to sign the app out.')
+      )
+      show(state({ repo: activeRepo, oauth: true }))
+      // The move form is open: its own error slot must not take this failure.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Move to another server' })
+      )
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Sign out of Skeet' })
+      )
+      const alert = await screen.findByText('Unable to sign the app out.')
+      expect(alert.closest('[data-slot="frame"], form')).toBeNull()
+      expect(screen.getAllByText('Unable to sign the app out.')).toHaveLength(1)
+    })
+
+    it('clears a Signed-in apps failure when another action starts', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockRejectedValue(
+        new Error('Unable to load signed-in apps.')
+      )
+      vi.mocked(updateHostedBlueskyAccount).mockResolvedValue(
+        state({ repo: { ...activeRepo, status: 'deactivated' }, oauth: false })
+      )
+      show(state({ repo: activeRepo, oauth: true }))
+      expect(
+        await screen.findByText('Unable to load signed-in apps.')
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+      await waitFor(() =>
+        expect(
+          screen.queryByText('Unable to load signed-in apps.')
+        ).not.toBeInTheDocument()
+      )
+    })
+
+    it('hides the row once the account moved out', () => {
+      show(state({ repo: activeRepo, oauth: true, movedTo: 'bsky.social' }))
+      expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()
+    })
+  })
+
   describe('App passwords', () => {
     const appPasswords = [
       { name: 'Phone', privileged: false, createdAt: 1, lastUsedAt: null }
@@ -1032,7 +1128,8 @@ describe('HostedBlueskyForm', () => {
       vi.mocked(updateHostedBlueskyAccount).mockResolvedValue(
         state({
           repo: { ...activeRepo, status: 'deactivated' },
-          clientSignIn: true
+          clientSignIn: true,
+          oauth: false
         })
       )
       const { unmount } = showWith(

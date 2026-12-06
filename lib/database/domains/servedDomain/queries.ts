@@ -253,6 +253,14 @@ const deletePdsSessionsForDomain = async (trx: Db, domain: string) => {
       eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
     )
     .execute()
+  // Approvals first: a code exchange takes that row's lock before it adds a
+  // session (createApprovedPdsOAuthSession), so none lands after this.
+  await trx
+    .deleteFrom('pds_oauth_authorized_clients')
+    .where('did', 'in', (eb) =>
+      eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
+    )
+    .execute()
   await trx
     .deleteFrom('pds_oauth_sessions')
     .where('did', 'in', (eb) =>
@@ -262,12 +270,6 @@ const deletePdsSessionsForDomain = async (trx: Db, domain: string) => {
   await trx
     .deleteFrom('pds_oauth_requests')
     .where('domain', '=', domain)
-    .execute()
-  await trx
-    .deleteFrom('pds_oauth_authorized_clients')
-    .where('did', 'in', (eb) =>
-      eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
-    )
     .execute()
 }
 

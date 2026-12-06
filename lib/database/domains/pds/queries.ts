@@ -93,6 +93,10 @@ import {
   PDS_EVENTS_APPEND_LOCK_KEY,
   PDS_EVENTS_NOTIFY_CHANNEL
 } from '@/lib/services/pds/constants'
+import {
+  oauthScopesCover,
+  splitOAuthScopes
+} from '@/lib/utils/blueskyOAuthScopes'
 
 const MAX_LIST_LIMIT = 1000
 // 5 columns per pds_blocks row -> 100 rows = 500 parameters (< SQLite 999 limit).
@@ -2197,12 +2201,14 @@ export const deletePdsCredentialsForDid = async (
   }: { did: string; includeAppPasswords?: boolean }
 ): Promise<void> => {
   await db.deleteFrom('pds_sessions').where('did', '=', did).execute()
-  await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
-  await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
+  // Approvals first: a code exchange takes that row's lock before it adds a
+  // session (createApprovedPdsOAuthSession), so none lands after this.
   await db
     .deleteFrom('pds_oauth_authorized_clients')
     .where('did', '=', did)
     .execute()
+  await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
+  await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
   if (includeAppPasswords) {
     await db.deleteFrom('pds_app_passwords').where('did', '=', did).execute()
   }
@@ -2389,6 +2395,31 @@ export const createPdsOAuthSession = async (
   return toOAuthSession(row)
 }
 
+export const createApprovedPdsOAuthSession = async (
+  db: Db,
+  params: CreatePdsOAuthSessionParams
+): Promise<PdsOAuthSession | null> =>
+  // Touching the approval row first takes its lock: Sign out deletes that row
+  // first too, so either it waits for this session and then deletes it, or
+  // this finds the row gone. Without it a session could land after Sign out
+  // read the sessions and before it removed the approval.
+  inTransaction(db, async (trx) => {
+    const approval = await trx
+      .updateTable('pds_oauth_authorized_clients')
+      .set({ updatedAt: new Date() })
+      .where('did', '=', params.did)
+      .where('clientId', '=', params.clientId)
+      .returning(['scope'])
+      .executeTakeFirst()
+    if (
+      !approval ||
+      !oauthScopesCover(approval.scope, splitOAuthScopes(params.scope))
+    ) {
+      return null
+    }
+    return createPdsOAuthSession(trx, params)
+  })
+
 export const getPdsOAuthSession = async (
   db: Db,
   { id }: { id: string }
@@ -2499,6 +2530,53 @@ export const upsertPdsOAuthAuthorizedClient = async (
     .execute()
 }
 
+export const listPdsOAuthAuthorizedClients = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<PdsOAuthAuthorizedClient[]> => {
+  const rows = await db
+    .selectFrom('pds_oauth_authorized_clients')
+    .selectAll()
+    .where('did', '=', did)
+    .orderBy('createdAt', 'desc')
+    .execute()
+  return rows.map((row) => ({
+    did: row.did,
+    clientId: row.clientId,
+    scope: row.scope,
+    createdAt: getCompatibleTime(row.createdAt),
+    updatedAt: getCompatibleTime(row.updatedAt)
+  }))
+}
+
+export const deletePdsOAuthAuthorizedClient = async (
+  db: Db,
+  { did, clientId }: { did: string; clientId: string }
+): Promise<void> => {
+  // One transaction: the approval, every session and any answered request
+  // whose code has not been exchanged yet go together, so a code issued just
+  // before Sign out cannot start a new session after it.
+  // The approval goes first: its row lock orders this against a code exchange
+  // (createApprovedPdsOAuthSession), so no session lands after the delete.
+  await inTransaction(db, async (trx) => {
+    await trx
+      .deleteFrom('pds_oauth_authorized_clients')
+      .where('did', '=', did)
+      .where('clientId', '=', clientId)
+      .execute()
+    await trx
+      .deleteFrom('pds_oauth_sessions')
+      .where('did', '=', did)
+      .where('clientId', '=', clientId)
+      .execute()
+    await trx
+      .deleteFrom('pds_oauth_requests')
+      .where('did', '=', did)
+      .where('clientId', '=', clientId)
+      .execute()
+  })
+}
+
 export const pdsQueries = {
   createPdsRepo,
   getPdsRepo,
@@ -2571,11 +2649,14 @@ export const pdsQueries = {
   deletePdsOAuthRequest,
   deleteExpiredPdsOAuthRequests,
   createPdsOAuthSession,
+  createApprovedPdsOAuthSession,
   getPdsOAuthSession,
   getPdsOAuthSessionByRefreshTokenHash,
   rotatePdsOAuthSession,
   deletePdsOAuthSession,
   deleteExpiredPdsOAuthSessions,
   getPdsOAuthAuthorizedClient,
-  upsertPdsOAuthAuthorizedClient
+  upsertPdsOAuthAuthorizedClient,
+  listPdsOAuthAuthorizedClients,
+  deletePdsOAuthAuthorizedClient
 }

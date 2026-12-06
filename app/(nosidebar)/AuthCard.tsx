@@ -14,6 +14,8 @@ interface Props {
    * `getAuthLogoSrc`), so it resolves against the canonical origin.
    */
   logoSrc?: string
+  /** A mark drawn in place of the logo (the Bluesky sign-in app tile). */
+  mark?: ReactNode
   /**
    * For a page with no form (only `auth/error` today): the "other" link, in an
    * `AuthCardActions` band under the content. A form page puts its own
@@ -37,6 +39,7 @@ export const AuthCard: FC<Props> = ({
   title,
   description,
   logoSrc,
+  mark,
   footer,
   children
 }) => (
@@ -49,7 +52,9 @@ export const AuthCard: FC<Props> = ({
         (children || footer) && 'pb-0'
       )}
     >
-      {logoSrc ? (
+      {mark ? (
+        <div className="mb-3 flex justify-center">{mark}</div>
+      ) : logoSrc ? (
         <Image
           src={logoSrc}
           alt=""
