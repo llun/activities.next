@@ -1,0 +1,52 @@
+lib/services/bluesky/account.ts
+  s_3c5ce75a7f4f0b::t_fddb508d6d8fcb 33,494-496,499-500,507-510,521-522
+  s_3c5ce75a7f4f0b::t_7d55ca83f14a06 390-392,394-395,511-513
+  s_3c5ce75a7f4f0b::t_29a2379939c613 36,341,368,380-382,385-386,397-399,492-493
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_98f94c9401fe44 1332,1334-1339
+  s_3c5ce75a7f4f0b::t_65423f2a6b32b4 1306-1315,1320-1323,1328-1331
+app/api/v1/bluesky/client-metadata.json/route.ts
+  s_3c5ce75a7f4f0b::t_fddb508d6d8fcb 18-22
+  s_3c5ce75a7f4f0b::t_dc330e21401eeb 6
+lib/services/bluesky/agent.test.ts
+  s_3c5ce75a7f4f0b::t_727ab79dc2651c 407,409-410,414,423,530-552
+  s_3c5ce75a7f4f0b::t_a8aa31ba60dc27 392-393,405-406,408,411-413,415-422,424
+lib/services/bluesky/client.ts
+  s_3c5ce75a7f4f0b::t_91bd9393be8eae 143-145,148-150
+  s_3c5ce75a7f4f0b::t_7d55ca83f14a06 169-175,213
+  s_3c5ce75a7f4f0b::t_214049128e0ac4 60-64,96,117,121-127,163-166,180-182,188-207,210-212,216-226,267-268,284-285,288,292-293,309-310,326,331-332,341,348-353
+lib/services/bluesky/agent.ts
+  s_3c5ce75a7f4f0b::t_91bd9393be8eae 228-230,232-235,389,403-408
+  s_3c5ce75a7f4f0b::t_427ba75037c54c 8-9,172-179,182-183
+lib/services/bluesky/account.test.ts
+  s_3c5ce75a7f4f0b::t_727ab79dc2651c 534,537,583,786,796,798-801,803,808,811-812,981-991,996-1000,1011-1020,1022-1038,1828,1839,1842-1843,1845-1847
+  s_3c5ce75a7f4f0b::t_c61591cbfa2338 559,576-579
+  s_3c5ce75a7f4f0b::t_657646db4ce2f3 992-995
+  s_3c5ce75a7f4f0b::t_4cf0362c7cb347 532-533,535-536,540-543,545,548-558,560-568,570-575,580-582,584-585,659-660,726-727,757,760-761,771-785,787-795,797,802,804-807,809-810,813,1001-1010,1021,1827,1829-1838,1840-1841,1844,1848
+lib/services/bluesky/client.test.ts
+  s_3c5ce75a7f4f0b::t_c61591cbfa2338 78,88,202,215,297,313-314,319-327
+  s_3c5ce75a7f4f0b::t_24dcd2f47fda01 8,10,14,60,69-77,79-87,89-107,188-201,203-214,216-243,276-279,289-296,298-312,315-318,328-333
+app/api/v1/bluesky/client-metadata-scoped.json/route.ts
+  s_3c5ce75a7f4f0b::t_fddb508d6d8fcb 18-24
+  s_3c5ce75a7f4f0b::t_2978c62b72558b 1-17,25-41
+app/api/v1/bluesky/jwks.json/route.test.ts
+  s_3c5ce75a7f4f0b::t_13e95ec23d5d47 4,48-55,83-96
+lib/services/bluesky/revoke.ts
+  s_3c5ce75a7f4f0b::t_f5cfb21abf2b0e 10,92-93,146-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "633cbad3ef0af3cf5476521485b4d1a3a9e65f5c",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
