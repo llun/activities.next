@@ -10,6 +10,7 @@ import {
 } from '@/app/(nosidebar)/AuthCard'
 import { answerHostedBlueskyOAuthRequest } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
+import { FormRow } from '@/lib/components/surface/FormRow'
 import { Avatar, AvatarFallback } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group'
@@ -112,7 +113,6 @@ export const BlueskySignInCard: FC<Props> = ({
     autoStarted.current = true
     void answer('allow')
     // Runs once: the answer is the same whatever re-renders in between.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skipScreen])
 
   const mark = <AppTile name={client.name} />
@@ -172,38 +172,34 @@ export const BlueskySignInCard: FC<Props> = ({
   return (
     <AuthCard mark={mark} title={`Sign in to ${client.name}`} description={who}>
       <AuthCardBody>
-        <div className="space-y-2">
-          <p
-            id="bluesky-sign-in-account"
-            className="text-muted-foreground text-sm font-medium"
-          >
-            Bluesky account
-          </p>
-          {accounts.length === 1 ? (
-            <AccountLine account={accounts[0]} />
-          ) : (
-            <RadioGroup
-              aria-labelledby="bluesky-sign-in-account"
-              value={did}
-              onValueChange={setDid}
-              disabled={busy !== null}
-              className="gap-2"
-            >
-              {accounts.map((account) => (
-                <label
-                  key={account.did}
-                  className="flex cursor-pointer items-center gap-3"
-                >
-                  <RadioGroupItem
-                    value={account.did}
-                    aria-label={account.handle ?? account.name}
-                  />
-                  <AccountLine account={account} />
-                </label>
-              ))}
-            </RadioGroup>
-          )}
-        </div>
+        <FormRow stacked className="p-0" label="Bluesky account">
+          {({ labelledBy }) =>
+            accounts.length === 1 ? (
+              <AccountLine account={accounts[0]} />
+            ) : (
+              <RadioGroup
+                aria-labelledby={labelledBy}
+                value={did}
+                onValueChange={setDid}
+                disabled={busy !== null}
+                className="gap-2"
+              >
+                {accounts.map((account) => (
+                  <label
+                    key={account.did}
+                    className="flex cursor-pointer items-center gap-3"
+                  >
+                    <RadioGroupItem
+                      value={account.did}
+                      aria-label={account.handle ?? account.name}
+                    />
+                    <AccountLine account={account} />
+                  </label>
+                ))}
+              </RadioGroup>
+            )
+          }
+        </FormRow>
         <div className="space-y-2">
           <h2 className="text-muted-foreground text-sm font-medium">
             {client.name} will be able to

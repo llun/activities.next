@@ -6,6 +6,10 @@ import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
 import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
 import type { Actor } from '@/lib/types/domain/actor'
+import {
+  oauthScopesCover,
+  splitOAuthScopes
+} from '@/lib/utils/blueskyOAuthScopes'
 
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { displayClientName } from './clientName'
@@ -41,9 +45,6 @@ const stringParameter = (
   key: string
 ): string | null =>
   typeof parameters[key] === 'string' ? (parameters[key] as string) : null
-
-const parseScopes = (value: string | null): string[] =>
-  (value ?? '').split(' ').filter(Boolean)
 
 // A live, unanswered request, opened on the served domain it was made for, on
 // a domain whose OAuth gate is on. A request that was already consented is
@@ -130,11 +131,6 @@ const listAccounts = async (
   return matched.length > 0 ? matched : accounts
 }
 
-const coversScopes = (authorized: string | null, scopes: string[]): boolean => {
-  const held = parseScopes(authorized)
-  return scopes.every((scope) => held.includes(scope))
-}
-
 // A client document that cannot be resolved is the app's fault, not the
 // server's: answer a 4xx through the hosted route's mapping, not a 500.
 const resolveClient = async (clientId: string) => {
@@ -172,7 +168,7 @@ const mayAutoApprove = (
   ) {
     return false
   }
-  return !parseScopes(prompt).some((value) =>
+  return !splitOAuthScopes(prompt).some((value) =>
     PROMPTS_THAT_SHOW_THE_SCREEN.has(value)
   )
 }
@@ -199,7 +195,7 @@ export const getPdsOAuthConsentRequest = async ({
 }): Promise<PdsOAuthConsentRequestView> => {
   const request = await loadRequest(database, requestUri, servedDomain, now)
   const client = await resolveClient(request.clientId)
-  const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
+  const scopes = splitOAuthScopes(stringParameter(request.parameters, 'scope'))
   const accounts = await listAccounts(
     database,
     actor,
@@ -225,7 +221,7 @@ export const getPdsOAuthConsentRequest = async ({
     scopes,
     accounts,
     autoApprove:
-      Boolean(authorized && coversScopes(authorized.scope, scopes)) &&
+      Boolean(authorized && oauthScopesCover(authorized.scope, scopes)) &&
       mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   }
 }
@@ -291,13 +287,15 @@ export const submitPdsOAuthConsent = async ({
     }
     await consumeHostedBlueskyRateLimit(database, actor.id, 'consent')
     const code = `${request.id}.${crypto.randomBytes(24).toString('base64url')}`
-    const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
+    const scopes = splitOAuthScopes(
+      stringParameter(request.parameters, 'scope')
+    )
     const existing = await database.getPdsOAuthAuthorizedClient({
       did: owned.did,
       clientId: request.clientId
     })
     const merged = [
-      ...new Set([...parseScopes(existing?.scope ?? null), ...scopes])
+      ...new Set([...splitOAuthScopes(existing?.scope ?? null), ...scopes])
     ]
     // Record the grant first: if issuing the code then fails, the request is
     // still unanswered and can be retried.

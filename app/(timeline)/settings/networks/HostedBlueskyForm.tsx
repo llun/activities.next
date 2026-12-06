@@ -738,7 +738,16 @@ export const HostedBlueskyForm = ({
           ) : null}
           {/* Sign out only takes access away, so it stays while limited. */}
           {active && !moved && state.oauth ? (
-            <HostedBlueskySignedInApps />
+            <HostedBlueskySignedInApps
+              onError={(message) => {
+                setStatus('')
+                setError(message)
+              }}
+              onSignedOut={(name) => {
+                setError('')
+                setStatus(`Signed out of ${name}.`)
+              }}
+            />
           ) : null}
           <FormRow label="Account">
             <div className="flex flex-wrap items-center gap-2">

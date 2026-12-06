@@ -18,6 +18,7 @@ import {
   getHostedBlueskyMoveOut,
   getHostedBlueskyOAuthApps,
   sendHostedBlueskyMoveOutRepo,
+  signOutHostedBlueskyOAuthApp,
   startHostedBlueskyMoveOut,
   updateHostedBlueskyAccount
 } from '@/lib/client'
@@ -1012,6 +1013,23 @@ describe('HostedBlueskyForm', () => {
       expect(
         await screen.findByText('No apps signed in yet.')
       ).toBeInTheDocument()
+    })
+
+    it('confirms a sign out above the card, not inside it', async () => {
+      const app = {
+        clientId: 'https://skeet.example/client-metadata.json',
+        name: 'Skeet',
+        host: 'skeet.example',
+        allowedAt: Date.UTC(2026, 10, 1)
+      }
+      vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([app])
+      vi.mocked(signOutHostedBlueskyOAuthApp).mockResolvedValue(undefined)
+      show(state({ repo: activeRepo, oauth: true }))
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Sign out of Skeet' })
+      )
+      const notice = await screen.findByText('Signed out of Skeet.')
+      expect(notice.closest('[data-slot="frame"], form')).toBeNull()
     })
 
     it('hides the row once the account moved out', () => {

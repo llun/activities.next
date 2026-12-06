@@ -196,7 +196,9 @@ const exchangeAuthorizationCode = async ({
     refreshExpiresAt,
     expiresAt
   })
-  if (!session) throw invalidGrantError('The app was signed out')
+  if (!session) {
+    throw invalidGrantError('The app is no longer allowed for this account')
+  }
 
   return {
     access_token: signOAuthAccessToken({

@@ -93,6 +93,10 @@ import {
   PDS_EVENTS_APPEND_LOCK_KEY,
   PDS_EVENTS_NOTIFY_CHANNEL
 } from '@/lib/services/pds/constants'
+import {
+  oauthScopesCover,
+  splitOAuthScopes
+} from '@/lib/utils/blueskyOAuthScopes'
 
 const MAX_LIST_LIMIT = 1000
 // 5 columns per pds_blocks row -> 100 rows = 500 parameters (< SQLite 999 limit).
@@ -2197,12 +2201,14 @@ export const deletePdsCredentialsForDid = async (
   }: { did: string; includeAppPasswords?: boolean }
 ): Promise<void> => {
   await db.deleteFrom('pds_sessions').where('did', '=', did).execute()
-  await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
-  await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
+  // Approvals first: a code exchange takes that row's lock before it adds a
+  // session (createApprovedPdsOAuthSession), so none lands after this.
   await db
     .deleteFrom('pds_oauth_authorized_clients')
     .where('did', '=', did)
     .execute()
+  await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
+  await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
   if (includeAppPasswords) {
     await db.deleteFrom('pds_app_passwords').where('did', '=', did).execute()
   }
@@ -2405,12 +2411,12 @@ export const createApprovedPdsOAuthSession = async (
       .where('clientId', '=', params.clientId)
       .returning(['scope'])
       .executeTakeFirst()
-    const approved = new Set((approval?.scope ?? '').split(' '))
-    const covered = params.scope
-      .split(' ')
-      .filter(Boolean)
-      .every((value) => approved.has(value))
-    if (!approval || !covered) return null
+    if (
+      !approval ||
+      !oauthScopesCover(approval.scope, splitOAuthScopes(params.scope))
+    ) {
+      return null
+    }
     return createPdsOAuthSession(trx, params)
   })
 

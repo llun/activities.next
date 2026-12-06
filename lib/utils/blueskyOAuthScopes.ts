@@ -1,6 +1,19 @@
 // The Bluesky sign-in screen's plain-words list of what an app asks for.
 // Client-safe: the page and its tests import it.
 
+/** An OAuth `scope` string as its space-separated values. */
+export const splitOAuthScopes = (value: string | null | undefined): string[] =>
+  (value ?? '').split(' ').filter(Boolean)
+
+/** Whether an approval's `scope` string holds every one of `wanted`. */
+export const oauthScopesCover = (
+  held: string | null | undefined,
+  wanted: string[]
+): boolean => {
+  const approved = new Set(splitOAuthScopes(held))
+  return wanted.every((value) => approved.has(value))
+}
+
 export interface BlueskyOAuthScopeSummary {
   /** What the app will be able to do, one line each. */
   can: string[]

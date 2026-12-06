@@ -29,13 +29,20 @@ const other: HostedBlueskyOAuthApp = {
 }
 
 describe('HostedBlueskySignedInApps', () => {
+  const onError = vi.fn()
+  const onSignedOut = vi.fn()
+  const show = () =>
+    render(
+      <HostedBlueskySignedInApps onError={onError} onSignedOut={onSignedOut} />
+    )
+
   beforeEach(() => {
     vi.resetAllMocks()
   })
 
   it('shows placeholder rows and then the empty note', async () => {
     vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([])
-    render(<HostedBlueskySignedInApps />)
+    show()
     expect(screen.getByText('Loading signed-in apps')).toBeInTheDocument()
     expect(
       await screen.findByText('No apps signed in yet.')
@@ -45,7 +52,7 @@ describe('HostedBlueskySignedInApps', () => {
 
   it('lists each app with a Sign out button', async () => {
     vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([skeet, other])
-    render(<HostedBlueskySignedInApps />)
+    show()
     expect(await screen.findByText('Skeet')).toBeInTheDocument()
     expect(screen.getByText(/skeet\.example/)).toBeInTheDocument()
     expect(
@@ -56,14 +63,14 @@ describe('HostedBlueskySignedInApps', () => {
     ).toBeInTheDocument()
   })
 
-  it('signs the app out, drops its row and says so', async () => {
+  it('signs the app out, drops its row and reports it to the card', async () => {
     vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([skeet, other])
     vi.mocked(signOutHostedBlueskyOAuthApp).mockResolvedValue(undefined)
-    render(<HostedBlueskySignedInApps />)
+    show()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Sign out of Skeet' })
     )
-    expect(await screen.findByText('Signed out of Skeet.')).toBeInTheDocument()
+    await waitFor(() => expect(onSignedOut).toHaveBeenCalledWith('Skeet'))
     expect(signOutHostedBlueskyOAuthApp).toHaveBeenCalledWith(skeet.clientId)
     expect(
       screen.queryByRole('button', { name: 'Sign out of Skeet' })
@@ -71,33 +78,32 @@ describe('HostedBlueskySignedInApps', () => {
     expect(
       screen.getByRole('button', { name: 'Sign out of Other' })
     ).toBeInTheDocument()
+    expect(onError).not.toHaveBeenCalled()
   })
 
-  it('shows a failed sign out and keeps the list', async () => {
+  it('reports a failed sign out to the card and keeps the list', async () => {
     vi.mocked(getHostedBlueskyOAuthApps).mockResolvedValue([skeet])
     vi.mocked(signOutHostedBlueskyOAuthApp).mockRejectedValue(
       new Error('Unable to sign the app out.')
     )
-    render(<HostedBlueskySignedInApps />)
+    show()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Sign out of Skeet' })
     )
-    expect(
-      await screen.findByText('Unable to sign the app out.')
-    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('Unable to sign the app out.')
+    )
     expect(screen.getByText('Skeet')).toBeInTheDocument()
-    expect(screen.queryByText(/Signed out of/)).not.toBeInTheDocument()
+    expect(onSignedOut).not.toHaveBeenCalled()
   })
 
-  it('shows a failed load as an alert instead of the placeholder rows', async () => {
+  it('reports a failed load to the card instead of the placeholder rows', async () => {
     vi.mocked(getHostedBlueskyOAuthApps).mockRejectedValue(
       new Error('Unable to load signed-in apps.')
     )
-    render(<HostedBlueskySignedInApps />)
+    show()
     await waitFor(() =>
-      expect(
-        screen.getByText('Unable to load signed-in apps.')
-      ).toBeInTheDocument()
+      expect(onError).toHaveBeenCalledWith('Unable to load signed-in apps.')
     )
     expect(screen.queryByText('Loading signed-in apps')).not.toBeInTheDocument()
   })

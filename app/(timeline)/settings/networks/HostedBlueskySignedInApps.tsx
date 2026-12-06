@@ -6,7 +6,6 @@ import {
   getHostedBlueskyOAuthApps,
   signOutHostedBlueskyOAuthApp
 } from '@/lib/client'
-import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
@@ -19,16 +18,22 @@ const errorMessage = (error: unknown) =>
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
+interface Props {
+  /** A failed load or Sign out; the card draws it as an Alert above its box. */
+  onError: (message: string) => void
+  /** Sign out finished; the card confirms it above its box. */
+  onSignedOut: (name: string) => void
+}
+
 /**
  * The hosted account card's Signed-in apps row: the apps allowed with Bluesky
  * sign-in, one per app, each with Sign out (every device, at once). The list
  * loads after the page so an app whose metadata is slow never holds it up.
  */
-export const HostedBlueskySignedInApps = () => {
+export const HostedBlueskySignedInApps = ({ onError, onSignedOut }: Props) => {
   const [apps, setApps] = useState<HostedBlueskyOAuthApp[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -37,26 +42,27 @@ export const HostedBlueskySignedInApps = () => {
         if (!cancelled) setApps(next)
       })
       .catch((caught: unknown) => {
-        if (!cancelled) setError(errorMessage(caught))
+        if (cancelled) return
+        setLoadFailed(true)
+        onError(errorMessage(caught))
       })
     return () => {
       cancelled = true
     }
+    // Loads once; the callbacks only report into the card.
   }, [])
 
   const signOut = async (app: HostedBlueskyOAuthApp) => {
     setBusy(app.clientId)
-    setError('')
-    setNotice('')
     try {
       await signOutHostedBlueskyOAuthApp(app.clientId)
       setApps(
         (current) =>
           current?.filter((each) => each.clientId !== app.clientId) ?? null
       )
-      setNotice(`Signed out of ${app.name}.`)
+      onSignedOut(app.name)
     } catch (caught) {
-      setError(errorMessage(caught))
+      onError(errorMessage(caught))
     } finally {
       setBusy(null)
     }
@@ -68,7 +74,7 @@ export const HostedBlueskySignedInApps = () => {
       hint="Apps you allowed with Bluesky sign-in"
     >
       <div className="space-y-2">
-        {apps === null && !error ? (
+        {apps === null && !loadFailed ? (
           <SkeletonRows
             rows={2}
             rowClassName="h-9"
@@ -106,12 +112,6 @@ export const HostedBlueskySignedInApps = () => {
               </li>
             ))}
           </ul>
-        ) : null}
-        {error ? <Alert title={error} /> : null}
-        {notice ? (
-          <p className="text-muted-foreground text-xs" aria-live="polite">
-            {notice}
-          </p>
         ) : null}
       </div>
     </FormRow>

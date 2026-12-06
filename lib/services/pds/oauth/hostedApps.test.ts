@@ -37,7 +37,11 @@ describe('hosted OAuth apps', () => {
     }) as never)
   })
 
-  const seed = async (username: string, withRepo = true) => {
+  const seed = async (
+    username: string,
+    withRepo = true,
+    status: 'active' | 'deleted' = 'active'
+  ) => {
     await database.createAccount({
       email: `${username}@${TEST_DOMAIN}`,
       username,
@@ -59,7 +63,7 @@ describe('hosted OAuth apps', () => {
         domain: TEST_DOMAIN,
         signingKey: `v1:key-${username}`,
         signingKeyDid: `did:key:zQ3sh${username}`,
-        status: 'active'
+        status
       })
     }
     return { actor, did }
@@ -131,6 +135,33 @@ describe('hosted OAuth apps', () => {
     expect(apps).toHaveLength(52)
     expect(resolvePdsOAuthClient).toHaveBeenCalledTimes(50)
     expect(apps.filter((app) => app.name === 'App A')).toHaveLength(50)
+  })
+
+  it('fetches a failed client again once five minutes have passed', async () => {
+    const { actor, did } = await seed('apps-retry-later')
+    await authorize(did, CLIENT_B)
+    const start = Date.now()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+    try {
+      await listHostedOAuthApps({ database, actor })
+      now.mockReturnValue(start + 5 * 60_000 + 1)
+      await listHostedOAuthApps({ database, actor })
+    } finally {
+      now.mockRestore()
+    }
+    expect(resolvePdsOAuthClient).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists nothing and signs nothing out for a deleted hosted account', async () => {
+    const { actor, did } = await seed('apps-deleted', true, 'deleted')
+    await authorize(did, CLIENT_A)
+    await expect(listHostedOAuthApps({ database, actor })).resolves.toEqual({
+      apps: []
+    })
+    await signOutHostedOAuthApp({ database, actor, clientId: CLIENT_A })
+    await expect(
+      database.getPdsOAuthAuthorizedClient({ did, clientId: CLIENT_A })
+    ).resolves.not.toBeNull()
   })
 
   it('shows a client name with direction-changing characters safely', async () => {

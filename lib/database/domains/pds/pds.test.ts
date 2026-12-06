@@ -2878,6 +2878,76 @@ describe('PDS database domain', () => {
       ])
     })
 
+    it.runIf(testDb.backend === 'pg')(
+      'makes no session for a code exchanged while Sign out is still running',
+      async () => {
+        const DID = 'did:plc:oauthsignoutrace'
+        const CLIENT = 'https://race.example/client-metadata.json'
+        await database.createPdsRepo({
+          did: DID,
+          actorId: 'https://a.example/users/oauthsignoutrace',
+          domain: TEST_DOMAIN,
+          signingKey: 'v1:encrypted-oauth-race',
+          signingKeyDid: 'did:key:zQ3shOAuthRace'
+        })
+        await database.upsertPdsOAuthAuthorizedClient({
+          did: DID,
+          clientId: CLIENT,
+          scope: 'atproto'
+        })
+        const now = Date.now()
+
+        // Sign out, as deletePdsOAuthAuthorizedClient does it, held open after
+        // its deletes and before its commit while a code is exchanged on
+        // another connection: a plain read of the approval would still see the
+        // row and add a session Sign out has already swept.
+        let release = () => {}
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        let approvalDeleted = () => {}
+        const deleted = new Promise<void>((resolve) => {
+          approvalDeleted = resolve
+        })
+        const signOut = testDb.db.transaction().execute(async (trx) => {
+          await trx
+            .deleteFrom('pds_oauth_authorized_clients')
+            .where('did', '=', DID)
+            .where('clientId', '=', CLIENT)
+            .execute()
+          await trx
+            .deleteFrom('pds_oauth_sessions')
+            .where('did', '=', DID)
+            .where('clientId', '=', CLIENT)
+            .execute()
+          approvalDeleted()
+          await held
+        })
+        await deleted
+        const exchange = database.createApprovedPdsOAuthSession({
+          id: 'ses-race',
+          did: DID,
+          domain: TEST_DOMAIN,
+          clientId: CLIENT,
+          clientAuth: { method: 'none' },
+          scope: 'atproto',
+          dpopJkt: 'jkt',
+          refreshTokenHash: 'ses-race-refresh',
+          refreshExpiresAt: now + 60_000,
+          expiresAt: now + 60_000
+        })
+        // Give the exchange time to reach the approval row and wait on it.
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        release()
+        await signOut
+
+        await expect(exchange).resolves.toBeNull()
+        await expect(
+          database.getPdsOAuthSession({ id: 'ses-race' })
+        ).resolves.toBeNull()
+      }
+    )
+
     it('creates a session only while the approval covers its scope', async () => {
       const DID = 'did:plc:oauthapprovedsession'
       const CLIENT = 'https://approved.example/client-metadata.json'

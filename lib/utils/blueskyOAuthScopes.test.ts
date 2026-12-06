@@ -1,4 +1,8 @@
-import { describeBlueskyOAuthScopes } from './blueskyOAuthScopes'
+import {
+  describeBlueskyOAuthScopes,
+  oauthScopesCover,
+  splitOAuthScopes
+} from './blueskyOAuthScopes'
 
 describe('describeBlueskyOAuthScopes', () => {
   it('says only who you are for the bare atproto scope', () => {
@@ -37,5 +41,29 @@ describe('describeBlueskyOAuthScopes', () => {
     expect(
       describeBlueskyOAuthScopes(['atproto', 'transition:email']).can
     ).toContain('See your email address')
+  })
+})
+
+describe('oauthScopesCover', () => {
+  it('holds when every wanted scope is approved', () => {
+    expect(oauthScopesCover('atproto transition:generic', ['atproto'])).toBe(
+      true
+    )
+    expect(oauthScopesCover('atproto', [])).toBe(true)
+  })
+
+  it('fails for a missing approval or a wider request', () => {
+    expect(oauthScopesCover(null, ['atproto'])).toBe(false)
+    expect(oauthScopesCover('atproto', ['atproto', 'transition:generic'])).toBe(
+      false
+    )
+  })
+
+  it('splits on spaces and ignores empty values', () => {
+    expect(splitOAuthScopes(' atproto  transition:generic ')).toEqual([
+      'atproto',
+      'transition:generic'
+    ])
+    expect(splitOAuthScopes(undefined)).toEqual([])
   })
 })
