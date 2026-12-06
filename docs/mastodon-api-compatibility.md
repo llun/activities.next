@@ -1307,8 +1307,9 @@ sharing. The code is in `lib/services/bluesky/`:
   granular scopes (`invalid_scope`) is asked once more for full access
   (`atproto transition:generic`); the client metadata lists both sets, so a
   full-access grant keeps refreshing.
-  Every `app.bsky` call carries the `atproto-proxy` header naming that AppView,
-  because the user's PDS forwards it there; `com.atproto` calls do not. A
+  Every `app.bsky` call made with an OAuth session carries the `atproto-proxy`
+  header naming that AppView, because the user's PDS forwards it there;
+  `com.atproto` calls do not. A
   callback whose grant covers neither set is refused and its tokens revoked;
   if it was signing in again to a linked account, the link keeps its
   app-password session if that is what it had, and otherwise shows as ended
