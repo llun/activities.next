@@ -1,0 +1,113 @@
+lib/services/pds/oauth/clientAuth.ts
+  s_3c5ce75a7f4f0b::t_aa3ccd1818f612 61-68
+  s_3c5ce75a7f4f0b::t_f40287f33e616a 69-70
+  s_3c5ce75a7f4f0b::t_cbe783b879f3a3 12-14,78,90,92-94,103
+lib/services/pds/accountXrpc.test.ts
+  s_3c5ce75a7f4f0b::t_139f8ce11a13fc 926-950
+app/api/atproto-oauth/par/route.test.ts
+  s_5c24cc7d657e9b::t_a7052775985ba6 2,9,13-24,29-31,41-47,50-51,56,60-62,66,73-77,103-136
+app/api/atproto-oauth/par/route.ts
+  s_921fe0daaec3c2::t_0f7817a49fee2f 16-26
+app/api/v1/bluesky/hosted/oauth/consent/route.ts
+  s_921fe0daaec3c2::t_b2e3023adbccff 26,35-36
+app/api/v1/bluesky/hosted/oauth/request/route.ts
+  s_921fe0daaec3c2::t_a988230dbfe57e 15-16,23-25
+lib/database/domains/moderation/queries.ts
+  s_921fe0daaec3c2::t_a5a8045148a8b0 478-481
+lib/database/domains/oauth/queries.ts
+  s_921fe0daaec3c2::t_6c7fb65695406a 328-348
+lib/database/domains/servedDomain/queries.ts
+  s_921fe0daaec3c2::t_1968ddf2719915 266-271
+lib/services/pds/accountXrpc.ts
+  s_5c24cc7d657e9b::t_9d322cdc12f3e0 7-11,315-316
+lib/services/pds/bearerAuth.ts
+  s_5c24cc7d657e9b::t_e0d8b9a56f5f33 11,17,106-110,113,115,125-144
+lib/services/pds/errors.ts
+  s_921fe0daaec3c2::t_144ec68f42e2d3 397-406
+lib/services/pds/oauth/accessToken.test.ts
+  s_921fe0daaec3c2::t_566ad5a863fc85 241-273
+lib/services/pds/oauth/accessToken.ts
+  s_5c24cc7d657e9b::t_9a594babe387dc 28-29,142,149-151,204-206
+lib/services/pds/oauth/clientMetadata.test.ts
+  s_921fe0daaec3c2::t_5cf61af347d058 148-161,167-211
+lib/services/pds/oauth/clientMetadata.ts
+  s_921fe0daaec3c2::t_f54b68157306bc 3,12,62,70-74,76,84,98,100,138-143,201,219-221
+lib/services/pds/oauth/consent.test.ts
+  s_921fe0daaec3c2::t_492f5106e227ea 2,4,16-17,68,80-84,152-168,178-226,341-344,389-392
+lib/services/pds/oauth/consent.ts
+  s_5c24cc7d657e9b::t_e79024b1e5acae 5,7,11,81-84,97-107,128-161,180,206-212,266-267,280-281,287-299
+lib/services/pds/oauth/consentRoute.ts
+  s_921fe0daaec3c2::t_82e5ec85ca88b5 6,28-32
+lib/services/pds/oauth/dpop.ts
+  s_921fe0daaec3c2::t_1b3062d354bd36 137
+lib/services/pds/oauth/jti.test.ts
+  s_5c24cc7d657e9b::t_e623d5bd53d68e 1-63
+lib/services/pds/oauth/jti.ts
+  s_5c24cc7d657e9b::t_6fbe8a76d75a3f 1-2,10-12,16-21,23-25,27
+lib/services/pds/oauth/par.test.ts
+  s_921fe0daaec3c2::t_baed2059d949dd 18,110-129
+lib/services/pds/oauth/resourceAuth.test.ts
+  s_921fe0daaec3c2::t_52e618dd6aacd3 203-212,230-250,441-450
+lib/services/pds/oauth/revoke.ts
+  s_921fe0daaec3c2::t_954dd94f869b24 39-42,51-55
+lib/services/pds/oauth/route.ts
+  s_5c24cc7d657e9b::t_785ec4ebfc43ed 9-14,26-29,46-50,54-55,75-76,96-133,150-158
+lib/services/pds/oauth/sessionEnding.test.ts
+  s_921fe0daaec3c2::t_279d4655c95e29 72-76,96-103,113,127,140,149,164
+lib/services/pds/oauth/token.test.ts
+  s_5c24cc7d657e9b::t_f64c6037d8f84d 28,42-63,230-286,329-340,480-598
+lib/services/pds/oauth/token.ts
+  s_5c24cc7d657e9b::t_fdc150bbd403e3 6,62-87,128-130,145-146,148-155,161,205-213,268-269,271-278,293,360-361,375-382
+lib/services/pds/rateLimit.test.ts
+  s_921fe0daaec3c2::t_9f42f76ee60732 21,713-748
+lib/services/pds/rateLimit.ts
+  s_921fe0daaec3c2::t_93ab1c657baace 337,341-342,354-356
+lib/services/pds/serviceProxy.test.ts
+  s_5c24cc7d657e9b::t_1e408a0c2ecaf6 2094-2112
+lib/services/pds/serviceProxy.ts
+  s_5c24cc7d657e9b::t_47310b1545a1be 43,933-935
+lib/services/pds/sessionXrpc.ts
+  s_5c24cc7d657e9b::t_72999c04fdcfda 138,316,319-320
+lib/services/pds/xrpc.test.ts
+  s_5c24cc7d657e9b::t_c3b26c3d8c8225 1-9
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_0bf1adc77db59e 2202-2205
+lib/database/domains/account/accountRecovery.test.ts
+  s_5c24cc7d657e9b::t_8982bb1ec48fd8 150-230,482-501,527-547
+lib/services/pds/oauth/par.ts
+  s_5c24cc7d657e9b::t_5347216e6e1456 64-65,78-85,90-94,102-104,110-114,132,140-143,158-159
+lib/services/pds/xrpc.ts
+  s_5c24cc7d657e9b::t_9589aaa9dcb6fe 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e7aa7a9d6dcc91cf85dcb1d48387ccc6b53950d",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_5c24cc7d657e9b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1d72b9a-5303-43fe-be0b-021ac64b3072",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_921fe0daaec3c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53da21d8-ba57-43fd-995c-3d79ad565099",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
