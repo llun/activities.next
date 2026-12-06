@@ -1,0 +1,357 @@
+import type { Database } from '@/lib/database/types'
+import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
+import type { Actor } from '@/lib/types/domain/actor'
+
+import { resolvePdsOAuthClient } from './clientMetadata'
+import { getPdsOAuthConsentRequest, submitPdsOAuthConsent } from './consent'
+import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
+
+vi.mock('./clientMetadata', () => ({ resolvePdsOAuthClient: vi.fn() }))
+vi.mock('./gate', () => ({
+  isPdsOAuthEnabled: vi.fn(),
+  getPdsOAuthIssuer: vi.fn()
+}))
+vi.mock('../effectiveStatus', () => ({ getEffectivePdsRepoStatus: vi.fn() }))
+vi.mock('../rateLimit', () => ({ consumeHostedBlueskyRateLimit: vi.fn() }))
+
+const DOMAIN = 'social.example'
+const ISSUER = 'https://pds.social.example'
+const CLIENT_ID = 'https://app.example/client-metadata.json'
+const REDIRECT_URI = 'https://app.example/callback'
+const REQUEST_URI = 'urn:ietf:params:oauth:request_uri:req-1'
+
+const actor = {
+  id: 'actor-a',
+  username: 'alice',
+  name: 'Alice',
+  account: { id: 'account-a' }
+} as unknown as Actor
+
+const request = (overrides: Record<string, unknown> = {}) => ({
+  id: 'req-1',
+  domain: DOMAIN,
+  clientId: CLIENT_ID,
+  clientAuth: { method: 'none' },
+  parameters: {
+    redirect_uri: REDIRECT_URI,
+    scope: 'atproto transition:generic',
+    state: 'state-1'
+  },
+  dpopJkt: 'jkt',
+  did: null,
+  codeHash: null,
+  codeExpiresAt: null,
+  expiresAt: Date.now() + 60_000,
+  createdAt: Date.now(),
+  ...overrides
+})
+
+const repo = (overrides: Record<string, unknown> = {}) => ({
+  did: 'did:plc:alice',
+  actorId: 'actor-a',
+  domain: DOMAIN,
+  handle: 'alice.pds.social.example',
+  status: 'active',
+  ...overrides
+})
+
+const createDatabase = (overrides: Partial<Record<string, unknown>> = {}) => {
+  const database = {
+    getPdsOAuthRequest: vi.fn().mockResolvedValue(request()),
+    getActorsForAccount: vi.fn().mockResolvedValue([actor]),
+    getPdsRepo: vi.fn().mockResolvedValue(repo()),
+    getPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue(null),
+    authorizePdsOAuthRequest: vi.fn().mockResolvedValue(true),
+    upsertPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue(undefined),
+    ...overrides
+  }
+  return database as unknown as Database & typeof database
+}
+
+describe('atproto OAuth consent', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(isPdsOAuthEnabled).mockResolvedValue(true)
+    vi.mocked(getPdsOAuthIssuer).mockReturnValue(ISSUER)
+    vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('active')
+    vi.mocked(consumeHostedBlueskyRateLimit).mockResolvedValue(undefined)
+    vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
+      clientId: CLIENT_ID,
+      metadata: {
+        client_id: CLIENT_ID,
+        client_name: 'Example App',
+        logo_uri: 'https://app.example/logo.png',
+        client_uri: 'https://app.example'
+      }
+    } as never)
+  })
+
+  describe('getPdsOAuthConsentRequest', () => {
+    it('answers the client, scopes and the account’s hosted accounts', async () => {
+      const database = createDatabase()
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view).toEqual({
+        client: {
+          name: 'Example App',
+          clientId: CLIENT_ID,
+          host: 'app.example',
+          logoUri: 'https://app.example/logo.png',
+          clientUri: 'https://app.example'
+        },
+        scopes: ['atproto', 'transition:generic'],
+        accounts: [
+          {
+            did: 'did:plc:alice',
+            handle: 'alice.pds.social.example',
+            name: 'Alice'
+          }
+        ],
+        autoApprove: false
+      })
+    })
+
+    it('auto-approves only when the client already holds every scope', async () => {
+      const database = createDatabase({
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto transition:generic' })
+      })
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.autoApprove).toBe(true)
+
+      const narrower = createDatabase({
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto' })
+      })
+      const next = await getPdsOAuthConsentRequest({
+        database: narrower,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(next.autoApprove).toBe(false)
+    })
+
+    it('leaves out an inactive hosted repo', async () => {
+      vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('deactivated')
+      const database = createDatabase()
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.accounts).toEqual([])
+    })
+
+    it('restricts the accounts to a matching login_hint', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(
+          request({
+            parameters: {
+              redirect_uri: REDIRECT_URI,
+              scope: 'atproto',
+              state: 'state-1',
+              login_hint: 'alice.pds.social.example'
+            }
+          })
+        )
+      })
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.accounts.map((account) => account.did)).toEqual([
+        'did:plc:alice'
+      ])
+    })
+
+    it('refuses an expired request', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi
+          .fn()
+          .mockResolvedValue(request({ expiresAt: Date.now() - 1 }))
+      })
+      await expect(
+        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+      ).rejects.toMatchObject({ statusCode: 404 })
+    })
+
+    it('refuses a request that was already consented', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi
+          .fn()
+          .mockResolvedValue(request({ did: 'did:plc:alice' }))
+      })
+      await expect(
+        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+      ).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('refuses when the gate is off', async () => {
+      vi.mocked(isPdsOAuthEnabled).mockResolvedValue(false)
+      const database = createDatabase()
+      await expect(
+        getPdsOAuthConsentRequest({ database, actor, requestUri: REQUEST_URI })
+      ).rejects.toMatchObject({ statusCode: 403 })
+    })
+  })
+
+  describe('submitPdsOAuthConsent', () => {
+    it('issues a code and records the client’s scopes on allow', async () => {
+      const database = createDatabase()
+      const result = await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        did: 'did:plc:alice',
+        decision: 'allow'
+      })
+      const url = new URL(result.redirect)
+      expect(url.origin + url.pathname).toBe(REDIRECT_URI)
+      expect(url.searchParams.get('code')).toMatch(/^req-1\./)
+      expect(url.searchParams.get('state')).toBe('state-1')
+      expect(url.searchParams.get('iss')).toBe(ISSUER)
+      expect(database.authorizePdsOAuthRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'req-1', did: 'did:plc:alice' })
+      )
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto transition:generic'
+      })
+    })
+
+    it('merges the scopes the client already holds', async () => {
+      const database = createDatabase({
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto transition:email' })
+      })
+      await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        did: 'did:plc:alice',
+        decision: 'allow'
+      })
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto transition:email transition:generic'
+      })
+    })
+
+    it('answers access_denied on deny without issuing a code', async () => {
+      const database = createDatabase()
+      const result = await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        did: 'did:plc:alice',
+        decision: 'deny'
+      })
+      const url = new URL(result.redirect)
+      expect(url.searchParams.get('error')).toBe('access_denied')
+      expect(url.searchParams.get('code')).toBeNull()
+      expect(url.searchParams.get('state')).toBe('state-1')
+      expect(url.searchParams.get('iss')).toBe(ISSUER)
+      expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+    })
+
+    it('puts the answer in the fragment for response_mode=fragment', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(
+          request({
+            parameters: {
+              redirect_uri: REDIRECT_URI,
+              scope: 'atproto',
+              state: 'state-1',
+              response_mode: 'fragment'
+            }
+          })
+        )
+      })
+      const result = await submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        did: 'did:plc:alice',
+        decision: 'allow'
+      })
+      const url = new URL(result.redirect)
+      expect(url.search).toBe('')
+      expect(new URLSearchParams(url.hash.slice(1)).get('code')).toMatch(
+        /^req-1\./
+      )
+    })
+
+    it('refuses another account’s DID', async () => {
+      const database = createDatabase()
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          did: 'did:plc:mallory',
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 403 })
+      expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+    })
+
+    it('refuses a DID whose hosted repo is inactive', async () => {
+      vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('deactivated')
+      const database = createDatabase()
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          did: 'did:plc:alice',
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 403 })
+    })
+
+    it('refuses a request that was already consented', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi
+          .fn()
+          .mockResolvedValue(request({ did: 'did:plc:alice' }))
+      })
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          did: 'did:plc:alice',
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('refuses when the gate is off', async () => {
+      vi.mocked(isPdsOAuthEnabled).mockResolvedValue(false)
+      const database = createDatabase()
+      await expect(
+        submitPdsOAuthConsent({
+          database,
+          actor,
+          requestUri: REQUEST_URI,
+          did: 'did:plc:alice',
+          decision: 'allow'
+        })
+      ).rejects.toMatchObject({ statusCode: 403 })
+    })
+  })
+})

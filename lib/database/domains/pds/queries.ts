@@ -2294,6 +2294,8 @@ export const authorizePdsOAuthRequest = async (
     .updateTable('pds_oauth_requests')
     .set({ did, codeHash, codeExpiresAt: toDate(codeExpiresAt) })
     .where('id', '=', id)
+    // A request is consented once; a second consent must not replace its code.
+    .where('did', 'is', null)
     .executeTakeFirst()
   return Number(result.numUpdatedRows) > 0
 }

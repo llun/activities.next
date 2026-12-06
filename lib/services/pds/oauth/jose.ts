@@ -1,4 +1,5 @@
-import { type JWK, type JWTPayload, importJWK, jwtVerify } from 'jose'
+import { JoseKey } from '@atproto/jwk-jose'
+import type { JWK, JWTPayload } from 'jose'
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 const PRIVATE_JWK_FIELDS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k', 'oth']
@@ -34,10 +35,13 @@ export const verifyJwtWithJwk = async (
   jwk: JWK,
   { alg, typ }: { alg: string; typ?: string }
 ): Promise<JWTPayload> => {
-  const key = await importJWK(jwk, alg)
-  const { payload } = await jwtVerify(token, key, {
-    typ,
-    algorithms: [alg]
-  })
-  return payload
+  // @atproto/jwk-jose's jose build verifies ES256K (secp256k1) through
+  // node:crypto; the top-level jose v6 build is WebCrypto-only and cannot.
+  const key = await JoseKey.fromJWK(jwk as Record<string, unknown>)
+  const { payload, protectedHeader } = await key.verifyJwt(
+    token as `${string}.${string}.${string}`,
+    { typ }
+  )
+  if (protectedHeader.alg !== alg) throw new Error('Unexpected JWT alg')
+  return payload as JWTPayload
 }

@@ -159,7 +159,8 @@ export const HOSTED_BLUESKY_RATE_LIMITS = {
   create: 3,
   handle: 10,
   recovery: 10,
-  move: 3
+  move: 3,
+  consent: 30
 } as const
 
 export type HostedBlueskyRateLimitAction =
