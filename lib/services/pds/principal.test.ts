@@ -30,7 +30,8 @@ const setPdsConfig = (enabled = true) => {
       allowEmails: [],
       allowActors: [],
       relays: [],
-      clientSignIn: false
+      clientSignIn: false,
+      oauth: false
     }
   })
 }

@@ -35,6 +35,19 @@ export const pruneExpiredPdsSessions = (
 ): Promise<number> => database.deleteExpiredPdsSessions({ before: now })
 
 /**
+ * Deletes expired OAuth authorization requests (a PAR that was never
+ * consented to or exchanged) and OAuth sessions past their maximum lifetime.
+ */
+export const pruneExpiredPdsOAuth = async (
+  database: Database,
+  { now = new Date() }: { now?: Date | number } = {}
+): Promise<number> => {
+  const requests = await database.deleteExpiredPdsOAuthRequests({ before: now })
+  const sessions = await database.deleteExpiredPdsOAuthSessions({ before: now })
+  return requests + sessions
+}
+
+/**
  * Removes the tombstone rows a deleted hosted account keeps until the event
  * window has passed: `pds_repos` rows with status `deleted` whose `updatedAt`
  * is older than the retention window, along with their remaining events and

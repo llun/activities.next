@@ -1321,6 +1321,44 @@ export interface PdsEvents {
   type: string
 }
 
+export interface PdsOauthAuthorizedClients {
+  clientId: string
+  createdAt: WithDefault<Timestamp>
+  did: string
+  scope: string
+  updatedAt: WithDefault<Timestamp>
+}
+
+export interface PdsOauthRequests {
+  clientAuth: Json
+  clientId: string
+  codeExpiresAt: Nullable<Timestamp>
+  codeHash: Nullable<string>
+  createdAt: WithDefault<Timestamp>
+  did: Nullable<string>
+  domain: string
+  dpopJkt: string
+  expiresAt: Timestamp
+  id: string
+  parameters: Json
+}
+
+export interface PdsOauthSessions {
+  clientAuth: Json
+  clientId: string
+  createdAt: WithDefault<Timestamp>
+  did: string
+  domain: string
+  dpopJkt: string
+  expiresAt: Timestamp
+  id: string
+  lastUsedAt: Nullable<Timestamp>
+  refreshExpiresAt: Timestamp
+  refreshTokenHash: string
+  scope: string
+  updatedAt: WithDefault<Timestamp>
+}
+
 export interface PdsPendingAccounts {
   actorId: string
   createdAt: WithDefault<Timestamp>
@@ -1864,6 +1902,9 @@ export interface DB {
   pds_blobs: PdsBlobs
   pds_blocks: PdsBlocks
   pds_events: PdsEvents
+  pds_oauth_authorized_clients: PdsOauthAuthorizedClients
+  pds_oauth_requests: PdsOauthRequests
+  pds_oauth_sessions: PdsOauthSessions
   pds_pending_accounts: PdsPendingAccounts
   pds_preferences: PdsPreferences
   pds_record_blobs: PdsRecordBlobs

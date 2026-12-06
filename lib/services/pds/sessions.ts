@@ -78,10 +78,11 @@ const encodeJson = (value: object) =>
 const hmac = (key: Buffer, input: string) =>
   crypto.createHmac('sha256', key).update(input).digest()
 
-const signToken = (
+/** Signs a JWT with the current session key; `typ` and `claims` are the caller's. */
+export const signPdsSessionJwt = (
   keys: PdsSessionKeys,
   typ: string,
-  claims: TokenClaims
+  claims: Record<string, unknown>
 ): string => {
   const input = `${encodeJson({ alg: 'HS256', typ, kid: keys.current.kid })}.${encodeJson(claims)}`
   return `${input}.${hmac(keys.current.key, input).toString('base64url')}`
@@ -107,10 +108,16 @@ const decodeJson = (part: string): Record<string, unknown> | null => {
  * good one past its `exp` is ExpiredToken whatever its scope, so apps know to
  * refresh.
  */
-const verifyToken = (
+/**
+ * The claims of a token signed by one of the session keys with the expected
+ * `typ`, without checking `aud`, `exp` or `scope`: the caller does, because an
+ * OAuth access token's claims differ from an app session's. A bad token of any
+ * kind is InvalidToken.
+ */
+export const verifyPdsSessionJwt = (
   token: string,
-  { typ, aud, scopes }: { typ: string; aud: string; scopes: string[] }
-): TokenClaims => {
+  { typ }: { typ: string }
+): Record<string, unknown> => {
   const keys = getPdsSessionKeys()
   const parts = token.split('.')
   if (!keys || parts.length !== 3) throw new PdsInvalidTokenError()
@@ -135,8 +142,16 @@ const verifyToken = (
   }
 
   const claims = decodeJson(payloadPart)
+  if (!claims) throw new PdsInvalidTokenError()
+  return claims
+}
+
+const verifyToken = (
+  token: string,
+  { typ, aud, scopes }: { typ: string; aud: string; scopes: string[] }
+): TokenClaims => {
+  const claims = verifyPdsSessionJwt(token, { typ })
   if (
-    !claims ||
     claims.aud !== aud ||
     typeof claims.scope !== 'string' ||
     typeof claims.sub !== 'string' ||
@@ -176,7 +191,7 @@ const issueTokens = ({
   sid,
   did,
   status,
-  accessJwt: signToken(keys, ACCESS_TYP, {
+  accessJwt: signPdsSessionJwt(keys, ACCESS_TYP, {
     scope:
       status === 'takendown'
         ? SCOPE_TAKENDOWN
@@ -190,7 +205,7 @@ const issueTokens = ({
     exp: nowSeconds + PDS_ACCESS_TOKEN_TTL_SECONDS,
     jti: newJti()
   }),
-  refreshJwt: signToken(keys, REFRESH_TYP, {
+  refreshJwt: signPdsSessionJwt(keys, REFRESH_TYP, {
     scope: status === 'takendown' ? SCOPE_REFRESH_TAKENDOWN : SCOPE_REFRESH,
     sub: did,
     aud,
@@ -217,7 +232,7 @@ const requireSessionKeys = (): PdsSessionKeys => {
 }
 
 /** The PDS `did:web` of a served domain: every session token's `aud`. */
-const getPdsAudience = (domain: string): string | null => {
+export const getPdsAudience = (domain: string): string | null => {
   const normalized = normalizeServedDomainChoice(domain)
   return (normalized && getPdsConfig()?.[normalized]?.did) || null
 }

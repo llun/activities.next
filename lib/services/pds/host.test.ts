@@ -124,7 +124,8 @@ describe('PDS host routing', () => {
       allowEmails: [],
       allowActors: [],
       relays: ['https://bsky.network'],
-      clientSignIn: false
+      clientSignIn: false,
+      oauth: false
     })
 
     const withPort = getPdsDomainForRequest(

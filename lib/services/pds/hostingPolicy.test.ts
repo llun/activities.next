@@ -21,12 +21,14 @@ const config = ({
   enabled = true,
   allowEmails = [],
   allowActors = [],
-  clientSignIn = false
+  clientSignIn = false,
+  oauth = false
 }: {
   enabled?: boolean
   allowEmails?: string[]
   allowActors?: string[]
   clientSignIn?: boolean
+  oauth?: boolean
 } = {}): BlueskyPdsConfig => ({
   [DOMAIN]: {
     domain: DOMAIN,
@@ -36,7 +38,8 @@ const config = ({
     allowEmails,
     allowActors,
     relays: ['https://bsky.network'],
-    clientSignIn
+    clientSignIn,
+    oauth
   }
 })
 

@@ -1,0 +1,213 @@
+import {
+  type OAuthClientMetadata,
+  oauthClientMetadataSchema,
+  parseAtprotoLoopbackClientId
+} from '@atproto/oauth-types'
+import type { JWK } from 'jose'
+
+import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
+
+import { invalidClientError } from './errors'
+
+const CLIENT_METADATA_MAX_BYTES = 64 * 1024
+const CLIENT_METADATA_TIMEOUT_MS = 5_000
+const CLIENT_CACHE_TTL_MS = 10 * 60_000
+const CLIENT_CACHE_MAX = 100
+const LOOPBACK_CLIENT_ID = 'http://localhost'
+
+export type PdsOAuthClient = {
+  clientId: string
+  metadata: OAuthClientMetadata
+}
+
+const cache = new Map<string, { client: PdsOAuthClient; expiresAt: number }>()
+
+const getCached = (clientId: string): PdsOAuthClient | null => {
+  const entry = cache.get(clientId)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(clientId)
+    return null
+  }
+  return entry.client
+}
+
+const setCached = (clientId: string, client: PdsOAuthClient): void => {
+  if (cache.size >= CLIENT_CACHE_MAX) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(clientId, {
+    client,
+    expiresAt: Date.now() + CLIENT_CACHE_TTL_MS
+  })
+}
+
+/** Test helper: forget every cached client document. */
+export const resetPdsOAuthClientCacheForTests = (): void => {
+  cache.clear()
+}
+
+const isLoopbackUrl = (url: URL): boolean =>
+  url.protocol === 'http:' &&
+  (url.hostname === '127.0.0.1' ||
+    url.hostname === '[::1]' ||
+    url.hostname === '::1')
+
+const isAllowedRedirectUri = (
+  uri: string,
+  applicationType: 'web' | 'native',
+  clientHost: string
+): boolean => {
+  let url: URL
+  try {
+    url = new URL(uri)
+  } catch {
+    return false
+  }
+  if (applicationType === 'web') return url.protocol === 'https:'
+  if (isLoopbackUrl(url)) return true
+  const reversedHost = clientHost.split('.').reverse().join('.')
+  return url.protocol === `${reversedHost}:`
+}
+
+const validateClientMetadata = (
+  clientId: string,
+  metadata: OAuthClientMetadata
+): void => {
+  if (metadata.client_id !== undefined && metadata.client_id !== clientId) {
+    throw invalidClientError()
+  }
+  if (metadata.dpop_bound_access_tokens !== true) throw invalidClientError()
+  const scopes = (metadata.scope ?? '').split(' ').filter(Boolean)
+  if (!scopes.includes('atproto')) throw invalidClientError()
+  if (!metadata.grant_types.includes('authorization_code')) {
+    throw invalidClientError()
+  }
+  if (
+    metadata.response_types.length !== 1 ||
+    metadata.response_types[0] !== 'code'
+  ) {
+    throw invalidClientError()
+  }
+  if (metadata.redirect_uris.length === 0) throw invalidClientError()
+  const clientHost = new URL(clientId).hostname
+  for (const uri of metadata.redirect_uris) {
+    if (!isAllowedRedirectUri(uri, metadata.application_type, clientHost)) {
+      throw invalidClientError()
+    }
+  }
+  const method = metadata.token_endpoint_auth_method
+  if (method !== 'none' && method !== 'private_key_jwt') {
+    throw invalidClientError()
+  }
+  if (method === 'private_key_jwt') {
+    const alg = metadata.token_endpoint_auth_signing_alg
+    if (alg !== 'ES256' && alg !== 'ES256K') throw invalidClientError()
+    if (!metadata.jwks && !metadata.jwks_uri) throw invalidClientError()
+  }
+}
+
+const resolveLoopbackClient = (clientId: string): PdsOAuthClient => {
+  let parsed: ReturnType<typeof parseAtprotoLoopbackClientId>
+  try {
+    parsed = parseAtprotoLoopbackClientId(clientId)
+  } catch {
+    throw invalidClientError()
+  }
+  const metadata = {
+    client_id: clientId,
+    application_type: 'native',
+    redirect_uris: parsed.redirect_uris,
+    response_types: ['code'],
+    grant_types: ['authorization_code', 'refresh_token'],
+    scope: parsed.scope,
+    token_endpoint_auth_method: 'none',
+    dpop_bound_access_tokens: true
+  } as unknown as OAuthClientMetadata
+  return { clientId, metadata }
+}
+
+const fetchClientMetadata = async (
+  clientId: string
+): Promise<PdsOAuthClient> => {
+  let url: URL
+  try {
+    url = new URL(clientId)
+  } catch {
+    throw invalidClientError()
+  }
+  if (url.protocol !== 'https:') throw invalidClientError()
+
+  let body: string
+  try {
+    const response = await safeRemoteFetch({
+      url: clientId,
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      maxBodyBytes: CLIENT_METADATA_MAX_BYTES,
+      maxRedirects: 0,
+      timeoutInMilliseconds: CLIENT_METADATA_TIMEOUT_MS
+    })
+    if (response.statusCode !== 200) throw invalidClientError()
+    body = response.body
+  } catch {
+    throw invalidClientError()
+  }
+
+  let json: unknown
+  try {
+    json = JSON.parse(body)
+  } catch {
+    throw invalidClientError()
+  }
+  const parsed = oauthClientMetadataSchema.safeParse(json)
+  if (!parsed.success) throw invalidClientError()
+  validateClientMetadata(clientId, parsed.data)
+  return { clientId, metadata: parsed.data }
+}
+
+/**
+ * Resolves a client ID to its metadata document: an https URL fetched through
+ * `safeRemoteFetch`, or the atproto loopback form (`http://localhost` with
+ * optional `redirect_uri` and `scope` query parameters). Good documents are
+ * cached in memory for ten minutes.
+ */
+export const resolvePdsOAuthClient = async (
+  clientId: string
+): Promise<PdsOAuthClient> => {
+  const cached = getCached(clientId)
+  if (cached) return cached
+  const client = clientId.startsWith(LOOPBACK_CLIENT_ID)
+    ? resolveLoopbackClient(clientId)
+    : await fetchClientMetadata(clientId)
+  setCached(clientId, client)
+  return client
+}
+
+/** The client's signing keys, from its inline `jwks` or its `jwks_uri`. */
+export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
+  if (client.metadata.jwks) {
+    return client.metadata.jwks.keys as JWK[]
+  }
+  if (!client.metadata.jwks_uri) return []
+  try {
+    const response = await safeRemoteFetch({
+      url: client.metadata.jwks_uri,
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      maxBodyBytes: CLIENT_METADATA_MAX_BYTES,
+      maxRedirects: 0,
+      timeoutInMilliseconds: CLIENT_METADATA_TIMEOUT_MS
+    })
+    if (response.statusCode !== 200) return []
+    const parsed: unknown = JSON.parse(response.body)
+    const keys =
+      typeof parsed === 'object' && parsed !== null
+        ? (parsed as { keys?: unknown }).keys
+        : undefined
+    return Array.isArray(keys) ? (keys as JWK[]) : []
+  } catch {
+    return []
+  }
+}

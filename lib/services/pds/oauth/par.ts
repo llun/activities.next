@@ -1,0 +1,153 @@
+import crypto from 'node:crypto'
+
+import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import type { Database } from '@/lib/database/types'
+
+import { authenticatePdsOAuthClient } from './clientAuth'
+import { resolvePdsOAuthClient } from './clientMetadata'
+import { verifyDpopProof } from './dpop'
+import { PdsOAuthError, invalidDpopProofError } from './errors'
+
+/** The scopes this server serves; granular permissions are a later PR. */
+export const PDS_OAUTH_SUPPORTED_SCOPES: readonly string[] = [
+  'atproto',
+  'transition:generic',
+  'transition:chat.bsky',
+  'transition:email'
+]
+
+/** A pushed authorization request's lifetime (5 minutes). */
+export const PDS_OAUTH_PAR_TTL_SECONDS = 300
+
+const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:'
+const RESPONSE_MODES = ['query', 'fragment']
+
+const invalidRequest = (message: string) =>
+  new PdsOAuthError('invalid_request', message)
+
+const invalidScope = (message: string) =>
+  new PdsOAuthError('invalid_scope', message)
+
+const parseScopes = (value: string | null): string[] =>
+  (value ?? '').split(' ').filter(Boolean)
+
+/**
+ * Validates a pushed authorization request and stores it: the client is
+ * authenticated, the request is bound to the DPoP proof's key, and the
+ * parameters are checked (code response, S256 PKCE, a registered redirect URI,
+ * supported scopes the client may ask for, a state). Answers the `request_uri`
+ * the authorize endpoint and the consent page use.
+ */
+export const handlePdsOAuthPar = async ({
+  database,
+  domain,
+  issuer,
+  params,
+  dpopProof,
+  method,
+  url,
+  now = Date.now()
+}: {
+  database: Database
+  domain: string
+  issuer: string
+  params: URLSearchParams
+  dpopProof: string | null
+  method: string
+  url: string
+  now?: number
+}): Promise<{ requestUri: string; expiresIn: number }> => {
+  const clientId = params.get('client_id')
+  if (!clientId) throw invalidRequest('client_id is required')
+  const client = await resolvePdsOAuthClient(clientId)
+  const clientAuth = await authenticatePdsOAuthClient({
+    database,
+    client,
+    issuer,
+    params,
+    now
+  })
+
+  if (!dpopProof) throw invalidDpopProofError('DPoP proof is required')
+  const keys = getPdsSessionKeys()
+  if (!keys) throw invalidRequest('OAuth is not configured')
+  const { jkt } = await verifyDpopProof({
+    database,
+    proof: dpopProof,
+    method,
+    url,
+    keys,
+    now
+  })
+
+  if (params.get('response_type') !== 'code') {
+    throw invalidRequest('response_type must be code')
+  }
+  const codeChallenge = params.get('code_challenge')
+  if (!codeChallenge || params.get('code_challenge_method') !== 'S256') {
+    throw invalidRequest(
+      'code_challenge with code_challenge_method S256 is required'
+    )
+  }
+
+  const redirectUris = client.metadata.redirect_uris as readonly string[]
+  const requestedRedirect = params.get('redirect_uri')
+  const redirectUri = requestedRedirect ?? redirectUris[0]
+  if (!redirectUri || !redirectUris.includes(redirectUri)) {
+    throw invalidRequest('redirect_uri is not registered for this client')
+  }
+
+  const scopes = parseScopes(params.get('scope'))
+  if (!scopes.includes('atproto')) {
+    throw invalidScope('scope must include atproto')
+  }
+  const unsupported = scopes.filter(
+    (scope) => !PDS_OAUTH_SUPPORTED_SCOPES.includes(scope)
+  )
+  if (unsupported.length > 0) {
+    throw invalidScope('Granular permissions are not supported yet')
+  }
+  const clientScopes = parseScopes(client.metadata.scope ?? null)
+  if (scopes.some((scope) => !clientScopes.includes(scope))) {
+    throw invalidScope('scope is not allowed by the client')
+  }
+
+  const state = params.get('state')
+  if (!state) throw invalidRequest('state is required')
+
+  const responseMode = params.get('response_mode')
+  if (responseMode !== null && !RESPONSE_MODES.includes(responseMode)) {
+    throw invalidRequest('response_mode must be query or fragment')
+  }
+
+  const loginHint = params.get('login_hint')
+  const id = `req-${crypto.randomBytes(16).toString('base64url')}`
+  await database.createPdsOAuthRequest({
+    id,
+    domain,
+    clientId,
+    clientAuth,
+    parameters: {
+      response_type: 'code',
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      redirect_uri: redirectUri,
+      scope: scopes.join(' '),
+      state,
+      ...(loginHint ? { login_hint: loginHint } : {}),
+      ...(responseMode ? { response_mode: responseMode } : {})
+    },
+    dpopJkt: jkt,
+    expiresAt: now + PDS_OAUTH_PAR_TTL_SECONDS * 1000
+  })
+  return {
+    requestUri: `${REQUEST_URI_PREFIX}${id}`,
+    expiresIn: PDS_OAUTH_PAR_TTL_SECONDS
+  }
+}
+
+/** The request id of a `urn:ietf:params:oauth:request_uri:` value, or null. */
+export const parsePdsOAuthRequestUri = (value: string): string | null =>
+  value.startsWith(REQUEST_URI_PREFIX)
+    ? value.slice(REQUEST_URI_PREFIX.length) || null
+    : null

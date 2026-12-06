@@ -1380,6 +1380,44 @@ CREATE SEQUENCE public.pds_events_seq_seq
 
 ALTER SEQUENCE public.pds_events_seq_seq OWNED BY public.pds_events.seq;
 
+CREATE TABLE public.pds_oauth_authorized_clients (
+    did character varying(255) NOT NULL,
+    "clientId" text NOT NULL,
+    scope text NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_oauth_requests (
+    id character varying(64) NOT NULL,
+    domain character varying(255) NOT NULL,
+    "clientId" text NOT NULL,
+    "clientAuth" jsonb NOT NULL,
+    parameters jsonb NOT NULL,
+    "dpopJkt" character varying(64) NOT NULL,
+    did character varying(255),
+    "codeHash" character varying(64),
+    "codeExpiresAt" timestamp with time zone,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_oauth_sessions (
+    id character varying(64) NOT NULL,
+    did character varying(255) NOT NULL,
+    domain character varying(255) NOT NULL,
+    "clientId" text NOT NULL,
+    "clientAuth" jsonb NOT NULL,
+    scope text NOT NULL,
+    "dpopJkt" character varying(64) NOT NULL,
+    "refreshTokenHash" character varying(64) NOT NULL,
+    "refreshExpiresAt" timestamp with time zone NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "lastUsedAt" timestamp with time zone
+);
+
 CREATE TABLE public.pds_pending_accounts (
     "actorId" character varying(255) NOT NULL,
     did character varying(255) NOT NULL,
@@ -2326,6 +2364,21 @@ ALTER TABLE ONLY public.pds_blocks
 ALTER TABLE ONLY public.pds_events
     ADD CONSTRAINT pds_events_pkey PRIMARY KEY (seq);
 
+ALTER TABLE ONLY public.pds_oauth_authorized_clients
+    ADD CONSTRAINT pds_oauth_authorized_clients_pkey PRIMARY KEY (did, "clientId");
+
+ALTER TABLE ONLY public.pds_oauth_requests
+    ADD CONSTRAINT "pds_oauth_requests_codeHash_key" UNIQUE ("codeHash");
+
+ALTER TABLE ONLY public.pds_oauth_requests
+    ADD CONSTRAINT pds_oauth_requests_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.pds_oauth_sessions
+    ADD CONSTRAINT pds_oauth_sessions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.pds_oauth_sessions
+    ADD CONSTRAINT "pds_oauth_sessions_refreshTokenHash_key" UNIQUE ("refreshTokenHash");
+
 ALTER TABLE ONLY public.pds_pending_accounts
     ADD CONSTRAINT pds_pending_accounts_did_key UNIQUE (did);
 
@@ -2742,6 +2795,12 @@ CREATE INDEX pds_events_created_at_idx ON public.pds_events USING btree ("create
 
 CREATE INDEX pds_events_did_seq_idx ON public.pds_events USING btree (did, seq);
 
+CREATE INDEX pds_oauth_requests_expires_at_idx ON public.pds_oauth_requests USING btree ("expiresAt");
+
+CREATE INDEX pds_oauth_sessions_did_idx ON public.pds_oauth_sessions USING btree (did);
+
+CREATE INDEX pds_oauth_sessions_expires_at_idx ON public.pds_oauth_sessions USING btree ("expiresAt");
+
 CREATE INDEX pds_record_blobs_did_blob_cid_idx ON public.pds_record_blobs USING btree (did, "blobCid");
 
 CREATE INDEX pds_records_did_repo_rev_idx ON public.pds_records USING btree (did, "repoRev");
@@ -3001,6 +3060,12 @@ ALTER TABLE ONLY public."oauthRefreshToken"
 
 ALTER TABLE ONLY public.passkey
     ADD CONSTRAINT passkey_userid_foreign FOREIGN KEY ("userId") REFERENCES public.accounts(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pds_oauth_authorized_clients
+    ADD CONSTRAINT pds_oauth_authorized_clients_did_fkey FOREIGN KEY (did) REFERENCES public.pds_repos(did) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pds_oauth_sessions
+    ADD CONSTRAINT pds_oauth_sessions_did_fkey FOREIGN KEY (did) REFERENCES public.pds_repos(did) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.pds_session_refresh_tokens
     ADD CONSTRAINT "pds_session_refresh_tokens_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES public.pds_sessions(id) ON DELETE CASCADE;
