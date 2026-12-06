@@ -2091,6 +2091,25 @@ describe('PDS service proxy', () => {
       expect(safeRemoteFetch).not.toHaveBeenCalled()
     })
 
+    it('takes the authenticated path for a DPoP token', async () => {
+      const res = await call(
+        getPdsXrpcDispatchEntry('GET', 'com.atproto.repo.getRecord')!.handler!,
+        'com.atproto.repo.getRecord',
+        {
+          query: `?repo=${foreign}&collection=app.bsky.feed.post&rkey=3k2a`,
+          headers: {
+            authorization: 'DPoP not-a-token',
+            dpop: 'not-a-proof'
+          }
+        }
+      )
+      expect(res.status).toBe(401)
+      expect(res.headers.get('WWW-Authenticate')).toContain(
+        'error="invalid_token"'
+      )
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+    })
+
     it('spends the account’s budget before looking the repo up', async () => {
       const { token } = await signIn('proxy-repo-limit')
       vi.spyOn(database, 'consumeRateLimit').mockResolvedValueOnce({

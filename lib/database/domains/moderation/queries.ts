@@ -476,6 +476,10 @@ const deletePdsSessionsForActors = async (trx: Db, actorIds: string[]) => {
     .deleteFrom('pds_oauth_requests')
     .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
     .execute()
+  await trx
+    .deleteFrom('pds_oauth_authorized_clients')
+    .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
+    .execute()
 }
 
 // An account-level action lists every actor of the account, a merged profile

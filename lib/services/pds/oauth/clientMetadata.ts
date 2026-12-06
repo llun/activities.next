@@ -1,5 +1,6 @@
 import {
   type OAuthClientMetadata,
+  oauthClientIdDiscoverableSchema,
   oauthClientMetadataSchema,
   parseAtprotoLoopbackClientId
 } from '@atproto/oauth-types'
@@ -8,6 +9,7 @@ import type { JWK } from 'jose'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import { invalidClientError } from './errors'
+import { isPublicJwk } from './jose'
 
 const CLIENT_METADATA_MAX_BYTES = 64 * 1024
 const CLIENT_METADATA_TIMEOUT_MS = 5_000
@@ -57,7 +59,7 @@ const isLoopbackUrl = (url: URL): boolean =>
 const isAllowedRedirectUri = (
   uri: string,
   applicationType: 'web' | 'native',
-  clientHost: string
+  clientUrl: URL
 ): boolean => {
   let url: URL
   try {
@@ -65,9 +67,13 @@ const isAllowedRedirectUri = (
   } catch {
     return false
   }
-  if (applicationType === 'web') return url.protocol === 'https:'
+  // A redirect URI carries no fragment and no credentials.
+  if (url.hash || url.username || url.password) return false
+  if (applicationType === 'web') {
+    return url.protocol === 'https:' && url.origin === clientUrl.origin
+  }
   if (isLoopbackUrl(url)) return true
-  const reversedHost = clientHost.split('.').reverse().join('.')
+  const reversedHost = clientUrl.hostname.split('.').reverse().join('.')
   return url.protocol === `${reversedHost}:`
 }
 
@@ -75,9 +81,7 @@ const validateClientMetadata = (
   clientId: string,
   metadata: OAuthClientMetadata
 ): void => {
-  if (metadata.client_id !== undefined && metadata.client_id !== clientId) {
-    throw invalidClientError()
-  }
+  if (metadata.client_id !== clientId) throw invalidClientError()
   if (metadata.dpop_bound_access_tokens !== true) throw invalidClientError()
   const scopes = (metadata.scope ?? '').split(' ').filter(Boolean)
   if (!scopes.includes('atproto')) throw invalidClientError()
@@ -91,9 +95,9 @@ const validateClientMetadata = (
     throw invalidClientError()
   }
   if (metadata.redirect_uris.length === 0) throw invalidClientError()
-  const clientHost = new URL(clientId).hostname
+  const clientUrl = new URL(clientId)
   for (const uri of metadata.redirect_uris) {
-    if (!isAllowedRedirectUri(uri, metadata.application_type, clientHost)) {
+    if (!isAllowedRedirectUri(uri, metadata.application_type, clientUrl)) {
       throw invalidClientError()
     }
   }
@@ -131,6 +135,12 @@ const resolveLoopbackClient = (clientId: string): PdsOAuthClient => {
 const fetchClientMetadata = async (
   clientId: string
 ): Promise<PdsOAuthClient> => {
+  // The client id is a discoverable metadata URL: https, a path, no
+  // credentials, fragment, IP host or non-canonical form. Checked before any
+  // fetch, so a bad id never reaches the network.
+  if (!oauthClientIdDiscoverableSchema.safeParse(clientId).success) {
+    throw invalidClientError()
+  }
   let url: URL
   try {
     url = new URL(clientId)
@@ -188,7 +198,7 @@ export const resolvePdsOAuthClient = async (
 /** The client's signing keys, from its inline `jwks` or its `jwks_uri`. */
 export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
   if (client.metadata.jwks) {
-    return client.metadata.jwks.keys as JWK[]
+    return (client.metadata.jwks.keys as JWK[]).filter(isPublicJwk)
   }
   if (!client.metadata.jwks_uri) return []
   try {
@@ -206,7 +216,9 @@ export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
       typeof parsed === 'object' && parsed !== null
         ? (parsed as { keys?: unknown }).keys
         : undefined
-    return Array.isArray(keys) ? (keys as JWK[]) : []
+    // Public keys only: a JWKS with a private or symmetric key is not one a
+    // client signs assertions with.
+    return Array.isArray(keys) ? keys.filter(isPublicJwk) : []
   } catch {
     return []
   }

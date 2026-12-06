@@ -13,11 +13,15 @@ export const OPTIONS = async (): Promise<Response> =>
 
 export const POST = traceApiRoute(
   'pdsOAuthPar',
-  withPdsOAuthRoute('/api/atproto-oauth/par', async (context) => {
-    const result = await handlePdsOAuthPar(context)
-    return oauthJsonResponse(
-      { request_uri: result.requestUri, expires_in: result.expiresIn },
-      { status: 201, nonce: context.nonce }
-    )
-  })
+  withPdsOAuthRoute(
+    '/api/atproto-oauth/par',
+    async (context) => {
+      const result = await handlePdsOAuthPar(context)
+      return oauthJsonResponse(
+        { request_uri: result.requestUri, expires_in: result.expiresIn },
+        { status: 201, nonce: context.nonce }
+      )
+    },
+    { domainRateLimit: true }
+  )
 )

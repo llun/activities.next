@@ -135,7 +135,7 @@ const accountView = async (
 // A profile the hosting policy no longer allows, or one renamed off the repo's
 // domain, keeps its account (it can turn it off or delete it in Settings) but
 // may not sign apps in to it: the gate hosted management writes pass.
-const requireHostingStillAllowed = async (
+export const requireHostingStillAllowed = async (
   database: Database,
   repo: PdsRepo
 ): Promise<void> => {
@@ -313,9 +313,11 @@ export const handleGetSession: PdsXrpcHandler = async ({
   if (!database) return internalError(isHead)
   try {
     // The one method that answers an inactive account's status, not an error.
+    // An `atproto`-only token may read it: identity-only access.
     const session = await requirePdsAccessAuth(database, req, {
       domain: pdsDomain.domain,
-      allowInactive: true
+      allowInactive: true,
+      identityOnly: true
     })
     const repo = await database.getPdsRepo({ did: session.did })
     if (!repo) throw new PdsInvalidTokenError()

@@ -4,7 +4,11 @@ import { getBlueskyVideoDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
 import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 
-import { pdsAuthErrorResponse, requirePdsAccessAuth } from './bearerAuth'
+import {
+  isPdsDpopAuthError,
+  pdsAuthErrorResponse,
+  requirePdsAccessAuth
+} from './bearerAuth'
 import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
 import { PdsError, PdsInvalidTokenError } from './errors'
 import { getHostedHandleAnswer } from './host'
@@ -308,7 +312,8 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
     const sessionDid = await requirePdsAccessAuth(database, req, pdsDomain)
       .then((session) => session.did)
       .catch((error: unknown) => {
-        if (error instanceof PdsError) return null
+        // A DPoP failure is no session either, not a 500.
+        if (error instanceof PdsError || isPdsDpopAuthError(error)) return null
         throw error
       })
     const forward = sessionDid

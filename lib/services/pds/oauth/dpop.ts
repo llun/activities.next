@@ -134,6 +134,7 @@ export const verifyDpopProof = async ({
   const jkt = await calculateJwkThumbprint(header.jwk, 'sha256')
   const spent = await consumeOAuthJti(database, {
     kind: 'dpop',
+    scope: jkt,
     jti: payload.jti,
     windowMs: PROOF_JTI_WINDOW_MS
   })

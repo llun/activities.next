@@ -334,11 +334,12 @@ export const PDS_OAUTH_CLIENT_LIMIT = 60
 export const PDS_OAUTH_DOMAIN_LIMIT = 3000
 export const PDS_OAUTH_WINDOW_MS = 5 * 60_000
 
-/** Spends one OAuth endpoint call for the client and the domain. */
+/** Spends one OAuth endpoint call for the client and, when asked, the domain. */
 export const consumePdsOAuthRateLimit = async (
   database: Database,
   req: NextRequest | Request,
-  domain: string
+  domain: string,
+  { domainWide = true }: { domainWide?: boolean } = {}
 ): Promise<PdsRateLimitResult> => {
   const clientKey = getPdsClientRateLimitKey(req)
   const client = await database.consumeRateLimit({
@@ -350,6 +351,9 @@ export const consumePdsOAuthRateLimit = async (
     windowMs: PDS_OAUTH_WINDOW_MS
   })
   if (!client.allowed) return { ...client, reportable: Boolean(clientKey) }
+  // Only PAR spends the domain-wide bucket: token refreshes and revocations
+  // must not drain it.
+  if (!domainWide) return { ...client, reportable: Boolean(clientKey) }
   const domainLimit = await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-domain:${domain}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,

@@ -145,11 +145,68 @@ describe('resolvePdsOAuthClient', () => {
     })
   })
 
-  it('refuses a document fetched from a private address', async () => {
-    vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('private address'))
+  it('fetches the document through safeRemoteFetch with redirects refused and a size cap', async () => {
+    respond(document())
+    await resolvePdsOAuthClient(CLIENT_ID)
+    expect(safeRemoteFetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: CLIENT_ID,
+        maxRedirects: 0,
+        maxBodyBytes: 64 * 1024
+      })
+    )
+  })
+
+  it('refuses a document without a client_id', async () => {
+    respond(document({ client_id: undefined }))
     await expect(resolvePdsOAuthClient(CLIENT_ID)).rejects.toMatchObject({
       error: 'invalid_client'
     })
+  })
+
+  it('refuses a redirect URI with a fragment', async () => {
+    respond(document({ redirect_uris: ['https://app.example/callback#frag'] }))
+    await expect(resolvePdsOAuthClient(CLIENT_ID)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('refuses a redirect URI with userinfo', async () => {
+    respond(
+      document({ redirect_uris: ['https://user:pass@app.example/callback'] })
+    )
+    await expect(resolvePdsOAuthClient(CLIENT_ID)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('refuses a web redirect URI on another origin', async () => {
+    respond(document({ redirect_uris: ['https://other.example/callback'] }))
+    await expect(resolvePdsOAuthClient(CLIENT_ID)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('keeps only public keys from a jwks_uri', async () => {
+    const { jwk } = await generateDpopKey()
+    respond(
+      document({
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_signing_alg: 'ES256',
+        jwks_uri: 'https://app.example/jwks.json'
+      })
+    )
+    const client = await resolvePdsOAuthClient(CLIENT_ID)
+    respond({
+      keys: [
+        { kty: 'oct', k: 'c2VjcmV0' },
+        { ...jwk, d: 'private' },
+        { ...jwk, kid: 'key-1' }
+      ]
+    })
+    await expect(getClientJwks(client)).resolves.toEqual([
+      { ...jwk, kid: 'key-1' }
+    ])
   })
 
   it('resolves the loopback client without fetching', async () => {

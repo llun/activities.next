@@ -238,6 +238,39 @@ describe('OAuth access tokens', () => {
     ).rejects.toMatchObject({ code: 'InvalidToken' })
   })
 
+  it('does not spend a DPoP proof on a token whose session is gone', async () => {
+    const key = await generateDpopKey()
+    const token = sign('req-token-f9', key.jkt)
+    const proof = await makeDpopProof({
+      key,
+      method: 'GET',
+      url: `${TEST_ISSUER}${PATH}`,
+      nonce: currentDpopNonce(),
+      accessToken: token
+    })
+    const req = new Request(`${TEST_ISSUER}${PATH}`, {
+      headers: { authorization: `DPoP ${token}`, dpop: proof }
+    })
+    await expect(
+      verifyPdsOAuthResourceRequest({
+        database,
+        req,
+        domain: TEST_DOMAIN,
+        path: PATH
+      })
+    ).rejects.toMatchObject({ code: 'InvalidToken' })
+
+    await createSession('req-token-f9', key.jkt)
+    await expect(
+      verifyPdsOAuthResourceRequest({
+        database,
+        req,
+        domain: TEST_DOMAIN,
+        path: PATH
+      })
+    ).resolves.toMatchObject({ sessionId: 'req-token-f9' })
+  })
+
   it('refuses a resource proof whose ath does not match', async () => {
     const key = await generateDpopKey()
     await createSession('req-token-ath', key.jkt)

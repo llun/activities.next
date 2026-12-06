@@ -923,6 +923,31 @@ describe('PDS account XRPC handlers', () => {
       expect(await res.json()).toEqual({ did })
     })
 
+    it('treats a DPoP auth failure as no session, not a 500', async () => {
+      const savedPds = process.env.ACTIVITIES_BLUESKY_PDS
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        [TEST_DOMAIN]: { enabled: true, hostname: PDS_HOSTNAME, oauth: true },
+        [OTHER_DOMAIN]: { enabled: true, hostname: `pds.${OTHER_DOMAIN}` }
+      })
+      try {
+        const res = await call(
+          handleResolveHandle,
+          'com.atproto.identity.resolveHandle',
+          {
+            query: '?handle=alice.bsky.social',
+            headers: {
+              authorization: 'DPoP not-a-token',
+              dpop: 'not-a-proof'
+            }
+          }
+        )
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ did: 'did:plc:fromappview' })
+      } finally {
+        process.env.ACTIVITIES_BLUESKY_PDS = savedPds
+      }
+    })
+
     it('spends the shared public-read limit first and answers 429 once it is spent', async () => {
       const { handle } = await hosted('resolve-limited')
       const consume = vi

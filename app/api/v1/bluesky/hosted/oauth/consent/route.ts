@@ -23,7 +23,7 @@ export const POST = traceApiRoute(
   withPdsOAuthConsentRoute(async (req: NextRequest, { actor, database }) => {
     const parsed = ConsentBody.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return apiCorsError(req, METHODS, 400)
-    return hostedBlueskyRouteResponse(req, METHODS, () =>
+    const response = await hostedBlueskyRouteResponse(req, METHODS, () =>
       submitPdsOAuthConsent({
         database,
         actor,
@@ -32,5 +32,7 @@ export const POST = traceApiRoute(
         decision: parsed.data.decision
       })
     )
+    response.headers.set('Cache-Control', 'no-store')
+    return response
   })
 )

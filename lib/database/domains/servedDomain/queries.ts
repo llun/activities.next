@@ -263,6 +263,12 @@ const deletePdsSessionsForDomain = async (trx: Db, domain: string) => {
     .deleteFrom('pds_oauth_requests')
     .where('domain', '=', domain)
     .execute()
+  await trx
+    .deleteFrom('pds_oauth_authorized_clients')
+    .where('did', 'in', (eb) =>
+      eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
+    )
+    .execute()
 }
 
 export const createServedDomain = async (

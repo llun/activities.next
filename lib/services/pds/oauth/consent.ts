@@ -1,12 +1,14 @@
 import crypto from 'node:crypto'
 
 import type { Database } from '@/lib/database/types'
-import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import { PdsError } from '@/lib/services/pds/errors'
+import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
+import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { resolvePdsOAuthClient } from './clientMetadata'
+import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
 import { hashOAuthToken } from './token'
@@ -76,8 +78,10 @@ const loadRequest = async (
   return request
 }
 
-// The signed-in account's profiles with an active hosted repo on `domain`.
-// `login_hint` narrows the list when it names one of them.
+// The signed-in account's profiles with an active hosted repo on `domain`,
+// under the same hosting rules as app-password sign-in: the profile's domain
+// matches the repo's, the hosting policy still allows it, and the account has
+// not moved out. `login_hint` narrows the list when it names one of them.
 const listAccounts = async (
   database: Database,
   actor: Actor,
@@ -90,8 +94,17 @@ const listAccounts = async (
   const accounts: PdsOAuthConsentAccount[] = []
   for (const profile of profiles) {
     const repo = await database.getPdsRepo({ actorId: profile.id })
-    if (!repo || repo.domain !== domain || repo.status === 'deleted') continue
-    if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') continue
+    if (!repo || repo.domain !== domain) continue
+    try {
+      await requireHostingStillAllowed(database, repo)
+      const { status } = await getHostedSessionPrincipal(database, {
+        did: repo.did,
+        domain
+      })
+      if (status !== 'active') continue
+    } catch {
+      continue
+    }
     accounts.push({
       did: repo.did,
       handle: repo.handle,
@@ -112,6 +125,40 @@ const coversScopes = (authorized: string | null, scopes: string[]): boolean => {
   return scopes.every((scope) => held.includes(scope))
 }
 
+// A client document that cannot be resolved is the app's fault, not the
+// server's: answer a 4xx through the hosted route's mapping, not a 500.
+const resolveClient = async (clientId: string) => {
+  try {
+    return await resolvePdsOAuthClient(clientId)
+  } catch (error) {
+    if (error instanceof PdsOAuthError) {
+      throw new PdsError(
+        'This app could not be verified.',
+        'InvalidClient',
+        400
+      )
+    }
+    throw error
+  }
+}
+
+// A loopback or public native client's id can be claimed by any local app, so
+// it never skips the consent screen; nor does a request that asks for it.
+const mayAutoApprove = (
+  clientId: string,
+  client: Awaited<ReturnType<typeof resolvePdsOAuthClient>>,
+  prompt: string | null
+): boolean => {
+  if (clientId.startsWith('http://localhost')) return false
+  if (
+    client.metadata.application_type === 'native' &&
+    client.metadata.token_endpoint_auth_method === 'none'
+  ) {
+    return false
+  }
+  return prompt !== 'consent' && prompt !== 'login'
+}
+
 /**
  * What the consent page shows for a pushed authorization request: the client,
  * the scopes it asks for, the signed-in account's hosted accounts on the
@@ -130,7 +177,7 @@ export const getPdsOAuthConsentRequest = async ({
   now?: number
 }): Promise<PdsOAuthConsentRequestView> => {
   const request = await loadRequest(database, requestUri, now)
-  const client = await resolvePdsOAuthClient(request.clientId)
+  const client = await resolveClient(request.clientId)
   const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
   const accounts = await listAccounts(
     database,
@@ -156,7 +203,13 @@ export const getPdsOAuthConsentRequest = async ({
     },
     scopes,
     accounts,
-    autoApprove: Boolean(authorized && coversScopes(authorized.scope, scopes))
+    autoApprove:
+      Boolean(authorized && coversScopes(authorized.scope, scopes)) &&
+      mayAutoApprove(
+        request.clientId,
+        client,
+        stringParameter(request.parameters, 'prompt')
+      )
   }
 }
 
@@ -210,10 +263,27 @@ export const submitPdsOAuthConsent = async ({
 
   const parameters = new URLSearchParams()
   if (decision === 'deny') {
+    // A denied request is gone: it must not be approved later.
+    await database.deletePdsOAuthRequest({ id: request.id })
     parameters.set('error', 'access_denied')
   } else {
     await consumeHostedBlueskyRateLimit(database, actor.id, 'consent')
     const code = `${request.id}.${crypto.randomBytes(24).toString('base64url')}`
+    const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
+    const existing = await database.getPdsOAuthAuthorizedClient({
+      did,
+      clientId: request.clientId
+    })
+    const merged = [
+      ...new Set([...parseScopes(existing?.scope ?? null), ...scopes])
+    ]
+    // Record the grant first: if issuing the code then fails, the request is
+    // still unanswered and can be retried.
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId: request.clientId,
+      scope: merged.join(' ')
+    })
     const authorized = await database.authorizePdsOAuthRequest({
       id: request.id,
       did,
@@ -227,19 +297,6 @@ export const submitPdsOAuthConsent = async ({
         409
       )
     }
-    const scopes = parseScopes(stringParameter(request.parameters, 'scope'))
-    const existing = await database.getPdsOAuthAuthorizedClient({
-      did,
-      clientId: request.clientId
-    })
-    const merged = [
-      ...new Set([...parseScopes(existing?.scope ?? null), ...scopes])
-    ]
-    await database.upsertPdsOAuthAuthorizedClient({
-      did,
-      clientId: request.clientId,
-      scope: merged.join(' ')
-    })
     parameters.set('code', code)
   }
   parameters.set('state', state)

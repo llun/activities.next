@@ -2199,6 +2199,10 @@ export const deletePdsCredentialsForDid = async (
   await db.deleteFrom('pds_sessions').where('did', '=', did).execute()
   await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
   await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
+  await db
+    .deleteFrom('pds_oauth_authorized_clients')
+    .where('did', '=', did)
+    .execute()
   if (includeAppPasswords) {
     await db.deleteFrom('pds_app_passwords').where('did', '=', did).execute()
   }

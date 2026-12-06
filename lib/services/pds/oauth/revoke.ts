@@ -36,7 +36,10 @@ export const handlePdsOAuthRevoke = async ({
 
   const access = getOAuthAccessTokenSession(token, { domain })
   if (access && access.clientId === client.clientId) {
-    await database.deletePdsOAuthSession({ id: access.sessionId })
+    const session = await database.getPdsOAuthSession({ id: access.sessionId })
+    if (session && session.domain === domain) {
+      await database.deletePdsOAuthSession({ id: session.id })
+    }
     return
   }
 
@@ -45,7 +48,11 @@ export const handlePdsOAuthRevoke = async ({
   const session = await database.getPdsOAuthSessionByRefreshTokenHash({
     refreshTokenHash: hashOAuthToken(token)
   })
-  if (session && session.clientId === client.clientId) {
+  if (
+    session &&
+    session.domain === domain &&
+    session.clientId === client.clientId
+  ) {
     await database.deletePdsOAuthSession({ id: session.id })
   }
 }

@@ -60,14 +60,9 @@ export const handlePdsOAuthPar = async ({
   const clientId = params.get('client_id')
   if (!clientId) throw invalidRequest('client_id is required')
   const client = await resolvePdsOAuthClient(clientId)
-  const clientAuth = await authenticatePdsOAuthClient({
-    database,
-    client,
-    issuer,
-    params,
-    now
-  })
 
+  // The DPoP proof first: a `use_dpop_nonce` answer must not spend a
+  // private_key_jwt assertion's jti, because the client retries the same body.
   if (!dpopProof) throw invalidDpopProofError('DPoP proof is required')
   const keys = getPdsSessionKeys()
   if (!keys) throw invalidRequest('OAuth is not configured')
@@ -80,11 +75,23 @@ export const handlePdsOAuthPar = async ({
     now
   })
 
+  const clientAuth = await authenticatePdsOAuthClient({
+    database,
+    client,
+    issuer,
+    params,
+    now
+  })
+
   if (params.get('response_type') !== 'code') {
     throw invalidRequest('response_type must be code')
   }
   const codeChallenge = params.get('code_challenge')
-  if (!codeChallenge || params.get('code_challenge_method') !== 'S256') {
+  if (
+    !codeChallenge ||
+    !/^[A-Za-z0-9_-]{43}$/.test(codeChallenge) ||
+    params.get('code_challenge_method') !== 'S256'
+  ) {
     throw invalidRequest(
       'code_challenge with code_challenge_method S256 is required'
     )
@@ -92,9 +99,17 @@ export const handlePdsOAuthPar = async ({
 
   const redirectUris = client.metadata.redirect_uris as readonly string[]
   const requestedRedirect = params.get('redirect_uri')
+  if (!requestedRedirect && redirectUris.length > 1) {
+    throw invalidRequest('redirect_uri is required for this client')
+  }
   const redirectUri = requestedRedirect ?? redirectUris[0]
   if (!redirectUri || !redirectUris.includes(redirectUri)) {
     throw invalidRequest('redirect_uri is not registered for this client')
+  }
+
+  const dpopJkt = params.get('dpop_jkt')
+  if (dpopJkt !== null && dpopJkt !== jkt) {
+    throw invalidRequest('dpop_jkt does not match the DPoP proof')
   }
 
   const scopes = parseScopes(params.get('scope'))
@@ -114,6 +129,7 @@ export const handlePdsOAuthPar = async ({
 
   const state = params.get('state')
   if (!state) throw invalidRequest('state is required')
+  if (state.length > 2048) throw invalidRequest('state is too long')
 
   const responseMode = params.get('response_mode')
   if (responseMode !== null && !RESPONSE_MODES.includes(responseMode)) {
@@ -121,6 +137,10 @@ export const handlePdsOAuthPar = async ({
   }
 
   const loginHint = params.get('login_hint')
+  if (loginHint !== null && loginHint.length > 2048) {
+    throw invalidRequest('login_hint is too long')
+  }
+  const prompt = params.get('prompt')
   const id = `req-${crypto.randomBytes(16).toString('base64url')}`
   await database.createPdsOAuthRequest({
     id,
@@ -135,7 +155,8 @@ export const handlePdsOAuthPar = async ({
       scope: scopes.join(' '),
       state,
       ...(loginHint ? { login_hint: loginHint } : {}),
-      ...(responseMode ? { response_mode: responseMode } : {})
+      ...(responseMode ? { response_mode: responseMode } : {}),
+      ...(prompt ? { prompt } : {})
     },
     dpopJkt: jkt,
     expiresAt: now + PDS_OAUTH_PAR_TTL_SECONDS * 1000

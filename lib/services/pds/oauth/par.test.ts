@@ -15,7 +15,7 @@ import {
 import { handlePdsOAuthPar } from './par'
 
 const PAR_URL = `${TEST_ISSUER}/api/atproto-oauth/par`
-const VERIFIER = 'a-very-long-code-verifier-for-pkce-tests'
+const VERIFIER = 'a-very-long-code-verifier-for-pkce-tests-0123456789'
 const CHALLENGE = crypto
   .createHash('sha256')
   .update(VERIFIER)
@@ -105,6 +105,26 @@ describe('handlePdsOAuthPar', () => {
     await expect(run({ code_challenge_method: 'plain' })).rejects.toMatchObject(
       { error: 'invalid_request' }
     )
+  })
+
+  it('refuses a code_challenge that is not 43 base64url characters', async () => {
+    await expect(run({ code_challenge: 'short' })).rejects.toMatchObject({
+      error: 'invalid_request'
+    })
+  })
+
+  it('refuses a dpop_jkt that does not match the proof', async () => {
+    await expect(run({ dpop_jkt: 'another-jkt' })).rejects.toMatchObject({
+      error: 'invalid_request'
+    })
+  })
+
+  it('requires redirect_uri when the client has more than one', async () => {
+    const clientId =
+      'http://localhost?redirect_uri=http://127.0.0.1/a&redirect_uri=http://127.0.0.1/b&scope=atproto'
+    await expect(
+      run({ client_id: clientId, redirect_uri: null })
+    ).rejects.toMatchObject({ error: 'invalid_request' })
   })
 
   it('refuses an unregistered redirect URI', async () => {

@@ -6,6 +6,12 @@ import type { Database } from '@/lib/database/types'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { getPdsDomainForRequest } from '@/lib/services/pds'
 import { consumePdsOAuthRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { getDpopNonce } from './dpop'
 import { PdsOAuthError } from './errors'
@@ -16,6 +22,10 @@ import {
   oauthNotFoundResponse,
   oauthNotImplementedResponse
 } from './http'
+
+// The largest form body an OAuth endpoint accepts; real ones are a few hundred
+// bytes.
+const OAUTH_BODY_MAX_BYTES = 64 * 1024
 
 export type PdsOAuthRouteContext = {
   req: NextRequest
@@ -33,11 +43,16 @@ export type PdsOAuthRouteContext = {
  * Runs an OAuth protocol endpoint on a PDS hostname: 404 when the request is
  * not for a PDS host, 501 when OAuth is off for it, otherwise the handler with
  * the request's parameters (query for GET, form body for POST) and a fresh
- * `DPoP-Nonce`. A `PdsOAuthError` becomes the RFC 6749 error answer.
+ * `DPoP-Nonce`. A `PdsOAuthError` becomes the RFC 6749 error answer; anything
+ * else is logged and answered as `server_error`.
+ *
+ * `domainRateLimit` spends the domain-wide bucket, which only PAR does: token
+ * refreshes and revocations must not drain it.
  */
 export const withPdsOAuthRoute = (
   path: string,
-  handler: (context: PdsOAuthRouteContext) => Promise<Response>
+  handler: (context: PdsOAuthRouteContext) => Promise<Response>,
+  { domainRateLimit = false }: { domainRateLimit?: boolean } = {}
 ) => {
   return async (req: NextRequest): Promise<Response> => {
     await ensureServedDomainsFresh()
@@ -57,7 +72,8 @@ export const withPdsOAuthRoute = (
       const limit = await consumePdsOAuthRateLimit(
         database,
         req,
-        pdsDomain.domain
+        pdsDomain.domain,
+        { domainWide: domainRateLimit }
       )
       if (!limit.allowed) {
         return oauthJsonResponse(
@@ -77,10 +93,44 @@ export const withPdsOAuthRoute = (
         )
       }
     }
-    const params =
-      req.method === 'GET'
-        ? req.nextUrl.searchParams
-        : new URLSearchParams(await req.text())
+
+    let params: URLSearchParams
+    if (req.method === 'GET') {
+      params = req.nextUrl.searchParams
+    } else {
+      const contentType = req.headers.get('content-type') ?? ''
+      if (
+        !contentType
+          .toLowerCase()
+          .startsWith('application/x-www-form-urlencoded')
+      ) {
+        return oauthJsonResponse(
+          {
+            error: 'invalid_request',
+            error_description:
+              'Content-Type must be application/x-www-form-urlencoded'
+          },
+          { status: 400, nonce }
+        )
+      }
+      let body: string
+      try {
+        body = await readRequestTextWithLimit(req, OAUTH_BODY_MAX_BYTES)
+      } catch (error) {
+        if (isRequestBodyTooLargeError(error)) {
+          return oauthJsonResponse(
+            {
+              error: 'invalid_request',
+              error_description: 'Request body is too large'
+            },
+            { status: 413, nonce }
+          )
+        }
+        throw error
+      }
+      params = new URLSearchParams(body)
+    }
+
     try {
       return await handler({
         req,
@@ -97,7 +147,15 @@ export const withPdsOAuthRoute = (
       if (error instanceof PdsOAuthError) {
         return oauthErrorResponse(error, { nonce })
       }
-      throw error
+      logger.error({
+        message: 'atproto OAuth endpoint failed',
+        path,
+        err: toLoggableError(error)
+      })
+      return oauthJsonResponse(
+        { error: 'server_error', error_description: 'Something went wrong' },
+        { status: 500, nonce }
+      )
     }
   }
 }

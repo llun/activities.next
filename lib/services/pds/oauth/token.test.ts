@@ -25,7 +25,7 @@ vi.mock('@/lib/utils/safeRemoteFetch', () => ({
 
 const PAR_URL = `${TEST_ISSUER}/api/atproto-oauth/par`
 const TOKEN_URL = `${TEST_ISSUER}/api/atproto-oauth/token`
-const VERIFIER = 'a-very-long-code-verifier-for-pkce-tests'
+const VERIFIER = 'a-very-long-code-verifier-for-pkce-tests-0123456789'
 const CHALLENGE = crypto
   .createHash('sha256')
   .update(VERIFIER)
@@ -38,6 +38,28 @@ const WEB_REDIRECT_URI = 'https://app.example/callback'
 
 const hash = (value: string) =>
   crypto.createHash('sha256').update(value).digest('base64url')
+
+const CLIENT_ASSERTION_TYPE =
+  'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
+
+const mockClientDocument = (
+  clientId: string,
+  overrides: Record<string, unknown> = {}
+) =>
+  vi.mocked(safeRemoteFetch).mockResolvedValue({
+    statusCode: 200,
+    body: JSON.stringify({
+      client_id: clientId,
+      application_type: 'web',
+      redirect_uris: [WEB_REDIRECT_URI],
+      response_types: ['code'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      scope: 'atproto transition:generic',
+      token_endpoint_auth_method: 'none',
+      dpop_bound_access_tokens: true,
+      ...overrides
+    })
+  } as never)
 
 describe('handlePdsOAuthToken', () => {
   const testDb = createTestDatabase()
@@ -205,6 +227,63 @@ describe('handlePdsOAuthToken', () => {
     })
   }
 
+  const confidentialAssertion = async (
+    clientId: string,
+    {
+      signingAlg = 'ES256',
+      assertionAlg = 'ES256',
+      iat,
+      exp
+    }: {
+      signingAlg?: string
+      assertionAlg?: string
+      iat?: number
+      exp?: number
+    } = {}
+  ) => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256')
+    const jwk = await exportJWK(publicKey)
+    mockClientDocument(clientId, {
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_signing_alg: signingAlg,
+      jwks: { keys: [{ ...jwk, kid: 'client-key' }] }
+    })
+    const now = Math.floor(Date.now() / 1000)
+    return new SignJWT({
+      iss: clientId,
+      sub: clientId,
+      aud: TEST_ISSUER,
+      iat: iat ?? now,
+      exp: exp ?? now + 30,
+      jti: crypto.randomUUID()
+    })
+      .setProtectedHeader({ alg: assertionAlg, kid: 'client-key' })
+      .sign(privateKey)
+  }
+
+  const parWithAssertion = async (clientId: string, assertion: string) => {
+    const key = await generateDpopKey()
+    const proof = await makeDpopProof({
+      key,
+      method: 'POST',
+      url: PAR_URL,
+      nonce: currentDpopNonce()
+    })
+    return handlePdsOAuthPar({
+      database,
+      domain: TEST_DOMAIN,
+      issuer: TEST_ISSUER,
+      params: parParams(clientId, {
+        redirect_uri: WEB_REDIRECT_URI,
+        client_assertion_type: CLIENT_ASSERTION_TYPE,
+        client_assertion: assertion
+      }),
+      dpopProof: proof,
+      method: 'POST',
+      url: PAR_URL
+    })
+  }
+
   it('exchanges a code for a DPoP-bound access token and a refresh token', async () => {
     const { key, requestId, code } = await startFlow()
     const result = await exchange({ key, code })
@@ -247,7 +326,18 @@ describe('handlePdsOAuthToken', () => {
   it('refuses a PKCE verifier that does not match', async () => {
     const { key, code } = await startFlow()
     await expect(
-      exchange({ key, code, verifier: 'another-verifier' })
+      exchange({
+        key,
+        code,
+        verifier: 'another-verifier-that-is-long-enough-to-pass-the-shape-check'
+      })
+    ).rejects.toMatchObject({ error: 'invalid_grant' })
+  })
+
+  it('refuses a code_verifier that is not 43-128 unreserved characters', async () => {
+    const { key, code } = await startFlow()
+    await expect(
+      exchange({ key, code, verifier: 'short' })
     ).rejects.toMatchObject({ error: 'invalid_grant' })
   })
 
@@ -386,5 +476,124 @@ describe('handlePdsOAuthToken', () => {
       before + threeMonths - 1000
     )
     expect(session!.refreshExpiresAt).toBeLessThan(session!.expiresAt)
+  })
+
+  it('keeps the session when a reused refresh token comes with another DPoP key', async () => {
+    const { key, requestId, code } = await startFlow()
+    const first = await exchange({ key, code })
+    await refresh({ key, refreshToken: first.refresh_token })
+    const otherKey = await generateDpopKey()
+    await expect(
+      refresh({ key: otherKey, refreshToken: first.refresh_token })
+    ).rejects.toMatchObject({ error: 'invalid_grant' })
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.not.toBeNull()
+  })
+
+  it('refuses a code exchange when the account is turned off', async () => {
+    const { key, code } = await startFlow()
+    await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+    try {
+      await expect(exchange({ key, code })).rejects.toMatchObject({
+        error: 'invalid_grant'
+      })
+    } finally {
+      await database.updatePdsRepoStatus({ did, status: 'active' })
+    }
+  })
+
+  it('refuses a refresh when the account is turned off', async () => {
+    const { key, code } = await startFlow()
+    const first = await exchange({ key, code })
+    await database.updatePdsRepoStatus({ did, status: 'deactivated' })
+    try {
+      await expect(
+        refresh({ key, refreshToken: first.refresh_token })
+      ).rejects.toMatchObject({ error: 'invalid_grant' })
+    } finally {
+      await database.updatePdsRepoStatus({ did, status: 'active' })
+    }
+  })
+
+  it('does not spend a client assertion on a DPoP nonce retry', async () => {
+    const clientId = 'https://app.example/par-retry.json'
+    const assertion = await confidentialAssertion(clientId)
+    const key = await generateDpopKey()
+    const staleProof = await makeDpopProof({
+      key,
+      method: 'POST',
+      url: PAR_URL,
+      nonce: 'stale-nonce'
+    })
+    await expect(
+      handlePdsOAuthPar({
+        database,
+        domain: TEST_DOMAIN,
+        issuer: TEST_ISSUER,
+        params: parParams(clientId, {
+          redirect_uri: WEB_REDIRECT_URI,
+          client_assertion_type: CLIENT_ASSERTION_TYPE,
+          client_assertion: assertion
+        }),
+        dpopProof: staleProof,
+        method: 'POST',
+        url: PAR_URL
+      })
+    ).rejects.toMatchObject({ error: 'use_dpop_nonce' })
+
+    await expect(parWithAssertion(clientId, assertion)).resolves.toMatchObject({
+      requestUri: expect.any(String)
+    })
+  })
+
+  it('refuses a client assertion whose alg differs from the metadata', async () => {
+    const clientId = 'https://app.example/alg-mismatch.json'
+    const assertion = await confidentialAssertion(clientId, {
+      signingAlg: 'ES256K',
+      assertionAlg: 'ES256'
+    })
+    await expect(parWithAssertion(clientId, assertion)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('refuses a client assertion whose exp is not after iat', async () => {
+    const clientId = 'https://app.example/exp-iat.json'
+    const now = Math.floor(Date.now() / 1000)
+    const assertion = await confidentialAssertion(clientId, {
+      iat: now + 20,
+      exp: now + 20
+    })
+    await expect(parWithAssertion(clientId, assertion)).rejects.toMatchObject({
+      error: 'invalid_client'
+    })
+  })
+
+  it('merges the granted scopes into the authorized client', async () => {
+    const clientId = 'https://app.example/merge.json'
+    mockClientDocument(clientId)
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId,
+      scope: 'atproto transition:chat.bsky'
+    })
+    const { key, code } = await startFlow({
+      clientId,
+      extra: {
+        redirect_uri: WEB_REDIRECT_URI,
+        scope: 'atproto transition:generic'
+      }
+    })
+    await exchange({ key, code, clientId, redirectUri: WEB_REDIRECT_URI })
+    const authorized = await database.getPdsOAuthAuthorizedClient({
+      did,
+      clientId
+    })
+    expect(authorized?.scope.split(' ').sort()).toEqual([
+      'atproto',
+      'transition:chat.bsky',
+      'transition:generic'
+    ])
   })
 })

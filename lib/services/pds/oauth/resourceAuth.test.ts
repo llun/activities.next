@@ -200,8 +200,16 @@ describe('OAuth access tokens on PDS XRPC', () => {
 
   it('accepts a DPoP token on a write', async () => {
     const key = await generateDpopKey()
-    await createOAuthSession({ id: 'req-write', jkt: key.jkt })
-    const token = sign({ sessionId: 'req-write', jkt: key.jkt })
+    await createOAuthSession({
+      id: 'req-write',
+      jkt: key.jkt,
+      scope: 'atproto transition:generic'
+    })
+    const token = sign({
+      sessionId: 'req-write',
+      jkt: key.jkt,
+      scope: 'atproto transition:generic'
+    })
     const res = await handleCreateRecord({
       req: await dpopRequest({
         path: CREATE_RECORD,
@@ -216,6 +224,27 @@ describe('OAuth access tokens on PDS XRPC', () => {
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toMatchObject({
       uri: expect.stringContaining(`at://${did}/app.bsky.feed.post/`)
+    })
+  })
+
+  it('refuses an atproto-only token on a write with InsufficientScope', async () => {
+    const key = await generateDpopKey()
+    await createOAuthSession({ id: 'req-write-plain', jkt: key.jkt })
+    const token = sign({ sessionId: 'req-write-plain', jkt: key.jkt })
+    const res = await handleCreateRecord({
+      req: await dpopRequest({
+        path: CREATE_RECORD,
+        token,
+        key,
+        body: createRecordBody()
+      }),
+      pdsDomain: pdsDomain(),
+      nsid: 'com.atproto.repo.createRecord',
+      isHead: false
+    })
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'InsufficientScope'
     })
   })
 
@@ -409,8 +438,16 @@ describe('OAuth access tokens on PDS XRPC', () => {
       aud: chatDid,
       lxm: 'chat.bsky.convo.getLog'
     })}`
-    await createOAuthSession({ id: 'req-chat-plain', jkt: key.jkt })
-    const plain = sign({ sessionId: 'req-chat-plain', jkt: key.jkt })
+    await createOAuthSession({
+      id: 'req-chat-plain',
+      jkt: key.jkt,
+      scope: 'atproto transition:generic'
+    })
+    const plain = sign({
+      sessionId: 'req-chat-plain',
+      jkt: key.jkt,
+      scope: 'atproto transition:generic'
+    })
     const refused = await handleGetServiceAuth({
       req: await dpopRequest({
         path: GET_SERVICE_AUTH,

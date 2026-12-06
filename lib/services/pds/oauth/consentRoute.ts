@@ -2,14 +2,9 @@ import type { NextRequest } from 'next/server'
 
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
-import { getServerAuthSession } from '@/lib/services/auth/getSession'
-import {
-  isActorConfirmationPending,
-  isActorModerationBlocked
-} from '@/lib/services/guards/accountState'
 import { hasSameOriginProof } from '@/lib/services/guards/sameOriginProof'
+import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import type { Actor } from '@/lib/types/domain/actor'
-import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { apiErrorResponse } from '@/lib/utils/response'
 
 export type PdsOAuthConsentContext = { actor: Actor; database: Database }
@@ -30,12 +25,9 @@ export const withPdsOAuthConsentRoute =
   async (req: NextRequest): Promise<Response> => {
     if (!hasSameOriginProof(req)) return apiErrorResponse(403)
     const database = getDatabase()
-    const session = await getServerAuthSession()
-    if (!database || !session?.user?.email) return apiErrorResponse(401)
-    const actor = await getActorFromSession(database, session)
-    if (!actor) return apiErrorResponse(401)
-    if (isActorModerationBlocked(actor) || isActorConfirmationPending(actor)) {
-      return apiErrorResponse(403)
-    }
-    return handler(req, { actor, database })
+    if (!database) return apiErrorResponse(401)
+    const resolved = await resolveSessionActor(database)
+    if (resolved.type === 'unauthenticated') return apiErrorResponse(401)
+    if (resolved.type === 'blocked') return apiErrorResponse(403)
+    return handler(req, { actor: resolved.actor, database })
   }

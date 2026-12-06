@@ -25,6 +25,8 @@ import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 export const PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3600
 /** The scope that lets an OAuth session use direct messages. */
 export const PDS_OAUTH_CHAT_SCOPE = 'transition:chat.bsky'
+/** The scope that gives an OAuth session app-password-level access. */
+export const PDS_OAUTH_GENERIC_SCOPE = 'transition:generic'
 /** The scope that lets an OAuth session read the account's email. */
 export const PDS_OAUTH_EMAIL_SCOPE = 'transition:email'
 const ACCESS_TYP = 'at+jwt'
@@ -137,13 +139,16 @@ export const verifyOAuthAccessToken = async (
   if (
     !session ||
     session.did !== claims.sub ||
+    session.domain !== domain ||
     session.clientId !== claims.client_id ||
     session.dpopJkt !== jkt ||
     session.expiresAt <= now
   ) {
     throw new PdsInvalidTokenError()
   }
-  return claims as PdsOAuthAccessTokenClaims
+  // The live row's scope, not the token's claim: a session's grants are what
+  // the database says they are.
+  return { ...claims, scope: session.scope } as PdsOAuthAccessTokenClaims
 }
 
 /**
@@ -196,6 +201,9 @@ export const verifyPdsOAuthResourceRequest = async ({
   if (!(await isPdsOAuthEnabled(database, domain))) {
     throw new PdsInvalidTokenError()
   }
+  // The token's signature and claims first: a bogus token must not spend a
+  // DPoP proof's jti (a rate-limit row) before it is refused.
+  const claims = await verifyOAuthAccessToken(database, token, { domain, now })
   const proof = getDpopProof(req)
   if (!proof) throw invalidDpopProofError('DPoP proof is required')
   const keys = getPdsSessionKeys()
@@ -211,7 +219,6 @@ export const verifyPdsOAuthResourceRequest = async ({
     keys,
     now
   })
-  const claims = await verifyOAuthAccessToken(database, token, { domain, now })
   if (claims.cnf.jkt !== jkt) {
     throw invalidDpopProofError('DPoP key does not match the access token')
   }

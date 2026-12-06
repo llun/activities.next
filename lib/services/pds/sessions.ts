@@ -103,12 +103,6 @@ const decodeJson = (part: string): Record<string, unknown> | null => {
 }
 
 /**
- * The claims of a token signed by one of the session keys, with the expected
- * `typ`, `aud` and one of `scopes`. A bad token of any kind is InvalidToken; a
- * good one past its `exp` is ExpiredToken whatever its scope, so apps know to
- * refresh.
- */
-/**
  * The claims of a token signed by one of the session keys with the expected
  * `typ`, without checking `aud`, `exp` or `scope`: the caller does, because an
  * OAuth access token's claims differ from an app session's. A bad token of any

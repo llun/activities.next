@@ -8,11 +8,13 @@ import {
   PdsAuthenticationRequiredError,
   PdsError,
   PdsExpiredTokenError,
+  PdsInsufficientScopeError,
   PdsInvalidTokenError,
   PdsSessionKeysMissingError
 } from './errors'
 import {
   PDS_OAUTH_CHAT_SCOPE,
+  PDS_OAUTH_GENERIC_SCOPE,
   hasOAuthScope,
   verifyPdsOAuthResourceRequest
 } from './oauth/accessToken'
@@ -101,28 +103,44 @@ const toDpopAuthError = (error: unknown): PdsDpopAuthError => {
 export const requirePdsAccessAuth = async (
   database: Database,
   req: Request,
-  { domain, allowInactive = false }: { domain: string; allowInactive?: boolean }
+  {
+    domain,
+    allowInactive = false,
+    identityOnly = false
+  }: { domain: string; allowInactive?: boolean; identityOnly?: boolean }
 ): Promise<PdsAccessPrincipal> => {
   if (getDpopAccessToken(req)) {
+    let principal: Awaited<ReturnType<typeof verifyPdsOAuthResourceRequest>>
     try {
-      const principal = await verifyPdsOAuthResourceRequest({
+      principal = await verifyPdsOAuthResourceRequest({
         database,
         req,
         domain,
         path: requestPath(req),
         allowInactive
       })
-      if (!principal) throw new PdsAuthenticationRequiredError()
-      return {
-        did: principal.did,
-        sid: principal.sessionId,
-        privileged: hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
-        status: principal.status,
-        kind: 'oauth',
-        scope: principal.scope
-      }
     } catch (error) {
       throw toDpopAuthError(error)
+    }
+    if (!principal) throw new PdsAuthenticationRequiredError()
+    // An `atproto`-only token is identity-only: it may read its own session
+    // (getSession opts out) but nothing else. `transition:generic` is
+    // app-password-level access; `transition:chat.bsky` is privileged and
+    // covers the chat methods.
+    if (
+      !identityOnly &&
+      !hasOAuthScope(principal.scope, PDS_OAUTH_GENERIC_SCOPE) &&
+      !hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE)
+    ) {
+      throw new PdsInsufficientScopeError()
+    }
+    return {
+      did: principal.did,
+      sid: principal.sessionId,
+      privileged: hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
+      status: principal.status,
+      kind: 'oauth',
+      scope: principal.scope
     }
   }
   const token = getPdsBearerToken(req)

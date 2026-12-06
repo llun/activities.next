@@ -1,6 +1,7 @@
 import type { Database } from '@/lib/database/types'
-import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
+import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { resolvePdsOAuthClient } from './clientMetadata'
@@ -12,7 +13,8 @@ vi.mock('./gate', () => ({
   isPdsOAuthEnabled: vi.fn(),
   getPdsOAuthIssuer: vi.fn()
 }))
-vi.mock('../effectiveStatus', () => ({ getEffectivePdsRepoStatus: vi.fn() }))
+vi.mock('../principal', () => ({ getHostedSessionPrincipal: vi.fn() }))
+vi.mock('../sessionXrpc', () => ({ requireHostingStillAllowed: vi.fn() }))
 vi.mock('../rateLimit', () => ({ consumeHostedBlueskyRateLimit: vi.fn() }))
 
 const DOMAIN = 'social.example'
@@ -63,6 +65,7 @@ const createDatabase = (overrides: Partial<Record<string, unknown>> = {}) => {
     getPdsRepo: vi.fn().mockResolvedValue(repo()),
     getPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue(null),
     authorizePdsOAuthRequest: vi.fn().mockResolvedValue(true),
+    deletePdsOAuthRequest: vi.fn().mockResolvedValue(true),
     upsertPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue(undefined),
     ...overrides
   }
@@ -74,7 +77,11 @@ describe('atproto OAuth consent', () => {
     vi.resetAllMocks()
     vi.mocked(isPdsOAuthEnabled).mockResolvedValue(true)
     vi.mocked(getPdsOAuthIssuer).mockReturnValue(ISSUER)
-    vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('active')
+    vi.mocked(requireHostingStillAllowed).mockResolvedValue(undefined)
+    vi.mocked(getHostedSessionPrincipal).mockResolvedValue({
+      repo: repo(),
+      status: 'active'
+    } as never)
     vi.mocked(consumeHostedBlueskyRateLimit).mockResolvedValue(undefined)
     vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
       clientId: CLIENT_ID,
@@ -142,7 +149,10 @@ describe('atproto OAuth consent', () => {
     })
 
     it('leaves out an inactive hosted repo', async () => {
-      vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('deactivated')
+      vi.mocked(getHostedSessionPrincipal).mockResolvedValue({
+        repo: repo(),
+        status: 'deactivated'
+      } as never)
       const database = createDatabase()
       const view = await getPdsOAuthConsentRequest({
         database,
@@ -150,6 +160,68 @@ describe('atproto OAuth consent', () => {
         requestUri: REQUEST_URI
       })
       expect(view.accounts).toEqual([])
+    })
+
+    it('leaves out a repo the hosting policy no longer allows', async () => {
+      vi.mocked(requireHostingStillAllowed).mockRejectedValue(
+        new Error('not allowed')
+      )
+      const database = createDatabase()
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.accounts).toEqual([])
+    })
+
+    it('never auto-approves a loopback client', async () => {
+      const clientId =
+        'http://localhost?redirect_uri=http://127.0.0.1/callback&scope=atproto'
+      vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
+        clientId,
+        metadata: {
+          client_id: clientId,
+          application_type: 'native',
+          token_endpoint_auth_method: 'none'
+        }
+      } as never)
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(request({ clientId })),
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto transition:generic' })
+      })
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.autoApprove).toBe(false)
+    })
+
+    it('never auto-approves when the request asks for prompt=consent', async () => {
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(
+          request({
+            parameters: {
+              redirect_uri: REDIRECT_URI,
+              scope: 'atproto transition:generic',
+              state: 'state-1',
+              prompt: 'consent'
+            }
+          })
+        ),
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto transition:generic' })
+      })
+      const view = await getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI
+      })
+      expect(view.autoApprove).toBe(false)
     })
 
     it('restricts the accounts to a matching login_hint', async () => {
@@ -266,6 +338,10 @@ describe('atproto OAuth consent', () => {
       expect(url.searchParams.get('state')).toBe('state-1')
       expect(url.searchParams.get('iss')).toBe(ISSUER)
       expect(database.authorizePdsOAuthRequest).not.toHaveBeenCalled()
+      // A denied request is gone, so it cannot be approved later.
+      expect(database.deletePdsOAuthRequest).toHaveBeenCalledWith({
+        id: 'req-1'
+      })
     })
 
     it('puts the answer in the fragment for response_mode=fragment', async () => {
@@ -310,7 +386,10 @@ describe('atproto OAuth consent', () => {
     })
 
     it('refuses a DID whose hosted repo is inactive', async () => {
-      vi.mocked(getEffectivePdsRepoStatus).mockResolvedValue('deactivated')
+      vi.mocked(getHostedSessionPrincipal).mockResolvedValue({
+        repo: repo(),
+        status: 'deactivated'
+      } as never)
       const database = createDatabase()
       await expect(
         submitPdsOAuthConsent({

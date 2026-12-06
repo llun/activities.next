@@ -69,6 +69,11 @@ describe('ending OAuth sessions with the account', () => {
       .set({ did })
       .where('id', '=', `req-${name}`)
       .execute()
+    await database.upsertPdsOAuthAuthorizedClient({
+      did,
+      clientId: CLIENT_ID,
+      scope: 'atproto'
+    })
     return { accountId, actorId: actor.id, did, domain }
   }
 
@@ -88,6 +93,14 @@ describe('ending OAuth sessions with the account', () => {
         .where('id', '=', `req-${name}`)
         .execute()
     ).length
+  const oauthAuthorizedClients = async (did: string) =>
+    (
+      await db
+        .selectFrom('pds_oauth_authorized_clients')
+        .select('clientId')
+        .where('did', '=', did)
+        .execute()
+    ).length
 
   it('ends them when the domain ends app sign-in', async () => {
     const name = 'enddomain'
@@ -97,6 +110,7 @@ describe('ending OAuth sessions with the account', () => {
     await database.updateServedDomain({ domain, endPdsSessions: true })
     expect(await oauthSessions(did)).toBe(0)
     expect(await oauthRequests(name)).toBe(0)
+    expect(await oauthAuthorizedClients(did)).toBe(0)
   })
 
   it('ends them when moderation suspends the account', async () => {
@@ -110,6 +124,7 @@ describe('ending OAuth sessions with the account', () => {
     })
     expect(await oauthSessions(did)).toBe(0)
     expect(await oauthRequests(name)).toBe(0)
+    expect(await oauthAuthorizedClients(did)).toBe(0)
   })
 
   it('ends them when the repo status revokes sessions', async () => {
@@ -122,6 +137,7 @@ describe('ending OAuth sessions with the account', () => {
     })
     expect(await oauthSessions(did)).toBe(0)
     expect(await oauthRequests(name)).toBe(0)
+    expect(await oauthAuthorizedClients(did)).toBe(0)
   })
 
   it('ends them when the repo data is deleted', async () => {
@@ -130,6 +146,7 @@ describe('ending OAuth sessions with the account', () => {
     await database.deletePdsRepoData({ did })
     expect(await oauthSessions(did)).toBe(0)
     expect(await oauthRequests(name)).toBe(0)
+    expect(await oauthAuthorizedClients(did)).toBe(0)
   })
 
   it('keeps them when an app password is revoked', async () => {
@@ -144,5 +161,6 @@ describe('ending OAuth sessions with the account', () => {
     })
     await database.deletePdsAppPassword({ did, name: 'Phone' })
     expect(await oauthSessions(did)).toBe(1)
+    expect(await oauthAuthorizedClients(did)).toBe(1)
   })
 })

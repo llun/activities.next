@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
 import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
+import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
 
 import {
@@ -58,6 +59,32 @@ const requireAudience = (domain: string): string => {
   return aud
 }
 
+// The account must still be able to act on this PDS right now: turned off,
+// moved out, deleted or moderated ends the grant, as it ends an app session.
+const requireActiveAccount = async (
+  database: Database,
+  { did, domain }: { did: string; domain: string }
+): Promise<void> => {
+  try {
+    const { status } = await getHostedSessionPrincipal(database, {
+      did,
+      domain
+    })
+    if (status !== 'active') throw invalidGrantError('Account may not sign in')
+  } catch (error) {
+    if (error instanceof PdsOAuthError) throw error
+    throw invalidGrantError('Account may not sign in')
+  }
+}
+
+const mergeScopes = (existing: string | null, granted: string): string =>
+  [
+    ...new Set([
+      ...(existing ?? '').split(' ').filter(Boolean),
+      ...granted.split(' ').filter(Boolean)
+    ])
+  ].join(' ')
+
 const sessionLifetimes = (
   clientAuth: PdsOAuthClientAuthentication,
   now: number
@@ -98,6 +125,9 @@ const exchangeAuthorizationCode = async ({
   if (!redirectUri) throw invalidGrantError('redirect_uri is required')
   const codeVerifier = params.get('code_verifier')
   if (!codeVerifier) throw invalidGrantError('code_verifier is required')
+  if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
+    throw invalidGrantError('Invalid code_verifier')
+  }
 
   const parsed = splitOAuthToken(code)
   if (!parsed) throw invalidGrantError('Invalid authorization code')
@@ -112,14 +142,23 @@ const exchangeAuthorizationCode = async ({
   if (!request) {
     // The request row is gone: either the code was never valid or it was
     // already exchanged. A live session with its id means the latter, so the
-    // reuse ends that session.
+    // reuse ends that session, but only when it is this client's, on this
+    // domain, bound to this DPoP key.
     const session = await database.getPdsOAuthSession({ id: parsed.id })
-    if (session) await database.deletePdsOAuthSession({ id: session.id })
+    if (
+      session &&
+      session.domain === domain &&
+      session.clientId === client.clientId &&
+      session.dpopJkt === jkt
+    ) {
+      await database.deletePdsOAuthSession({ id: session.id })
+    }
     throw invalidGrantError('Authorization code is invalid or already used')
   }
   if (!request.did) {
     throw invalidGrantError('Authorization code was not consented')
   }
+  await requireActiveAccount(database, { did: request.did, domain })
   if (!sameClientAuthentication(request.clientAuth, clientAuth)) {
     throw invalidGrantError('Client authentication does not match the request')
   }
@@ -163,7 +202,15 @@ const exchangeAuthorizationCode = async ({
   await database.upsertPdsOAuthAuthorizedClient({
     did: request.did,
     clientId: client.clientId,
-    scope
+    scope: mergeScopes(
+      (
+        await database.getPdsOAuthAuthorizedClient({
+          did: request.did,
+          clientId: client.clientId
+        })
+      )?.scope ?? null,
+      scope
+    )
   })
 
   return {
@@ -218,9 +265,17 @@ const refreshRefreshToken = async ({
   })
   if (!session) {
     // A live session with this id means an old token was presented: reuse
-    // detection ends the session.
+    // detection ends the session, but only when it is this client's, on this
+    // domain, bound to this DPoP key.
     const live = await database.getPdsOAuthSession({ id: parsed.id })
-    if (live) await database.deletePdsOAuthSession({ id: live.id })
+    if (
+      live &&
+      live.domain === domain &&
+      live.clientId === client.clientId &&
+      live.dpopJkt === jkt
+    ) {
+      await database.deletePdsOAuthSession({ id: live.id })
+    }
     throw invalidGrantError('Refresh token is invalid or already used')
   }
   if (session.domain !== domain || session.clientId !== client.clientId) {
@@ -235,6 +290,7 @@ const refreshRefreshToken = async ({
   if (session.dpopJkt !== jkt) {
     throw invalidGrantError('DPoP key does not match the session')
   }
+  await requireActiveAccount(database, { did: session.did, domain })
 
   const nextRefreshToken = `${session.id}.${crypto.randomBytes(24).toString('base64url')}`
   const confidential = session.clientAuth.method === 'private_key_jwt'
@@ -300,14 +356,9 @@ export const handlePdsOAuthToken = async ({
     throw new PdsOAuthError('invalid_request', 'client_id is required')
   }
   const client = await resolvePdsOAuthClient(clientId)
-  const clientAuth = await authenticatePdsOAuthClient({
-    database,
-    client,
-    issuer,
-    params,
-    now
-  })
 
+  // The DPoP proof first: a `use_dpop_nonce` answer must not spend a
+  // private_key_jwt assertion's jti, because the client retries the same body.
   if (!dpopProof) throw invalidDpopProofError('DPoP proof is required')
   const keys = getPdsSessionKeys()
   if (!keys)
@@ -318,6 +369,14 @@ export const handlePdsOAuthToken = async ({
     method,
     url,
     keys,
+    now
+  })
+
+  const clientAuth = await authenticatePdsOAuthClient({
+    database,
+    client,
+    issuer,
+    params,
     now
   })
 

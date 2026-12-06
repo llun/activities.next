@@ -12,13 +12,15 @@ const METHODS: HttpMethod[] = ['GET']
 
 export const GET = traceApiRoute(
   'getHostedBlueskyOAuthRequest',
-  withPdsOAuthConsentRoute(async (req: NextRequest, { actor, database }) =>
-    hostedBlueskyRouteResponse(req, METHODS, () =>
+  withPdsOAuthConsentRoute(async (req: NextRequest, { actor, database }) => {
+    const response = await hostedBlueskyRouteResponse(req, METHODS, () =>
       getPdsOAuthConsentRequest({
         database,
         actor,
         requestUri: req.nextUrl.searchParams.get('request_uri')
       })
     )
-  )
+    response.headers.set('Cache-Control', 'no-store')
+    return response
+  })
 )

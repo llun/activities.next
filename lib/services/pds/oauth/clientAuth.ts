@@ -9,6 +9,9 @@ const CLIENT_ASSERTION_TYPE =
   'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
 const ASSERTION_MAX_LIFETIME_SECONDS = 60
 const ASSERTION_JTI_WINDOW_MS = 120_000
+// The asymmetric algorithms a client assertion may use; the metadata names one.
+const CLIENT_ASSERTION_ALGS = ['ES256', 'ES256K']
+const ASSERTION_CLOCK_SKEW_SECONDS = 30
 
 export type PdsOAuthClientAuthentication =
   { method: 'none' } | { method: 'private_key_jwt'; kid: string }
@@ -55,6 +58,16 @@ export const authenticatePdsOAuthClient = async ({
   ) {
     throw invalidClientError()
   }
+  // The metadata names the one algorithm this client signs with; the header
+  // must match it, and it must be an asymmetric one.
+  const expectedAlg = client.metadata.token_endpoint_auth_signing_alg
+  if (
+    !expectedAlg ||
+    !CLIENT_ASSERTION_ALGS.includes(expectedAlg) ||
+    header.alg !== expectedAlg
+  ) {
+    throw invalidClientError()
+  }
 
   const jwks = await getClientJwks(client)
   const jwk = jwks.find((key) => (key as { kid?: string }).kid === header.kid)
@@ -62,7 +75,7 @@ export const authenticatePdsOAuthClient = async ({
 
   let payload: Record<string, unknown>
   try {
-    payload = await verifyJwtWithJwk(assertion, jwk, { alg: header.alg })
+    payload = await verifyJwtWithJwk(assertion, jwk, { alg: expectedAlg })
   } catch {
     throw invalidClientError()
   }
@@ -74,7 +87,11 @@ export const authenticatePdsOAuthClient = async ({
   if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
     throw invalidClientError()
   }
+  if (payload.exp <= payload.iat) throw invalidClientError()
   if (payload.exp <= now / 1000) throw invalidClientError()
+  if (payload.iat > now / 1000 + ASSERTION_CLOCK_SKEW_SECONDS) {
+    throw invalidClientError()
+  }
   if (payload.exp - payload.iat > ASSERTION_MAX_LIFETIME_SECONDS) {
     throw invalidClientError()
   }
@@ -83,6 +100,7 @@ export const authenticatePdsOAuthClient = async ({
   }
   const spent = await consumeOAuthJti(database, {
     kind: 'client-assertion',
+    scope: client.clientId,
     jti: payload.jti,
     windowMs: ASSERTION_JTI_WINDOW_MS
   })
