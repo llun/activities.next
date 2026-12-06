@@ -1,33 +1,29 @@
 'use client'
 
 import { Loader2, X } from 'lucide-react'
-import Link from 'next/link'
 import type { FC } from 'react'
 
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
-import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 import type { CompareFileInfo } from '@/lib/services/fitness-files/compareFiles'
 import { cn } from '@/lib/utils'
-import { formatFitnessDuration } from '@/lib/utils/fitness'
+import {
+  formatFitnessDistance,
+  formatFitnessDuration
+} from '@/lib/utils/fitness'
 
 import type { CompareChartFile } from './CompareStreamsChart'
 import { FileTile } from './CompareSummary'
-import { formatFileDate } from './compareFormat'
 
-/** Date · type · duration · device, the same line in the chips and the picker. */
-export const useFileMeta = () => {
-  const hasHydrated = useHasHydrated()
-  return (file: CompareFileInfo) =>
-    [
-      formatFileDate(file.startTime, hasHydrated),
-      file.activityLabel,
-      formatFitnessDuration(file.durationSeconds ?? undefined),
-      file.deviceName
-    ]
-      .filter(Boolean)
-      .join(' · ')
-}
+/** Type · elapsed time · distance, the same line in the chips and Add recording. */
+export const useFileMeta = () => (file: CompareFileInfo) =>
+  [
+    file.activityLabel,
+    formatFitnessDuration(file.durationSeconds ?? undefined),
+    formatFitnessDistance(file.distanceMeters ?? undefined)
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
 interface Props {
   files: CompareFileInfo[]
@@ -40,8 +36,8 @@ interface Props {
 }
 
 /**
- * The files being compared: a chip each with its colour and letter, what it
- * is, and controls to make it the baseline or take it out.
+ * The recordings being compared: a chip each with its colour and letter, the
+ * device that made it, and controls to make it the baseline or take it out.
  */
 export const CompareFiles: FC<Props> = ({
   files,
@@ -54,7 +50,7 @@ export const CompareFiles: FC<Props> = ({
   const describe = useFileMeta()
   return (
     <ul
-      aria-label="Activities being compared"
+      aria-label="Recordings being compared"
       className={cn(
         'grid overflow-hidden rounded-lg border bg-background',
         files.length > 1 && 'sm:grid-cols-2'
@@ -76,17 +72,7 @@ export const CompareFiles: FC<Props> = ({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
                 <span className="sr-only">{chart.letter}: </span>
-                {file.statusPath ? (
-                  <Link
-                    href={file.statusPath}
-                    prefetch={false}
-                    className="hover:underline"
-                  >
-                    {file.title}
-                  </Link>
-                ) : (
-                  file.title
-                )}
+                {file.label}
               </p>
               <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
                 {describe(file)}
@@ -98,6 +84,7 @@ export const CompareFiles: FC<Props> = ({
                 {isBaseline && files.length > 1 ? (
                   <Badge tone="primary">Baseline</Badge>
                 ) : null}
+                {file.isPrimary ? <Badge>Primary</Badge> : null}
                 {!file.hasMapData ? <Badge>No map</Badge> : null}
                 {!isBaseline ? (
                   <Button
@@ -119,16 +106,19 @@ export const CompareFiles: FC<Props> = ({
                 ) : null}
               </div>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="-mt-1 -mr-1 shrink-0"
-              aria-label={`Remove ${chart.letter}`}
-              onClick={() => onRemove(file.id)}
-            >
-              <X />
-            </Button>
+            {/* The last recording stays on the page. */}
+            {files.length > 1 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="-mt-1 -mr-1 shrink-0"
+                aria-label={`Remove ${chart.letter}`}
+                onClick={() => onRemove(file.id)}
+              >
+                <X />
+              </Button>
+            ) : null}
           </li>
         )
       })}

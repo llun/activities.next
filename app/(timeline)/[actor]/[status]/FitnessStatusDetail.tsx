@@ -23,6 +23,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
+import { getCompareRecordingsHref } from '@/lib/fitness/compareStreams'
 import {
   type TrainingZoneSettings,
   getHeartRateZones,
@@ -97,6 +98,8 @@ interface Props {
   hasMoreDescendants?: boolean
   isMediaUploadEnabled?: boolean
   initialFitnessFiles?: StatusFitnessFileItem[]
+  /** The status's own page, for the owner's Compare links. */
+  statusPath?: string | null
   /** Owner only: per fitness file, the power durations that are all-time bests. */
   personalRecordDurations?: Record<string, number[]>
   /**
@@ -320,6 +323,7 @@ export const FitnessStatusDetail: FC<Props> = ({
   isMediaUploadEnabled,
   initialFitnessFiles,
   personalRecordDurations,
+  statusPath,
   trainingZones = null,
   onShowAttachment
 }) => {
@@ -360,6 +364,11 @@ export const FitnessStatusDetail: FC<Props> = ({
     setFitnessFiles
   })
   const route = useActivityRouteData(fitness?.id)
+  // The owner can line up this activity's recordings once it has two.
+  const compareHref =
+    isOwner && statusPath
+      ? getCompareRecordingsHref(statusPath, fitnessFiles, fitness?.id)
+      : null
   const isRouteAnalysisUnavailable = route.isLoading || Boolean(route.error)
 
   const [graphDisplayMode, setGraphDisplayMode] =
@@ -957,6 +966,7 @@ export const FitnessStatusDetail: FC<Props> = ({
         gear={gear}
         primary={primary}
         addRecording={isOwner ? addRecording : undefined}
+        compareHref={compareHref}
         mapAttachmentIndex={mapAttachmentIndex}
         tiles={tiles}
         onShowAttachment={onShowAttachment}
@@ -995,13 +1005,9 @@ export const FitnessStatusDetail: FC<Props> = ({
               !isRouteAnalysisUnavailable && analysis ? analysisMeta : undefined
             }
             actions={
-              // The owner can line this recording up against another one.
-              isOwner && fitness ? (
+              compareHref ? (
                 <Button variant="ghost" size="sm" asChild>
-                  <Link
-                    href={`/fitness/compare?files=${encodeURIComponent(fitness.id)}`}
-                    prefetch={false}
-                  >
+                  <Link href={compareHref} prefetch={false}>
                     <GitCompareArrows aria-hidden="true" />
                     Compare
                   </Link>

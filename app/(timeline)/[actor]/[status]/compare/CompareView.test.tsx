@@ -20,11 +20,14 @@ vi.mock('@/lib/client', () => ({
   getFitnessCompareStreams: (id: string) => mockGetFitnessCompareStreams(id)
 }))
 
+const STATUS_PATH = '/@rider@llun.test/ride1'
+const PATH = `${STATUS_PATH}/compare`
+
 const mockReplace = vi.fn()
 let mockSearch = ''
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
-  usePathname: () => '/fitness/compare',
+  usePathname: () => PATH,
   useSearchParams: () => new URLSearchParams(mockSearch)
 }))
 
@@ -33,16 +36,14 @@ const START = Date.UTC(2026, 2, 1, 8, 0, 0)
 const info = (id: string, extra: Partial<CompareFileInfo> = {}) =>
   ({
     id,
-    title: `Ride ${id}`,
+    label: `Device ${id}`,
     activityLabel: 'Indoor cycling',
     startTime: START,
     durationSeconds: 1_800,
     distanceMeters: null,
     fileName: `${id}.fit`,
-    deviceName: null,
     hasMapData: false,
-    isPrimary: true,
-    statusPath: null,
+    isPrimary: false,
     ...extra
   }) satisfies CompareFileInfo
 
@@ -64,11 +65,13 @@ const streams = (
 const renderView = (files: CompareFileInfo[], props = {}) =>
   render(
     <CompareView
+      activityTitle="Morning ride"
+      statusPath={STATUS_PATH}
       files={files}
       unavailableCount={0}
       candidates={[]}
+      recordingCount={files.length}
       trainingZones={null}
-      query=""
       {...props}
     />
   )
@@ -80,19 +83,58 @@ describe('CompareView', () => {
     mockGetFitnessCompareStreams.mockReset()
   })
 
-  it('asks for activities when none are picked', () => {
-    renderView([])
+  it('asks for recordings when none of the asked-for ones are there', () => {
+    renderView([], { candidates: [info('x')] })
     expect(
-      screen.getByRole('heading', { name: 'Pick activities to compare' })
+      screen.getByRole('heading', { name: 'Pick recordings to compare' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Add recording' })
     ).toBeInTheDocument()
     expect(mockGetFitnessCompareStreams).not.toHaveBeenCalled()
   })
 
-  it('says how many asked-for activities it left out', () => {
+  it('says how many asked-for recordings it left out', () => {
     renderView([], { unavailableCount: 2 })
     expect(
-      screen.getByText('2 activities are not available')
+      screen.getByText('2 recordings are not available')
     ).toBeInTheDocument()
+  })
+
+  it('names the activity, leads back to it, and offers no Add with nothing left to add', () => {
+    mockGetFitnessCompareStreams.mockReturnValue(new Promise(() => {}))
+    renderView([info('a'), info('b')])
+    expect(
+      screen.getByRole('heading', { name: 'Compare recordings' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Morning ride')).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: 'Back to activity' })[0]
+    ).toHaveAttribute('href', STATUS_PATH)
+    expect(screen.queryByRole('button', { name: 'Add recording' })).toBeNull()
+    expect(screen.getByText('Device a')).toBeInTheDocument()
+  })
+
+  it('keeps the last recording on the page', async () => {
+    mockSearch = 'files=a,b'
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a'), info('b')])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
+    // A second Remove before the server answers would empty the page, and an
+    // empty \`files\` would bring every recording back: it is ignored.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
+    expect(mockReplace).toHaveBeenCalledTimes(1)
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=b`, {
+      scroll: false
+    })
+  })
+
+  it('shows no Remove for a single recording', async () => {
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    renderView([info('a')])
+    await screen.findByRole('group', { name: /Streams chart/ })
+    expect(screen.queryByRole('button', { name: 'Remove A' })).toBeNull()
   })
 
   it('loads each file once and shows the chart and summary for two recordings', async () => {
@@ -136,10 +178,9 @@ describe('CompareView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
     await waitFor(() =>
-      expect(mockReplace).toHaveBeenCalledWith(
-        '/fitness/compare?files=c&offset=5',
-        { scroll: false }
-      )
+      expect(mockReplace).toHaveBeenCalledWith(`${PATH}?files=c&offset=5`, {
+        scroll: false
+      })
     )
   })
 
@@ -155,7 +196,7 @@ describe('CompareView', () => {
     expect(replaceState).toHaveBeenLastCalledWith(
       null,
       '',
-      '/fitness/compare?files=a%2Cc&offset=0%2C6'
+      `${PATH}?files=a%2Cc&offset=0%2C6`
     )
     replaceState.mockRestore()
   })
@@ -165,13 +206,12 @@ describe('CompareView', () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
     renderView([info('a')], { candidates: [info('x'), info('y')] })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add Ride y' }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=a%2Cx%2Cy',
-      { scroll: false }
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Device x' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Device y' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=a%2Cx%2Cy`, {
+      scroll: false
+    })
   })
 
   it('builds on the server’s list once it arrives, and a Remove keeps a pending Add', async () => {
@@ -180,16 +220,15 @@ describe('CompareView', () => {
     const candidates = [info('x'), info('y')]
     const view = renderView([info('a'), info('b')], { candidates })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Device x' }))
     // Closing the dialog and removing b before the server answers keeps x.
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=a%2Cx',
-      { scroll: false }
-    )
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=a%2Cx`, {
+      scroll: false
+    })
 
     // The server says only a is there (x failed to land): the next Add
     // builds on that, not on the pending list.
@@ -197,18 +236,19 @@ describe('CompareView', () => {
     view.rerender(
       <CompareView
         files={[info('a')]}
+        activityTitle="Morning ride"
+        statusPath={STATUS_PATH}
         unavailableCount={0}
         candidates={candidates}
+        recordingCount={3}
         trainingZones={null}
-        query=""
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride y' }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=a%2Cy',
-      { scroll: false }
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Device y' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=a%2Cy`, {
+      scroll: false
+    })
   })
 
   it('keeps each file’s offset across two Removes before the server answers', async () => {
@@ -219,14 +259,13 @@ describe('CompareView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
     expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=b%2Cc&offset=0%2C7',
+      `${PATH}?files=b%2Cc&offset=0%2C7`,
       { scroll: false }
     )
     fireEvent.click(screen.getByRole('button', { name: 'Remove B' }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=c&offset=7',
-      { scroll: false }
-    )
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=c&offset=7`, {
+      scroll: false
+    })
   })
 
   it('sends a nudge made during a Remove through the router, on the pending list', async () => {
@@ -244,7 +283,7 @@ describe('CompareView', () => {
     // writing the old list back in place.
     expect(replaceState).not.toHaveBeenCalled()
     expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=a%2Cc&offset=0%2C8',
+      `${PATH}?files=a%2Cc&offset=0%2C8`,
       { scroll: false }
     )
     // A second nudge adds to the first while the page is still on its way.
@@ -252,7 +291,7 @@ describe('CompareView', () => {
       screen.getByRole('button', { name: 'Move C 1 second later' })
     )
     expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=a%2Cc&offset=0%2C9',
+      `${PATH}?files=a%2Cc&offset=0%2C9`,
       { scroll: false }
     )
     replaceState.mockRestore()
@@ -270,7 +309,7 @@ describe('CompareView', () => {
     expect(replaceState).toHaveBeenLastCalledWith(
       null,
       '',
-      '/fitness/compare?files=a%2Cb&offset=0%2C5'
+      `${PATH}?files=a%2Cb&offset=0%2C5`
     )
     replaceState.mockRestore()
   })
@@ -285,10 +324,9 @@ describe('CompareView', () => {
     // b is made the baseline before the server answers, then a goes too.
     fireEvent.click(screen.getByRole('button', { name: 'Make B the baseline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/fitness/compare?files=b&base=b',
-      { scroll: false }
-    )
+    expect(mockReplace).toHaveBeenLastCalledWith(`${PATH}?files=b&base=b`, {
+      scroll: false
+    })
   })
 
   it('keeps the chart readout after a tap, and clears it when a mouse or pen leaves', async () => {
@@ -316,20 +354,22 @@ describe('CompareView', () => {
     const candidates = [info('x'), info('y')]
     const view = renderView([], { candidates })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Ride x' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Device x' }))
     mockSearch = 'files=x'
     view.rerender(
       <CompareView
         files={[info('x')]}
+        activityTitle="Morning ride"
+        statusPath={STATUS_PATH}
         unavailableCount={0}
         candidates={candidates}
+        recordingCount={3}
         trainingZones={null}
-        query=""
       />
     )
     expect(
-      screen.getByRole('button', { name: 'Add Ride y' })
+      screen.getByRole('button', { name: 'Add Device y' })
     ).toBeInTheDocument()
   })
 
@@ -351,7 +391,7 @@ describe('CompareView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove A' }))
     await waitFor(() =>
-      expect(mockReplace).toHaveBeenCalledWith('/fitness/compare?files=b', {
+      expect(mockReplace).toHaveBeenCalledWith(`${PATH}?files=b`, {
         scroll: false
       })
     )

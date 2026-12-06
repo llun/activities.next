@@ -764,6 +764,7 @@ const Page: FC<Props> = async ({ params }) => {
               hasMoreAncestors={hasMoreAncestors}
               hasMoreDescendants={hasMoreDescendants}
               fitnessFiles={fitnessFiles}
+              statusPath={getStatusDetailPath(status)}
               personalRecordDurations={personalRecordDurations}
               trainingZones={trainingZones}
             />

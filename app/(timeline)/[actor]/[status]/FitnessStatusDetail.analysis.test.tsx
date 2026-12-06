@@ -159,10 +159,11 @@ describe('FitnessStatusDetail analysis', () => {
   })
 
   describe('compare', () => {
-    it('offers the owner a Compare link for the recording on screen', async () => {
-      const analysis = await renderAnalysis()
-      const link = within(analysis).getByRole('link', { name: 'Compare' })
-      expect(link.getAttribute('href')).toMatch(/^\/fitness\/compare\?files=/)
+    it('offers no Compare for an activity with one recording', async () => {
+      const analysis = await renderAnalysis({ statusPath: '/@me/ride-1' })
+      expect(
+        within(analysis).queryByRole('link', { name: 'Compare' })
+      ).not.toBeInTheDocument()
     })
   })
 

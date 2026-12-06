@@ -139,6 +139,8 @@ export interface ActivityPostFrameProps {
   primary: MakePrimaryRecording
   /** The owner's "Add recording"; absent for everyone else. */
   addRecording?: AddRecording
+  /** The owner's Compare page for this activity's recordings, when it has two. */
+  compareHref?: string | null
   /** Index of the route map image in `status.attachments`, or -1. */
   mapAttachmentIndex: number
   tiles: ActivityTile[]
@@ -176,6 +178,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   gear,
   primary,
   addRecording,
+  compareHref,
   mapAttachmentIndex,
   tiles,
   onShowAttachment
@@ -372,6 +375,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
               void primary.handleMakePrimary(fileId)
             }}
             makingPrimaryId={primary.makingPrimaryId}
+            compareHref={compareHref}
             addRecording={
               addRecording
                 ? {

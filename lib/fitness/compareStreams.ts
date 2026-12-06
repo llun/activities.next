@@ -64,6 +64,29 @@ export const COMPARE_AXES = ['clock', 'start', 'distance', 'lap'] as const
 export type CompareAxis = (typeof COMPARE_AXES)[number]
 
 export const MAX_COMPARE_FILES = 4
+/**
+ * The Compare page of one activity's recordings (`<status path>/compare`),
+ * the one on screen first, or null when the activity has fewer than two
+ * processed recordings: Compare only ever lines up the recordings merged into
+ * one activity.
+ */
+export const getCompareRecordingsHref = (
+  statusPath: string,
+  files: ReadonlyArray<{ id: string; processingStatus?: string | null }>,
+  selectedId?: string
+): string | null => {
+  const completed = files.filter(
+    (file) => file.processingStatus === 'completed'
+  )
+  if (completed.length < 2) return null
+  const ids = [
+    ...completed.filter((file) => file.id === selectedId),
+    ...completed.filter((file) => file.id !== selectedId)
+  ]
+    .slice(0, MAX_COMPARE_FILES)
+    .map((file) => encodeURIComponent(file.id))
+  return `${statusPath}/compare?files=${ids.join(',')}`
+}
 /** The letters files are known by on the page, in the order they were added. */
 export const COMPARE_FILE_LETTERS = ['A', 'B', 'C', 'D'] as const
 /** The largest manual or automatic offset, in seconds, either way. */

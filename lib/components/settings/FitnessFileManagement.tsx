@@ -5,7 +5,6 @@ import {
   FileUp,
   Files,
   Gauge,
-  GitCompareArrows,
   HardDrive,
   RefreshCw,
   Trash2
@@ -32,7 +31,6 @@ import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
-import { Checkbox } from '@/lib/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -43,7 +41,6 @@ import {
 } from '@/lib/components/ui/dialog'
 import { Progress } from '@/lib/components/ui/progress'
 import { formatInteger } from '@/lib/fitness/calendar/format'
-import { MAX_COMPARE_FILES } from '@/lib/fitness/compareStreams'
 import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
@@ -59,8 +56,6 @@ interface FitnessFileItem {
   url: string
   statusId?: string
   importStatus?: 'pending' | 'completed' | 'failed'
-  // Only a file that finished processing has streams to compare.
-  processingStatus?: 'pending' | 'processing' | 'completed' | 'failed'
   importError?: string | null
   // Why this file's route map is missing. Separate from importError: the
   // activity itself imported fine. This page is the owner's own file list, so
@@ -142,17 +137,6 @@ export function FitnessFileManagement({
   const [queuedBatchIds, setQueuedBatchIds] = useState<Set<string>>(new Set())
   const [retryError, setRetryError] = useState<string | null>(null)
   const [retryingAll, setRetryingAll] = useState(false)
-  // Files ticked for the Compare page, in the order they were ticked.
-  const [compareIds, setCompareIds] = useState<string[]>([])
-  const toggleCompare = (id: string) =>
-    setCompareIds((current) =>
-      current.includes(id)
-        ? current.filter((item) => item !== id)
-        : current.length >= MAX_COMPARE_FILES
-          ? current
-          : [...current, id]
-    )
-  const compareFull = compareIds.length >= MAX_COMPARE_FILES
 
   useEffect(() => {
     setFitnessFiles(initialFitnessFiles)
@@ -194,7 +178,6 @@ export function FitnessFileManagement({
       setFitnessFiles((prev) =>
         prev.filter((file) => file.id !== fileToDelete.id)
       )
-      setCompareIds((prev) => prev.filter((id) => id !== fileToDelete.id))
       setCurrentUsed((prev) => Math.max(0, prev - fileToDelete.bytes))
       setCurrentTotal((prev) => Math.max(0, prev - 1))
       setDeleteDialogOpen(false)
@@ -311,17 +294,6 @@ export function FitnessFileManagement({
         meta={`${formatInteger(currentTotal)} ${currentTotal === 1 ? 'file' : 'files'}`}
         actions={
           <>
-            {compareIds.length > 0 ? (
-              <Button variant="outline" size="sm" asChild>
-                <Link
-                  href={`/fitness/compare?files=${compareIds.map(encodeURIComponent).join(',')}`}
-                  prefetch={false}
-                >
-                  <GitCompareArrows aria-hidden="true" />
-                  Compare {compareIds.length}
-                </Link>
-              </Button>
-            ) : null}
             {hasRetriableImport ? (
               <Button
                 variant="outline"
@@ -367,108 +339,82 @@ export function FitnessFileManagement({
                   retryBatchId && queuedBatchIds.has(retryBatchId)
                 )
 
-                const isTicked = compareIds.includes(fitnessFile.id)
-
                 return (
                   <li
                     key={fitnessFile.id}
                     className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
                   >
-                    <div className="flex min-w-0 flex-1 gap-3">
-                      {/* Only a processed file has streams to compare; a file
-                          with no status given is treated as processed. */}
-                      {importFailed ||
-                      (fitnessFile.processingStatus &&
-                        fitnessFile.processingStatus !== 'completed') ? (
-                        <span className="size-4 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Checkbox
-                          className="mt-1"
-                          checked={isTicked}
-                          disabled={!isTicked && compareFull}
-                          title={
-                            !isTicked && compareFull
-                              ? `Up to ${MAX_COMPARE_FILES} files`
-                              : undefined
-                          }
-                          aria-label={`Compare ${fitnessFile.fileName}`}
-                          onChange={() => toggleCompare(fitnessFile.id)}
-                        />
-                      )}
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium break-all">
-                            {fitnessFile.fileName}
-                          </span>
-                          <Badge tone="gray" className="uppercase">
-                            {fitnessFile.fileType}
-                          </Badge>
-                          {importFailed && (
-                            <Badge tone="destructive">Import failed</Badge>
-                          )}
-                          {fitnessFile.mapError &&
-                            !importFailed &&
-                            fitnessFile.isPrimary !== false && (
-                              // Muted, not destructive: the activity imported —
-                              // only its route map is wrong. Retrying is offered
-                              // on the post itself.
-                              <Badge tone="gray">
-                                {fitnessFile.hasMapData
-                                  ? 'Route map out of date'
-                                  : 'No route map'}
-                              </Badge>
-                            )}
-                        </div>
-                        {/* One muted line of facts. The ID stays: it is what the
-                          fitness maintenance scripts take. */}
-                        <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs font-mono tabular-nums">
-                          <span>{formatFileSize(fitnessFile.bytes)}</span>
-                          <span aria-hidden="true">·</span>
-                          <FileUploadedAt
-                            createdAt={fitnessFile.createdAt}
-                            timeZone={timeZone}
-                          />
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono break-all">
-                            ID: {fitnessFile.id}
-                          </span>
-                        </div>
-                        {fitnessFile.description && (
-                          <div className="text-sm">
-                            {fitnessFile.description}
-                          </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium break-all">
+                          {fitnessFile.fileName}
+                        </span>
+                        <Badge tone="gray" className="uppercase">
+                          {fitnessFile.fileType}
+                        </Badge>
+                        {importFailed && (
+                          <Badge tone="destructive">Import failed</Badge>
                         )}
-                        {importFailed &&
-                          (retryQueued || fitnessFile.importError) && (
-                            <div className="space-y-0.5 text-xs">
-                              {retryQueued && (
-                                <p className="text-muted-foreground">
-                                  Retry queued — refresh to see the result.
-                                </p>
-                              )}
-                              {fitnessFile.importError && (
-                                <p className="text-destructive-text break-words">
-                                  {fitnessFile.importError}
-                                </p>
-                              )}
-                            </div>
-                          )}
                         {fitnessFile.mapError &&
                           !importFailed &&
                           fitnessFile.isPrimary !== false && (
-                            <p className="text-muted-foreground text-xs break-words">
-                              {fitnessFile.mapError}
-                            </p>
+                            // Muted, not destructive: the activity imported —
+                            // only its route map is wrong. Retrying is offered
+                            // on the post itself.
+                            <Badge tone="gray">
+                              {fitnessFile.hasMapData
+                                ? 'Route map out of date'
+                                : 'No route map'}
+                            </Badge>
                           )}
-                        {postLink && (
-                          <Link
-                            href={postLink}
-                            className="text-primary-text inline-block text-xs hover:underline"
-                          >
-                            View in post →
-                          </Link>
-                        )}
                       </div>
+                      {/* One muted line of facts. The ID stays: it is what the
+                          fitness maintenance scripts take. */}
+                      <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs font-mono tabular-nums">
+                        <span>{formatFileSize(fitnessFile.bytes)}</span>
+                        <span aria-hidden="true">·</span>
+                        <FileUploadedAt
+                          createdAt={fitnessFile.createdAt}
+                          timeZone={timeZone}
+                        />
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono break-all">
+                          ID: {fitnessFile.id}
+                        </span>
+                      </div>
+                      {fitnessFile.description && (
+                        <div className="text-sm">{fitnessFile.description}</div>
+                      )}
+                      {importFailed &&
+                        (retryQueued || fitnessFile.importError) && (
+                          <div className="space-y-0.5 text-xs">
+                            {retryQueued && (
+                              <p className="text-muted-foreground">
+                                Retry queued — refresh to see the result.
+                              </p>
+                            )}
+                            {fitnessFile.importError && (
+                              <p className="text-destructive-text break-words">
+                                {fitnessFile.importError}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      {fitnessFile.mapError &&
+                        !importFailed &&
+                        fitnessFile.isPrimary !== false && (
+                          <p className="text-muted-foreground text-xs break-words">
+                            {fitnessFile.mapError}
+                          </p>
+                        )}
+                      {postLink && (
+                        <Link
+                          href={postLink}
+                          className="text-primary-text inline-block text-xs hover:underline"
+                        >
+                          View in post →
+                        </Link>
+                      )}
                     </div>
 
                     <div className="flex shrink-0 flex-wrap gap-2">
