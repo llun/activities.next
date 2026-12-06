@@ -1,0 +1,37 @@
+lib/services/pds/oauth/par.test.ts
+  s_3c5ce75a7f4f0b::t_a394ed163fce21 209-225
+lib/utils/blueskyOAuthScopes.test.ts
+  s_3c5ce75a7f4f0b::t_a394ed163fce21 126-135
+lib/services/pds/oauth/scopes.ts
+  s_3c5ce75a7f4f0b::t_1735fd54320131 16
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_c934d916f5e52f 1618
+lib/utils/blueskyOAuthScopes.ts
+  s_3c5ce75a7f4f0b::t_a17f779c212108 163-164
+lib/services/pds/accountXrpc.ts
+  s_3c5ce75a7f4f0b::t_1735fd54320131 394-395,398-400,442-445
+lib/services/pds/oauth/resourceAuth.test.ts
+  s_3c5ce75a7f4f0b::t_6e4938b4a138da 10,29,650-660,662,705-710,716-773,849-869,926-950
+  s_3c5ce75a7f4f0b::t_bbd3eb2deeb6fa 711-715,925
+  s_3c5ce75a7f4f0b::t_9d5f505b6f6854 870
+lib/services/pds/oauth/par.ts
+  s_3c5ce75a7f4f0b::t_1735fd54320131 13-15,146-161
+lib/services/pds/oauth/permissionSets.test.ts
+  s_3c5ce75a7f4f0b::t_a394ed163fce21 9,24,28-30,124-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c59e716c05de46e444c97f5dc7ae07ea36f2c42",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
