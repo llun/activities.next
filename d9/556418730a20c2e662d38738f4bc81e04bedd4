@@ -1,0 +1,59 @@
+app/(timeline)/settings/networks/HostedBlueskySignedInApps.tsx
+  s_3c5ce75a7f4f0b::t_dc49b91410a701 21-27,33,35,45-47,52,63,65,77
+lib/database/domains/servedDomain/queries.ts
+  s_3c5ce75a7f4f0b::t_d17a73f5a98446 256-257,259,265,270-272
+  s_3c5ce75a7f4f0b::t_e12b73be636dd2 273
+app/(timeline)/settings/networks/HostedBlueskySignedInApps.test.tsx
+  s_3c5ce75a7f4f0b::t_917c52868fcd8e 32-38,45,55,66,69,73,81,84,89,93-95,97,100,104,106
+lib/utils/blueskyOAuthScopes.ts
+  s_3c5ce75a7f4f0b::t_064e3743b6b5aa 4-16
+app/(timeline)/settings/networks/HostedBlueskyForm.tsx
+  s_3c5ce75a7f4f0b::t_dc49b91410a701 741-750
+lib/utils/blueskyOAuthScopes.test.ts
+  s_3c5ce75a7f4f0b::t_d1163dd8ab88c1 1-5
+  s_3c5ce75a7f4f0b::t_8cb3d3370fa95a 46-48,52-56,60-69
+  s_3c5ce75a7f4f0b::t_5ac91d02eb6bea 49-51,57-59
+docs/architecture.md
+  s_3c5ce75a7f4f0b::t_54a1fe6760fc06 1848
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_064e3743b6b5aa 2414-2419
+  s_3c5ce75a7f4f0b::t_d96ba2da718761 2204-2205,2210-2211
+  s_3c5ce75a7f4f0b::t_5ac91d02eb6bea 96-99
+lib/database/domains/oauth/queries.ts
+  s_3c5ce75a7f4f0b::t_d17a73f5a98446 337-338,340,344,348
+lib/services/pds/oauth/consent.ts
+  s_3c5ce75a7f4f0b::t_8cb3d3370fa95a 171,198,298
+  s_3c5ce75a7f4f0b::t_064e3743b6b5aa 9-12,224
+  s_3c5ce75a7f4f0b::t_5ac91d02eb6bea 290-292
+lib/services/pds/oauth/hostedApps.test.ts
+  s_3c5ce75a7f4f0b::t_5ac91d02eb6bea 40-44,66,140-165
+  s_3c5ce75a7f4f0b::t_9c358c20871bc0 166
+lib/database/domains/pds/pds.test.ts
+  s_3c5ce75a7f4f0b::t_5ac91d02eb6bea 2881-2900,2904-2922,2925-2950
+  s_3c5ce75a7f4f0b::t_d96ba2da718761 2901-2903,2923-2924
+lib/services/pds/oauth/token.ts
+  s_3c5ce75a7f4f0b::t_d96ba2da718761 199-201
+app/(timeline)/settings/networks/HostedBlueskyForm.test.tsx
+  s_3c5ce75a7f4f0b::t_6d2a1c87812333 21
+  s_3c5ce75a7f4f0b::t_917c52868fcd8e 1018-1034
+lib/database/domains/moderation/queries.ts
+  s_3c5ce75a7f4f0b::t_d17a73f5a98446 471-472,474,478,482
+app/(nosidebar)/oauth/bluesky/BlueskySignInCard.tsx
+  s_3c5ce75a7f4f0b::t_54a1fe6760fc06 13,175-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d9556418730a20c2e662d38738f4bc81e04bedd4",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
