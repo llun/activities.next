@@ -36,7 +36,8 @@ interface Props {
 /**
  * Puts back one of this activity's recordings that was taken off the page (or
  * one past the first four). Never lists another activity's files. Stays open
- * so several can be added in a row, until the comparison is full.
+ * so several can be added in a row, until the comparison is full or nothing is
+ * left to add.
  */
 export const AddRecordingDialog: FC<Props> = ({
   candidates,
@@ -94,7 +95,18 @@ export const AddRecordingDialog: FC<Props> = ({
                   }
                   onClick={() => {
                     onAdd(file.id)
-                    if (selectedIds.length + 1 >= MAX_COMPARE_FILES) {
+                    // Adding the last one unmounts this dialog (the page offers
+                    // Add recording only while there are candidates), and an
+                    // unmount reports no close: close it now, or the next
+                    // Remove would bring it back open.
+                    const nothingLeft = candidates.every(
+                      (other) =>
+                        other.id === file.id || selectedIds.includes(other.id)
+                    )
+                    if (
+                      nothingLeft ||
+                      selectedIds.length + 1 >= MAX_COMPARE_FILES
+                    ) {
                       setOpen(false)
                     }
                   }}

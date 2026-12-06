@@ -373,6 +373,35 @@ describe('CompareView', () => {
     ).toBeInTheDocument()
   })
 
+  it('closes the dialog once nothing is left to add, and keeps it shut after a Remove', async () => {
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200))
+    const view = renderView([info('a')], {
+      candidates: [info('b')],
+      recordingCount: 2
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add recording' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Device b' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const at = (files: CompareFileInfo[], candidates: CompareFileInfo[]) => (
+      <CompareView
+        files={files}
+        activityTitle="Morning ride"
+        statusPath={STATUS_PATH}
+        unavailableCount={0}
+        candidates={candidates}
+        recordingCount={2}
+        trainingZones={null}
+      />
+    )
+    mockSearch = 'files=a,b'
+    view.rerender(at([info('a'), info('b')], []))
+    mockSearch = 'files=a'
+    view.rerender(at([info('a')], [info('b')]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('draws a flat power curve without NaN', async () => {
     mockGetFitnessCompareStreams.mockResolvedValue(streams(0))
     const { container } = renderView([info('a'), info('b')])
