@@ -255,6 +255,7 @@ export const HostedBlueskyForm = ({
       closeDelete()
       setEditingHandle(false)
       setRecoveryKey('')
+      setAppsError('')
       setStatus('Bluesky account deleted.')
     } catch (error) {
       setDeleteError(errorMessage(error))
