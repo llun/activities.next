@@ -5,8 +5,11 @@ import { getDatabase } from '@/lib/database'
 import { declaredAgeFromBirthDate } from '@/lib/utils/birthDate'
 
 import {
+  type PdsAccessPrincipal,
+  type PdsAuthorize,
   isPdsDpopAuthError,
   pdsAuthErrorResponse,
+  pdsXrpcErrorResponse,
   requirePdsAccessAuth
 } from './bearerAuth'
 import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
@@ -24,6 +27,7 @@ import {
   getPdsAppViewService,
   getPdsChatService,
   getPdsModerationService,
+  getPdsRequestedProxyAud,
   loadPdsRepoKeypair,
   readPdsRequestBody,
   xrpcInternalErrorResponse
@@ -64,11 +68,12 @@ const BLOCKED_LXM_PREFIXES = [
 const invalidRequest = (message: string, isHead = false) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400, isHead })
 
-type Session = { did: string; sid: string; privileged: boolean }
+type Session = PdsAccessPrincipal
 
-// Runs `run` for the request's live session: no database is a 500, an
-// authentication failure the app's error, anything else thrown the XRPC
-// error it maps to. `rateLimited` spends one call of the account's budget
+// Runs `run` for the request's live session, once `authorize` allows an
+// OAuth session the call: no database is a 500, an authentication or
+// permission failure the app's error, anything else thrown the XRPC error it
+// maps to. `rateLimited` spends one call of the account's budget
 // (the proxy's) before `run`.
 export const withSession = async (
   { req, pdsDomain, isHead }: PdsXrpcHandlerContext,
@@ -76,13 +81,19 @@ export const withSession = async (
     database: NonNullable<ReturnType<typeof getDatabase>>,
     session: Session
   ) => Promise<Response>,
-  { rateLimited = false }: { rateLimited?: boolean } = {}
+  {
+    authorize,
+    rateLimited = false
+  }: { authorize: PdsAuthorize; rateLimited?: boolean }
 ): Promise<Response> => {
   const database = getDatabase()
   if (!database) return xrpcInternalErrorResponse(isHead)
   let session: Session
   try {
-    session = await requirePdsAccessAuth(database, req, pdsDomain)
+    session = await requirePdsAccessAuth(database, req, {
+      domain: pdsDomain.domain,
+      authorize
+    })
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)
   }
@@ -97,13 +108,13 @@ export const withSession = async (
         )
       }
       const response = await run(database, session).catch((error: unknown) =>
-        xrpcErrorFromThrown(error, isHead)
+        pdsXrpcErrorResponse(error, isHead)
       )
       return withXrpcRateLimitHeaders(response, limit)
     }
     return await run(database, session)
   } catch (error) {
-    return xrpcErrorFromThrown(error, isHead)
+    return pdsXrpcErrorResponse(error, isHead)
   }
 }
 
@@ -166,22 +177,36 @@ const isPlainPreference = (item: unknown): boolean =>
   !Array.isArray(item) &&
   typeof (item as { $type?: unknown }).$type === 'string'
 
+// A method served here that Bluesky's AppView owns: an OAuth session needs
+// the rpc: permission for it, addressed as the app addressed it.
+const authorizeAppViewCall =
+  ({ req, nsid }: PdsXrpcHandlerContext): PdsAuthorize =>
+  (permissions) =>
+    permissions.assertRpc({
+      aud: getPdsRequestedProxyAud(req, nsid) ?? getPdsAppViewService().ref,
+      lxm: nsid
+    })
+
 /** `app.bsky.actor.getPreferences`, from `pds_preferences`. */
 export const handleGetPreferences: PdsXrpcHandler = (context) =>
-  withSession(context, async (database, { did, privileged }) => {
-    const stored = (await database.getPdsPreferences({ did })) ?? []
-    const preferences = stored.filter(
-      (item) =>
-        !isPersonalDetailsPreference(item) &&
-        !isDeclaredAgePreference(item) &&
-        (privileged || !isChatPreference(item))
-    )
-    // The reference PDS appends the computed age answer whenever a birth date
-    // is stored; the date itself is never returned.
-    const declaredAge = await getDeclaredAgePreference(database, did)
-    if (declaredAge) preferences.push(declaredAge)
-    return xrpcJsonResponse({ preferences }, { isHead: context.isHead })
-  })
+  withSession(
+    context,
+    async (database, { did, privileged }) => {
+      const stored = (await database.getPdsPreferences({ did })) ?? []
+      const preferences = stored.filter(
+        (item) =>
+          !isPersonalDetailsPreference(item) &&
+          !isDeclaredAgePreference(item) &&
+          (privileged || !isChatPreference(item))
+      )
+      // The reference PDS appends the computed age answer whenever a birth date
+      // is stored; the date itself is never returned.
+      const declaredAge = await getDeclaredAgePreference(database, did)
+      if (declaredAge) preferences.push(declaredAge)
+      return xrpcJsonResponse({ preferences }, { isHead: context.isHead })
+    },
+    { authorize: authorizeAppViewCall(context) }
+  )
 
 /**
  * `app.bsky.actor.putPreferences`: replaces the stored `app.bsky.*` items, as
@@ -253,7 +278,7 @@ export const handlePutPreferences: PdsXrpcHandler = (context) =>
       })
       return xrpcEmptyResponse()
     },
-    { rateLimited: true }
+    { authorize: authorizeAppViewCall(context), rateLimited: true }
   )
 
 /**
@@ -309,7 +334,11 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
 
     // A signed-in app spends its account's budget, as its other AppView
     // calls do; a token that is not a live session is ignored.
-    const sessionDid = await requirePdsAccessAuth(database, req, pdsDomain)
+    // A public method: the session only picks the budget, so any app counts.
+    const sessionDid = await requirePdsAccessAuth(database, req, {
+      domain: pdsDomain.domain,
+      authorize: () => undefined
+    })
       .then((session) => session.did)
       .catch((error: unknown) => {
         // A DPoP failure is no session either, not a 500.
@@ -354,7 +383,7 @@ export const handleResolveHandle: PdsXrpcHandler = async ({
 export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
   withSession(
     context,
-    async (database, { did, privileged }) => {
+    async (database, { did, kind, privileged }) => {
       const { isHead, pdsDomain } = context
       const params = searchParamsOf(context.req)
       const aud = params.get('aud')?.split('#')[0] ?? ''
@@ -393,7 +422,12 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
           isHead
         )
       }
-      if (!privileged && (aud === chatDid || lxm.startsWith('chat.bsky.'))) {
+      // An OAuth session's rpc: check already decided direct messages.
+      if (
+        kind === 'app-password' &&
+        !privileged &&
+        (aud === chatDid || lxm.startsWith('chat.bsky.'))
+      ) {
         return invalidRequest(
           `This app password can't use direct messages, so it cannot get a token for ${lxm}`,
           isHead
@@ -443,7 +477,17 @@ export const handleGetServiceAuth: PdsXrpcHandler = (context) =>
       })
       return xrpcJsonResponse({ token }, { isHead })
     },
-    { rateLimited: true }
+    {
+      // The audience and method exactly as asked, as the reference PDS checks.
+      authorize: (permissions) => {
+        const params = searchParamsOf(context.req)
+        permissions.assertRpc({
+          aud: params.get('aud') ?? '',
+          lxm: params.get('lxm') ?? '*'
+        })
+      },
+      rateLimited: true
+    }
   )
 
 /** `com.atproto.server.checkAccountStatus`: the local repo's counts. */
@@ -469,7 +513,8 @@ export const handleCheckAccountStatus: PdsXrpcHandler = (context) =>
         { isHead: context.isHead }
       )
     },
-    { rateLimited: true }
+    // Any signed-in app may read its account's status, as on the reference.
+    { authorize: () => undefined, rateLimited: true }
   )
 
 /**

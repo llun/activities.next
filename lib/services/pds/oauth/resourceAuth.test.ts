@@ -5,16 +5,28 @@ import crypto from 'node:crypto'
 import { getPdsConfig, getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
-import { handleGetServiceAuth } from '@/lib/services/pds/accountXrpc'
+import {
+  handleGetPreferences,
+  handleGetServiceAuth
+} from '@/lib/services/pds/accountXrpc'
 import {
   createAppPassword,
   verifyAppPassword
 } from '@/lib/services/pds/appPasswords'
 import { createPdsRepo } from '@/lib/services/pds/repo'
-import { getPdsChatService } from '@/lib/services/pds/serviceProxy'
+import {
+  getPdsAppViewService,
+  getPdsChatService,
+  handleServiceProxy
+} from '@/lib/services/pds/serviceProxy'
 import { handleGetSession } from '@/lib/services/pds/sessionXrpc'
 import { createPdsSession } from '@/lib/services/pds/sessions'
-import { handleCreateRecord } from '@/lib/services/pds/writeXrpc'
+import {
+  handleApplyWrites,
+  handleCreateRecord,
+  handlePutRecord,
+  handleUploadBlob
+} from '@/lib/services/pds/writeXrpc'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import { signOAuthAccessToken } from './accessToken'
@@ -493,7 +505,11 @@ describe('OAuth access tokens on PDS XRPC', () => {
       nsid: 'com.atproto.server.getServiceAuth',
       isHead: false
     })
-    expect(refused.status).toBe(400)
+    // The rpc: permission for the chat method decides, as on the reference.
+    expect(refused.status).toBe(403)
+    await expect(refused.json()).resolves.toMatchObject({
+      error: 'InsufficientScope'
+    })
 
     // transition:chat.bsky alone is not app-password-level access: refused.
     await createOAuthSession({
@@ -548,6 +564,250 @@ describe('OAuth access tokens on PDS XRPC', () => {
     expect(allowed.status).toBe(200)
     await expect(allowed.json()).resolves.toMatchObject({
       token: expect.any(String)
+    })
+  })
+
+  describe('granular permissions', () => {
+    const appViewAud = () => encodeURIComponent(getPdsAppViewService().ref)
+
+    // A live session granted `scope`, and its token.
+    const granted = async (id: string, scope: string) => {
+      const key = await generateDpopKey()
+      await createOAuthSession({ id, jkt: key.jkt, scope })
+      return { key, token: sign({ sessionId: id, jkt: key.jkt, scope }) }
+    }
+
+    const expectInsufficientScope = async (res: Response) => {
+      expect(res.status).toBe(403)
+      expect(res.headers.get('www-authenticate')).toBe(
+        'DPoP error="insufficient_scope"'
+      )
+      await expect(res.json()).resolves.toMatchObject({
+        error: 'InsufficientScope'
+      })
+    }
+
+    const write = async (
+      handler: typeof handleCreateRecord,
+      nsid: string,
+      session: Awaited<ReturnType<typeof granted>>,
+      body: unknown
+    ) =>
+      handler({
+        req: await dpopRequest({ path: `/xrpc/${nsid}`, ...session, body }),
+        pdsDomain: pdsDomain(),
+        nsid,
+        isHead: false
+      })
+
+    it('creates only the record types the app was granted', async () => {
+      const session = await granted(
+        'gr-create',
+        'atproto repo:app.bsky.feed.post?action=create'
+      )
+      const created = await write(
+        handleCreateRecord,
+        'com.atproto.repo.createRecord',
+        session,
+        createRecordBody()
+      )
+      expect(created.status).toBe(200)
+
+      await expectInsufficientScope(
+        await write(
+          handleCreateRecord,
+          'com.atproto.repo.createRecord',
+          session,
+          {
+            repo: did,
+            collection: 'app.bsky.feed.like',
+            record: {
+              $type: 'app.bsky.feed.like',
+              subject: {
+                uri: `at://${did}/app.bsky.feed.post/3kabc`,
+                cid: 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm'
+              },
+              createdAt: new Date().toISOString()
+            }
+          }
+        )
+      )
+    })
+
+    it('needs both create and update for putRecord', async () => {
+      const body = {
+        repo: did,
+        collection: 'app.bsky.actor.profile',
+        rkey: 'self',
+        record: { $type: 'app.bsky.actor.profile', displayName: 'OAuth' }
+      }
+      await expectInsufficientScope(
+        await write(
+          handlePutRecord,
+          'com.atproto.repo.putRecord',
+          await granted(
+            'gr-put-create',
+            'atproto repo:app.bsky.actor.profile?action=create'
+          ),
+          body
+        )
+      )
+      const both = await write(
+        handlePutRecord,
+        'com.atproto.repo.putRecord',
+        await granted(
+          'gr-put-both',
+          'atproto repo:app.bsky.actor.profile?action=create&action=update'
+        ),
+        body
+      )
+      expect(both.status).toBe(200)
+    })
+
+    it('refuses a whole applyWrites batch when one write is not granted', async () => {
+      const before = (await database.getPdsRepo({ did }))!.rev
+      await expectInsufficientScope(
+        await write(
+          handleApplyWrites,
+          'com.atproto.repo.applyWrites',
+          await granted(
+            'gr-batch',
+            'atproto repo:app.bsky.feed.post?action=create'
+          ),
+          {
+            repo: did,
+            writes: [
+              {
+                $type: 'com.atproto.repo.applyWrites#create',
+                collection: 'app.bsky.feed.post',
+                value: createRecordBody().record
+              },
+              {
+                $type: 'com.atproto.repo.applyWrites#delete',
+                collection: 'app.bsky.feed.post',
+                rkey: '3kabc'
+              }
+            ]
+          }
+        )
+      )
+      expect((await database.getPdsRepo({ did }))!.rev).toBe(before)
+    })
+
+    it('uploads only the file types the app was granted', async () => {
+      const { key, token } = await granted('gr-blob', 'atproto blob:image/*')
+      const upload = async (type: string) => {
+        const req = await dpopRequest({
+          path: '/xrpc/com.atproto.repo.uploadBlob',
+          token,
+          key
+        })
+        return handleUploadBlob({
+          req: new NextRequest(req.url, {
+            method: 'POST',
+            headers: {
+              authorization: req.headers.get('authorization')!,
+              dpop: req.headers.get('dpop')!,
+              'content-type': type,
+              'content-length': '4'
+            },
+            body: new Uint8Array([1, 2, 3, 4])
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'com.atproto.repo.uploadBlob',
+          isHead: false
+        })
+      }
+      await expectInsufficientScope(await upload('video/mp4'))
+      expect((await upload('image/png; charset=binary')).status).not.toBe(403)
+    })
+
+    it('reads preferences only with the rpc: permission for them', async () => {
+      const read = async (session: Awaited<ReturnType<typeof granted>>) =>
+        handleGetPreferences({
+          req: await dpopRequest({
+            path: '/xrpc/app.bsky.actor.getPreferences',
+            method: 'GET',
+            ...session
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'app.bsky.actor.getPreferences',
+          isHead: false
+        })
+      await expectInsufficientScope(
+        await read(
+          await granted('gr-prefs-none', 'atproto repo:app.bsky.feed.post')
+        )
+      )
+      const allowed = await read(
+        await granted(
+          'gr-prefs',
+          `atproto rpc:app.bsky.actor.getPreferences?aud=${appViewAud()}`
+        )
+      )
+      expect(allowed.status).toBe(200)
+    })
+
+    it('refuses a proxied method the app was not granted before any call', async () => {
+      const session = await granted(
+        'gr-proxy',
+        `atproto rpc:app.bsky.actor.getPreferences?aud=${appViewAud()}`
+      )
+      await expectInsufficientScope(
+        await handleServiceProxy({
+          req: await dpopRequest({
+            path: '/xrpc/app.bsky.feed.getTimeline',
+            method: 'GET',
+            ...session
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'app.bsky.feed.getTimeline',
+          isHead: false
+        })
+      )
+    })
+
+    it('issues service tokens only for granted methods', async () => {
+      // The audience as asked: a service reference, as the permission names.
+      const session = await granted(
+        'gr-service-auth',
+        `atproto rpc:app.bsky.feed.getTimeline?aud=${appViewAud()}`
+      )
+      const ask = async (lxm: string) =>
+        handleGetServiceAuth({
+          req: await dpopRequest({
+            path: GET_SERVICE_AUTH,
+            query: `?${new URLSearchParams({
+              aud: getPdsAppViewService().ref,
+              lxm
+            })}`,
+            method: 'GET',
+            ...session
+          }),
+          pdsDomain: pdsDomain(),
+          nsid: 'com.atproto.server.getServiceAuth',
+          isHead: false
+        })
+      expect((await ask('app.bsky.feed.getTimeline')).status).toBe(200)
+      await expectInsufficientScope(await ask('app.bsky.feed.getAuthorFeed'))
+    })
+
+    it('shows the email for account:email', async () => {
+      const { key, token } = await granted('gr-email', 'atproto account:email')
+      const res = await handleGetSession({
+        req: await dpopRequest({
+          path: GET_SESSION,
+          method: 'GET',
+          token,
+          key
+        }),
+        pdsDomain: pdsDomain(),
+        nsid: 'com.atproto.server.getSession',
+        isHead: false
+      })
+      await expect(res.json()).resolves.toMatchObject({
+        email: `oauth@${TEST_DOMAIN}`
+      })
     })
   })
 })

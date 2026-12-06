@@ -103,7 +103,8 @@ describe('/oauth/bluesky page', () => {
         logoUri: 'https://skeet.example/logo.png',
         clientUri: 'https://skeet.example'
       },
-      scopes: ['atproto'],
+      scopes: ['atproto', 'include:app.example.authBasic'],
+      grantedScopes: ['atproto', 'repo:app.example.post?action=create'],
       accounts: [{ did: 'did:plc:alice', handle: 'a.pds', name: 'Alice' }],
       autoApprove: false
     } as never)
@@ -113,9 +114,10 @@ describe('/oauth/bluesky page', () => {
     expect(element.type).toBe(BlueskySignInCard)
     const props = element.props as Record<string, unknown>
     expect(props.requestUri).toBe(searchParams.request_uri)
+    // The card describes what allowing grants: permission sets expanded.
     expect(props.view).toEqual({
       client: { name: 'Skeet', host: 'skeet.example' },
-      scopes: ['atproto'],
+      scopes: ['atproto', 'repo:app.example.post?action=create'],
       accounts: [{ did: 'did:plc:alice', handle: 'a.pds', name: 'Alice' }],
       autoApprove: false
     })

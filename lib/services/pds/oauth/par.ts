@@ -7,8 +7,16 @@ import { authenticatePdsOAuthClient } from './clientAuth'
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { verifyDpopProof } from './dpop'
 import { PdsOAuthError, invalidDpopProofError } from './errors'
+import { PdsPermissionSetError } from './permissionSets'
+import {
+  findUnsupportedPdsOAuthScope,
+  resolveIncludedPermissionSets
+} from './scopes'
 
-/** The scopes this server serves; granular permissions are a later PR. */
+/**
+ * The fixed scopes this server advertises. Granular permissions (`repo:`,
+ * `rpc:`, `blob:`, `account:`, `identity:`, `include:`) are served too.
+ */
 export const PDS_OAUTH_SUPPORTED_SCOPES: readonly string[] = [
   'atproto',
   'transition:generic',
@@ -116,15 +124,20 @@ export const handlePdsOAuthPar = async ({
   if (!scopes.includes('atproto')) {
     throw invalidScope('scope must include atproto')
   }
-  const unsupported = scopes.filter(
-    (scope) => !PDS_OAUTH_SUPPORTED_SCOPES.includes(scope)
-  )
-  if (unsupported.length > 0) {
-    throw invalidScope('Granular permissions are not supported yet')
-  }
+  const unsupported = findUnsupportedPdsOAuthScope(scopes)
+  if (unsupported) throw invalidScope(unsupported)
   const clientScopes = parseScopes(client.metadata.scope ?? null)
   if (scopes.some((scope) => !clientScopes.includes(scope))) {
     throw invalidScope('scope is not allowed by the client')
+  }
+  // A permission set that can't be loaded now fails here, not on the screen.
+  try {
+    await resolveIncludedPermissionSets(scopes)
+  } catch (error) {
+    if (error instanceof PdsPermissionSetError) {
+      throw invalidScope(error.message)
+    }
+    throw error
   }
 
   const state = params.get('state')

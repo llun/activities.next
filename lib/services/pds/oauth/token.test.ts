@@ -17,8 +17,16 @@ import {
   setPdsOAuthEnv
 } from './fixtures/testSupport'
 import { handlePdsOAuthPar, parsePdsOAuthRequestUri } from './par'
+import {
+  PdsPermissionSetError,
+  resolvePdsPermissionSet
+} from './permissionSets'
 import { handlePdsOAuthToken } from './token'
 
+vi.mock('./permissionSets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./permissionSets')>()),
+  resolvePdsPermissionSet: vi.fn()
+}))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({
   safeRemoteFetch: vi.fn()
 }))
@@ -316,6 +324,72 @@ describe('handlePdsOAuthToken', () => {
       clientId: LOOPBACK_CLIENT
     })
     expect(authorized?.scope).toBe('atproto')
+  })
+
+  it('grants a permission set as the permissions it holds, approved as asked', async () => {
+    const scope = 'atproto include:app.example.authBasic'
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope
+    })}`
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        {
+          type: 'permission',
+          resource: 'repo',
+          collection: ['app.example.post'],
+          action: ['create']
+        }
+      ]
+    })
+    const { key, requestId, code } = await startFlow({
+      clientId,
+      extra: { scope }
+    })
+    const result = await exchange({ key, code, clientId })
+    const granted = 'atproto repo:app.example.post?action=create'
+    expect(result.scope).toBe(granted)
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.toMatchObject({ scope: granted })
+
+    // A later change to the set never reaches the session on refresh.
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [{ type: 'permission', resource: 'repo', collection: ['*'] }]
+    })
+    const refreshed = await refresh({
+      key,
+      refreshToken: result.refresh_token,
+      clientId
+    })
+    expect(refreshed.scope).toBe(granted)
+  })
+
+  it('refuses the code when a permission set cannot be loaded', async () => {
+    const scope = 'atproto include:app.example.authBasic'
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope
+    })}`
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValueOnce({
+      type: 'permission-set',
+      permissions: []
+    })
+    const { key, requestId, code } = await startFlow({
+      clientId,
+      extra: { scope }
+    })
+    vi.mocked(resolvePdsPermissionSet).mockRejectedValue(
+      new PdsPermissionSetError('app.example.authBasic')
+    )
+    await expect(exchange({ key, code, clientId })).rejects.toMatchObject({
+      error: 'invalid_grant'
+    })
+    await expect(
+      database.getPdsOAuthSession({ id: requestId })
+    ).resolves.toBeNull()
   })
 
   it('ends the session when a code is reused', async () => {

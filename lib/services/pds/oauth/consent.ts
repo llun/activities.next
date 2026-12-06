@@ -16,6 +16,8 @@ import { displayClientName } from './clientName'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
+import { PdsPermissionSetError } from './permissionSets'
+import { buildPdsOAuthTokenScope } from './scopes'
 import { hashOAuthToken } from './token'
 
 /** How long the consent code may be exchanged (60 seconds). */
@@ -36,6 +38,11 @@ export type PdsOAuthConsentRequestView = {
     clientUri: string | null
   }
   scopes: string[]
+  /**
+   * What allowing grants: `scopes` with each permission set expanded to the
+   * permissions it holds, which the screen describes.
+   */
+  grantedScopes: string[]
   accounts: PdsOAuthConsentAccount[]
   autoApprove: boolean
 }
@@ -196,6 +203,19 @@ export const getPdsOAuthConsentRequest = async ({
   const request = await loadRequest(database, requestUri, servedDomain, now)
   const client = await resolveClient(request.clientId)
   const scopes = splitOAuthScopes(stringParameter(request.parameters, 'scope'))
+  let grantedScopes: string[]
+  try {
+    grantedScopes = splitOAuthScopes(
+      await buildPdsOAuthTokenScope(scopes.join(' '))
+    )
+  } catch (error) {
+    if (!(error instanceof PdsPermissionSetError)) throw error
+    throw new PdsError(
+      "The permissions this app asks for couldn't be loaded. Go back to the app and try again later.",
+      'InvalidRequest',
+      400
+    )
+  }
   const accounts = await listAccounts(
     database,
     actor,
@@ -219,6 +239,7 @@ export const getPdsOAuthConsentRequest = async ({
       clientUri: client.metadata.client_uri ?? null
     },
     scopes,
+    grantedScopes,
     accounts,
     autoApprove:
       Boolean(authorized && oauthScopesCover(authorized.scope, scopes)) &&

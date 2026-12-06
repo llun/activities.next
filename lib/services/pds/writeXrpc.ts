@@ -12,6 +12,7 @@ import { applyRepoWritesToNativeCopies } from '@/lib/services/bluesky/nativeCopi
 
 import { withSession } from './accountXrpc'
 import {
+  assertPdsPermission,
   getPdsBearerToken,
   pdsAuthErrorResponse,
   requirePdsAccessAuth
@@ -219,21 +220,29 @@ const refuseWhileMoving = async (database: Database, did: string) => {
   }
 }
 
+type RepoWrite = { action: 'create' | 'update' | 'delete'; collection: string }
+
 // One write method: the live session and one call of the account's budget
-// (before the body is read), the body, the account's own repo, no move under
-// way and the write points, then `run`.
+// (before the body is read), the body, an OAuth session's repo: permission
+// for every write in it, the account's own repo, no move under way and the
+// write points, then `run`.
 const writeHandler =
   <T extends { repo: string }>(
     schema: z.ZodType<T>,
     points: (body: T) => number,
+    repoWrites: (body: T) => RepoWrite[],
     run: (database: Database, did: string, body: T) => Promise<Response>
   ): PdsXrpcHandler =>
   (context) =>
     withSession(
       context,
-      async (database, { did }) => {
+      async (database, session) => {
+        const { did } = session
         const body = await readBody(context.req, schema)
         if (body instanceof Response) return body
+        assertPdsPermission(session, (permissions) => {
+          for (const write of repoWrites(body)) permissions.assertRepo(write)
+        })
         await requireOwnRepo(database, body.repo, did, context.pdsDomain.domain)
         await refuseWhileMoving(database, did)
         const limit = await consumePdsWriteRateLimit(
@@ -253,13 +262,15 @@ const writeHandler =
         )
         return withXrpcRateLimitHeaders(response, limit)
       },
-      { rateLimited: true }
+      // Each write's collection is in the body: checked above.
+      { authorize: 'in-handler', rateLimited: true }
     )
 
 /** `com.atproto.repo.createRecord`. */
 export const handleCreateRecord = writeHandler(
   CreateRecordBody,
   () => PDS_WRITE_POINTS.create,
+  ({ collection }) => [{ action: 'create', collection }],
   async (database, did, body) => {
     const validationStatus = validatePdsRecord(body)
     const { uri, cid, commit } = await createPdsRecord(database, {
@@ -286,6 +297,11 @@ export const handleCreateRecord = writeHandler(
 export const handlePutRecord = writeHandler(
   PutRecordBody,
   () => PDS_WRITE_POINTS.update,
+  // A put may create the record, so it needs both, as on the reference PDS.
+  ({ collection }) => [
+    { action: 'create', collection },
+    { action: 'update', collection }
+  ],
   async (database, did, body) => {
     const validationStatus = validatePdsRecord(body)
     const { uri, cid, commit } = await putPdsRecord(database, {
@@ -315,6 +331,7 @@ export const handlePutRecord = writeHandler(
 export const handleDeleteRecord = writeHandler(
   DeleteRecordBody,
   () => PDS_WRITE_POINTS.delete,
+  ({ collection }) => [{ action: 'delete', collection }],
   async (database, did, body) => {
     const { commit } = await deletePdsRecord(database, {
       did,
@@ -346,6 +363,11 @@ export const handleApplyWrites = writeHandler(
       (sum, write) => sum + PDS_WRITE_POINTS[WRITE_ACTION[write.$type]],
       0
     ),
+  (body) =>
+    body.writes.map((write) => ({
+      action: WRITE_ACTION[write.$type],
+      collection: write.collection
+    })),
   async (database, did, body) => {
     const statuses: (PdsValidationStatus | undefined)[] = []
     const writes: PdsWriteInput[] = body.writes.map((write) => {
@@ -499,7 +521,15 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     } else {
       did = (
         await requirePdsAccessAuth(database, req, {
-          domain: context.pdsDomain.domain
+          domain: context.pdsDomain.domain,
+          // An OAuth session's blob: permission, for the type it uploads.
+          authorize: (permissions) =>
+            permissions.assertBlob({
+              mime: (req.headers.get('content-type') ?? '')
+                .split(';')[0]
+                .trim()
+                .toLowerCase()
+            })
         })
       ).did
     }

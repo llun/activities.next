@@ -2931,6 +2931,7 @@ describe('PDS database domain', () => {
           clientId: CLIENT,
           clientAuth: { method: 'none' },
           scope: 'atproto',
+          approvedScope: 'atproto',
           dpopJkt: 'jkt',
           refreshTokenHash: 'ses-race-refresh',
           refreshExpiresAt: now + 60_000,
@@ -2967,6 +2968,7 @@ describe('PDS database domain', () => {
           clientId: CLIENT,
           clientAuth: { method: 'none' },
           scope,
+          approvedScope: scope,
           dpopJkt: 'jkt',
           refreshTokenHash: `${id}-refresh`,
           refreshExpiresAt: now + 60_000,
@@ -2990,6 +2992,30 @@ describe('PDS database domain', () => {
       for (const id of ['ses-unapproved', 'ses-wider']) {
         await expect(database.getPdsOAuthSession({ id })).resolves.toBeNull()
       }
+
+      // A permission set: the approval holds what was asked for, the session
+      // the permissions it was expanded to.
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: DID,
+        clientId: CLIENT,
+        scope: 'atproto include:app.example.authBasic'
+      })
+      const expanded = 'atproto repo:app.example.post?action=create'
+      await expect(
+        database.createApprovedPdsOAuthSession({
+          id: 'ses-included',
+          did: DID,
+          domain: TEST_DOMAIN,
+          clientId: CLIENT,
+          clientAuth: { method: 'none' },
+          scope: expanded,
+          approvedScope: 'atproto include:app.example.authBasic',
+          dpopJkt: 'jkt',
+          refreshTokenHash: 'ses-included-refresh',
+          refreshExpiresAt: now + 60_000,
+          expiresAt: now + 60_000
+        })
+      ).resolves.toMatchObject({ id: 'ses-included', scope: expanded })
     })
   })
 })

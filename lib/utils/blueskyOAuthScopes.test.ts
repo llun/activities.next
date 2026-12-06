@@ -44,6 +44,66 @@ describe('describeBlueskyOAuthScopes', () => {
   })
 })
 
+describe('describeBlueskyOAuthScopes with granular permissions', () => {
+  it('names record types in plain words, by action', () => {
+    const { can, cannot } = describeBlueskyOAuthScopes([
+      'atproto',
+      'repo:app.bsky.feed.post?action=create',
+      'repo:app.bsky.feed.like',
+      'repo:com.example.thing?action=create'
+    ])
+    expect(can).toEqual([
+      'Create your posts, and records of type com.example.thing',
+      'Create, change and delete your likes'
+    ])
+    expect(cannot).toContain("can't do anything else")
+  })
+
+  it('says all records for a wildcard collection', () => {
+    expect(describeBlueskyOAuthScopes(['atproto', 'repo:*']).can).toEqual([
+      'Create, change and delete all your Bluesky records'
+    ])
+  })
+
+  it('lists uploads, features and messages', () => {
+    const { can } = describeBlueskyOAuthScopes([
+      'atproto',
+      'blob:image/*',
+      'blob:video/*',
+      'rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview',
+      'rpc:chat.bsky.convo.sendMessage?aud=did:web:api.bsky.chat%23bsky_chat'
+    ])
+    expect(can).toEqual([
+      'Upload images',
+      'Upload video',
+      'Use Bluesky features as you: getTimeline',
+      'Read and send your direct messages'
+    ])
+  })
+
+  it('shows email reading and says account settings stay on the website', () => {
+    const { can, cannot } = describeBlueskyOAuthScopes([
+      'atproto',
+      'account:email',
+      'account:email?action=manage',
+      'identity:handle'
+    ])
+    expect(can).toEqual(['See your email address'])
+    expect(cannot).toContain('stay on this website')
+  })
+
+  it('adds messages to generic access only for chat permissions', () => {
+    const { can, cannot } = describeBlueskyOAuthScopes([
+      'atproto',
+      'transition:generic',
+      'rpc:chat.bsky.convo.getLog?aud=did:web:api.bsky.chat%23bsky_chat'
+    ])
+    expect(can).toHaveLength(5)
+    expect(can).toContain('Read and send your direct messages')
+    expect(cannot).not.toContain('direct messages')
+  })
+})
+
 describe('oauthScopesCover', () => {
   it('holds when every wanted scope is approved', () => {
     expect(oauthScopesCover('atproto transition:generic', ['atproto'])).toBe(
