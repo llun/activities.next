@@ -185,6 +185,42 @@ describe('Bluesky OAuth client', () => {
     ).toEqual({ type: 'oauth', session: { relinked: true } })
   })
 
+  it('deletes an oauth session only through its own client kind', async () => {
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret'
+    } as never)
+    await writeStoredBlueskySession(database, 'did:plc:kind-scoped', {
+      type: 'oauth',
+      session: { scoped: true } as never,
+      client: 'scoped'
+    })
+    await writeStoredBlueskySession(database, 'did:plc:kind-legacy', {
+      type: 'oauth',
+      session: { legacy: true } as never
+    })
+
+    await deleteStoredBlueskySession(
+      database,
+      'did:plc:kind-scoped',
+      'oauth',
+      'legacy'
+    )
+    await deleteStoredBlueskySession(
+      database,
+      'did:plc:kind-legacy',
+      'oauth',
+      'legacy'
+    )
+
+    expect(
+      await readStoredBlueskySession(database, 'did:plc:kind-scoped')
+    ).toEqual({ type: 'oauth', session: { scoped: true }, client: 'scoped' })
+    expect(
+      await readStoredBlueskySession(database, 'did:plc:kind-legacy')
+    ).toBeNull()
+  })
+
   it('records the scoped client on its sessions and keeps each kind apart', async () => {
     vi.mocked(getConfig).mockReturnValue({
       host: 'social.example',

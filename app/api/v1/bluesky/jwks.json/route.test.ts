@@ -111,4 +111,24 @@ describe('Bluesky OAuth client documents', () => {
       redirect_uris: ['https://other.example/api/v1/bluesky/callback']
     })
   })
+
+  it('names the client by the canonical authority, without a default port', async () => {
+    const key = await JoseKey.generate(['ES256'], 'port-key')
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret',
+      bluesky: { oauthPrivateKeys: [key.privateJwk] }
+    } as never)
+
+    for (const [handler, path] of [
+      [getMetadata, '/api/v1/bluesky/client-metadata.json'],
+      [getScopedMetadata, '/api/v1/bluesky/client-metadata-scoped.json']
+    ] as const) {
+      const response = await call(handler, path, 'Social.Example:443')
+      expect(response.status).toBe(200)
+      expect((await response.json()).client_id).toBe(
+        `https://social.example${path}`
+      )
+    }
+  })
 })
