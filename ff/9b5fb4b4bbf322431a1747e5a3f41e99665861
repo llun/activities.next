@@ -1,0 +1,65 @@
+lib/services/pds/oauth/http.ts
+  s_3c5ce75a7f4f0b::t_94938d5c0d72b8 67
+lib/services/pds/oauth/par.test.ts
+  s_3c5ce75a7f4f0b::t_c71ac383fa0e82 174-176
+  s_3c5ce75a7f4f0b::t_2ebfc2c88e3e59 163-173,177-182
+lib/services/pds/oauth/revoke.test.ts
+  s_3c5ce75a7f4f0b::t_c71ac383fa0e82 158
+  s_3c5ce75a7f4f0b::t_aea1f1f6b68276 79-80,84,91,151-152,154-157,159-160
+  s_3c5ce75a7f4f0b::t_eeb2dced6918f4 153
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_2c7b00a814f8e1 1618
+lib/services/pds/oauth/token.ts
+  s_3c5ce75a7f4f0b::t_f1243d9b52673c 73
+  s_3c5ce75a7f4f0b::t_0d030cda5dbdcc 6,65-66,71,75-78,80
+lib/services/pds/oauth/dpop.ts
+  s_3c5ce75a7f4f0b::t_c71ac383fa0e82 7
+lib/services/pds/oauth/clientMetadata.test.ts
+  s_3c5ce75a7f4f0b::t_27d357bb01be98 1,218-234,238-297
+  s_3c5ce75a7f4f0b::t_576e4033e96abd 298
+lib/services/pds/oauth/consent.test.ts
+  s_3c5ce75a7f4f0b::t_9c5696efef9d1b 2,168,204-215,236
+  s_3c5ce75a7f4f0b::t_3756c264cd8e52 216-235,237
+lib/services/pds/oauth/token.test.ts
+  s_3c5ce75a7f4f0b::t_b30b8bb1e2803c 326-387,635-641,644-645
+  s_3c5ce75a7f4f0b::t_2c8f53073ec1a2 642-643,646
+lib/services/pds/oauth/accessToken.test.ts
+  s_3c5ce75a7f4f0b::t_8751390b6bf06d 90-94,99,102,161-182
+  s_3c5ce75a7f4f0b::t_539ee193e42d2f 183
+lib/services/pds/oauth/resourceAuth.test.ts
+  s_3c5ce75a7f4f0b::t_5c72dcded2012a 246-278,498,500-505,509-530,534
+lib/services/pds/oauth/clientMetadata.ts
+  s_3c5ce75a7f4f0b::t_32992dfe79bbd8 9,11,154,156,164-169,172-173,229-234
+lib/services/pds/oauth/consent.ts
+  s_3c5ce75a7f4f0b::t_9c5696efef9d1b 105-109,148-150
+  s_3c5ce75a7f4f0b::t_c71ac383fa0e82 210
+app/api/atproto-oauth/par/route.test.ts
+  s_3c5ce75a7f4f0b::t_c71ac383fa0e82 4-5
+  s_3c5ce75a7f4f0b::t_a0f232f0162aa0 15-18,20,22-34,42-47,83-91,162-212
+lib/services/pds/bearerAuth.ts
+  s_3c5ce75a7f4f0b::t_5e3e40f070f613 128-129,132,134-137,142-144
+lib/services/pds/oauth/authorize.ts
+  s_3c5ce75a7f4f0b::t_94938d5c0d72b8 49
+lib/services/pds/oauth/e2e.test.ts
+  s_3c5ce75a7f4f0b::t_3f8ba427d05eae 66,205,234-236,304-325,337-344,346-348
+lib/services/pds/oauth/route.ts
+  s_3c5ce75a7f4f0b::t_dbd5a443c8766b 97-98,119-121,139-146
+  s_3c5ce75a7f4f0b::t_c5fe77491a90e1 99-109,113-114,116
+  s_3c5ce75a7f4f0b::t_09730a917fae53 147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff9b5fb4b4bbf322431a1747e5a3f41e99665861",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
