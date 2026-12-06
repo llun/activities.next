@@ -89,7 +89,11 @@ const CopyField = ({
                 className="text-muted-foreground absolute top-1/2 right-1 -translate-y-1/2"
                 aria-label={`${shown ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
                 aria-controls={id}
-                onClick={() => setShown((current) => !current)}
+                onClick={() => {
+                  // the keyboard-copy note is about the shown text only
+                  setNote('')
+                  setShown((current) => !current)
+                }}
               >
                 {shown ? (
                   <EyeOff className="size-4" aria-hidden />

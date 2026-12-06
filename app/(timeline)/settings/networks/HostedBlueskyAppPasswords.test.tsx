@@ -286,6 +286,12 @@ describe('HostedBlueskyAppPasswords', () => {
       await waitFor(() => expect(document.activeElement).toBe(field))
       expect(field.selectionStart).toBe(0)
       expect(field.selectionEnd).toBe(field.value.length)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hide app password' }))
+      expect(field).toHaveAttribute('type', 'password')
+      expect(
+        screen.queryByText('Selected — copy it with your keyboard')
+      ).not.toBeInTheDocument()
     })
 
     it('goes back to the list with the new password in it on Done', async () => {
