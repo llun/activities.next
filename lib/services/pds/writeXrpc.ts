@@ -11,7 +11,11 @@ import type { Database } from '@/lib/database/types'
 import { applyRepoWritesToNativeCopies } from '@/lib/services/bluesky/nativeCopies'
 
 import { withSession } from './accountXrpc'
-import { getPdsBearerToken, pdsAuthErrorResponse } from './bearerAuth'
+import {
+  getPdsBearerToken,
+  pdsAuthErrorResponse,
+  requirePdsAccessAuth
+} from './bearerAuth'
 import { uploadPdsBlob } from './blobs'
 import {
   MAX_PDS_BLOB_SIZE_BYTES,
@@ -59,7 +63,6 @@ import {
   readPdsRequestBody,
   xrpcInternalErrorResponse
 } from './serviceProxy'
-import { verifyPdsAccessToken } from './sessions'
 import {
   type XrpcRateLimitStatus,
   pickTighterXrpcRateLimit,
@@ -471,8 +474,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     withXrpcRateLimitHeaders(response, rateLimit)
   try {
     const token = getPdsBearerToken(req)
-    if (!token) throw new PdsAuthenticationRequiredError()
-    if (isServiceAuthToken(token)) {
+    if (token && isServiceAuthToken(token)) {
       const parsed = parseServiceAuthToken(token, {
         aud: context.pdsDomain.did,
         lxm: UPLOAD_BLOB_NSID,
@@ -496,7 +498,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       did = serviceClaims.iss
     } else {
       did = (
-        await verifyPdsAccessToken(database, token, {
+        await requirePdsAccessAuth(database, req, {
           domain: context.pdsDomain.domain
         })
       ).did

@@ -5,12 +5,14 @@ import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { getPdsDomainForRequest } from '@/lib/services/pds'
+import { consumePdsOAuthRateLimit } from '@/lib/services/pds/rateLimit'
 
 import { getDpopNonce } from './dpop'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import {
   oauthErrorResponse,
+  oauthJsonResponse,
   oauthNotFoundResponse,
   oauthNotImplementedResponse
 } from './http'
@@ -50,6 +52,31 @@ export const withPdsOAuthRoute = (
     if (!keys || !issuer) return oauthNotImplementedResponse()
 
     const nonce = getDpopNonce(keys)
+    // PAR, token and revoke are POSTs; the authorize redirect is a GET.
+    if (req.method === 'POST') {
+      const limit = await consumePdsOAuthRateLimit(
+        database,
+        req,
+        pdsDomain.domain
+      )
+      if (!limit.allowed) {
+        return oauthJsonResponse(
+          {
+            error: 'too_many_requests',
+            error_description: 'Rate limit exceeded'
+          },
+          {
+            status: 429,
+            nonce,
+            headers: {
+              'Retry-After': String(
+                Math.max(1, Math.ceil(limit.retryAfterSeconds))
+              )
+            }
+          }
+        )
+      }
+    }
     const params =
       req.method === 'GET'
         ? req.nextUrl.searchParams

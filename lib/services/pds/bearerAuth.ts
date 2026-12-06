@@ -1,3 +1,4 @@
+import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 
 import {
@@ -6,9 +7,18 @@ import {
   PdsAccountTakedownError,
   PdsAuthenticationRequiredError,
   PdsError,
+  PdsExpiredTokenError,
   PdsInvalidTokenError,
   PdsSessionKeysMissingError
 } from './errors'
+import {
+  PDS_OAUTH_CHAT_SCOPE,
+  hasOAuthScope,
+  verifyPdsOAuthResourceRequest
+} from './oauth/accessToken'
+import { getDpopAccessToken, getDpopNonce } from './oauth/dpop'
+import { PdsOAuthDpopNonceError, PdsOAuthError } from './oauth/errors'
+import type { PdsSessionStatus } from './principal'
 import { verifyPdsAccessToken } from './sessions'
 import { xrpcErrorFromThrown, xrpcErrorResponse } from './xrpc'
 
@@ -19,18 +29,105 @@ export const getPdsBearerToken = (req: Request): string | null => {
 }
 
 /**
+ * The live session behind a request: an app-password `Bearer` token or an
+ * atproto OAuth `DPoP` token with its proof. `kind` says which, so a caller
+ * never treats an OAuth session id as an app-password one.
+ */
+export type PdsAccessPrincipal = {
+  did: string
+  sid: string
+  privileged: boolean
+  status: PdsSessionStatus
+  kind: 'app-password' | 'oauth'
+  /** OAuth only: the granted scopes. */
+  scope?: string
+}
+
+// The public path of an XRPC request, which the DPoP proof's `htu` names:
+// the PDS hostname plus this path, never the forwarded request URL.
+const requestPath = (req: Request): string =>
+  (req as { nextUrl?: { pathname: string } }).nextUrl?.pathname ??
+  new URL(req.url).pathname
+
+// A DPoP-path failure, kept apart so its answer carries the DPoP headers.
+class PdsDpopAuthError extends Error {
+  constructor(
+    readonly original: unknown,
+    readonly wwwAuthenticateError: string
+  ) {
+    super('DPoP authentication failed')
+  }
+}
+
+/** Whether a failure came from the DPoP path, whose answer carries its headers. */
+export const isPdsDpopAuthError = (error: unknown): boolean =>
+  error instanceof PdsDpopAuthError
+
+const toDpopAuthError = (error: unknown): PdsDpopAuthError => {
+  if (error instanceof PdsOAuthDpopNonceError) {
+    return new PdsDpopAuthError(
+      new PdsError(error.message, 'use_dpop_nonce', 401),
+      'use_dpop_nonce'
+    )
+  }
+  if (error instanceof PdsOAuthError) {
+    return new PdsDpopAuthError(
+      new PdsError(error.message, error.error, 401),
+      error.error === 'invalid_dpop_proof'
+        ? 'invalid_dpop_proof'
+        : 'invalid_token'
+    )
+  }
+  // A resource server answers a bad or expired DPoP token with 401, not the
+  // app-password path's 400.
+  if (
+    error instanceof PdsInvalidTokenError ||
+    error instanceof PdsExpiredTokenError
+  ) {
+    return new PdsDpopAuthError(
+      new PdsError(error.message, error.code, 401),
+      'invalid_token'
+    )
+  }
+  return new PdsDpopAuthError(error, 'invalid_token')
+}
+
+/**
  * The session behind the request's access token, checked live (see
- * `verifyPdsAccessToken`). Throws `AuthenticationRequired` without a bearer
- * token; `pdsAuthErrorResponse` answers whatever this throws.
+ * `verifyPdsAccessToken` and `verifyPdsOAuthResourceRequest`). Throws
+ * `AuthenticationRequired` without a token; `pdsAuthErrorResponse` answers
+ * whatever this throws.
  */
 export const requirePdsAccessAuth = async (
   database: Database,
   req: Request,
-  { domain }: { domain: string }
-): Promise<{ did: string; sid: string; privileged: boolean }> => {
+  { domain, allowInactive = false }: { domain: string; allowInactive?: boolean }
+): Promise<PdsAccessPrincipal> => {
+  if (getDpopAccessToken(req)) {
+    try {
+      const principal = await verifyPdsOAuthResourceRequest({
+        database,
+        req,
+        domain,
+        path: requestPath(req),
+        allowInactive
+      })
+      if (!principal) throw new PdsAuthenticationRequiredError()
+      return {
+        did: principal.did,
+        sid: principal.sessionId,
+        privileged: hasOAuthScope(principal.scope, PDS_OAUTH_CHAT_SCOPE),
+        status: principal.status,
+        kind: 'oauth',
+        scope: principal.scope
+      }
+    } catch (error) {
+      throw toDpopAuthError(error)
+    }
+  }
   const token = getPdsBearerToken(req)
   if (!token) throw new PdsAuthenticationRequiredError()
-  return verifyPdsAccessToken(database, token, { domain })
+  return verifyPdsAccessToken(database, token, { domain, allowInactive })
 }
 
 // The account errors the hosted-principal check throws, as apps act on them:
@@ -54,11 +151,7 @@ const toAppAuthError = (error: unknown): unknown => {
   return error
 }
 
-/** The XRPC error answer for an authentication or session failure. */
-export const pdsAuthErrorResponse = (
-  error: unknown,
-  isHead = false
-): Response => {
+const baseAuthErrorResponse = (error: unknown, isHead: boolean): Response => {
   // The one 5xx a session call answers on purpose; its message names no config.
   if (error instanceof PdsSessionKeysMissingError) {
     return xrpcErrorResponse({
@@ -69,4 +162,22 @@ export const pdsAuthErrorResponse = (
     })
   }
   return xrpcErrorFromThrown(toAppAuthError(error), isHead)
+}
+
+/** The XRPC error answer for an authentication or session failure. */
+export const pdsAuthErrorResponse = (
+  error: unknown,
+  isHead = false
+): Response => {
+  if (error instanceof PdsDpopAuthError) {
+    const response = baseAuthErrorResponse(error.original, isHead)
+    const keys = getPdsSessionKeys()
+    if (keys) response.headers.set('DPoP-Nonce', getDpopNonce(keys))
+    response.headers.set(
+      'WWW-Authenticate',
+      `DPoP error="${error.wwwAuthenticateError}"`
+    )
+    return response
+  }
+  return baseAuthErrorResponse(error, isHead)
 }

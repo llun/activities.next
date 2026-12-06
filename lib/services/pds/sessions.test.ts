@@ -179,7 +179,8 @@ describe('PDS app sessions', () => {
       did,
       sid: tokens.sid,
       privileged: true,
-      status: 'active'
+      status: 'active',
+      kind: 'app-password'
     })
     expect(tokens.status).toBe('active')
   })

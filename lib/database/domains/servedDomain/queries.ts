@@ -243,14 +243,25 @@ export const getServedDomainWithPolicies = async (
   }
 }
 
-// Ends the Bluesky app sessions of every hosted repo on the domain; their app
-// passwords stay for when app sign-in is turned back on.
+// Ends the Bluesky app and OAuth sessions of every hosted repo on the domain,
+// and its pending OAuth requests; their app passwords stay for when app sign-in
+// is turned back on.
 const deletePdsSessionsForDomain = async (trx: Db, domain: string) => {
   await trx
     .deleteFrom('pds_sessions')
     .where('did', 'in', (eb) =>
       eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
     )
+    .execute()
+  await trx
+    .deleteFrom('pds_oauth_sessions')
+    .where('did', 'in', (eb) =>
+      eb.selectFrom('pds_repos').select('did').where('domain', '=', domain)
+    )
+    .execute()
+  await trx
+    .deleteFrom('pds_oauth_requests')
+    .where('domain', '=', domain)
     .execute()
 }
 

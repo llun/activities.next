@@ -362,12 +362,16 @@ export const verifyPdsAccessToken = async (
   sid: string
   privileged: boolean
   status: PdsSessionStatus
+  kind: 'app-password'
 }> => {
   const claims = verifyToken(token, {
     typ: ACCESS_TYP,
     aud: requireAudience(domain),
     scopes: [SCOPE_APP_PASS, SCOPE_APP_PASS_PRIVILEGED, SCOPE_TAKENDOWN]
   })
+  // An OAuth access token carries `client_id`/`cnf` and an atproto scope; the
+  // scope check above already refuses it, and this keeps the two paths apart.
+  if ('client_id' in claims || 'cnf' in claims) throw new PdsInvalidTokenError()
   const session = await requireLiveSession(database, claims)
   const { status } = await getHostedSessionPrincipal(database, {
     did: session.did,
@@ -388,7 +392,8 @@ export const verifyPdsAccessToken = async (
     did: session.did,
     sid: session.id,
     privileged: appPassword.privileged,
-    status
+    status,
+    kind: 'app-password'
   }
 }
 

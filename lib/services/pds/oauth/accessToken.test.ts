@@ -208,7 +208,8 @@ describe('OAuth access tokens', () => {
       did,
       sessionId: 'req-token-resource',
       scope: 'atproto',
-      clientId: CLIENT_ID
+      clientId: CLIENT_ID,
+      status: 'active'
     })
   })
 

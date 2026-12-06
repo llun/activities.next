@@ -459,12 +459,21 @@ const ownedPdsRepoDids = (trx: Db, actorIds: string[]) =>
       ...actorIds.map((id) => blueskyOwnerIdOf(trx, id))
     ])
 
-// Ends the Bluesky app sessions of these actors' hosted repos; their app
-// passwords stay for when the block is lifted.
+// Ends the Bluesky app and OAuth sessions of these actors' hosted repos, and
+// their pending OAuth requests; their app passwords stay for when the block is
+// lifted.
 const deletePdsSessionsForActors = async (trx: Db, actorIds: string[]) => {
   if (actorIds.length === 0) return
   await trx
     .deleteFrom('pds_sessions')
+    .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
+    .execute()
+  await trx
+    .deleteFrom('pds_oauth_sessions')
+    .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
+    .execute()
+  await trx
+    .deleteFrom('pds_oauth_requests')
     .where('did', 'in', ownedPdsRepoDids(trx, actorIds))
     .execute()
 }

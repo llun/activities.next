@@ -327,6 +327,37 @@ export const recordPdsLoginFailure = async (
   }
 }
 
+// atproto OAuth protocol endpoints (PAR, token, revoke): per client IP and per
+// domain, as the sign-in limits are, so a flood costs counter updates only.
+export const PDS_OAUTH_CLIENT_LIMIT = 60
+export const PDS_OAUTH_DOMAIN_LIMIT = 3000
+export const PDS_OAUTH_WINDOW_MS = 5 * 60_000
+
+/** Spends one OAuth endpoint call for the client and the domain. */
+export const consumePdsOAuthRateLimit = async (
+  database: Database,
+  req: NextRequest | Request,
+  domain: string
+): Promise<PdsRateLimitResult> => {
+  const clientKey = getPdsClientRateLimitKey(req)
+  const client = await database.consumeRateLimit({
+    key: clientKey
+      ? `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-client:${digestClientKey(clientKey)}`
+      : `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-client:anonymous:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey ? PDS_OAUTH_CLIENT_LIMIT : PDS_OAUTH_DOMAIN_LIMIT,
+    windowMs: PDS_OAUTH_WINDOW_MS
+  })
+  if (!client.allowed) return { ...client, reportable: Boolean(clientKey) }
+  const domainLimit = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-oauth-domain:${domain}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_OAUTH_DOMAIN_LIMIT,
+    windowMs: PDS_OAUTH_WINDOW_MS
+  })
+  return { ...domainLimit, reportable: false }
+}
+
 // Signed-in Bluesky app calls a PDS forwards to another service (AppView,
 // chat, moderation): per account, so one session cannot spend the server's
 // outbound budget, and checked before any upstream request.

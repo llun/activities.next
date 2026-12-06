@@ -27,6 +27,7 @@ import { isRecord } from '@/lib/utils/typeGuards'
 
 import {
   getPdsBearerToken,
+  isPdsDpopAuthError,
   pdsAuthErrorResponse,
   requirePdsAccessAuth
 } from './bearerAuth'
@@ -908,7 +909,8 @@ const isHostedRepo = async (
 // which apps refresh on, and missing session keys stay the server's 500.
 const repoReadAuthFailure = (error: unknown, isHead: boolean): Response =>
   error instanceof PdsExpiredTokenError ||
-  error instanceof PdsSessionKeysMissingError
+  error instanceof PdsSessionKeysMissingError ||
+  isPdsDpopAuthError(error)
     ? pdsAuthErrorResponse(error, isHead)
     : xrpcErrorResponse({
         error: 'AuthenticationRequired',

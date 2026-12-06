@@ -6,7 +6,11 @@ import {
   PdsExpiredTokenError,
   PdsInvalidTokenError
 } from '@/lib/services/pds/errors'
-import { requireActiveHostedPrincipal } from '@/lib/services/pds/principal'
+import {
+  type PdsSessionStatus,
+  getHostedSessionPrincipal,
+  pdsAccountStatusError
+} from '@/lib/services/pds/principal'
 import {
   getPdsAudience,
   signPdsSessionJwt,
@@ -19,7 +23,15 @@ import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 
 /** An OAuth access token's lifetime (1 hour, as the reference provider). */
 export const PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3600
+/** The scope that lets an OAuth session use direct messages. */
+export const PDS_OAUTH_CHAT_SCOPE = 'transition:chat.bsky'
+/** The scope that lets an OAuth session read the account's email. */
+export const PDS_OAUTH_EMAIL_SCOPE = 'transition:email'
 const ACCESS_TYP = 'at+jwt'
+
+/** Whether a space-separated OAuth scope list contains `name`. */
+export const hasOAuthScope = (scope: string, name: string): boolean =>
+  scope.split(' ').includes(name)
 
 export type PdsOAuthAccessTokenClaims = {
   iss: string
@@ -40,6 +52,7 @@ export type PdsOAuthResourcePrincipal = {
   sessionId: string
   scope: string
   clientId: string
+  status: PdsSessionStatus
 }
 
 /**
@@ -168,12 +181,14 @@ export const verifyPdsOAuthResourceRequest = async ({
   req,
   domain,
   path,
+  allowInactive = false,
   now = Date.now()
 }: {
   database: Database
   req: Request
   domain: string
   path: string
+  allowInactive?: boolean
   now?: number
 }): Promise<PdsOAuthResourcePrincipal | null> => {
   const token = getDpopAccessToken(req)
@@ -200,11 +215,18 @@ export const verifyPdsOAuthResourceRequest = async ({
   if (claims.cnf.jkt !== jkt) {
     throw invalidDpopProofError('DPoP key does not match the access token')
   }
-  await requireActiveHostedPrincipal(database, { did: claims.sub, domain })
+  const { status } = await getHostedSessionPrincipal(database, {
+    did: claims.sub,
+    domain
+  })
+  if (status !== 'active' && !allowInactive) {
+    throw pdsAccountStatusError(claims.sub, status)
+  }
   return {
     did: claims.sub,
     sessionId: claims.sid,
     scope: claims.scope,
-    clientId: claims.client_id
+    clientId: claims.client_id,
+    status
   }
 }
