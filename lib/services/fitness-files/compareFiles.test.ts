@@ -162,6 +162,24 @@ describe('getComparePageData', () => {
     expect(data.recordingCount).toBe(1)
   })
 
+  it('leaves out a recording on the post that another actor owns', async () => {
+    const status = await createStatus(ACTOR1_ID, 'Shared by mistake')
+    const own = await createFile(ACTOR1_ID, status.id, 'own', {
+      primary: true
+    })
+    const foreign = await createFile(ACTOR2_ID, status.id, 'foreign')
+
+    const data = await getComparePageData(database, {
+      actor: actor1,
+      status,
+      fileIds: [own, foreign]
+    })
+    expect(data.files.map((file) => file.id)).toEqual([own])
+    expect(data.candidates).toEqual([])
+    expect(data.unavailableCount).toBe(1)
+    expect(data.recordingCount).toBe(1)
+  })
+
   describe('canCompareStatusRecordings', () => {
     let status: Status
 

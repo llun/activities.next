@@ -45,8 +45,12 @@ const Page = async ({ params, searchParams }: Props) => {
   const actor = await getActorFromSession(database, session)
   if (!actor || !actor.account) {
     // Before any lookup, so a signed-out request learns nothing about the
-    // status. The sign-in page only follows a same-site path.
-    const back = `/${actorParam}/${statusParam}/compare`
+    // status. The sign-in page only follows a same-site path. The recordings
+    // asked for come back too (only well-formed ids).
+    const fileIds = parseCompareFileIds(query.files)
+    const back = `/${actorParam}/${statusParam}/compare${
+      fileIds.length > 0 ? `?files=${fileIds.join(',')}` : ''
+    }`
     return redirect(`/auth/signin?redirectBack=${encodeURIComponent(back)}`)
   }
 

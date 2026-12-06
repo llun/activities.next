@@ -1,5 +1,5 @@
 /**
- * Pure logic of the Fitness → Compare page: the streams payload the route-data
+ * Pure logic of an activity's Compare recordings page: the streams payload the route-data
  * endpoint serves with `?detail=streams`, lining several recordings up on one
  * x axis, and the per-file summary the comparison table shows.
  *
