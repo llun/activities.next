@@ -113,11 +113,14 @@ const CopyField = ({
             {copied ? 'Copied' : 'Copy'}
           </Button>
         </div>
-        {note ? (
-          <p className="text-muted-foreground text-xs" aria-live="polite">
-            {note}
-          </p>
-        ) : null}
+        {/* Always mounted, so screen readers announce what is put in it: the
+            keyboard-copy note on screen, or "copied" to screen readers only. */}
+        <p
+          role="status"
+          className={cn('text-muted-foreground text-xs', !note && 'sr-only')}
+        >
+          {note || (copied ? `${label} copied` : '')}
+        </p>
       </div>
     </FormRow>
   )

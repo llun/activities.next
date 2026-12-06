@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   createHostedBlueskyAppPassword,
@@ -263,11 +263,47 @@ describe('HostedBlueskyAppPasswords', () => {
         configurable: true
       })
       await createOne()
-      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[2])
-      await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith('abcd-efgh-ijkl-mnop')
-      )
-      expect(await screen.findByText('Copied')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Show app password' }))
+      const values = [
+        'https://pds.example.com',
+        '@alice.pds.example.com',
+        'abcd-efgh-ijkl-mnop'
+      ]
+      for (const [index, value] of values.entries()) {
+        fireEvent.click(screen.getAllByRole('button', { name: /^Cop/ })[index])
+        await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(value))
+      }
+      expect(writeText).toHaveBeenCalledTimes(3)
+    })
+
+    it('shows a tick and Copied for two seconds and announces it', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true
+      })
+      await createOne()
+      vi.useFakeTimers()
+      try {
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+        })
+        const copied = screen.getByRole('button', { name: 'Copied' })
+        expect(copied.querySelector('svg')).not.toBeNull()
+        expect(screen.getAllByRole('status')[1]).toHaveTextContent(
+          'Username copied'
+        )
+        act(() => {
+          vi.advanceTimersByTime(1999)
+        })
+        expect(screen.getByRole('button', { name: 'Copied' })).toBe(copied)
+        act(() => {
+          vi.advanceTimersByTime(1)
+        })
+        expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(3)
+        expect(copied.querySelector('svg')).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('selects the text when the clipboard is unavailable', async () => {
