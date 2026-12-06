@@ -9,7 +9,8 @@ import {
 import {
   getPdsDomainForRequest,
   withXrpcHsts,
-  xrpcJsonResponse
+  xrpcJsonResponse,
+  xrpcNotFoundResponse
 } from '@/lib/services/pds'
 import {
   getPdsOAuthIssuer,
@@ -30,23 +31,22 @@ export const OPTIONS = defaultOptions(CORS_HEADERS)
 export const GET = traceApiRoute(
   'oauthAuthorizationServer',
   async (req: NextRequest) => {
-    // A PDS hostname with OAuth on answers the atproto metadata; every other
-    // host keeps the Mastodon metadata below, unchanged.
+    // A PDS hostname answers the atproto metadata while OAuth is on and 404
+    // otherwise (never the served domain's issuer); every other host keeps the
+    // Mastodon metadata below, unchanged.
     await ensureServedDomainsFresh()
     const pdsDomain = getPdsDomainForRequest(req.headers)
-    const database = getDatabase()
-    if (
-      pdsDomain &&
-      database &&
-      (await isPdsOAuthEnabled(database, pdsDomain.domain))
-    ) {
-      const issuer = getPdsOAuthIssuer(pdsDomain.domain)
-      if (issuer) {
-        return withXrpcHsts(
-          xrpcJsonResponse(getPdsOAuthAuthorizationServerMetadata(issuer)),
-          req
-        )
-      }
+    if (pdsDomain) {
+      const database = getDatabase()
+      const issuer =
+        database && (await isPdsOAuthEnabled(database, pdsDomain.domain))
+          ? getPdsOAuthIssuer(pdsDomain.domain)
+          : null
+      if (!issuer) return withXrpcHsts(xrpcNotFoundResponse(), req)
+      return withXrpcHsts(
+        xrpcJsonResponse(getPdsOAuthAuthorizationServerMetadata(issuer)),
+        req
+      )
     }
 
     // Advertise the host the request arrived on (validated against trusted

@@ -79,13 +79,11 @@ describe('GET /.well-known/oauth-authorization-server', () => {
     expect(data.pushed_authorization_request_endpoint).toBeUndefined()
   })
 
-  it('keeps the Mastodon metadata on a PDS hostname with OAuth off', async () => {
+  it('answers 404 on a PDS hostname with OAuth off, never the Mastodon metadata', async () => {
     vi.mocked(isPdsOAuthEnabled).mockResolvedValue(false)
     const response = await GET(request('pds.social.example'), {
       params: Promise.resolve({})
     })
-    const data = await response.json()
-    expect(data.authorization_endpoint).toContain('/api/auth/oauth2/authorize')
-    expect(data.pushed_authorization_request_endpoint).toBeUndefined()
+    expect(response.status).toBe(404)
   })
 })
