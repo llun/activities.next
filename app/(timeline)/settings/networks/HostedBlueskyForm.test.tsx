@@ -1056,6 +1056,25 @@ describe('HostedBlueskyForm', () => {
       expect(screen.getAllByText('Unable to sign the app out.')).toHaveLength(1)
     })
 
+    it('clears a Signed-in apps failure when another action starts', async () => {
+      vi.mocked(getHostedBlueskyOAuthApps).mockRejectedValue(
+        new Error('Unable to load signed-in apps.')
+      )
+      vi.mocked(updateHostedBlueskyAccount).mockResolvedValue(
+        state({ repo: { ...activeRepo, status: 'deactivated' }, oauth: false })
+      )
+      show(state({ repo: activeRepo, oauth: true }))
+      expect(
+        await screen.findByText('Unable to load signed-in apps.')
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+      await waitFor(() =>
+        expect(
+          screen.queryByText('Unable to load signed-in apps.')
+        ).not.toBeInTheDocument()
+      )
+    })
+
     it('hides the row once the account moved out', () => {
       show(state({ repo: activeRepo, oauth: true, movedTo: 'bsky.social' }))
       expect(screen.queryByText('Signed-in apps')).not.toBeInTheDocument()

@@ -161,6 +161,7 @@ export const HostedBlueskyForm = ({
   const run = async (name: string, action: () => Promise<void>) => {
     setBusy(name)
     setError('')
+    setAppsError('')
     setStatus('')
     try {
       await action()
@@ -196,6 +197,7 @@ export const HostedBlueskyForm = ({
     setEditingHandle(true)
     setHandleDraft(state.repo?.handle ?? state.handleChoices[0]?.handle ?? '')
     setError('')
+    setAppsError('')
   }
 
   const saveHandle = () =>
@@ -1060,9 +1062,7 @@ export const HostedBlueskyForm = ({
 
   return (
     <div className="space-y-4">
-      {status && !error && !appsError ? (
-        <Alert tone="success" title={status} />
-      ) : null}
+      {status && !error ? <Alert tone="success" title={status} /> : null}
       {appsError ? <Alert title={appsError} /> : null}
       {error && !(moveFormOpen && !moving && !moved) ? (
         <Alert title={error} />
