@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   createHostedBlueskyAppPassword,
@@ -222,7 +222,21 @@ describe('HostedBlueskyAppPasswords', () => {
       ).toBeInTheDocument()
     })
 
-    it('copies each value to the clipboard', async () => {
+    it('hides the password until the eye shows it', async () => {
+      await createOne()
+      const field = screen.getByLabelText('App password')
+      expect(field).toHaveAttribute('type', 'password')
+      expect(screen.getByLabelText('Hosting provider')).toHaveAttribute(
+        'type',
+        'text'
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Show app password' }))
+      expect(field).toHaveAttribute('type', 'text')
+      fireEvent.click(screen.getByRole('button', { name: 'Hide app password' }))
+      expect(field).toHaveAttribute('type', 'password')
+    })
+
+    it('copies the hidden password and says Copied on the button', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', {
         value: { writeText },
@@ -233,7 +247,64 @@ describe('HostedBlueskyAppPasswords', () => {
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith('abcd-efgh-ijkl-mnop')
       )
-      expect(await screen.findByText('Copied')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('button', { name: 'Copied' })
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText('App password')).toHaveAttribute(
+        'type',
+        'password'
+      )
+    })
+
+    it('copies each value to the clipboard', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      })
+      await createOne()
+      fireEvent.click(screen.getByRole('button', { name: 'Show app password' }))
+      const values = [
+        'https://pds.example.com',
+        '@alice.pds.example.com',
+        'abcd-efgh-ijkl-mnop'
+      ]
+      for (const [index, value] of values.entries()) {
+        fireEvent.click(screen.getAllByRole('button', { name: /^Cop/ })[index])
+        await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(value))
+      }
+      expect(writeText).toHaveBeenCalledTimes(3)
+    })
+
+    it('shows a tick and Copied for two seconds and announces it', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true
+      })
+      await createOne()
+      vi.useFakeTimers()
+      try {
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+        })
+        const copied = screen.getByRole('button', { name: 'Copied' })
+        expect(copied.querySelector('svg')).not.toBeNull()
+        const status = screen.getAllByRole('status')[1]
+        expect(status).toHaveTextContent('Username copied')
+        // announced to screen readers only
+        expect(status).toHaveClass('sr-only')
+        act(() => {
+          vi.advanceTimersByTime(1999)
+        })
+        expect(screen.getByRole('button', { name: 'Copied' })).toBe(copied)
+        act(() => {
+          vi.advanceTimersByTime(1)
+        })
+        expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(3)
+        expect(copied.querySelector('svg')).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('selects the text when the clipboard is unavailable', async () => {
@@ -247,9 +318,20 @@ describe('HostedBlueskyAppPasswords', () => {
       expect(
         await screen.findByText('Selected — copy it with your keyboard')
       ).toBeInTheDocument()
-      expect(document.activeElement).toBe(field)
+      // a browser will not copy out of a password box, so it is shown first
+      expect(field).toHaveAttribute('type', 'text')
+      expect(
+        screen.getByText('Selected — copy it with your keyboard')
+      ).not.toHaveClass('sr-only')
+      await waitFor(() => expect(document.activeElement).toBe(field))
       expect(field.selectionStart).toBe(0)
       expect(field.selectionEnd).toBe(field.value.length)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hide app password' }))
+      expect(field).toHaveAttribute('type', 'password')
+      expect(
+        screen.queryByText('Selected — copy it with your keyboard')
+      ).not.toBeInTheDocument()
     })
 
     it('goes back to the list with the new password in it on Done', async () => {

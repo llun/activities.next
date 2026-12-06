@@ -34,9 +34,11 @@ describe('useCopyToClipboard', () => {
     const { result } = renderHook(() => useCopyToClipboard(1000))
     expect(result.current.copied).toBe(false)
 
+    let ok: boolean | undefined
     await act(async () => {
-      await result.current.copy('hello')
+      ok = await result.current.copy('hello')
     })
+    expect(ok).toBe(true)
     expect(writeText).toHaveBeenCalledWith('hello')
     expect(result.current.copied).toBe(true)
 
@@ -63,9 +65,11 @@ describe('useCopyToClipboard', () => {
     setClipboard(undefined)
     document.execCommand = vi.fn(() => false)
     const { result } = renderHook(() => useCopyToClipboard())
+    let ok: boolean | undefined
     await act(async () => {
-      await result.current.copy('hello')
+      ok = await result.current.copy('hello')
     })
+    expect(ok).toBe(false)
     expect(result.current.copied).toBe(false)
   })
 
@@ -90,7 +94,7 @@ describe('useCopyToClipboard', () => {
     setClipboard(writeText)
 
     const { result, unmount } = renderHook(() => useCopyToClipboard())
-    let copyPromise: Promise<void> | undefined
+    let copyPromise: Promise<boolean> | undefined
     act(() => {
       copyPromise = result.current.copy('hello')
     })
