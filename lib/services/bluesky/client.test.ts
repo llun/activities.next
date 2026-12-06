@@ -3,13 +3,15 @@ import { JoseKey } from '@atproto/oauth-client-node'
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
-  BLUESKY_CLIENT_SCOPE,
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  blueskyOAuthClientKind,
   createBlueskyLock,
+  createSessionStore,
   deleteStoredBlueskySession,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
+  readBlueskyOAuthStateKind,
   readStoredBlueskySession,
   writeStoredBlueskySession
 } from '@/lib/services/bluesky/client'
@@ -55,13 +57,52 @@ describe('Bluesky OAuth client', () => {
       jwks_uri: 'https://social.example/api/v1/bluesky/jwks.json',
       token_endpoint_auth_method: 'private_key_jwt',
       dpop_bound_access_tokens: true,
-      scope: BLUESKY_CLIENT_SCOPE
+      scope: BLUESKY_LEGACY_OAUTH_SCOPE
     })
     // As the jwks route serializes it.
     const published = JSON.parse(JSON.stringify(client.jwks))
     expect(published.keys).toHaveLength(1)
     expect(published.keys[0]).toMatchObject({ kid: 'key-1', kty: 'EC' })
     expect(published.keys[0]).not.toHaveProperty('d')
+  })
+
+  it('serves a second client document that lists only the narrow scopes', async () => {
+    const key = await JoseKey.generate(['ES256'], 'key-scoped')
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret',
+      bluesky: { oauthPrivateKeys: [key.privateJwk] }
+    } as never)
+
+    const client = await getBlueskyOAuthClient(
+      database,
+      'social.example',
+      'scoped'
+    )!
+    expect(client.clientMetadata).toMatchObject({
+      client_id:
+        'https://social.example/api/v1/bluesky/client-metadata-scoped.json',
+      redirect_uris: ['https://social.example/api/v1/bluesky/callback'],
+      jwks_uri: 'https://social.example/api/v1/bluesky/jwks.json',
+      scope: BLUESKY_OAUTH_SCOPE
+    })
+  })
+
+  it('caches each client per domain and kind', async () => {
+    const key = await JoseKey.generate(['ES256'], 'key-cache')
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret',
+      bluesky: { oauthPrivateKeys: [key.privateJwk] }
+    } as never)
+
+    const legacy = getBlueskyOAuthClient(database, 'social.example')
+    const scoped = getBlueskyOAuthClient(database, 'social.example', 'scoped')
+    expect(legacy).not.toBe(scoped)
+    expect(getBlueskyOAuthClient(database, 'social.example')).toBe(legacy)
+    expect(getBlueskyOAuthClient(database, 'social.example', 'scoped')).toBe(
+      scoped
+    )
   })
 
   it('stores sessions encrypted and reads them back', async () => {
@@ -144,6 +185,62 @@ describe('Bluesky OAuth client', () => {
     ).toEqual({ type: 'oauth', session: { relinked: true } })
   })
 
+  it('records the scoped client on its sessions and keeps each kind apart', async () => {
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret'
+    } as never)
+    const scoped = createSessionStore(database, 'scoped')
+    const legacy = createSessionStore(database, 'legacy')
+    const session = { tokenSet: { refresh_token: 'refresh' } }
+
+    await scoped.set('did:plc:scoped', session as never)
+    expect(await readStoredBlueskySession(database, 'did:plc:scoped')).toEqual({
+      type: 'oauth',
+      session,
+      client: 'scoped'
+    })
+    expect(await scoped.get('did:plc:scoped')).toEqual(session)
+    // The legacy client neither reads nor deletes the scoped session.
+    expect(await legacy.get('did:plc:scoped')).toBeUndefined()
+    await legacy.del('did:plc:scoped')
+    expect(
+      await readStoredBlueskySession(database, 'did:plc:scoped')
+    ).not.toBeNull()
+
+    await legacy.set('did:plc:legacy', session as never)
+    expect(await readStoredBlueskySession(database, 'did:plc:legacy')).toEqual({
+      type: 'oauth',
+      session
+    })
+    expect(await scoped.get('did:plc:legacy')).toBeUndefined()
+
+    await scoped.del('did:plc:scoped')
+    expect(
+      await readStoredBlueskySession(database, 'did:plc:scoped')
+    ).toBeNull()
+  })
+
+  it('reads a session’s client kind, defaulting to legacy', () => {
+    expect(
+      blueskyOAuthClientKind({ type: 'oauth', session: {} as never })
+    ).toBe('legacy')
+    expect(
+      blueskyOAuthClientKind({
+        type: 'oauth',
+        session: {} as never,
+        client: 'scoped'
+      })
+    ).toBe('scoped')
+    expect(
+      blueskyOAuthClientKind({
+        type: 'app_password',
+        accessJwt: 'a',
+        refreshJwt: 'r'
+      })
+    ).toBe('legacy')
+  })
+
   it('stores pending sign-ins encrypted, with an expiry', async () => {
     const key = await JoseKey.generate(['ES256'], 'key-state')
     vi.mocked(getConfig).mockReturnValue({
@@ -176,6 +273,10 @@ describe('Bluesky OAuth client', () => {
       verifier: 'pkce-verifier-value',
       appState: 'actor-a'
     })
+    // The legacy client's pending sign-in reads as legacy.
+    expect(await readBlueskyOAuthStateKind(database, 'state-key')).toBe(
+      'legacy'
+    )
     // Expires: gone an hour and a bit later.
     expect(
       await database.getBlueskyOAuthState({
@@ -183,6 +284,51 @@ describe('Bluesky OAuth client', () => {
         now: Date.now() + 61 * 60 * 1000
       })
     ).toBeNull()
+  })
+
+  it('records the scoped client on its pending sign-ins', async () => {
+    const key = await JoseKey.generate(['ES256'], 'key-state-scoped')
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret',
+      bluesky: { oauthPrivateKeys: [key.privateJwk] }
+    } as never)
+    const client = await getBlueskyOAuthClient(
+      database,
+      'social.example',
+      'scoped'
+    )!
+    const stateStore = (
+      client as unknown as {
+        stateStore: {
+          set(key: string, value: unknown): Promise<void>
+          get(key: string): Promise<unknown>
+        }
+      }
+    ).stateStore
+    await stateStore.set('state-scoped', {
+      iss: 'https://auth.example.net',
+      dpopKey: await JoseKey.generate(['ES256']),
+      verifier: 'pkce-verifier-value',
+      appState: 'actor-a'
+    })
+
+    expect(await readBlueskyOAuthStateKind(database, 'state-scoped')).toBe(
+      'scoped'
+    )
+    // Only the client that started it can finish it.
+    expect(await stateStore.get('state-scoped')).toMatchObject({
+      appState: 'actor-a'
+    })
+    const legacy = (await getBlueskyOAuthClient(
+      database,
+      'social.example'
+    )!) as unknown as { stateStore: { get(key: string): Promise<unknown> } }
+    expect(await legacy.stateStore.get('state-scoped')).toBeUndefined()
+    // A missing state is legacy; the library then fails it as before.
+    expect(await readBlueskyOAuthStateKind(database, 'state-missing')).toBe(
+      'legacy'
+    )
   })
 
   it('locks each name on its own', async () => {
@@ -261,16 +407,5 @@ describe('Bluesky OAuth scopes', () => {
     expect(describeBlueskyGrant('atproto')).toBe('insufficient')
     expect(describeBlueskyGrant('transition:generic')).toBe('insufficient')
     expect(describeBlueskyGrant(undefined)).toBe('insufficient')
-  })
-
-  it('lists both sets in the client metadata, with atproto once', () => {
-    const tokens = BLUESKY_CLIENT_SCOPE.split(' ')
-    expect(tokens.filter((token) => token === 'atproto')).toHaveLength(1)
-    for (const token of [
-      ...BLUESKY_OAUTH_SCOPE.split(' '),
-      ...BLUESKY_LEGACY_OAUTH_SCOPE.split(' ')
-    ]) {
-      expect(tokens).toContain(token)
-    }
   })
 })

@@ -5,6 +5,8 @@ import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
   BLUESKY_APPVIEW_SERVICE,
+  type BlueskyOAuthClientKind,
+  blueskyOAuthClientKind,
   createBlueskyLock,
   deleteStoredBlueskySession,
   getBlueskyOAuthClient,
@@ -167,11 +169,18 @@ export const buildPath = (nsid: string, params?: BlueskyQueryParams) => {
   return `/xrpc/${nsid}${query ? `?${query}` : ''}`
 }
 
-const createOAuthSend = (database: Database, actor: Actor, did: string) => {
-  // The session belongs to the client_id of the actor's canonical domain.
+const createOAuthSend = (
+  database: Database,
+  actor: Actor,
+  did: string,
+  kind: BlueskyOAuthClientKind
+) => {
+  // The session belongs to the client_id of the actor's canonical domain and
+  // to the client document that started its sign-in.
   const client = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain
+    getServedAuthority(actor.domain) ?? actor.domain,
+    kind
   )
   if (!client) throw new Error('Bluesky sign-in is not set up on this server')
   return async ({
@@ -216,10 +225,14 @@ const createOAuthSend = (database: Database, actor: Actor, did: string) => {
           error instanceof tokenErrors.TokenRevokedError ||
           error instanceof tokenErrors.TokenInvalidError)
       ) {
-        // Relinked with an app password while this request ran: the library
-        // sees no OAuth session, but the new one is fine, so keep it.
+        // Relinked while this request ran (an app password, or OAuth through
+        // the other client): the library sees no session of its own, but the
+        // new one is fine, so keep it.
         const stored = await readStoredBlueskySession(database, did)
-        if (stored && stored.type !== 'oauth') {
+        if (
+          stored &&
+          (stored.type !== 'oauth' || blueskyOAuthClientKind(stored) !== kind)
+        ) {
           throw new BlueskySessionChangedError()
         }
         throw new BlueskySessionEndedError()
@@ -373,7 +386,7 @@ export const getBlueskyAgent = async (
   // The stored session's own tag decides how it is used.
   const send =
     stored.type === 'oauth'
-      ? createOAuthSend(database, actor, did)
+      ? createOAuthSend(database, actor, did, blueskyOAuthClientKind(stored))
       : createAppPasswordSend(database, did, pdsUrl, stored)
 
   const run = async <T>(nsid: string, request: XrpcRequest): Promise<T> => {
@@ -387,7 +400,12 @@ export const getBlueskyAgent = async (
     } catch (error) {
       // Settings shows "Bluesky ended this session" once the session is gone.
       if (error instanceof BlueskySessionEndedError) {
-        await deleteStoredBlueskySession(database, did, stored.type)
+        await deleteStoredBlueskySession(
+          database,
+          did,
+          stored.type,
+          stored.type === 'oauth' ? blueskyOAuthClientKind(stored) : undefined
+        )
       }
       throw error
     }

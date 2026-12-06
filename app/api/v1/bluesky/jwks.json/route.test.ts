@@ -1,6 +1,7 @@
 import { JoseKey } from '@atproto/oauth-client-node'
 import { NextRequest } from 'next/server'
 
+import { GET as getScopedMetadata } from '@/app/api/v1/bluesky/client-metadata-scoped.json/route'
 import { GET as getMetadata } from '@/app/api/v1/bluesky/client-metadata.json/route'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
@@ -44,6 +45,14 @@ describe('Bluesky OAuth client documents', () => {
     expect(
       (await call(getMetadata, '/api/v1/bluesky/client-metadata.json')).status
     ).toBe(404)
+    expect(
+      (
+        await call(
+          getScopedMetadata,
+          '/api/v1/bluesky/client-metadata-scoped.json'
+        )
+      ).status
+    ).toBe(404)
   })
 
   it('publishes the client metadata and only the public key parts', async () => {
@@ -69,6 +78,20 @@ describe('Bluesky OAuth client documents', () => {
       client_id: 'https://social.example/api/v1/bluesky/client-metadata.json',
       jwks_uri: 'https://social.example/api/v1/bluesky/jwks.json',
       token_endpoint_auth_method: 'private_key_jwt'
+    })
+
+    // The scoped client is a second document on the same domain.
+    const scoped = await call(
+      getScopedMetadata,
+      '/api/v1/bluesky/client-metadata-scoped.json'
+    )
+    expect(scoped.status).toBe(200)
+    expect(await scoped.json()).toMatchObject({
+      client_id:
+        'https://social.example/api/v1/bluesky/client-metadata-scoped.json',
+      jwks_uri: 'https://social.example/api/v1/bluesky/jwks.json',
+      redirect_uris: ['https://social.example/api/v1/bluesky/callback'],
+      scope: expect.stringContaining('repo:app.bsky.feed.post')
     })
 
     // Each served domain is its own client.

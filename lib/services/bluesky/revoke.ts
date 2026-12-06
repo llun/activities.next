@@ -7,6 +7,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import {
   type StoredBlueskySession,
+  blueskyOAuthClientKind,
   getBlueskyOAuthClient,
   readStoredBlueskySession
 } from './client'
@@ -88,7 +89,8 @@ const revokeStoredSession = async (
   }
   const clientPromise = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain
+    getServedAuthority(actor.domain) ?? actor.domain,
+    blueskyOAuthClientKind(stored)
   )
   if (!clientPromise) return
   const client = await clientPromise
@@ -141,7 +143,8 @@ const revokeCurrentSession = async (
   }
   const clientPromise = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain
+    getServedAuthority(actor.domain) ?? actor.domain,
+    blueskyOAuthClientKind(stored)
   )
   if (!clientPromise) return
   const client = await clientPromise

@@ -1303,33 +1303,40 @@ sharing. The code is in `lib/services/bluesky/`:
   `blob:` for the image types it uploads, and `rpc:` for the `app.bsky` reads
   it makes, each scoped to Bluesky's AppView
   (`aud=did:web:api.bsky.app%23bsky_appview`). A call outside that set fails
-  for a narrow link, so a new call means a new scope. A PDS that refuses the
-  granular scopes (`invalid_scope`) is asked once more for full access
-  (`atproto transition:generic`); the client metadata lists both sets, so a
-  full-access grant keeps refreshing.
+  for a narrow link, so a new call means a new scope. Each served domain has
+  two client documents: the scoped one
+  (`GET /api/v1/bluesky/client-metadata-scoped.json`) lists only that set and
+  starts new sign-ins; the legacy one
+  (`GET /api/v1/bluesky/client-metadata.json`) lists only
+  `atproto transition:generic`, so links made before the narrow scopes keep
+  refreshing on every server. A server that refuses the scoped client or
+  scope (`invalid_client_metadata` or `invalid_scope`) is asked once more for
+  full access through the legacy client. Each stored session records which
+  client it belongs to, and only that client refreshes or revokes it.
   Every `app.bsky` call made with an OAuth session carries the `atproto-proxy`
   header naming that AppView, because the user's PDS forwards it there;
   `com.atproto` calls do not. A
   callback whose grant covers neither set is refused and its tokens revoked;
-  if it was signing in again to a linked account, the link keeps its
-  app-password session if that is what it had, and otherwise shows as ended
-  until the next sign-in (the OAuth client revokes the earlier grant as the
-  new one arrives).
+  if it was signing in again to a linked account, the link keeps its earlier
+  session when that is still alive (an app password, or a grant through the
+  other client document), and otherwise shows as ended until the next sign-in
+  (an OAuth client revokes its own earlier grant as the new one arrives).
   An OAuth link whose grant is full access shows a note in Settings with a
   Sign in again button that starts the same sign-in; it narrows the grant
   where the PDS offers the granular scopes.
   Its client metadata is
-  `GET /api/v1/bluesky/client-metadata.json` (that URL is the `client_id`),
-  its public keys `GET /api/v1/bluesky/jwks.json`, and the authorization server
-  returns to `GET /api/v1/bluesky/callback`, which needs the signed-in actor
-  that started the sign-in: the OAuth `state` carries that actor's id and a
+  `GET /api/v1/bluesky/client-metadata.json` (the legacy client, whose URL is
+  its `client_id`) and `GET /api/v1/bluesky/client-metadata-scoped.json` (the
+  scoped client), its public keys `GET /api/v1/bluesky/jwks.json`, and the
+  authorization server returns to `GET /api/v1/bluesky/callback`, which needs
+  the signed-in actor that started the sign-in: the OAuth `state` carries that actor's id and a
   callback finished by another actor is refused. Each served domain is its
-  own client (`client_id` on that domain): sign-in starts and returns on the
-  domain the actor lives on (starting it from another served domain is refused
-  with a pointer there, since the session cookie would be missing on return),
-  and later calls use that domain's client. A DID
-  another profile on the server holds is refused before the redirect, because
-  finishing the sign-in makes the OAuth client revoke and replace the stored
+  own pair of clients (`client_id` on that domain): sign-in starts and returns
+  on the domain the actor lives on (starting it from another served domain is
+  refused with a pointer there, since the session cookie would be missing on
+  return), and later calls use that domain's client of the session's kind. A
+  DID another profile on the server holds is refused before the redirect,
+  because finishing the sign-in makes the OAuth client revoke and replace the stored
   session for that DID; a user who switches accounts on the authorization
   server gets past that check, so the callback still refuses the link and
   session readers go by the session's own kind. The browser is only sent to

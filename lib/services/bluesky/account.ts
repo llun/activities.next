@@ -30,8 +30,10 @@ import { getClaimableHost } from './claimableHost'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  blueskyOAuthClientKind,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
+  readBlueskyOAuthStateKind,
   readStoredBlueskySession,
   writeStoredBlueskySession
 } from './client'
@@ -336,7 +338,7 @@ export const startBlueskyOAuth = async (
       400
     )
   }
-  const client = getBlueskyOAuthClient(database, domain)
+  const client = getBlueskyOAuthClient(database, domain, 'scoped')
   if (!client) {
     throw new BlueskyLinkError(
       'Bluesky sign-in is not set up on this server. Use an app password.',
@@ -363,7 +365,7 @@ export const startBlueskyOAuth = async (
     )
   }
   // Outside the try: a key that will not load is our fault, not the PDS's.
-  const oauthClient = await client
+  let oauthClient = await client
   const authorize = (scope: string) =>
     oauthClient.authorize(did, {
       scope,
@@ -375,18 +377,26 @@ export const startBlueskyOAuth = async (
     try {
       url = await authorize(BLUESKY_OAUTH_SCOPE)
     } catch (error) {
-      // A PDS that does not know the granular scopes refuses them; ask for
-      // full access there instead.
+      // A server that does not know the granular scopes refuses the client
+      // document that lists them (`invalid_client_metadata`) or the scope
+      // itself; ask for full access there instead, through the legacy client.
       if (
         !(error instanceof OAuthResponseError) ||
-        error.error !== 'invalid_scope'
+        (error.error !== 'invalid_client_metadata' &&
+          error.error !== 'invalid_scope')
       ) {
         throw error
       }
-      logger.info({
+      // Warn when the client document was refused: an old server, but also
+      // our scoped document failing to load would land every sign-in here.
+      logger[error.error === 'invalid_client_metadata' ? 'warn' : 'info']({
         message: 'Bluesky server only offers full access; asking for it',
-        actorId: actor.id
+        actorId: actor.id,
+        err: toLoggableError(error)
       })
+      const legacy = getBlueskyOAuthClient(database, domain, 'legacy')
+      if (!legacy) throw error
+      oauthClient = await legacy
       url = await authorize(BLUESKY_LEGACY_OAUTH_SCOPE)
     }
   } catch (error) {
@@ -479,21 +489,28 @@ export const completeBlueskyOAuth = async (
   if (!(await isBlueskyAllowed(database))) return 'failed'
   if (await hasHostedBlueskyAccount(database, actor)) return 'failed'
   // The same canonical domain startBlueskyOAuth used: the session is tied to
-  // that client_id.
+  // that client_id. The state names which of the two clients started it.
+  const state = params.get('state')
+  const kind = state
+    ? await readBlueskyOAuthStateKind(database, state)
+    : 'legacy'
   const client = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain
+    getServedAuthority(actor.domain) ?? actor.domain,
+    kind
   )
   if (!client) return 'failed'
   // The link this sign-in replaces, read before the callback overwrites the
   // stored session: its grant is revoked once the new link is saved.
   const previous = await readReplacedLink(database, actor)
   // The callback has already stored the new grant for the DID, replacing what
-  // was there (the library revokes an earlier OAuth grant for it itself). On
-  // any outcome but a link that grant is not used: put back this actor's own
-  // app-password session if that is what it replaced, else drop the row, even
-  // when a link uses the DID, since its old session is gone either way. Then
-  // revoke the grant from the copy read here.
+  // was there (the library revokes an earlier OAuth grant of its own client
+  // first). On any outcome but a link that grant is not used: put back this
+  // actor's own session if the library left it alive (an app password, or an
+  // OAuth grant of the other client), else drop the row, even when a link uses
+  // the DID. shortcut: another profile's grant of the other client is dropped
+  // here unrevoked (the library never saw it); reaching it needs that Bluesky
+  // account's own sign-in. Then revoke the new grant from the copy read here.
   const dropRefusedGrant = async (did: string) => {
     const stored = await readStoredBlueskySession(database, did).catch(
       () => null
@@ -501,7 +518,8 @@ export const completeBlueskyOAuth = async (
     if (
       previous?.account.did === did &&
       previous.stored &&
-      previous.stored.type !== 'oauth'
+      (previous.stored.type !== 'oauth' ||
+        blueskyOAuthClientKind(previous.stored) !== kind)
     ) {
       await writeStoredBlueskySession(database, did, previous.stored)
     } else {
