@@ -38,7 +38,7 @@ const BLUESKY_APPVIEW_RPC = [
 
 // `#` separates a permission from its parameters, so the service DID's own
 // `#` is percent-encoded inside the scope string.
-const BLUESKY_APPVIEW_AUD = BLUESKY_APPVIEW_SERVICE.replace('#', '%23')
+const BLUESKY_APPVIEW_AUD = BLUESKY_APPVIEW_SERVICE.replaceAll('#', '%23')
 
 // Exactly what this server uses: the atproto base, create/delete on the
 // collections it writes, the image types it uploads, and the AppView reads.
