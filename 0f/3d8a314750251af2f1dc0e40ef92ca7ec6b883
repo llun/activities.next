@@ -1,0 +1,63 @@
+lib/services/pds/oauth/par.test.ts
+  s_3c5ce75a7f4f0b::t_c89ada96dfc2ed 174-180,185-191
+docs/mastodon-api-compatibility.md
+  s_3c5ce75a7f4f0b::t_46bacdfff726b5 1618
+lib/services/pds/serviceProxy.ts
+  s_3c5ce75a7f4f0b::t_ad05834c6fa55c 749-750
+  s_3c5ce75a7f4f0b::t_082b4ff43d1ebb 210
+lib/services/pds/accountXrpc.ts
+  s_3c5ce75a7f4f0b::t_fe5e6fea7183fc 11
+  s_3c5ce75a7f4f0b::t_082b4ff43d1ebb 1,385-386,389-390,394-399,431-439,487,494
+  s_3c5ce75a7f4f0b::t_9484eedd73c466 182-183,185,187
+lib/utils/blueskyOAuthScopes.test.ts
+  s_3c5ce75a7f4f0b::t_37f9b47c051aef 116-119
+  s_3c5ce75a7f4f0b::t_61f714a006e883 105-115,120-139
+lib/database/domains/pds/queries.ts
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 2400,2416
+lib/database/domains/pds/types.ts
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 702,705
+lib/services/pds/oauth/consent.ts
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 19,41-42,205-207,301-303
+  s_3c5ce75a7f4f0b::t_8d34320c482f8f 234-236
+lib/services/pds/oauth/resourceAuth.test.ts
+  s_3c5ce75a7f4f0b::t_418401269e8da0 2,826-829,831
+  s_3c5ce75a7f4f0b::t_5042ed2be816dd 176-177,186,200-201,753-773,801-805,809,811,817-821,823-825,830,832
+lib/utils/blueskyOAuthScopes.ts
+  s_3c5ce75a7f4f0b::t_0473c3f522aeba 90-92,105-109,159-160
+lib/services/pds/oauth/token.test.ts
+  s_3c5ce75a7f4f0b::t_8d34320c482f8f 329,331,351-356,359-361
+  s_3c5ce75a7f4f0b::t_274d04248d381e 357-358
+lib/services/pds/oauth/token.ts
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 26,179-180
+package.json
+  s_3c5ce75a7f4f0b::t_af1c960ca6041f 58,62
+lib/services/pds/oauth/consent.test.ts
+  s_3c5ce75a7f4f0b::t_c194f51e0d78b4 128-138,140,155-156,158-161,166-191
+lib/services/pds/oauth/permissionSets.ts
+  s_3c5ce75a7f4f0b::t_8d7ef0d9a81593 112-113,115-116,118,130-131
+lib/services/pds/oauth/par.ts
+  s_3c5ce75a7f4f0b::t_8d34320c482f8f 11
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 130-132,134,168
+lib/services/pds/oauth/scopes.ts
+  s_3c5ce75a7f4f0b::t_70721c4feb7141 52,56
+  s_3c5ce75a7f4f0b::t_8dd5518f3ca175 67-79
+  s_3c5ce75a7f4f0b::t_cde66774682cd4 66
+yarn.lock
+  s_3c5ce75a7f4f0b::t_5c93eb2e559729 4105,4109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f3d8a314750251af2f1dc0e40ef92ca7ec6b883",
+  "prompts": {},
+  "sessions": {
+    "s_3c5ce75a7f4f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d26486-99cb-460c-a345-5ccf69a56703",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
