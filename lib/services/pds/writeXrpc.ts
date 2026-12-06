@@ -522,14 +522,15 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
       did = (
         await requirePdsAccessAuth(database, req, {
           domain: context.pdsDomain.domain,
-          // An OAuth session's blob: permission, for the type it uploads.
-          authorize: (permissions) =>
-            permissions.assertBlob({
-              mime: (req.headers.get('content-type') ?? '')
-                .split(';')[0]
-                .trim()
-                .toLowerCase()
-            })
+          // An OAuth session's blob: permission, for the type it uploads. With
+          // no type the upload is refused below as a bad request instead.
+          authorize: (permissions) => {
+            const mime = (req.headers.get('content-type') ?? '')
+              .split(';')[0]
+              .trim()
+              .toLowerCase()
+            if (mime) permissions.assertBlob({ mime })
+          }
         })
       ).did
     }

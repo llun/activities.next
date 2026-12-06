@@ -785,7 +785,7 @@ describe('OAuth access tokens on PDS XRPC', () => {
             headers: {
               authorization: req.headers.get('authorization')!,
               dpop: req.headers.get('dpop')!,
-              'content-type': type,
+              ...(type ? { 'content-type': type } : {}),
               'content-length': '4'
             },
             body: new Uint8Array([1, 2, 3, 4])
@@ -797,6 +797,8 @@ describe('OAuth access tokens on PDS XRPC', () => {
       }
       await expectInsufficientScope(await upload('video/mp4'))
       expect((await upload('image/png; charset=binary')).status).not.toBe(403)
+      // No type at all is a bad request, not a missing permission.
+      expect((await upload('')).status).toBe(400)
     })
 
     it('reads preferences only with the rpc: permission for them', async () => {
