@@ -219,6 +219,7 @@ export const HostedBlueskyForm = ({
     setBusy('recovery')
     setRecoveryError('')
     setStatus('')
+    setAppsError('')
     try {
       applyState(
         await updateHostedBlueskyAccount({ recoveryKeyDid, currentPassword })
@@ -400,6 +401,7 @@ export const HostedBlueskyForm = ({
     setBusy('switch')
     setSwitchError('')
     setStatus('')
+    setAppsError('')
     try {
       const result = await finishHostedBlueskyMoveOut(switchPassword)
       applyState(result.state)
