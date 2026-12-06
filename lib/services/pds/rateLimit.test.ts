@@ -18,6 +18,7 @@ import {
   consumePdsLoginAccountLimit,
   consumePdsLoginBcryptBudget,
   consumePdsLoginClientLimit,
+  consumePdsOAuthRateLimit,
   consumePdsOutsideLookupRateLimit,
   consumePdsResolveHandleForwardLimit,
   consumePdsServiceAuthClientLimit,
@@ -707,5 +708,41 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     expect(pickTighterXrpcRateLimit(tight, loose)).toBe(tight)
     expect(pickTighterXrpcRateLimit(undefined, tight)).toBe(tight)
     expect(pickTighterXrpcRateLimit(tight, undefined)).toBe(tight)
+  })
+})
+
+describe('consumePdsOAuthRateLimit', () => {
+  const testDb = createTestDatabase()
+  const { database } = testDb
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  it('spends the domain-wide bucket only when asked', async () => {
+    const req = new NextRequest(
+      'https://pds.example.test/api/atproto-oauth/token',
+      { method: 'POST' }
+    )
+    const consumeSpy = vi.spyOn(database, 'consumeRateLimit')
+    try {
+      await consumePdsOAuthRateLimit(database, req, 'example.test', {
+        domainWide: false
+      })
+      expect(consumeSpy).toHaveBeenCalledTimes(1)
+
+      consumeSpy.mockClear()
+      await consumePdsOAuthRateLimit(database, req, 'example.test', {
+        domainWide: true
+      })
+      expect(consumeSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      consumeSpy.mockRestore()
+    }
   })
 })

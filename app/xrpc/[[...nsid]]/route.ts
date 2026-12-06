@@ -14,6 +14,7 @@ import {
   xrpcNotFoundResponse,
   xrpcOptionsResponse
 } from '@/lib/services/pds'
+import { withPdsDpopNonce } from '@/lib/services/pds/bearerAuth'
 import {
   getPdsXrpcDispatchEntry,
   isPdsXrpcCategoryEnabled
@@ -30,6 +31,10 @@ interface Params {
 
 const getSingleNsid = (segments: string[] | undefined): string | null =>
   segments && segments.length === 1 && segments[0] ? segments[0] : null
+
+// Every GET, HEAD and POST answer leaves through here.
+const finishXrpcResponse = (response: Response, req: NextRequest): Response =>
+  withXrpcHsts(withPdsDpopNonce(response, req), req)
 
 const handleGetOrHeadInner = async (
   req: NextRequest,
@@ -75,7 +80,10 @@ const handleGetOrHead = async (
   forceHead = false
 ): Promise<Response> => {
   const isHead = forceHead || req.method === 'HEAD'
-  return withXrpcHsts(await handleGetOrHeadInner(req, context, isHead), req)
+  return finishXrpcResponse(
+    await handleGetOrHeadInner(req, context, isHead),
+    req
+  )
 }
 
 const traceAttributes = async (
@@ -118,39 +126,35 @@ export const HEAD = traceApiRoute<Params>(
   { addAttributes: traceAttributes }
 )
 
+const handlePostInner = async (
+  req: NextRequest,
+  context: { params: Promise<Params> }
+): Promise<Response> => {
+  const pdsDomain = getPdsDomainForRequest(req.headers)
+  if (!pdsDomain) return xrpcNotFoundResponse()
+  const { nsid: segments } = await context.params
+  const nsid = getSingleNsid(segments)
+  if (!nsid) return xrpcInvalidPathResponse()
+  const entry = getPdsXrpcDispatchEntry('POST', nsid)
+  if (!entry) {
+    if (getPdsXrpcDispatchEntry('GET', nsid)?.category === 'public-read') {
+      return xrpcMethodNotAllowedResponse('GET, HEAD, OPTIONS')
+    }
+    return xrpcMethodNotImplementedResponse()
+  }
+  if (
+    !entry.handler ||
+    !(await isPdsXrpcCategoryEnabled(entry, pdsDomain, getDatabase))
+  ) {
+    return xrpcMethodNotImplementedResponse()
+  }
+  return entry.handler({ req, pdsDomain, nsid, isHead: false })
+}
+
 export const POST = traceApiRoute<Params>(
   'xrpcPost',
-  async (req, context) => {
-    const pdsDomain = getPdsDomainForRequest(req.headers)
-    if (!pdsDomain) {
-      return withXrpcHsts(xrpcNotFoundResponse(), req)
-    }
-    const { nsid: segments } = await context.params
-    const nsid = getSingleNsid(segments)
-    if (!nsid) {
-      return withXrpcHsts(xrpcInvalidPathResponse(), req)
-    }
-    const entry = getPdsXrpcDispatchEntry('POST', nsid)
-    if (!entry) {
-      if (getPdsXrpcDispatchEntry('GET', nsid)?.category === 'public-read') {
-        return withXrpcHsts(
-          xrpcMethodNotAllowedResponse('GET, HEAD, OPTIONS'),
-          req
-        )
-      }
-      return withXrpcHsts(xrpcMethodNotImplementedResponse(), req)
-    }
-    if (
-      !entry.handler ||
-      !(await isPdsXrpcCategoryEnabled(entry, pdsDomain, getDatabase))
-    ) {
-      return withXrpcHsts(xrpcMethodNotImplementedResponse(), req)
-    }
-    return withXrpcHsts(
-      await entry.handler({ req, pdsDomain, nsid, isHead: false }),
-      req
-    )
-  },
+  async (req, context) =>
+    finishXrpcResponse(await handlePostInner(req, context), req),
   { addAttributes: traceAttributes }
 )
 

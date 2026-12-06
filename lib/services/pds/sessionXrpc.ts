@@ -12,7 +12,11 @@ import {
   verifyAppPassword,
   verifyAppPasswordForNoAccount
 } from './appPasswords'
-import { getPdsBearerToken, pdsAuthErrorResponse } from './bearerAuth'
+import {
+  getPdsBearerToken,
+  pdsAuthErrorResponse,
+  requirePdsAccessAuth
+} from './bearerAuth'
 import type { PdsXrpcHandler } from './dispatch'
 import {
   PdsAccountDeactivatedError,
@@ -21,6 +25,7 @@ import {
   PdsInvalidTokenError
 } from './errors'
 import { isHostingAllowed } from './hostingPolicy'
+import { PDS_OAUTH_EMAIL_SCOPE, hasOAuthScope } from './oauth/accessToken'
 import type { PdsSessionStatus } from './principal'
 import {
   consumePdsLoginAccountLimit,
@@ -34,7 +39,6 @@ import {
   createPdsSession,
   deletePdsSession,
   refreshPdsSession,
-  verifyPdsAccessToken,
   verifyPdsRefreshToken
 } from './sessions'
 import {
@@ -102,7 +106,8 @@ const findLoginRepo = async (
 const accountView = async (
   database: Database,
   repo: PdsRepo,
-  status: PdsSessionStatus
+  status: PdsSessionStatus,
+  { includeEmail = true }: { includeEmail?: boolean } = {}
 ) => {
   const validHandle =
     repo.handle && isValidHandle(repo.handle) ? repo.handle : undefined
@@ -114,8 +119,9 @@ const accountView = async (
     didDoc: buildPdsDidDoc(repo, validHandle),
     // Unconfirmed while the owner's account still waits on its confirmation
     // code (that account is answered as deactivated); the app cannot confirm
-    // or change the email here (those methods answer 403).
-    ...(account?.email
+    // or change the email here (those methods answer 403). An OAuth session
+    // sees it only with `transition:email`.
+    ...(includeEmail && account?.email
       ? {
           email: account.email,
           emailConfirmed: !isAccountConfirmationPending(account)
@@ -129,7 +135,7 @@ const accountView = async (
 // A profile the hosting policy no longer allows, or one renamed off the repo's
 // domain, keeps its account (it can turn it off or delete it in Settings) but
 // may not sign apps in to it: the gate hosted management writes pass.
-const requireHostingStillAllowed = async (
+export const requireHostingStillAllowed = async (
   database: Database,
   repo: PdsRepo
 ): Promise<void> => {
@@ -306,18 +312,22 @@ export const handleGetSession: PdsXrpcHandler = async ({
   const database = getDatabase()
   if (!database) return internalError(isHead)
   try {
-    const token = getPdsBearerToken(req)
-    if (!token) throw new PdsAuthenticationRequiredError()
     // The one method that answers an inactive account's status, not an error.
-    const { did, status } = await verifyPdsAccessToken(database, token, {
+    // An `atproto`-only token may read it: identity-only access.
+    const session = await requirePdsAccessAuth(database, req, {
       domain: pdsDomain.domain,
-      allowInactive: true
+      allowInactive: true,
+      identityOnly: true
     })
-    const repo = await database.getPdsRepo({ did })
+    const repo = await database.getPdsRepo({ did: session.did })
     if (!repo) throw new PdsInvalidTokenError()
-    return xrpcJsonResponse(await accountView(database, repo, status), {
-      isHead
-    })
+    const includeEmail =
+      session.kind === 'app-password' ||
+      hasOAuthScope(session.scope ?? '', PDS_OAUTH_EMAIL_SCOPE)
+    return xrpcJsonResponse(
+      await accountView(database, repo, session.status, { includeEmail }),
+      { isHead }
+    )
   } catch (error) {
     return pdsAuthErrorResponse(error, isHead)
   }

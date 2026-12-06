@@ -12,7 +12,8 @@ const RawBlueskyPdsDomainConfig = z.object({
   allowEmails: z.string().array().default([]),
   allowActors: z.string().array().default([]),
   relays: z.string().array().optional(),
-  clientSignIn: z.boolean().default(false)
+  clientSignIn: z.boolean().default(false),
+  oauth: z.boolean().default(false)
 })
 
 export const BlueskyPdsDomainConfig = z.object({
@@ -23,7 +24,8 @@ export const BlueskyPdsDomainConfig = z.object({
   allowEmails: z.string().array(),
   allowActors: z.string().array(),
   relays: z.string().array(),
-  clientSignIn: z.boolean()
+  clientSignIn: z.boolean(),
+  oauth: z.boolean()
 })
 export type BlueskyPdsDomainConfig = z.infer<typeof BlueskyPdsDomainConfig>
 
@@ -162,7 +164,8 @@ const parseBlueskyPdsConfig = (
         )
       ),
       relays,
-      clientSignIn: entryResult.data.clientSignIn
+      clientSignIn: entryResult.data.clientSignIn,
+      oauth: entryResult.data.oauth
     })
   }
 

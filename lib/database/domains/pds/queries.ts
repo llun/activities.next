@@ -9,10 +9,13 @@ import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { establishHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
 import type {
   AppendPdsEventParams,
+  AuthorizePdsOAuthRequestParams,
   CommitPdsRepoWriteParams,
   CommitPdsRepoWriteResult,
   CreatePdsAppPasswordParams,
   CreatePdsBlobParams,
+  CreatePdsOAuthRequestParams,
+  CreatePdsOAuthSessionParams,
   CreatePdsPendingAccountResult,
   CreatePdsRepoParams,
   CreatePdsSessionParams,
@@ -37,6 +40,10 @@ import type {
   PdsEvent,
   PdsEventSeqBounds,
   PdsEventType,
+  PdsOAuthAuthorizedClient,
+  PdsOAuthClientAuth,
+  PdsOAuthRequest,
+  PdsOAuthSession,
   PdsPendingAccount,
   PdsPreferences,
   PdsRecord,
@@ -47,6 +54,7 @@ import type {
   PdsSession,
   PutPdsBlocksParams,
   PutPdsPreferencesParams,
+  RotatePdsOAuthSessionParams,
   RotatePdsSessionRefreshParams,
   UpdatePdsRepoHeadParams,
   UpdatePdsRepoIdentityParams,
@@ -63,6 +71,8 @@ import type {
   PdsBlobs,
   PdsBlocks,
   PdsEvents,
+  PdsOauthRequests,
+  PdsOauthSessions,
   PdsRecords,
   PdsRepos,
   PdsSessions
@@ -2187,6 +2197,12 @@ export const deletePdsCredentialsForDid = async (
   }: { did: string; includeAppPasswords?: boolean }
 ): Promise<void> => {
   await db.deleteFrom('pds_sessions').where('did', '=', did).execute()
+  await db.deleteFrom('pds_oauth_sessions').where('did', '=', did).execute()
+  await db.deleteFrom('pds_oauth_requests').where('did', '=', did).execute()
+  await db
+    .deleteFrom('pds_oauth_authorized_clients')
+    .where('did', '=', did)
+    .execute()
   if (includeAppPasswords) {
     await db.deleteFrom('pds_app_passwords').where('did', '=', did).execute()
   }
@@ -2201,6 +2217,286 @@ export const deleteExpiredPdsSessions = async (
     .where('expiresAt', '<', timestampValue(before))
     .executeTakeFirst()
   return Number(result.numDeletedRows)
+}
+
+const toOAuthClientAuth = (value: unknown): PdsOAuthClientAuth =>
+  value as PdsOAuthClientAuth
+
+const toOAuthRequest = (
+  row: Selectable<PdsOauthRequests>
+): PdsOAuthRequest => ({
+  id: row.id,
+  domain: row.domain,
+  clientId: row.clientId,
+  clientAuth: toOAuthClientAuth(row.clientAuth),
+  parameters: (row.parameters ?? {}) as Record<string, unknown>,
+  dpopJkt: row.dpopJkt,
+  did: row.did,
+  codeHash: row.codeHash,
+  codeExpiresAt:
+    row.codeExpiresAt === null ? null : getCompatibleTime(row.codeExpiresAt),
+  expiresAt: getCompatibleTime(row.expiresAt),
+  createdAt: getCompatibleTime(row.createdAt)
+})
+
+const toOAuthSession = (
+  row: Selectable<PdsOauthSessions>
+): PdsOAuthSession => ({
+  id: row.id,
+  did: row.did,
+  domain: row.domain,
+  clientId: row.clientId,
+  clientAuth: toOAuthClientAuth(row.clientAuth),
+  scope: row.scope,
+  dpopJkt: row.dpopJkt,
+  refreshTokenHash: row.refreshTokenHash,
+  refreshExpiresAt: getCompatibleTime(row.refreshExpiresAt),
+  expiresAt: getCompatibleTime(row.expiresAt),
+  createdAt: getCompatibleTime(row.createdAt),
+  updatedAt: getCompatibleTime(row.updatedAt),
+  lastUsedAt: row.lastUsedAt === null ? null : getCompatibleTime(row.lastUsedAt)
+})
+
+export const createPdsOAuthRequest = async (
+  db: Db,
+  params: CreatePdsOAuthRequestParams
+): Promise<PdsOAuthRequest> => {
+  const row = await db
+    .insertInto('pds_oauth_requests')
+    .values({
+      id: params.id,
+      domain: params.domain,
+      clientId: params.clientId,
+      clientAuth: JSON.stringify(params.clientAuth),
+      parameters: JSON.stringify(params.parameters),
+      dpopJkt: params.dpopJkt,
+      expiresAt: toDate(params.expiresAt),
+      createdAt: new Date()
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow()
+  return toOAuthRequest(row)
+}
+
+export const getPdsOAuthRequest = async (
+  db: Db,
+  { id }: { id: string }
+): Promise<PdsOAuthRequest | null> => {
+  const row = await db
+    .selectFrom('pds_oauth_requests')
+    .selectAll()
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return row ? toOAuthRequest(row) : null
+}
+
+export const authorizePdsOAuthRequest = async (
+  db: Db,
+  { id, did, codeHash, codeExpiresAt }: AuthorizePdsOAuthRequestParams
+): Promise<boolean> => {
+  const codeExpiry = timestampValue(codeExpiresAt)
+  const result = await db
+    .updateTable('pds_oauth_requests')
+    .set((eb) => ({
+      did,
+      codeHash,
+      codeExpiresAt: toDate(codeExpiresAt),
+      // A claim needs the request alive too, so a consent near the end of the
+      // request's life still leaves the code its full lifetime.
+      expiresAt: sql<Date>`case when ${eb.ref('expiresAt')} < ${codeExpiry} then ${codeExpiry} else ${eb.ref('expiresAt')} end`
+    }))
+    .where('id', '=', id)
+    // A request is consented once; a second consent must not replace its code.
+    .where('did', 'is', null)
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
+}
+
+export const claimPdsOAuthRequest = async (
+  db: Db,
+  {
+    id,
+    codeHash,
+    clientId,
+    domain,
+    now
+  }: {
+    id: string
+    codeHash: string
+    clientId: string
+    domain: string
+    now: Date | number
+  }
+): Promise<PdsOAuthRequest | null> => {
+  const row = await db
+    .deleteFrom('pds_oauth_requests')
+    .where('id', '=', id)
+    .where('codeHash', '=', codeHash)
+    .where('clientId', '=', clientId)
+    .where('domain', '=', domain)
+    .where('expiresAt', '>', timestampValue(now))
+    .where('codeExpiresAt', '>', timestampValue(now))
+    .returningAll()
+    .executeTakeFirst()
+  return row ? toOAuthRequest(row) : null
+}
+
+export const deletePdsOAuthRequest = async (
+  db: Db,
+  { id }: { id: string }
+): Promise<boolean> => {
+  const result = await db
+    .deleteFrom('pds_oauth_requests')
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return Number(result.numDeletedRows) > 0
+}
+
+export const deleteExpiredPdsOAuthRequests = async (
+  db: Db,
+  { before }: { before: Date | number }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_oauth_requests')
+    .where('expiresAt', '<', timestampValue(before))
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
+export const createPdsOAuthSession = async (
+  db: Db,
+  params: CreatePdsOAuthSessionParams
+): Promise<PdsOAuthSession> => {
+  const now = new Date()
+  const row = await db
+    .insertInto('pds_oauth_sessions')
+    .values({
+      id: params.id,
+      did: params.did,
+      domain: params.domain,
+      clientId: params.clientId,
+      clientAuth: JSON.stringify(params.clientAuth),
+      scope: params.scope,
+      dpopJkt: params.dpopJkt,
+      refreshTokenHash: params.refreshTokenHash,
+      refreshExpiresAt: toDate(params.refreshExpiresAt),
+      expiresAt: toDate(params.expiresAt),
+      createdAt: now,
+      updatedAt: now
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow()
+  return toOAuthSession(row)
+}
+
+export const getPdsOAuthSession = async (
+  db: Db,
+  { id }: { id: string }
+): Promise<PdsOAuthSession | null> => {
+  const row = await db
+    .selectFrom('pds_oauth_sessions')
+    .selectAll()
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return row ? toOAuthSession(row) : null
+}
+
+export const getPdsOAuthSessionByRefreshTokenHash = async (
+  db: Db,
+  { refreshTokenHash }: { refreshTokenHash: string }
+): Promise<PdsOAuthSession | null> => {
+  const row = await db
+    .selectFrom('pds_oauth_sessions')
+    .selectAll()
+    .where('refreshTokenHash', '=', refreshTokenHash)
+    .executeTakeFirst()
+  return row ? toOAuthSession(row) : null
+}
+
+export const rotatePdsOAuthSession = async (
+  db: Db,
+  {
+    id,
+    expectedRefreshTokenHash,
+    nextRefreshTokenHash,
+    refreshExpiresAt,
+    lastUsedAt
+  }: RotatePdsOAuthSessionParams
+): Promise<boolean> => {
+  const now = new Date()
+  const result = await db
+    .updateTable('pds_oauth_sessions')
+    .set({
+      refreshTokenHash: nextRefreshTokenHash,
+      refreshExpiresAt: toDate(refreshExpiresAt),
+      updatedAt: now,
+      lastUsedAt: toDate(lastUsedAt)
+    })
+    .where('id', '=', id)
+    .where('refreshTokenHash', '=', expectedRefreshTokenHash)
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
+}
+
+export const deletePdsOAuthSession = async (
+  db: Db,
+  { id }: { id: string }
+): Promise<boolean> => {
+  const result = await db
+    .deleteFrom('pds_oauth_sessions')
+    .where('id', '=', id)
+    .executeTakeFirst()
+  return Number(result.numDeletedRows) > 0
+}
+
+export const deleteExpiredPdsOAuthSessions = async (
+  db: Db,
+  { before }: { before: Date | number }
+): Promise<number> => {
+  const cutoff = timestampValue(before)
+  // A session whose refresh token lapsed can never get another access token.
+  const result = await db
+    .deleteFrom('pds_oauth_sessions')
+    .where((eb) =>
+      eb.or([eb('expiresAt', '<', cutoff), eb('refreshExpiresAt', '<', cutoff)])
+    )
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
+export const getPdsOAuthAuthorizedClient = async (
+  db: Db,
+  { did, clientId }: { did: string; clientId: string }
+): Promise<PdsOAuthAuthorizedClient | null> => {
+  const row = await db
+    .selectFrom('pds_oauth_authorized_clients')
+    .selectAll()
+    .where('did', '=', did)
+    .where('clientId', '=', clientId)
+    .executeTakeFirst()
+  return row
+    ? {
+        did: row.did,
+        clientId: row.clientId,
+        scope: row.scope,
+        createdAt: getCompatibleTime(row.createdAt),
+        updatedAt: getCompatibleTime(row.updatedAt)
+      }
+    : null
+}
+
+export const upsertPdsOAuthAuthorizedClient = async (
+  db: Db,
+  { did, clientId, scope }: { did: string; clientId: string; scope: string }
+): Promise<void> => {
+  const now = new Date()
+  await db
+    .insertInto('pds_oauth_authorized_clients')
+    .values({ did, clientId, scope, createdAt: now, updatedAt: now })
+    .onConflict((oc) =>
+      oc.columns(['did', 'clientId']).doUpdateSet({ scope, updatedAt: now })
+    )
+    .execute()
 }
 
 export const pdsQueries = {
@@ -2267,5 +2563,19 @@ export const pdsQueries = {
   getPdsReplacedRefreshToken,
   deletePdsSession,
   deletePdsSessionsByAppPassword,
-  deleteExpiredPdsSessions
+  deleteExpiredPdsSessions,
+  createPdsOAuthRequest,
+  getPdsOAuthRequest,
+  authorizePdsOAuthRequest,
+  claimPdsOAuthRequest,
+  deletePdsOAuthRequest,
+  deleteExpiredPdsOAuthRequests,
+  createPdsOAuthSession,
+  getPdsOAuthSession,
+  getPdsOAuthSessionByRefreshTokenHash,
+  rotatePdsOAuthSession,
+  deletePdsOAuthSession,
+  deleteExpiredPdsOAuthSessions,
+  getPdsOAuthAuthorizedClient,
+  upsertPdsOAuthAuthorizedClient
 }
