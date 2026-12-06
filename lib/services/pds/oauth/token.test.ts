@@ -426,6 +426,27 @@ describe('handlePdsOAuthToken', () => {
     expect(second.access_token).not.toBe(first.access_token)
   })
 
+  it('answers a database failure during a refresh with the error and keeps the refresh token', async () => {
+    const { key, code } = await startFlow()
+    const first = await exchange({ key, code })
+    const spy = vi
+      .spyOn(database, 'getPdsRepo')
+      .mockRejectedValueOnce(new Error('database unavailable'))
+    try {
+      const failure = await refresh({
+        key,
+        refreshToken: first.refresh_token
+      }).catch((error) => error)
+      expect(failure).toBeInstanceOf(Error)
+      expect(failure.message).toBe('database unavailable')
+      expect(failure).not.toHaveProperty('error')
+    } finally {
+      spy.mockRestore()
+    }
+    const second = await refresh({ key, refreshToken: first.refresh_token })
+    expect(second.refresh_token).not.toBe(first.refresh_token)
+  })
+
   it('ends the session when a rotated refresh token is reused', async () => {
     const { key, requestId, code } = await startFlow()
     const first = await exchange({ key, code })

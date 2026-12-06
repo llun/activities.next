@@ -905,9 +905,11 @@ const isHostedRepo = async (
   }
 }
 
-// Any refused token on a repo read is one answer, so the read says nothing
-// about which repos are hosted here. An expired token keeps ExpiredToken,
-// which apps refresh on, and missing session keys stay the server's 500.
+// Any refused Bearer token on a repo read is one answer, so the read says
+// nothing about which repos are hosted here. An expired token keeps
+// ExpiredToken, which apps refresh on, missing session keys stay the server's
+// 500, and a DPoP failure keeps its own answer (nonce retry, insufficient
+// scope), which is decided before any repo lookup.
 const repoReadAuthFailure = (error: unknown, isHead: boolean): Response =>
   error instanceof PdsExpiredTokenError ||
   error instanceof PdsSessionKeysMissingError ||
