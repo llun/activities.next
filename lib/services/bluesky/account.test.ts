@@ -893,6 +893,38 @@ describe('Bluesky account service', () => {
       expect(await database.getBlueskySession({ did: DID })).toBeNull()
     })
 
+    it('keeps the new grant when signing in again cannot save the link', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      // What the callback wrote over the link's session.
+      await database.setBlueskySession({ did: DID, session: 'new' })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(storedOAuthSession('old-refresh') as never)
+        .mockResolvedValue(storedOAuthSession('new-refresh') as never)
+      resolve.mockRejectedValueOnce(new Error('plc.directory timed out'))
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('failed')
+      // The library already revoked the old grant: the new one is the link's.
+      expect(await database.getBlueskySession({ did: DID })).toBe('new')
+      expect(request).not.toHaveBeenCalled()
+    })
+
     it('reports a failed exchange', async () => {
       vi.mocked(getBlueskyOAuthClient).mockReturnValue(
         Promise.resolve({

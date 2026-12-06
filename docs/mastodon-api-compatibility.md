@@ -1300,11 +1300,11 @@ sharing. The code is in `lib/services/bluesky/`:
   (`private_key_jwt`, DPoP, PAR) through `@atproto/oauth-client-node`. Sign-in
   asks only for what this server uses (`BLUESKY_OAUTH_SCOPE` in `client.ts`):
   `atproto`, `repo:` create and delete on the record collections it writes,
-  `blob:` for the image types it uploads, and `rpc:` for the `app.bsky` reads
-  it makes, each scoped to Bluesky's AppView
-  (`aud=did:web:api.bsky.app%23bsky_appview`). A call outside that set fails
-  for a narrow link, so a new call means a new scope. Each served domain has
-  two client documents: the scoped one
+  `blob:` for the image types it uploads, and `rpc:` for the `app.bsky`
+  methods it calls (reads, plus marking notifications seen), each scoped to
+  Bluesky's AppView (`aud=did:web:api.bsky.app%23bsky_appview`). A call
+  outside that set fails for a narrow link, so a new call means a new scope.
+  Each served domain has two client documents: the scoped one
   (`GET /api/v1/bluesky/client-metadata-scoped.json`) lists only that set and
   starts new sign-ins; the legacy one
   (`GET /api/v1/bluesky/client-metadata.json`) lists only
@@ -1320,7 +1320,10 @@ sharing. The code is in `lib/services/bluesky/`:
   if it was signing in again to a linked account, the link keeps its earlier
   session when that is still alive (an app password, or a grant through the
   other client document), and otherwise shows as ended until the next sign-in
-  (an OAuth client revokes its own earlier grant as the new one arrives).
+  (an OAuth client revokes its own earlier grant as the new one arrives). A
+  sign-in again to the same account that passes both checks but then fails
+  on this server (a DID directory timeout, say) keeps the new grant for the
+  same reason.
   An OAuth link whose grant is full access shows a note in Settings with a
   Sign in again button that starts the same sign-in; it narrows the grant
   where the PDS offers the granular scopes.

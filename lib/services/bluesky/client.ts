@@ -26,7 +26,8 @@ const BLUESKY_REPO_COLLECTIONS = [
 ]
 // The image types a post or profile uploads.
 const BLUESKY_BLOB_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-// The app.bsky reads this server makes, all through Bluesky's AppView.
+// The app.bsky methods this server calls (reads, plus marking notifications
+// seen), all through Bluesky's AppView.
 const BLUESKY_APPVIEW_RPC = [
   'app.bsky.actor.getPreferences',
   'app.bsky.actor.getProfile',
