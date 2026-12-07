@@ -208,8 +208,10 @@ sends ids back exactly as it received them — re-encoding is not merely
 redundant, it is destructive: `urlToId` reads a bare UUIDv7 as a URL host and
 returns it with a trailing colon, which neither resolution boundary can decode.
 The one transformation left is `toIdPathSegment` (`lib/utils/urlToId.ts`), used
-for an id interpolated into a URL **path** segment; it encodes only a raw
-ActivityPub URI, whose slashes would otherwise split the route.
+for an id interpolated into a URL **path** segment; it encodes a raw
+ActivityPub URI, whose slashes would otherwise split the route, and
+percent-escapes a colon id holding `?`, `#` or `%`, since a route decodes its
+param once.
 
 `publicId` is only ever minted on insert — there is no lazy mint — so rows a
 pre-publicId build wrote while the column was rolling out were filled in by a
