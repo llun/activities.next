@@ -46,9 +46,6 @@ export type UpsertBlueskyPostParams = {
   // under another cid is rewritten in place from these values when this is
   // newer than the stored version; a view without it never rewrites one.
   editedAt?: number
-  // Who may read it, as recipients; the public collection when absent. A reply
-  // still being written to Bluesky is addressed to its local author only.
-  addressedTo?: string[]
   // A hosted post already stored under another cid is rewritten in place from
   // these values, only when `cid` is the record a repo hosted here holds now.
   // A post not stored yet is stored as without it.
@@ -96,40 +93,6 @@ export type BlueskyCrosspost = {
   updatedAt: number
 }
 
-export type BlueskyReplyWriteState = 'pending' | 'posting' | 'posted' | 'failed'
-
-// A reply stored here and written to the author's PDS by a queue job
-// (replyWrites.ts).
-export type BlueskyReplyWrite = {
-  statusId: string
-  actorId: string
-  did: string
-  uri: string
-  parentStatusId: string
-  // The app.bsky.feed.post record to write, as JSON.
-  record: string
-  // The reply as typed.
-  text: string
-  state: BlueskyReplyWriteState
-  cid: string | null
-  error: string | null
-  createdAt: number
-  updatedAt: number
-}
-
-export type CreatePendingBlueskyReplyParams = {
-  // The stored copy, with an empty cid until the PDS accepts it, addressed to
-  // `write.actorId` only until then.
-  post: Omit<UpsertBlueskyPostParams, 'addressedTo'>
-  write: {
-    actorId: string
-    parentStatusId: string
-    record: string
-    text: string
-  }
-  idempotency?: { actorId: string; key: string; contentHash: string }
-}
-
 // A fediverse post and its Bluesky copy (nativeCopies.ts). `blueskyStatusId`
 // is null while the copy is not stored here yet.
 export type BlueskyPostPair = {
@@ -139,43 +102,6 @@ export type BlueskyPostPair = {
 }
 
 export interface BlueskyDatabase {
-  /**
-   * Stores a reply to a Bluesky post and its pending write in one transaction
-   * (and the Idempotency-Key, when given). Null when its uri is taken.
-   */
-  createPendingBlueskyReply(
-    params: CreatePendingBlueskyReplyParams
-  ): Promise<string | null>
-  getBlueskyReplyWrite(params: {
-    statusId: string
-  }): Promise<BlueskyReplyWrite | null>
-  /** Claims a pending (or stale posting) write; the attempt id, or null. */
-  beginBlueskyReplyWriteAttempt(params: {
-    statusId: string
-  }): Promise<string | null>
-  releaseBlueskyReplyWriteAttempt(params: {
-    statusId: string
-    attemptId: string
-  }): Promise<boolean>
-  /** Records the accepted record's cid on the write and the stored copy. */
-  markBlueskyReplyWritePosted(params: {
-    statusId: string
-    attemptId: string
-    cid: string
-  }): Promise<boolean>
-  /** Marks the write failed and removes its stored reply. */
-  failBlueskyReplyWrite(params: {
-    statusId: string
-    error: string
-    attemptId: string
-  }): Promise<boolean>
-  getStaleBlueskyReplyWrites(params: {
-    updatedBefore: number
-    limit?: number
-  }): Promise<BlueskyReplyWrite[]>
-  touchBlueskyReplyWrite(params: { statusId: string }): Promise<void>
-  deleteBlueskyReplyWrite(params: { statusId: string }): Promise<void>
-  pruneBlueskyReplyWrites(params: { olderThan: number }): Promise<number>
   /**
    * Creates or refreshes the actor row of a Bluesky account and returns its
    * id, or null when a non-Bluesky row already holds that id. Writes nothing

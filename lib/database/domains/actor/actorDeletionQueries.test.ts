@@ -1385,12 +1385,10 @@ describe('statements', () => {
     return [
       'begin',
       'select actors by id',
-      // The stored Bluesky copies of its hosted repos, cross-posts and
-      // replies still being written (none).
+      // The stored Bluesky copies of its hosted repos and cross-posts (none).
       'select bluesky_profile_merges by apActorId',
       'select pds_repos by actorId',
       'select bluesky_crossposts by bluesky_crossposts',
-      'select bluesky_reply_writes by actorId',
       'select statuses by actorId',
       'select recipients by statusId',
       'select statuses by id',
@@ -1474,7 +1472,6 @@ describe('statements', () => {
       'delete bluesky_follows by targetActorId',
       'delete bluesky_interactions by actorId',
       'delete bluesky_crossposts by actorId',
-      'delete bluesky_reply_writes by actorId',
       // PDS rows are purged only when the actor owns a PDS repo.
       'select pds_repos by actorId',
       'delete bluesky_profile_merges by blueskyActorId',

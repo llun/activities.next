@@ -64,9 +64,6 @@ const withInteractionLock = <T>(
     fn
   )
 
-export const BLUESKY_POST_PENDING_MESSAGE =
-  'This reply is still being posted to Bluesky. Try again in a moment.'
-
 const requireBlueskyPostRecord = async (
   database: Database,
   statusId: string
@@ -83,8 +80,6 @@ const requireBlueskyPostRecord = async (
   ) {
     throw new BlueskyActionError('Record not found', 404)
   }
-  // A reply still queued for Bluesky has no cid to point a like or repost at.
-  if (!record.cid) throw new BlueskyActionError(BLUESKY_POST_PENDING_MESSAGE)
   return record
 }
 

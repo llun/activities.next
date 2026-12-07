@@ -27,8 +27,7 @@ export const createNotificationWithPolicy = async (
   // Blocks (either direction) and a mute with notifications on suppress every
   // notification from that account, whichever path raised it — reply/mention
   // fan-out, follows, quotes. Self-addressed notifications
-  // (activity_import, gear_service_due, bluesky_reply_failed, a poll's own
-  // author) are exempt.
+  // (activity_import, gear_service_due, a poll's own author) are exempt.
   if (
     params.sourceActorId !== params.actorId &&
     !(await shouldCreateNotification(

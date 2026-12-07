@@ -27,15 +27,6 @@ export const blueskyActorId = (did: string) => `${BLUESKY_PROFILE_PREFIX}${did}`
 export const blueskyPostId = (did: string, rkey: string) =>
   `${BLUESKY_PROFILE_PREFIX}${did}/post/${rkey}`
 
-// The at:// uri of the post a blueskyPostId names, or null for any other id.
-export const blueskyPostUriFromId = (statusId: string): string | null => {
-  if (!statusId.startsWith(BLUESKY_PROFILE_PREFIX)) return null
-  const match = /^([^/?#]+)\/post\/([^/?#]+)$/.exec(
-    statusId.slice(BLUESKY_PROFILE_PREFIX.length)
-  )
-  return match ? `at://${match[1]}/app.bsky.feed.post/${match[2]}` : null
-}
-
 // at://<did>/<collection>/<rkey>; an authority that is a handle is refused,
 // since the stored ids are keyed on the DID.
 export const parseAtUri = (

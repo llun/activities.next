@@ -313,22 +313,6 @@ CREATE TABLE public.bluesky_records (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
-CREATE TABLE public.bluesky_reply_writes (
-    "statusId" character varying(255) NOT NULL,
-    "actorId" character varying(255) NOT NULL,
-    did character varying(255) NOT NULL,
-    uri character varying(512) NOT NULL,
-    "parentStatusId" character varying(255) NOT NULL,
-    record text NOT NULL,
-    text text NOT NULL,
-    state character varying(16) NOT NULL,
-    "attemptId" character varying(64),
-    cid character varying(255),
-    error text,
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
 CREATE TABLE public.bluesky_sessions (
     did character varying(255) NOT NULL,
     session text NOT NULL,
@@ -2062,12 +2046,6 @@ ALTER TABLE ONLY public.bluesky_records
 ALTER TABLE ONLY public.bluesky_records
     ADD CONSTRAINT bluesky_records_uri_key UNIQUE (uri);
 
-ALTER TABLE ONLY public.bluesky_reply_writes
-    ADD CONSTRAINT bluesky_reply_writes_pkey PRIMARY KEY ("statusId");
-
-ALTER TABLE ONLY public.bluesky_reply_writes
-    ADD CONSTRAINT bluesky_reply_writes_uri_key UNIQUE (uri);
-
 ALTER TABLE ONLY public.bluesky_sessions
     ADD CONSTRAINT bluesky_sessions_pkey PRIMARY KEY (did);
 
@@ -2620,10 +2598,6 @@ CREATE INDEX bluesky_follows_target_idx ON public.bluesky_follows USING btree ("
 CREATE INDEX bluesky_interactions_status_idx ON public.bluesky_interactions USING btree ("statusId");
 
 CREATE INDEX bluesky_oauth_states_expires_at_idx ON public.bluesky_oauth_states USING btree ("expiresAt");
-
-CREATE INDEX bluesky_reply_writes_actor_idx ON public.bluesky_reply_writes USING btree ("actorId");
-
-CREATE INDEX bluesky_reply_writes_state_updated_idx ON public.bluesky_reply_writes USING btree (state, "updatedAt");
 
 CREATE INDEX bookmark_folders_actor_created ON public.bookmark_folders USING btree ("actorId", "createdAt");
 

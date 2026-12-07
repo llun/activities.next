@@ -36,8 +36,7 @@ const NOTIFICATION_TYPE_TO_ALERT: Partial<
   quoted_update: 'quoted_update',
   emoji_reaction: 'pleroma:emoji_reaction',
   activity_import: 'status',
-  gear_service_due: 'status',
-  bluesky_reply_failed: 'status'
+  gear_service_due: 'status'
 }
 
 let vapidInitialized = false
@@ -140,11 +139,6 @@ const getNotificationContent = (
       return {
         title: 'Gear service due',
         body: 'A piece of your gear has passed its service distance'
-      }
-    case 'bluesky_reply_failed':
-      return {
-        title: 'Reply not posted to Bluesky',
-        body: 'Your reply could not be posted to Bluesky. Open Notifications on the web to copy its text.'
       }
     default:
       return {

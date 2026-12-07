@@ -5,7 +5,6 @@ import {
   blueskyImagesFromEmbed,
   blueskyPostId,
   blueskyPostToHtml,
-  blueskyPostUriFromId,
   isBlueskyId,
   isBlueskyPostSensitive,
   parseAtUri,
@@ -33,15 +32,6 @@ describe('Bluesky ids', () => {
     )
     expect(isBlueskyId(blueskyPostId(DID, '3kxyz'))).toBe(true)
     expect(isBlueskyId('https://example.com/profile/x')).toBe(false)
-  })
-
-  it('reads the at:// uri back from a post id, and only from a post id', () => {
-    expect(blueskyPostUriFromId(blueskyPostId(DID, '3kxyz'))).toBe(
-      `at://${DID}/app.bsky.feed.post/3kxyz`
-    )
-    expect(blueskyPostUriFromId(blueskyActorId(DID))).toBeNull()
-    expect(blueskyPostUriFromId(`${blueskyActorId(DID)}/post/a/b`)).toBeNull()
-    expect(blueskyPostUriFromId('https://example.com/users/a')).toBeNull()
   })
 
   it('parses at:// URIs keyed on a DID', () => {

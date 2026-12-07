@@ -14,7 +14,6 @@ const EmailNotificationSettingsRequest = z.object({
   emoji_reaction: z.boolean().optional(),
   activity_import: z.boolean().optional(),
   gear_service_due: z.boolean().optional(),
-  bluesky_reply_failed: z.boolean().optional(),
   actorId: z.string().optional()
 })
 

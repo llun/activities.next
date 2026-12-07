@@ -48,8 +48,7 @@ export const MIGRATION_NAMES = [
   '20261201222837_pds_session_refresh_tokens',
   '20261203182229_add_pds_backlinks',
   '20261205085540_add_status_bluesky_labels',
-  '20261206120000_add_pds_oauth',
-  '20261207200000_add_bluesky_reply_writes'
+  '20261206120000_add_pds_oauth'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]

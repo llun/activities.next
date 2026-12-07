@@ -4,7 +4,6 @@ import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expir
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import { runActorDeletionSweepSteps } from '@/lib/services/actors/actorDeletion'
-import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import { getQueue } from '@/lib/services/queue'
 import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
 import { logger } from '@/lib/utils/logger'
@@ -18,9 +17,6 @@ vi.mock('@/lib/services/accountArchive/reaper', () => ({
 }))
 vi.mock('@/lib/services/accountImport/reaper', () => ({
   sweepStuckAccountImports: vi.fn()
-}))
-vi.mock('@/lib/services/bluesky/replyWrite', () => ({
-  sweepBlueskyReplyWrites: vi.fn()
 }))
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 vi.mock('@/lib/services/queue/retention', () => ({
@@ -48,13 +44,6 @@ describe('runActorDeletionSweepSteps', () => {
     vi.mocked(sweepStuckAccountArchives).mockResolvedValue(0)
     vi.mocked(sweepStuckAccountImports).mockResolvedValue(0)
     vi.mocked(purgeExpiredQueueJobs).mockResolvedValue(undefined)
-    vi.mocked(sweepBlueskyReplyWrites).mockResolvedValue(undefined)
-  })
-
-  it('runs the Bluesky reply write sweep on every pass', async () => {
-    await runActorDeletionSweepSteps(database)
-
-    expect(sweepBlueskyReplyWrites).toHaveBeenCalledWith(database)
   })
 
   it('runs the queue retention on every pass', async () => {
@@ -65,15 +54,11 @@ describe('runActorDeletionSweepSteps', () => {
 
   it('still runs the later steps when one step fails', async () => {
     vi.mocked(sweepStuckAccountImports).mockRejectedValue(new Error('boom'))
-    vi.mocked(sweepBlueskyReplyWrites).mockRejectedValue(new Error('down'))
 
     await runActorDeletionSweepSteps(database)
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'Stuck account import sweep failed' })
-    )
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Bluesky reply write sweep failed' })
     )
     expect(purgeExpiredQueueJobs).toHaveBeenCalledWith(database)
   })

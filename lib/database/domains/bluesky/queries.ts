@@ -455,7 +455,6 @@ export const upsertBlueskyPost = async (
     sensitive = false,
     labels,
     editedAt,
-    addressedTo,
     refresh = false
   }: UpsertBlueskyPostParams
 ): Promise<{ statusId: string; created: boolean } | null> => {
@@ -509,7 +508,7 @@ export const upsertBlueskyPost = async (
         url: statusId,
         actorId,
         text,
-        to: addressedTo ?? [ACTIVITY_STREAM_PUBLIC],
+        to: [ACTIVITY_STREAM_PUBLIC],
         cc: [],
         reply: replyToStatusId ?? '',
         createdAt,
