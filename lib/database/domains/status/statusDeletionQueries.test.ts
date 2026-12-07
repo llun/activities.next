@@ -1549,7 +1549,6 @@ describe('statements', () => {
     'delete recipients',
     'delete likes',
     'delete bluesky_interactions',
-    'delete bluesky_reply_writes',
     'delete bluesky_crossposts',
     'delete status_reactions',
     'delete tags',

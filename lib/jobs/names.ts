@@ -60,7 +60,6 @@ export const RENAME_STATUS_URLS_JOB_NAME = 'RenameStatusUrlsJob'
 export const EMBED_SEARCH_DOCUMENTS_JOB_NAME = 'EmbedSearchDocumentsJob'
 export const SYNC_BLUESKY_HOME_JOB_NAME = 'SyncBlueskyHomeJob'
 export const CROSSPOST_BLUESKY_JOB_NAME = 'CrosspostBlueskyJob'
-export const POST_BLUESKY_REPLY_JOB_NAME = 'PostBlueskyReplyJob'
 export const DELETE_BLUESKY_CROSSPOST_JOB_NAME = 'DeleteBlueskyCrosspostJob'
 export const SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME =
   'SyncHostedBlueskyProfileJob'

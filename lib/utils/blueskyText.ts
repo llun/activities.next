@@ -10,9 +10,6 @@ export const BLUESKY_TOO_LONG_MESSAGE =
 export const BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE =
   'Your reply is on Bluesky. It will show here after the next sync.'
 
-export const BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE =
-  'Your reply is saved and is being posted to Bluesky. Refresh to see it.'
-
 export const BLUESKY_REPLY_DISABLED_MESSAGE =
   'Bluesky does not let you reply to this post.'
 
@@ -111,10 +108,3 @@ export const isOverBlueskyLimit = (
     countBlueskyGraphemes(full) > BLUESKY_MAX_GRAPHEMES
   )
 }
-
-// A Bluesky reply failure that means the reply was kept (saved here, or
-// already on Bluesky): the composer locks the draft instead of resending it.
-export const BLUESKY_REPLY_LOCKING_MESSAGES: readonly string[] = [
-  BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
-  BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE
-]

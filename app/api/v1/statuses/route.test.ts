@@ -13,10 +13,7 @@ import {
 } from '@/lib/database/testing/idempotencyTestHelpers'
 import type { Database } from '@/lib/database/types'
 import { CounterKey } from '@/lib/database/utils/counter'
-import {
-  POST_BLUESKY_REPLY_JOB_NAME,
-  SEND_NOTE_JOB_NAME
-} from '@/lib/jobs/names'
+import { SEND_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import {
   type BlueskyAgent,
   BlueskyRequestError,
@@ -63,7 +60,6 @@ import {
   StatusType
 } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
-import { BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE } from '@/lib/utils/blueskyText'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { getNoteFromStatus } from '@/lib/utils/getNoteFromStatus'
@@ -435,20 +431,6 @@ describe('POST /api/v1/statuses', () => {
   })
 
   describe('a Bluesky post as the target', () => {
-    const postWithKey = (body: Record<string, unknown>, idempKey: string) =>
-      POST(
-        new NextRequest('https://llun.test/api/v1/statuses', {
-          method: 'POST',
-          body: JSON.stringify(body),
-          headers: {
-            'Content-Type': 'application/json',
-            Origin: 'https://llun.test',
-            'Idempotency-Key': idempKey
-          }
-        }),
-        { params: Promise.resolve({}) }
-      )
-
     it.each([
       {
         description: 'a scheduled reply',
@@ -481,7 +463,7 @@ describe('POST /api/v1/statuses', () => {
       )
     })
 
-    it('stores a reply to a Bluesky post at once, returns it and queues its Bluesky write without ActivityPub delivery', async () => {
+    it('posts an immediate reply to a Bluesky post and returns the serialized Mastodon status without enqueueing ActivityPub delivery', async () => {
       const { statusId: parentId } = await storeBlueskyPost(database, 'replyok')
       const parentRecord = await database.getBlueskyRecordByStatusId({
         statusId: parentId
@@ -489,10 +471,9 @@ describe('POST /api/v1/statuses', () => {
       if (!parentRecord) throw new Error('Expected parent bluesky record')
       const { uri: parentUri, cid: parentCid } = parentRecord
       const ownDid = `did:plc:${'r'.repeat(24)}`
-      await database.upsertBlueskyActor({
-        did: ownDid,
-        handle: 'routeuser.bsky.social'
-      })
+      const replyRkey = '3kroutereply'
+      const replyUri = `at://${ownDid}/app.bsky.feed.post/${replyRkey}`
+      const replyCid = `bafyrei${'r'.repeat(52)}`
       await database.saveBlueskyAccount({
         actorId: ACTOR1_ID,
         did: ownDid,
@@ -501,7 +482,7 @@ describe('POST /api/v1/statuses', () => {
         authType: 'app_password',
         domainHandle: false
       })
-      const post = vi.fn()
+      const post = vi.fn().mockResolvedValue({ uri: replyUri, cid: replyCid })
       vi.mocked(getBlueskyAgent).mockResolvedValueOnce({
         did: ownDid,
         pdsUrl: 'https://pds.example.net/',
@@ -509,18 +490,35 @@ describe('POST /api/v1/statuses', () => {
         post
       } as unknown as BlueskyAgent)
       const parentDid = parentUri.slice('at://'.length).split('/')[0]
-      vi.mocked(getPublicPosts).mockResolvedValueOnce([
-        {
-          uri: parentUri,
-          cid: parentCid,
-          author: { did: parentDid, handle: 'parent.bsky.social' },
-          record: {
-            $type: 'app.bsky.feed.post',
-            text: 'Parent',
-            createdAt: '2026-11-24T07:00:00.000Z'
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          {
+            uri: parentUri,
+            cid: parentCid,
+            author: { did: parentDid, handle: 'parent.bsky.social' },
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'Parent',
+              createdAt: '2026-11-24T07:00:00.000Z'
+            }
           }
-        }
-      ])
+        ])
+        .mockResolvedValueOnce([
+          {
+            uri: replyUri,
+            cid: replyCid,
+            author: { did: ownDid, handle: 'routeuser.bsky.social' },
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'Hello from route',
+              reply: {
+                root: { uri: parentUri, cid: parentCid },
+                parent: { uri: parentUri, cid: parentCid }
+              },
+              createdAt: '2026-11-24T07:01:00.000Z'
+            }
+          }
+        ])
 
       const response = await postStatus({
         status: 'Hello from route',
@@ -530,20 +528,11 @@ describe('POST /api/v1/statuses', () => {
 
       expect(response.status).toBe(200)
       const data = await response.json()
-      expect(data.uri.startsWith(blueskyPostId(ownDid, ''))).toBe(true)
+      const expectedId = blueskyPostId(ownDid, replyRkey)
+      expect(data.uri).toBe(expectedId)
       expect(data.content).toContain('Hello from route')
       expect(data.account.url).toBe(blueskyActorId(ownDid))
-      // Not on Bluesky yet: the job writes it.
-      expect(post).not.toHaveBeenCalled()
-      const write = await database.getBlueskyReplyWrite({ statusId: data.uri })
-      expect(write).toMatchObject({ state: 'pending', actorId: ACTOR1_ID })
-      expect(getQueue().publish).toHaveBeenCalledTimes(1)
-      expect(getQueue().publish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: POST_BLUESKY_REPLY_JOB_NAME,
-          data: { statusId: data.uri }
-        })
-      )
+      expect(getQueue().publish).not.toHaveBeenCalled()
       await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
     })
 
@@ -601,7 +590,7 @@ describe('POST /api/v1/statuses', () => {
       })
     })
 
-    it('answers 503 when a legacy key names a reply not stored, or the saved reply cannot be read back', async () => {
+    it('answers 503 with posted-not-stored message when the Bluesky reply reached Bluesky but was not stored locally yet', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,
         'replylag'
@@ -617,7 +606,7 @@ describe('POST /api/v1/statuses', () => {
         error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
       })
 
-      // Saved, but the stored reply could not be read back for the answer.
+      // Also when serialization fails after replyToBlueskyPost succeeded.
       vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({
         stored: true,
         statusId: 'https://bsky.app/profile/did:plc:missing/post/3kmissing'
@@ -628,41 +617,8 @@ describe('POST /api/v1/statuses', () => {
       })
       expect(loadFailRes.status).toBe(503)
       await expect(loadFailRes.json()).resolves.toEqual({
-        error: BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE
+        error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
       })
-    })
-
-    it('answers 422 with the reason when Bluesky refused the reply before the answer was read back', async () => {
-      const { statusId: parentId } = await storeBlueskyPost(
-        database,
-        'replyinline'
-      )
-      const statusId = 'https://bsky.app/profile/did:plc:refused/post/3krefused'
-      // With no queue configured the write ran inline and was refused, so the
-      // stored reply is already gone and its write row says why.
-      vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({
-        stored: true,
-        statusId
-      })
-      const getWrite = vi
-        .spyOn(database, 'getBlueskyReplyWrite')
-        .mockResolvedValueOnce({
-          statusId,
-          state: 'failed',
-          error: 'Bluesky did not accept the reply. Too long'
-        } as Awaited<ReturnType<typeof database.getBlueskyReplyWrite>>)
-
-      const res = await postStatus({
-        status: 'Refused inline',
-        in_reply_to_id: parentId
-      })
-
-      expect(getWrite).toHaveBeenCalledWith({ statusId })
-      expect(res.status).toBe(422)
-      await expect(res.json()).resolves.toEqual({
-        error: 'Bluesky did not accept the reply. Too long'
-      })
-      getWrite.mockRestore()
     })
 
     it('refuses quoted_status_id in a Bluesky reply with 422', async () => {
@@ -725,7 +681,7 @@ describe('POST /api/v1/statuses', () => {
       expect(replyToBlueskyPost).not.toHaveBeenCalled()
     })
 
-    it('replays a Bluesky reply with the same Idempotency-Key without storing or queueing it again', async () => {
+    it('replays a Bluesky reply with the same Idempotency-Key without reposting or enqueueing ActivityPub delivery', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,
         'replyidemp'
@@ -736,11 +692,10 @@ describe('POST /api/v1/statuses', () => {
       if (!parentRecord) throw new Error('Expected parent bluesky record')
       const { uri: parentUri, cid: parentCid } = parentRecord
       const ownDid = `did:plc:${'i'.repeat(24)}`
+      const replyRkey = '3kidempreply'
+      const replyUri = `at://${ownDid}/app.bsky.feed.post/${replyRkey}`
+      const replyCid = `bafyrei${'i'.repeat(52)}`
       const key = 'bsky-reply-idemp-stored'
-      await database.upsertBlueskyActor({
-        did: ownDid,
-        handle: 'idempuser.bsky.social'
-      })
       await database.saveBlueskyAccount({
         actorId: ACTOR1_ID,
         did: ownDid,
@@ -749,7 +704,7 @@ describe('POST /api/v1/statuses', () => {
         authType: 'app_password',
         domainHandle: false
       })
-      const post = vi.fn()
+      const post = vi.fn().mockResolvedValue({ uri: replyUri, cid: replyCid })
       vi.mocked(getBlueskyAgent).mockResolvedValue({
         did: ownDid,
         pdsUrl: 'https://pds.example.net/',
@@ -757,18 +712,49 @@ describe('POST /api/v1/statuses', () => {
         post
       } as unknown as BlueskyAgent)
       const parentDid = parentUri.slice('at://'.length).split('/')[0]
-      vi.mocked(getPublicPosts).mockResolvedValueOnce([
-        {
-          uri: parentUri,
-          cid: parentCid,
-          author: { did: parentDid, handle: 'parent.bsky.social' },
-          record: {
-            $type: 'app.bsky.feed.post',
-            text: 'Parent',
-            createdAt: '2026-11-24T07:00:00.000Z'
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          {
+            uri: parentUri,
+            cid: parentCid,
+            author: { did: parentDid, handle: 'parent.bsky.social' },
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'Parent',
+              createdAt: '2026-11-24T07:00:00.000Z'
+            }
           }
-        }
-      ])
+        ])
+        .mockResolvedValueOnce([
+          {
+            uri: replyUri,
+            cid: replyCid,
+            author: { did: ownDid, handle: 'idempuser.bsky.social' },
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'Idempotent Bluesky reply',
+              reply: {
+                root: { uri: parentUri, cid: parentCid },
+                parent: { uri: parentUri, cid: parentCid }
+              },
+              createdAt: '2026-11-24T07:01:00.000Z'
+            }
+          }
+        ])
+
+      const postWithKey = (body: Record<string, unknown>, idempKey: string) =>
+        POST(
+          new NextRequest('https://llun.test/api/v1/statuses', {
+            method: 'POST',
+            body: JSON.stringify(body),
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://llun.test',
+              'Idempotency-Key': idempKey
+            }
+          }),
+          { params: Promise.resolve({}) }
+        )
 
       try {
         const body = {
@@ -779,16 +765,18 @@ describe('POST /api/v1/statuses', () => {
         const first = await postWithKey(body, key)
         expect(first.status).toBe(200)
         const firstData = await first.json()
-        expect(getQueue().publish).toHaveBeenCalledTimes(1)
+        const expectedId = blueskyPostId(ownDid, replyRkey)
+        expect(firstData.uri).toBe(expectedId)
+        expect(post).toHaveBeenCalledTimes(1)
 
-        // Retry with the same key returns the original status (200) without
-        // storing or queueing it again.
+        // Retry with the same key returns the original status (200) without reposting.
         const replay = await postWithKey(body, key)
         expect(replay.status).toBe(200)
         const replayData = await replay.json()
-        expect(replayData.uri).toBe(firstData.uri)
+        expect(replayData.uri).toBe(expectedId)
         expect(replayData.id).toBe(firstData.id)
-        expect(getQueue().publish).toHaveBeenCalledTimes(1)
+        expect(post).toHaveBeenCalledTimes(1)
+        expect(getQueue().publish).not.toHaveBeenCalled()
 
         // Retry with the same key and different content fails with 422.
         const conflict = await postWithKey(
@@ -796,6 +784,7 @@ describe('POST /api/v1/statuses', () => {
           key
         )
         expect(conflict.status).toBe(422)
+        expect(post).toHaveBeenCalledTimes(1)
 
         // Even if the Bluesky key were somehow in a non-complete state, replay
         // must never enqueue an ActivityPub send job.
@@ -807,91 +796,122 @@ describe('POST /api/v1/statuses', () => {
           .execute()
         const replayNonComplete = await postWithKey(body, key)
         expect(replayNonComplete.status).toBe(200)
-        expect(getQueue().publish).toHaveBeenCalledTimes(1)
-        expect(post).not.toHaveBeenCalled()
-
-        // Once Bluesky refused it, a retry answers why instead of a 503.
-        const attemptId = await database.beginBlueskyReplyWriteAttempt({
-          statusId: firstData.uri
-        })
-        if (!attemptId) throw new Error('Expected to claim the reply write')
-        await database.failBlueskyReplyWrite({
-          statusId: firstData.uri,
-          attemptId,
-          error: 'Bluesky did not accept the reply. Blocked.'
-        })
-        const afterRefusal = await postWithKey(body, key)
-        expect(afterRefusal.status).toBe(422)
-        await expect(afterRefusal.json()).resolves.toEqual({
-          error: 'Bluesky did not accept the reply. Blocked.'
-        })
-        expect(getQueue().publish).toHaveBeenCalledTimes(1)
+        expect(getQueue().publish).not.toHaveBeenCalled()
       } finally {
         vi.mocked(getBlueskyAgent).mockResolvedValue(null)
         await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
       }
     })
 
-    it('answers 503 posted-not-stored for a legacy key whose reply is not stored yet, then 200 once stored', async () => {
+    it('answers 503 posted-not-stored on retry when a Bluesky reply was not stored locally yet, then 200 once stored', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,
         'replyidemplag'
       )
+      const parentRecord = await database.getBlueskyRecordByStatusId({
+        statusId: parentId
+      })
+      if (!parentRecord) throw new Error('Expected parent bluesky record')
+      const { uri: parentUri, cid: parentCid } = parentRecord
       const ownDid = `did:plc:${'l'.repeat(24)}`
       const replyRkey = '3klagreply'
       const replyUri = `at://${ownDid}/app.bsky.feed.post/${replyRkey}`
       const replyCid = `bafyrei${'l'.repeat(52)}`
       const key = 'bsky-reply-idemp-lag'
-      // Recorded before replies were stored first: Bluesky took the reply,
-      // its copy here was never stored.
-      // No content hash, as older keys may have.
-      await db
-        .insertInto('idempotency_keys')
-        .values({
-          actorId: ACTOR1_ID,
-          key,
-          statusId: blueskyPostId(ownDid, replyRkey),
-          contentHash: null,
-          state: 'complete',
-          createdAt: new Date(),
-          stateChangedAt: new Date()
+      await database.saveBlueskyAccount({
+        actorId: ACTOR1_ID,
+        did: ownDid,
+        handle: 'laguser.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      const post = vi.fn().mockResolvedValue({ uri: replyUri, cid: replyCid })
+      vi.mocked(getBlueskyAgent).mockResolvedValue({
+        did: ownDid,
+        pdsUrl: 'https://pds.example.net/',
+        get: vi.fn(),
+        post
+      } as unknown as BlueskyAgent)
+      const parentDid = parentUri.slice('at://'.length).split('/')[0]
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          {
+            uri: parentUri,
+            cid: parentCid,
+            author: { did: parentDid, handle: 'parent.bsky.social' },
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'Parent',
+              createdAt: '2026-11-24T07:00:00.000Z'
+            }
+          }
+        ])
+        .mockResolvedValue([])
+
+      const postWithKey = (body: Record<string, unknown>, idempKey: string) =>
+        POST(
+          new NextRequest('https://llun.test/api/v1/statuses', {
+            method: 'POST',
+            body: JSON.stringify(body),
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://llun.test',
+              'Idempotency-Key': idempKey
+            }
+          }),
+          { params: Promise.resolve({}) }
+        )
+
+      try {
+        const body = {
+          status: 'Lagging idempotent reply',
+          in_reply_to_id: parentId,
+          visibility: 'public'
+        }
+        const first = await postWithKey(body, key)
+        expect(first.status).toBe(503)
+        await expect(first.json()).resolves.toEqual({
+          error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
         })
-        .execute()
+        expect(post).toHaveBeenCalledTimes(1)
 
-      const body = {
-        status: 'Lagging idempotent reply',
-        in_reply_to_id: parentId,
-        visibility: 'public'
+        // Retry before sync stores the copy returns 503 (not 410) and does not repost.
+        const retryBeforeSync = await postWithKey(body, key)
+        expect(retryBeforeSync.status).toBe(503)
+        await expect(retryBeforeSync.json()).resolves.toEqual({
+          error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
+        })
+        expect(post).toHaveBeenCalledTimes(1)
+
+        // Once sync stores the Bluesky reply locally, retrying with the same key returns 200.
+        const ownActorId = await database.upsertBlueskyActor({
+          did: ownDid,
+          handle: 'laguser.bsky.social'
+        })
+        if (!ownActorId) throw new Error('Expected own Bluesky actor')
+        await database.upsertBlueskyPost({
+          uri: replyUri,
+          cid: replyCid,
+          did: ownDid,
+          rkey: replyRkey,
+          actorId: ownActorId,
+          text: '<p>Lagging idempotent reply</p>',
+          createdAt: Date.now(),
+          replyToStatusId: parentId,
+          attachments: []
+        })
+
+        const retryAfterSync = await postWithKey(body, key)
+        expect(retryAfterSync.status).toBe(200)
+        const syncedData = await retryAfterSync.json()
+        expect(syncedData.uri).toBe(blueskyPostId(ownDid, replyRkey))
+        expect(post).toHaveBeenCalledTimes(1)
+        expect(getQueue().publish).not.toHaveBeenCalled()
+      } finally {
+        vi.mocked(getBlueskyAgent).mockResolvedValue(null)
+        await database.deleteBlueskyAccount({ actorId: ACTOR1_ID })
       }
-      const retryBeforeSync = await postWithKey(body, key)
-      expect(retryBeforeSync.status).toBe(503)
-      await expect(retryBeforeSync.json()).resolves.toEqual({
-        error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
-      })
-
-      // Once sync stores the Bluesky reply locally, retrying with the same key returns 200.
-      const ownActorId = await database.upsertBlueskyActor({
-        did: ownDid,
-        handle: 'laguser.bsky.social'
-      })
-      if (!ownActorId) throw new Error('Expected own Bluesky actor')
-      await database.upsertBlueskyPost({
-        uri: replyUri,
-        cid: replyCid,
-        did: ownDid,
-        rkey: replyRkey,
-        actorId: ownActorId,
-        text: '<p>Lagging idempotent reply</p>',
-        createdAt: Date.now(),
-        replyToStatusId: parentId,
-        attachments: []
-      })
-
-      const retryAfterSync = await postWithKey(body, key)
-      expect(retryAfterSync.status).toBe(200)
-      const syncedData = await retryAfterSync.json()
-      expect(syncedData.uri).toBe(blueskyPostId(ownDid, replyRkey))
-      expect(getQueue().publish).not.toHaveBeenCalled()
     })
   })
 

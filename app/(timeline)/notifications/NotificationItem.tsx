@@ -4,7 +4,6 @@ import { formatDistance } from 'date-fns/formatDistance'
 import Link from 'next/link'
 import { ReactNode, useEffect, useRef } from 'react'
 
-import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
 import {
   type FollowRequestInitialStatus,
@@ -19,7 +18,6 @@ import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 
 import { ActivityImportNotification } from './components/ActivityImportNotification'
-import { FailedBlueskyReplyNotification } from './components/FailedBlueskyReplyNotification'
 import { FollowNotification } from './components/FollowNotification'
 import { FollowRequestNotification } from './components/FollowRequestNotification'
 import { NotificationTypeBadge } from './components/NotificationTypeBadge'
@@ -37,8 +35,6 @@ interface Props {
     // For follow_request rows: the server-resolved state of the request, so an
     // already-handled request never renders stale Approve / Reject actions.
     followRequestStatus?: FollowRequestInitialStatus
-    // For bluesky_reply_failed rows: the reply's text and the reason.
-    failedBlueskyReply?: FailedBlueskyReply
   }
   host: string
   isRead: boolean
@@ -186,20 +182,6 @@ export const NotificationItem = ({
       line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
       statusPath = '/fitness/gear'
       overlayAccessible = true
-    } else if (cfg.kind === 'reply_failed') {
-      // Self-addressed like 'plain'; its status is the post the reply
-      // answered, which the row opens when it is still here.
-      line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
-      const withStatus = hasStatusActor(withAccount) ? withAccount : null
-      if (withStatus) {
-        statusPath = getNotificationStatusPath(withStatus.status)
-        overlayAccessible = true
-      }
-      body = (
-        <FailedBlueskyReplyNotification
-          reply={notification.failedBlueskyReply}
-        />
-      )
     } else {
       line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
       const withStatus = hasStatusActor(withAccount) ? withAccount : null
@@ -224,7 +206,7 @@ export const NotificationItem = ({
   // service" for a row whose visible text is just the verb. Its overlay is also
   // the row's only focusable element, so that label is all assistive tech gets.
   const overlayLabel =
-    cfg?.kind === 'plain' || cfg?.kind === 'reply_failed'
+    cfg?.kind === 'plain'
       ? cfg.verb
       : cfg && account
         ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`

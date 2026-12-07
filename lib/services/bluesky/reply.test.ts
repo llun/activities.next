@@ -1,9 +1,4 @@
-import crypto from 'node:crypto'
-
-import {
-  IdempotencyConflictError,
-  IdempotencyDeletedError
-} from '@/lib/database/domains/idempotency/types'
+import { IdempotencyConflictError } from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { BlueskyActionError } from '@/lib/services/bluesky/actionErrors'
@@ -25,13 +20,14 @@ import {
   BLUESKY_REPLY_RATE_LIMIT,
   BLUESKY_REPLY_RATE_LIMIT_MESSAGE,
   BlueskyReplyRateLimitError,
+  READBACK_DEADLINE_MS,
+  READBACK_RETRY_DELAYS_MS,
   deleteOwnBlueskyPost,
-  isDeletedBlueskyReply,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
-import { canActorReadStatus } from '@/lib/services/statusAccess'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
+import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -41,11 +37,6 @@ vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
 vi.mock('@/lib/services/bluesky/appview', () => ({
   getPublicPosts: vi.fn(),
   getPublicProfiles: vi.fn()
-}))
-
-const publish = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/services/queue', () => ({
-  getQueue: () => ({ publish })
 }))
 
 vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
@@ -70,11 +61,7 @@ const REPLY_URI = `at://${OWN_DID}/app.bsky.feed.post/${REPLY_RKEY}`
 const REPLY_CID = `bafyrei${'s'.repeat(52)}`
 
 const actor = { id: 'actor-replier', domain: 'social.example' } as Actor
-
-type PostReply = {
-  root: { uri: string; cid: string }
-  parent: { uri: string; cid: string }
-}
+const noWait = vi.fn().mockResolvedValue(undefined)
 
 const makePostView = ({
   uri,
@@ -90,7 +77,10 @@ const makePostView = ({
   did: string
   handle: string
   text: string
-  reply?: PostReply
+  reply?: {
+    root: { uri: string; cid: string }
+    parent: { uri: string; cid: string }
+  }
   facets?: unknown[]
 }) => ({
   uri,
@@ -116,41 +106,6 @@ describe('Bluesky reply & delete service', () => {
   const post = vi.fn()
   const get = vi.fn()
   let parentStatusId = ''
-
-  // The AppView answer for the parent post (the only getPublicPosts read).
-  const mockParent = (
-    overrides: { cid?: string; text?: string; reply?: PostReply } = {}
-  ) =>
-    vi.mocked(getPublicPosts).mockResolvedValueOnce([
-      makePostView({
-        uri: PARENT_URI,
-        cid: overrides.cid ?? PARENT_CID,
-        did: PARENT_DID,
-        handle: 'parent.bsky.social',
-        text: overrides.text ?? 'Parent post',
-        reply: overrides.reply
-      })
-    ])
-
-  const rkeyOf = (statusId: string) => statusId.split('/').pop() as string
-
-  const readWrite = async (result: { stored: boolean; statusId?: string }) => {
-    if (!result.stored || !result.statusId) {
-      throw new Error('expected a stored reply')
-    }
-    const write = await database.getBlueskyReplyWrite({
-      statusId: result.statusId
-    })
-    if (!write) throw new Error('expected a reply write row')
-    return {
-      statusId: result.statusId,
-      write,
-      record: JSON.parse(write.record) as Record<string, unknown> & {
-        facets?: unknown[]
-        reply?: unknown
-      }
-    }
-  }
 
   beforeAll(async () => {
     await testDb.prepare()
@@ -194,8 +149,7 @@ describe('Bluesky reply & delete service', () => {
     vi.mocked(getPublicProfiles).mockReset()
     post.mockReset()
     get.mockReset()
-    publish.mockReset()
-    publish.mockResolvedValue(undefined)
+    noWait.mockClear()
 
     vi.mocked(getBlueskyAgent).mockResolvedValue({
       did: OWN_DID,
@@ -204,10 +158,6 @@ describe('Bluesky reply & delete service', () => {
       post
     } as unknown as BlueskyAgent)
     vi.mocked(getPublicProfiles).mockResolvedValue([])
-    await database.upsertBlueskyActor({
-      did: OWN_DID,
-      handle: 'me.bsky.social'
-    })
     await database.deleteRateLimits({
       keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
       before: Date.now() + 24 * 60 * 60 * 1000
@@ -219,18 +169,6 @@ describe('Bluesky reply & delete service', () => {
       statusId: blueskyPostId(OWN_DID, REPLY_RKEY),
       actorId: blueskyActorId(OWN_DID)
     })
-    // Replies stored by earlier tests, under rkeys picked at random.
-    const writes = await testDb.db
-      .selectFrom('bluesky_reply_writes')
-      .select('statusId')
-      .execute()
-    for (const { statusId } of writes) {
-      await database.deleteStatus({
-        statusId,
-        actorId: blueskyActorId(OWN_DID)
-      })
-    }
-    await testDb.db.deleteFrom('bluesky_reply_writes').execute()
     await testDb.db.deleteFrom('bluesky_record_tombstones').execute()
   })
 
@@ -342,18 +280,43 @@ describe('Bluesky reply & delete service', () => {
         message: 'Bluesky allows 300 characters. Shorten the reply to post it.'
       })
       expect(post).not.toHaveBeenCalled()
-      expect(publish).not.toHaveBeenCalled()
 
       const emojiText = '🚀'.repeat(300)
-      mockParent()
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: emojiText,
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
 
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: emojiText
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: emojiText },
+        { wait: noWait }
+      )
+      expect(result).toEqual({
+        stored: true,
+        statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
       })
-      expect(result.stored).toBe(true)
-      const { record } = await readWrite(result)
-      expect(record.text).toBe(emojiText)
     })
 
     it('rewrites @<handle>@bsky.app mentions before counting graphemes and building facets', async () => {
@@ -364,27 +327,60 @@ describe('Bluesky reply & delete service', () => {
       // 19 chars for `@parent.bsky.social` + 1 space + 280 'a' = 300 graphemes after rewrite.
       const rawText = `@parent.bsky.social@bsky.app ${'a'.repeat(280)}`
       const rewrittenText = `@parent.bsky.social ${'a'.repeat(280)}`
-      mockParent()
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: rewrittenText,
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
 
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: rawText
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: rawText },
+        { wait: noWait }
+      )
+      expect(result).toEqual({
+        stored: true,
+        statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
       })
-      expect(result.stored).toBe(true)
-      const { write, record } = await readWrite(result)
-      expect(write.text).toBe(rewrittenText)
-      expect(record).toMatchObject({
-        text: rewrittenText,
-        facets: [
-          {
-            index: { byteStart: 0, byteEnd: '@parent.bsky.social'.length },
-            features: [
-              { $type: 'app.bsky.richtext.facet#mention', did: PARENT_DID }
+      expect(post).toHaveBeenCalledWith(
+        'com.atproto.repo.createRecord',
+        expect.objectContaining({
+          record: expect.objectContaining({
+            text: rewrittenText,
+            facets: [
+              {
+                index: { byteStart: 0, byteEnd: '@parent.bsky.social'.length },
+                features: [
+                  {
+                    $type: 'app.bsky.richtext.facet#mention',
+                    did: PARENT_DID
+                  }
+                ]
+              }
             ]
-          }
-        ]
-      })
-      expect(post).not.toHaveBeenCalled()
+          })
+        })
+      )
     })
 
     it('enforces a per-actor reply rate limit before AppView reads and throws 429', async () => {
@@ -442,91 +438,84 @@ describe('Bluesky reply & delete service', () => {
     })
   })
 
-  describe('replyToBlueskyPost storing and queueing', () => {
-    it('queues the write only after releasing the reply lock, so an inline queue can take it', async () => {
-      mockParent()
-      const lockKey = `bluesky:${crypto
-        .createHash('sha256')
-        .update(`bluesky-reply:${actor.id}`)
-        .digest('hex')}`
-      const lockFreeAtPublish: boolean[] = []
-      publish.mockImplementation(async () => {
-        const lock = await database.acquireImportLock({ lockKey, ttlMs: 1000 })
-        lockFreeAtPublish.push(Boolean(lock))
-        if (lock)
-          await database.releaseImportLock({ lockKey, token: lock.token })
-      })
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Inline queue reply'
-      })
-
-      expect(result.stored).toBe(true)
-      expect(lockFreeAtPublish).toEqual([true])
-    })
-
-    it('stores a reply to a root post with facets and langs, queues the write and does not call the PDS', async () => {
+  describe('replyToBlueskyPost publishing and readback', () => {
+    it('creates a reply to a root post with facets and langs and stores the AppView readback', async () => {
       vi.mocked(getPublicProfiles).mockResolvedValue([
         { did: PARENT_DID, handle: 'parent.bsky.social' }
       ])
-      mockParent()
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Hi @parent.bsky.social #test https://example.com',
-        visibility: 'unlisted',
-        language: 'en'
-      })
-
-      expect(result.stored).toBe(true)
-      const { statusId, write, record } = await readWrite(result)
-      expect(write).toMatchObject({
-        state: 'pending',
-        actorId: actor.id,
-        did: OWN_DID,
-        parentStatusId,
-        text: 'Hi @parent.bsky.social #test https://example.com'
-      })
-      expect(record).toMatchObject({
-        $type: 'app.bsky.feed.post',
-        text: 'Hi @parent.bsky.social #test https://example.com',
-        langs: ['en'],
-        reply: {
-          root: { uri: PARENT_URI, cid: PARENT_CID },
-          parent: { uri: PARENT_URI, cid: PARENT_CID }
-        }
-      })
-      expect(record.facets).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            features: [
-              { $type: 'app.bsky.richtext.facet#mention', did: PARENT_DID }
-            ]
-          }),
-          expect.objectContaining({
-            features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'test' }]
-          }),
-          expect.objectContaining({
-            features: [
-              {
-                $type: 'app.bsky.richtext.facet#link',
-                uri: 'https://example.com'
-              }
-            ]
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent post'
           })
         ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Hi @parent.bsky.social #test https://example.com',
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        {
+          parentStatusId,
+          text: 'Hi @parent.bsky.social #test https://example.com',
+          visibility: 'unlisted',
+          language: 'en'
+        },
+        { wait: noWait }
       )
 
-      // The PDS is not called here: a queue job writes the record.
-      expect(post).not.toHaveBeenCalled()
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(publish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'PostBlueskyReplyJob',
-          data: { statusId }
+      expect(result).toEqual({
+        stored: true,
+        statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
+      })
+      const statusId = result.stored ? result.statusId : ''
+      expect(post).toHaveBeenCalledWith('com.atproto.repo.createRecord', {
+        repo: OWN_DID,
+        collection: 'app.bsky.feed.post',
+        record: expect.objectContaining({
+          $type: 'app.bsky.feed.post',
+          text: 'Hi @parent.bsky.social #test https://example.com',
+          langs: ['en'],
+          reply: {
+            root: { uri: PARENT_URI, cid: PARENT_CID },
+            parent: { uri: PARENT_URI, cid: PARENT_CID }
+          },
+          facets: expect.arrayContaining([
+            expect.objectContaining({
+              features: [
+                { $type: 'app.bsky.richtext.facet#mention', did: PARENT_DID }
+              ]
+            }),
+            expect.objectContaining({
+              features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'test' }]
+            }),
+            expect.objectContaining({
+              features: [
+                {
+                  $type: 'app.bsky.richtext.facet#link',
+                  uri: 'https://example.com'
+                }
+              ]
+            })
+          ])
         })
-      )
+      })
 
       const stored = await database.getStatus({ statusId })
       expect(stored).not.toBeNull()
@@ -536,115 +525,298 @@ describe('Bluesky reply & delete service', () => {
         expect(stored.reply).toBe(parentStatusId)
       }
       const recordRow = await database.getBlueskyRecordByStatusId({ statusId })
-      expect(recordRow).toMatchObject({
-        uri: `at://${OWN_DID}/app.bsky.feed.post/${rkeyOf(statusId)}`,
-        cid: ''
-      })
-    })
-
-    it('is readable by the replying actor and by nobody else', async () => {
-      mockParent()
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Only for me until it is written'
-      })
-      expect(result.stored).toBe(true)
-      const { statusId } = await readWrite(result)
-
-      const stored = (await database.getStatus({ statusId }))!
-      expect(stored).not.toBeNull()
-      expect(
-        await canActorReadStatus({
-          database,
-          status: stored,
-          currentActor: actor
-        })
-      ).toBe(true)
-      expect(
-        await canActorReadStatus({
-          database,
-          status: stored,
-          currentActor: { id: 'actor-other', domain: 'social.example' } as Actor
-        })
-      ).toBe(false)
+      expect(recordRow).toMatchObject({ uri: REPLY_URI, cid: REPLY_CID })
     })
 
     it('uses the parent post reply.root when replying to a reply', async () => {
-      mockParent({
-        text: 'Child post',
-        reply: {
-          root: { uri: ROOT_URI, cid: ROOT_CID },
-          parent: { uri: ROOT_URI, cid: ROOT_CID }
-        }
-      })
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Child post',
+            reply: {
+              root: { uri: ROOT_URI, cid: ROOT_CID },
+              parent: { uri: ROOT_URI, cid: ROOT_CID }
+            }
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Nested reply',
+            reply: {
+              root: { uri: ROOT_URI, cid: ROOT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
 
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Nested reply'
-      })
+      await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Nested reply' },
+        { wait: noWait }
+      )
 
-      const { record } = await readWrite(result)
-      expect(record.reply).toEqual({
-        root: { uri: ROOT_URI, cid: ROOT_CID },
-        parent: { uri: PARENT_URI, cid: PARENT_CID }
-      })
-    })
-
-    it('uses the parent cid from AppView rather than the stored bluesky_records cid', async () => {
-      mockParent({ cid: APPVIEW_PARENT_CID, text: 'Fresher AppView cid' })
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Reply using AppView parent cid'
-      })
-
-      const { record } = await readWrite(result)
-      expect(record.reply).toEqual({
-        root: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID },
-        parent: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID }
-      })
-    })
-
-    it("stores the linked account's own actor from the AppView when this server has not seen it", async () => {
-      await database.deleteActor({ actorId: blueskyActorId(OWN_DID) })
-      vi.mocked(getPublicProfiles).mockResolvedValue([
-        { did: OWN_DID, handle: 'me.bsky.social' }
-      ])
-      mockParent()
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'First reply from a new account'
-      })
-
-      expect(result.stored).toBe(true)
-      expect(getPublicProfiles).toHaveBeenCalledWith([OWN_DID])
-      expect(
-        await database.getActorFromId({ id: blueskyActorId(OWN_DID) })
-      ).not.toBeNull()
-    })
-
-    it('refuses with a save error and stores nothing when the own actor cannot be stored', async () => {
-      await database.deleteActor({ actorId: blueskyActorId(OWN_DID) })
-      vi.mocked(getPublicProfiles).mockResolvedValue([])
-      mockParent()
-
-      await expect(
-        replyToBlueskyPost(database, actor, {
-          parentStatusId,
-          text: 'Cannot be attributed'
+      expect(post).toHaveBeenCalledWith(
+        'com.atproto.repo.createRecord',
+        expect.objectContaining({
+          record: expect.objectContaining({
+            reply: {
+              root: { uri: ROOT_URI, cid: ROOT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
         })
-      ).rejects.toMatchObject({
-        status: 422,
-        message: 'Your reply could not be saved. Try again.'
+      )
+    })
+
+    it('uses parentView.cid from AppView rather than the stored bluesky_records cid', async () => {
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: APPVIEW_PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent with fresher AppView cid'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Reply using AppView parent cid',
+            reply: {
+              root: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID },
+              parent: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID }
+            }
+          })
+        ])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+
+      await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Reply using AppView parent cid' },
+        { wait: noWait }
+      )
+
+      expect(post).toHaveBeenCalledWith(
+        'com.atproto.repo.createRecord',
+        expect.objectContaining({
+          record: expect.objectContaining({
+            reply: {
+              root: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID },
+              parent: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID }
+            }
+          })
+        })
+      )
+    })
+
+    it('starts no readback attempt past the deadline when the AppView is slow', async () => {
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValue([])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+      // Every read takes 5 s of the clock.
+      let clock = 0
+      vi.mocked(getPublicPosts).mockImplementation(async () => {
+        clock += 5000
+        return []
       })
-      expect(publish).not.toHaveBeenCalled()
-      expect(post).not.toHaveBeenCalled()
+
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Slow AppView reply' },
+        { wait: noWait, now: () => clock }
+      )
+
+      expect(result).toEqual({ stored: false })
+      const readbacks = vi.mocked(getPublicPosts).mock.calls.length - 1
+      // Reads start at 0, 5000 and 10000; the next wait would end at 16500.
+      expect(READBACK_DEADLINE_MS).toBe(12_000)
+      expect(readbacks).toBe(3)
+      expect(noWait.mock.calls.map(([ms]) => ms)).toEqual([500, 1000])
+    })
+
+    it('retries AppView readback with growing waits then stores nothing and signals posted-not-stored without calling getPublicProfiles', async () => {
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        // The initial readback and every retry miss
+        .mockResolvedValue([])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+      const warn = vi.spyOn(logger, 'warn')
+
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Lagging reply' },
+        { wait: noWait }
+      )
+
+      // 1 parent lookup + the initial readback + one per retry.
+      expect(getPublicPosts).toHaveBeenCalledTimes(
+        2 + READBACK_RETRY_DELAYS_MS.length
+      )
+      expect(noWait.mock.calls.map(([ms]) => ms)).toEqual(
+        READBACK_RETRY_DELAYS_MS
+      )
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+      expect(result).toEqual({ stored: false })
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'Bluesky reply was posted but AppView has not indexed it yet; skipping local storage',
+          uri: REPLY_URI
+        })
+      )
+
+      expect(
+        await database.getStatus({
+          statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
+        })
+      ).toBeNull()
+    })
+
+    it('stores nothing and signals posted-not-stored without throwing if the actor relinked mid-request', async () => {
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Relink race',
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
+      post.mockImplementation(async () => {
+        await linkAccount(`did:plc:${'z'.repeat(24)}`)
+        return { uri: REPLY_URI, cid: REPLY_CID }
+      })
+
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Relink race' },
+        { wait: noWait }
+      )
+
+      expect(result).toEqual({ stored: false })
+      expect(
+        await database.getStatus({
+          statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
+        })
+      ).toBeNull()
+    })
+
+    it('treats an invalid createRecord cid or mismatched repo URI as posted-not-stored without storing or throwing', async () => {
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
+      post.mockResolvedValueOnce({
+        uri: REPLY_URI,
+        cid: 'not-a-valid-cid'
+      })
+
+      const badCid = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Bad cid' },
+        { wait: noWait }
+      )
+      expect(badCid).toEqual({ stored: false })
+      expect(getPublicPosts).toHaveBeenCalledTimes(1)
+      expect(
+        await database.getStatus({
+          statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
+        })
+      ).toBeNull()
+
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
+      post.mockResolvedValueOnce({
+        uri: `at://${PARENT_DID}/app.bsky.feed.post/hijack`,
+        cid: REPLY_CID
+      })
+
+      const badUri = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Hijacked uri' },
+        { wait: noWait }
+      )
+      expect(badUri).toEqual({ stored: false })
+      expect(
+        await database.getStatus({
+          statusId: blueskyPostId(PARENT_DID, 'hijack')
+        })
+      ).toBeNull()
     })
 
     it('refuses with 422 and writes nothing when the viewer cannot reply', async () => {
-      mockParent()
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
       get.mockResolvedValueOnce({
         posts: [{ uri: PARENT_URI, viewer: { replyDisabled: true } }]
       })
@@ -656,11 +828,18 @@ describe('Bluesky reply & delete service', () => {
         message: BLUESKY_REPLY_DISABLED_MESSAGE
       })
       expect(post).not.toHaveBeenCalled()
-      expect(publish).not.toHaveBeenCalled()
     })
 
     it('refuses with 422 when Bluesky does not show the parent to the viewer', async () => {
-      mockParent()
+      vi.mocked(getPublicPosts).mockResolvedValueOnce([
+        makePostView({
+          uri: PARENT_URI,
+          cid: PARENT_CID,
+          did: PARENT_DID,
+          handle: 'parent.bsky.social',
+          text: 'Parent'
+        })
+      ])
       // A block either way: getPosts leaves the post out for this viewer.
       get.mockResolvedValueOnce({ posts: [] })
 
@@ -671,33 +850,50 @@ describe('Bluesky reply & delete service', () => {
         message: BLUESKY_REPLY_DISABLED_MESSAGE
       })
       expect(post).not.toHaveBeenCalled()
-      expect(publish).not.toHaveBeenCalled()
     })
 
-    it('still stores the reply when the reply-limit pre-check fails', async () => {
-      mockParent()
+    it('still writes the reply when the reply-limit pre-check fails', async () => {
+      vi.mocked(getPublicProfiles).mockResolvedValue([
+        { did: PARENT_DID, handle: 'parent.bsky.social' }
+      ])
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Hello',
+            reply: {
+              root: { uri: PARENT_URI, cid: PARENT_CID },
+              parent: { uri: PARENT_URI, cid: PARENT_CID }
+            }
+          })
+        ])
       get.mockRejectedValueOnce(new Error('pre-check down'))
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
 
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Hello'
+      await expect(
+        replyToBlueskyPost(
+          database,
+          actor,
+          { parentStatusId, text: 'Hello' },
+          { wait: noWait }
+        )
+      ).resolves.toEqual({
+        stored: true,
+        statusId: blueskyPostId(OWN_DID, REPLY_RKEY)
       })
-      expect(result.stored).toBe(true)
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(post).not.toHaveBeenCalled()
-    })
-
-    it('still returns the stored reply when queueing it fails (the sweep retries)', async () => {
-      mockParent()
-      publish.mockRejectedValueOnce(new Error('queue down'))
-
-      const result = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Queue is down'
-      })
-      expect(result.stored).toBe(true)
-      const { write } = await readWrite(result)
-      expect(write.state).toBe('pending')
+      expect(post).toHaveBeenCalled()
     })
   })
 
@@ -868,162 +1064,148 @@ describe('Bluesky reply & delete service', () => {
   })
 
   describe('replyToBlueskyPost idempotency', () => {
-    it('stores once per key, replays the same status and rkey, and rejects a changed content hash', async () => {
-      mockParent({ cid: APPVIEW_PARENT_CID })
+    it('records a completed idempotency key after createRecord and replays without reposting', async () => {
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: APPVIEW_PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: REPLY_URI,
+            cid: REPLY_CID,
+            did: OWN_DID,
+            handle: 'me.bsky.social',
+            text: 'Idempotent reply',
+            reply: {
+              root: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID },
+              parent: { uri: PARENT_URI, cid: APPVIEW_PARENT_CID }
+            }
+          })
+        ])
+
       const idempotency = {
         key: 'service-reply-key-1',
         contentHash: 'hash-reply-1'
       }
-
-      const first = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Idempotent reply',
-        idempotency
-      })
-      expect(first.stored).toBe(true)
-      const { statusId, write } = await readWrite(first)
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(post).not.toHaveBeenCalled()
+      const first = await replyToBlueskyPost(
+        database,
+        actor,
+        {
+          parentStatusId,
+          text: 'Idempotent reply',
+          idempotency
+        },
+        { wait: noWait }
+      )
+      const expectedStatusId = blueskyPostId(OWN_DID, REPLY_RKEY)
+      expect(first).toEqual({ stored: true, statusId: expectedStatusId })
+      expect(post).toHaveBeenCalledTimes(1)
 
       await expect(
         database.getIdempotencyKey({ actorId: actor.id, key: idempotency.key })
       ).resolves.toMatchObject({
-        statusId,
+        statusId: expectedStatusId,
         contentHash: idempotency.contentHash,
         state: 'complete'
       })
 
-      // A replay with the same key and content returns the stored reply.
-      const second = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Idempotent reply',
-        idempotency
-      })
-      expect(second).toEqual({ stored: true, statusId })
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(await database.getBlueskyReplyWrite({ statusId })).toMatchObject({
-        uri: write.uri
-      })
-
-      // The same key and a different content hash is a conflict.
-      await expect(
-        replyToBlueskyPost(database, actor, {
+      // A replay with the same key and content returns the stored reply without posting again.
+      const second = await replyToBlueskyPost(
+        database,
+        actor,
+        {
           parentStatusId,
-          text: 'Different reply',
-          idempotency: { key: idempotency.key, contentHash: 'hash-different' }
-        })
+          text: 'Idempotent reply',
+          idempotency
+        },
+        { wait: noWait }
+      )
+      expect(second).toEqual({ stored: true, statusId: expectedStatusId })
+      expect(post).toHaveBeenCalledTimes(1)
+
+      // A replay with the same key and different contentHash throws IdempotencyConflictError.
+      await expect(
+        replyToBlueskyPost(
+          database,
+          actor,
+          {
+            parentStatusId,
+            text: 'Different reply',
+            idempotency: {
+              key: idempotency.key,
+              contentHash: 'hash-different'
+            }
+          },
+          { wait: noWait }
+        )
       ).rejects.toBeInstanceOf(IdempotencyConflictError)
-      expect(publish).toHaveBeenCalledTimes(1)
+      expect(post).toHaveBeenCalledTimes(1)
     })
 
-    it('derives a different rkey for a different key', async () => {
-      mockParent()
-      const first = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Keyed reply',
-        idempotency: { key: 'rkey-key-a', contentHash: 'hash-a' }
-      })
-      const { statusId } = await readWrite(first)
-      mockParent()
-      const other = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Keyed reply',
-        idempotency: { key: 'rkey-key-b', contentHash: 'hash-b' }
-      })
-      const { statusId: otherStatusId } = await readWrite(other)
-      expect(otherStatusId).not.toBe(statusId)
-      expect(rkeyOf(otherStatusId)).not.toBe(rkeyOf(statusId))
-    })
+    it('records the deterministic statusId even when AppView readback lags and deduplicates concurrent retries', async () => {
+      let releaseCreate!: (value: { uri: string; cid: string }) => void
+      const createPromise = new Promise<{ uri: string; cid: string }>(
+        (resolve) => {
+          releaseCreate = resolve
+        }
+      )
+      post.mockImplementationOnce(() => createPromise)
+      // Parent lookup succeeds, AppView readback returns empty (not indexed yet).
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: APPVIEW_PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValue([])
 
-    it('answers a retry of a reply Bluesky refused with the stored error', async () => {
-      mockParent()
-      const idempotency = { key: 'refused-key', contentHash: 'hash-refused' }
-      const first = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Refused by the PDS',
-        idempotency
-      })
-      const { statusId } = await readWrite(first)
-      // The job's refusal, as it records it.
-      await testDb.db
-        .updateTable('bluesky_reply_writes')
-        .set({ state: 'failed', error: 'Bluesky refused this reply.' })
-        .where('statusId', '=', statusId)
-        .execute()
-      await database.deleteStatus({
-        statusId,
-        actorId: blueskyActorId(OWN_DID)
-      })
-
-      await expect(
-        replyToBlueskyPost(database, actor, {
-          parentStatusId,
-          text: 'Refused by the PDS',
-          idempotency
-        })
-      ).rejects.toMatchObject({ message: 'Bluesky refused this reply.' })
-      expect(publish).toHaveBeenCalledTimes(1)
-    })
-
-    it('answers a retry of a reply deleted before Bluesky had it as deleted, not as being posted', async () => {
-      mockParent()
-      const idempotency = { key: 'deleted-key', contentHash: 'hash-deleted' }
-      const first = await replyToBlueskyPost(database, actor, {
-        parentStatusId,
-        text: 'Deleted while pending',
-        idempotency
-      })
-      const { statusId } = await readWrite(first)
-      post.mockResolvedValue({})
-      await deleteOwnBlueskyPost(database, actor, statusId)
-
-      await expect(
-        replyToBlueskyPost(database, actor, {
-          parentStatusId,
-          text: 'Deleted while pending',
-          idempotency
-        })
-      ).rejects.toBeInstanceOf(IdempotencyDeletedError)
-      expect(await isDeletedBlueskyReply(database, statusId)).toBe(true)
-      expect(publish).toHaveBeenCalledTimes(1)
-    })
-
-    it('answers { stored: false } for a key recorded for a Bluesky reply that was never stored', async () => {
-      const statusId = blueskyPostId(OWN_DID, '3kneverstored')
-      await database.createCompletedIdempotencyKey({
-        actorId: actor.id,
-        key: 'legacy-key',
-        statusId,
-        contentHash: 'hash-legacy'
-      })
-
-      await expect(
-        replyToBlueskyPost(database, actor, {
-          parentStatusId,
-          text: 'Posted before replies were queued',
-          idempotency: { key: 'legacy-key', contentHash: 'hash-legacy' }
-        })
-      ).resolves.toEqual({ stored: false })
-      expect(publish).not.toHaveBeenCalled()
-      expect(await isDeletedBlueskyReply(database, statusId)).toBe(false)
-    })
-
-    it('deduplicates concurrent requests with the same key into one stored reply and one job', async () => {
-      mockParent()
       const idempotency = {
         key: 'service-concurrent-key',
         contentHash: 'hash-concurrent'
       }
-      const input = { parentStatusId, text: 'Concurrent reply', idempotency }
+      const req1 = replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Concurrent reply', idempotency },
+        { wait: noWait }
+      )
+      const req2 = replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Concurrent reply', idempotency },
+        { wait: noWait }
+      )
 
-      const [res1, res2] = await Promise.all([
-        replyToBlueskyPost(database, actor, input),
-        replyToBlueskyPost(database, actor, input)
-      ])
-      expect(res1.stored).toBe(true)
-      expect(res2).toEqual(res1)
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(post).not.toHaveBeenCalled()
+      // Release createRecord once req1 has called it.
+      await vi.waitFor(() => {
+        expect(post).toHaveBeenCalledTimes(1)
+      })
+      releaseCreate({ uri: REPLY_URI, cid: REPLY_CID })
+
+      const [res1, res2] = await Promise.all([req1, req2])
+      expect(res1).toEqual({ stored: false })
+      expect(res2).toEqual({ stored: false })
+      expect(post).toHaveBeenCalledTimes(1)
+
+      const expectedStatusId = blueskyPostId(OWN_DID, REPLY_RKEY)
+      await expect(
+        database.getIdempotencyKey({ actorId: actor.id, key: idempotency.key })
+      ).resolves.toMatchObject({
+        statusId: expectedStatusId,
+        contentHash: idempotency.contentHash,
+        state: 'complete'
+      })
     })
   })
 })

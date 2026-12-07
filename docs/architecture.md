@@ -462,9 +462,7 @@ sweep nor the Bluesky one below is started: an outside scheduler publishes
 `SyncBlueskyHomeJob` for each linked Bluesky account that may sync, and for
 each account hosted on the embedded PDS that is turned on, which also reads that account's
 Bluesky notifications; new public posts queue a `CrosspostBlueskyJob` (and
-deletes a `DeleteBlueskyCrosspostJob`), and replies to Bluesky posts a
-`PostBlueskyReplyJob` (`lib/services/bluesky/replyWrite.ts`, re-queued or given
-a last attempt by the maintenance sweep), for a linked or hosted account (see
+deletes a `DeleteBlueskyCrosspostJob`) for a linked or hosted account (see
 [Linked Bluesky accounts](mastodon-api-compatibility.md#linked-bluesky-accounts)).
 `getBlueskyAgent` signs in to a linked account's outside PDS (OAuth or app
 password), and answers a hosted account in process

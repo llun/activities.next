@@ -43,7 +43,7 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicPosts } from './appview'
-import { createBlueskyLock } from './client'
+import { BlueskyLockTimeoutError, createBlueskyLock } from './client'
 import {
   BLUESKY_MAX_POST_IMAGE_BYTES,
   BlueskyImageFormatError,
@@ -55,10 +55,6 @@ import {
 } from './crosspostText'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
-  createOrRecoverPostRecord,
-  isRetryableBlueskyWriteError
-} from './postRecord'
-import {
   isOwnBlueskyPostRecord,
   optionalString,
   parseAtUri,
@@ -68,10 +64,14 @@ import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
 import { deterministicTid } from './tid'
 
 const POST_COLLECTION = 'app.bsky.feed.post'
+// A CIDv1 in base32, bounded so a hostile PDS cannot hand back a megabyte.
+const CID_V1_BASE32_PATTERN = /^b[a-z2-7]{50,100}$/
 // BCP-47 language tag: 2–3 letter primary subtag with optional
 // hyphen-separated alphanumeric subtags (1–8 chars each).
 const BCP47_LANGUAGE_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/
 const MAX_LANGUAGE_LENGTH = 64
+const MAX_URI_LENGTH = 512
+const MAX_CID_LENGTH = 255
 const MAX_IMAGES = 4
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 
@@ -429,9 +429,21 @@ class BlueskyCrosspostCollisionError extends Error {
 // parent. Everything else (a refused request, a decode or format error, an
 // unexpected answer, an ended session) is permanent, so the row is marked
 // failed and the owner's Retry is the way to try again.
-const isRetryableCrosspostError = (error: unknown): boolean =>
-  error instanceof BlueskyCrosspostRetryError ||
-  isRetryableBlueskyWriteError(error)
+const isRetryableCrosspostError = (error: unknown): boolean => {
+  if (error instanceof BlueskyLockTimeoutError) return true
+  if (error instanceof BlueskyCrosspostRetryError) return true
+  if (error instanceof BlueskyRequestError) {
+    return error.status >= 500 || error.status === 429
+  }
+  if (error instanceof Error) {
+    // safeRemoteFetch's transport failure (a reset, a timeout) may pass; its
+    // own refusal (an unsafe address, a redirect, an oversized body) is final.
+    if (error.name === 'RemoteTransportError') return true
+    if (error.name === 'AbortError' || error.name === 'TimeoutError')
+      return true
+  }
+  return false
+}
 
 const failureMessage = (error: unknown): string => {
   if (error instanceof BlueskyHostedAccountInactiveError) return error.message
@@ -451,6 +463,98 @@ const failureMessage = (error: unknown): string => {
   if (error instanceof BlueskyCrosspostCollisionError) return error.message
   if (error instanceof BlueskyActionError) return error.message
   return BLUESKY_CROSSPOST_FAILED_MESSAGE
+}
+
+const DUPLICATE_RECORD_ERRORS = new Set([
+  'RecordAlreadyExists',
+  'InvalidSwap',
+  'DuplicateRecord'
+])
+
+// Different ATProto PDS implementations report a duplicate rkey on
+// createRecord as RecordAlreadyExists, InvalidSwap (reference PDS), HTTP 409,
+// or 400 InvalidRequest with an already-exists/duplicate-key message.
+const isDuplicateRecordError = (error: unknown): boolean => {
+  if (!(error instanceof BlueskyRequestError)) return false
+  if (error.error && DUPLICATE_RECORD_ERRORS.has(error.error)) return true
+  if (error.status === 409) return true
+  return (
+    error.status === 400 &&
+    error.error === 'InvalidRequest' &&
+    /\b(?:already\s+(?:exists?|a\s+value\s+at\s+key)|duplicate\s+(?:key|record))\b/i.test(
+      error.message
+    )
+  )
+}
+
+const matchesRecoveredRecord = (
+  value: unknown,
+  expected: Record<string, unknown>
+): boolean =>
+  typeof expected.createdAt === 'string' &&
+  isOwnBlueskyPostRecord(value, expected.createdAt)
+
+const createOrRecoverPostRecord = async (
+  agent: BlueskyAgent,
+  rkey: string,
+  record: Record<string, unknown>
+): Promise<{ uri: string; cid: string }> => {
+  let nsid = 'com.atproto.repo.createRecord'
+  let answer: { uri?: unknown; cid?: unknown; value?: unknown } | undefined
+  let recovered = false
+  try {
+    answer = await agent.post<{ uri?: unknown; cid?: unknown }>(nsid, {
+      repo: agent.did,
+      collection: POST_COLLECTION,
+      rkey,
+      record
+    })
+  } catch (error) {
+    if (!isDuplicateRecordError(error)) {
+      throw error
+    }
+    nsid = 'com.atproto.repo.getRecord'
+    try {
+      answer = await agent.get<{
+        uri?: unknown
+        cid?: unknown
+        value?: unknown
+      }>(nsid, {
+        repo: agent.did,
+        collection: POST_COLLECTION,
+        rkey
+      })
+      recovered = true
+    } catch (getError) {
+      if (
+        getError instanceof BlueskyRequestError &&
+        (getError.error === 'RecordNotFound' || getError.status === 404)
+      ) {
+        throw error
+      }
+      throw getError
+    }
+  }
+
+  const uri = typeof answer?.uri === 'string' ? answer.uri : ''
+  const cid = typeof answer?.cid === 'string' ? answer.cid : ''
+  const parsed = parseAtUri(uri)
+  if (
+    uri.length > MAX_URI_LENGTH ||
+    cid.length > MAX_CID_LENGTH ||
+    !CID_V1_BASE32_PATTERN.test(cid) ||
+    parsed?.did !== agent.did ||
+    parsed.collection !== POST_COLLECTION ||
+    parsed.rkey !== rkey
+  ) {
+    throw new BlueskyUnexpectedAnswerError(nsid)
+  }
+
+  if (recovered && !matchesRecoveredRecord(answer?.value, record)) {
+    throw new BlueskyCrosspostCollisionError()
+  }
+
+  return { uri, cid }
 }
 
 // Best effort: removes a record this server created but could not keep (the
@@ -734,8 +838,7 @@ export const crosspostStatus = async (
         const { uri, cid } = await createOrRecoverPostRecord(
           agent,
           rkey,
-          record,
-          () => new BlueskyCrosspostCollisionError()
+          record
         )
 
         // Record the uri before anything else can throw: a retry must never

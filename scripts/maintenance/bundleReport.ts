@@ -83,9 +83,7 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 569.4 / 1741.6 KiB).
   // +2 KiB gzip and +1 KiB raw for the post moderation fields on attachments
   // and the shared moderation helper (measured 571.0 / 1742.5 KiB).
-  // Raw +1 KiB: the composer locking on the Bluesky reply "saved, not shown"
-  // 503 as well (measured 1743.0 KiB raw, 27 B over).
-  '/': { gzipBytes: kib(572), rawBytes: kib(1744) },
+  '/': { gzipBytes: kib(572), rawBytes: kib(1743) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).

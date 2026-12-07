@@ -61,7 +61,6 @@ import {
   MOVE_ACTOR_JOB_NAME,
   MOVE_FOLLOWER_JOB_NAME,
   MOVE_RELATIONSHIPS_JOB_NAME,
-  POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
   PUBLISH_SCHEDULED_STATUS_JOB_NAME,
@@ -96,7 +95,6 @@ import {
   UPDATE_POLL_JOB_NAME,
   VERIFY_PROFILE_LINKS_JOB_NAME
 } from './names'
-import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
 import { publishScheduledStatusJob } from './publishScheduledStatusJob'
@@ -313,9 +311,6 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [CROSSPOST_BLUESKY_JOB_NAME]() {
     return crosspostBlueskyJob
-  },
-  get [POST_BLUESKY_REPLY_JOB_NAME]() {
-    return postBlueskyReplyJob
   },
   get [DELETE_BLUESKY_CROSSPOST_JOB_NAME]() {
     return deleteBlueskyCrosspostJob

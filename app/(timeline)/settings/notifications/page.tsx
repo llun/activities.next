@@ -64,11 +64,6 @@ const notificationTypes: {
     label: 'Gear service reminders',
     description:
       'A bike component or pair of shoes has passed the distance you set'
-  },
-  {
-    key: 'bluesky_reply_failed',
-    label: 'Bluesky replies not posted',
-    description: 'Bluesky did not accept a reply you wrote here'
   }
 ]
 

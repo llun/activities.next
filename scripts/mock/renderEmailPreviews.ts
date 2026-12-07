@@ -32,7 +32,6 @@ import path from 'path'
 
 import { buildActivityImportEmail } from '@/lib/services/email/templates/activityImport'
 import { buildActorDeletedEmail } from '@/lib/services/email/templates/actorDeleted'
-import { buildBlueskyReplyFailedEmail } from '@/lib/services/email/templates/blueskyReplyFailed'
 import { buildChangeEmail } from '@/lib/services/email/templates/changeEmail'
 import { buildEmailChangeNoticeEmail } from '@/lib/services/email/templates/emailChangeNotice'
 import { buildFollowEmail } from '@/lib/services/email/templates/follow'
@@ -322,15 +321,6 @@ const buildPreviews = (): Preview[] => [
       gearName: 'On Cloud Waterproof',
       totalDistanceMeters: 662_400,
       thresholdMeters: 650_000
-    })
-  },
-  {
-    slug: 'bluesky-reply-failed',
-    group: 'Notifications',
-    email: buildBlueskyReplyFailedEmail({
-      recipient: anna,
-      reason: 'Bluesky did not answer for 30 minutes.',
-      text: 'Lovely light on the ridge this morning. Which lens was this, the 100-400?'
     })
   }
 ]

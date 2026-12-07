@@ -88,7 +88,7 @@ import type { CustomEmoji } from '@/lib/types/mastodon/customEmoji'
 import { cn } from '@/lib/utils'
 import {
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
-  BLUESKY_REPLY_LOCKING_MESSAGES,
+  BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_TOO_LONG_MESSAGE,
   getBlueskyReplyLengthState
 } from '@/lib/utils/blueskyText'
@@ -1607,13 +1607,12 @@ export const PostBox: FC<Props> = ({
         isBlueskyReply &&
         error instanceof ApiRequestError &&
         error.status === 503 &&
-        BLUESKY_REPLY_LOCKING_MESSAGES.includes(error.message)
+        error.message === BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
       ) {
-        // Saved or posted already: resending would post the reply twice.
-        setLockedMessage(error.message)
+        setLockedMessage(BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE)
         setAllowPost(false)
         void composerDraft.recordLock(
-          error.message,
+          BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
           submitIdempotencyRef.current
         )
         return
@@ -1622,9 +1621,8 @@ export const PostBox: FC<Props> = ({
       const fallbackMessage = editStatus
         ? 'Fail to update the post'
         : 'Fail to create a post'
-      // The server keeps the post (and the media it uses) only on create. A
-      // Bluesky reply it kept answers with one of the locking messages above,
-      // so any other Bluesky reply failure was not kept.
+      // The server keeps the post (and the media it uses) only on create.
+      // Bluesky replies are not kept server-side for idempotent replay.
       const keptByServer =
         !editStatus && !isBlueskyReply && isPostKeptByServer(error)
       if (keptByServer) {
