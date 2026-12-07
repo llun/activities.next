@@ -352,7 +352,8 @@ export const postPendingBlueskyReply = async (
  * for a while (as a last attempt once they are past
  * BLUESKY_REPLY_WRITE_GIVE_UP_MS, which removes the reply and tells its author
  * when Bluesky still cannot be reached), and prunes finished rows past their
- * retention. It never writes to Bluesky itself, so a slow PDS cannot hold it.
+ * retention. It never writes to Bluesky itself, so a slow PDS cannot hold it
+ * (unless no queue is configured, where publishing runs each job inline).
  */
 export const sweepBlueskyReplyWrites = async (
   database: Database,

@@ -138,7 +138,8 @@ export const deleteActorData = async (
       .selectFrom('bluesky_reply_writes')
       .select('uri')
       .where('actorId', '=', actorId)
-      .where('state', '<>', 'failed')
+      // A posted row left behind is public on Bluesky: keep its copy.
+      .where('state', 'in', ['pending', 'posting'])
       .execute()
     await deleteBlueskyNativeCopiesByUris(trx, {
       uris: pendingReplies.map(({ uri }) => uri)

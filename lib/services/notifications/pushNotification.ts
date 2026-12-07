@@ -144,7 +144,7 @@ const getNotificationContent = (
     case 'bluesky_reply_failed':
       return {
         title: 'Reply not posted to Bluesky',
-        body: 'Your reply could not be posted to Bluesky. Your text is in Notifications.'
+        body: 'Your reply could not be posted to Bluesky. Open Notifications on the web to copy its text.'
       }
     default:
       return {

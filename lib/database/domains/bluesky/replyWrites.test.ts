@@ -664,6 +664,29 @@ describe('Bluesky reply writes', () => {
         await database.isBlueskyRecordTombstoned({ uri: replyUri(rkey) })
       ).toBe(true)
     })
+
+    it('keeps the copy of a reply already posted whose write row was left behind', async () => {
+      const keeperId = await createAccount('keeper')
+      const { statusId, rkey } = await createPending({ writerId: keeperId })
+      const id = statusId!
+      const attemptId = (await database.beginBlueskyReplyWriteAttempt({
+        statusId: id
+      }))!
+      await database.markBlueskyReplyWritePosted({
+        statusId: id,
+        attemptId,
+        cid: cid('c')
+      })
+
+      await database.deleteActorData({ actorId: keeperId })
+
+      expect(
+        await database.getStatus({ statusId: id, withReplies: false })
+      ).not.toBeNull()
+      expect(
+        await database.isBlueskyRecordTombstoned({ uri: replyUri(rkey) })
+      ).toBe(false)
+    })
   })
 
   describe('getStaleBlueskyReplyWrites', () => {

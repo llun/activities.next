@@ -44,7 +44,11 @@ export const buildBlueskyReplyFailedEmail = ({
         `${reason} The reply was removed, and its text is below and in Notifications.`
       ),
       label('Your reply:'),
-      paragraph(text),
+      // One paragraph per line, so a multi-line reply keeps its breaks.
+      ...text
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => paragraph(line, { tight: true })),
       button({
         label: 'Open notifications',
         url: `${brandBaseURL(brand)}/notifications`

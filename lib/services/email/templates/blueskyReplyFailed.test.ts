@@ -44,6 +44,15 @@ describe('buildBlueskyReplyFailedEmail', () => {
     expect(email.html).not.toContain('<b>today</b>')
   })
 
+  it('keeps the line breaks of a multi-line reply', () => {
+    const email = buildBlueskyReplyFailedEmail({
+      recipient: actor,
+      reason: 'Bluesky did not answer for 30 minutes.',
+      text: 'First line\n\nSecond line'
+    })
+    expect(email.html).toMatch(/First line<\/p>[\s\S]*<p[^>]*>Second line/)
+  })
+
   it('links to Notifications and names the toggle that sent it', () => {
     const email = build()
     expect(email.html).toContain(`https://${HOST}/notifications`)
