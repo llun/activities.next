@@ -5,6 +5,7 @@ import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
 import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expiry'
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
+import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import {
   pruneDeletedPdsRepos,
   pruneExpiredPdsEvents,
@@ -131,7 +132,8 @@ export const sweepScheduledActorDeletions = async (
 
 /**
  * One pass of every periodic clean-up the actor deletion sweep runs: due
- * scheduled deletions, expired idempotency keys, signature schemes and account
+ * scheduled deletions, expired idempotency keys, queued Bluesky replies that
+ * have not moved, signature schemes and account
  * archives, stuck archive exports and imports, the PDS retention prunes, and
  * queue jobs past the queue retention.
  * Each step is logged and skipped on its own failure, so one failing step
@@ -166,6 +168,14 @@ export const runActorDeletionSweepSteps = async (
   } catch (error) {
     logger.error({
       message: 'Expired idempotency key sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    await sweepBlueskyReplyWrites(database)
+  } catch (error) {
+    logger.error({
+      message: 'Bluesky reply write sweep failed',
       err: toLoggableError(error)
     })
   }

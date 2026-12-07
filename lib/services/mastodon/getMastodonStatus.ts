@@ -574,10 +574,17 @@ export const getMastodonStatus = async (
 
   const host = getConfig().host
 
-  const visibility =
+  const storedVisibility =
     status.type === StatusType.enum.Announce && status.originalStatus
       ? getStatusVisibility(status.originalStatus)
       : getStatusVisibility(status)
+  // Every Bluesky post is public. Only a reply still being posted to Bluesky
+  // is stored addressed to its author alone (replyWrites.ts), and it answers
+  // as the public post it is about to be, not as a direct message.
+  const visibility =
+    isBlueskyStatus(status) && storedVisibility === 'direct'
+      ? 'public'
+      : storedVisibility
 
   const reblogsCount =
     status.type !== StatusType.enum.Announce

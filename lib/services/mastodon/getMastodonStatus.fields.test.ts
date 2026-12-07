@@ -546,6 +546,23 @@ describe('getMastodonStatus', () => {
       expect(mastodonStatus?.visibility).toBe('private')
     })
 
+    it('answers a Bluesky reply still being posted, stored for its author only, as public', async () => {
+      const pending = await database.createNote({
+        id: `${ACTOR1_ID}/statuses/bluesky-pending-vis-test`,
+        url: `${ACTOR1_ID}/statuses/bluesky-pending-vis-test`,
+        actorId: ACTOR1_ID,
+        text: 'Pending Bluesky reply',
+        to: [ACTOR1_ID],
+        cc: []
+      })
+
+      const mastodonStatus = await getMastodonStatus(database, {
+        ...pending,
+        network: 'bluesky'
+      } as Status)
+      expect(mastodonStatus?.visibility).toBe('public')
+    })
+
     it('returns direct visibility when to contains specific users only', async () => {
       const directStatus = await database.createNote({
         id: `${ACTOR1_ID}/statuses/direct-vis-test`,

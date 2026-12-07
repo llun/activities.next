@@ -131,6 +131,19 @@ export const deleteActorData = async (
     await deleteBlueskyNativeCopiesByUris(trx, {
       uris: crosspostCopies.flatMap(({ uri }) => (uri ? [uri] : []))
     })
+    // A Bluesky reply still being written is addressed to this actor only:
+    // nobody could read it once the actor is gone, and its write row goes
+    // below, so its stored copy goes now (a refused one is already gone).
+    const pendingReplies = await trx
+      .selectFrom('bluesky_reply_writes')
+      .select('uri')
+      .where('actorId', '=', actorId)
+      // A posted row left behind is public on Bluesky: keep its copy.
+      .where('state', 'in', ['pending', 'posting'])
+      .execute()
+    await deleteBlueskyNativeCopiesByUris(trx, {
+      uris: pendingReplies.map(({ uri }) => uri)
+    })
 
     const actorStatuses = await trx
       .selectFrom('statuses')
@@ -746,6 +759,11 @@ export const deleteActorData = async (
     // and the cross-posts it made to Bluesky
     await trx
       .deleteFrom('bluesky_crossposts')
+      .where('actorId', '=', actorId)
+      .execute()
+    // and the Bluesky replies it was still writing (or that failed)
+    await trx
+      .deleteFrom('bluesky_reply_writes')
       .where('actorId', '=', actorId)
       .execute()
 
