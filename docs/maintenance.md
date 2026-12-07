@@ -109,6 +109,9 @@ gcloud scheduler jobs create http activities-maintenance \
   --oidc-token-audience=<ACTIVITIES_QUEUE_CLOUDTASKS_AUDIENCE or ACTIVITIES_QUEUE_URL>
 ```
 
+With QStash, a QStash schedule (cron `*/5 * * * *`) that posts the same body
+to the QStash queue endpoint does the same.
+
 Create the scheduler job before switching `ACTIVITIES_MAINTENANCE_SCHEDULE`, so
 there is no gap with neither running. With the database queue on an ordinary
 server, keep the default `internal`.
@@ -1631,8 +1634,8 @@ Every query the app runs goes through Kysely, on a connection Kysely owns (`crea
   2xx on a same-host Knock 1 of an inbox delivery. A 5-minute
   in-process LRU (`SIGNATURE_SCHEME_CACHE_TTL_MS`, 2048 hosts) caches both hits
   and negative misses in front of the table, and
-  `deleteExpiredRemoteSignatureSchemes`, run by `startActorDeletionSweep` in
-  batches of 500 (up to 10 per tick), prunes expired rows. Rows come only from
+  `deleteExpiredRemoteSignatureSchemes`, run by the maintenance sweep in
+  batches of 500 (up to 10 per pass), prunes expired rows. Rows come only from
   our own inbox deliveries (`persistScheme: true` in `deliverActivityJob` and
   `postActivityToInbox`); fetches whose target remote content chose (the inbox
   guard's pre-verification key fetch, forwarded objects, quotes, lookups) learn

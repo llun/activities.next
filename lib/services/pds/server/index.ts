@@ -5,7 +5,7 @@ import { isIPv6 } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { getConfig } from '@/lib/config'
+import { getConfig, getMaintenanceConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
 import {
@@ -115,7 +115,11 @@ const main = async (): Promise<void> => {
   if (!isServedDomainSnapshotFresh()) {
     const db = getFirehoseDatabase()
     if (db) {
-      startServedDomainRefresher(db)
+      // No timer when an outside scheduler drives maintenance: the snapshot
+      // then reloads on demand (docs/maintenance.md).
+      startServedDomainRefresher(db, {
+        interval: getMaintenanceConfig().schedule === 'internal'
+      })
       await refreshServedDomains(db)
     }
   }

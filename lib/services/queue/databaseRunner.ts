@@ -199,7 +199,7 @@ export const processDueQueueJobs = async (
               )
             }
           } else if (isDroppedTerminalFailure(claimedJob.name, err)) {
-            // Settled like a finished job; the retention sweep removes it.
+            // Settled like a finished job; the completed-row purge removes it.
             const dropped = await database.completeQueueJob({
               id: claimedJob.id,
               claimToken: claimedJob.claimToken

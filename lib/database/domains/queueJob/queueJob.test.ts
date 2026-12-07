@@ -991,7 +991,7 @@ describe('QueueJobDatabase', () => {
         .execute()
     }
 
-    it('deletes jobs of any status that were due and untouched before the cutoff', async () => {
+    it('deletes unfinished jobs that were due and untouched before the cutoff, leaving completed ones to their own purge', async () => {
       await seed('stale-pending', 'pending', 400 * day)
       await seed('stale-processing', 'processing', 400 * day)
       await seed('stale-failed', 'failed', 400 * day)
@@ -1009,15 +1009,12 @@ describe('QueueJobDatabase', () => {
         olderThan: new Date(Date.now() - 300 * day)
       })
 
-      expect(purged).toBe(4)
-      for (const id of [
-        'stale-pending',
-        'stale-processing',
-        'stale-failed',
-        'stale-completed'
-      ]) {
+      expect(purged).toBe(3)
+      for (const id of ['stale-pending', 'stale-processing', 'stale-failed']) {
         expect(await getQueueJobById(db, id)).toBeNull()
       }
+      // The completed-row purge keeps them 7 days: the dedup window.
+      expect(await getQueueJobById(db, 'stale-completed')).not.toBeNull()
       expect(await getQueueJobById(db, 'fresh-failed')).not.toBeNull()
       expect(await getQueueJobById(db, 'delayed-pending')).not.toBeNull()
     })

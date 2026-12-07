@@ -821,8 +821,8 @@ are not part of the Mastodon API and are safe for Mastodon clients to ignore.
   that would answer `503` or `409` fails the job instead and keeps the scheduled
   row, so the queue's retry finishes the post through the same key. Keys older
   than 7 days (`IDEMPOTENCY_KEY_TTL_MS`) are purged by
-  `deleteExpiredIdempotencyKeys` on each tick of the actor-deletion sweep
-  (`startActorDeletionSweep` in `lib/services/actors/actorDeletion.ts`), and
+  `deleteExpiredIdempotencyKeys` on each pass of the maintenance sweep
+  (`runActorDeletionSweepSteps` in `lib/services/actors/actorDeletion.ts`), and
   erasing an actor deletes all of its keys.
 
 - **Backdated statuses** — `POST /api/v1/statuses` accepts an optional

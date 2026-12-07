@@ -440,9 +440,10 @@ export const purgeStaleQueueJobs = async (
   db: Db,
   { olderThan, limit = 500 }: { olderThan: Date; limit?: number }
 ): Promise<number> => {
-  // Any row, whatever its status, that was due and last touched before the
-  // cutoff: a failed job, one stuck pending or processing, or an old completed
-  // one. A delayed job not due yet has a later next_run_at and stays. The
+  // Any row that was due and last touched before the cutoff: a failed job, or
+  // one stuck pending or processing. Completed rows are the runner's own purge
+  // (purgeCompletedQueueJobs), whose 7 days are also the dedup window, so a
+  // shorter retention here never shortens that. A delayed job not due yet has a later next_run_at and stays. The
   // delete repeats the updated_at check, so a job claimed or replayed in
   // between survives. A row is never updated before it was created, so the
   // created_at bound adds nothing but lets queue_jobs_created_at_idx drive the
@@ -451,6 +452,7 @@ export const purgeStaleQueueJobs = async (
     .selectFrom('queue_jobs')
     .select('id')
     .where('created_at', '<', timestampValue(olderThan))
+    .where('status', '!=', 'completed')
     .where('next_run_at', '<', timestampValue(olderThan))
     .where('updated_at', '<', timestampValue(olderThan))
     .orderBy('created_at', 'asc')

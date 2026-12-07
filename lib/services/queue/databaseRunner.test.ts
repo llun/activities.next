@@ -293,6 +293,42 @@ describe('databaseRunner', () => {
     expect(job?.status).toBe('processing')
   })
 
+  it('rejects a stale drop when the delivery was reclaimed by another worker during execution', async () => {
+    await database.createQueueJob({
+      id: 'job-stale-drop-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    const processed = await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        const now = Date.now()
+        await db
+          .updateTable('queue_jobs')
+          .set({ updated_at: new Date(now - 30 * 60 * 1000) })
+          .where('id', '=', 'job-stale-drop-1')
+          .execute()
+        await database.claimQueueJob({
+          id: 'job-stale-drop-1',
+          now: new Date(now),
+          stalledBefore: new Date(now - 15 * 60 * 1000)
+        })
+        throw new SalvageableDeliveryError(
+          'Delivery to https://down.test/inbox encountered network failure'
+        )
+      }
+    })
+
+    expect(processed).toBe(0)
+    const job = await getQueueJobById(db, 'job-stale-drop-1')
+    expect(job?.status).toBe('processing')
+    expect(await database.getDeadLetterJobById('job-stale-drop-1')).toBeNull()
+  })
+
   it('rejects stale retry settlement when job is reclaimed by another worker during execution', async () => {
     await database.createQueueJob({
       id: 'job-stale-retry-1',
