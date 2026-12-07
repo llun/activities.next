@@ -82,10 +82,12 @@ describe('Bluesky reply writes', () => {
   const createPending = async ({
     rkey = nextRkey(),
     text = 'Hello Bluesky',
+    writerId = replierId,
     idempotency
   }: {
     rkey?: string
     text?: string
+    writerId?: string
     idempotency?: { actorId: string; key: string; contentHash: string }
   } = {}) => {
     const statusId = await database.createPendingBlueskyReply({
@@ -102,7 +104,7 @@ describe('Bluesky reply writes', () => {
         labels: []
       },
       write: {
-        actorId: replierId,
+        actorId: writerId,
         parentStatusId,
         record: recordFor(text),
         text
@@ -433,6 +435,54 @@ describe('Bluesky reply writes', () => {
       ).toMatchObject({ cid: cid('c') })
     })
 
+    it("dates the author's last post once the reply is public, never earlier", async () => {
+      const lastStatusAt = async () =>
+        (
+          await testDb.db
+            .selectFrom('actors')
+            .select('lastStatusAt')
+            .where('id', '=', authorId)
+            .executeTakeFirstOrThrow()
+        ).lastStatusAt
+      const later = Date.UTC(2026, 11, 8)
+      await testDb.db
+        .updateTable('actors')
+        .set({ lastStatusAt: null })
+        .where('id', '=', authorId)
+        .execute()
+      const { statusId } = await createPending({ text: 'Dated' })
+      const id = statusId!
+      expect(await lastStatusAt()).toBeNull()
+      const attemptId = (await database.beginBlueskyReplyWriteAttempt({
+        statusId: id
+      }))!
+
+      await database.markBlueskyReplyWritePosted({
+        statusId: id,
+        attemptId,
+        cid: cid('d')
+      })
+
+      expect(await lastStatusAt()).toBe(Date.UTC(2026, 11, 7))
+
+      // A newer last post stays.
+      await testDb.db
+        .updateTable('actors')
+        .set({ lastStatusAt: new Date(later) })
+        .where('id', '=', authorId)
+        .execute()
+      const second = (await createPending({ text: 'Older' })).statusId!
+      const secondAttempt = (await database.beginBlueskyReplyWriteAttempt({
+        statusId: second
+      }))!
+      await database.markBlueskyReplyWritePosted({
+        statusId: second,
+        attemptId: secondAttempt,
+        cid: cid('f')
+      })
+      expect(await lastStatusAt()).toBe(later)
+    })
+
     it('keeps a cid the stored copy already has', async () => {
       const { statusId } = await createPending()
       const id = statusId!
@@ -595,6 +645,24 @@ describe('Bluesky reply writes', () => {
       expect(
         await database.getBlueskyReplyWrite({ statusId: id })
       ).toMatchObject({ state: 'failed', text: 'Keep me' })
+    })
+  })
+
+  describe('deleteActorData', () => {
+    it('removes, and tombstones, the replies its actor was still writing', async () => {
+      const leaverId = await createAccount('leaver')
+      const { statusId, rkey } = await createPending({ writerId: leaverId })
+      const id = statusId!
+
+      await database.deleteActorData({ actorId: leaverId })
+
+      expect(
+        await database.getStatus({ statusId: id, withReplies: false })
+      ).toBeNull()
+      expect(await database.getBlueskyReplyWrite({ statusId: id })).toBeNull()
+      expect(
+        await database.isBlueskyRecordTombstoned({ uri: replyUri(rkey) })
+      ).toBe(true)
     })
   })
 

@@ -38,6 +38,7 @@ import {
   blueskyActorId,
   blueskyPostId,
   blueskyPostToHtml,
+  blueskyPostUriFromId,
   optionalString,
   parseAtUri,
   storeBlueskyAuthor
@@ -166,11 +167,27 @@ const extractReplyRoot = (
   return { uri, cid }
 }
 
+/**
+ * Whether the reply an Idempotency-Key names is gone for good: deleted here or
+ * on Bluesky (its uri is tombstoned), or not a Bluesky reply at all. A retry
+ * of its key then answers 410 like any deleted status. Otherwise the key is
+ * one recorded before replies were stored first, for a reply on Bluesky that
+ * a sync has not stored yet.
+ */
+export const isDeletedBlueskyReply = async (
+  database: Database,
+  statusId: string
+): Promise<boolean> => {
+  if (!isBlueskyId(statusId)) return true
+  const uri = blueskyPostUriFromId(statusId)
+  return uri ? database.isBlueskyRecordTombstoned({ uri }) : true
+}
+
 const writeReply = async (
   database: Database,
   actor: Actor,
   input: ReplyToBlueskyPostInput
-): Promise<ReplyToBlueskyPostResult> => {
+): Promise<ReplyToBlueskyPostResult & { created?: true }> => {
   // Re-check Idempotency-Key inside the per-actor reply lock so a concurrent
   // retry that arrived while the first request was posting sees the recorded
   // key instead of creating a second reply on Bluesky.
@@ -204,7 +221,7 @@ const writeReply = async (
           write.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
         )
       }
-      if (isBlueskyId(existingKey.statusId)) {
+      if (!(await isDeletedBlueskyReply(database, existingKey.statusId))) {
         return { stored: false }
       }
       throw new IdempotencyDeletedError(existingKey.statusId)
@@ -312,8 +329,7 @@ const writeReply = async (
       : {})
   })
   if (!statusId) throw new BlueskyActionError(REPLY_NOT_SAVED)
-  await enqueueBlueskyReplyWrite(statusId)
-  return { stored: true, statusId }
+  return { stored: true, statusId, created: true }
 }
 
 // The linked account's own actor row, which the stored reply is attributed
@@ -341,8 +357,17 @@ export const replyToBlueskyPost = async (
   database: Database,
   actor: Actor,
   input: ReplyToBlueskyPostInput
-): Promise<ReplyToBlueskyPostResult> =>
-  withReplyLock(database, actor, () => writeReply(database, actor, input))
+): Promise<ReplyToBlueskyPostResult> => {
+  const result = await withReplyLock(database, actor, () =>
+    writeReply(database, actor, input)
+  )
+  // Queued once the lock is released: a queue that runs jobs inline (no queue
+  // configured) runs the write here, and the job takes the same lock. A replay
+  // queues nothing; the sweep requeues a write that never moved.
+  if (!result.stored) return result
+  if (result.created) await enqueueBlueskyReplyWrite(result.statusId)
+  return { stored: true, statusId: result.statusId }
+}
 
 const removeOwnPost = async (
   database: Database,

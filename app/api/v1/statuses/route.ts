@@ -22,6 +22,7 @@ import {
   BLUESKY_REPLY_LOCK_PREFIX,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BlueskyReplyRateLimitError,
+  isDeletedBlueskyReply,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import { BLUESKY_REPLY_REFUSED_MESSAGE } from '@/lib/services/bluesky/replyWrite'
@@ -876,12 +877,15 @@ export const POST = traceApiRoute(
                 responseStatusCode: 422
               })
             }
-            return apiResponse({
-              req,
-              allowedMethods: CORS_HEADERS,
-              data: { error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE },
-              responseStatusCode: 503
-            })
+            // Deleted (tombstoned): a 410 like any deleted status below.
+            if (!(await isDeletedBlueskyReply(database, error.statusId))) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE },
+                responseStatusCode: 503
+              })
+            }
           }
           return apiResponse({
             req,

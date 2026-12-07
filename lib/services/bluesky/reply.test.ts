@@ -1,4 +1,9 @@
-import { IdempotencyConflictError } from '@/lib/database/domains/idempotency/types'
+import crypto from 'node:crypto'
+
+import {
+  IdempotencyConflictError,
+  IdempotencyDeletedError
+} from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { BlueskyActionError } from '@/lib/services/bluesky/actionErrors'
@@ -21,6 +26,7 @@ import {
   BLUESKY_REPLY_RATE_LIMIT_MESSAGE,
   BlueskyReplyRateLimitError,
   deleteOwnBlueskyPost,
+  isDeletedBlueskyReply,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
@@ -437,6 +443,29 @@ describe('Bluesky reply & delete service', () => {
   })
 
   describe('replyToBlueskyPost storing and queueing', () => {
+    it('queues the write only after releasing the reply lock, so an inline queue can take it', async () => {
+      mockParent()
+      const lockKey = `bluesky:${crypto
+        .createHash('sha256')
+        .update(`bluesky-reply:${actor.id}`)
+        .digest('hex')}`
+      const lockFreeAtPublish: boolean[] = []
+      publish.mockImplementation(async () => {
+        const lock = await database.acquireImportLock({ lockKey, ttlMs: 1000 })
+        lockFreeAtPublish.push(Boolean(lock))
+        if (lock)
+          await database.releaseImportLock({ lockKey, token: lock.token })
+      })
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text: 'Inline queue reply'
+      })
+
+      expect(result.stored).toBe(true)
+      expect(lockFreeAtPublish).toEqual([true])
+    })
+
     it('stores a reply to a root post with facets and langs, queues the write and does not call the PDS', async () => {
       vi.mocked(getPublicProfiles).mockResolvedValue([
         { did: PARENT_DID, handle: 'parent.bsky.social' }
@@ -936,6 +965,29 @@ describe('Bluesky reply & delete service', () => {
       expect(publish).toHaveBeenCalledTimes(1)
     })
 
+    it('answers a retry of a reply deleted before Bluesky had it as deleted, not as being posted', async () => {
+      mockParent()
+      const idempotency = { key: 'deleted-key', contentHash: 'hash-deleted' }
+      const first = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text: 'Deleted while pending',
+        idempotency
+      })
+      const { statusId } = await readWrite(first)
+      post.mockResolvedValue({})
+      await deleteOwnBlueskyPost(database, actor, statusId)
+
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          parentStatusId,
+          text: 'Deleted while pending',
+          idempotency
+        })
+      ).rejects.toBeInstanceOf(IdempotencyDeletedError)
+      expect(await isDeletedBlueskyReply(database, statusId)).toBe(true)
+      expect(publish).toHaveBeenCalledTimes(1)
+    })
+
     it('answers { stored: false } for a key recorded for a Bluesky reply that was never stored', async () => {
       const statusId = blueskyPostId(OWN_DID, '3kneverstored')
       await database.createCompletedIdempotencyKey({
@@ -953,6 +1005,7 @@ describe('Bluesky reply & delete service', () => {
         })
       ).resolves.toEqual({ stored: false })
       expect(publish).not.toHaveBeenCalled()
+      expect(await isDeletedBlueskyReply(database, statusId)).toBe(false)
     })
 
     it('deduplicates concurrent requests with the same key into one stored reply and one job', async () => {

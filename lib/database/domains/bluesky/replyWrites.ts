@@ -24,7 +24,6 @@ import { insertStatusRecipients } from '@/lib/database/domains/status/writes'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { BlueskyReplyWrites } from '@/lib/database/kysely/db'
 import { timestampValue } from '@/lib/database/kysely/dialect'
-import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 // A claimed attempt older than this was cut off (the worker died mid-call):
@@ -44,8 +43,8 @@ const toBlueskyReplyWrite = (
   state: row.state as BlueskyReplyWriteState,
   cid: row.cid ?? null,
   error: row.error ?? null,
-  createdAt: getCompatibleTime(row.createdAt),
-  updatedAt: getCompatibleTime(row.updatedAt)
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt
 })
 
 export const createPendingBlueskyReply = async (
@@ -145,8 +144,8 @@ export const markBlueskyReplyWritePosted = async (
     attemptId,
     cid
   }: { statusId: string; attemptId: string; cid: string }
-): Promise<boolean> =>
-  inTransaction(db, async (trx) => {
+): Promise<boolean> => {
+  const posted = await inTransaction(db, async (trx) => {
     const result = await trx
       .updateTable('bluesky_reply_writes')
       .set({
@@ -179,9 +178,34 @@ export const markBlueskyReplyWritePosted = async (
       cc: [],
       currentTime: new Date()
     })
-    await indexStatusSearchDocumentsByIds(trx, [statusId])
+    // Stored addressed to its author only, it did not date the account's
+    // last post; public now, it does (set-if-newer, as a status create does).
+    const status = await trx
+      .selectFrom('statuses')
+      .select(['actorId', 'createdAt'])
+      .where('id', '=', statusId)
+      .executeTakeFirst()
+    if (status && status.createdAt !== null) {
+      const createdAt = new Date(status.createdAt)
+      await trx
+        .updateTable('actors')
+        .set({ lastStatusAt: createdAt })
+        .where('id', '=', status.actorId)
+        .where((eb) =>
+          eb.or([
+            eb('lastStatusAt', 'is', null),
+            eb('lastStatusAt', '<', timestampValue(createdAt))
+          ])
+        )
+        .execute()
+    }
     return true
   })
+  // After the commit, never inside it: on PostgreSQL a failed search write
+  // would abort the transaction and silently roll back the change above.
+  if (posted) await indexStatusSearchDocumentsByIds(db, [statusId])
+  return posted
+}
 
 /**
  * Marks the write failed and removes its stored reply, in one transaction.

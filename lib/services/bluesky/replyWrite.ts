@@ -21,6 +21,7 @@ import { isRecord } from '@/lib/utils/typeGuards'
 
 import { BlueskyActionError } from './actionErrors'
 import {
+  type BlueskyAgent,
   BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
   BlueskySessionEndedError,
@@ -32,6 +33,7 @@ import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
   POST_COLLECTION,
   createOrRecoverPostRecord,
+  findOwnPostRecord,
   isRetryableBlueskyWriteError
 } from './postRecord'
 import {
@@ -43,9 +45,9 @@ import {
 import { blueskyReplyFailedGroupKey } from './replyFailedGroupKey'
 import { withReplyLock } from './replyLock'
 
-// A write still not done after this gets one last attempt from the sweep; if
-// Bluesky cannot be reached for that one either, the reply is removed and its
-// author told. Its job's retries are long over by then.
+// A write still not done after this is queued for one last attempt by the
+// sweep; if Bluesky cannot be reached for that one either, the reply is
+// removed and its author told. Its job's retries are long over by then.
 export const BLUESKY_REPLY_WRITE_GIVE_UP_MS = 30 * 60 * 1000
 // A pending write whose job may never have been queued (or was lost) is
 // queued again once it has not moved for this long.
@@ -83,19 +85,23 @@ export const readPublicPostByUri = async (
 /**
  * Queues the write; a failure is logged and left to the maintenance sweep. A
  * job queued again carries `requeuedAt`, so its id differs from the first
- * job's (a queue drops a job whose id it already holds).
+ * job's (a queue drops a job whose id it already holds). `lastAttempt` gives
+ * up, instead of asking for a retry, when Bluesky cannot be reached.
  */
 export const enqueueBlueskyReplyWrite = async (
   statusId: string,
-  requeuedAt?: number
+  requeuedAt?: number,
+  { lastAttempt = false }: { lastAttempt?: boolean } = {}
 ) => {
   try {
     await getQueue().publish({
       id: getHashFromString(
-        `${statusId}#bluesky-reply-write${requeuedAt ? `/${requeuedAt}` : ''}`
+        `${statusId}#bluesky-reply-write${requeuedAt ? `/${requeuedAt}` : ''}${
+          lastAttempt ? '/last' : ''
+        }`
       ),
       name: POST_BLUESKY_REPLY_JOB_NAME,
-      data: { statusId }
+      data: lastAttempt ? { statusId, lastAttempt } : { statusId }
     })
   } catch (error) {
     logger.warn({
@@ -217,7 +223,7 @@ const refreshFromAppView = async (
 const writeToPds = async (
   database: Database,
   write: BlueskyReplyWrite,
-  // The sweep's last attempt: a transient failure gives up instead of
+  // The sweep's last-attempt job: a transient failure gives up instead of
   // asking for another try.
   lastAttempt = false
 ) => {
@@ -228,6 +234,10 @@ const writeToPds = async (
   if (!attemptId) return
 
   let cid: string
+  // Set once the write itself is about to be sent, for the check below.
+  let target:
+    | { agent: BlueskyAgent; rkey: string; record: Record<string, unknown> }
+    | undefined
   try {
     if (!(await isBlueskyAllowed(database))) {
       throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
@@ -243,6 +253,7 @@ const writeToPds = async (
     if (!at || at.collection !== POST_COLLECTION || !record) {
       throw new BlueskyActionError(BLUESKY_REPLY_UNEXPECTED_MESSAGE)
     }
+    target = { agent, rkey: at.rkey, record }
     ;({ cid } = await createOrRecoverPostRecord(
       agent,
       at.rkey,
@@ -250,21 +261,33 @@ const writeToPds = async (
       () => new BlueskyActionError(BLUESKY_REPLY_COLLISION_MESSAGE)
     ))
   } catch (error) {
-    if (isPermanentWriteFailure(error)) {
-      await failWrite(database, write, failureReason(error), { attemptId })
-      return
-    }
-    if (lastAttempt) {
-      await failWrite(database, write, BLUESKY_REPLY_TIMED_OUT_MESSAGE, {
+    const permanent = isPermanentWriteFailure(error)
+    if (!permanent && !lastAttempt) {
+      await database.releaseBlueskyReplyWriteAttempt({
+        statusId: write.statusId,
         attemptId
       })
+      throw error
+    }
+    // About to give up. An unreadable answer, or a transient failure on the
+    // last attempt, may hide a write that landed: adopt the record if the PDS
+    // holds it rather than tell its author the reply was not posted.
+    const mayHaveLanded =
+      !permanent || error instanceof BlueskyUnexpectedAnswerError
+    const found =
+      target && mayHaveLanded
+        ? await findOwnPostRecord(target.agent, target.rkey, target.record)
+        : null
+    if (!found) {
+      await failWrite(
+        database,
+        write,
+        permanent ? failureReason(error) : BLUESKY_REPLY_TIMED_OUT_MESSAGE,
+        { attemptId }
+      )
       return
     }
-    await database.releaseBlueskyReplyWriteAttempt({
-      statusId: write.statusId,
-      attemptId
-    })
-    throw error
+    cid = found.cid
   }
 
   // Outside the try above: the record is on Bluesky now, so a failure here
@@ -307,10 +330,11 @@ export const postPendingBlueskyReply = async (
 }
 
 /**
- * The maintenance sweep's part: makes a last attempt at writes still not done
- * after BLUESKY_REPLY_WRITE_GIVE_UP_MS (giving up, removing the reply and
- * telling its author, when Bluesky cannot be reached), queues again the ones that have not moved for a while, and prunes
- * finished rows past their retention.
+ * The maintenance sweep's part: queues again the writes that have not moved
+ * for a while (as a last attempt once they are past
+ * BLUESKY_REPLY_WRITE_GIVE_UP_MS, which removes the reply and tells its author
+ * when Bluesky still cannot be reached), and prunes finished rows past their
+ * retention. It never writes to Bluesky itself, so a slow PDS cannot hold it.
  */
 export const sweepBlueskyReplyWrites = async (
   database: Database,
@@ -320,28 +344,18 @@ export const sweepBlueskyReplyWrites = async (
     updatedBefore: now - BLUESKY_REPLY_WRITE_REQUEUE_MS
   })
   for (const write of stale) {
-    if (write.createdAt < now - BLUESKY_REPLY_WRITE_GIVE_UP_MS) {
-      // One last write rather than a plain give-up: an earlier attempt cut off
-      // mid-write may have reached Bluesky, and this one adopts that record
-      // instead of telling its author the reply was not posted.
-      try {
-        await postPendingBlueskyReply(database, write.statusId, true)
-      } catch (error) {
-        logger.warn({
-          message: 'Last Bluesky reply write attempt did not run',
-          statusId: write.statusId,
-          err: toLoggableError(error)
-        })
-      }
-      continue
-    }
+    // A last attempt rather than a plain give-up: an earlier attempt cut off
+    // mid-write may have reached Bluesky, and the job adopts that record
+    // instead of telling its author the reply was not posted.
+    const lastAttempt = write.createdAt < now - BLUESKY_REPLY_WRITE_GIVE_UP_MS
     if (write.state === 'pending') {
+      // Touched, so the next sweep waits for this job before queuing again.
       await database.touchBlueskyReplyWrite({ statusId: write.statusId })
-      await enqueueBlueskyReplyWrite(write.statusId, now)
+      await enqueueBlueskyReplyWrite(write.statusId, now, { lastAttempt })
     } else if (write.updatedAt < now - STALE_BLUESKY_REPLY_ATTEMPT_MS) {
       // An attempt cut off mid-write: the job claims it again and adopts the
       // record if the PDS kept it.
-      await enqueueBlueskyReplyWrite(write.statusId, now)
+      await enqueueBlueskyReplyWrite(write.statusId, now, { lastAttempt })
     }
   }
   await database.pruneBlueskyReplyWrites({

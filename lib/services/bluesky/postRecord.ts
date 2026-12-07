@@ -112,6 +112,21 @@ export const createOrRecoverPostRecord = async (
     }
   }
 
+  const ref = toPostRef(agent, rkey, answer)
+  if (!ref) throw new BlueskyUnexpectedAnswerError(nsid)
+  if (recovered && !matchesRecoveredRecord(answer?.value, record)) {
+    throw collisionError()
+  }
+  return ref
+}
+
+// The record's uri and cid when the PDS answer names this account's post
+// under `rkey` with a well-formed cid.
+const toPostRef = (
+  agent: BlueskyAgent,
+  rkey: string,
+  answer: { uri?: unknown; cid?: unknown } | undefined
+): { uri: string; cid: string } | null => {
   const uri = typeof answer?.uri === 'string' ? answer.uri : ''
   const cid = typeof answer?.cid === 'string' ? answer.cid : ''
   const parsed = parseAtUri(uri)
@@ -123,12 +138,35 @@ export const createOrRecoverPostRecord = async (
     parsed.collection !== POST_COLLECTION ||
     parsed.rkey !== rkey
   ) {
-    throw new BlueskyUnexpectedAnswerError(nsid)
+    return null
   }
-
-  if (recovered && !matchesRecoveredRecord(answer?.value, record)) {
-    throw collisionError()
-  }
-
   return { uri, cid }
+}
+
+/**
+ * The record this server wrote under `rkey`, when the PDS holds it: checked
+ * before giving up on a write whose answer was lost or unreadable, since the
+ * write itself may have landed. Null when it is not there, is another record,
+ * or the PDS cannot be read.
+ */
+export const findOwnPostRecord = async (
+  agent: BlueskyAgent,
+  rkey: string,
+  record: Record<string, unknown>
+): Promise<{ uri: string; cid: string } | null> => {
+  try {
+    const answer = await agent.get<{
+      uri?: unknown
+      cid?: unknown
+      value?: unknown
+    }>('com.atproto.repo.getRecord', {
+      repo: agent.did,
+      collection: POST_COLLECTION,
+      rkey
+    })
+    const ref = toPostRef(agent, rkey, answer)
+    return ref && matchesRecoveredRecord(answer?.value, record) ? ref : null
+  } catch {
+    return null
+  }
 }

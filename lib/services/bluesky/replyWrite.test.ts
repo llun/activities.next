@@ -18,6 +18,7 @@ import {
   BLUESKY_REPLY_NOT_LINKED_MESSAGE,
   BLUESKY_REPLY_REFUSED_MESSAGE,
   BLUESKY_REPLY_TIMED_OUT_MESSAGE,
+  BLUESKY_REPLY_UNEXPECTED_MESSAGE,
   BLUESKY_REPLY_WRITE_GIVE_UP_MS,
   BLUESKY_REPLY_WRITE_REQUEUE_MS,
   BLUESKY_REPLY_WRITE_RETENTION_MS,
@@ -607,44 +608,140 @@ describe('Bluesky reply write job', () => {
       })
     })
 
-    it('gives up on a write past the give-up time when Bluesky still cannot be reached', async () => {
+    it('queues a write past the give-up time as a last attempt, never writing it itself', async () => {
       const { statusId } = await createPending()
       const now = Date.now()
       await setTimes(statusId, {
         createdAt: now - BLUESKY_REPLY_WRITE_GIVE_UP_MS - 1000,
         updatedAt: now - BLUESKY_REPLY_WRITE_REQUEUE_MS - 1000
       })
-      post.mockRejectedValueOnce(
-        new BlueskyRequestError('com.atproto.repo.createRecord', 502)
-      )
 
       await sweepBlueskyReplyWrites(database, now)
 
+      expect(post).not.toHaveBeenCalled()
+      expect(queue.publish).toHaveBeenCalledWith({
+        id: getHashFromString(`${statusId}#bluesky-reply-write/${now}/last`),
+        name: POST_BLUESKY_REPLY_JOB_NAME,
+        data: { statusId, lastAttempt: true }
+      })
+      // Touched: the next sweep waits for that job.
+      await sweepBlueskyReplyWrites(database, now + 1000)
+      expect(queue.publish).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('last attempt', () => {
+    it('gives up when Bluesky still cannot be reached and the PDS does not hold the reply', async () => {
+      const { statusId } = await createPending()
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError('com.atproto.repo.createRecord', 502)
+      )
+      get.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.getRecord',
+          400,
+          'RecordNotFound'
+        )
+      )
+
+      await postPendingBlueskyReply(database, statusId, true)
+
       expect(createCalls()).toHaveLength(1)
-      expect(queue.publish).not.toHaveBeenCalled()
       await expectFailedWithNotification(
         statusId,
         BLUESKY_REPLY_TIMED_OUT_MESSAGE
       )
     })
 
-    it('makes the last attempt on a write past the give-up time and posts it when it can', async () => {
+    it('posts it when it can', async () => {
       const { statusId } = await createPending()
-      const now = Date.now()
-      await setTimes(statusId, {
-        createdAt: now - BLUESKY_REPLY_WRITE_GIVE_UP_MS - 1000,
-        updatedAt: now - BLUESKY_REPLY_WRITE_REQUEUE_MS - 1000
-      })
       answerCreate()
 
-      await sweepBlueskyReplyWrites(database, now)
+      await postPendingBlueskyReply(database, statusId, true)
 
-      expect(queue.publish).not.toHaveBeenCalled()
       expect(await recipientIds(statusId)).toEqual([ACTIVITY_STREAM_PUBLIC])
       expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
       expect(await failedNotifications()).toHaveLength(0)
     })
 
+    it('adopts the reply the PDS already holds when the write itself times out', async () => {
+      const { statusId, rkey, uri, text } = await createPending('Landed')
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError('com.atproto.repo.createRecord', 504)
+      )
+      get.mockResolvedValueOnce({ uri, cid: cid('e'), value: recordFor(text) })
+
+      await postPendingBlueskyReply(database, statusId, true)
+
+      expect(get).toHaveBeenCalledWith('com.atproto.repo.getRecord', {
+        repo: OWN_DID,
+        collection: 'app.bsky.feed.post',
+        rkey
+      })
+      expect(
+        await database.getBlueskyRecordByStatusId({ statusId })
+      ).toMatchObject({ cid: cid('e') })
+      expect(await recipientIds(statusId)).toEqual([ACTIVITY_STREAM_PUBLIC])
+      expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
+      expect(await failedNotifications()).toHaveLength(0)
+    })
+
+    it('never adopts a different record under the rkey', async () => {
+      const { statusId, uri } = await createPending()
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError('com.atproto.repo.createRecord', 504)
+      )
+      get.mockResolvedValueOnce({
+        uri,
+        cid: cid('e'),
+        value: { ...recordFor('Not ours'), createdAt: '2020-01-01T00:00:00Z' }
+      })
+
+      await postPendingBlueskyReply(database, statusId, true)
+
+      await expectFailedWithNotification(
+        statusId,
+        BLUESKY_REPLY_TIMED_OUT_MESSAGE
+      )
+    })
+  })
+
+  describe('an answer this server cannot read', () => {
+    it('adopts the reply when the PDS holds it', async () => {
+      const { statusId, uri, text } = await createPending('Odd answer')
+      post.mockResolvedValueOnce({ uri, cid: 'not a cid' })
+      get.mockResolvedValueOnce({ uri, cid: cid('f'), value: recordFor(text) })
+
+      await postPendingBlueskyReply(database, statusId)
+
+      expect(
+        await database.getBlueskyRecordByStatusId({ statusId })
+      ).toMatchObject({ cid: cid('f') })
+      expect(await recipientIds(statusId)).toEqual([ACTIVITY_STREAM_PUBLIC])
+      expect(await failedNotifications()).toHaveLength(0)
+    })
+
+    it('removes the reply and tells its author when the PDS does not hold it', async () => {
+      const { statusId, uri } = await createPending()
+      post.mockResolvedValueOnce({ uri, cid: 'not a cid' })
+      get.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.getRecord',
+          400,
+          'RecordNotFound'
+        )
+      )
+
+      await postPendingBlueskyReply(database, statusId)
+
+      await expectFailedWithNotification(
+        statusId,
+        BLUESKY_REPLY_UNEXPECTED_MESSAGE
+      )
+    })
+  })
+
+  describe('sweepBlueskyReplyWrites retention', () => {
     it('prunes finished writes past their retention', async () => {
       const now = Date.now()
       const finish = async (cutoff: number) => {

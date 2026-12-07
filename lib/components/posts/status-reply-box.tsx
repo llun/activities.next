@@ -80,7 +80,7 @@ import {
 import { cn } from '@/lib/utils'
 import {
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
-  BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
+  BLUESKY_REPLY_LOCKING_MESSAGES,
   BLUESKY_TOO_LONG_MESSAGE,
   getBlueskyReplyLengthState
 } from '@/lib/utils/blueskyText'
@@ -742,12 +742,13 @@ export const StatusReplyBox: FC<Props> = ({
         isBlueskyReply &&
         error instanceof ApiRequestError &&
         error.status === 503 &&
-        error.message === BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE
+        BLUESKY_REPLY_LOCKING_MESSAGES.includes(error.message)
       ) {
-        setLockedMessage(BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE)
+        // Saved or posted already: resending would post the reply twice.
+        setLockedMessage(error.message)
         setWarningMsg(null)
         void composerDraft.recordLock(
-          BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
+          error.message,
           submitIdempotencyRef.current
         )
         return
