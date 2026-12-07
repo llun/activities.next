@@ -1,4 +1,4 @@
-import { getMaintenanceConfig } from '@/lib/config'
+import { getConfig, getMaintenanceConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -24,8 +24,12 @@ const purgeInBatches = async (
 /**
  * Deletes dead-lettered jobs and database-queue rows older than the queue
  * retention (`ACTIVITIES_QUEUE_RETENTION_DAYS`, 15 days by default), so a job
- * that can never succeed does not stay in the queue forever. Each table is
- * purged and logged on its own; a failure is logged and retried next sweep.
+ * that can never succeed does not stay in the queue forever. Under the
+ * database queue only failed rows go: the runner still runs a due pending or
+ * processing row, and after an outage longer than the retention those rows are
+ * waiting, not stuck. Other queues purge those too, since no runner reads
+ * queue_jobs there. Each table is purged and logged on its own; a failure is
+ * logged and retried next sweep.
  */
 export const purgeExpiredQueueJobs = async (
   database: Database,
@@ -33,6 +37,7 @@ export const purgeExpiredQueueJobs = async (
 ): Promise<void> => {
   const { queueRetentionDays } = getMaintenanceConfig()
   const olderThan = new Date(now - queueRetentionDays * DAY_MS)
+  const failedOnly = getConfig().queue?.type === 'database'
   try {
     const removed = await purgeInBatches(
       (params) => database.purgeDeadLetterJobs(params),
@@ -53,7 +58,7 @@ export const purgeExpiredQueueJobs = async (
   }
   try {
     const removed = await purgeInBatches(
-      (params) => database.purgeStaleQueueJobs(params),
+      (params) => database.purgeStaleQueueJobs({ ...params, failedOnly }),
       olderThan
     )
     if (removed > 0) {

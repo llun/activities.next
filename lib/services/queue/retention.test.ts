@@ -1,3 +1,4 @@
+import { getConfig } from '@/lib/config'
 import type { Database } from '@/lib/database/types'
 import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
 
@@ -28,7 +29,25 @@ describe('purgeExpiredQueueJobs', () => {
     })
     expect(database.purgeStaleQueueJobs).toHaveBeenCalledWith({
       olderThan,
-      limit: 500
+      limit: 500,
+      failedOnly: false
+    })
+  })
+
+  it('keeps pending and processing rows under the database queue', async () => {
+    const config = getConfig()
+    vi.mocked(getConfig).mockReturnValueOnce({
+      ...config,
+      queue: { type: 'database', pollIntervalMs: 1000 }
+    } as ReturnType<typeof getConfig>)
+    const database = makeDatabase()
+
+    await purgeExpiredQueueJobs(database as unknown as Database, now)
+
+    expect(database.purgeStaleQueueJobs).toHaveBeenCalledWith({
+      olderThan: new Date(now - 15 * day),
+      limit: 500,
+      failedOnly: true
     })
   })
 

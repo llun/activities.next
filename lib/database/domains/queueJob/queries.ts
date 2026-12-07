@@ -438,26 +438,33 @@ export const purgeCompletedQueueJobs = async (
 
 export const purgeStaleQueueJobs = async (
   db: Db,
-  { olderThan, limit = 500 }: { olderThan: Date; limit?: number }
+  {
+    olderThan,
+    limit = 500,
+    failedOnly = false
+  }: { olderThan: Date; limit?: number; failedOnly?: boolean }
 ): Promise<number> => {
   // Any row that was due and last touched before the cutoff: a failed job, or
   // one stuck pending or processing. Completed rows are the runner's own purge
   // (purgeCompletedQueueJobs), whose 7 days are also the dedup window, so a
-  // shorter retention here never shortens that. A delayed job not due yet has a later next_run_at and stays. The
-  // delete repeats the updated_at check, so a job claimed or replayed in
+  // shorter retention here never shortens that. A delayed job not due yet has
+  // a later next_run_at and stays. failedOnly keeps pending and processing
+  // rows: under the database queue the runner still runs them, and after an
+  // outage longer than the retention they are due but untouched, not stuck.
+  // The delete repeats the updated_at check, so a job claimed or replayed in
   // between survives. A row is never updated before it was created, so the
   // created_at bound adds nothing but lets queue_jobs_created_at_idx drive the
   // scan instead of the whole table.
-  const rows = await db
+  let query = db
     .selectFrom('queue_jobs')
     .select('id')
     .where('created_at', '<', timestampValue(olderThan))
-    .where('status', '!=', 'completed')
     .where('next_run_at', '<', timestampValue(olderThan))
     .where('updated_at', '<', timestampValue(olderThan))
-    .orderBy('created_at', 'asc')
-    .limit(limit)
-    .execute()
+  query = failedOnly
+    ? query.where('status', '=', 'failed')
+    : query.where('status', '!=', 'completed')
+  const rows = await query.orderBy('created_at', 'asc').limit(limit).execute()
   if (rows.length === 0) return 0
 
   const { numDeletedRows } = await db

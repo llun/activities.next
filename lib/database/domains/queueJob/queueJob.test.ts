@@ -1032,5 +1032,23 @@ describe('QueueJobDatabase', () => {
         1
       )
     })
+
+    // Last, and older than every other row: under the database queue the
+    // runner still runs due rows that sat through a long outage.
+    it('keeps pending and processing jobs with failedOnly', async () => {
+      await seed('outage-pending', 'pending', 700 * day)
+      await seed('outage-processing', 'processing', 700 * day)
+      await seed('outage-failed', 'failed', 700 * day)
+
+      const purged = await database.purgeStaleQueueJobs({
+        olderThan: new Date(Date.now() - 650 * day),
+        failedOnly: true
+      })
+
+      expect(purged).toBe(1)
+      expect(await getQueueJobById(db, 'outage-failed')).toBeNull()
+      expect(await getQueueJobById(db, 'outage-pending')).not.toBeNull()
+      expect(await getQueueJobById(db, 'outage-processing')).not.toBeNull()
+    })
   })
 })

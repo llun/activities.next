@@ -93,8 +93,9 @@ publishes), so the sweeps run late or not at all.
 
 There, set `ACTIVITIES_MAINTENANCE_SCHEDULE=external` on every service and let
 an outside scheduler publish `RunMaintenanceSweepJob` instead: the timers stay
-off, the served-domain snapshot reloads on demand while requests are served,
-and each run of the job does one pass of every sweep. A failing step is logged
+off, the served-domain snapshot reloads on demand while requests are served
+(the standalone PDS server keeps its refresh timer, because a firehose upgrade
+is answered synchronously and cannot wait for a reload), and each run of the job does one pass of every sweep. A failing step is logged
 and the job still succeeds, so the next run is the retry. For Cloud Tasks, a
 Cloud Scheduler job every five minutes posts straight to the queue endpoint
 with an OIDC token for the queue's service account and audience:
