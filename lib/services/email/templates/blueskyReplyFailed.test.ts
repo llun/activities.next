@@ -53,6 +53,33 @@ describe('buildBlueskyReplyFailedEmail', () => {
     expect(email.html).toMatch(/First line<\/p>[\s\S]*<p[^>]*>Second line/)
   })
 
+  it('ends a reason Bluesky left without a full stop before the next sentence', () => {
+    const email = buildBlueskyReplyFailedEmail({
+      recipient: actor,
+      reason: 'Bluesky did not accept the reply. Too long',
+      text: 'Hi'
+    })
+    expect(email.text).toContain(
+      'Bluesky did not accept the reply. Too long. The reply was removed'
+    )
+  })
+
+  it('keeps a blank line between paragraphs apart from a single line break', () => {
+    const email = buildBlueskyReplyFailedEmail({
+      recipient: actor,
+      reason: 'Bluesky did not answer for 30 minutes.',
+      text: 'One\nTwo\n\nThree'
+    })
+    const margins = [
+      ...email.html.matchAll(/margin:0 0 (\d+)px[^>]*>(One|Two|Three)</g)
+    ].map(([, margin, line]) => [line, margin])
+    expect(margins).toEqual([
+      ['One', '4'],
+      ['Two', '20'],
+      ['Three', '20']
+    ])
+  })
+
   it('links to Notifications and names the toggle that sent it', () => {
     const email = build()
     expect(email.html).toContain(`https://${HOST}/notifications`)

@@ -24,6 +24,10 @@ export interface BlueskyReplyFailedEmailParams {
   brand?: EmailBrand
 }
 
+// A reason from Bluesky often ends without a full stop, or is cut short.
+const withFullStop = (reason: string): string =>
+  /[.!?…]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`
+
 /**
  * A reply written here to a Bluesky post was not posted to Bluesky and has
  * been removed. The text goes with it, so the author can post it again.
@@ -41,14 +45,20 @@ export const buildBlueskyReplyFailedEmail = ({
     blocks: [
       headline('Your reply was not posted to Bluesky'),
       paragraph(
-        `${reason} The reply was removed, and its text is below and in Notifications.`
+        `${withFullStop(reason)} The reply was removed, and its text is below and in Notifications.`
       ),
       label('Your reply:'),
-      // One paragraph per line, so a multi-line reply keeps its breaks.
+      // One paragraph per line, tight within a block, so the copied text keeps
+      // both its line breaks and its blank lines.
       ...text
-        .split('\n')
-        .filter((line) => line.trim() !== '')
-        .map((line) => paragraph(line, { tight: true })),
+        .split(/\n\s*\n/)
+        .map((block) => block.split('\n').filter((line) => line.trim()))
+        .filter((lines) => lines.length > 0)
+        .flatMap((lines) =>
+          lines.map((line, index) =>
+            paragraph(line, { tight: index < lines.length - 1 })
+          )
+        ),
       button({
         label: 'Open notifications',
         url: `${brandBaseURL(brand)}/notifications`
