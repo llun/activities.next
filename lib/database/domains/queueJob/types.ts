@@ -84,4 +84,14 @@ export interface QueueJobDatabase {
     olderThan: Date
     limit?: number
   }): Promise<number>
+  /**
+   * Deletes up to `limit` jobs that are not completed (only failed ones with
+   * `failedOnly`) and were due and last updated before `olderThan` (the queue
+   * retention), and returns how many were removed.
+   */
+  purgeStaleQueueJobs(params: {
+    olderThan: Date
+    limit?: number
+    failedOnly?: boolean
+  }): Promise<number>
 }

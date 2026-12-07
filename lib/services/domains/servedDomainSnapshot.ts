@@ -15,7 +15,9 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
  *
  * How fresh it is:
  * - `startServedDomainRefresher` (instrumentation, the queue worker) loads it
- *   at boot and every `SERVED_DOMAIN_REFRESH_MS`.
+ *   at boot and every `SERVED_DOMAIN_REFRESH_MS` (with `interval: false`, as
+ *   instrumentation does when an outside scheduler drives maintenance, only at
+ *   boot; reads then reload it on demand).
  * - Every admin write refreshes it at once (`refreshServedDomainsAfterWrite`).
  * - `ensureServedDomainsFresh` is awaited on the async request paths where
  *   trust decides something durable (auth, sign-up, local-domain matching),
@@ -169,11 +171,19 @@ export const getActiveServedDomainNames = (): readonly string[] => {
   return state.snapshot.domains
 }
 
-/** Loads the snapshot now and keeps it fresh for the life of the process. */
-export const startServedDomainRefresher = (database: Database): void => {
+/**
+ * Loads the snapshot now and keeps it fresh for the life of the process. With
+ * `interval: false` no timer runs, and the snapshot is refreshed on demand
+ * by `getActiveServedDomainNames` while a request is being served: a host that
+ * freezes the CPU between requests (Cloud Run) times a timer's load out.
+ */
+export const startServedDomainRefresher = (
+  database: Database,
+  { interval = true }: { interval?: boolean } = {}
+): void => {
   state.registeredDatabase = database
   void refreshServedDomains(database)
-  if (state.refreshTimer) return
+  if (!interval || state.refreshTimer) return
   state.refreshTimer = setInterval(() => {
     void refreshServedDomains(database)
   }, SERVED_DOMAIN_REFRESH_MS)

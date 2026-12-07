@@ -290,4 +290,49 @@ describe('dead letter jobs', () => {
       expect(await database.deleteDeadLetterJobs([])).toBe(0)
     })
   })
+
+  it('purges dead letter jobs created and last updated before the cutoff', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    await testDb.database.migrate()
+    try {
+      const { database, db } = testDb
+      const day = 24 * 60 * 60 * 1000
+      const make = async (
+        jobName: string,
+        createdDaysAgo: number,
+        updatedDaysAgo: number
+      ) => {
+        const job = await database.createDeadLetterJob({
+          jobName,
+          payload: samplePayload,
+          errorMessage: 'Timeout'
+        })
+        await db
+          .updateTable('dead_letter_jobs')
+          .set({
+            created_at: new Date(Date.now() - createdDaysAgo * day),
+            updated_at: new Date(Date.now() - updatedDaysAgo * day)
+          })
+          .where('id', '=', job.id)
+          .execute()
+        return job
+      }
+      const old = await make('old', 20, 20)
+      const recent = await make('recent', 2, 2)
+      // Dead-lettered long ago, but failed again (or retried) recently.
+      const touched = await make('touched', 20, 2)
+
+      const purged = await database.purgeDeadLetterJobs({
+        olderThan: new Date(Date.now() - 15 * day)
+      })
+
+      expect(purged).toBe(1)
+      expect(await database.getDeadLetterJobById(old.id)).toBeNull()
+      expect(await database.getDeadLetterJobById(recent.id)).not.toBeNull()
+      expect(await database.getDeadLetterJobById(touched.id)).not.toBeNull()
+    } finally {
+      await testDb.destroy()
+    }
+  })
 })

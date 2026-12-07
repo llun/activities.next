@@ -250,6 +250,18 @@ describe('servedDomainSnapshot', () => {
     expect(getActiveServedDomains).toHaveBeenCalledTimes(loads + 1)
   })
 
+  // Cloud Run freezes the CPU between requests; there the snapshot reloads on
+  // demand while a request is served instead of on a timer.
+  it('loads once and adds no timer when the interval is off', async () => {
+    vi.useFakeTimers()
+    const { database, getActiveServedDomains } = databaseWith(['run.example'])
+    startServedDomainRefresher(database, { interval: false })
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getActiveServedDomains).toHaveBeenCalledTimes(1)
+    expect(getActiveServedDomainNames()).toEqual(['run.example'])
+  })
+
   it('feeds headerHost', () => {
     setServedDomainsForTests(['run.example'])
     // The global config mock's host is test.llun.dev.

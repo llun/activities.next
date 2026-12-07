@@ -1,6 +1,10 @@
 import { SpanStatusCode } from '@opentelemetry/api'
 
 import { Database } from '@/lib/database/types'
+import {
+  droppedFailureStatusCode,
+  isDroppedTerminalFailure
+} from '@/lib/services/queue/droppedFailure'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
@@ -192,6 +196,44 @@ export const processDueQueueJobs = async (
                   err
                 },
                 'Database queue job retry rejected: claim token is stale or superseded'
+              )
+            }
+          } else if (isDroppedTerminalFailure(claimedJob.name, err)) {
+            // Settled like a finished job; the completed-row purge removes it.
+            const dropped = await database.completeQueueJob({
+              id: claimedJob.id,
+              claimToken: claimedJob.claimToken
+            })
+            if (dropped) {
+              span.addEvent('job_dropped', {
+                'job.id': claimedJob.id,
+                'job.attempts': nextAttempts,
+                'error.message': err.message
+              })
+              logger.warn(
+                {
+                  jobId: claimedJob.id,
+                  jobName: claimedJob.name,
+                  attempts: nextAttempts,
+                  statusCode: droppedFailureStatusCode(err),
+                  err
+                },
+                'Database queue delivery dropped after its last retry failed with a salvageable delivery error'
+              )
+              processedCount++
+            } else {
+              span.addEvent('job_settlement_rejected_stale_claim', {
+                'job.id': claimedJob.id,
+                'job.action': 'drop'
+              })
+              logger.warn(
+                {
+                  jobId: claimedJob.id,
+                  jobName: claimedJob.name,
+                  claimToken: claimedJob.claimToken,
+                  err
+                },
+                'Database queue job drop rejected: claim token is stale or superseded'
               )
             }
           } else {

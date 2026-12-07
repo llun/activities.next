@@ -79,6 +79,51 @@ database within a 30-second deadline. Repeated signals keep waiting for that
 same operation. A failed or expired shutdown exits unsuccessfully; any claim
 left in progress remains eligible for stalled-job recovery.
 
+## Scheduled maintenance sweep
+
+The server runs its periodic clean-ups (`runActorDeletionSweepSteps` in
+`lib/services/actors/actorDeletion.ts`: due scheduled actor deletions, expired
+idempotency keys, remote signature schemes and account archives, stuck archive
+exports and imports, the PDS retention prunes, and the queue retention in
+`lib/services/queue/retention.ts`) plus the Bluesky Home sync publish and the
+served-domain refresh on in-process timers. On a host that freezes the CPU
+between requests, such as Cloud Run with request-based billing, those timers
+fire while the CPU is throttled and time out (database connects, Cloud Tasks
+publishes), so the sweeps run late or not at all.
+
+There, set `ACTIVITIES_MAINTENANCE_SCHEDULE=external` on every service and let
+an outside scheduler publish `RunMaintenanceSweepJob` instead: the timers stay
+off, the served-domain snapshot reloads on demand while requests are served
+(the standalone queue worker and PDS server keep their refresh timers: both are
+long-lived, and a firehose upgrade is answered synchronously and cannot wait for
+a reload), and each run of the job does one pass of every sweep. A failing step
+is logged
+and the job still succeeds, so the next run is the retry. For Cloud Tasks, a
+Cloud Scheduler job every five minutes posts straight to the queue endpoint
+with an OIDC token for the queue's service account and audience:
+
+```bash
+gcloud scheduler jobs create http activities-maintenance \
+  --location=<region> --schedule='*/5 * * * *' \
+  --uri=<ACTIVITIES_QUEUE_URL> --http-method=POST \
+  --headers=Content-Type=application/json \
+  --message-body='{"id":"maintenance","name":"RunMaintenanceSweepJob","data":{}}' \
+  --oidc-service-account-email=<ACTIVITIES_QUEUE_CLOUDTASKS_SERVICE_ACCOUNT> \
+  --oidc-token-audience=<ACTIVITIES_QUEUE_CLOUDTASKS_AUDIENCE or ACTIVITIES_QUEUE_URL>
+```
+
+A Cloud Tasks setup that authenticates with `ACTIVITIES_QUEUE_CLOUDTASKS_SECRET`
+instead of a service account drops the two `--oidc-*` flags and adds
+`x-cloudtasks-secret=<secret>` to `--headers` (a comma-separated list, so a
+secret that contains a comma does not fit there).
+
+With QStash, a QStash schedule (cron `*/5 * * * *`) that posts the same body
+to the QStash queue endpoint does the same.
+
+Create the scheduler job before switching `ACTIVITIES_MAINTENANCE_SCHEDULE`, so
+there is no gap with neither running. With the database queue on an ordinary
+server, keep the default `internal`.
+
 ## Media Storage Cleanup
 
 The `cleanupMediaStorage.ts` script helps you clean up orphaned media files that are no longer referenced in the database. This is useful for reclaiming storage space after content deletion or database recovery.
@@ -1397,7 +1442,7 @@ preserving legacy and fitness attachments` pins the surviving-null behaviour.
 #### Served domains (Admin › Served domains)
 
 - **Request-time host trust reads `getServedHostConfig()` (`lib/services/domains/servedDomainSnapshot.ts`), not `getConfig()`.** It is the env host rules plus the active rows of the `domains` table, held in memory because `headerHost`, `selectHeaderHost` and the other trust checks are synchronous. A new trust check that passes `getConfig()` silently ignores every domain an admin added; on an async path, `await ensureServedDomainsFresh()` first where the answer is durable (auth, sign-up, local-domain matching, the instance and NodeInfo documents), and before `headerHost`, which reads the snapshot: a stale one hands an added domain's request to the primary. Every `traceApiRoute` handler already gets the refresh from the wrapper; a page or an unwrapped route calls it itself.
-- **The snapshot fails CLOSED.** It is refreshed at boot (`instrumentation.ts`, the queue worker), every 30 seconds and after every admin write; a snapshot older than five minutes since its last successful load contributes no database domain at all. After a failed load neither `ensureServedDomainsFresh` nor a synchronous read tries again before 30 seconds are up, so a database outage does not hold every request on a fresh failing query. Do not add a fallback that keeps the last list "for availability": a turned-off domain must stop being trusted.
+- **The snapshot fails CLOSED.** It is refreshed at boot (`instrumentation.ts`, the queue worker), every 30 seconds (in the web server only on demand when `ACTIVITIES_MAINTENANCE_SCHEDULE=external`, so a synchronous reader on the request that starts the reload sees the stale or empty list) and after every admin write; a snapshot older than five minutes since its last successful load contributes no database domain at all. After a failed load neither `ensureServedDomainsFresh` nor a synchronous read tries again before 30 seconds are up, so a database outage does not hold every request on a fresh failing query. Do not add a fallback that keeps the last list "for availability": a turned-off domain must stop being trusted.
 - **Env domains are never trusted through a row.** A concrete `ACTIVITIES_TRUSTED_HOSTS` entry gets a `domains` row only to hold its sign-up settings, and that row is stored `off`, so removing the entry from the env cannot leave the domain trusted by its leftover row. Wildcards never get a row.
 - **`proxy.ts` stays env-only** (Edge runtime, no database). A bare `/@user` on a host the env does not list is rewritten to `/api/handle-redirect`, which answers a relative redirect onto `headerHost` (the visited host when it is an active row, the primary otherwise). Never put the request's raw host into a path or a header in the proxy.
 - **The domain check proves reachability, not ownership of DNS.** `checkDomainReachability` (`lib/services/domains/domainCheck.ts`) asks `https://<domain>/.well-known/activities-domain-check` through `safeRemoteFetch` (no redirects, public addresses only) and compares an HMAC of a fresh nonce and the Host the answer saw, keyed by a key derived from `ACTIVITIES_SECRET_PHASE` with its own label. Turning a domain on re-runs it; a stored "passed" never turns a domain on by itself.
@@ -1597,8 +1642,8 @@ Every query the app runs goes through Kysely, on a connection Kysely owns (`crea
   2xx on a same-host Knock 1 of an inbox delivery. A 5-minute
   in-process LRU (`SIGNATURE_SCHEME_CACHE_TTL_MS`, 2048 hosts) caches both hits
   and negative misses in front of the table, and
-  `deleteExpiredRemoteSignatureSchemes`, run by `startActorDeletionSweep` in
-  batches of 500 (up to 10 per tick), prunes expired rows. Rows come only from
+  `deleteExpiredRemoteSignatureSchemes`, run by the maintenance sweep in
+  batches of 500 (up to 10 per pass), prunes expired rows. Rows come only from
   our own inbox deliveries (`persistScheme: true` in `deliverActivityJob` and
   `postActivityToInbox`); fetches whose target remote content chose (the inbox
   guard's pre-verification key fetch, forwarded objects, quotes, lookups) learn

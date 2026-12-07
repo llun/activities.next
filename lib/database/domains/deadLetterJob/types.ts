@@ -50,4 +50,12 @@ export interface DeadLetterJobDatabase {
   deleteDeadLetterJobs(ids: string[]): Promise<number>
   deleteDeadLetterJobsByStatus(status: DeadLetterJobStatus): Promise<number>
   deleteAllDeadLetterJobs(): Promise<number>
+  /**
+   * Deletes up to `limit` dead letter rows created and last updated before
+   * `olderThan` (the queue retention) and returns how many were removed.
+   */
+  purgeDeadLetterJobs(params: {
+    olderThan: Date
+    limit?: number
+  }): Promise<number>
 }

@@ -2,6 +2,8 @@ import type { Db } from '@/lib/database/kysely'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { getQueueJobById } from '@/lib/database/testing/fixtures'
 import { Database } from '@/lib/database/types'
+import { DELIVER_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
+import { SalvageableDeliveryError } from '@/lib/services/federation/deliveryError'
 import {
   processDueQueueJobs,
   startDatabaseQueueRunner
@@ -126,6 +128,60 @@ describe('databaseRunner', () => {
     expect(dlq?.status).toBe('failed')
   })
 
+  it('drops a delivery whose last retry failed on the network instead of dead-lettering it', async () => {
+    await database.createQueueJob({
+      id: 'job-network-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    const processed = await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        throw new SalvageableDeliveryError(
+          'Delivery to https://down.test/inbox encountered network failure'
+        )
+      }
+    })
+
+    expect(processed).toBe(1)
+    const job = await getQueueJobById(db, 'job-network-1')
+    expect(job?.status).toBe('completed')
+    expect(await database.getDeadLetterJobById('job-network-1')).toBeNull()
+  })
+
+  // DeliverActivityJob records no inbox failure for a 401 (it may be our
+  // signature), so the dead letter is its only trace and must stay.
+  it('dead-letters a delivery whose last retry got 401', async () => {
+    await database.createQueueJob({
+      id: 'job-unauthorized-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        throw new SalvageableDeliveryError(
+          'Delivery to https://strict.test/inbox failed with salvageable status 401',
+          { statusCode: 401 }
+        )
+      }
+    })
+
+    const job = await getQueueJobById(db, 'job-unauthorized-1')
+    expect(job?.status).toBe('failed')
+    expect(
+      await database.getDeadLetterJobById('job-unauthorized-1')
+    ).not.toBeNull()
+  })
+
   it('prevents duplicate processing when job is already claimed', async () => {
     await database.createQueueJob({
       id: 'job-concurrent-1',
@@ -235,6 +291,42 @@ describe('databaseRunner', () => {
 
     const job = await getQueueJobById(db, 'job-stale-settlement-1')
     expect(job?.status).toBe('processing')
+  })
+
+  it('rejects a stale drop when the delivery was reclaimed by another worker during execution', async () => {
+    await database.createQueueJob({
+      id: 'job-stale-drop-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    const processed = await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        const now = Date.now()
+        await db
+          .updateTable('queue_jobs')
+          .set({ updated_at: new Date(now - 30 * 60 * 1000) })
+          .where('id', '=', 'job-stale-drop-1')
+          .execute()
+        await database.claimQueueJob({
+          id: 'job-stale-drop-1',
+          now: new Date(now),
+          stalledBefore: new Date(now - 15 * 60 * 1000)
+        })
+        throw new SalvageableDeliveryError(
+          'Delivery to https://down.test/inbox encountered network failure'
+        )
+      }
+    })
+
+    expect(processed).toBe(0)
+    const job = await getQueueJobById(db, 'job-stale-drop-1')
+    expect(job?.status).toBe('processing')
+    expect(await database.getDeadLetterJobById('job-stale-drop-1')).toBeNull()
   })
 
   it('rejects stale retry settlement when job is reclaimed by another worker during execution', async () => {

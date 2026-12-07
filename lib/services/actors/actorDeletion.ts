@@ -13,6 +13,7 @@ import {
   pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
 import { getQueue } from '@/lib/services/queue'
+import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -129,6 +130,189 @@ export const sweepScheduledActorDeletions = async (
 }
 
 /**
+ * One pass of every periodic clean-up the actor deletion sweep runs: due
+ * scheduled deletions, expired idempotency keys, signature schemes and account
+ * archives, stuck archive exports and imports, the PDS retention prunes, and
+ * queue jobs past the queue retention.
+ * Each step is logged and skipped on its own failure, so one failing step
+ * never stops the rest. Run by `startActorDeletionSweep` on a timer, or by the
+ * maintenance sweep job when an outside scheduler drives it.
+ */
+export const runActorDeletionSweepSteps = async (
+  database: Database
+): Promise<void> => {
+  try {
+    const published = await sweepScheduledActorDeletions(database)
+    if (published > 0) {
+      logger.info({
+        message: 'Published delete actor jobs for due scheduled deletions',
+        count: published
+      })
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Scheduled actor deletion sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    const purgedKeys = await database.deleteExpiredIdempotencyKeys()
+    if (purgedKeys > 0) {
+      logger.info({
+        message: 'Purged expired idempotency keys',
+        count: purgedKeys
+      })
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Expired idempotency key sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    // Bounded batches per tick: a backlog drains over a few ticks without
+    // one long delete.
+    let purgedSchemes = 0
+    for (
+      let batch = 0;
+      batch < EXPIRED_REMOTE_SIGNATURE_SCHEME_BATCHES_PER_SWEEP;
+      batch++
+    ) {
+      const purged = await database.deleteExpiredRemoteSignatureSchemes({
+        limit: DEFAULT_EXPIRED_REMOTE_SIGNATURE_SCHEMES_PRUNE_LIMIT
+      })
+      purgedSchemes += purged
+      if (purged < DEFAULT_EXPIRED_REMOTE_SIGNATURE_SCHEMES_PRUNE_LIMIT) break
+    }
+    if (purgedSchemes > 0) {
+      logger.info({
+        message: 'Purged expired remote signature schemes',
+        count: purgedSchemes
+      })
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Expired remote signature scheme sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    const expired = await sweepExpiredAccountArchives(database)
+    if (expired > 0) {
+      logger.info({
+        message: 'Expired account archives',
+        count: expired
+      })
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Expired account archive sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    const reaped = await sweepStuckAccountArchives(database)
+    if (reaped > 0) {
+      logger.info({
+        message: 'Reaped stuck account archive exports',
+        count: reaped
+      })
+    }
+  } catch (error) {
+    logger.error({
+      message: 'Stuck account archive sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    await sweepStuckAccountImports(
+      database,
+      Date.now(),
+      (message) => getQueue().publish(message),
+      getQueue().runsInline
+    )
+  } catch (error) {
+    logger.error({
+      message: 'Stuck account import sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  if (getPdsConfig() !== null) {
+    try {
+      const prunedPdsEvents = await pruneExpiredPdsEvents(database)
+      if (prunedPdsEvents > 0) {
+        logger.info({
+          message: 'Pruned expired PDS events',
+          count: prunedPdsEvents
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Expired PDS event sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedPdsRepos = await pruneDeletedPdsRepos(database)
+      if (prunedPdsRepos > 0) {
+        logger.info({
+          message: 'Pruned expired PDS tombstones',
+          count: prunedPdsRepos
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Expired PDS tombstone sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedPdsBlobs = await pruneStagedPdsBlobs(database)
+      if (prunedPdsBlobs > 0) {
+        logger.info({
+          message: 'Pruned unused PDS blob uploads',
+          count: prunedPdsBlobs
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Unused PDS blob upload sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedPdsSessions = await pruneExpiredPdsSessions(database)
+      if (prunedPdsSessions > 0) {
+        logger.info({
+          message: 'Pruned expired PDS app sessions',
+          count: prunedPdsSessions
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Expired PDS app session sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedPdsOAuth = await pruneExpiredPdsOAuth(database)
+      if (prunedPdsOAuth > 0) {
+        logger.info({
+          message: 'Pruned expired PDS OAuth requests and sessions',
+          count: prunedPdsOAuth
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Expired PDS OAuth sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+  }
+  await purgeExpiredQueueJobs(database)
+}
+
+/**
  * Run `sweepScheduledActorDeletions` for the life of the process. Ticks never
  * overlap (each schedules the next only after it finishes), a failing tick is
  * logged and retried on the next one, and the timer does not keep the process
@@ -150,167 +334,7 @@ export const startActorDeletionSweep = (
   }
 
   const tick = async () => {
-    try {
-      const published = await sweepScheduledActorDeletions(database)
-      if (published > 0) {
-        logger.info({
-          message: 'Published delete actor jobs for due scheduled deletions',
-          count: published
-        })
-      }
-    } catch (error) {
-      logger.error({
-        message: 'Scheduled actor deletion sweep failed',
-        err: toLoggableError(error)
-      })
-    }
-    try {
-      const purgedKeys = await database.deleteExpiredIdempotencyKeys()
-      if (purgedKeys > 0) {
-        logger.info({
-          message: 'Purged expired idempotency keys',
-          count: purgedKeys
-        })
-      }
-    } catch (error) {
-      logger.error({
-        message: 'Expired idempotency key sweep failed',
-        err: toLoggableError(error)
-      })
-    }
-    try {
-      // Bounded batches per tick: a backlog drains over a few ticks without
-      // one long delete.
-      let purgedSchemes = 0
-      for (
-        let batch = 0;
-        batch < EXPIRED_REMOTE_SIGNATURE_SCHEME_BATCHES_PER_SWEEP;
-        batch++
-      ) {
-        const purged = await database.deleteExpiredRemoteSignatureSchemes({
-          limit: DEFAULT_EXPIRED_REMOTE_SIGNATURE_SCHEMES_PRUNE_LIMIT
-        })
-        purgedSchemes += purged
-        if (purged < DEFAULT_EXPIRED_REMOTE_SIGNATURE_SCHEMES_PRUNE_LIMIT) break
-      }
-      if (purgedSchemes > 0) {
-        logger.info({
-          message: 'Purged expired remote signature schemes',
-          count: purgedSchemes
-        })
-      }
-    } catch (error) {
-      logger.error({
-        message: 'Expired remote signature scheme sweep failed',
-        err: toLoggableError(error)
-      })
-    }
-    try {
-      const expired = await sweepExpiredAccountArchives(database)
-      if (expired > 0) {
-        logger.info({
-          message: 'Expired account archives',
-          count: expired
-        })
-      }
-    } catch (error) {
-      logger.error({
-        message: 'Expired account archive sweep failed',
-        err: toLoggableError(error)
-      })
-    }
-    try {
-      const reaped = await sweepStuckAccountArchives(database)
-      if (reaped > 0) {
-        logger.info({
-          message: 'Reaped stuck account archive exports',
-          count: reaped
-        })
-      }
-    } catch (error) {
-      logger.error({
-        message: 'Stuck account archive sweep failed',
-        err: toLoggableError(error)
-      })
-    }
-    await sweepStuckAccountImports(
-      database,
-      Date.now(),
-      (message) => getQueue().publish(message),
-      getQueue().runsInline
-    )
-    if (getPdsConfig() !== null) {
-      try {
-        const prunedPdsEvents = await pruneExpiredPdsEvents(database)
-        if (prunedPdsEvents > 0) {
-          logger.info({
-            message: 'Pruned expired PDS events',
-            count: prunedPdsEvents
-          })
-        }
-      } catch (error) {
-        logger.error({
-          message: 'Expired PDS event sweep failed',
-          err: toLoggableError(error)
-        })
-      }
-      try {
-        const prunedPdsRepos = await pruneDeletedPdsRepos(database)
-        if (prunedPdsRepos > 0) {
-          logger.info({
-            message: 'Pruned expired PDS tombstones',
-            count: prunedPdsRepos
-          })
-        }
-      } catch (error) {
-        logger.error({
-          message: 'Expired PDS tombstone sweep failed',
-          err: toLoggableError(error)
-        })
-      }
-      try {
-        const prunedPdsBlobs = await pruneStagedPdsBlobs(database)
-        if (prunedPdsBlobs > 0) {
-          logger.info({
-            message: 'Pruned unused PDS blob uploads',
-            count: prunedPdsBlobs
-          })
-        }
-      } catch (error) {
-        logger.error({
-          message: 'Unused PDS blob upload sweep failed',
-          err: toLoggableError(error)
-        })
-      }
-      try {
-        const prunedPdsSessions = await pruneExpiredPdsSessions(database)
-        if (prunedPdsSessions > 0) {
-          logger.info({
-            message: 'Pruned expired PDS app sessions',
-            count: prunedPdsSessions
-          })
-        }
-      } catch (error) {
-        logger.error({
-          message: 'Expired PDS app session sweep failed',
-          err: toLoggableError(error)
-        })
-      }
-      try {
-        const prunedPdsOAuth = await pruneExpiredPdsOAuth(database)
-        if (prunedPdsOAuth > 0) {
-          logger.info({
-            message: 'Pruned expired PDS OAuth requests and sessions',
-            count: prunedPdsOAuth
-          })
-        }
-      } catch (error) {
-        logger.error({
-          message: 'Expired PDS OAuth sweep failed',
-          err: toLoggableError(error)
-        })
-      }
-    }
+    await runActorDeletionSweepSteps(database)
     schedule(intervalMs)
   }
 

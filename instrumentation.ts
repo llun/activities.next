@@ -3,8 +3,24 @@ import { type Instrumentation } from 'next'
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { getConfig } = await import('@/lib/config')
+    const { getConfig, getMaintenanceConfig } = await import('@/lib/config')
     const config = getConfig()
+    // `external`: an outside scheduler publishes RunMaintenanceSweepJob, and
+    // no sweep runs on an in-process timer (docs/maintenance.md).
+    const timersOn = getMaintenanceConfig().schedule === 'internal'
+    if (
+      !timersOn &&
+      config.queue?.type !== 'cloudtasks' &&
+      config.queue?.type !== 'qstash'
+    ) {
+      // The database and in-process queues have no endpoint a scheduler can
+      // post the job to, so nothing would run the sweeps at all.
+      const { logger } = await import('@/lib/utils/logger')
+      logger.warn({
+        message:
+          'ACTIVITIES_MAINTENANCE_SCHEDULE=external needs a Cloud Tasks or QStash queue for a scheduler to publish RunMaintenanceSweepJob to; no maintenance sweep will run'
+      })
+    }
     const { getDatabase, getKysely } = await import('@/lib/database')
     const database = getDatabase()
     if (database) {
@@ -13,7 +29,7 @@ export async function register() {
       // fresh. See lib/services/domains/servedDomainSnapshot.ts.
       const { startServedDomainRefresher } =
         await import('@/lib/services/domains/servedDomainSnapshot')
-      startServedDomainRefresher(database)
+      startServedDomainRefresher(database, { interval: timersOn })
       // Logs pending migrations and does not wait for the check: the app
       // starts either way (docs/maintenance.md).
       const { warnAboutPendingMigrations } =
@@ -29,16 +45,18 @@ export async function register() {
           pollIntervalMs: config.queue.pollIntervalMs
         })
       }
-      // Delayed actor deletions are carried out by a delayed job under a real
-      // queue; this sweep is the only thing that does so under the in-process
-      // one, and the safety net for a lost job under the others.
-      const { startActorDeletionSweep } =
-        await import('@/lib/services/actors/actorDeletion')
-      startActorDeletionSweep(database)
-      // Pulls each linked Bluesky account's Home timeline every five minutes.
-      const { startBlueskySyncSweep } =
-        await import('@/lib/services/bluesky/syncSweep')
-      startBlueskySyncSweep(database)
+      if (timersOn) {
+        // Delayed actor deletions are carried out by a delayed job under a
+        // real queue; this sweep is the only thing that does so under the
+        // in-process one, and the safety net for a lost job under the others.
+        const { startActorDeletionSweep } =
+          await import('@/lib/services/actors/actorDeletion')
+        startActorDeletionSweep(database)
+        // Pulls each linked Bluesky account's Home timeline every five minutes.
+        const { startBlueskySyncSweep } =
+          await import('@/lib/services/bluesky/syncSweep')
+        startBlueskySyncSweep(database)
+      }
       // Optional semantic search: on only with an embeddings provider and
       // pgvector tables of the configured size; one info line either way.
       const { startSemanticSearch } =

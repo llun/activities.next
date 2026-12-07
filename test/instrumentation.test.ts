@@ -1,14 +1,16 @@
 import { register } from '@/instrumentation'
-import { getConfig } from '@/lib/config'
+import { getConfig, getMaintenanceConfig } from '@/lib/config'
 import { getDatabase, getKysely } from '@/lib/database'
 import { warnAboutPendingMigrations } from '@/lib/database/migrate/startupCheck'
 import { startActorDeletionSweep } from '@/lib/services/actors/actorDeletion'
 import { startBlueskySyncSweep } from '@/lib/services/bluesky/syncSweep'
 import { startServedDomainRefresher } from '@/lib/services/domains/servedDomainSnapshot'
 import { startDatabaseQueueRunner } from '@/lib/services/queue/databaseRunner'
+import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/config', () => ({
-  getConfig: vi.fn()
+  getConfig: vi.fn(),
+  getMaintenanceConfig: vi.fn()
 }))
 
 vi.mock('@/lib/database', () => ({
@@ -36,6 +38,10 @@ vi.mock('@/lib/services/queue/databaseRunner', () => ({
   startDatabaseQueueRunner: vi.fn()
 }))
 
+vi.mock('@/lib/utils/logger', () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() }
+}))
+
 const mockGetConfig = vi.mocked(getConfig)
 const mockGetDatabase = vi.mocked(getDatabase)
 const database = { id: 'database' } as unknown as ReturnType<typeof getDatabase>
@@ -50,6 +56,10 @@ describe('register', () => {
     process.env.NEXT_RUNTIME = 'nodejs'
     mockGetDatabase.mockReturnValue(database)
     vi.mocked(getKysely).mockReturnValue(db)
+    vi.mocked(getMaintenanceConfig).mockReturnValue({
+      schedule: 'internal',
+      queueRetentionDays: 15
+    })
   })
 
   afterAll(() => {
@@ -91,8 +101,55 @@ describe('register', () => {
 
     await register()
 
-    expect(startServedDomainRefresher).toHaveBeenCalledWith(database)
+    expect(startServedDomainRefresher).toHaveBeenCalledWith(database, {
+      interval: true
+    })
   })
+
+  // Cloud Run freezes the CPU between requests, so the timers time out there;
+  // Cloud Scheduler publishes RunMaintenanceSweepJob instead.
+  it('starts no sweep timer when an outside scheduler drives maintenance', async () => {
+    mockGetConfig.mockReturnValue({
+      queue: { type: 'cloudtasks' }
+    } as unknown as ReturnType<typeof getConfig>)
+    vi.mocked(getMaintenanceConfig).mockReturnValue({
+      schedule: 'external',
+      queueRetentionDays: 15
+    })
+
+    await register()
+
+    expect(startActorDeletionSweep).not.toHaveBeenCalled()
+    expect(startBlueskySyncSweep).not.toHaveBeenCalled()
+    expect(startServedDomainRefresher).toHaveBeenCalledWith(database, {
+      interval: false
+    })
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  // The database and in-process queues have no endpoint a scheduler can post
+  // to, so `external` there would run no sweep at all.
+  it.each([
+    { description: 'the in-process queue', queue: undefined },
+    { description: 'the database queue', queue: { type: 'database' } }
+  ])(
+    'warns when an outside scheduler is set with $description',
+    async ({ queue }) => {
+      mockGetConfig.mockReturnValue({ queue } as unknown as ReturnType<
+        typeof getConfig
+      >)
+      vi.mocked(getMaintenanceConfig).mockReturnValue({
+        schedule: 'external',
+        queueRetentionDays: 15
+      })
+
+      await register()
+
+      expect(logger.warn).toHaveBeenCalledWith({
+        message: expect.stringContaining('no maintenance sweep will run')
+      })
+    }
+  )
 
   it('checks the database for pending migrations without waiting for it', async () => {
     mockGetConfig.mockReturnValue({

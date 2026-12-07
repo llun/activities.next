@@ -6,6 +6,10 @@ import { getConfig } from '@/lib/config'
 import { CloudTasksConfig } from '@/lib/config/queue'
 import { getDatabase } from '@/lib/database'
 import { getQueue } from '@/lib/services/queue'
+import {
+  droppedFailureStatusCode,
+  isDroppedTerminalFailure
+} from '@/lib/services/queue/droppedFailure'
 import { JobMessage } from '@/lib/services/queue/type'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -159,6 +163,23 @@ export const POST = traceApiRoute(
           allowedMethods: [HttpMethod.enum.POST],
           data: { error: err.message || 'Job execution failed' },
           responseStatusCode: 500
+        })
+      }
+
+      if (isDroppedTerminalFailure(jobMessage.name, e)) {
+        logger.warn({
+          err,
+          retryCount,
+          executionCount,
+          jobName: String(jobMessage.name),
+          statusCode: droppedFailureStatusCode(e),
+          message:
+            'Cloud Tasks delivery dropped after its last retry failed with a salvageable delivery error'
+        })
+        return apiResponse({
+          req: request,
+          allowedMethods: [HttpMethod.enum.POST],
+          data: { status: 'dropped' }
         })
       }
 
