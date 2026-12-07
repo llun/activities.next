@@ -9,6 +9,7 @@ import type {
 } from '@/lib/database/domains/deadLetterJob/types'
 import type { Db } from '@/lib/database/kysely'
 import type { DeadLetterJobs } from '@/lib/database/kysely/db'
+import { timestampValue } from '@/lib/database/kysely/dialect'
 import type { JobMessage } from '@/lib/services/queue/type'
 
 const COLUMNS = [
@@ -184,6 +185,33 @@ export const deleteAllDeadLetterJobs = async (db: Db): Promise<number> => {
   return Number(numDeletedRows)
 }
 
+export const purgeDeadLetterJobs = async (
+  db: Db,
+  { olderThan, limit = 500 }: { olderThan: Date; limit?: number }
+): Promise<number> => {
+  // A row dead-lettered again keeps its created_at and moves updated_at, so
+  // both must be past the cutoff; created_at bounds the scan by its index.
+  const rows = await db
+    .selectFrom('dead_letter_jobs')
+    .select('id')
+    .where('created_at', '<', timestampValue(olderThan))
+    .where('updated_at', '<', timestampValue(olderThan))
+    .orderBy('created_at', 'asc')
+    .limit(limit)
+    .execute()
+  if (rows.length === 0) return 0
+  const { numDeletedRows } = await db
+    .deleteFrom('dead_letter_jobs')
+    .where(
+      'id',
+      'in',
+      rows.map((row) => row.id)
+    )
+    .where('updated_at', '<', timestampValue(olderThan))
+    .executeTakeFirst()
+  return Number(numDeletedRows)
+}
+
 export const deadLetterJobQueries = {
   createDeadLetterJob,
   getDeadLetterJobs,
@@ -192,5 +220,6 @@ export const deadLetterJobQueries = {
   updateDeadLetterJobStatus,
   deleteDeadLetterJobs,
   deleteDeadLetterJobsByStatus,
-  deleteAllDeadLetterJobs
+  deleteAllDeadLetterJobs,
+  purgeDeadLetterJobs
 }

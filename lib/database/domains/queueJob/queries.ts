@@ -436,6 +436,37 @@ export const purgeCompletedQueueJobs = async (
   return Number(numDeletedRows)
 }
 
+export const purgeStaleQueueJobs = async (
+  db: Db,
+  { olderThan, limit = 500 }: { olderThan: Date; limit?: number }
+): Promise<number> => {
+  // Any row, whatever its status, that was due and last touched before the
+  // cutoff: a failed job, one stuck pending or processing, or an old completed
+  // one. A delayed job not due yet has a later next_run_at and stays. The
+  // delete repeats the updated_at check, so a job claimed or replayed in
+  // between survives.
+  const rows = await db
+    .selectFrom('queue_jobs')
+    .select('id')
+    .where('next_run_at', '<', timestampValue(olderThan))
+    .where('updated_at', '<', timestampValue(olderThan))
+    .orderBy('next_run_at', 'asc')
+    .limit(limit)
+    .execute()
+  if (rows.length === 0) return 0
+
+  const { numDeletedRows } = await db
+    .deleteFrom('queue_jobs')
+    .where(
+      'id',
+      'in',
+      rows.map((row) => row.id)
+    )
+    .where('updated_at', '<', timestampValue(olderThan))
+    .executeTakeFirst()
+  return Number(numDeletedRows)
+}
+
 export const queueJobQueries = {
   createQueueJob,
   getDueQueueJobs,
@@ -444,5 +475,6 @@ export const queueJobQueries = {
   scheduleQueueJobRetry,
   failQueueJobWithDeadLetter,
   replayQueueJob,
-  purgeCompletedQueueJobs
+  purgeCompletedQueueJobs,
+  purgeStaleQueueJobs
 }

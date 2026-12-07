@@ -965,4 +965,75 @@ describe('QueueJobDatabase', () => {
       ).toBe(0)
     })
   })
+
+  describe('purgeStaleQueueJobs', () => {
+    const day = 24 * 60 * 60 * 1000
+
+    // Older than every row the other tests seed, so their rows stay put.
+    const seed = async (
+      id: string,
+      status: 'completed' | 'pending' | 'processing' | 'failed',
+      ageMs: number,
+      nextRunAt = new Date(Date.now() - ageMs)
+    ) => {
+      const at = new Date(Date.now() - ageMs)
+      await database.createQueueJob({
+        id,
+        name: 'deliverActivity',
+        payload: samplePayload,
+        status,
+        nextRunAt
+      })
+      await db
+        .updateTable('queue_jobs')
+        .set({ created_at: at, updated_at: at })
+        .where('id', '=', id)
+        .execute()
+    }
+
+    it('deletes jobs of any status that were due and untouched before the cutoff', async () => {
+      await seed('stale-pending', 'pending', 400 * day)
+      await seed('stale-processing', 'processing', 400 * day)
+      await seed('stale-failed', 'failed', 400 * day)
+      await seed('stale-completed', 'completed', 400 * day)
+      await seed('fresh-failed', 'failed', 200 * day)
+      // Created long ago but delayed to run in the future: not stale.
+      await seed(
+        'delayed-pending',
+        'pending',
+        400 * day,
+        new Date(Date.now() + day)
+      )
+
+      const purged = await database.purgeStaleQueueJobs({
+        olderThan: new Date(Date.now() - 300 * day)
+      })
+
+      expect(purged).toBe(4)
+      for (const id of [
+        'stale-pending',
+        'stale-processing',
+        'stale-failed',
+        'stale-completed'
+      ]) {
+        expect(await getQueueJobById(db, id)).toBeNull()
+      }
+      expect(await getQueueJobById(db, 'fresh-failed')).not.toBeNull()
+      expect(await getQueueJobById(db, 'delayed-pending')).not.toBeNull()
+    })
+
+    it('honours the batch limit', async () => {
+      for (let i = 0; i < 3; i++) {
+        await seed(`stale-batch-${i}`, 'failed', 500 * day)
+      }
+      const olderThan = new Date(Date.now() - 450 * day)
+
+      expect(await database.purgeStaleQueueJobs({ olderThan, limit: 2 })).toBe(
+        2
+      )
+      expect(await database.purgeStaleQueueJobs({ olderThan, limit: 2 })).toBe(
+        1
+      )
+    })
+  })
 })

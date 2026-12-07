@@ -2,6 +2,8 @@ import type { Db } from '@/lib/database/kysely'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { getQueueJobById } from '@/lib/database/testing/fixtures'
 import { Database } from '@/lib/database/types'
+import { DELIVER_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
+import { SalvageableDeliveryError } from '@/lib/services/federation/deliveryError'
 import {
   processDueQueueJobs,
   startDatabaseQueueRunner
@@ -124,6 +126,31 @@ describe('databaseRunner', () => {
     expect(dlq?.errorMessage).toBe('Fatal 500 Internal Error')
     expect(dlq?.attempts).toBe(3)
     expect(dlq?.status).toBe('failed')
+  })
+
+  it('drops a delivery whose last retry failed on the network instead of dead-lettering it', async () => {
+    await database.createQueueJob({
+      id: 'job-network-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    const processed = await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        throw new SalvageableDeliveryError(
+          'Delivery to https://down.test/inbox encountered network failure'
+        )
+      }
+    })
+
+    expect(processed).toBe(1)
+    const job = await getQueueJobById(db, 'job-network-1')
+    expect(job?.status).toBe('completed')
+    expect(await database.getDeadLetterJobById('job-network-1')).toBeNull()
   })
 
   it('prevents duplicate processing when job is already claimed', async () => {

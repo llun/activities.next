@@ -71,6 +71,7 @@ import {
   RENAME_STATUS_URLS_JOB_NAME,
   RESOLVE_MEDIA_PLACE_JOB_NAME,
   RESOLVE_MEDIA_SUBJECT_JOB_NAME,
+  RUN_MAINTENANCE_SWEEP_JOB_NAME,
   SEND_ANNOUNCE_JOB_NAME,
   SEND_BLOCK_JOB_NAME,
   SEND_DELETE_NOTE_JOB_NAME,
@@ -103,6 +104,7 @@ import { regenerateFitnessMapsJob } from './regenerateFitnessMapsJob'
 import { renameStatusUrlsJob } from './renameStatusUrlsJob'
 import { resolveMediaPlaceJob } from './resolveMediaPlaceJob'
 import { resolveMediaSubjectJob } from './resolveMediaSubjectJob'
+import { runMaintenanceSweepJob } from './runMaintenanceSweepJob'
 import { sendAnnounceJob } from './sendAnnounceJob'
 import { sendBlockJob } from './sendBlockJob'
 import { sendDeleteNoteJob } from './sendDeleteNoteJob'
@@ -315,5 +317,8 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME]() {
     return syncHostedBlueskyProfileJob
+  },
+  get [RUN_MAINTENANCE_SWEEP_JOB_NAME]() {
+    return runMaintenanceSweepJob
   }
 }

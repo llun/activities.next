@@ -5,6 +5,9 @@ const { TEST_DOMAIN } =
 const webVitals = await vi.importActual<
   typeof import('@/lib/config/webVitals')
 >('@/lib/config/webVitals')
+const maintenance = await vi.importActual<
+  typeof import('@/lib/config/maintenance')
+>('@/lib/config/maintenance')
 const photoEditor = await vi.importActual<
   typeof import('@/lib/config/photoEditor')
 >('@/lib/config/photoEditor')
@@ -29,6 +32,10 @@ export const getPhotoEditorConfig = vi.fn(() =>
 )
 
 export const getWebVitalsConfig = vi.fn(() => webVitals.getWebVitalsConfig())
+
+export const getMaintenanceConfig = vi.fn(() =>
+  maintenance.getMaintenanceConfig()
+)
 
 export const getPdsConfig = vi.fn(
   () =>

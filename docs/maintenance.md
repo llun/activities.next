@@ -79,6 +79,40 @@ database within a 30-second deadline. Repeated signals keep waiting for that
 same operation. A failed or expired shutdown exits unsuccessfully; any claim
 left in progress remains eligible for stalled-job recovery.
 
+## Scheduled maintenance sweep
+
+The server runs its periodic clean-ups (`runActorDeletionSweepSteps` in
+`lib/services/actors/actorDeletion.ts`: due scheduled actor deletions, expired
+idempotency keys, remote signature schemes and account archives, stuck archive
+exports and imports, the PDS retention prunes, and the queue retention in
+`lib/services/queue/retention.ts`) plus the Bluesky Home sync publish and the
+served-domain refresh on in-process timers. On a host that freezes the CPU
+between requests, such as Cloud Run with request-based billing, those timers
+fire while the CPU is throttled and time out (database connects, Cloud Tasks
+publishes), so the sweeps run late or not at all.
+
+There, set `ACTIVITIES_MAINTENANCE_SCHEDULE=external` on every service and let
+an outside scheduler publish `RunMaintenanceSweepJob` instead: the timers stay
+off, the served-domain snapshot reloads on demand while requests are served,
+and each run of the job does one pass of every sweep. A failing step is logged
+and the job still succeeds, so the next run is the retry. For Cloud Tasks, a
+Cloud Scheduler job every five minutes posts straight to the queue endpoint
+with an OIDC token for the queue's service account and audience:
+
+```bash
+gcloud scheduler jobs create http activities-maintenance \
+  --location=<region> --schedule='*/5 * * * *' \
+  --uri=<ACTIVITIES_QUEUE_URL> --http-method=POST \
+  --headers=Content-Type=application/json \
+  --message-body='{"id":"maintenance","name":"RunMaintenanceSweepJob","data":{}}' \
+  --oidc-service-account-email=<ACTIVITIES_QUEUE_CLOUDTASKS_SERVICE_ACCOUNT> \
+  --oidc-token-audience=<ACTIVITIES_QUEUE_CLOUDTASKS_AUDIENCE or ACTIVITIES_QUEUE_URL>
+```
+
+Create the scheduler job before switching `ACTIVITIES_MAINTENANCE_SCHEDULE`, so
+there is no gap with neither running. With the database queue on an ordinary
+server, keep the default `internal`.
+
 ## Media Storage Cleanup
 
 The `cleanupMediaStorage.ts` script helps you clean up orphaned media files that are no longer referenced in the database. This is useful for reclaiming storage space after content deletion or database recovery.

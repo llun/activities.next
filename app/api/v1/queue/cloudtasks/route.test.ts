@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
+import { DELIVER_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
+import { SalvageableDeliveryError } from '@/lib/services/federation/deliveryError'
 import { getQueue } from '@/lib/services/queue'
 import { setupRecordingTracer } from '@/lib/testing/recordingTracer'
 
@@ -589,6 +591,63 @@ describe('POST /api/v1/queue/cloudtasks', () => {
       attempts: 5,
       status: 'failed'
     })
+  })
+
+  // A server that stayed unreachable for every retry: the inbox failure record
+  // already tracks it, so the delivery leaves the queue instead of piling up.
+  it('drops a delivery whose last retry failed on the network instead of dead-lettering it', async () => {
+    mockHandle.mockRejectedValue(
+      new SalvageableDeliveryError(
+        "Delivery to https://down.test/inbox encountered network failure: Timeout awaiting 'socket' for 10000ms"
+      )
+    )
+
+    const request = new NextRequest(
+      'https://activities.local/api/v1/queue/cloudtasks',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          id: 'msg-delivery',
+          name: DELIVER_ACTIVITY_JOB_NAME,
+          data: { inbox: 'https://down.test/inbox' }
+        }),
+        headers: {
+          authorization: 'Bearer test-secret',
+          'x-cloudtasks-taskretrycount': '4',
+          'x-cloudtasks-taskexecutioncount': '4'
+        }
+      }
+    )
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+    expect(response.status).toBe(200)
+    expect(mockCreateDeadLetterJob).not.toHaveBeenCalled()
+  })
+
+  it('still dead-letters another job that fails with a delivery error', async () => {
+    mockHandle.mockRejectedValue(new SalvageableDeliveryError('Timeout'))
+    mockCreateDeadLetterJob.mockResolvedValue({})
+
+    const request = new NextRequest(
+      'https://activities.local/api/v1/queue/cloudtasks',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          id: 'msg-other',
+          name: 'terminalJob',
+          data: {}
+        }),
+        headers: {
+          authorization: 'Bearer test-secret',
+          'x-cloudtasks-taskretrycount': '4',
+          'x-cloudtasks-taskexecutioncount': '4'
+        }
+      }
+    )
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+    expect(response.status).toBe(200)
+    expect(mockCreateDeadLetterJob).toHaveBeenCalledTimes(1)
   })
 
   it('returns 500 when database is unavailable on terminal failure', async () => {

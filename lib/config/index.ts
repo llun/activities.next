@@ -29,6 +29,10 @@ import { FitnessRoutingConfig, getFitnessRoutingConfig } from './fitnessRouting'
 import { FitnessStorageConfig, getFitnessStorageConfig } from './fitnessStorage'
 import { GalleryLookupConfig, getGalleryConfig } from './gallery'
 import { getHostConfigFromEnvironment } from './host'
+import {
+  type MaintenanceConfig,
+  getMaintenanceConfig as readMaintenanceConfig
+} from './maintenance'
 import { MediaStorageConfig, getMediaStorageConfig } from './mediaStorage'
 import { OpenTelemetryConfig, getOtelConfig } from './opentelemetry'
 import {
@@ -278,6 +282,27 @@ export const isPdsAllowed = (params: {
   actorUsernameAtDomain?: string | null
   domain: string
 }): boolean => matchPdsAllowed({ ...params, config: getPdsConfig() })
+
+export type { MaintenanceConfig } from './maintenance'
+
+let didWarnAboutMaintenanceConfig = false
+
+// The maintenance sweep's schedule and the queue retention (see
+// lib/config/maintenance.ts), read at runtime on every call. An invalid value
+// falls back to the default and logs one warning per process.
+export const getMaintenanceConfig = (): MaintenanceConfig =>
+  readMaintenanceConfig({
+    onInvalid: (message) => {
+      if (
+        didWarnAboutMaintenanceConfig ||
+        process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD
+      ) {
+        return
+      }
+      didWarnAboutMaintenanceConfig = true
+      logger.warn({ message })
+    }
+  })
 
 export type { WebVitalsConfig } from './webVitals'
 
