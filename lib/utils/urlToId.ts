@@ -145,12 +145,13 @@ export const idToUrl = (id: string) => {
  * escape them.
  */
 export const toIdPathSegment = (id: string): string => {
-  if (RAW_URL_PATTERN.test(id)) return urlToId(id)
-  // A legacy colon id handed out before urlToId switched query- and
-  // fragment-bearing URIs to the opaque form can still hold `?`, `#` or `%`,
-  // which would cut or change the path segment. The route decodes its param,
-  // so escaping them gives the resolver the id as it was emitted.
-  return /[?#%]/.test(id) ? encodeURIComponent(id) : id
+  // A colon id can hold `?`, `#` or `%`: a legacy id handed out before urlToId
+  // switched query- and fragment-bearing URIs to the opaque form, and any URI
+  // whose path has a percent escape (a non-ASCII slug). Unescaped they would
+  // cut or change the path segment. The route decodes its param once, so
+  // escaping them gives the resolver the id as it was emitted.
+  const encoded = RAW_URL_PATTERN.test(id) ? urlToId(id) : id
+  return /[?#%]/.test(encoded) ? encodeURIComponent(encoded) : encoded
 }
 
 /**

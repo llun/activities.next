@@ -100,7 +100,8 @@ const PARENT_NOT_ON_APPVIEW =
 // shows as a failed post, so wait up to 8 s before giving up.
 export const READBACK_RETRY_DELAYS_MS = [500, 1000, 1500, 2000, 3000]
 // A slow AppView (each read may take up to its own timeout) must not hold the
-// per-actor reply lock for a minute: no new attempt starts after this.
+// per-actor reply lock for a minute: no wait starts that would end past this,
+// though a read already in flight may still overrun by its own timeout.
 export const READBACK_DEADLINE_MS = 12_000
 
 export interface ReplyToBlueskyPostInput {

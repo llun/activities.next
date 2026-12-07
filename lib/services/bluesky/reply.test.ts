@@ -653,8 +653,10 @@ describe('Bluesky reply & delete service', () => {
 
       expect(result).toEqual({ stored: false })
       const readbacks = vi.mocked(getPublicPosts).mock.calls.length - 1
-      expect(readbacks).toBeLessThan(1 + READBACK_RETRY_DELAYS_MS.length)
-      expect(readbacks * 5000).toBeLessThanOrEqual(READBACK_DEADLINE_MS + 5000)
+      // Reads start at 0, 5000 and 10000; the next wait would end at 16500.
+      expect(READBACK_DEADLINE_MS).toBe(12_000)
+      expect(readbacks).toBe(3)
+      expect(noWait.mock.calls.map(([ms]) => ms)).toEqual([500, 1000])
     })
 
     it('retries AppView readback with growing waits then stores nothing and signals posted-not-stored without calling getPublicProfiles', async () => {

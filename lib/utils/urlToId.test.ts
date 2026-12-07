@@ -263,4 +263,16 @@ describe('toIdPathSegment', () => {
     expect(segment).not.toContain('/')
     expect(safeIdToUrl(segment)).not.toBeNull()
   })
+
+  // A path with a percent escape keeps the colon form, whose `%` the route
+  // would decode away unless escaped.
+  it.each([
+    'https://blog.test/2024/%E0%B8%81',
+    'https://llun.test/users/a%40b'
+  ])('escapes the percent escapes of %s', (uri) => {
+    const segment = toIdPathSegment(uri)
+
+    expect(segment).not.toContain('/')
+    expect(idToUrl(decodeURIComponent(segment))).toEqual(uri)
+  })
 })
