@@ -95,7 +95,8 @@ There, set `ACTIVITIES_MAINTENANCE_SCHEDULE=external` on every service and let
 an outside scheduler publish `RunMaintenanceSweepJob` instead: the timers stay
 off, the served-domain snapshot reloads on demand while requests are served
 (the standalone PDS server keeps its refresh timer, because a firehose upgrade
-is answered synchronously and cannot wait for a reload), and each run of the job does one pass of every sweep. A failing step is logged
+is answered synchronously and cannot wait for a reload), and each run of the job
+does one pass of every sweep. A failing step is logged
 and the job still succeeds, so the next run is the retry. For Cloud Tasks, a
 Cloud Scheduler job every five minutes posts straight to the queue endpoint
 with an OIDC token for the queue's service account and audience:
@@ -109,6 +110,10 @@ gcloud scheduler jobs create http activities-maintenance \
   --oidc-service-account-email=<ACTIVITIES_QUEUE_CLOUDTASKS_SERVICE_ACCOUNT> \
   --oidc-token-audience=<ACTIVITIES_QUEUE_CLOUDTASKS_AUDIENCE or ACTIVITIES_QUEUE_URL>
 ```
+
+A Cloud Tasks setup that authenticates with `ACTIVITIES_QUEUE_CLOUDTASKS_SECRET`
+instead of a service account drops the two `--oidc-*` flags and adds
+`x-cloudtasks-secret=<secret>` to `--headers`.
 
 With QStash, a QStash schedule (cron `*/5 * * * *`) that posts the same body
 to the QStash queue endpoint does the same.
@@ -1435,7 +1440,7 @@ preserving legacy and fitness attachments` pins the surviving-null behaviour.
 #### Served domains (Admin › Served domains)
 
 - **Request-time host trust reads `getServedHostConfig()` (`lib/services/domains/servedDomainSnapshot.ts`), not `getConfig()`.** It is the env host rules plus the active rows of the `domains` table, held in memory because `headerHost`, `selectHeaderHost` and the other trust checks are synchronous. A new trust check that passes `getConfig()` silently ignores every domain an admin added; on an async path, `await ensureServedDomainsFresh()` first where the answer is durable (auth, sign-up, local-domain matching, the instance and NodeInfo documents), and before `headerHost`, which reads the snapshot: a stale one hands an added domain's request to the primary. Every `traceApiRoute` handler already gets the refresh from the wrapper; a page or an unwrapped route calls it itself.
-- **The snapshot fails CLOSED.** It is refreshed at boot (`instrumentation.ts`, the queue worker), every 30 seconds and after every admin write; a snapshot older than five minutes since its last successful load contributes no database domain at all. After a failed load neither `ensureServedDomainsFresh` nor a synchronous read tries again before 30 seconds are up, so a database outage does not hold every request on a fresh failing query. Do not add a fallback that keeps the last list "for availability": a turned-off domain must stop being trusted.
+- **The snapshot fails CLOSED.** It is refreshed at boot (`instrumentation.ts`, the queue worker), every 30 seconds (in the web server only on demand when `ACTIVITIES_MAINTENANCE_SCHEDULE=external`, so a synchronous reader on the request that starts the reload sees the stale or empty list) and after every admin write; a snapshot older than five minutes since its last successful load contributes no database domain at all. After a failed load neither `ensureServedDomainsFresh` nor a synchronous read tries again before 30 seconds are up, so a database outage does not hold every request on a fresh failing query. Do not add a fallback that keeps the last list "for availability": a turned-off domain must stop being trusted.
 - **Env domains are never trusted through a row.** A concrete `ACTIVITIES_TRUSTED_HOSTS` entry gets a `domains` row only to hold its sign-up settings, and that row is stored `off`, so removing the entry from the env cannot leave the domain trusted by its leftover row. Wildcards never get a row.
 - **`proxy.ts` stays env-only** (Edge runtime, no database). A bare `/@user` on a host the env does not list is rewritten to `/api/handle-redirect`, which answers a relative redirect onto `headerHost` (the visited host when it is an active row, the primary otherwise). Never put the request's raw host into a path or a header in the proxy.
 - **The domain check proves reachability, not ownership of DNS.** `checkDomainReachability` (`lib/services/domains/domainCheck.ts`) asks `https://<domain>/.well-known/activities-domain-check` through `safeRemoteFetch` (no redirects, public addresses only) and compares an HMAC of a fresh nonce and the Host the answer saw, keyed by a key derived from `ACTIVITIES_SECRET_PHASE` with its own label. Turning a domain on re-runs it; a stored "passed" never turns a domain on by itself.

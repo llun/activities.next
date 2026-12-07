@@ -575,7 +575,8 @@ added and turned on in **Admin › Served domains** (`createServedDomainMatcher`
 added in Admin › Served domains is trusted for `X-Forwarded-Host`, sign-in and
 federation only while it is on. Turning it off takes effect at once in the
 server process that handled the change. Other processes re-read the list every
-30 seconds, so they stop trusting it within about 30 seconds. If a process
+30 seconds (with `ACTIVITIES_MAINTENANCE_SCHEDULE=external`, the web server only
+on demand), so they stop trusting it within about 30 seconds. If a process
 cannot read the list, it keeps the last one for up to five minutes, then trusts
 none of these domains. Hosts are compared case-insensitively,
 after IDNA mapping and without a trailing dot or a default port; a different

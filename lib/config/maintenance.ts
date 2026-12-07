@@ -15,8 +15,9 @@ export type MaintenanceConfig = {
    */
   schedule: MaintenanceSchedule
   /**
-   * Days a dead-lettered job, or a queue row that failed or is stuck, is kept
-   * before the sweep deletes it (completed rows have their own 7-day purge).
+   * Days a dead-lettered job, or a queue row that failed (or is stuck, when the
+   * queue is not `database`), is kept before the sweep deletes it (completed
+   * rows have their own 7-day purge).
    */
   queueRetentionDays: number
 }
