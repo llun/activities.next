@@ -632,6 +632,39 @@ describe('POST /api/v1/statuses', () => {
       })
     })
 
+    it('answers 422 with the reason when Bluesky refused the reply before the answer was read back', async () => {
+      const { statusId: parentId } = await storeBlueskyPost(
+        database,
+        'replyinline'
+      )
+      const statusId = 'https://bsky.app/profile/did:plc:refused/post/3krefused'
+      // With no queue configured the write ran inline and was refused, so the
+      // stored reply is already gone and its write row says why.
+      vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({
+        stored: true,
+        statusId
+      })
+      const getWrite = vi
+        .spyOn(database, 'getBlueskyReplyWrite')
+        .mockResolvedValueOnce({
+          statusId,
+          state: 'failed',
+          error: 'Bluesky did not accept the reply. Too long'
+        } as Awaited<ReturnType<typeof database.getBlueskyReplyWrite>>)
+
+      const res = await postStatus({
+        status: 'Refused inline',
+        in_reply_to_id: parentId
+      })
+
+      expect(getWrite).toHaveBeenCalledWith({ statusId })
+      expect(res.status).toBe(422)
+      await expect(res.json()).resolves.toEqual({
+        error: 'Bluesky did not accept the reply. Too long'
+      })
+      getWrite.mockRestore()
+    })
+
     it('refuses quoted_status_id in a Bluesky reply with 422', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,

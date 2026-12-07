@@ -243,10 +243,15 @@ describe('Bluesky reply write job', () => {
         sourceActorId: replierId,
         statusId: parentStatusId,
         events: [
-          {
+          expect.objectContaining({
             type: 'bluesky_reply_failed',
-            notificationId: notifications[0].id
-          }
+            notificationId: notifications[0].id,
+            emailContent: expect.objectContaining({
+              recipientEmail: `replier@${TEST_DOMAIN}`,
+              subject: expect.stringContaining('was not posted to Bluesky'),
+              text: expect.stringContaining(error)
+            })
+          })
         ]
       })
     )

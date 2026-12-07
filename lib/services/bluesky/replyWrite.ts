@@ -11,6 +11,8 @@ import { STALE_BLUESKY_REPLY_ATTEMPT_MS } from '@/lib/database/domains/bluesky/r
 import type { BlueskyReplyWrite } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
 import { POST_BLUESKY_REPLY_JOB_NAME } from '@/lib/jobs/names'
+import { resolveActorEmailBrand } from '@/lib/services/email/sender'
+import { buildBlueskyReplyFailedEmail } from '@/lib/services/email/templates/blueskyReplyFailed'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
@@ -152,13 +154,29 @@ const notifyFailure = async (database: Database, write: BlueskyReplyWrite) => {
       groupKey: blueskyReplyFailedGroupKey(write.statusId)
     })
     if (!notification || notification.filtered) return
+    const actor = await database.getActorFromId({ id: write.actorId })
     sendNotificationAlerts({
       database,
       actorId: write.actorId,
       sourceActorId: write.actorId,
+      ...(actor ? { sourceActor: actor } : {}),
       statusId: write.parentStatusId,
       events: [
-        { type: 'bluesky_reply_failed', notificationId: notification.id }
+        {
+          type: 'bluesky_reply_failed',
+          notificationId: notification.id,
+          emailContent: actor?.account
+            ? {
+                recipientEmail: actor.account.email,
+                ...buildBlueskyReplyFailedEmail({
+                  recipient: actor,
+                  brand: await resolveActorEmailBrand(database, actor),
+                  reason: write.error ?? BLUESKY_REPLY_REFUSED_MESSAGE,
+                  text: write.text
+                })
+              }
+            : undefined
+        }
       ]
     })
   } catch (error) {

@@ -678,6 +678,22 @@ export const POST = traceApiRoute(
                 currentActorId: currentActor.id
               })
               if (!blueskyStatus) {
+                // With no queue configured the write runs inline, so Bluesky
+                // may already have refused it and the reply be gone: say why,
+                // and keep the composer editable, instead of "saved".
+                const refused = await database.getBlueskyReplyWrite({
+                  statusId: replyResult.statusId
+                })
+                if (refused?.state === 'failed') {
+                  return apiResponse({
+                    req,
+                    allowedMethods: CORS_HEADERS,
+                    data: {
+                      error: refused.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
+                    },
+                    responseStatusCode: 422
+                  })
+                }
                 throw new Error('The saved status could not be loaded')
               }
               statusSaved = true
