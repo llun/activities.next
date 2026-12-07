@@ -748,6 +748,11 @@ export const deleteActorData = async (
       .deleteFrom('bluesky_crossposts')
       .where('actorId', '=', actorId)
       .execute()
+    // and the Bluesky replies it was still writing (or that failed)
+    await trx
+      .deleteFrom('bluesky_reply_writes')
+      .where('actorId', '=', actorId)
+      .execute()
 
     // Keep the hosted repo as a tombstone: announce the account as deleted,
     // mark it deleted, then remove its records, blocks and blobs. Retention

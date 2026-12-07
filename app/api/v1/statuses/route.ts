@@ -24,6 +24,7 @@ import {
   BlueskyReplyRateLimitError,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
+import { BLUESKY_REPLY_REFUSED_MESSAGE } from '@/lib/services/bluesky/replyWrite'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import {
   OAuthGuardAnyScope,
@@ -75,6 +76,7 @@ import {
   isBlueskyStatus
 } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE } from '@/lib/utils/blueskyText'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -644,7 +646,7 @@ export const POST = traceApiRoute(
                 responseStatusCode: 422
               })
             }
-            let blueskyReplyPosted = false
+            let blueskyReplySaved = false
             try {
               const replyResult = await replyToBlueskyPost(
                 database,
@@ -661,7 +663,7 @@ export const POST = traceApiRoute(
                   idempotency
                 }
               )
-              blueskyReplyPosted = true
+              blueskyReplySaved = true
               if (!replyResult.stored) {
                 return apiResponse({
                   req,
@@ -692,15 +694,15 @@ export const POST = traceApiRoute(
                 data: mastodonStatus
               })
             } catch (error) {
-              if (blueskyReplyPosted) {
+              if (blueskyReplySaved) {
                 logger.error(
                   { err: toLoggableError(error) },
-                  'createStatus: request failed after the Bluesky reply was posted'
+                  'createStatus: request failed after the Bluesky reply was saved'
                 )
                 return apiResponse({
                   req,
                   allowedMethods: CORS_HEADERS,
-                  data: { error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE },
+                  data: { error: BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE },
                   responseStatusCode: 503
                 })
               }
@@ -859,6 +861,21 @@ export const POST = traceApiRoute(
         }
         if (error instanceof IdempotencyDeletedError) {
           if (isBlueskyId(error.statusId)) {
+            // A reply Bluesky refused is gone here too: say why, so the
+            // client does not wait for a sync that will never store it.
+            const refused = await database.getBlueskyReplyWrite({
+              statusId: error.statusId
+            })
+            if (refused?.state === 'failed') {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: {
+                  error: refused.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
+                },
+                responseStatusCode: 422
+              })
+            }
             return apiResponse({
               req,
               allowedMethods: CORS_HEADERS,

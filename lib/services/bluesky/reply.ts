@@ -1,8 +1,8 @@
 // Replying to a Bluesky post and deleting the viewer's own Bluesky post.
-// Writes go to the user's linked PDS; stored content (parent lookup, mention
-// DIDs, and reply readback) always comes from the public AppView, never from
-// the PDS. Never creates an ActivityPub note or enqueues an ActivityPub
-// delivery.
+// A reply is stored here at once, addressed to its author only, and written
+// to the user's linked PDS by a queue job (replyWrite.ts). The parent and
+// mention DIDs come from the public AppView, never from the PDS. Never
+// creates an ActivityPub note or enqueues an ActivityPub delivery.
 import crypto from 'node:crypto'
 
 import {
@@ -23,8 +23,6 @@ import {
   countBlueskyGraphemes,
   countBlueskyUtf8Bytes
 } from '@/lib/utils/blueskyText'
-import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import { BlueskyActionError } from './actionErrors'
@@ -33,19 +31,25 @@ import {
   BlueskySessionChangedError,
   getBlueskyAgent
 } from './agent'
-import { getPublicPosts } from './appview'
-import { createBlueskyLock } from './client'
+import { getPublicProfiles } from './appview'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import { POST_COLLECTION } from './postRecord'
 import {
-  type BlueskyPostView,
   blueskyActorId,
   blueskyPostId,
+  blueskyPostToHtml,
   optionalString,
   parseAtUri,
-  parseBlueskyPostView,
-  storeBlueskyPostView
+  storeBlueskyAuthor
 } from './records'
+import { withReplyLock } from './replyLock'
+import {
+  BLUESKY_REPLY_REFUSED_MESSAGE,
+  enqueueBlueskyReplyWrite,
+  readPublicPostByUri
+} from './replyWrite'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
+import { deterministicTid } from './tid'
 import {
   isBlueskyReplyDisabled,
   readBlueskyViewerPosts
@@ -53,10 +57,7 @@ import {
 
 export { BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE }
 
-const POST_COLLECTION = 'app.bsky.feed.post'
-const CID_V1_BASE32_PATTERN = /^b[a-z2-7]{50,}$/
-
-export const BLUESKY_REPLY_LOCK_PREFIX = 'bluesky-reply:'
+export { BLUESKY_REPLY_LOCK_PREFIX } from './replyLock'
 export const BLUESKY_REPLY_BUSY_MESSAGE =
   'Another reply is being posted. Try again in a moment.'
 export const BLUESKY_DELETE_BUSY_MESSAGE =
@@ -93,16 +94,7 @@ const SPOILER_REFUSED = 'Content warnings are not supported on Bluesky replies.'
 const EMPTY_TEXT_REFUSED = 'Reply text cannot be empty.'
 const PARENT_NOT_ON_APPVIEW =
   'Bluesky could not find the post you are replying to.'
-
-// The waits between AppView readback attempts. Bluesky's AppView usually
-// indexes a new post within a few seconds; a reply it has not indexed yet is
-// answered with BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE, which a Mastodon app
-// shows as a failed post, so wait up to 8 s before giving up.
-export const READBACK_RETRY_DELAYS_MS = [500, 1000, 1500, 2000, 3000]
-// A slow AppView (each read may take up to its own timeout) must not hold the
-// per-actor reply lock for a minute: no wait starts that would end past this,
-// though a read already in flight may still overrun by its own timeout.
-export const READBACK_DEADLINE_MS = 12_000
+const REPLY_NOT_SAVED = 'Your reply could not be saved. Try again.'
 
 export interface ReplyToBlueskyPostInput {
   parentStatusId: string
@@ -119,25 +111,7 @@ export interface ReplyToBlueskyPostInput {
   }
 }
 
-export interface ReplyToBlueskyPostOptions {
-  /** Override wait between AppView readback retries (for tests). */
-  wait?: (ms: number) => Promise<void>
-  /** Override the clock the readback deadline reads (for tests). */
-  now?: () => number
-}
-
 type StrongRef = { uri: string; cid: string }
-
-const defaultWait = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
-
-const withReplyLock = <T>(
-  database: Database,
-  actor: Actor,
-  fn: () => Promise<T>
-) => createBlueskyLock(database)(`${BLUESKY_REPLY_LOCK_PREFIX}${actor.id}`, fn)
 
 const requireAgent = async (
   database: Database,
@@ -192,57 +166,10 @@ const extractReplyRoot = (
   return { uri, cid }
 }
 
-const readPublicPostByUri = async (
-  uri: string
-): Promise<BlueskyPostView | null> => {
-  const views = await getPublicPosts([uri])
-  for (const value of views) {
-    const parsed = parseBlueskyPostView(value)
-    if (parsed && parsed.uri === uri) return parsed
-  }
-  return null
-}
-
-// Reads the newly written post back from the public AppView (retrying briefly
-// for indexing lag). Never constructs a stored view from PDS or local input.
-const readBackReplyFromAppView = async (
-  uri: string,
-  authorDid: string,
-  wait: (ms: number) => Promise<void>,
-  now: () => number
-): Promise<BlueskyPostView | null> => {
-  const deadline = now() + READBACK_DEADLINE_MS
-  for (
-    let attempt = 0;
-    attempt <= READBACK_RETRY_DELAYS_MS.length;
-    attempt += 1
-  ) {
-    if (attempt > 0) {
-      const delay = READBACK_RETRY_DELAYS_MS[attempt - 1]
-      if (now() + delay > deadline) break
-      await wait(delay)
-    }
-    try {
-      const found = await readPublicPostByUri(uri)
-      if (found && found.at.did === authorDid) return found
-    } catch (error) {
-      logger.warn({
-        message: 'Failed to read back Bluesky reply from AppView',
-        uri,
-        attempt,
-        err: toLoggableError(error)
-      })
-    }
-  }
-  return null
-}
-
 const writeReply = async (
   database: Database,
   actor: Actor,
-  input: ReplyToBlueskyPostInput,
-  wait: (ms: number) => Promise<void>,
-  now: () => number
+  input: ReplyToBlueskyPostInput
 ): Promise<ReplyToBlueskyPostResult> => {
   // Re-check Idempotency-Key inside the per-actor reply lock so a concurrent
   // retry that arrived while the first request was posting sees the recorded
@@ -267,6 +194,16 @@ const writeReply = async (
       if (existingStatus) {
         return { stored: true, statusId: existingStatus.id }
       }
+      // A retry of a reply Bluesky refused answers with why, not with a
+      // second try: its author was told and has the text in Notifications.
+      const write = await database.getBlueskyReplyWrite({
+        statusId: existingKey.statusId
+      })
+      if (write?.state === 'failed') {
+        throw new BlueskyActionError(
+          write.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
+        )
+      }
       if (isBlueskyId(existingKey.statusId)) {
         return { stored: false }
       }
@@ -288,7 +225,7 @@ const writeReply = async (
     parentStatus && isBlueskyStatus(parentStatus)
       ? await database.getBlueskyRecordByStatusId({ statusId: parentStatus.id })
       : null
-  if (!parentRecord) {
+  if (!parentStatus || !parentRecord) {
     throw new BlueskyActionError('Record not found', 404)
   }
 
@@ -333,122 +270,79 @@ const writeReply = async (
     ...(language ? { langs: [language] } : {})
   }
 
-  const answer = await agent.post<{ uri?: unknown; cid?: unknown }>(
-    'com.atproto.repo.createRecord',
-    {
-      repo: agent.did,
-      collection: POST_COLLECTION,
-      record
-    }
+  // Stored here at once, addressed to the actor only, and written to Bluesky
+  // by PostBlueskyReplyJob (replyWrite.ts) under the rkey picked here, so a
+  // retry of the job never posts it twice.
+  const nowMs = Date.parse(createdAt)
+  const rkey = deterministicTid(
+    nowMs,
+    `${actor.id}:${input.idempotency?.key ?? crypto.randomUUID()}`
   )
-
-  // Once createRecord has succeeded, the reply may exist on Bluesky. Nothing
-  // after this point may throw a retryable error (a retry would post a
-  // duplicate reply); any readback, validation, relink, or storage issue
-  // signals `{ stored: false }` so the caller tells the user it is on Bluesky.
-  try {
-    const uri = typeof answer?.uri === 'string' ? answer.uri : ''
-    const cid = typeof answer?.cid === 'string' ? answer.cid : ''
-    const parsed = parseAtUri(uri)
-    if (
-      !CID_V1_BASE32_PATTERN.test(cid) ||
-      parsed?.did !== agent.did ||
-      parsed.collection !== POST_COLLECTION
-    ) {
-      logger.warn({
-        message:
-          'Bluesky createRecord returned an unexpected uri or cid; skipping local storage',
-        actorId: actor.id,
-        uri,
-        cid
-      })
-      return { stored: false }
-    }
-
-    const deterministicStatusId = blueskyPostId(parsed.did, parsed.rkey)
-    if (input.idempotency) {
-      try {
-        await database.createCompletedIdempotencyKey({
-          actorId: actor.id,
-          key: input.idempotency.key,
-          statusId: deterministicStatusId,
-          contentHash: input.idempotency.contentHash
-        })
-      } catch (error) {
-        logger.error({
-          message: 'Failed to record Idempotency-Key for Bluesky reply',
-          actorId: actor.id,
-          statusId: deterministicStatusId,
-          err: toLoggableError(error)
-        })
-      }
-    }
-
-    const postView = await readBackReplyFromAppView(uri, agent.did, wait, now)
-    if (!postView) {
-      logger.warn({
-        message:
-          'Bluesky reply was posted but AppView has not indexed it yet; skipping local storage',
-        actorId: actor.id,
-        uri
-      })
-      return { stored: false }
-    }
-
-    // Re-check the linked DID before storing so a relink during the PDS/AppView
-    // calls cannot attribute the reply to a replaced session.
-    const link = await database.getBlueskyAccount({ actorId: actor.id })
-    if (!link || link.did !== agent.did) {
-      logger.warn({
-        message:
-          'Bluesky link changed after createRecord; skipping local storage',
-        actorId: actor.id,
-        uri
-      })
-      return { stored: false }
-    }
-
-    const statusId = await storeBlueskyPostView(database, postView)
-    if (!statusId) {
-      logger.warn({
-        message: 'Could not store Bluesky reply locally after createRecord',
-        actorId: actor.id,
-        uri
-      })
-      return { stored: false }
-    }
-    return { stored: true, statusId }
-  } catch (error) {
-    logger.warn({
-      message: 'Failed to store Bluesky reply locally after createRecord',
+  const authorId = await ensureOwnBlueskyAuthor(database, agent.did)
+  const parentAt = parseAtUri(parent.uri)
+  const statusId = await database.createPendingBlueskyReply({
+    post: {
+      uri: `at://${agent.did}/${POST_COLLECTION}/${rkey}`,
+      cid: '',
+      did: agent.did,
+      rkey,
+      actorId: authorId,
+      text: blueskyPostToHtml(text, facets),
+      createdAt: nowMs,
+      replyToStatusId: parentAt
+        ? blueskyPostId(parentAt.did, parentAt.rkey)
+        : parentStatus.id,
+      attachments: [],
+      labels: []
+    },
+    write: {
       actorId: actor.id,
-      err: toLoggableError(error)
-    })
-    return { stored: false }
-  }
+      parentStatusId: parentStatus.id,
+      record: JSON.stringify(record),
+      text
+    },
+    ...(input.idempotency
+      ? {
+          idempotency: {
+            actorId: actor.id,
+            key: input.idempotency.key,
+            contentHash: input.idempotency.contentHash
+          }
+        }
+      : {})
+  })
+  if (!statusId) throw new BlueskyActionError(REPLY_NOT_SAVED)
+  await enqueueBlueskyReplyWrite(statusId)
+  return { stored: true, statusId }
+}
+
+// The linked account's own actor row, which the stored reply is attributed
+// to; stored from the AppView when this server has not seen the account yet.
+const ensureOwnBlueskyAuthor = async (
+  database: Database,
+  did: string
+): Promise<string> => {
+  const actorId = blueskyActorId(did)
+  if (await database.getActorFromId({ id: actorId })) return actorId
+  const [profile] = await getPublicProfiles([did])
+  const stored = profile ? await storeBlueskyAuthor(database, profile) : null
+  if (stored !== actorId) throw new BlueskyActionError(REPLY_NOT_SAVED)
+  return actorId
 }
 
 /**
- * Publishes a reply to a stored Bluesky post on the actor's linked PDS and
- * stores the resulting AppView post locally when available. Returns
- * `{ stored: true, statusId }` when stored, or `{ stored: false }` when the
- * reply reached Bluesky but could not be read back or stored locally yet.
+ * Stores a reply to a stored Bluesky post, addressed to the actor only, and
+ * queues its write to the actor's linked PDS (replyWrite.ts). Every check that
+ * can refuse it up front runs here. `{ stored: false }` only answers an
+ * Idempotency-Key recorded before replies were queued, for a reply that was
+ * posted but never stored here.
  */
 export const replyToBlueskyPost = async (
   database: Database,
   actor: Actor,
-  input: ReplyToBlueskyPostInput,
-  options?: ReplyToBlueskyPostOptions
+  input: ReplyToBlueskyPostInput
 ): Promise<ReplyToBlueskyPostResult> =>
-  withReplyLock(database, actor, () =>
-    writeReply(
-      database,
-      actor,
-      input,
-      options?.wait ?? defaultWait,
-      options?.now ?? Date.now
-    )
-  )
+  withReplyLock(database, actor, () => writeReply(database, actor, input))
 
 const removeOwnPost = async (
   database: Database,

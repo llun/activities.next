@@ -83,7 +83,7 @@ left in progress remains eligible for stalled-job recovery.
 
 The server runs its periodic clean-ups (`runActorDeletionSweepSteps` in
 `lib/services/actors/actorDeletion.ts`: due scheduled actor deletions, expired
-idempotency keys, remote signature schemes and account archives, stuck archive
+idempotency keys, queued Bluesky replies that have not moved, remote signature schemes and account archives, stuck archive
 exports and imports, the PDS retention prunes, and the queue retention in
 `lib/services/queue/retention.ts`) plus the Bluesky Home sync publish and the
 served-domain refresh on in-process timers. On a host that freezes the CPU

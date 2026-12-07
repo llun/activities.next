@@ -15,6 +15,7 @@ import { announcementQueries } from '@/lib/database/domains/announcement/queries
 import { blockQueries } from '@/lib/database/domains/block/queries'
 import { blueskyNativeCopyQueries } from '@/lib/database/domains/bluesky/nativeCopies'
 import { blueskyQueries } from '@/lib/database/domains/bluesky/queries'
+import { blueskyReplyWriteQueries } from '@/lib/database/domains/bluesky/replyWrites'
 import { blueskyOwnerQueries } from '@/lib/database/domains/blueskyAccount/owner'
 import { blueskyOwnershipQueries } from '@/lib/database/domains/blueskyAccount/ownership'
 import { blueskyAccountQueries } from '@/lib/database/domains/blueskyAccount/queries'
@@ -153,6 +154,7 @@ export const getSQLDatabase = (
     ...bindDb(kysely, blueskyOwnerQueries),
     ...bindDb(kysely, blueskyOwnershipQueries),
     ...bindDb(kysely, blueskyQueries),
+    ...bindDb(kysely, blueskyReplyWriteQueries),
     ...bindDb(kysely, blueskyNativeCopyQueries),
     ...bindDb(kysely, pdsQueries),
     ...bindDb(kysely, linkPreviewQueries),
