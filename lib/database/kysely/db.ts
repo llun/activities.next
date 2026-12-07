@@ -338,6 +338,22 @@ export interface BlueskyRecords {
   uri: string
 }
 
+export interface BlueskyReplyWrites {
+  actorId: string
+  attemptId: Nullable<string>
+  cid: Nullable<string>
+  createdAt: WithDefault<Timestamp>
+  did: string
+  error: Nullable<string>
+  parentStatusId: string
+  record: string
+  state: string
+  statusId: string
+  text: string
+  updatedAt: WithDefault<Timestamp>
+  uri: string
+}
+
 export interface BlueskySessions {
   did: string
   session: string
@@ -1828,6 +1844,7 @@ export interface DB {
   bluesky_profile_merges: BlueskyProfileMerges
   bluesky_record_tombstones: BlueskyRecordTombstones
   bluesky_records: BlueskyRecords
+  bluesky_reply_writes: BlueskyReplyWrites
   bluesky_sessions: BlueskySessions
   bookmark_folders: BookmarkFolders
   bookmarks: Bookmarks

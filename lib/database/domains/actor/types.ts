@@ -161,6 +161,7 @@ export type UpdateActorParams = {
     emoji_reaction?: boolean
     activity_import?: boolean
     gear_service_due?: boolean
+    bluesky_reply_failed?: boolean
   }
   pushNotifications?: {
     follow_request?: boolean
@@ -172,6 +173,7 @@ export type UpdateActorParams = {
     emoji_reaction?: boolean
     activity_import?: boolean
     gear_service_due?: boolean
+    bluesky_reply_failed?: boolean
   }
   fitness?: {
     strava?: {

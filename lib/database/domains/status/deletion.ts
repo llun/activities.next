@@ -609,6 +609,15 @@ const executeStatusDeletion = async ({
       createdAtByStatusId.set(status.id, getCompatibleTime(status.createdAt))
     }
   }
+  // A Bluesky reply's pending write goes with it, so its job finds nothing to
+  // post. A failed one stays: it holds the text its owner's notification shows.
+  await deleteByStatusIds((chunk) =>
+    trx
+      .deleteFrom('bluesky_reply_writes')
+      .where('statusId', 'in', chunk)
+      .where('state', '<>', 'failed')
+      .execute()
+  )
   const deletedBlueskyCrossposts: DeletedBlueskyCrosspost[] = []
   await deleteByStatusIds(async (chunk) => {
     const deletedRows = await trx

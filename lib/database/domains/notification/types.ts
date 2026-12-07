@@ -24,7 +24,11 @@ export const NotificationType = z.enum([
   // A piece of fitness gear (or one of a bike's components) has passed the
   // distance the owner asked to be reminded at. Self-addressed: the recipient
   // is also the source actor, and it carries no status.
-  'gear_service_due'
+  'gear_service_due',
+  // A reply to a Bluesky post that Bluesky refused after it was stored here:
+  // the reply is removed. Self-addressed; `statusId` is the post it answered
+  // and `groupKey` names the reply (lib/services/bluesky/replyWrite.ts).
+  'bluesky_reply_failed'
 ])
 
 export type NotificationType = z.infer<typeof NotificationType>

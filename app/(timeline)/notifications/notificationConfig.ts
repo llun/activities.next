@@ -3,6 +3,7 @@ import {
   AtSign,
   Heart,
   type LucideIcon,
+  MessageSquareX,
   PencilLine,
   Quote,
   Repeat2,
@@ -28,7 +29,11 @@ import type { NotificationType } from '@/lib/types/database/operations'
 //                    reminders). A bold headline plus a link to the surface it
 //                    is about. Distinct from 'system' precisely because that
 //                    branch treats a missing status as a deleted one.
-export type NotificationKind = 'status' | 'relationship' | 'system' | 'plain'
+// - 'reply_failed' — a reply Bluesky did not take. A bold headline, the reason,
+//                    and the reply's text (it is gone from the thread) with a
+//                    Copy text action; the row opens the post it answered.
+export type NotificationKind =
+  'status' | 'relationship' | 'system' | 'plain' | 'reply_failed'
 
 export type NotificationBadgeTone =
   'primary' | 'success' | 'warning' | 'info' | 'destructive'
@@ -124,6 +129,12 @@ export const NOTIFICATION_TYPE_CONFIG: Record<
     badgeTone: PRIMARY_BADGE,
     verb: 'Your gear is due for service',
     kind: 'plain'
+  },
+  bluesky_reply_failed: {
+    icon: MessageSquareX,
+    badgeTone: REACTION_BADGE,
+    verb: 'Your reply was not posted to Bluesky',
+    kind: 'reply_failed'
   }
 }
 
