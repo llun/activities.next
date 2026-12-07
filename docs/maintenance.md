@@ -94,9 +94,10 @@ publishes), so the sweeps run late or not at all.
 There, set `ACTIVITIES_MAINTENANCE_SCHEDULE=external` on every service and let
 an outside scheduler publish `RunMaintenanceSweepJob` instead: the timers stay
 off, the served-domain snapshot reloads on demand while requests are served
-(the standalone PDS server keeps its refresh timer, because a firehose upgrade
-is answered synchronously and cannot wait for a reload), and each run of the job
-does one pass of every sweep. A failing step is logged
+(the standalone queue worker and PDS server keep their refresh timers: both are
+long-lived, and a firehose upgrade is answered synchronously and cannot wait for
+a reload), and each run of the job does one pass of every sweep. A failing step
+is logged
 and the job still succeeds, so the next run is the retry. For Cloud Tasks, a
 Cloud Scheduler job every five minutes posts straight to the queue endpoint
 with an OIDC token for the queue's service account and audience:
@@ -113,7 +114,8 @@ gcloud scheduler jobs create http activities-maintenance \
 
 A Cloud Tasks setup that authenticates with `ACTIVITIES_QUEUE_CLOUDTASKS_SECRET`
 instead of a service account drops the two `--oidc-*` flags and adds
-`x-cloudtasks-secret=<secret>` to `--headers`.
+`x-cloudtasks-secret=<secret>` to `--headers` (a comma-separated list, so a
+secret that contains a comma does not fit there).
 
 With QStash, a QStash schedule (cron `*/5 * * * *`) that posts the same body
 to the QStash queue endpoint does the same.
