@@ -422,7 +422,7 @@ Instance administrators can inspect terminally failed tasks, view formatted payl
   - While retries are below `ACTIVITIES_QUEUE_CLOUDTASKS_MAX_RETRIES` (default 5), the endpoint returns HTTP 500 so Cloud Tasks applies exponential backoff.
   - On terminal failure, the task is captured in the database `dead_letter_jobs` table and HTTP 200 is returned to acknowledge delivery. The Admin UI queries and manages these records in the database.
 - **Every backend that stores dead letters in the database (database queue, Cloud Tasks)**:
-  - A `DeliverActivityJob` whose last retry fails with a `SalvageableDeliveryError` (the remote server timed out, refused the connection or kept answering 5xx) is dropped, not dead-lettered (`isDroppedTerminalFailure`, `lib/services/queue/droppedFailure.ts`): the database queue settles it as `completed`, and Cloud Tasks gets a 200. Replaying it by hand would not help, and `delivery_inbox_failures` already marks an inbox that keeps failing unavailable after 7 failing days, so later deliveries skip it. Every other terminal failure is still dead-lettered.
+  - A `DeliverActivityJob` whose last retry fails with a `SalvageableDeliveryError` (the remote server timed out, refused the connection, failed TLS, or kept answering 5xx, 408 or 429; never a 401, which records no inbox failure and so is still dead-lettered) is dropped, not dead-lettered (`isDroppedTerminalFailure`, `lib/services/queue/droppedFailure.ts`): the database queue settles it as `completed`, and Cloud Tasks gets a 200. Replaying it by hand would not help, and `delivery_inbox_failures` already marks an inbox that keeps failing unavailable after 7 failing days, so later deliveries skip it. Every other terminal failure is still dead-lettered.
   - The maintenance sweep (see "Scheduled maintenance sweep" in [maintenance.md](maintenance.md#scheduled-maintenance-sweep)) deletes `dead_letter_jobs` rows created and last updated, and `queue_jobs` rows of any status due and last updated, longer ago than `ACTIVITIES_QUEUE_RETENTION_DAYS` (15 days by default), in batches of 500 (`purgeExpiredQueueJobs`, `lib/services/queue/retention.ts`). A delayed job that is not due yet is never removed.
 - **Upstash QStash (`ACTIVITIES_QUEUE_TYPE=qstash`)**:
   - Webhook endpoint: `/api/v1/queue/qstash`.
@@ -451,9 +451,13 @@ that is no longer `scheduled` (cancelled), does nothing before
 can), and discards a job whose `scheduledAt` no longer matches (cancelled, then
 scheduled again). A process that never runs `instrumentation.ts` (a serverless
 deployment on the in-process queue) has no sweep, so delayed deletions need a
-real queue there.
+real queue there. With `ACTIVITIES_MAINTENANCE_SCHEDULE=external` neither this
+sweep nor the Bluesky one below is started: an outside scheduler publishes
+`RunMaintenanceSweepJob` instead (see
+[Scheduled maintenance sweep](maintenance.md#scheduled-maintenance-sweep)).
 
-**Bluesky Home sync.** `instrumentation.ts` also starts `startBlueskySyncSweep`
+**Bluesky Home sync.** Unless the maintenance schedule is `external`,
+`instrumentation.ts` also starts `startBlueskySyncSweep`
 (`lib/services/bluesky/syncSweep.ts`), which every five minutes publishes a
 `SyncBlueskyHomeJob` for each linked Bluesky account that may sync, and for
 each account hosted on the embedded PDS that is turned on, which also reads that account's

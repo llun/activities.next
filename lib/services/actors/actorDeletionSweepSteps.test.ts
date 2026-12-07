@@ -1,0 +1,65 @@
+import { getPdsConfig } from '@/lib/config/blueskyPds'
+import type { Database } from '@/lib/database/types'
+import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expiry'
+import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
+import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
+import { runActorDeletionSweepSteps } from '@/lib/services/actors/actorDeletion'
+import { getQueue } from '@/lib/services/queue'
+import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
+import { logger } from '@/lib/utils/logger'
+
+vi.mock('@/lib/config/blueskyPds', () => ({ getPdsConfig: vi.fn() }))
+vi.mock('@/lib/services/accountArchive/expiry', () => ({
+  sweepExpiredAccountArchives: vi.fn()
+}))
+vi.mock('@/lib/services/accountArchive/reaper', () => ({
+  sweepStuckAccountArchives: vi.fn()
+}))
+vi.mock('@/lib/services/accountImport/reaper', () => ({
+  sweepStuckAccountImports: vi.fn()
+}))
+vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
+vi.mock('@/lib/services/queue/retention', () => ({
+  purgeExpiredQueueJobs: vi.fn()
+}))
+vi.mock('@/lib/utils/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+}))
+
+const database = {
+  getActorsScheduledForDeletion: vi.fn().mockResolvedValue([]),
+  deleteExpiredIdempotencyKeys: vi.fn().mockResolvedValue(0),
+  deleteExpiredRemoteSignatureSchemes: vi.fn().mockResolvedValue(0)
+} as unknown as Database
+
+describe('runActorDeletionSweepSteps', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getPdsConfig).mockReturnValue(null)
+    vi.mocked(getQueue).mockReturnValue({
+      runsInline: false,
+      publish: vi.fn()
+    } as unknown as ReturnType<typeof getQueue>)
+    vi.mocked(sweepExpiredAccountArchives).mockResolvedValue(0)
+    vi.mocked(sweepStuckAccountArchives).mockResolvedValue(0)
+    vi.mocked(sweepStuckAccountImports).mockResolvedValue(0)
+    vi.mocked(purgeExpiredQueueJobs).mockResolvedValue(undefined)
+  })
+
+  it('runs the queue retention on every pass', async () => {
+    await runActorDeletionSweepSteps(database)
+
+    expect(purgeExpiredQueueJobs).toHaveBeenCalledWith(database)
+  })
+
+  it('still runs the later steps when one step fails', async () => {
+    vi.mocked(sweepStuckAccountImports).mockRejectedValue(new Error('boom'))
+
+    await runActorDeletionSweepSteps(database)
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Stuck account import sweep failed' })
+    )
+    expect(purgeExpiredQueueJobs).toHaveBeenCalledWith(database)
+  })
+})

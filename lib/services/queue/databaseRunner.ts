@@ -1,7 +1,10 @@
 import { SpanStatusCode } from '@opentelemetry/api'
 
 import { Database } from '@/lib/database/types'
-import { isDroppedTerminalFailure } from '@/lib/services/queue/droppedFailure'
+import {
+  droppedFailureStatusCode,
+  isDroppedTerminalFailure
+} from '@/lib/services/queue/droppedFailure'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
@@ -212,9 +215,10 @@ export const processDueQueueJobs = async (
                   jobId: claimedJob.id,
                   jobName: claimedJob.name,
                   attempts: nextAttempts,
+                  statusCode: droppedFailureStatusCode(err),
                   err
                 },
-                'Database queue delivery dropped after its last retry failed on the network'
+                'Database queue delivery dropped after its last retry failed with a salvageable delivery error'
               )
               processedCount++
             } else {

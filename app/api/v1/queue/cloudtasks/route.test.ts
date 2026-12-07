@@ -624,6 +624,37 @@ describe('POST /api/v1/queue/cloudtasks', () => {
     expect(mockCreateDeadLetterJob).not.toHaveBeenCalled()
   })
 
+  it('still dead-letters a delivery whose last retry got 401', async () => {
+    mockHandle.mockRejectedValue(
+      new SalvageableDeliveryError(
+        'Delivery to https://strict.test/inbox failed with salvageable status 401',
+        { statusCode: 401 }
+      )
+    )
+    mockCreateDeadLetterJob.mockResolvedValue({})
+
+    const request = new NextRequest(
+      'https://activities.local/api/v1/queue/cloudtasks',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          id: 'msg-unauthorized',
+          name: DELIVER_ACTIVITY_JOB_NAME,
+          data: { inbox: 'https://strict.test/inbox' }
+        }),
+        headers: {
+          authorization: 'Bearer test-secret',
+          'x-cloudtasks-taskretrycount': '4',
+          'x-cloudtasks-taskexecutioncount': '4'
+        }
+      }
+    )
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+    expect(response.status).toBe(200)
+    expect(mockCreateDeadLetterJob).toHaveBeenCalledTimes(1)
+  })
+
   it('still dead-letters another job that fails with a delivery error', async () => {
     mockHandle.mockRejectedValue(new SalvageableDeliveryError('Timeout'))
     mockCreateDeadLetterJob.mockResolvedValue({})

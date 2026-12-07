@@ -8,6 +8,19 @@ export async function register() {
     // `external`: an outside scheduler publishes RunMaintenanceSweepJob, and
     // no sweep runs on an in-process timer (docs/maintenance.md).
     const timersOn = getMaintenanceConfig().schedule === 'internal'
+    if (
+      !timersOn &&
+      config.queue?.type !== 'cloudtasks' &&
+      config.queue?.type !== 'qstash'
+    ) {
+      // The database and in-process queues have no endpoint a scheduler can
+      // post the job to, so nothing would run the sweeps at all.
+      const { logger } = await import('@/lib/utils/logger')
+      logger.warn({
+        message:
+          'ACTIVITIES_MAINTENANCE_SCHEDULE=external needs a Cloud Tasks or QStash queue for a scheduler to publish RunMaintenanceSweepJob to; no maintenance sweep will run'
+      })
+    }
     const { getDatabase, getKysely } = await import('@/lib/database')
     const database = getDatabase()
     if (database) {

@@ -153,6 +153,35 @@ describe('databaseRunner', () => {
     expect(await database.getDeadLetterJobById('job-network-1')).toBeNull()
   })
 
+  // DeliverActivityJob records no inbox failure for a 401 (it may be our
+  // signature), so the dead letter is its only trace and must stay.
+  it('dead-letters a delivery whose last retry got 401', async () => {
+    await database.createQueueJob({
+      id: 'job-unauthorized-1',
+      name: DELIVER_ACTIVITY_JOB_NAME,
+      payload: { ...sampleMessage, name: DELIVER_ACTIVITY_JOB_NAME },
+      attempts: 2,
+      maxRetries: 3,
+      nextRunAt: new Date(Date.now() - 1000)
+    })
+
+    await processDueQueueJobs(database, {
+      limit: 10,
+      handleJob: async () => {
+        throw new SalvageableDeliveryError(
+          'Delivery to https://strict.test/inbox failed with salvageable status 401',
+          { statusCode: 401 }
+        )
+      }
+    })
+
+    const job = await getQueueJobById(db, 'job-unauthorized-1')
+    expect(job?.status).toBe('failed')
+    expect(
+      await database.getDeadLetterJobById('job-unauthorized-1')
+    ).not.toBeNull()
+  })
+
   it('prevents duplicate processing when job is already claimed', async () => {
     await database.createQueueJob({
       id: 'job-concurrent-1',
