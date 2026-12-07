@@ -94,8 +94,15 @@ const EMPTY_TEXT_REFUSED = 'Reply text cannot be empty.'
 const PARENT_NOT_ON_APPVIEW =
   'Bluesky could not find the post you are replying to.'
 
-const READBACK_RETRIES = 3
-const READBACK_RETRY_DELAY_MS = 500
+// The waits between AppView readback attempts. Bluesky's AppView usually
+// indexes a new post within a few seconds; a reply it has not indexed yet is
+// answered with BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE, which a Mastodon app
+// shows as a failed post, so wait up to 8 s before giving up.
+export const READBACK_RETRY_DELAYS_MS = [500, 1000, 1500, 2000, 3000]
+// A slow AppView (each read may take up to its own timeout) must not hold the
+// per-actor reply lock for a minute: no wait starts that would end past this,
+// though a read already in flight may still overrun by its own timeout.
+export const READBACK_DEADLINE_MS = 12_000
 
 export interface ReplyToBlueskyPostInput {
   parentStatusId: string
@@ -115,6 +122,8 @@ export interface ReplyToBlueskyPostInput {
 export interface ReplyToBlueskyPostOptions {
   /** Override wait between AppView readback retries (for tests). */
   wait?: (ms: number) => Promise<void>
+  /** Override the clock the readback deadline reads (for tests). */
+  now?: () => number
 }
 
 type StrongRef = { uri: string; cid: string }
@@ -199,10 +208,20 @@ const readPublicPostByUri = async (
 const readBackReplyFromAppView = async (
   uri: string,
   authorDid: string,
-  wait: (ms: number) => Promise<void>
+  wait: (ms: number) => Promise<void>,
+  now: () => number
 ): Promise<BlueskyPostView | null> => {
-  for (let attempt = 0; attempt <= READBACK_RETRIES; attempt += 1) {
-    if (attempt > 0) await wait(READBACK_RETRY_DELAY_MS)
+  const deadline = now() + READBACK_DEADLINE_MS
+  for (
+    let attempt = 0;
+    attempt <= READBACK_RETRY_DELAYS_MS.length;
+    attempt += 1
+  ) {
+    if (attempt > 0) {
+      const delay = READBACK_RETRY_DELAYS_MS[attempt - 1]
+      if (now() + delay > deadline) break
+      await wait(delay)
+    }
     try {
       const found = await readPublicPostByUri(uri)
       if (found && found.at.did === authorDid) return found
@@ -222,7 +241,8 @@ const writeReply = async (
   database: Database,
   actor: Actor,
   input: ReplyToBlueskyPostInput,
-  wait: (ms: number) => Promise<void>
+  wait: (ms: number) => Promise<void>,
+  now: () => number
 ): Promise<ReplyToBlueskyPostResult> => {
   // Re-check Idempotency-Key inside the per-actor reply lock so a concurrent
   // retry that arrived while the first request was posting sees the recorded
@@ -364,8 +384,14 @@ const writeReply = async (
       }
     }
 
-    const postView = await readBackReplyFromAppView(uri, agent.did, wait)
+    const postView = await readBackReplyFromAppView(uri, agent.did, wait, now)
     if (!postView) {
+      logger.warn({
+        message:
+          'Bluesky reply was posted but AppView has not indexed it yet; skipping local storage',
+        actorId: actor.id,
+        uri
+      })
       return { stored: false }
     }
 
@@ -415,7 +441,13 @@ export const replyToBlueskyPost = async (
   options?: ReplyToBlueskyPostOptions
 ): Promise<ReplyToBlueskyPostResult> =>
   withReplyLock(database, actor, () =>
-    writeReply(database, actor, input, options?.wait ?? defaultWait)
+    writeReply(
+      database,
+      actor,
+      input,
+      options?.wait ?? defaultWait,
+      options?.now ?? Date.now
+    )
   )
 
 const removeOwnPost = async (

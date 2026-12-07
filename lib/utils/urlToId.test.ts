@@ -20,16 +20,20 @@ describe('urlToId', () => {
     expect(urlToId('')).toEqual('')
   })
 
-  it('handles URLs with query parameters', () => {
-    expect(urlToId('https://llun.test/users/test1?param=value')).toEqual(
-      'llun.test:users:test1?param=value'
-    )
-  })
+  // A `?` or `#` in the colon form would end the id's URL path segment.
+  it.each([
+    {
+      description: 'a query',
+      url: 'https://llun.test/users/test1?param=value'
+    },
+    { description: 'a fragment', url: 'https://llun.test/users/test1#section' },
+    { description: 'a WordPress post id', url: 'https://blog.test/?p=45083' }
+  ])('gives a URL with $description the opaque form', ({ url }) => {
+    const id = urlToId(url)
 
-  it('handles URLs with fragments', () => {
-    expect(urlToId('https://llun.test/users/test1#section')).toEqual(
-      'llun.test:users:test1#section'
-    )
+    expect(id.startsWith('apurl_')).toBe(true)
+    expect(id).not.toMatch(/[?#]/)
+    expect(idToUrl(id)).toEqual(url)
   })
 
   it('handles URLs with special characters', () => {
@@ -216,6 +220,30 @@ describe('toIdPathSegment', () => {
     expect(toIdPathSegment(id)).toEqual(id)
   })
 
+  // Colon ids handed out before query-bearing URIs moved to the opaque form.
+  it.each([
+    {
+      id: 'blog.test:?p=45083',
+      url: 'https://blog.test/?p=45083'
+    },
+    {
+      id: 'llun.test:users:test1#section',
+      url: 'https://llun.test/users/test1#section'
+    },
+    {
+      id: 'llun.test:users:test%20user',
+      url: 'https://llun.test/users/test%20user'
+    }
+  ])('escapes the legacy id $id so the route reads it whole', ({ id, url }) => {
+    const segment = toIdPathSegment(id)
+
+    expect(segment).not.toMatch(/[?#]/)
+    expect(
+      new URL(`https://llun.test/api/v1/statuses/${segment}`).pathname
+    ).toEqual(`/api/v1/statuses/${segment}`)
+    expect(idToUrl(decodeURIComponent(segment))).toEqual(url)
+  })
+
   // A raw AP URI is the one form that must still be encoded — its slashes would
   // otherwise split the route path — and the accept side decodes it back.
   it.each([
@@ -234,5 +262,17 @@ describe('toIdPathSegment', () => {
     expect(segment).toEqual(urlToId(id))
     expect(segment).not.toContain('/')
     expect(safeIdToUrl(segment)).not.toBeNull()
+  })
+
+  // A path with a percent escape keeps the colon form, whose `%` the route
+  // would decode away unless escaped.
+  it.each([
+    'https://blog.test/2024/%E0%B8%81',
+    'https://llun.test/users/a%40b'
+  ])('escapes the percent escapes of %s', (uri) => {
+    const segment = toIdPathSegment(uri)
+
+    expect(segment).not.toContain('/')
+    expect(idToUrl(decodeURIComponent(segment))).toEqual(uri)
   })
 })

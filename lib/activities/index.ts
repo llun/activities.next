@@ -178,7 +178,14 @@ export const getNote = async ({
           }
 
           span.recordException(nodeError)
-          logger.error(`[getNote] ${nodeError.message}`)
+          // A remote that cannot be reached answers null like a missing note;
+          // the error object goes with it, since some (an AggregateError from
+          // a failed connect) have an empty message.
+          logger.warn({
+            message: 'Failed to fetch a remote note',
+            statusId,
+            err: toLoggableError(error)
+          })
           return null
         }
       })

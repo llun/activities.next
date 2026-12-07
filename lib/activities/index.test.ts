@@ -168,6 +168,25 @@ describe('activities', () => {
       )
     })
 
+    it('logs an unreachable remote as a warn with the error and returns null', async () => {
+      // A failed connect throws an AggregateError with an empty message, so
+      // the error object itself has to go with the log line.
+      const unreachable = new AggregateError([new Error('ECONNREFUSED')], '')
+      fetchMock.mockReject(unreachable)
+      const warnSpy = vi.spyOn(logger, 'warn')
+      const statusId = 'https://unreachable.test/notes/1'
+
+      expect(await getNote({ statusId })).toBeNull()
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Failed to fetch a remote note',
+          statusId,
+          err: expect.objectContaining({ name: 'AggregateError' })
+        })
+      )
+      warnSpy.mockRestore()
+    })
+
     describe('when the requested URL redirects', () => {
       // An open redirect on the claimed origin must not let another host
       // answer for it: callers bind the note's id and attributedTo to the
