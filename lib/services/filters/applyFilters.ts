@@ -13,7 +13,7 @@ import {
 } from '@/lib/types/domain/filter'
 import { Status, StatusType } from '@/lib/types/domain/status'
 import * as Mastodon from '@/lib/types/mastodon'
-import { urlToId } from '@/lib/utils/urlToId'
+import { safeIdToUrl, urlToId } from '@/lib/utils/urlToId'
 
 export const getFilterContextForTimeline = (
   timeline: Timeline
@@ -228,9 +228,14 @@ const matchFilter = (
     // status carrying `filtered[]`, where a client compares it against ids the
     // response already gave it — and a document naming one status two ways is
     // unresolvable.
+    // A row written in the legacy colon form before ids were resolved (for a
+    // URI with a query or fragment, which is now emitted as `apurl_`) only
+    // matches once converted back to its URI.
+    const legacyUri = safeIdToUrl(filterStatus.statusId)
     const matched =
       candidateStatusIds.has(filterStatus.statusId) ||
-      candidateStatusIds.has(urlToId(filterStatus.statusId))
+      candidateStatusIds.has(urlToId(filterStatus.statusId)) ||
+      (legacyUri !== null && candidateStatusIds.has(legacyUri))
     if (matched) statusMatches.push(getEmittedFilterStatusId(filterStatus))
   }
 

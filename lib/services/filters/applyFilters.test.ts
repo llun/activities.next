@@ -234,6 +234,22 @@ describe('applyFiltersToStatus', () => {
     )
   })
 
+  // Before query and fragment URIs were emitted as `apurl_`, their colon form
+  // was stored as is. That row must still hide the post.
+  it.each([
+    'https://remote.example/notes?id=1',
+    'https://remote.example/notes/1#main'
+  ])('matches a legacy colon row for %s', (uri) => {
+    const status = buildStatusNote(uri, 'no keywords here')
+    const legacyColonId = `remote.example:${uri
+      .slice('https://remote.example/'.length)
+      .replaceAll('/', ':')}`
+    const records = [
+      buildStatusIdFilterRecord('f2-legacy-query', legacyColonId, null)
+    ]
+    expect(applyFiltersToStatus(status, records)).toHaveLength(1)
+  })
+
   // A row's publicId is resolved through the URI hydrateFilterStatusPublicIds
   // rebuilds from the stored value, and `urlToId` is LOSSY — it normalizes the
   // host — so a remote status whose id carries an uppercase host is not a fixed

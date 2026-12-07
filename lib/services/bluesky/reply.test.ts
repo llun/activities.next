@@ -20,12 +20,14 @@ import {
   BLUESKY_REPLY_RATE_LIMIT,
   BLUESKY_REPLY_RATE_LIMIT_MESSAGE,
   BlueskyReplyRateLimitError,
+  READBACK_DEADLINE_MS,
   READBACK_RETRY_DELAYS_MS,
   deleteOwnBlueskyPost,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
+import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -622,6 +624,39 @@ describe('Bluesky reply & delete service', () => {
       )
     })
 
+    it('starts no readback attempt past the deadline when the AppView is slow', async () => {
+      vi.mocked(getPublicPosts)
+        .mockResolvedValueOnce([
+          makePostView({
+            uri: PARENT_URI,
+            cid: PARENT_CID,
+            did: PARENT_DID,
+            handle: 'parent.bsky.social',
+            text: 'Parent'
+          })
+        ])
+        .mockResolvedValue([])
+      post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+      // Every read takes 5 s of the clock.
+      let clock = 0
+      vi.mocked(getPublicPosts).mockImplementation(async () => {
+        clock += 5000
+        return []
+      })
+
+      const result = await replyToBlueskyPost(
+        database,
+        actor,
+        { parentStatusId, text: 'Slow AppView reply' },
+        { wait: noWait, now: () => clock }
+      )
+
+      expect(result).toEqual({ stored: false })
+      const readbacks = vi.mocked(getPublicPosts).mock.calls.length - 1
+      expect(readbacks).toBeLessThan(1 + READBACK_RETRY_DELAYS_MS.length)
+      expect(readbacks * 5000).toBeLessThanOrEqual(READBACK_DEADLINE_MS + 5000)
+    })
+
     it('retries AppView readback with growing waits then stores nothing and signals posted-not-stored without calling getPublicProfiles', async () => {
       vi.mocked(getPublicPosts)
         .mockResolvedValueOnce([
@@ -636,6 +671,7 @@ describe('Bluesky reply & delete service', () => {
         // The initial readback and every retry miss
         .mockResolvedValue([])
       post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
+      const warn = vi.spyOn(logger, 'warn')
 
       const result = await replyToBlueskyPost(
         database,
@@ -651,11 +687,15 @@ describe('Bluesky reply & delete service', () => {
       expect(noWait.mock.calls.map(([ms]) => ms)).toEqual(
         READBACK_RETRY_DELAYS_MS
       )
-      expect(
-        READBACK_RETRY_DELAYS_MS.reduce((total, ms) => total + ms, 0)
-      ).toBeGreaterThanOrEqual(8000)
       expect(getPublicProfiles).not.toHaveBeenCalled()
       expect(result).toEqual({ stored: false })
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'Bluesky reply was posted but AppView has not indexed it yet; skipping local storage',
+          uri: REPLY_URI
+        })
+      )
 
       expect(
         await database.getStatus({
