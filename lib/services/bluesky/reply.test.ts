@@ -20,6 +20,7 @@ import {
   BLUESKY_REPLY_RATE_LIMIT,
   BLUESKY_REPLY_RATE_LIMIT_MESSAGE,
   BlueskyReplyRateLimitError,
+  READBACK_RETRY_DELAYS_MS,
   deleteOwnBlueskyPost,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
@@ -621,7 +622,7 @@ describe('Bluesky reply & delete service', () => {
       )
     })
 
-    it('retries AppView readback 3 times then stores nothing and signals posted-not-stored without calling getPublicProfiles', async () => {
+    it('retries AppView readback with growing waits then stores nothing and signals posted-not-stored without calling getPublicProfiles', async () => {
       vi.mocked(getPublicPosts)
         .mockResolvedValueOnce([
           makePostView({
@@ -632,7 +633,7 @@ describe('Bluesky reply & delete service', () => {
             text: 'Parent'
           })
         ])
-        // Initial readback + 3 retries all miss
+        // The initial readback and every retry miss
         .mockResolvedValue([])
       post.mockResolvedValue({ uri: REPLY_URI, cid: REPLY_CID })
 
@@ -643,9 +644,16 @@ describe('Bluesky reply & delete service', () => {
         { wait: noWait }
       )
 
-      // 1 parent lookup + 4 readback attempts = 5 calls; 3 waits between retries.
-      expect(getPublicPosts).toHaveBeenCalledTimes(5)
-      expect(noWait).toHaveBeenCalledTimes(3)
+      // 1 parent lookup + the initial readback + one per retry.
+      expect(getPublicPosts).toHaveBeenCalledTimes(
+        2 + READBACK_RETRY_DELAYS_MS.length
+      )
+      expect(noWait.mock.calls.map(([ms]) => ms)).toEqual(
+        READBACK_RETRY_DELAYS_MS
+      )
+      expect(
+        READBACK_RETRY_DELAYS_MS.reduce((total, ms) => total + ms, 0)
+      ).toBeGreaterThanOrEqual(8000)
       expect(getPublicProfiles).not.toHaveBeenCalled()
       expect(result).toEqual({ stored: false })
 

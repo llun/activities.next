@@ -45,7 +45,10 @@ product or security decision, not a gap to be closed.
   written before the [Public ID Backfill](./maintenance.md#public-id-backfill),
   or a remote actor this instance does not store, such as a mention of an
   unknown account — keeps emitting the legacy colon form, so a client can still
-  encounter both shapes. Notification, report, and filter ids are their
+  encounter both shapes. A URI the colon form cannot carry whole (a port, a
+  colon in the path, a query such as WordPress's `?p=123`, or a fragment) is
+  emitted as `apurl_` instead, since a `?` or `#` would end the id's URL path
+  segment. Notification, report, and filter ids are their
   own row ids and are unaffected (notification ids are time-ordered UUIDv7s
   of their own, see the next item) — but a status or account these entities
   _reference_ is still a status or account id, and carries the `publicId` like

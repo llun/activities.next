@@ -65,16 +65,23 @@ export const urlToId = (idInURLFormat: string) => {
 
     const url = new URL(urlString)
 
-    if (url.host.includes(':') || url.pathname.includes(':')) {
+    // The colon form cannot carry a port or a colon in the path, and its
+    // `?`/`#` would end a URL path segment: a status whose id is
+    // `https://blog.example/?p=1` (WordPress) became `blog.example:?p=1`,
+    // which `/api/v1/statuses/:id` read as `blog.example:` and answered 404.
+    // Those get the opaque form instead. idToUrl still reads the old
+    // query-bearing colon ids that were already handed out.
+    if (
+      url.host.includes(':') ||
+      url.pathname.includes(':') ||
+      url.search ||
+      url.hash
+    ) {
       return `${OPAQUE_URL_ID_PREFIX}${encodeBase64Url(url.toString())}`
     }
 
     // Remove leading slash and replace all slashes with colons
-    return (
-      `${url.host}:${url.pathname.slice(1).replaceAll('/', ':')}` +
-      (url.search || '') + // Preserve query parameters
-      (url.hash || '')
-    ) // Preserve fragments
+    return `${url.host}:${url.pathname.slice(1).replaceAll('/', ':')}`
   } catch {
     // If URL parsing fails, return the original string
     return idInURLFormat
@@ -137,8 +144,14 @@ export const idToUrl = (id: string) => {
  * all: pass them through unchanged and let `URLSearchParams`/`JSON.stringify`
  * escape them.
  */
-export const toIdPathSegment = (id: string): string =>
-  RAW_URL_PATTERN.test(id) ? urlToId(id) : id
+export const toIdPathSegment = (id: string): string => {
+  if (RAW_URL_PATTERN.test(id)) return urlToId(id)
+  // A legacy colon id handed out before urlToId switched query- and
+  // fragment-bearing URIs to the opaque form can still hold `?`, `#` or `%`,
+  // which would cut or change the path segment. The route decodes its param,
+  // so escaping them gives the resolver the id as it was emitted.
+  return /[?#%]/.test(id) ? encodeURIComponent(id) : id
+}
 
 /**
  * Decode a client-supplied pagination cursor (an opaque id produced by
