@@ -86,7 +86,7 @@ export const IMPORTED_KIND_LABELS: Record<
 > = {
   status: { singular: 'post', plural: 'posts' },
   like: { singular: 'like', plural: 'likes' },
-  bookmark: { singular: 'bookmark', plural: 'bookmarks' },
+  bookmark: { singular: 'saved post', plural: 'saved posts' },
   media: { singular: 'photo or video', plural: 'photos and videos' },
   'own-media': { singular: 'photo or video', plural: 'photos and videos' },
   'gallery-gear': {

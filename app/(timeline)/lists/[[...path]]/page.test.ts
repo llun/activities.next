@@ -24,7 +24,9 @@ describe('/lists', () => {
     [['new'], '/feeds/new'],
     [['42'], '/feeds/42'],
     [['42', 'edit'], '/feeds/42/edit'],
-    [['a b'], '/feeds/a%20b']
+    [['a b'], '/feeds/a%20b'],
+    [['a%20b'], '/feeds/a%20b'],
+    [['100%'], '/feeds/100%25']
   ])('moves %j to %s', async (path, to) => {
     await expect(visit(path)).rejects.toThrow('NEXT_REDIRECT')
     expect(permanentRedirect).toHaveBeenCalledWith(to)

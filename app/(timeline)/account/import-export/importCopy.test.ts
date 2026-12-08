@@ -106,6 +106,13 @@ describe('importCopy', () => {
     )
   })
 
+  it('calls imported bookmarks saved posts', () => {
+    expect(IMPORTED_KIND_LABELS.bookmark).toEqual({
+      singular: 'saved post',
+      plural: 'saved posts'
+    })
+  })
+
   it('labels own-media, gallery-gear and gallery-settings rows in words', () => {
     expect(
       importReportRows({

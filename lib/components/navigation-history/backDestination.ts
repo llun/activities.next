@@ -1,7 +1,7 @@
 // What a Back control says. Its visible text is "Back" everywhere, except a
 // Back that returns to a profile, which reads "Back to profile". Its accessible
 // name always names the destination and contains the visible text (WCAG 2.5.3,
-// Label in Name), so a screen reader hears where it goes: "Back to lists",
+// Label in Name), so a screen reader hears where it goes: "Back to custom feeds",
 // "Back to profile, Anna Nowak", "Back to #running".
 //
 // A profile's name follows the visible text, "Back to profile, <name>", rather
