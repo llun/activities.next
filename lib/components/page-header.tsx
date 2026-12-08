@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 export interface PageHeaderBack {
   /** The parent route Back returns to. */
   href: string
-  /** Names the destination, e.g. "Back to lists"; contains `label`. */
+  /** Names the destination, e.g. "Back to custom feeds"; contains `label`. */
   accessibleName: string
   /** Visible text; "Back" unless the destination is a profile. */
   label?: string

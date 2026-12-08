@@ -204,7 +204,9 @@ describe('ExplorePageClient', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Like/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Repost' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Bookmark' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Save post' })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'More actions' })
     ).toBeInTheDocument()

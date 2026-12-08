@@ -213,7 +213,7 @@ export const ExplorePageClient = ({
       if (postsState.items.length === 0) {
         return (
           <EmptyState icon={Compass} title="No posts are trending right now">
-            Posts trend as people reply, boost, and favourite them.
+            Posts trend as people reply, boost, and like them.
           </EmptyState>
         )
       }

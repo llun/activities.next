@@ -96,7 +96,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Import and export"
-        description="Download your archive, or bring posts and lists in from another server."
+        description="Download your archive, or bring posts and custom feeds in from another server."
       />
       <ArchiveExportSection
         actorId={actor.id}

@@ -152,7 +152,7 @@ describe('Post', () => {
       'Reply to post',
       'Repost',
       'Like',
-      'Bookmark',
+      'Save post',
       'Add reaction',
       'Show edit history, 1 edit',
       'More actions'
@@ -339,7 +339,7 @@ describe('Post', () => {
       'Reply to post',
       'Repost',
       'Like',
-      'Bookmark',
+      'Save post',
       'Add reaction',
       'More actions'
     ])
@@ -547,7 +547,7 @@ describe('Post', () => {
     )
 
     expect(
-      screen.getByRole('button', { name: 'Remove bookmark' })
+      screen.getByRole('button', { name: 'Remove from saved' })
     ).toBeInTheDocument()
   })
 })

@@ -95,10 +95,10 @@ export const NewBookmarkFolderDialog: FC<Props> = ({
       <DialogContent>
         <form onSubmit={(event) => void onSubmit(event)} className="contents">
           <DialogHeader>
-            <DialogTitle>New bookmark folder</DialogTitle>
+            <DialogTitle>New folder</DialogTitle>
             <DialogDescription>
-              The post is bookmarked and filed in the new folder. Only you can
-              see your folders.
+              The post is saved and filed in the new folder. Only you can see
+              your folders.
             </DialogDescription>
           </DialogHeader>
           <FormRow stacked className="p-0" label="Name" htmlFor={inputId}>

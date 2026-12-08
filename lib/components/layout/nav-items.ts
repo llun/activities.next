@@ -87,22 +87,25 @@ const NAV_ITEM_DEFINITIONS: Record<NavItemId, NavItemDefinition> = {
     blurb: 'Posts saved on this device'
   },
   favorites: {
-    href: '/favorites',
-    label: 'Favorites',
+    href: '/liked',
+    label: 'Liked posts',
+    shortLabel: 'Liked',
     icon: Heart,
-    blurb: 'Posts you have favorited'
+    blurb: 'Posts you have liked'
   },
   bookmarks: {
-    href: '/bookmarks',
-    label: 'Bookmarks',
+    href: '/saved',
+    label: 'Saved posts',
+    shortLabel: 'Saved',
     icon: Bookmark,
     blurb: 'Posts you have saved'
   },
   lists: {
-    href: '/lists',
-    label: 'Lists',
+    href: '/feeds',
+    label: 'Custom feeds',
+    shortLabel: 'Feeds',
     icon: List,
-    blurb: 'Private curated timelines'
+    blurb: 'Private feeds of accounts you choose'
   },
   fitness: {
     // Overridden by `fitnessUrl`; the account-scoped section has no fixed path.

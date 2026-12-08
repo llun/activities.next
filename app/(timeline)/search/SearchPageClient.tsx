@@ -87,7 +87,7 @@ const SEARCH_OPERATORS: { example: string; description: string }[] = [
   },
   {
     example: 'in:library',
-    description: 'Only posts you wrote, liked, bookmarked or were mentioned in'
+    description: 'Only posts you wrote, liked, saved or were mentioned in'
   },
   { example: '"exact phrase"', description: 'Words in this order' },
   { example: '-word', description: 'Leave out a word, phrase or operator' }

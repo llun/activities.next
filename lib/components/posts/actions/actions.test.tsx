@@ -224,7 +224,7 @@ describe('Actions', () => {
         'Reply to post',
         'Repost',
         'Like',
-        'Bookmark',
+        'Save post',
         'More actions'
       ])
       const menu = await openMenu()
@@ -274,7 +274,7 @@ describe('Actions', () => {
         within(menu).queryByRole('menuitem', { name: 'React to post' })
       ).not.toBeInTheDocument()
       expect(
-        within(menu).getByRole('menuitem', { name: 'Bookmark' })
+        within(menu).getByRole('menuitem', { name: 'Save post' })
       ).toBeInTheDocument()
     })
 
@@ -286,7 +286,7 @@ describe('Actions', () => {
         'Reply to post',
         'Repost',
         'Like',
-        'Bookmark',
+        'Save post',
         'Add reaction',
         'More actions'
       ])
@@ -354,7 +354,7 @@ describe('Actions', () => {
         .map((item) => item.textContent)
       expect(labels.slice(0, 3)).toEqual([
         'React to post',
-        'Bookmark',
+        'Save post',
         'Change gear'
       ])
     })

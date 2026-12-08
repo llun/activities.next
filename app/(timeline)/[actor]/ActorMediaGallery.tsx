@@ -254,7 +254,7 @@ export const ActorMediaGallery: FC<Props> = ({
                   <div className="flex flex-wrap items-center justify-center gap-3 px-2 text-white font-semibold text-sm sm:gap-4 sm:text-base">
                     <span
                       className="flex items-center gap-1.5"
-                      title={`${totalLikes} favorites`}
+                      title={`${totalLikes} ${totalLikes === 1 ? 'like' : 'likes'}`}
                     >
                       <Heart
                         className="size-4 sm:size-5 fill-white text-white"

@@ -151,7 +151,7 @@ describe('ActorMediaGallery', () => {
     expect(screen.getByRole('button', { name: /^Open media/ })).toHaveClass(
       'isolate'
     )
-    expect(screen.getByTitle('42 favorites')).toBeInTheDocument()
+    expect(screen.getByTitle('42 likes')).toBeInTheDocument()
     expect(screen.getByTitle('14 comments')).toBeInTheDocument()
     expect(screen.getByTitle('7 reposts')).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()

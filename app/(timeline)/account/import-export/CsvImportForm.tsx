@@ -30,8 +30,8 @@ const CSV_TYPES: Array<{ value: BulkImportType; label: string }> = [
   { value: 'blocking', label: 'Blocked accounts' },
   { value: 'muting', label: 'Muted accounts' },
   { value: 'domain_blocking', label: 'Blocked domains' },
-  { value: 'bookmarks', label: 'Bookmarks' },
-  { value: 'lists', label: 'Lists' }
+  { value: 'bookmarks', label: 'Saved posts' },
+  { value: 'lists', label: 'Custom feeds' }
 ]
 
 const FILENAME_TYPES: Record<string, BulkImportType> = {

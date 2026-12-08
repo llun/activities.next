@@ -281,7 +281,7 @@ describe('FilterEditor form behaviour', () => {
         screen.getByRole('heading', { level: 2, name: 'Add filter' })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('switch', { name: /Home and lists/ })
+        screen.getByRole('switch', { name: /Home and custom feeds/ })
       ).toBeChecked()
       expect(
         screen.getByRole('switch', { name: /Notifications/ })
@@ -353,7 +353,9 @@ describe('FilterEditor form behaviour', () => {
     it('falls back to the home context when every context is unchecked', () => {
       const { onSave } = renderEditor()
       fireEvent.change(keywordInput(1), { target: { value: 'spoiler' } })
-      fireEvent.click(screen.getByRole('switch', { name: /Home and lists/ }))
+      fireEvent.click(
+        screen.getByRole('switch', { name: /Home and custom feeds/ })
+      )
 
       fireEvent.click(saveButton())
 
@@ -390,7 +392,7 @@ describe('FilterEditor form behaviour', () => {
       ).toBeInTheDocument()
       expect(screen.getByLabelText('Title')).toHaveValue('Spoilers')
       expect(
-        screen.getByRole('switch', { name: /Home and lists/ })
+        screen.getByRole('switch', { name: /Home and custom feeds/ })
       ).toBeChecked()
       expect(
         screen.getByRole('switch', { name: /Public timelines/ })
