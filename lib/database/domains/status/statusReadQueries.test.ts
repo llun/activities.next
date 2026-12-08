@@ -3317,6 +3317,32 @@ describe('hydration context', () => {
       .executeTakeFirstOrThrow()) as StatusRow
     const context = await buildStatusHydrationContext(db, [boost], seed.viewer)
     expect(context).toEqual({
+      resolvedStatusRows: new Map([
+        [boost.id, expect.objectContaining({ id: boost.id })],
+        [seed.noteId, expect.objectContaining({ id: seed.noteId })]
+      ]),
+      recipientsByStatusId: new Map([
+        [boost.id, { to: [ACTIVITY_STREAM_PUBLIC], cc: [] }],
+        [
+          seed.noteId,
+          {
+            to: [ACTIVITY_STREAM_PUBLIC],
+            cc: [`https://${DOMAIN}/collections/${prefix}-followers`]
+          }
+        ]
+      ]),
+      actorsById: new Map([
+        [seed.viewer, expect.objectContaining({ id: seed.viewer })],
+        [seed.author, expect.objectContaining({ id: seed.author })]
+      ]),
+      attachmentsByStatusId: new Map([[seed.noteId, expect.any(Array)]]),
+      tagsByStatusId: new Map([[seed.noteId, expect.any(Array)]]),
+      totalLikesByStatusId: new Map([[seed.noteId, 7]]),
+      totalSharesByStatusId: new Map([[seed.noteId, 3]]),
+      editHistoriesByStatusId: new Map([[seed.noteId, expect.any(Array)]]),
+      fitnessFilesByStatusId: new Map([
+        [seed.noteId, expect.objectContaining({ statusId: seed.noteId })]
+      ]),
       detectedLanguages: { [seed.noteId]: 'ja' },
       quoteEdges: new Map([[seed.noteId, expect.any(Object)]]),
       linkPreviews: new Map([[seed.noteId, expect.any(Object)]]),
@@ -3540,5 +3566,380 @@ describe('hydration context', () => {
       url: null,
       error: 'Bluesky did not answer. Try again.'
     })
+  })
+
+  it('produces deeply equal Status objects between batched reads and unbatched hydrateStatusRow across Notes, Polls, Announces, replies, edits, fitness files, and viewers', async () => {
+    const prefix = nextPrefix()
+    const seed = await seedRichNote(prefix)
+    const pollId = `${seed.author}/statuses/poll`
+    await seedStatus({
+      id: pollId,
+      actorId: seed.author,
+      type: StatusType.enum.Poll,
+      createdAt: BASE + 10 * MINUTE,
+      updatedAt: BASE + 10 * MINUTE,
+      content: {
+        text: '<p>Favorite ride?</p>',
+        endAt: BASE + 60 * MINUTE,
+        pollType: 'anyOf',
+        hideTotals: false
+      }
+    })
+    await db
+      .insertInto('poll_choices')
+      .values([
+        {
+          statusId: pollId,
+          title: 'Gravel',
+          totalVotes: 2,
+          createdAt: new Date(BASE + 10 * MINUTE),
+          updatedAt: new Date(BASE + 10 * MINUTE)
+        },
+        {
+          statusId: pollId,
+          title: 'Road',
+          totalVotes: 1,
+          createdAt: new Date(BASE + 10 * MINUTE),
+          updatedAt: new Date(BASE + 10 * MINUTE)
+        }
+      ])
+      .execute()
+    await db
+      .insertInto('poll_voters')
+      .values([
+        {
+          statusId: pollId,
+          actorId: seed.viewer,
+          createdAt: new Date(BASE + 11 * MINUTE),
+          updatedAt: new Date(BASE + 11 * MINUTE)
+        },
+        {
+          statusId: pollId,
+          actorId: seed.other,
+          createdAt: new Date(BASE + 12 * MINUTE),
+          updatedAt: new Date(BASE + 12 * MINUTE)
+        }
+      ])
+      .execute()
+    await db
+      .insertInto('poll_answers')
+      .values([
+        {
+          statusId: pollId,
+          actorId: seed.viewer,
+          choice: 0,
+          createdAt: new Date(BASE + 11 * MINUTE),
+          updatedAt: new Date(BASE + 11 * MINUTE)
+        },
+        {
+          statusId: pollId,
+          actorId: seed.viewer,
+          choice: 1,
+          createdAt: new Date(BASE + 11 * MINUTE),
+          updatedAt: new Date(BASE + 11 * MINUTE)
+        }
+      ])
+      .execute()
+
+    const unvotedPollId = `${seed.author}/statuses/unvoted-poll`
+    await seedStatus({
+      id: unvotedPollId,
+      actorId: seed.author,
+      type: StatusType.enum.Poll,
+      createdAt: BASE + 15 * MINUTE,
+      updatedAt: BASE + 15 * MINUTE,
+      content: {
+        text: '<p>Unvoted poll</p>',
+        endAt: BASE + 90 * MINUTE,
+        pollType: 'oneOf'
+      }
+    })
+    await db
+      .insertInto('poll_choices')
+      .values({
+        statusId: unvotedPollId,
+        title: 'Option A',
+        totalVotes: 0,
+        createdAt: new Date(BASE + 15 * MINUTE),
+        updatedAt: new Date(BASE + 15 * MINUTE)
+      })
+      .execute()
+
+    const boostId = `${seed.viewer}/statuses/boost-of-note`
+    const danglingBoostId = `${seed.author}/statuses/dangling-boost`
+    await seedStatus({
+      id: danglingBoostId,
+      actorId: seed.author,
+      type: StatusType.enum.Announce,
+      originalStatusId: `${seed.other}/statuses/nonexistent`,
+      createdAt: BASE + 20 * MINUTE,
+      updatedAt: BASE + 20 * MINUTE
+    })
+
+    const targetIds = [
+      seed.noteId,
+      pollId,
+      unvotedPollId,
+      boostId,
+      danglingBoostId
+    ]
+    const rawRows = (await db
+      .selectFrom('statuses')
+      .selectAll()
+      .where('id', 'in', targetIds)
+      .execute()) as StatusRow[]
+    const rowById = new Map(rawRows.map((row) => [row.id, row]))
+
+    // 1. getStatusesByIds parity (signed-in viewer + anonymous)
+    for (const currentActorId of [seed.viewer, undefined]) {
+      const batched = await getStatusesByIds(db, {
+        statusIds: targetIds,
+        currentActorId
+      })
+      const unbatched = (
+        await Promise.all(
+          targetIds.map((id) =>
+            hydrateStatusRow(db, rowById.get(id)!, currentActorId)
+          )
+        )
+      ).filter((status): status is Status => status !== null)
+      expect(batched).toEqual(unbatched)
+      expect(batched.map((s) => s.id)).toEqual([
+        seed.noteId,
+        pollId,
+        unvotedPollId,
+        boostId
+      ])
+    }
+
+    // 2. getActorStatuses parity
+    const actorBatched = await getActorStatuses(db, {
+      actorId: seed.author,
+      currentActorId: seed.viewer,
+      limit: 20
+    })
+    const actorRows = (await db
+      .selectFrom('statuses')
+      .selectAll()
+      .where('actorId', '=', seed.author)
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .limit(20)
+      .execute()) as StatusRow[]
+    const actorUnbatched = (
+      await Promise.all(
+        actorRows.map((row) => hydrateStatusRow(db, row, seed.viewer))
+      )
+    ).filter((status): status is Status => status !== null)
+    expect(actorBatched).toEqual(actorUnbatched)
+
+    // 3. getStatusReplies parity
+    const repliesBatched = await getStatusReplies(db, {
+      statusId: seed.noteId,
+      currentActorId: seed.viewer
+    })
+    const replyRows = (await db
+      .selectFrom('statuses')
+      .selectAll()
+      .where('reply', '=', seed.noteId)
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .execute()) as StatusRow[]
+    const repliesUnbatched = (
+      await Promise.all(
+        replyRows.map((row) => hydrateStatusRow(db, row, seed.viewer))
+      )
+    ).filter((status): status is Status => status !== null)
+    expect(repliesBatched).toEqual(repliesUnbatched)
+
+    // 4. withReplies parity on getStatusesByIds
+    const withRepliesBatched = await getStatusesByIds(db, {
+      statusIds: [seed.noteId],
+      currentActorId: seed.viewer,
+      withReplies: true
+    })
+    const withRepliesUnbatched = await hydrateStatusRow(
+      db,
+      rowById.get(seed.noteId)!,
+      seed.viewer,
+      true
+    )
+    expect(withRepliesBatched).toEqual([withRepliesUnbatched])
+  })
+
+  it('hydrates 30 rich local-author Notes in at most 25 SQL statements with zero transactions and constant query count across page sizes', async () => {
+    const prefix = nextPrefix()
+    const author = await seedActor(actorIn(prefix, 'local-author'), {
+      local: true
+    })
+    const viewer = await seedActor(actorIn(prefix, 'viewer'), { local: true })
+    const gearId = `${prefix}-gear`
+    await db
+      .insertInto('fitness_gears')
+      .values({
+        id: gearId,
+        actorId: author,
+        kind: 'bike',
+        name: 'Gravel Bike',
+        createdAt: new Date(BASE),
+        updatedAt: new Date(BASE)
+      })
+      .execute()
+
+    const statusIds: string[] = []
+    for (let i = 0; i < 30; i += 1) {
+      const id = `${author}/statuses/note-${String(i).padStart(2, '0')}`
+      statusIds.push(id)
+      const ts = BASE + i * MINUTE
+      await seedStatus({
+        id,
+        actorId: author,
+        createdAt: ts,
+        updatedAt: ts + 1000
+      })
+      await db
+        .insertInto('attachments')
+        .values({
+          id: randomUUID(),
+          actorId: author,
+          statusId: id,
+          type: 'Document',
+          mediaType: 'image/png',
+          name: `photo-${i}`,
+          url: `https://${DOMAIN}/media/${prefix}-${i}.png`,
+          createdAt: new Date(ts),
+          updatedAt: new Date(ts)
+        })
+        .execute()
+      await db
+        .insertInto('tags')
+        .values({
+          id: randomUUID(),
+          statusId: id,
+          type: 'hashtag',
+          name: '#ride',
+          nameNormalized: '#ride',
+          value: `https://${DOMAIN}/tags/ride`,
+          createdAt: new Date(ts),
+          updatedAt: new Date(ts)
+        })
+        .execute()
+      await db
+        .insertInto('status_history')
+        .values({
+          statusId: id,
+          data: JSON.stringify({ text: `<p>old-${i}</p>` }),
+          createdAt: new Date(ts),
+          updatedAt: new Date(ts)
+        })
+        .execute()
+      await db
+        .insertInto('fitness_files')
+        .values({
+          id: randomUUID(),
+          actorId: author,
+          statusId: id,
+          gearId,
+          path: `fitness/${prefix}-${i}.fit`,
+          fileName: `ride-${i}.fit`,
+          fileType: 'fit',
+          mimeType: 'application/octet-stream',
+          bytes: 1024,
+          processingStatus: 'completed',
+          isPrimary: true,
+          activityStartTime: new Date(ts),
+          createdAt: new Date(ts),
+          updatedAt: new Date(ts)
+        })
+        .execute()
+      await setCounter(CounterKey.totalLike(id), i + 1)
+      await setCounter(CounterKey.totalReblog(id), i % 4)
+    }
+
+    const countsBySize: Record<number, number> = {}
+    const actorCountsBySize: Record<number, number> = {}
+    for (const size of [5, 20, 30]) {
+      const { result, statements } = await capture(() =>
+        getStatusesByIds(db, {
+          statusIds: statusIds.slice(0, size),
+          currentActorId: viewer
+        })
+      )
+      expect(result).toHaveLength(size)
+      const txStatements = statements.filter((s) =>
+        /^\s*(begin|commit|rollback)\b/i.test(s.sql)
+      )
+      expect(txStatements).toEqual([])
+      // Poll tables must not be queried when the page has no Polls.
+      expect(
+        statements.filter((s) =>
+          /\bpoll_(choices|voters|answers)\b/i.test(s.sql)
+        )
+      ).toEqual([])
+      expect(statements.length).toBeLessThanOrEqual(25)
+      countsBySize[size] = statements.length
+
+      const actorRun = await capture(() =>
+        getActorStatuses(db, {
+          actorId: author,
+          currentActorId: viewer,
+          limit: size,
+          publicOnly: true
+        })
+      )
+      expect(actorRun.result).toHaveLength(size)
+      expect(
+        actorRun.statements.filter((s) =>
+          /^\s*(begin|commit|rollback)\b/i.test(s.sql)
+        )
+      ).toEqual([])
+      expect(actorRun.statements.length).toBeLessThanOrEqual(25)
+      actorCountsBySize[size] = actorRun.statements.length
+    }
+
+    // Flat O(1) query count across page sizes 5, 20, and 30.
+    expect(countsBySize[20]).toBe(countsBySize[5])
+    expect(countsBySize[30]).toBe(countsBySize[5])
+    expect(actorCountsBySize[20]).toBe(actorCountsBySize[5])
+    expect(actorCountsBySize[30]).toBe(actorCountsBySize[5])
+
+    // Batch reply hydration when withReplies is true: 10 replies should use the
+    // same number of statements as 2 replies (no per-reply getStatus loop).
+    const parentSmall = await seedStatus({
+      id: `${author}/statuses/parent-small`,
+      actorId: author
+    })
+    const parentLarge = await seedStatus({
+      id: `${author}/statuses/parent-large`,
+      actorId: author
+    })
+    for (let i = 0; i < 2; i += 1) {
+      await seedStatus({
+        id: `${author}/statuses/reply-s-${i}`,
+        actorId: author,
+        reply: parentSmall,
+        createdAt: BASE + i * MINUTE
+      })
+    }
+    for (let i = 0; i < 10; i += 1) {
+      await seedStatus({
+        id: `${author}/statuses/reply-l-${i}`,
+        actorId: author,
+        reply: parentLarge,
+        createdAt: BASE + i * MINUTE
+      })
+    }
+
+    const smallRepliesRun = await capture(() =>
+      getStatus(db, { statusId: parentSmall, withReplies: true })
+    )
+    const largeRepliesRun = await capture(() =>
+      getStatus(db, { statusId: parentLarge, withReplies: true })
+    )
+    expect((smallRepliesRun.result as StatusNote).replies).toHaveLength(2)
+    expect((largeRepliesRun.result as StatusNote).replies).toHaveLength(10)
+    expect(largeRepliesRun.statements.length).toBe(
+      smallRepliesRun.statements.length
+    )
   })
 })

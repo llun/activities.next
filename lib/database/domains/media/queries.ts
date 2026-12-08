@@ -10,6 +10,7 @@ import {
   type AttachmentWithMedia,
   DELETED_ATTACHMENT_MEDIA_TTL_MS,
   type GetAttachmentsForActorParams,
+  type GetAttachmentsForStatusesParams,
   type GetAttachmentsParams,
   type GetAttachmentsWithMediaParams,
   type GetDeletedAttachmentMediaIdsParams,
@@ -112,6 +113,34 @@ export const getAttachments = async (
     .orderBy('id', 'asc')
     .execute()
   return toAttachments(rows)
+}
+
+export const getAttachmentsForStatuses = async (
+  db: Db,
+  { statusIds }: GetAttachmentsForStatusesParams
+): Promise<Map<string, Attachment[]>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const attachmentsByStatusId = new Map<string, Attachment[]>(
+    uniqueStatusIds.map((statusId) => [statusId, []])
+  )
+  if (uniqueStatusIds.length === 0) return attachmentsByStatusId
+
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    db
+      .selectFrom('attachments')
+      .selectAll()
+      .where('statusId', 'in', chunk)
+      .orderBy('createdAt', 'asc')
+      .orderBy('id', 'asc')
+      .execute()
+  )
+  for (const row of rows) {
+    if (!row.statusId) continue
+    const attachment = toAttachment(row)
+    if (!attachment) continue
+    attachmentsByStatusId.get(row.statusId)?.push(attachment)
+  }
+  return attachmentsByStatusId
 }
 
 export const getAttachmentsWithMedia = async (

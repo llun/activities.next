@@ -135,6 +135,9 @@ export type RebloggedByAccount = {
 export type GetTagsParams = {
   statusId: string
 }
+export type GetTagsForStatusesParams = {
+  statusIds: string[]
+}
 export type GetStatusesByHashtagParams = {
   hashtag: string
   // The signed-in viewer. Hydration only — it decides the like/bookmark/reaction
@@ -409,6 +412,9 @@ export type GetStatusReplyRefsParams = {
 export type StatusReplyRef = Pick<StatusRow, 'id' | 'url' | 'createdAt'>
 export type GetStatusEditHistoryParams = {
   statusId: string
+}
+export type GetStatusEditHistoriesForStatusesParams = {
+  statusIds: string[]
 }
 
 export type DeleteStatusParams = {

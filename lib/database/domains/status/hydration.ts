@@ -1,4 +1,7 @@
-import { getActorFromId } from '@/lib/database/domains/actor/lookups'
+import {
+  getActorFromId,
+  getActorsFromIds
+} from '@/lib/database/domains/actor/lookups'
 import {
   type BlueskyPairLink,
   getBlueskyPairLinks
@@ -16,13 +19,23 @@ import {
   getStatusLinkPreviews,
   toStatusLinkPreview
 } from '@/lib/database/domains/linkPreview/queries'
-import { getAttachments } from '@/lib/database/domains/media/queries'
+import {
+  getAttachments,
+  getAttachmentsForStatuses
+} from '@/lib/database/domains/media/queries'
 import { coercePollEndAt } from '@/lib/database/domains/status/coercePollEndAt'
-import { getTags } from '@/lib/database/domains/status/hashtags'
-import { getStatusEditHistory } from '@/lib/database/domains/status/history'
+import {
+  getTags,
+  getTagsForStatuses
+} from '@/lib/database/domains/status/hashtags'
+import {
+  getStatusEditHistoriesForStatuses,
+  getStatusEditHistory
+} from '@/lib/database/domains/status/history'
 import { getActorAnnouncedStatusId } from '@/lib/database/domains/status/lookups'
 import {
   getActorPollVotes,
+  getActorPollVotesForStatuses,
   hasActorVoted
 } from '@/lib/database/domains/status/polls'
 import {
@@ -32,6 +45,7 @@ import {
 import { storedBlueskyLabels } from '@/lib/database/domains/status/storedModeration'
 import type {
   GetStatusParams,
+  StatusEditRevision,
   StatusRow
 } from '@/lib/database/domains/status/types'
 import {
@@ -40,7 +54,15 @@ import {
 } from '@/lib/database/domains/statusDetectedLanguage/queries'
 import { getStatusReactionRollups } from '@/lib/database/domains/statusReaction/queries'
 import type { Db } from '@/lib/database/kysely'
-import { getCounterValue } from '@/lib/database/kysely/counter'
+import {
+  getCounterValue,
+  getCounterValues
+} from '@/lib/database/kysely/counter'
+import {
+  chunkArray,
+  getWhereInBatchSize,
+  selectInChunks
+} from '@/lib/database/kysely/inList'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
@@ -48,6 +70,8 @@ import { blueskyPostWebUrl } from '@/lib/services/bluesky/records'
 import { isFitnessProcessingStuck } from '@/lib/services/fitness-files/processingState'
 import { getStatusEditTransitions } from '@/lib/services/statuses/statusEditChanges'
 import type { SQLFitnessFile } from '@/lib/types/database/fitnessFile'
+import type { Actor } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import { PollChoice } from '@/lib/types/domain/pollChoice'
 import {
   QuoteState,
@@ -59,6 +83,7 @@ import {
   type StatusQuote,
   StatusType
 } from '@/lib/types/domain/status'
+import type { Tag } from '@/lib/types/domain/tag'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
@@ -72,6 +97,31 @@ import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 const MAX_ANNOUNCE_RESOLUTION_DEPTH = 10
 
 export type StatusHydrationContext = {
+  // Pre-resolved status rows visited while building the context (including
+  // Announce targets). A `null` value records a target that was queried and
+  // found absent, so dangling Announces do not re-query `statuses`.
+  resolvedStatusRows?: Map<string, StatusRow | null>
+  // Pre-batched recipients (`to` and `cc` actorIds), keyed by statusId.
+  recipientsByStatusId?: Map<string, { to: string[]; cc: string[] }>
+  // Pre-batched authors (for both page statuses and Announce targets), keyed
+  // by actorId. A `null` value records a missing actor row.
+  actorsById?: Map<string, Actor | null>
+  // Pre-batched attachments, keyed by statusId (ordered createdAt asc, id asc).
+  attachmentsByStatusId?: Map<string, Attachment[]>
+  // Pre-batched tags, keyed by statusId.
+  tagsByStatusId?: Map<string, Tag[]>
+  // Pre-batched like and reblog counters, keyed by statusId.
+  totalLikesByStatusId?: Map<string, number>
+  totalSharesByStatusId?: Map<string, number>
+  // Pre-batched edit histories, keyed by statusId (ordered updatedAt asc, id asc).
+  editHistoriesByStatusId?: Map<string, StatusEditRevision[]>
+  // Pre-batched primary fitness file with soft-delete-guarded gear names,
+  // keyed by statusId (`null` when the status has no live fitness file).
+  fitnessFilesByStatusId?: Map<string, StatusFitnessFileRow | null>
+  // Pre-batched poll metadata, populated only when the page contains Polls.
+  pollChoicesByStatusId?: Map<string, PollChoice[]>
+  pollVotersCountsByStatusId?: Map<string, number>
+  pollOwnVotesByStatusId?: Map<string, number[]>
   // statusId -> the folder the viewer filed their bookmark of it in (null when
   // unfiled); a status missing from the map is not bookmarked.
   bookmarkFolderIds?: Map<string, string | null>
@@ -205,31 +255,49 @@ export const buildViewerHydration = async (
 
   // A viewer with nothing to look up still gets empty sets rather than null:
   // returning null here would mark the page as un-batched and send every row
-  // back to a per-status query. The id lists are not chunked, as before: they
-  // hold one page of statuses.
+  // back to a per-status query.
+  const uniqueStatusIds = [...new Set(statusIds)]
   const [bookmarkRows, likeRows, announceRows] =
-    statusIds.length === 0
+    uniqueStatusIds.length === 0
       ? [[], [], []]
       : await Promise.all([
-          db
-            .selectFrom('bookmarks')
-            .select(['statusId', 'folderId'])
-            .where('actorId', '=', currentActorId)
-            .where('statusId', 'in', statusIds)
-            .execute(),
-          db
-            .selectFrom('likes')
-            .select('statusId')
-            .where('actorId', '=', currentActorId)
-            .where('statusId', 'in', statusIds)
-            .execute(),
-          db
-            .selectFrom('statuses')
-            .select(['id', 'originalStatusId'])
-            .where('type', '=', StatusType.enum.Announce)
-            .where('actorId', '=', currentActorId)
-            .where('originalStatusId', 'in', statusIds)
-            .execute()
+          selectInChunks(
+            db,
+            uniqueStatusIds,
+            (chunk) =>
+              db
+                .selectFrom('bookmarks')
+                .select(['statusId', 'folderId'])
+                .where('actorId', '=', currentActorId)
+                .where('statusId', 'in', chunk)
+                .execute(),
+            1
+          ),
+          selectInChunks(
+            db,
+            uniqueStatusIds,
+            (chunk) =>
+              db
+                .selectFrom('likes')
+                .select('statusId')
+                .where('actorId', '=', currentActorId)
+                .where('statusId', 'in', chunk)
+                .execute(),
+            1
+          ),
+          selectInChunks(
+            db,
+            uniqueStatusIds,
+            (chunk) =>
+              db
+                .selectFrom('statuses')
+                .select(['id', 'originalStatusId'])
+                .where('type', '=', StatusType.enum.Announce)
+                .where('actorId', '=', currentActorId)
+                .where('originalStatusId', 'in', chunk)
+                .execute(),
+            2
+          )
         ])
   return {
     bookmarkFolderIds: new Map(
@@ -244,14 +312,26 @@ export const buildViewerHydration = async (
   }
 }
 
-// The ids of the Notes and Polls a page of rows hydrates: the rows themselves,
-// and for an Announce the status it boosts, followed down a chain of boosts
-// (up to MAX_ANNOUNCE_RESOLUTION_DEPTH reads).
-export const collectHydrationStatusIds = async (
+export type HydrationTargets = {
+  allStatusIds: Set<string>
+  contentStatusIds: Set<string>
+  pollStatusIds: Set<string>
+  actorIds: Set<string>
+  resolvedStatusRows: Map<string, StatusRow | null>
+}
+
+// Walks a page of status rows and follows Announce chains (up to
+// MAX_ANNOUNCE_RESOLUTION_DEPTH reads), returning all visited status IDs,
+// Note/Poll IDs, Poll IDs, unique author actorIds, and resolved rows.
+export const collectHydrationTargets = async (
   db: Db,
   statuses: StatusRow[]
-): Promise<Set<string>> => {
-  const statusIds = new Set<string>()
+): Promise<HydrationTargets> => {
+  const allStatusIds = new Set<string>()
+  const contentStatusIds = new Set<string>()
+  const pollStatusIds = new Set<string>()
+  const actorIds = new Set<string>()
+  const resolvedStatusRows = new Map<string, StatusRow | null>()
   const seen = new Set<string>()
   let pending = statuses
 
@@ -264,29 +344,68 @@ export const collectHydrationStatusIds = async (
     for (const statusData of pending) {
       if (seen.has(statusData.id)) continue
       seen.add(statusData.id)
+      allStatusIds.add(statusData.id)
+      resolvedStatusRows.set(statusData.id, statusData)
+      if (statusData.actorId) {
+        actorIds.add(statusData.actorId)
+      }
 
       if (statusData.type === StatusType.enum.Announce) {
         const originalStatusId = getAnnounceOriginalStatusId(statusData)
         if (originalStatusId) originalStatusIds.push(originalStatusId)
       } else {
-        statusIds.add(statusData.id)
+        contentStatusIds.add(statusData.id)
+        if (statusData.type === StatusType.enum.Poll) {
+          pollStatusIds.add(statusData.id)
+        }
       }
+    }
+
+    if (depth === MAX_ANNOUNCE_RESOLUTION_DEPTH) {
+      break
     }
 
     const missingOriginalStatusIds = [
       ...new Set(originalStatusIds.filter((statusId) => !seen.has(statusId)))
     ]
-    pending =
-      missingOriginalStatusIds.length > 0
-        ? await db
-            .selectFrom('statuses')
-            .selectAll()
-            .where('id', 'in', missingOriginalStatusIds)
-            .execute()
-        : []
+    if (missingOriginalStatusIds.length === 0) {
+      pending = []
+      continue
+    }
+
+    const fetchedRows = await selectInChunks(
+      db,
+      missingOriginalStatusIds,
+      (chunk) =>
+        db.selectFrom('statuses').selectAll().where('id', 'in', chunk).execute()
+    )
+    const fetchedIds = new Set(fetchedRows.map((row) => row.id))
+    for (const statusId of missingOriginalStatusIds) {
+      if (!fetchedIds.has(statusId)) {
+        resolvedStatusRows.set(statusId, null)
+      }
+    }
+    pending = fetchedRows
   }
 
-  return statusIds
+  return {
+    allStatusIds,
+    contentStatusIds,
+    pollStatusIds,
+    actorIds,
+    resolvedStatusRows
+  }
+}
+
+// The ids of the Notes and Polls a page of rows hydrates: the rows themselves,
+// and for an Announce the status it boosts, followed down a chain of boosts
+// (up to MAX_ANNOUNCE_RESOLUTION_DEPTH reads).
+export const collectHydrationStatusIds = async (
+  db: Db,
+  statuses: StatusRow[]
+): Promise<Set<string>> => {
+  const { contentStatusIds } = await collectHydrationTargets(db, statuses)
+  return contentStatusIds
 }
 
 type StatusQuoteEdgeRow = {
@@ -335,29 +454,213 @@ export const getStatusQuoteEdges = async (
   statusIds: string[]
 ): Promise<Map<string, StatusQuote>> => {
   const edges = new Map<string, StatusQuote>()
-  if (statusIds.length === 0) return edges
-  const rows = await selectStatusQuoteEdges(db)
-    .where('status_quotes.statusId', 'in', statusIds)
-    .execute()
+  const uniqueStatusIds = [...new Set(statusIds)]
+  if (uniqueStatusIds.length === 0) return edges
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    selectStatusQuoteEdges(db)
+      .where('status_quotes.statusId', 'in', chunk)
+      .execute()
+  )
   for (const row of rows) edges.set(row.statusId, toStatusQuoteEdge(row))
   return edges
 }
 
-// The hydration context of a page of rows: the detected languages, quote
-// edges, link previews and reactions of every status the page shows, and the
-// viewer's own likes, bookmarks and boosts of them when there is a viewer.
+const getRecipientsForStatuses = async (
+  db: Db,
+  statusIds: string[]
+): Promise<Map<string, { to: string[]; cc: string[] }>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const recipientsByStatusId = new Map<string, { to: string[]; cc: string[] }>(
+    uniqueStatusIds.map((statusId) => [statusId, { to: [], cc: [] }])
+  )
+  if (uniqueStatusIds.length === 0) return recipientsByStatusId
+
+  // Two bindings for `type in ('to', 'cc')`.
+  const rows = await selectInChunks(
+    db,
+    uniqueStatusIds,
+    (chunk) =>
+      db
+        .selectFrom('recipients')
+        .select(['statusId', 'actorId', 'type'])
+        .where('statusId', 'in', chunk)
+        .where('type', 'in', ['to', 'cc'])
+        .execute(),
+    2
+  )
+  for (const row of rows) {
+    if (!row.statusId || !row.actorId) continue
+    const entry = recipientsByStatusId.get(row.statusId)
+    if (!entry) continue
+    if (row.type === 'to') {
+      entry.to.push(row.actorId)
+    } else if (row.type === 'cc') {
+      entry.cc.push(row.actorId)
+    }
+  }
+  return recipientsByStatusId
+}
+
+const getActorsMapByIds = async (
+  db: Db,
+  actorIds: string[]
+): Promise<Map<string, Actor | null>> => {
+  const uniqueActorIds = [...new Set(actorIds)]
+  const actorsById = new Map<string, Actor | null>(
+    uniqueActorIds.map((actorId) => [actorId, null])
+  )
+  if (uniqueActorIds.length === 0) return actorsById
+
+  // getActorsFromIds loads 3 counter keys per actor in one IN query, so divide
+  // the batch size by 3 to stay under SQLite's 999 binding limit.
+  const actorBatchSize = Math.max(1, Math.floor(getWhereInBatchSize(db) / 3))
+  for (const chunk of chunkArray(uniqueActorIds, actorBatchSize)) {
+    const actors = await getActorsFromIds(db, { ids: chunk })
+    for (const actor of actors) {
+      actorsById.set(actor.id, actor)
+    }
+  }
+  return actorsById
+}
+
+const getStatusInteractionCounters = async (
+  db: Db,
+  statusIds: string[]
+): Promise<{
+  totalLikesByStatusId: Map<string, number>
+  totalSharesByStatusId: Map<string, number>
+}> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const totalLikesByStatusId = new Map<string, number>(
+    uniqueStatusIds.map((statusId) => [statusId, 0])
+  )
+  const totalSharesByStatusId = new Map<string, number>(
+    uniqueStatusIds.map((statusId) => [statusId, 0])
+  )
+  if (uniqueStatusIds.length === 0) {
+    return { totalLikesByStatusId, totalSharesByStatusId }
+  }
+
+  const counterIds = uniqueStatusIds.flatMap((statusId) => [
+    CounterKey.totalLike(statusId),
+    CounterKey.totalReblog(statusId)
+  ])
+  const counterChunks = await Promise.all(
+    chunkArray(counterIds, getWhereInBatchSize(db)).map((chunk) =>
+      getCounterValues(db, chunk)
+    )
+  )
+  const counterValues = Object.assign({}, ...counterChunks) as Record<
+    string,
+    number
+  >
+
+  for (const statusId of uniqueStatusIds) {
+    totalLikesByStatusId.set(
+      statusId,
+      counterValues[CounterKey.totalLike(statusId)] ?? 0
+    )
+    totalSharesByStatusId.set(
+      statusId,
+      counterValues[CounterKey.totalReblog(statusId)] ?? 0
+    )
+  }
+  return { totalLikesByStatusId, totalSharesByStatusId }
+}
+
+const getPollChoicesForStatuses = async (
+  db: Db,
+  statusIds: string[]
+): Promise<Map<string, PollChoice[]>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const choicesByStatusId = new Map<string, PollChoice[]>(
+    uniqueStatusIds.map((statusId) => [statusId, []])
+  )
+  if (uniqueStatusIds.length === 0) return choicesByStatusId
+
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    db
+      .selectFrom('poll_choices')
+      .selectAll()
+      .where('statusId', 'in', chunk)
+      .orderBy('choiceId', 'asc')
+      .execute()
+  )
+  for (const data of rows) {
+    if (!data.statusId) continue
+    choicesByStatusId.get(data.statusId)?.push(
+      PollChoice.parse({
+        ...data,
+        // A NULL timestamp throws here (getCompatibleTime(null)).
+        createdAt: getCompatibleTime(data.createdAt as number),
+        updatedAt: getCompatibleTime(data.updatedAt as number)
+      })
+    )
+  }
+  return choicesByStatusId
+}
+
+const getPollVotersCountsForStatuses = async (
+  db: Db,
+  statusIds: string[]
+): Promise<Map<string, number>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const countsByStatusId = new Map<string, number>(
+    uniqueStatusIds.map((statusId) => [statusId, 0])
+  )
+  if (uniqueStatusIds.length === 0) return countsByStatusId
+
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    db
+      .selectFrom('poll_voters')
+      .select(['statusId', (eb) => eb.fn.countAll().as('count')])
+      .where('statusId', 'in', chunk)
+      .groupBy('statusId')
+      .execute()
+  )
+  for (const row of rows) {
+    if (!row.statusId) continue
+    countsByStatusId.set(row.statusId, parseInt(String(row.count ?? '0'), 10))
+  }
+  return countsByStatusId
+}
+
+// The hydration context of a page of rows: recipients, authors, attachments,
+// tags, counters, edit histories, fitness files, poll metadata, detected
+// languages, quote edges, link previews and reactions of every status the page
+// shows, and the viewer's own likes, bookmarks, boosts and poll votes when
+// there is a viewer.
 export const buildStatusHydrationContext = async (
   db: Db,
   statuses: StatusRow[],
   currentActorId?: string
 ): Promise<StatusHydrationContext> => {
-  const hydrationStatusIds = await collectHydrationStatusIds(db, statuses)
-  const hasHydrationStatusIds = hydrationStatusIds.size > 0
-  // Detected language is viewer-independent, so it's batched for every
-  // fetch (not just signed-in viewers) to avoid falling back to a per-status
-  // query in hydrateStatusRow. All the batched lookups run in one
-  // Promise.all rather than sequentially.
+  const {
+    allStatusIds,
+    contentStatusIds,
+    pollStatusIds,
+    actorIds,
+    resolvedStatusRows
+  } = await collectHydrationTargets(db, statuses)
+  const allStatusIdList = [...allStatusIds]
+  const contentStatusIdList = [...contentStatusIds]
+  const pollStatusIdList = [...pollStatusIds]
+  const actorIdList = [...actorIds]
+  const hasContentStatusIds = contentStatusIdList.length > 0
+  const hasPollStatusIds = pollStatusIdList.length > 0
+
+  // All batched lookups run in one Promise.all rather than sequentially.
   const [
+    recipientsByStatusId,
+    actorsById,
+    attachmentsByStatusId,
+    tagsByStatusId,
+    interactionCounters,
+    editHistoriesByStatusId,
+    fitnessFilesByStatusId,
+    pollChoicesByStatusId,
+    pollVotersCountsByStatusId,
+    pollOwnVotesRecord,
     detectedLanguages,
     quoteEdges,
     linkPreviews,
@@ -366,42 +669,76 @@ export const buildStatusHydrationContext = async (
     blueskyPairLinks,
     viewerHydration
   ] = await Promise.all([
-    hasHydrationStatusIds
-      ? getDetectedLanguages(db, { statusIds: [...hydrationStatusIds] })
+    getRecipientsForStatuses(db, allStatusIdList),
+    getActorsMapByIds(db, actorIdList),
+    hasContentStatusIds
+      ? getAttachmentsForStatuses(db, { statusIds: contentStatusIdList })
+      : Promise.resolve(new Map<string, Attachment[]>()),
+    hasContentStatusIds
+      ? getTagsForStatuses(db, { statusIds: contentStatusIdList })
+      : Promise.resolve(new Map<string, Tag[]>()),
+    hasContentStatusIds
+      ? getStatusInteractionCounters(db, contentStatusIdList)
+      : Promise.resolve({
+          totalLikesByStatusId: new Map<string, number>(),
+          totalSharesByStatusId: new Map<string, number>()
+        }),
+    hasContentStatusIds
+      ? getStatusEditHistoriesForStatuses(db, {
+          statusIds: contentStatusIdList
+        })
+      : Promise.resolve(new Map<string, StatusEditRevision[]>()),
+    hasContentStatusIds
+      ? getStatusFitnessFilesForStatuses(db, contentStatusIdList)
+      : Promise.resolve(new Map<string, StatusFitnessFileRow | null>()),
+    hasPollStatusIds
+      ? getPollChoicesForStatuses(db, pollStatusIdList)
+      : Promise.resolve(undefined),
+    hasPollStatusIds
+      ? getPollVotersCountsForStatuses(db, pollStatusIdList)
+      : Promise.resolve(undefined),
+    currentActorId && hasPollStatusIds
+      ? getActorPollVotesForStatuses(db, {
+          statusIds: pollStatusIdList,
+          actorId: currentActorId
+        })
+      : Promise.resolve(undefined),
+    hasContentStatusIds
+      ? getDetectedLanguages(db, { statusIds: contentStatusIdList })
       : Promise.resolve({}),
-    // Quote edges are viewer-independent, so batch them for every fetch (as
-    // with detected languages) rather than falling back to a per-status
-    // query in hydrateStatusRow.
-    hasHydrationStatusIds
-      ? getStatusQuoteEdges(db, [...hydrationStatusIds])
+    hasContentStatusIds
+      ? getStatusQuoteEdges(db, contentStatusIdList)
       : Promise.resolve(new Map<string, StatusQuote>()),
-    // Link preview cards are viewer-independent too, and batched for the same
-    // reason.
-    hasHydrationStatusIds
-      ? getStatusLinkPreviewsForIds(db, [...hydrationStatusIds])
+    hasContentStatusIds
+      ? getStatusLinkPreviewsForIds(db, contentStatusIdList)
       : Promise.resolve(new Map<string, StatusLinkPreview>()),
-    buildReactionRollupContext(db, [...hydrationStatusIds], currentActorId),
-    // Cross-post rows are only shown to the status's own author (checked at
-    // the status), so nothing is read for an anonymous page, and the read is
-    // narrowed to the viewer's own statuses (and boost originals) so a page of
-    // other actors' posts never touches bluesky_crossposts.
-    currentActorId && hasHydrationStatusIds
+    buildReactionRollupContext(db, contentStatusIdList, currentActorId),
+    currentActorId && hasContentStatusIds
       ? getBlueskyCrosspostsByStatusIds(db, {
-          statusIds: [...hydrationStatusIds],
+          statusIds: contentStatusIdList,
           actorId: currentActorId
         })
       : Promise.resolve(new Map<string, BlueskyCrosspost>()),
-    // Unlike the owner-only cross-post state above, the pair is shown to
-    // every viewer, so this reads bluesky_crossposts for every page: one
-    // primary-key (and unique-uri) `IN` lookup per page. An unbatched
-    // getStatus runs the same lookup for its one status. A signed-out page
-    // gets only the copy's bsky.app url (getBlueskyPairLinks).
-    getBlueskyPairLinks(db, [...hydrationStatusIds], {
+    getBlueskyPairLinks(db, contentStatusIdList, {
       signedIn: Boolean(currentActorId)
     }),
-    buildViewerHydration(db, [...hydrationStatusIds], currentActorId)
+    buildViewerHydration(db, contentStatusIdList, currentActorId)
   ])
   return {
+    resolvedStatusRows,
+    recipientsByStatusId,
+    actorsById,
+    attachmentsByStatusId,
+    tagsByStatusId,
+    totalLikesByStatusId: interactionCounters.totalLikesByStatusId,
+    totalSharesByStatusId: interactionCounters.totalSharesByStatusId,
+    editHistoriesByStatusId,
+    fitnessFilesByStatusId,
+    ...(pollChoicesByStatusId ? { pollChoicesByStatusId } : {}),
+    ...(pollVotersCountsByStatusId ? { pollVotersCountsByStatusId } : {}),
+    ...(pollOwnVotesRecord
+      ? { pollOwnVotesByStatusId: new Map(Object.entries(pollOwnVotesRecord)) }
+      : {}),
     detectedLanguages,
     quoteEdges,
     linkPreviews,
@@ -448,7 +785,7 @@ const getPollVotersCount = async (
 // query rather than a follow-up lookup — hydration runs per status, so a
 // second round trip here is an N+1 across a whole timeline page. Every column
 // is table-qualified because both tables carry `deletedAt`/`createdAt`.
-const getStatusFitnessFile = (db: Db, statusId: string) =>
+const selectStatusFitnessFiles = (db: Db) =>
   db
     .selectFrom('fitness_files')
     // `deletedAt` belongs in the JOIN's ON clause, never the WHERE: as a
@@ -480,13 +817,43 @@ const getStatusFitnessFile = (db: Db, statusId: string) =>
       'fitness_gears.name as gearName',
       'device_gears.name as deviceGearName'
     ])
-    .where('fitness_files.statusId', '=', statusId)
     .where('fitness_files.deletedAt', 'is', null)
     .orderBy('fitness_files.isPrimary', 'desc')
     .orderBy('fitness_files.activityStartTime', 'asc')
     .orderBy('fitness_files.createdAt', 'asc')
+
+const getStatusFitnessFile = (db: Db, statusId: string) =>
+  selectStatusFitnessFiles(db)
+    .where('fitness_files.statusId', '=', statusId)
     .limit(1)
     .executeTakeFirst()
+
+type StatusFitnessFileRow = NonNullable<
+  Awaited<ReturnType<typeof getStatusFitnessFile>>
+>
+
+const getStatusFitnessFilesForStatuses = async (
+  db: Db,
+  statusIds: string[]
+): Promise<Map<string, StatusFitnessFileRow | null>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const fitnessFilesByStatusId = new Map<string, StatusFitnessFileRow | null>(
+    uniqueStatusIds.map((statusId) => [statusId, null])
+  )
+  if (uniqueStatusIds.length === 0) return fitnessFilesByStatusId
+
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    selectStatusFitnessFiles(db)
+      .where('fitness_files.statusId', 'in', chunk)
+      .execute()
+  )
+  for (const row of rows) {
+    if (row.statusId && fitnessFilesByStatusId.get(row.statusId) === null) {
+      fitnessFilesByStatusId.set(row.statusId, row)
+    }
+  }
+  return fitnessFilesByStatusId
+}
 
 export const getStatusWithHydration = async (
   db: Db,
@@ -541,18 +908,46 @@ export const hydrateStatusRow = async (
       .where('statusId', '=', data.id)
       .where('type', '=', type)
       .execute()
-  const [to, cc] = await Promise.all([recipients('to'), recipients('cc')])
+  const batchedRecipients = hydrationContext.recipientsByStatusId?.get(data.id)
+  const [toActorIds, ccActorIds] = batchedRecipients
+    ? [batchedRecipients.to, batchedRecipients.cc]
+    : await Promise.all([
+        recipients('to').then((rows) => rows.map((item) => item.actorId)),
+        recipients('cc').then((rows) => rows.map((item) => item.actorId))
+      ])
+
+  const resolveActor = (actorId: string | null) =>
+    actorId && hydrationContext.actorsById?.has(actorId)
+      ? Promise.resolve(hydrationContext.actorsById.get(actorId) ?? null)
+      : getActorFromId(db, { id: actorId as string })
 
   if (data.type === StatusType.enum.Announce) {
     const originalStatusId = getAnnounceOriginalStatusId(data)
     if (!originalStatusId) return null
+    const hasBatchedOriginal =
+      hydrationContext.resolvedStatusRows?.has(originalStatusId) ?? false
+    const originalStatusPromise = hasBatchedOriginal
+      ? (() => {
+          const originalRow =
+            hydrationContext.resolvedStatusRows!.get(originalStatusId)
+          return originalRow
+            ? hydrateStatusRow(
+                db,
+                originalRow,
+                currentActorId,
+                undefined,
+                hydrationContext
+              )
+            : Promise.resolve(null)
+        })()
+      : getStatusWithHydration(db, {
+          statusId: originalStatusId,
+          currentActorId,
+          hydrationContext
+        })
     const [actor, originalStatus] = await Promise.all([
-      getActorFromId(db, { id: data.actorId as string }),
-      getStatusWithHydration(db, {
-        statusId: originalStatusId,
-        currentActorId,
-        hydrationContext
-      })
+      resolveActor(data.actorId),
+      originalStatusPromise
     ])
     if (!originalStatus) return null
     return StatusAnnounce.parse({
@@ -561,8 +956,8 @@ export const hydrateStatusRow = async (
       actorId: data.actorId,
       actor: actor ? getStatusActorProfile(actor) : null,
       type: StatusType.enum.Announce,
-      to: to.map((item) => item.actorId),
-      cc: cc.map((item) => item.actorId),
+      to: toActorIds,
+      cc: ccActorIds,
       edits: [],
       originalStatus: originalStatus as StatusNote,
       isLocalActor: isLocalAccountActor(actor),
@@ -575,7 +970,7 @@ export const hydrateStatusRow = async (
   const [
     attachments,
     tags,
-    replies,
+    replyRows,
     actor,
     totalLikes,
     totalShares,
@@ -592,19 +987,27 @@ export const hydrateStatusRow = async (
     blueskyCrosspost,
     blueskyPairLink
   ] = await Promise.all([
-    getAttachments(db, { statusId: data.id }),
-    getTags(db, { statusId: data.id }),
+    hydrationContext.attachmentsByStatusId?.has(data.id)
+      ? (hydrationContext.attachmentsByStatusId.get(data.id) ?? [])
+      : getAttachments(db, { statusId: data.id }),
+    hydrationContext.tagsByStatusId?.has(data.id)
+      ? (hydrationContext.tagsByStatusId.get(data.id) ?? [])
+      : getTags(db, { statusId: data.id }),
     withReplies
       ? db
           .selectFrom('statuses')
-          .select('id')
+          .selectAll()
           .where('reply', '=', data.id)
           .orderBy('createdAt', 'desc')
           .execute()
       : Promise.resolve([]),
-    getActorFromId(db, { id: data.actorId as string }),
-    getCounterValue(db, CounterKey.totalLike(data.id)),
-    getCounterValue(db, CounterKey.totalReblog(data.id)),
+    resolveActor(data.actorId),
+    hydrationContext.totalLikesByStatusId?.has(data.id)
+      ? (hydrationContext.totalLikesByStatusId.get(data.id) ?? 0)
+      : getCounterValue(db, CounterKey.totalLike(data.id)),
+    hydrationContext.totalSharesByStatusId?.has(data.id)
+      ? (hydrationContext.totalSharesByStatusId.get(data.id) ?? 0)
+      : getCounterValue(db, CounterKey.totalReblog(data.id)),
     currentActorId
       ? hydrationContext.likedStatusIds
         ? hydrationContext.likedStatusIds.has(data.id)
@@ -634,11 +1037,17 @@ export const hydrateStatusRow = async (
             actorId: currentActorId
           })
       : null,
-    getStatusEditHistory(db, { statusId: data.id }),
+    hydrationContext.editHistoriesByStatusId?.has(data.id)
+      ? (hydrationContext.editHistoriesByStatusId.get(data.id) ?? [])
+      : getStatusEditHistory(db, { statusId: data.id }),
     data.type === StatusType.enum.Poll
-      ? getPollChoices(db, data.id)
+      ? hydrationContext.pollChoicesByStatusId?.has(data.id)
+        ? (hydrationContext.pollChoicesByStatusId.get(data.id) ?? [])
+        : getPollChoices(db, data.id)
       : Promise.resolve([]),
-    getStatusFitnessFile(db, data.id),
+    hydrationContext.fitnessFilesByStatusId?.has(data.id)
+      ? (hydrationContext.fitnessFilesByStatusId.get(data.id) ?? null)
+      : getStatusFitnessFile(db, data.id),
     hydrationContext?.detectedLanguages
       ? (hydrationContext.detectedLanguages[data.id] ?? null)
       : getDetectedLanguage(db, { statusId: data.id }),
@@ -689,20 +1098,32 @@ export const hydrateStatusRow = async (
         }).then((links) => links.get(data.id))
   ])
 
-  const repliesNote = (
-    await Promise.all(
-      replies.map((item) => getStatus(db, { statusId: item.id }))
-    )
+  const eligibleReplyRows = replyRows.filter(
+    (row) =>
+      row.type === StatusType.enum.Note || row.type === StatusType.enum.Poll
   )
-    .map((item) =>
-      item?.type &&
-      [StatusType.enum.Note, StatusType.enum.Poll].includes(
-        item?.type as any // eslint-disable-line @typescript-eslint/no-explicit-any
-      )
-        ? item
-        : null
-    )
-    .filter((item): item is StatusNote => Boolean(item))
+  const repliesNote =
+    eligibleReplyRows.length > 0
+      ? await (async () => {
+          const replyHydrationContext = await buildStatusHydrationContext(
+            db,
+            eligibleReplyRows
+          )
+          return (
+            await Promise.all(
+              eligibleReplyRows.map((replyRow) =>
+                hydrateStatusRow(
+                  db,
+                  replyRow,
+                  undefined,
+                  undefined,
+                  replyHydrationContext
+                )
+              )
+            )
+          ).filter((item): item is StatusNote => Boolean(item))
+        })()
+      : []
   const orderedAttachments = sortAttachmentsForFitnessMap(
     attachments,
     fitnessFile
@@ -746,8 +1167,8 @@ export const hydrateStatusRow = async (
     id: data.id,
     publicId: data.publicId ?? null,
     url: content.url ?? data.url,
-    to: to.map((item) => item.actorId),
-    cc: cc.map((item) => item.actorId),
+    to: toActorIds,
+    cc: ccActorIds,
     actorId: data.actorId,
     actor: actor ? getStatusActorProfile(actor) : null,
     type: data.type,
@@ -924,13 +1345,26 @@ export const hydrateStatusRow = async (
     }))
   }
   if (data.type === StatusType.enum.Poll) {
+    const batchedOwnVotes =
+      currentActorId && hydrationContext.pollOwnVotesByStatusId?.has(data.id)
+        ? (hydrationContext.pollOwnVotesByStatusId.get(data.id) ?? [])
+        : null
     const [votersCount, voted, ownVotes] = await Promise.all([
-      getPollVotersCount(db, data.id),
+      hydrationContext.pollVotersCountsByStatusId?.has(data.id)
+        ? (hydrationContext.pollVotersCountsByStatusId.get(data.id) ?? 0)
+        : getPollVotersCount(db, data.id),
       currentActorId
-        ? hasActorVoted(db, { statusId: data.id, actorId: currentActorId })
+        ? batchedOwnVotes !== null
+          ? batchedOwnVotes.length > 0
+          : hasActorVoted(db, { statusId: data.id, actorId: currentActorId })
         : false,
       currentActorId
-        ? getActorPollVotes(db, { statusId: data.id, actorId: currentActorId })
+        ? batchedOwnVotes !== null
+          ? batchedOwnVotes
+          : getActorPollVotes(db, {
+              statusId: data.id,
+              actorId: currentActorId
+            })
         : []
     ])
     return StatusPoll.parse({

@@ -115,6 +115,9 @@ export type UpdateAttachmentPlaybackParams = {
 export type GetAttachmentsParams = {
   statusId: string
 }
+export type GetAttachmentsForStatusesParams = {
+  statusIds: string[]
+}
 export type ReplaceRemoteAttachmentsForStatusParams = {
   statusId: string
   // The rows the note now carries, created in place of the old ones.
