@@ -1,4 +1,4 @@
-import { sql } from 'kysely'
+import { type Selectable, sql } from 'kysely'
 
 import { PER_PAGE_LIMIT } from '@/lib/database/constants'
 import { indexHashtagSearchDocument } from '@/lib/database/domains/search/hashtags'
@@ -14,6 +14,7 @@ import type {
   GetHashtagStatusesPageParams,
   GetHashtagStatusesPageResult,
   GetStatusesByHashtagParams,
+  GetTagsForStatusesParams,
   GetTagsParams,
   IncreaseHashtagCounterParams,
   StatusHydration
@@ -24,6 +25,7 @@ import {
   getCounterValue,
   increaseCounterValue
 } from '@/lib/database/kysely/counter'
+import type { Tags } from '@/lib/database/kysely/db'
 import { selectInChunks } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
@@ -35,6 +37,14 @@ import { Tag } from '@/lib/types/domain/tag'
 // A status's tags, the hashtag timeline, the admin hashtag page and the
 // hashtag counters: the reads, the tag writes and the counter adjustments.
 
+const parseTagRow = (row: Selectable<Tags>): Tag =>
+  Tag.parse({
+    ...row,
+    // getCompatibleTime threw a TypeError on a NULL timestamp; it reads as 0.
+    createdAt: row.createdAt ?? 0,
+    updatedAt: row.updatedAt ?? 0
+  })
+
 export const getTags = async (
   db: Db,
   { statusId }: GetTagsParams
@@ -44,14 +54,27 @@ export const getTags = async (
     .selectAll()
     .where('statusId', '=', statusId)
     .execute()
-  return rows.map((row) =>
-    Tag.parse({
-      ...row,
-      // getCompatibleTime threw a TypeError on a NULL timestamp; it reads as 0.
-      createdAt: row.createdAt ?? 0,
-      updatedAt: row.updatedAt ?? 0
-    })
+  return rows.map(parseTagRow)
+}
+
+export const getTagsForStatuses = async (
+  db: Db,
+  { statusIds }: GetTagsForStatusesParams
+): Promise<Map<string, Tag[]>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  const tagsByStatusId = new Map<string, Tag[]>(
+    uniqueStatusIds.map((statusId) => [statusId, []])
   )
+  if (uniqueStatusIds.length === 0) return tagsByStatusId
+
+  const rows = await selectInChunks(db, uniqueStatusIds, (chunk) =>
+    db.selectFrom('tags').selectAll().where('statusId', 'in', chunk).execute()
+  )
+  for (const row of rows) {
+    if (!row.statusId) continue
+    tagsByStatusId.get(row.statusId)?.push(parseTagRow(row))
+  }
+  return tagsByStatusId
 }
 
 // The hashtag rows of publicly addressed Notes and Polls whose tag is one of
