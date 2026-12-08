@@ -19,8 +19,8 @@ export interface FilterContextOption {
 export const FILTER_CONTEXTS: FilterContextOption[] = [
   {
     id: 'home',
-    label: 'Home and lists',
-    hint: 'Removed from home feeds and lists'
+    label: 'Home and custom feeds',
+    hint: 'Removed from Home and custom feeds'
   },
   {
     id: 'notifications',

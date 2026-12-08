@@ -141,9 +141,9 @@ export const BookmarkFoldersDialog: FC<Props> = ({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Bookmark folders</DialogTitle>
+          <DialogTitle>Saved post folders</DialogTitle>
           <DialogDescription>
-            Only you can see your folders. A bookmark can be in one folder.
+            Only you can see your folders. A saved post can be in one folder.
           </DialogDescription>
         </DialogHeader>
         <AddBar
@@ -166,7 +166,7 @@ export const BookmarkFoldersDialog: FC<Props> = ({
         {rowMode && rowError ? <Alert title={rowError} /> : null}
         {folders.length > 0 ? (
           <FramedList
-            aria-label="Your bookmark folders"
+            aria-label="Your saved post folders"
             className="max-h-[50vh] overflow-y-auto"
           >
             {folders.map((folder) => {
@@ -208,8 +208,8 @@ export const BookmarkFoldersDialog: FC<Props> = ({
                   ) : mode === 'delete' ? (
                     <div className="space-y-2">
                       <p className="text-sm">
-                        Delete “{folder.name}”? Bookmarks in this folder stay in
-                        All bookmarks.
+                        Delete “{folder.name}”? Saved posts in this folder stay
+                        in All saved posts.
                       </p>
                       <div className="flex gap-2">
                         <Button

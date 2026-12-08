@@ -326,9 +326,9 @@ describe('ListTimeline', () => {
     // The bar names the section over the list's own heading, and Back returns
     // to the lists index.
     const header = screen.getByTestId('page-header')
-    expect(header).toHaveAttribute('data-compact-title', 'Lists')
+    expect(header).toHaveAttribute('data-compact-title', 'Custom feeds')
     expect(header).toHaveAttribute('data-back-href', '/lists')
-    expect(header).toHaveAttribute('data-back-name', 'Back to lists')
+    expect(header).toHaveAttribute('data-back-name', 'Back to custom feeds')
   })
 
   it('says the list has no posts and offers Add people to the editor', () => {

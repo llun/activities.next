@@ -152,7 +152,7 @@ const renderTimeline = (
 }
 
 const folderNav = () =>
-  screen.queryByRole('navigation', { name: 'Bookmark folders' })
+  screen.queryByRole('navigation', { name: 'Saved post folders' })
 
 const folderSelect = () => within(folderNav()!).getByRole('button')
 
@@ -231,14 +231,14 @@ describe('BookmarksTimeline folders', () => {
 
     expect(createBookmarkFolder).toHaveBeenCalledWith('Read later')
     expect(
-      within(dialog).getByRole('list', { name: 'Your bookmark folders' })
+      within(dialog).getByRole('list', { name: 'Your saved post folders' })
     ).toHaveTextContent('Read later')
     // Ready for the next name, not dropped to the page.
     expect(within(dialog).getByLabelText('New folder')).toHaveFocus()
     // The open dialog hides the page from the accessibility tree.
     expect(
       screen.getByRole('navigation', {
-        name: 'Bookmark folders',
+        name: 'Saved post folders',
         hidden: true
       })
     ).toBeInTheDocument()
@@ -251,7 +251,7 @@ describe('BookmarksTimeline folders', () => {
     renderTimeline({ folders: FOLDERS })
 
     expect(within(folderNav()!).getByRole('button')).toHaveTextContent(
-      'All bookmarks'
+      'All saved posts'
     )
 
     await pickView('Recipes')
@@ -263,9 +263,11 @@ describe('BookmarksTimeline folders', () => {
     await pickView('Unfiled')
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: 'none' })
     expect(window.location.search).toBe('?folder=none')
-    expect(await screen.findByText('No unfiled bookmarks')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No unfiled saved posts')
+    ).toBeInTheDocument()
 
-    await pickView('All bookmarks')
+    await pickView('All saved posts')
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
     expect(window.location.search).toBe('')
   })
@@ -318,7 +320,7 @@ describe('BookmarksTimeline folders', () => {
     })
     const menu = await screen.findByRole('menu')
     fireEvent.keyDown(
-      within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+      within(menu).getByRole('menuitem', { name: 'Save to folder' }),
       { key: 'ArrowRight' }
     )
     const submenu = await waitFor(() => {
@@ -354,7 +356,7 @@ describe('BookmarksTimeline folders', () => {
       within(dialog).getByRole('button', { name: 'Delete Recipes' })
     )
     expect(dialog).toHaveTextContent(
-      'Bookmarks in this folder stay in All bookmarks.'
+      'Bookmarks in this folder stay in All saved posts.'
     )
     expect(deleteBookmarkFolder).not.toHaveBeenCalled()
     await act(async () => {
@@ -365,7 +367,7 @@ describe('BookmarksTimeline folders', () => {
 
     expect(deleteBookmarkFolder).toHaveBeenCalledWith('f-recipes')
     expect(
-      within(dialog).getByRole('list', { name: 'Your bookmark folders' })
+      within(dialog).getByRole('list', { name: 'Your saved post folders' })
     ).not.toHaveTextContent('Recipes')
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
     expect(window.location.search).toBe('')
@@ -402,14 +404,14 @@ describe('BookmarksTimeline folders', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     )
 
-    // Still All bookmarks, so the feed is not refetched.
+    // Still All saved posts, so the feed is not refetched.
     expect(getBookmarks).not.toHaveBeenCalled()
     fireEvent.keyDown(screen.getByRole('button', { name: 'More actions' }), {
       key: 'ArrowDown'
     })
     const menu = await screen.findByRole('menu')
     fireEvent.keyDown(
-      within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+      within(menu).getByRole('menuitem', { name: 'Save to folder' }),
       { key: 'ArrowRight' }
     )
     const submenu = await waitFor(() => {
@@ -449,9 +451,9 @@ describe('BookmarksTimeline folders', () => {
   })
 
   // A refresh renders the page again for the current address and can answer
-  // All bookmarks while a folder is open (deleted elsewhere, or picked while
+  // All saved posts while a folder is open (deleted elsewhere, or picked while
   // the refresh was in flight): the address keeps naming what is on screen.
-  it('keeps ?folder= when a refresh answers All bookmarks under an open folder', () => {
+  it('keeps ?folder= when a refresh answers All saved posts under an open folder', () => {
     window.history.replaceState(null, '', '/bookmarks?folder=f-recipes')
     const { rerender } = renderTimeline({
       folders: FOLDERS,
@@ -466,7 +468,7 @@ describe('BookmarksTimeline folders', () => {
     expect(window.location.search).toBe('?folder=f-recipes')
   })
 
-  it("opens All bookmarks when the sidebar's Bookmarks link changes the address", async () => {
+  it("opens All saved posts when the sidebar's Bookmarks link changes the address", async () => {
     const { rerender } = renderTimeline({
       folders: FOLDERS,
       initialFolder: 'f-recipes',
@@ -474,12 +476,12 @@ describe('BookmarksTimeline folders', () => {
     })
     ;(getBookmarks as jest.Mock).mockResolvedValue(firstPage(unfiledStatus))
 
-    // A navigation: the server answers All bookmarks for the new address.
+    // A navigation: the server answers All saved posts for the new address.
     await moveAddress('/bookmarks', () =>
       rerender(timeline({ folders: FOLDERS }))
     )
 
-    expect(folderSelect()).toHaveTextContent('All bookmarks')
+    expect(folderSelect()).toHaveTextContent('All saved posts')
     // Read again, as a pick in the select is.
     expect(getBookmarks).toHaveBeenCalledTimes(1)
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
@@ -513,7 +515,7 @@ describe('BookmarksTimeline folders', () => {
   })
 
   it('opens the folder in the address on a page the router kept', async () => {
-    // Back from another page: the kept page was rendered for All bookmarks.
+    // Back from another page: the kept page was rendered for All saved posts.
     window.history.replaceState(null, '', '/bookmarks?folder=f-recipes')
     addressSearch.current = new URLSearchParams(window.location.search)
     ;(getBookmarks as jest.Mock).mockResolvedValue(firstPage(filedStatus))
@@ -530,7 +532,7 @@ describe('BookmarksTimeline folders', () => {
     expect(window.location.search).toBe('?folder=f-recipes')
   })
 
-  it('opens All bookmarks and drops ?folder= when Back lands on a folder that is gone', async () => {
+  it('opens All saved posts and drops ?folder= when Back lands on a folder that is gone', async () => {
     const props = { folders: FOLDERS, initialFolder: 'f-birding' }
     const { rerender } = renderTimeline(props)
 
@@ -538,13 +540,13 @@ describe('BookmarksTimeline folders', () => {
       rerender(timeline(props))
     )
 
-    expect(folderSelect()).toHaveTextContent('All bookmarks')
+    expect(folderSelect()).toHaveTextContent('All saved posts')
     expect(getBookmarks).toHaveBeenCalledTimes(1)
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: undefined })
     expect(window.location.search).toBe('')
   })
 
-  it('drops ?folder= when Back lands on a folder that is gone while All bookmarks is open', async () => {
+  it('drops ?folder= when Back lands on a folder that is gone while All saved posts is open', async () => {
     const props = { folders: FOLDERS }
     const { rerender } = renderTimeline(props)
 
@@ -552,13 +554,13 @@ describe('BookmarksTimeline folders', () => {
       rerender(timeline(props))
     )
 
-    expect(folderSelect()).toHaveTextContent('All bookmarks')
-    // All bookmarks is already on screen: nothing is read again.
+    expect(folderSelect()).toHaveTextContent('All saved posts')
+    // All saved posts is already on screen: nothing is read again.
     expect(getBookmarks).not.toHaveBeenCalled()
     expect(window.location.search).toBe('')
   })
 
-  it('opens All bookmarks when Back lands on Unfiled and the last folder is gone', async () => {
+  it('opens All saved posts when Back lands on Unfiled and the last folder is gone', async () => {
     ;(deleteBookmarkFolder as jest.Mock).mockResolvedValue(true)
     const props = { folders: [folder('f-recipes', 'Recipes')] }
     const { rerender } = renderTimeline(props)
@@ -569,7 +571,7 @@ describe('BookmarksTimeline folders', () => {
 
     // Unfiled would be a view with no folder select to leave it by.
     expect(folderNav()).not.toBeInTheDocument()
-    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
     expect(getBookmarks).not.toHaveBeenCalled()
     expect(window.location.search).toBe('')
   })
@@ -626,7 +628,7 @@ describe('BookmarksTimeline folders', () => {
     expect(screen.queryByText('A filed recipe')).not.toBeInTheDocument()
   })
 
-  it('opens All bookmarks for a repeated ?folder=, as the server does', async () => {
+  it('opens All saved posts for a repeated ?folder=, as the server does', async () => {
     window.history.replaceState(
       null,
       '',
@@ -635,7 +637,7 @@ describe('BookmarksTimeline folders', () => {
 
     renderTimeline({ folders: FOLDERS, statuses: [unfiledStatus] })
 
-    expect(folderSelect()).toHaveTextContent('All bookmarks')
+    expect(folderSelect()).toHaveTextContent('All saved posts')
     expect(getBookmarks).not.toHaveBeenCalled()
     expect(window.location.search).toBe('')
   })
@@ -720,7 +722,7 @@ describe('BookmarksTimeline folders', () => {
     await pickView('Recipes')
     expect(
       await screen.findByText(
-        "Couldn't load these bookmarks. Please try again."
+        "Couldn't load these saved posts. Please try again."
       )
     ).toBeInTheDocument()
 
@@ -728,7 +730,7 @@ describe('BookmarksTimeline folders', () => {
     expect(getBookmarks).toHaveBeenCalledTimes(2)
     expect(
       await screen.findByText(
-        "Couldn't load these bookmarks. Please try again."
+        "Couldn't load these saved posts. Please try again."
       )
     ).toBeInTheDocument()
 
@@ -740,7 +742,7 @@ describe('BookmarksTimeline folders', () => {
     expect(await screen.findByText('This folder is empty')).toBeInTheDocument()
   })
 
-  it('goes to All bookmarks when the last folder is deleted from Unfiled', async () => {
+  it('goes to All saved posts when the last folder is deleted from Unfiled', async () => {
     ;(deleteBookmarkFolder as jest.Mock).mockResolvedValue(true)
     window.history.replaceState(null, '', '/bookmarks?folder=none')
     renderTimeline({
@@ -754,11 +756,11 @@ describe('BookmarksTimeline folders', () => {
     expect(window.location.search).toBe('')
     expect(
       screen.queryByRole('navigation', {
-        name: 'Bookmark folders',
+        name: 'Saved post folders',
         hidden: true
       })
     ).not.toBeInTheDocument()
-    expect(await screen.findByText('No bookmarks yet')).toBeInTheDocument()
+    expect(await screen.findByText('No saved posts yet')).toBeInTheDocument()
   })
 
   it('keeps a folder made on the page when a back navigation brings the old list', async () => {

@@ -7,10 +7,10 @@ import { render, screen } from '@testing-library/react'
 import Loading from './loading'
 
 describe('bookmarks loading', () => {
-  it('is busy and announces one polite "Loading bookmarks"', () => {
+  it('is busy and announces one polite "Loading saved posts"', () => {
     const { container } = render(<Loading />)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading bookmarks')
+    expect(screen.getByRole('status')).toHaveTextContent('Loading saved posts')
     expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument()
   })
 
@@ -26,6 +26,6 @@ describe('bookmarks loading', () => {
       container.querySelector('[data-slot="skeleton-bar"].h-8')
     ).toBeInTheDocument()
     // The only text is the screen-reader status.
-    expect(container).toHaveTextContent(/^Loading bookmarks$/)
+    expect(container).toHaveTextContent(/^Loading saved posts$/)
   })
 })

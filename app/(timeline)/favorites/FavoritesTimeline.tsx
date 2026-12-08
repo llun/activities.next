@@ -173,7 +173,7 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
       <ScrollToTopButton
         isLoadMoreVisible={hasMoreStatuses && isLoadMoreVisible}
       />
-      <PageHeader title="Favorites" description="Posts you have favorited" />
+      <PageHeader title="Liked posts" description="Posts you have liked" />
 
       {currentStatuses.length > 0 ? (
         <Posts
@@ -191,8 +191,8 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
           onReactionsChanged={onReactionsChanged}
         />
       ) : (
-        <EmptyState icon={Heart} titleAs="h2" title="No favorites yet">
-          Posts you favorite will appear here.
+        <EmptyState icon={Heart} titleAs="h2" title="No liked posts yet">
+          Posts you like will appear here.
         </EmptyState>
       )}
 

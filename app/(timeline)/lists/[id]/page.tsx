@@ -24,12 +24,12 @@ export const generateMetadata = async ({
   const database = getDatabase()
   const session = await getServerAuthSession()
   const actor = database ? await getActorFromSession(database, session) : null
-  if (!database || !actor) return { title: 'Lists' }
+  if (!database || !actor) return { title: 'Custom feeds' }
 
   const { id } = await params
   const list = await database.getList({ id, actorId: actor.id })
   return {
-    title: list ? list.title : 'Lists'
+    title: list ? list.title : 'Custom feeds'
   }
 }
 

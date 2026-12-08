@@ -10,7 +10,7 @@ import { ListSummary, ListsIndex } from './ListsIndex'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Lists'
+  title: 'Custom feeds'
 }
 
 // How many member avatars to preview per list row in the index. The design

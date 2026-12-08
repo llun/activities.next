@@ -11,10 +11,10 @@ import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 export const ListTimelineLoading: FC = () => (
   <div aria-busy="true" className="space-y-6">
     <span role="status" className="sr-only">
-      Loading list
+      Loading custom feed
     </span>
     <PageHeader
-      compactTitle="Lists"
+      compactTitle="Custom feeds"
       title={<SkeletonBar className="h-7 w-44" />}
       description={<SkeletonBar className="h-4 w-32 max-w-full" />}
       actions={<SkeletonBar className="h-8 w-16" />}

@@ -497,7 +497,9 @@ export function Sidebar({
                       <button
                         type="button"
                         aria-label={
-                          isListsOpen ? 'Collapse lists' : 'Expand lists'
+                          isListsOpen
+                            ? 'Collapse custom feeds'
+                            : 'Expand custom feeds'
                         }
                         aria-expanded={isListsOpen}
                         onClick={() => setListsOpen((open) => !open)}

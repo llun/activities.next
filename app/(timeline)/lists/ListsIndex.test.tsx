@@ -43,7 +43,7 @@ describe('ListsIndex', () => {
       screen.getByRole('heading', { name: 'Nothing here yet' })
     ).toBeInTheDocument()
     expect(
-      screen.getAllByRole('link', { name: /new list/i })[0]
+      screen.getAllByRole('link', { name: /new custom feed/i })[0]
     ).toHaveAttribute('href', '/lists/new')
     expect(
       screen.queryByRole('link', { name: /new collection/i })
@@ -57,7 +57,7 @@ describe('ListsIndex', () => {
       .getByRole('heading', { name: 'Nothing here yet' })
       .closest('[data-slot="empty-state"]') as HTMLElement
     expect(
-      within(empty).getByRole('link', { name: /new list/i })
+      within(empty).getByRole('link', { name: /new custom feed/i })
     ).toHaveAttribute('href', '/lists/new')
   })
 
@@ -68,7 +68,7 @@ describe('ListsIndex', () => {
       screen.queryByRole('heading', { name: 'Nothing here yet' })
     ).not.toBeInTheDocument()
     expect(
-      within(screen.getByRole('list', { name: 'Lists' })).getAllByRole(
+      within(screen.getByRole('list', { name: 'Custom feeds' })).getAllByRole(
         'listitem'
       )
     ).toHaveLength(1)

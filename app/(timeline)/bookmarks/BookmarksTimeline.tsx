@@ -346,7 +346,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   )
 
   const tabs: SectionNavSelectTab<string>[] = [
-    { id: ALL_BOOKMARKS, label: 'All bookmarks', icon: Bookmark },
+    { id: ALL_BOOKMARKS, label: 'All saved posts', icon: Bookmark },
     { id: UNFILED_BOOKMARK_FOLDER, label: 'Unfiled', icon: Inbox },
     ...folders.map((folder) => ({
       id: folder.id,
@@ -358,13 +358,13 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   const empty =
     view === ALL_BOOKMARKS
       ? {
-          title: 'No bookmarks yet',
-          body: 'Bookmark posts to find them here later.'
+          title: 'No saved posts yet',
+          body: 'Save posts to find them here later.'
         }
       : view === UNFILED_BOOKMARK_FOLDER
         ? {
-            title: 'No unfiled bookmarks',
-            body: 'Every bookmark here is in a folder.'
+            title: 'No unfiled saved posts',
+            body: 'Every saved post here is in a folder.'
           }
         : {
             title: 'This folder is empty',
@@ -382,8 +382,8 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
         isLoadMoreVisible={hasMoreStatuses && isLoadMoreVisible}
       />
       <PageHeader
-        title="Bookmarks"
-        description="Saved posts from your timelines."
+        title="Saved posts"
+        description="Posts you saved from your timelines."
         actions={
           <Button
             variant="outline"
@@ -399,7 +399,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
 
       {hasFolders ? (
         <SectionNavSelect
-          label="Bookmark folders"
+          label="Saved post folders"
           tabs={tabs}
           active={tabs.some((tab) => tab.id === view) ? view : ALL_BOOKMARKS}
           onChange={(next) => void selectView(next)}
@@ -416,13 +416,13 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
 
       {switchError ? (
         <Alert
-          title="Couldn't load these bookmarks. Please try again."
+          title="Couldn't load these saved posts. Please try again."
           onRetry={() => void loadView(viewRef.current)}
         />
       ) : isSwitching ? (
         <div aria-busy="true">
           <span role="status" className="sr-only">
-            Loading bookmarks
+            Loading saved posts
           </span>
           <PostListSkeleton />
         </div>

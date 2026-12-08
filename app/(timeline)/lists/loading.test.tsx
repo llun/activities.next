@@ -15,8 +15,8 @@ import NewListLoading from './new/loading'
 describe.each([
   ['lists', ListsLoading, 'Loading lists'],
   ['lists/[id]', ListTimelineLoading, 'Loading list'],
-  ['lists/new', NewListLoading, 'Loading list editor'],
-  ['lists/[id]/edit', ListEditLoading, 'Loading list editor']
+  ['lists/new', NewListLoading, 'Loading custom feed editor'],
+  ['lists/[id]/edit', ListEditLoading, 'Loading custom feed editor']
 ])('%s loading', (_route, Loading, label) => {
   it('draws bars inside frames with one polite Loading', () => {
     const { container } = render(<Loading />)

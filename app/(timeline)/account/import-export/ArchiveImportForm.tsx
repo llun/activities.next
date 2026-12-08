@@ -445,7 +445,7 @@ export const ArchiveImportForm = ({
               />
               <ToggleOption
                 id="archive-import-bookmarks"
-                label="Import bookmarks"
+                label="Import saved posts"
                 checked={options.bookmarks}
                 disabled={busy}
                 onCheckedChange={(bookmarks) =>

@@ -137,7 +137,7 @@ describe('Sidebar', () => {
     renderSidebar(<Sidebar lists={lists} />)
 
     const nav = screen.getAllByRole('navigation')[0]
-    const link = within(nav).getByRole('link', { name: 'Lists' })
+    const link = within(nav).getByRole('link', { name: 'Custom feeds' })
     expect(link).toHaveAttribute('aria-current', 'page')
     expect(link.parentElement).toHaveClass(
       'bg-surface-accent',
@@ -151,7 +151,7 @@ describe('Sidebar', () => {
     renderSidebar(<Sidebar lists={lists} />)
 
     const nav = screen.getAllByRole('navigation')[0]
-    const link = within(nav).getByRole('link', { name: 'Lists' })
+    const link = within(nav).getByRole('link', { name: 'Custom feeds' })
     expect(link).not.toHaveAttribute('aria-current')
     expect(link.parentElement).not.toHaveClass('bg-surface-accent')
   })
@@ -160,12 +160,16 @@ describe('Sidebar', () => {
     renderSidebar(<Sidebar lists={lists} />)
 
     const nav = screen.getAllByRole('navigation')[0]
-    fireEvent.click(within(nav).getByRole('button', { name: 'Collapse lists' }))
+    fireEvent.click(
+      within(nav).getByRole('button', { name: 'Collapse custom feeds' })
+    )
     expect(
       within(nav).queryByRole('link', { name: 'Running club' })
     ).not.toBeInTheDocument()
 
-    fireEvent.click(within(nav).getByRole('button', { name: 'Expand lists' }))
+    fireEvent.click(
+      within(nav).getByRole('button', { name: 'Expand custom feeds' })
+    )
     expect(
       within(nav).getByRole('link', { name: 'Running club' })
     ).toBeInTheDocument()
@@ -176,10 +180,9 @@ describe('Sidebar', () => {
     renderSidebar(<Sidebar lists={[]} />)
 
     const nav = screen.getAllByRole('navigation')[0]
-    expect(within(nav).getByRole('link', { name: 'Lists' })).toHaveAttribute(
-      'href',
-      '/lists'
-    )
+    expect(
+      within(nav).getByRole('link', { name: 'Custom feeds' })
+    ).toHaveAttribute('href', '/lists')
     // No collapse control without lists to collapse. The customization ⋯
     // button is still there, so this asks about the chevron specifically.
     expect(
@@ -325,20 +328,20 @@ describe('Sidebar', () => {
     it('hides a row into the More group and saves the choice', async () => {
       renderSidebar(<Sidebar lists={[]} />)
 
-      openRowMenu('Favorites')
+      openRowMenu('Liked posts')
       fireEvent.click(
         screen.getByRole('menuitem', { name: 'Hide from navigation' })
       )
 
       const nav = screen.getAllByRole('navigation')[0]
       expect(
-        within(nav).queryByRole('link', { name: 'Favorites' })
+        within(nav).queryByRole('link', { name: 'Liked posts' })
       ).not.toBeInTheDocument()
 
       // Hiding tidies the sidebar; it doesn't put the section out of reach.
       openMoreGroup()
       expect(
-        within(nav).getByRole('link', { name: 'Favorites' })
+        within(nav).getByRole('link', { name: 'Liked posts' })
       ).toBeInTheDocument()
 
       await waitFor(() =>
@@ -351,7 +354,7 @@ describe('Sidebar', () => {
     it('puts a hidden item back from the More group', async () => {
       renderSidebar(<Sidebar lists={[]} />)
 
-      openRowMenu('Favorites')
+      openRowMenu('Liked posts')
       fireEvent.click(
         screen.getByRole('menuitem', { name: 'Hide from navigation' })
       )
@@ -360,7 +363,7 @@ describe('Sidebar', () => {
       const nav = screen.getAllByRole('navigation')[0]
       fireEvent.click(
         within(nav).getByRole('button', {
-          name: 'Show Favorites in navigation'
+          name: 'Show Liked posts in navigation'
         })
       )
 
@@ -415,7 +418,7 @@ describe('Sidebar', () => {
       const nav = screen.getAllByRole('navigation')[0]
       fireEvent.click(
         within(nav).getByRole('button', {
-          name: 'Show Favorites in navigation'
+          name: 'Show Liked posts in navigation'
         })
       )
 
@@ -423,7 +426,7 @@ describe('Sidebar', () => {
       // back to the body when that happens — so without this, putting three
       // items back means tabbing down the whole sidebar three times.
       expect(document.activeElement).toBe(
-        within(nav).getByRole('link', { name: 'Favorites' })
+        within(nav).getByRole('link', { name: 'Liked posts' })
       )
     })
 
@@ -607,7 +610,7 @@ describe('Sidebar', () => {
       it('moves the Lists row by its grip as well', async () => {
         renderSidebar(<Sidebar lists={lists} />)
 
-        dragRows(gripFor('Lists'), -1)
+        dragRows(gripFor('Custom feeds'), -1)
 
         await waitFor(() =>
           expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
@@ -670,7 +673,7 @@ describe('Sidebar', () => {
       const items = await screen.findAllByRole('menuitem')
       expect(
         items.map((item) => item.getAttribute('aria-label') ?? item.textContent)
-      ).toEqual(['Favorites', 'Show Favorites in navigation'])
+      ).toEqual(['Liked posts', 'Show Liked posts in navigation'])
     })
 
     it('restores from the rail flyout without closing it', async () => {
@@ -685,14 +688,14 @@ describe('Sidebar', () => {
       )
       fireEvent.click(
         await screen.findByRole('menuitem', {
-          name: 'Show Favorites in navigation'
+          name: 'Show Liked posts in navigation'
         })
       )
 
       // Left open so several items can be put back in one visit.
       expect(
         await screen.findByRole('menuitem', {
-          name: 'Show Bookmarks in navigation'
+          name: 'Show Saved posts in navigation'
         })
       ).toBeInTheDocument()
       await waitFor(() =>
@@ -720,7 +723,7 @@ describe('Sidebar', () => {
       )
       fireEvent.click(
         await screen.findByRole('menuitem', {
-          name: 'Show Favorites in navigation'
+          name: 'Show Liked posts in navigation'
         })
       )
 
@@ -729,7 +732,7 @@ describe('Sidebar', () => {
       // it follows the item to the rail button it just became.
       await waitFor(() =>
         expect(document.activeElement).toBe(
-          within(rail).getByRole('link', { name: 'Favorites' })
+          within(rail).getByRole('link', { name: 'Liked posts' })
         )
       )
 
@@ -749,7 +752,7 @@ describe('Sidebar', () => {
       )
       // Two links claiming the current page reads it out twice.
       expect(
-        within(nav).getByRole('link', { name: 'Lists' })
+        within(nav).getByRole('link', { name: 'Custom feeds' })
       ).not.toHaveAttribute('aria-current')
     })
 
@@ -820,7 +823,7 @@ describe('Sidebar', () => {
       )
 
       expect(
-        await screen.findByRole('menuitem', { name: 'Favorites' })
+        await screen.findByRole('menuitem', { name: 'Liked posts' })
       ).toHaveAttribute('aria-current', 'page')
     })
 
@@ -831,7 +834,7 @@ describe('Sidebar', () => {
       // The group opens on its own when the route is inside it.
       const nav = screen.getAllByRole('navigation')[0]
       expect(
-        within(nav).getByRole('link', { name: 'Favorites' })
+        within(nav).getByRole('link', { name: 'Liked posts' })
       ).toBeInTheDocument()
     })
 

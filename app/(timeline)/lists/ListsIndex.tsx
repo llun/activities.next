@@ -42,7 +42,7 @@ const NewListButton = () => (
   <Button asChild>
     <Link href="/lists/new">
       <ListPlus className="size-4" />
-      New list
+      New custom feed
     </Link>
   </Button>
 )
@@ -55,8 +55,8 @@ export const ListsIndex: FC<ListsIndexProps> = ({ lists }) => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Lists"
-        description="Private curated timelines"
+        title="Custom feeds"
+        description="Private feeds of accounts you choose"
         stackActionsOnMobile
         actions={<NewListButton />}
       />
@@ -68,11 +68,11 @@ export const ListsIndex: FC<ListsIndexProps> = ({ lists }) => {
           title="Nothing here yet"
           action={<NewListButton />}
         >
-          Make a private list to follow a focused timeline.
+          Make a private feed of accounts you choose.
         </EmptyState>
       ) : (
-        <Section icon={ListIcon} title="Lists" description="Private timelines">
-          <FramedList aria-label="Lists">
+        <Section icon={ListIcon} title="Your feeds">
+          <FramedList aria-label="Custom feeds">
             {lists.map((list) => (
               <FramedListItem key={list.id} href={`/lists/${list.id}`}>
                 <span className="flex items-center gap-4">

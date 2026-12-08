@@ -176,7 +176,7 @@ describe('BookmarksTimeline', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
 
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
@@ -184,7 +184,7 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
   })
 
   it('continues loading when a bookmark page has no readable statuses', async () => {
@@ -267,7 +267,7 @@ describe('BookmarksTimeline', () => {
     )
 
     expect(screen.getByText('Bookmarked post')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
 
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
@@ -275,7 +275,7 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
   })
 
   it('removes a nested boosted post when unbookmarking its root original', async () => {
@@ -290,7 +290,7 @@ describe('BookmarksTimeline', () => {
     )
 
     expect(screen.getByText('Bookmarked post')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
 
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
@@ -298,7 +298,7 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
   })
 
   it('removes both direct and boosted representations when post is unbookmarked', async () => {
@@ -313,7 +313,7 @@ describe('BookmarksTimeline', () => {
     )
 
     const unbookmarkButtons = screen.getAllByRole('button', {
-      name: 'Remove bookmark'
+      name: 'Remove from saved'
     })
     expect(unbookmarkButtons).toHaveLength(2)
 
@@ -322,7 +322,7 @@ describe('BookmarksTimeline', () => {
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('No bookmarks yet')).toBeInTheDocument()
+    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
   })
 
   it('preserves server-provided cursor for next-page loading after a post is removed', async () => {
@@ -345,7 +345,7 @@ describe('BookmarksTimeline', () => {
     )
 
     // Remove the post by unbookmarking
-    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
     })

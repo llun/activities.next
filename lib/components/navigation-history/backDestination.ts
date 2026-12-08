@@ -96,7 +96,9 @@ export const resolveBackDestination = (
   if (!first) return sectionBack('timeline')
 
   if (first === 'lists') {
-    return second && second !== 'new' ? backTo('list') : sectionBack('lists')
+    return second && second !== 'new'
+      ? backTo('custom feed')
+      : sectionBack('lists')
   }
   if (first === 'tags') {
     return second && !third ? backTo(`#${second}`) : PREVIOUS_PAGE_BACK

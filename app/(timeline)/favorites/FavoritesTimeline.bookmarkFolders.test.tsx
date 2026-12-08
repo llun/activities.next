@@ -100,7 +100,7 @@ const openFolderSubmenu = async () => {
   })
   const menu = await screen.findByRole('menu')
   fireEvent.keyDown(
-    within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+    within(menu).getByRole('menuitem', { name: 'Save to folder' }),
     { key: 'ArrowRight' }
   )
   return waitFor(() => {
@@ -121,7 +121,7 @@ const closeMenus = async () => {
 
 // A whole feed, not a menu on its own: the feed's own `onBookmarkChanged`
 // decides what folder the re-rendered status carries.
-describe('FavoritesTimeline bookmark folders', () => {
+describe('FavoritesTimeline saved post folders', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBookmarkFolderStore()
@@ -161,10 +161,10 @@ describe('FavoritesTimeline bookmark folders', () => {
     await closeMenus()
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
     })
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
     })
     expect(undoBookmarkStatus).toHaveBeenCalledTimes(1)
     expect(bookmarkStatus).toHaveBeenCalledTimes(1)

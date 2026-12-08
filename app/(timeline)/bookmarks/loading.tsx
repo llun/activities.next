@@ -5,7 +5,7 @@ import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 
 export const BookmarksLoading: FC = () => (
   <PostFeedLoading
-    label="Loading bookmarks"
+    label="Loading saved posts"
     titleWidth="w-28"
     // The "Manage folders" (or "New folder") button: `Button size="sm"`,
     // 40px under a coarse pointer.

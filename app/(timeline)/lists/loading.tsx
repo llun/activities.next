@@ -30,7 +30,7 @@ const GroupSkeleton: FC<{ rows: number }> = ({ rows }) => (
 export const ListsLoading: FC = () => (
   <div aria-busy="true" className="space-y-6">
     <span role="status" className="sr-only">
-      Loading lists
+      Loading custom feeds
     </span>
     <PageHeader
       title={<SkeletonBar className="h-7 w-52" />}

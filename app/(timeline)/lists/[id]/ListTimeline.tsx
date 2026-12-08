@@ -217,8 +217,8 @@ export const ListTimeline: FC<ListTimelineProps> = ({
       />
       <PageHeader
         title={list.title}
-        compactTitle="Lists"
-        back={{ href: '/lists', accessibleName: 'Back to lists' }}
+        compactTitle="Custom feeds"
+        back={{ href: '/lists', accessibleName: 'Back to custom feeds' }}
         description={listSubtitle(list, memberCount)}
         actions={
           <Button asChild variant="outline" size="sm">
@@ -266,8 +266,8 @@ export const ListTimeline: FC<ListTimelineProps> = ({
           }
         >
           {memberCount === 0
-            ? 'Add people to this list to see their posts here.'
-            : 'Posts from this list\u2019s members will appear here.'}
+            ? 'Add people to this feed to see their posts here.'
+            : 'Posts from this feed\u2019s members will appear here.'}
         </EmptyState>
       )}
 

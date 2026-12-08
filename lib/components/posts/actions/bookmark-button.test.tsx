@@ -85,15 +85,17 @@ describe('BookmarkButton', () => {
       <BookmarkAction status={status} onBookmarkChanged={onBookmarkChanged} />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
 
     expect(
-      await screen.findByText('Failed to bookmark post. Please try again.')
+      await screen.findByText('Failed to save post. Please try again.')
     ).toHaveAttribute('role', 'alert')
     expect(screen.getByTestId('bookmark-error')).toHaveAttribute(
       'data-row-overlay'
     )
-    expect(screen.getByRole('button', { name: 'Bookmark' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Save post' })
+    ).toBeInTheDocument()
     expect(onBookmarkChanged).not.toHaveBeenCalled()
   })
 
@@ -104,7 +106,7 @@ describe('BookmarkButton', () => {
 
     render(<BookmarkAction status={status} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
 
     expect(await screen.findByTestId('bookmark-error')).toHaveClass(
       'left-1/2',
@@ -123,13 +125,13 @@ describe('BookmarkButton', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
 
     expect(
-      await screen.findByText('Failed to remove bookmark. Please try again.')
+      await screen.findByText('Failed to remove from saved. Please try again.')
     ).toHaveAttribute('role', 'alert')
     expect(
-      screen.getByRole('button', { name: 'Remove bookmark' })
+      screen.getByRole('button', { name: 'Remove from saved' })
     ).toBeInTheDocument()
     expect(onBookmarkChanged).not.toHaveBeenCalled()
   })
@@ -139,12 +141,12 @@ describe('BookmarkButton', () => {
 
     render(<BookmarkAction status={status} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
 
     expect(
-      await screen.findByText('Failed to bookmark post. Please try again.')
+      await screen.findByText('Failed to save post. Please try again.')
     ).toHaveAttribute('role', 'alert')
-    expect(screen.getByRole('button', { name: 'Bookmark' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save post' })).toBeEnabled()
   })
 
   it('auto-dismisses bookmark errors after a short delay', async () => {
@@ -155,7 +157,7 @@ describe('BookmarkButton', () => {
     try {
       render(<BookmarkAction status={status} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
 
       await act(async () => {
         deferred.resolve(false)
@@ -163,7 +165,7 @@ describe('BookmarkButton', () => {
       })
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Failed to bookmark post. Please try again.'
+        'Failed to save post. Please try again.'
       )
 
       act(() => {

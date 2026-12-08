@@ -2057,7 +2057,7 @@ describe('ImportSection', () => {
 
     // a.zip is still the chosen file, so its switches are live: Try again
     // must send what they show now, not what they showed at the 429.
-    fireEvent.click(screen.getByRole('switch', { name: 'Import bookmarks' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Import saved posts' }))
     fireEvent.click(
       screen.getByRole('switch', {
         name: 'Replace my profile with the one in the archive'
@@ -2091,7 +2091,7 @@ describe('ImportSection', () => {
     const switchLabels = [
       "Import replies to other people's posts",
       'Import likes',
-      'Import bookmarks',
+      'Import saved posts',
       'Replace my profile with the one in the archive',
       'Replace my settings with the ones in the archive'
     ]

@@ -10,7 +10,7 @@ export interface BookmarkState {
   isBookmarked: boolean
   isLoading: boolean
   error: string | null
-  /** "Bookmark" / "Remove bookmark" — the button's label and the menu item's. */
+  /** "Save post" / "Remove from saved" — the button's label and the menu item's. */
   label: string
   toggle: () => Promise<void>
   /** Something else bookmarked the post (filing it into a folder). */
@@ -18,17 +18,17 @@ export interface BookmarkState {
 }
 
 /**
- * "Bookmark" / "Remove bookmark", naming the post when the row's buttons act on
+ * "Save post" / "Remove from saved", naming the post when the row's buttons act on
  * different ones ("Bookmark the first post").
  */
 export const getBookmarkLabel = (
   isBookmarked: boolean,
   targetLabel?: string
 ): string => {
-  if (!targetLabel) return isBookmarked ? 'Remove bookmark' : 'Bookmark'
+  if (!targetLabel) return isBookmarked ? 'Remove from saved' : 'Save post'
   return isBookmarked
-    ? `Remove bookmark from ${targetLabel}`
-    : `Bookmark ${targetLabel}`
+    ? `Remove ${targetLabel} from saved`
+    : `Save ${targetLabel}`
 }
 
 interface UseBookmarkStateParams {
@@ -44,7 +44,7 @@ interface UseBookmarkStateParams {
  * than the button. A post narrow enough to collapse its bar renders the
  * bookmark as a ⋯ menu item instead of a button, and the two must be the same
  * state: otherwise bookmarking on a wide window and then narrowing it would
- * show the menu offering "Bookmark" for a status that already is one.
+ * show the menu offering "Save post" for a status that already is one.
  */
 export const useBookmarkState = ({
   status,
@@ -75,8 +75,8 @@ export const useBookmarkState = ({
       if (!success) {
         setError(
           isBookmarked
-            ? 'Failed to remove bookmark. Please try again.'
-            : 'Failed to bookmark post. Please try again.'
+            ? 'Failed to remove from saved. Please try again.'
+            : 'Failed to save post. Please try again.'
         )
         return
       }
@@ -86,8 +86,8 @@ export const useBookmarkState = ({
     } catch {
       setError(
         isBookmarked
-          ? 'Failed to remove bookmark. Please try again.'
-          : 'Failed to bookmark post. Please try again.'
+          ? 'Failed to remove from saved. Please try again.'
+          : 'Failed to save post. Please try again.'
       )
     } finally {
       setIsLoading(false)

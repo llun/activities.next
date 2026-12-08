@@ -7,10 +7,10 @@ import { render, screen } from '@testing-library/react'
 import Loading from './loading'
 
 describe('favorites loading', () => {
-  it('is busy and announces one polite "Loading favorites"', () => {
+  it('is busy and announces one polite "Loading liked posts"', () => {
     const { container } = render(<Loading />)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading favorites')
+    expect(screen.getByRole('status')).toHaveTextContent('Loading liked posts')
     expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument()
   })
 
@@ -23,6 +23,6 @@ describe('favorites loading', () => {
     expect(posts).toBeInTheDocument()
     expect(posts?.children).toHaveLength(3)
     // The only text is the screen-reader status.
-    expect(container).toHaveTextContent(/^Loading favorites$/)
+    expect(container).toHaveTextContent(/^Loading liked posts$/)
   })
 })

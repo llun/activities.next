@@ -183,7 +183,7 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
+    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
   })
 
   it('continues loading when a favourite page has no readable statuses', async () => {
@@ -274,7 +274,7 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
+    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
   })
 
   it('removes a nested boosted post when unliking its root original', async () => {
@@ -297,7 +297,7 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
+    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
   })
 
   it('removes both direct and boosted representations when post is unfavourited', async () => {
@@ -319,7 +319,7 @@ describe('FavoritesTimeline', () => {
     await waitFor(() => {
       expect(screen.queryByText('Favourited post')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
+    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
   })
 
   it('preserves server-provided cursor for next-page loading after a post is removed', async () => {

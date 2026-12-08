@@ -42,7 +42,7 @@ type RepliesPolicy = ListEntity['replies_policy']
 
 const REPLIES_POLICY_OPTIONS: { value: RepliesPolicy; label: string }[] = [
   { value: 'followed', label: 'People I follow' },
-  { value: 'list', label: 'Members of the list' },
+  { value: 'list', label: 'Members of the feed' },
   { value: 'none', label: 'No one' }
 ]
 
@@ -187,7 +187,7 @@ export const ListEditor: FC<ListEditorProps> = ({
     if (isDeleting) return
     const trimmed = title.trim()
     if (trimmed.length === 0) {
-      setSaveError('Please enter a list name.')
+      setSaveError('Please enter a feed name.')
       return
     }
     setSaveError(null)
@@ -200,7 +200,7 @@ export const ListEditor: FC<ListEditorProps> = ({
           exclusive
         })
         if (!created) {
-          setSaveError('Could not create the list. Please try again.')
+          setSaveError('Could not create the feed. Please try again.')
           return
         }
         // Send new members straight to the member editor on the created list.
@@ -227,7 +227,7 @@ export const ListEditor: FC<ListEditorProps> = ({
       // returning null; surface the same inline error so the user can retry.
       setSaveError(
         mode === 'create'
-          ? 'Could not create the list. Please try again.'
+          ? 'Could not create the feed. Please try again.'
           : 'Could not save your changes. Please try again.'
       )
     } finally {
@@ -239,7 +239,7 @@ export const ListEditor: FC<ListEditorProps> = ({
     if (!list) return
     if (
       !window.confirm(
-        `Delete “${list.title}”? This removes the list but not the accounts on it.`
+        `Delete “${list.title}”? This removes the feed but not the accounts in it.`
       )
     ) {
       return
@@ -249,13 +249,13 @@ export const ListEditor: FC<ListEditorProps> = ({
     try {
       const ok = await deleteList(list.id)
       if (!ok) {
-        setDeleteError('Could not delete the list. Please try again.')
+        setDeleteError('Could not delete the feed. Please try again.')
         return
       }
       router.push('/lists')
       router.refresh()
     } catch {
-      setDeleteError('Could not delete the list. Please try again.')
+      setDeleteError('Could not delete the feed. Please try again.')
     } finally {
       // On a thrown request the success path returns early; clear the flag here
       // so the Delete/Save buttons don't stay disabled.
@@ -276,10 +276,10 @@ export const ListEditor: FC<ListEditorProps> = ({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={mode === 'create' ? 'New list' : 'Edit list'}
+        title={mode === 'create' ? 'New custom feed' : 'Edit custom feed'}
         description={
           mode === 'create'
-            ? 'Create a curated timeline from accounts you follow.'
+            ? 'Create a private feed from accounts you follow.'
             : undefined
         }
       />
@@ -310,7 +310,7 @@ export const ListEditor: FC<ListEditorProps> = ({
             />
           }
         >
-          <FormRow label="List name" htmlFor="list-name">
+          <FormRow label="Feed name" htmlFor="list-name">
             <Input
               id="list-name"
               value={title}
@@ -321,9 +321,9 @@ export const ListEditor: FC<ListEditorProps> = ({
           </FormRow>
 
           <FormRow
-            label="Include replies from list members to"
+            label="Include replies from feed members to"
             htmlFor="list-replies-policy"
-            hint="Whose replies should appear in this list’s timeline."
+            hint="Whose replies should appear in this feed."
           >
             {({ describedBy }) => (
               <Select
@@ -347,7 +347,7 @@ export const ListEditor: FC<ListEditorProps> = ({
             inline
             label="Hide members from Home"
             htmlFor="list-exclusive"
-            hint="If someone is on this list, hide their posts from your Home timeline to avoid seeing them twice. Your own posts always stay in Home."
+            hint="If someone is in this feed, hide their posts from your Home timeline to avoid seeing them twice. Your own posts always stay in Home."
           >
             {({ describedBy }) => (
               <Switch
@@ -365,7 +365,7 @@ export const ListEditor: FC<ListEditorProps> = ({
         <Section
           title="Members"
           meta={
-            members.length > 0 ? `${members.length} in this list` : undefined
+            members.length > 0 ? `${members.length} in this feed` : undefined
           }
           description="Add or remove accounts you follow. Changes apply right away."
         >
@@ -388,7 +388,7 @@ export const ListEditor: FC<ListEditorProps> = ({
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="text-sm font-medium">Your posts</p>
                   <p className="text-sm text-muted-foreground">
-                    Show your own posts in this list.
+                    Show your own posts in this feed.
                   </p>
                 </div>
                 <Button
@@ -515,8 +515,8 @@ export const ListEditor: FC<ListEditorProps> = ({
           ) : (
             <EmptyState icon={Users} title="No members yet">
               {followingSuggestions.length === 0
-                ? 'Follow some accounts to add them to this list.'
-                : 'This list has no members yet. Use the search above to add accounts you follow.'}
+                ? 'Follow some accounts to add them to this feed.'
+                : 'This feed has no members yet. Use the search above to add accounts you follow.'}
             </EmptyState>
           )}
         </Section>
@@ -526,7 +526,7 @@ export const ListEditor: FC<ListEditorProps> = ({
         <Section title="Danger zone">
           <Alert
             live={false}
-            title="Delete this list"
+            title="Delete this feed"
             action={
               <Button
                 variant="destructive"
@@ -535,11 +535,11 @@ export const ListEditor: FC<ListEditorProps> = ({
                 onClick={handleDelete}
               >
                 <Trash2 className="size-4" />
-                Delete list
+                Delete feed
               </Button>
             }
           >
-            This removes the list but not the accounts on it.
+            This removes the feed but not the accounts in it.
           </Alert>
           {deleteError && <Alert title={deleteError} />}
         </Section>

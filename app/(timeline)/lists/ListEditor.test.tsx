@@ -68,7 +68,7 @@ describe('ListEditor', () => {
   it('creates a list and routes to its member editor', async () => {
     render(<ListEditor mode="create" />)
 
-    fireEvent.change(screen.getByLabelText('List name'), {
+    fireEvent.change(screen.getByLabelText('Feed name'), {
       target: { value: 'New crew' }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -87,13 +87,13 @@ describe('ListEditor', () => {
     ;(createList as jest.Mock).mockRejectedValue(new Error('offline'))
     render(<ListEditor mode="create" />)
 
-    fireEvent.change(screen.getByLabelText('List name'), {
+    fireEvent.change(screen.getByLabelText('Feed name'), {
       target: { value: 'New crew' }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not create the list. Please try again.'
+      'Could not create the feed. Please try again.'
     )
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
@@ -107,7 +107,7 @@ describe('ListEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Please enter a list name.'
+      'Please enter a feed name.'
     )
     expect(createList).not.toHaveBeenCalled()
   })
@@ -140,7 +140,7 @@ describe('ListEditor', () => {
     )
     // The added account moves into the member list, search is cleared, and dropdown is closed.
     await waitFor(() =>
-      expect(screen.getByText('1 in this list')).toBeInTheDocument()
+      expect(screen.getByText('1 in this feed')).toBeInTheDocument()
     )
     expect(searchInput).toHaveValue('')
     expect(
@@ -302,7 +302,7 @@ describe('ListEditor', () => {
       })
     )
     await waitFor(() =>
-      expect(screen.queryByText('1 in this list')).not.toBeInTheDocument()
+      expect(screen.queryByText('1 in this feed')).not.toBeInTheDocument()
     )
   })
 
@@ -326,7 +326,7 @@ describe('ListEditor', () => {
       })
     )
     await waitFor(() =>
-      expect(screen.getByText('1 in this list')).toBeInTheDocument()
+      expect(screen.getByText('1 in this feed')).toBeInTheDocument()
     )
     expect(screen.getByText('You')).toBeInTheDocument()
     // Enabled, not merely present: the owner's controls share one pending id,
@@ -384,7 +384,7 @@ describe('ListEditor', () => {
     await act(async () => {
       request.resolve(true)
     })
-    expect(screen.getByText('1 in this list')).toBeInTheDocument()
+    expect(screen.getByText('1 in this feed')).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Add yourself' })
     ).not.toBeInTheDocument()
@@ -438,11 +438,11 @@ describe('ListEditor', () => {
   it('saves the new name, reply policy and visibility setting of an existing list', async () => {
     render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-    fireEvent.change(screen.getByLabelText('List name'), {
+    fireEvent.change(screen.getByLabelText('Feed name'), {
       target: { value: '  Trail crew  ' }
     })
     fireEvent.change(
-      screen.getByLabelText('Include replies from list members to'),
+      screen.getByLabelText('Include replies from feed members to'),
       {
         target: { value: 'none' }
       }
@@ -519,7 +519,7 @@ describe('ListEditor', () => {
     )
     expect(screen.getByText('No members yet')).toBeInTheDocument()
     expect(
-      screen.getByText('Follow some accounts to add them to this list.')
+      screen.getByText('Follow some accounts to add them to this feed.')
     ).toBeInTheDocument()
     unmount()
 
@@ -533,7 +533,7 @@ describe('ListEditor', () => {
     )
     expect(
       screen.getByText(
-        'This list has no members yet. Use the search above to add accounts you follow.'
+        'This feed has no members yet. Use the search above to add accounts you follow.'
       )
     ).toBeInTheDocument()
   })
@@ -545,7 +545,7 @@ describe('ListEditor', () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete list' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
 
       expect(confirm).toHaveBeenCalledWith(
         expect.stringContaining('Delete “Running club”?')
@@ -558,7 +558,7 @@ describe('ListEditor', () => {
       vi.spyOn(window, 'confirm').mockReturnValue(false)
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete list' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
 
       expect(deleteList).not.toHaveBeenCalled()
     })
@@ -568,23 +568,23 @@ describe('ListEditor', () => {
       ;(deleteList as jest.Mock).mockResolvedValue(false)
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete list' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Could not delete the list. Please try again.'
+        'Could not delete the feed. Please try again.'
       )
       // The danger zone is the Alert itself, not a row of a box.
       expect(
-        screen.getByText('Delete this list').closest('[data-slot=frame]')
+        screen.getByText('Delete this feed').closest('[data-slot=frame]')
       ).toBeNull()
-      expect(screen.getByRole('button', { name: 'Delete list' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Delete feed' })).toBeEnabled()
       expect(mockPush).not.toHaveBeenCalled()
     })
 
     it('has no danger zone while creating', () => {
       render(<ListEditor mode="create" />)
       expect(
-        screen.queryByRole('button', { name: 'Delete list' })
+        screen.queryByRole('button', { name: 'Delete feed' })
       ).not.toBeInTheDocument()
     })
   })

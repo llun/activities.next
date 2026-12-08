@@ -124,10 +124,10 @@ describe('NavigationSettings', () => {
   it('hides an item and marks the row', async () => {
     renderSettings(<NavigationSettings />)
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     expect(
-      within(rowFor('Favorites')).getByText('under More')
+      within(rowFor('Liked posts')).getByText('under More')
     ).toBeInTheDocument()
     await waitFor(() =>
       expect(mockUpdate).toHaveBeenCalledWith(
@@ -139,7 +139,7 @@ describe('NavigationSettings', () => {
   it('shows a hidden item again', async () => {
     renderSettings(<NavigationSettings />, { hidden: ['favorites'] })
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     await waitFor(() =>
       expect(mockUpdate).toHaveBeenCalledWith(
@@ -288,7 +288,7 @@ describe('NavigationSettings', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     const failure = await screen.findByText('Couldn’t save your changes')
     expect(failure.closest('[role="alert"]')).not.toBeNull()
@@ -303,7 +303,7 @@ describe('NavigationSettings', () => {
   it('shows the Saved tick after a save that worked, outside any live region', async () => {
     renderSettings(<NavigationSettings />)
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     const section = screen.getByRole('region', { name: 'Sidebar items' })
     const tick = await within(section).findByText('Saved')
@@ -335,7 +335,7 @@ describe('NavigationSettings', () => {
   it('keeps the retry under the finger that pressed it while its save runs', async () => {
     mockUpdate.mockResolvedValue(false)
     renderSettings(<NavigationSettings />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     const retry = await screen.findByRole('button', { name: 'Try again' })
     retry.focus()
@@ -351,7 +351,7 @@ describe('NavigationSettings', () => {
   it('says a retry worked: the alert clears, the tick appears, and the page speaks it once', async () => {
     mockUpdate.mockResolvedValueOnce(false)
     renderSettings(<NavigationSettings />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
 
@@ -593,7 +593,7 @@ describe('NavigationSettings', () => {
         />
       )
       expect(rowLabels().slice(-4)).toEqual([
-        'Lists',
+        'Custom feeds',
         'Fitness',
         'Notifications',
         'Settings'
@@ -603,7 +603,7 @@ describe('NavigationSettings', () => {
 
       expect(rowLabels().slice(-4)).toEqual([
         'Notifications',
-        'Lists',
+        'Custom feeds',
         'Fitness',
         'Settings'
       ])
@@ -625,7 +625,7 @@ describe('NavigationSettings', () => {
     mockUpdate.mockResolvedValueOnce(false)
     renderSettings(<NavigationSettings />)
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Show Favorites' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Liked posts' }))
 
     const retry = await screen.findByRole('button', { name: 'Try again' })
     expect(screen.getByText('Couldn’t save your changes')).toBeInTheDocument()

@@ -603,7 +603,7 @@ describe('TimelineFeed', () => {
       })
       for (const name of [
         'Repost the first post',
-        'Bookmark the first post',
+        'Save the first post',
         'Add reaction to the first post',
         'More actions for this post group'
       ]) {
@@ -713,7 +713,7 @@ describe('TimelineFeed', () => {
       )
       const menu = await screen.findByRole('menu')
       fireEvent.keyDown(
-        within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+        within(menu).getByRole('menuitem', { name: 'Save to folder' }),
         { key: 'ArrowRight' }
       )
       const folderItem = await screen.findByRole('menuitemradio', {
@@ -1090,7 +1090,7 @@ describe('TimelineFeed', () => {
       )
       const menu = await screen.findByRole('menu')
       fireEvent.keyDown(
-        within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+        within(menu).getByRole('menuitem', { name: 'Save to folder' }),
         { key: 'ArrowRight' }
       )
       const folderItem = await screen.findByRole('menuitemradio', {

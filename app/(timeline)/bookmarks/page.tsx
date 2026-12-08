@@ -19,7 +19,7 @@ import { BookmarksTimeline } from './BookmarksTimeline'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Bookmarks'
+  title: 'Saved posts'
 }
 
 interface Props {
