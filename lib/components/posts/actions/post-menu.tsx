@@ -504,7 +504,9 @@ export const PostMenu: FC<Props> = ({
     setBookmarkFolderSaving(false)
     if (!saved) {
       if (reportError) {
-        setActionError("Couldn't file the bookmark. Please try again.")
+        setActionError(
+          "Couldn't save the post to that folder. Please try again."
+        )
       }
       return false
     }
@@ -731,7 +733,7 @@ export const PostMenu: FC<Props> = ({
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={bookmarkFolderSaving}>
                   <Folder className="size-4" />
-                  Bookmark folder
+                  Save to folder
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-60">
                   {[

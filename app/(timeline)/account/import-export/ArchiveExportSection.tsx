@@ -507,7 +507,7 @@ export const ArchiveExportSection = ({
                 <div>
                   <dt className="font-medium">Followers and following</dt>
                   <dd className="text-muted-foreground">
-                    Lists, mutes and blocks
+                    Custom feeds, mutes and blocks
                   </dd>
                 </div>
                 <div>

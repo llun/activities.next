@@ -342,7 +342,7 @@ export function Sidebar({
     }
 
   const isListsSectionActive =
-    pathname === '/lists' || pathname.startsWith('/lists/')
+    pathname === '/feeds' || pathname.startsWith('/feeds/')
   // Default the Lists group open whenever the user is inside it so the active
   // list is visible without an extra click; otherwise start collapsed.
   const [isListsOpen, setListsOpen] = useState(isListsSectionActive)
@@ -455,7 +455,7 @@ export function Sidebar({
               if (item.id === 'lists' && lists.length > 0) {
                 const isListsActive =
                   isListsSectionActive &&
-                  !lists.some((list) => pathname === `/lists/${list.id}`)
+                  !lists.some((list) => pathname === `/feeds/${list.id}`)
                 return (
                   <li key={item.id} data-drag-id={item.id} className="relative">
                     <div
@@ -497,7 +497,9 @@ export function Sidebar({
                       <button
                         type="button"
                         aria-label={
-                          isListsOpen ? 'Collapse lists' : 'Expand lists'
+                          isListsOpen
+                            ? 'Collapse custom feeds'
+                            : 'Expand custom feeds'
                         }
                         aria-expanded={isListsOpen}
                         onClick={() => setListsOpen((open) => !open)}
@@ -527,11 +529,11 @@ export function Sidebar({
                     {isListsOpen && (
                       <ul className="mt-1 space-y-1 pl-7">
                         {lists.map((list) => {
-                          const isListActive = pathname === `/lists/${list.id}`
+                          const isListActive = pathname === `/feeds/${list.id}`
                           return (
                             <li key={list.id}>
                               <Link
-                                href={`/lists/${list.id}`}
+                                href={`/feeds/${list.id}`}
                                 onClick={onNavigate}
                                 aria-current={isListActive ? 'page' : undefined}
                                 className={cn(

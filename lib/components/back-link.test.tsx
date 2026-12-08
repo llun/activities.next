@@ -30,14 +30,14 @@ describe('BackLink', () => {
   it('shows "Back" and names the destination for assistive tech', () => {
     render(
       <BackLink
-        href="/lists"
+        href="/feeds"
         accessibleName="Back to lists"
         iconOnlyFrom="md"
       />
     )
 
     const link = screen.getByRole('link', { name: 'Back to lists' })
-    expect(link).toHaveAttribute('href', '/lists')
+    expect(link).toHaveAttribute('href', '/feeds')
     // The visible word is a real text node contained in the accessible name
     // (Label in Name).
     expect(link).toHaveTextContent(/^Back$/)
@@ -65,7 +65,7 @@ describe('BackLink disabled', () => {
     const onClick = vi.fn()
     render(
       <BackLink
-        href="/lists"
+        href="/feeds"
         accessibleName="Back to lists"
         onClick={onClick}
         disabled

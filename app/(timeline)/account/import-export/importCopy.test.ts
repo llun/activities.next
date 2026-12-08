@@ -53,7 +53,7 @@ const DOCUMENTED_REASONS = [
   'gear_invalid',
   'album_invalid',
   'album_limit',
-  // Bookmark folder entries (progress.bookmarkFolderSkips, not item rows).
+  // Save to folder entries (progress.bookmarkFolderSkips, not item rows).
   'bookmark_folder_too_large',
   'bookmark_folder_invalid',
   'bookmark_folder_name_invalid',
@@ -106,6 +106,13 @@ describe('importCopy', () => {
     )
   })
 
+  it('calls imported bookmarks saved posts', () => {
+    expect(IMPORTED_KIND_LABELS.bookmark).toEqual({
+      singular: 'saved post',
+      plural: 'saved posts'
+    })
+  })
+
   it('labels own-media, gallery-gear and gallery-settings rows in words', () => {
     expect(
       importReportRows({
@@ -120,15 +127,15 @@ describe('importCopy', () => {
     ])
   })
 
-  it('reports the bookmark folders the import skipped', () => {
+  it('reports the saved post folders the import skipped', () => {
     expect(
       importReportRows({ done: {}, skipped: {}, failed: {} }, [], {
         bookmark_folder_too_large: 1,
         bookmark_folder_limit: 2
       })
     ).toEqual([
-      '2 bookmark folders skipped: the account already has the maximum number of bookmark folders',
-      '1 bookmark folder entry skipped: the folder entry was too large to read'
+      '2 saved post folders skipped: the account already has the maximum number of saved post folders',
+      '1 saved post folder entry skipped: the folder entry was too large to read'
     ])
   })
 
@@ -142,9 +149,9 @@ describe('importCopy', () => {
         bookmark_folder_conflict: 1
       })
     ).toEqual([
-      '1 bookmark folder skipped: the folder was changed or deleted while the import ran',
-      '1 bookmark folder skipped: the account already has the maximum number of bookmark folders',
-      '1 bookmark folder skipped: the folder name is not allowed'
+      '1 saved post folder skipped: the folder was changed or deleted while the import ran',
+      '1 saved post folder skipped: the account already has the maximum number of saved post folders',
+      '1 saved post folder skipped: the folder name is not allowed'
     ])
   })
 
@@ -154,7 +161,7 @@ describe('importCopy', () => {
         bookmark_folder_limit: 2
       })
     ).toEqual([
-      '2 bookmark folders skipped: the account already has the maximum number of bookmark folders'
+      '2 saved post folders skipped: the account already has the maximum number of saved post folders'
     ])
   })
 
@@ -167,8 +174,8 @@ describe('importCopy', () => {
         bookmark_folder_invalid: 1
       })
     ).toEqual([
-      '1 bookmark folder entry skipped: the folder entry could not be read',
-      '2 bookmark folder entries skipped: the folder entry was too large to read'
+      '1 saved post folder entry skipped: the folder entry could not be read',
+      '2 saved post folder entries skipped: the folder entry was too large to read'
     ])
   })
 
@@ -201,8 +208,8 @@ describe('importCopy', () => {
         progress.bookmarkFolderSkips
       )
     ).toEqual([
-      '1 bookmark folder skipped: the account already has the maximum number of bookmark folders',
-      '1 bookmark folder entry skipped: the folder entry was too large to read'
+      '1 saved post folder skipped: the account already has the maximum number of saved post folders',
+      '1 saved post folder entry skipped: the folder entry was too large to read'
     ])
   })
 

@@ -44,7 +44,7 @@ vi.mock('next/link', () => ({
   )
 }))
 
-const mockPathname = vi.fn(() => '/lists')
+const mockPathname = vi.fn(() => '/feeds')
 vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname(),
   useRouter: () => ({ refresh: vi.fn() })
@@ -80,7 +80,7 @@ const renderMobileNav = (
 
 describe('MobileNav', () => {
   beforeEach(() => {
-    mockPathname.mockReturnValue('/lists')
+    mockPathname.mockReturnValue('/feeds')
   })
 
   it('renders nothing when used outside MobileNavigationProvider', () => {
@@ -120,8 +120,12 @@ describe('MobileNav', () => {
     expect(screen.getByRole('link', { name: 'Search' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Explore' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Messages' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Favorites' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Bookmarks' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Liked posts' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Saved posts' })
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Fitness' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()

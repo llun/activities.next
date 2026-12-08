@@ -11,11 +11,11 @@ import { CsvDownloadsSection } from './CsvDownloadsSection'
 
 const CSV_FILES = [
   ['following_accounts.csv', 'Following'],
-  ['lists.csv', 'Lists'],
+  ['lists.csv', 'Custom feeds'],
   ['muted_accounts.csv', 'Muted accounts'],
   ['blocked_accounts.csv', 'Blocked accounts'],
   ['blocked_domains.csv', 'Blocked domains'],
-  ['bookmarks.csv', 'Bookmarks']
+  ['bookmarks.csv', 'Saved posts']
 ] as const
 
 describe('CsvDownloadsSection', () => {

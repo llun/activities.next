@@ -1,0 +1,29 @@
+import { Metadata } from 'next'
+import { redirect } from 'next/navigation'
+
+import { ListEditor } from '@/app/(timeline)/feeds/ListEditor'
+import { getDatabase } from '@/lib/database'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = {
+  title: 'New custom feed'
+}
+
+const Page = async () => {
+  const database = getDatabase()
+  if (!database) {
+    throw new Error('Failed to load database')
+  }
+
+  const session = await getServerAuthSession()
+  const actor = await getActorFromSession(database, session)
+  if (!actor) {
+    return redirect('/auth/signin')
+  }
+
+  return <ListEditor mode="create" />
+}
+
+export default Page

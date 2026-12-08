@@ -39,5 +39,5 @@ export const BOOKMARK_FOLDER_WRITE_ERRORS: Record<
 > = {
   'invalid-name': `A folder name must be 1 to ${MAX_BOOKMARK_FOLDER_NAME_LENGTH} characters`,
   'duplicate-name': 'You already have a folder with that name',
-  'limit-reached': `You can have up to ${MAX_BOOKMARK_FOLDERS_PER_ACTOR} bookmark folders`
+  'limit-reached': `You can have up to ${MAX_BOOKMARK_FOLDERS_PER_ACTOR} saved post folders`
 }

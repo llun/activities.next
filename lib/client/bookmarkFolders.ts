@@ -10,7 +10,7 @@ export const getBookmarkFolders = async (): Promise<BookmarkFolderEntity[]> => {
     headers: { Accept: 'application/json' }
   })
   if (!response.ok) {
-    await throwApiError(response, "Couldn't load your bookmark folders.")
+    await throwApiError(response, "Couldn't load your saved post folders.")
   }
   return (await response.json()) as BookmarkFolderEntity[]
 }

@@ -280,7 +280,7 @@ describe('Post', () => {
         'Reply to post',
         'Repost',
         'Like',
-        'Bookmark',
+        'Save post',
         'Add reaction',
         'More actions'
       ])
@@ -352,7 +352,7 @@ describe('Post', () => {
         within(menu).getByRole('menuitem', { name: 'React to post' })
       ).toBeInTheDocument()
       expect(
-        within(menu).getByRole('menuitem', { name: 'Bookmark' })
+        within(menu).getByRole('menuitem', { name: 'Save post' })
       ).toBeInTheDocument()
     })
 
@@ -431,10 +431,10 @@ describe('Post', () => {
       )
 
       const menu = await openMenu()
-      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Bookmark' }))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Save post' }))
 
       expect(await screen.findByTestId('bookmark-error')).toHaveTextContent(
-        'Failed to bookmark post. Please try again.'
+        'Failed to save post. Please try again.'
       )
     })
 
@@ -492,7 +492,7 @@ describe('Post', () => {
       fireEvent.click(screen.getByLabelText('Add 🔥 reaction, 2'))
       fireEvent.click(
         within(await openMenu()).getByRole('menuitem', {
-          name: 'Bookmark'
+          name: 'Save post'
         })
       )
       await waitFor(() => expect(bookmarkStatus).toHaveBeenCalledTimes(1))
@@ -505,7 +505,7 @@ describe('Post', () => {
         within(menu).getByRole('menuitem', { name: 'React to post' })
       ).toHaveAttribute('data-disabled')
       expect(
-        within(menu).getByRole('menuitem', { name: 'Bookmark' })
+        within(menu).getByRole('menuitem', { name: 'Save post' })
       ).toHaveAttribute('data-disabled')
 
       // …and comes back once its own write settles. Asserted on the still-open
@@ -515,7 +515,7 @@ describe('Post', () => {
         bookmark.resolve(true)
       })
       expect(
-        within(menu).getByRole('menuitem', { name: 'Remove bookmark' })
+        within(menu).getByRole('menuitem', { name: 'Remove from saved' })
       ).not.toHaveAttribute('data-disabled')
       // The reaction write is still in flight, so that one stays disabled —
       // the two are independent, not one shared busy flag.
@@ -545,7 +545,7 @@ describe('Post', () => {
       )
 
       const menu = await openMenu()
-      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Bookmark' }))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Save post' }))
       const bookmarkError = await screen.findByTestId('bookmark-error')
       fireEvent.click(screen.getByLabelText('Add 🔥 reaction, 2'))
       const reactionError = await screen.findByTestId('reaction-error')
@@ -578,8 +578,8 @@ describe('Post', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }))
-      await screen.findByRole('button', { name: 'Remove bookmark' })
+      fireEvent.click(screen.getByRole('button', { name: 'Save post' }))
+      await screen.findByRole('button', { name: 'Remove from saved' })
 
       act(() => resizeTo?.(320))
 
@@ -588,7 +588,7 @@ describe('Post', () => {
       // in the menu item would offer to bookmark a post that already is one.
       expect(
         within(await openMenu()).getByRole('menuitem', {
-          name: 'Remove bookmark'
+          name: 'Remove from saved'
         })
       ).toBeInTheDocument()
     })
@@ -608,7 +608,7 @@ describe('Post', () => {
       )
 
       const menu = await openMenu()
-      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Bookmark' }))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Save post' }))
 
       await waitFor(() =>
         expect(bookmarkStatus).toHaveBeenCalledWith({ statusId: status.id })
@@ -617,7 +617,7 @@ describe('Post', () => {
       // it is not a second, independent copy of the bookmark.
       expect(
         within(await openMenu()).getByRole('menuitem', {
-          name: 'Remove bookmark'
+          name: 'Remove from saved'
         })
       ).toBeInTheDocument()
     })
