@@ -60,6 +60,9 @@ import { ContentWarning } from '@/lib/components/posts/content-warning'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
+import { Input } from '@/lib/components/ui/input'
+import { Label } from '@/lib/components/ui/label'
+import { Textarea } from '@/lib/components/ui/textarea'
 import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import type { GallerySettingsEntity } from '@/lib/services/gallery/galleryEntities'
@@ -358,6 +361,8 @@ export const PostBox: FC<Props> = ({
   const deferredUploadsRef = useRef(new Set<string>())
   const connectionState = useConnectionStatus().state
   const reasonId = useId()
+  const contentWarningId = useId()
+  const messageId = useId()
   const postBoxRef = useRef<HTMLTextAreaElement>(null)
   useAutoResizeTextarea(postBoxRef, text)
   const formRef = useRef<HTMLFormElement>(null)
@@ -2437,29 +2442,41 @@ export const PostBox: FC<Props> = ({
               disabled={draftLocked || isPosting}
             />
             {postExtension.contentWarningVisible ? (
-              <input
-                type="text"
-                className="flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                aria-label="Content warning"
-                name="contentWarning"
-                placeholder="Write your warning here"
-                value={postExtension.contentWarning}
-                readOnly={draftLocked}
-                onChange={(event) => onContentWarningChange(event.target.value)}
-              />
+              <div>
+                <Label htmlFor={contentWarningId} className="sr-only">
+                  Content warning
+                </Label>
+                <Input
+                  id={contentWarningId}
+                  type="text"
+                  name="contentWarning"
+                  placeholder="Write your warning here"
+                  value={postExtension.contentWarning}
+                  readOnly={draftLocked}
+                  onChange={(event) =>
+                    onContentWarningChange(event.target.value)
+                  }
+                />
+              </div>
             ) : null}
 
-            <textarea
-              ref={postBoxRef}
-              className="flex min-h-[72px] max-h-[min(320px,40dvh)] w-full resize-none bg-transparent text-base leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none field-sizing-content overflow-y-auto md:text-sm"
-              rows={2}
-              onKeyDown={onQuickPost}
-              onChange={(e) => onTextChange(e.target.value)}
-              name="message"
-              placeholder="What is on your mind?"
-              value={text}
-              readOnly={draftLocked}
-            />
+            <div>
+              <Label htmlFor={messageId} className="sr-only">
+                Post message
+              </Label>
+              <Textarea
+                id={messageId}
+                ref={postBoxRef}
+                className="min-h-[72px] max-h-[min(320px,40dvh)] resize-none border-0 bg-transparent dark:bg-transparent p-0 leading-relaxed shadow-none overflow-y-auto"
+                rows={2}
+                onKeyDown={onQuickPost}
+                onChange={(e) => onTextChange(e.target.value)}
+                name="message"
+                placeholder="What is on your mind?"
+                value={text}
+                readOnly={draftLocked}
+              />
+            </div>
 
             {composerDraft.saveState !== 'idle' ||
             (showDraftsLink && (drafts?.count ?? 0) > 0) ? (

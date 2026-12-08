@@ -1387,3 +1387,104 @@ describe('PostBox idempotency key', () => {
     expect(mockedSyncPreview).toHaveBeenCalledWith(createdStatus)
   })
 })
+
+describe('PostBox accessibility and shared primitives', () => {
+  const originalResizeObserver = global.ResizeObserver
+
+  beforeEach(() => {
+    resetEditMediaMocks()
+    global.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+  })
+
+  afterEach(() => {
+    global.ResizeObserver = originalResizeObserver
+  })
+
+  it('renders Post message textarea and Content warning input with shared primitives and focus rings', async () => {
+    render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const messageTextarea = screen.getByRole('textbox', {
+      name: 'Post message'
+    })
+    expect(messageTextarea.tagName).toBe('TEXTAREA')
+    expect(messageTextarea).toHaveAttribute('data-slot', 'textarea')
+    expect(messageTextarea).toHaveAttribute('name', 'message')
+    expect(messageTextarea).toHaveClass(
+      'focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]',
+      'forced-colors:focus-visible:outline-2',
+      'forced-colors:focus-visible:[outline-style:solid]',
+      'forced-colors:focus-visible:outline-[CanvasText]'
+    )
+
+    await choosePostOption('Content warning')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+    const cwInput = screen.getByRole('textbox', { name: 'Content warning' })
+    expect(cwInput.tagName).toBe('INPUT')
+    expect(cwInput).toHaveAttribute('data-slot', 'input')
+    expect(cwInput).toHaveAttribute('name', 'contentWarning')
+    expect(cwInput).not.toHaveAttribute('aria-label')
+    expect(cwInput).toHaveClass(
+      'focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]',
+      'forced-colors:focus-visible:outline-2',
+      'forced-colors:focus-visible:[outline-style:solid]',
+      'forced-colors:focus-visible:outline-[CanvasText]'
+    )
+  })
+
+  it('produces zero duplicate DOM ids when two PostBox instances have open polls', async () => {
+    const { container } = render(
+      <>
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+      </>
+    )
+
+    const optionButtons = screen.getAllByRole('button', {
+      name: 'Post options'
+    })
+    for (const button of optionButtons) {
+      fireEvent.keyDown(button, { key: 'ArrowDown' })
+      fireEvent.click(
+        await screen.findByRole('menuitemcheckbox', { name: 'Poll' })
+      )
+      const menu = screen.queryByRole('menu')
+      if (menu) fireEvent.keyDown(menu, { key: 'Escape' })
+    }
+
+    expect(screen.getAllByRole('group', { name: 'Poll' })).toHaveLength(2)
+
+    const ids = Array.from(container.querySelectorAll('[id]')).map(
+      (element) => element.id
+    )
+    expect(ids.length).toBeGreaterThan(0)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})

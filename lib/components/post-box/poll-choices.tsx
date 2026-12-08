@@ -1,11 +1,12 @@
 'use client'
 
 import { BarChart3, Clock, Plus, X } from 'lucide-react'
-import { FC, useEffect, useMemo } from 'react'
+import { FC, useEffect, useId, useMemo } from 'react'
 
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
+import { Label } from '@/lib/components/ui/label'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
 import {
@@ -49,6 +50,10 @@ export const PollChoices: FC<Props> = ({
   onPollTypeChange,
   onRemove
 }) => {
+  const pollId = useId()
+  const durationId = `${pollId}-duration`
+  const multipleId = `${pollId}-multiple`
+
   // The instance's configured poll limits, so the editor can only build a poll
   // the create endpoint will accept (it enforces the same resolved values).
   const {
@@ -89,11 +94,11 @@ export const PollChoices: FC<Props> = ({
   if (!show) return null
 
   return (
-    <div className="mt-3 rounded-lg border bg-background p-3">
-      <div className="mb-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          <BarChart3 className="size-3" /> Poll
-        </div>
+    <fieldset className="mt-3 min-w-0 rounded-lg border bg-background p-3">
+      <legend className="float-left mb-2.5 flex h-8 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <BarChart3 className="size-3" aria-hidden="true" /> Poll
+      </legend>
+      <div className="mb-2.5 flex justify-end">
         <Button
           type="button"
           variant="ghost"
@@ -106,36 +111,43 @@ export const PollChoices: FC<Props> = ({
         </Button>
       </div>
 
-      <div className="flex flex-col gap-2">
-        {choices.map((choice, index) => (
-          <div key={choice.key} className="flex flex-row items-center gap-2">
-            <span className="w-5 text-center font-mono text-xs tabular-nums text-muted-foreground">
-              {index + 1}
-            </span>
-            <Input
-              type="text"
-              name="poll[]"
-              placeholder={`Choice ${index + 1}`}
-              maxLength={maxPollOptionCharacters}
-              defaultValue={choice.text}
-              readOnly={disabled}
-              onChange={(e) => {
-                choice.text = e.currentTarget.value
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={disabled || choices.length <= MIN_CHOICES}
-              aria-label={`Remove choice ${index + 1}`}
-              className="text-muted-foreground hover:text-destructive-text"
-              onClick={() => onRemoveChoice(index)}
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-        ))}
+      <div className="clear-both flex flex-col gap-2">
+        {choices.map((choice, index) => {
+          const choiceId = `${pollId}-choice-${choice.key}`
+          return (
+            <div key={choice.key} className="flex flex-row items-center gap-2">
+              <Label
+                htmlFor={choiceId}
+                className="w-5 shrink-0 justify-center gap-0 font-mono text-xs font-normal tabular-nums text-muted-foreground"
+              >
+                <span className="sr-only">Choice</span> {index + 1}
+              </Label>
+              <Input
+                id={choiceId}
+                type="text"
+                name="poll[]"
+                placeholder={`Choice ${index + 1}`}
+                maxLength={maxPollOptionCharacters}
+                defaultValue={choice.text}
+                readOnly={disabled}
+                onChange={(e) => {
+                  choice.text = e.currentTarget.value
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={disabled || choices.length <= MIN_CHOICES}
+                aria-label={`Remove choice ${index + 1}`}
+                className="text-muted-foreground hover:text-destructive-text"
+                onClick={() => onRemoveChoice(index)}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          )
+        })}
       </div>
 
       {choices.length < maxPollOptions ? (
@@ -153,13 +165,13 @@ export const PollChoices: FC<Props> = ({
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3">
         <label
-          htmlFor="poll-duration"
+          htmlFor={durationId}
           className="inline-flex items-center gap-2 text-xs text-muted-foreground"
         >
           <Clock className="size-3.5" />
           <span>Ends in</span>
           <Select
-            id="poll-duration"
+            id={durationId}
             value={durationInSeconds}
             disabled={disabled}
             onChange={(e) =>
@@ -177,18 +189,18 @@ export const PollChoices: FC<Props> = ({
 
         <div className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <Switch
-            id="poll-multiple"
+            id={multipleId}
             checked={pollType === 'anyOf'}
             disabled={disabled}
             onCheckedChange={(checked) =>
               onPollTypeChange(checked ? 'anyOf' : 'oneOf')
             }
           />
-          <label htmlFor="poll-multiple" className="cursor-pointer">
+          <label htmlFor={multipleId} className="cursor-pointer">
             Allow multiple choices
           </label>
         </div>
       </div>
-    </div>
+    </fieldset>
   )
 }
