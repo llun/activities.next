@@ -98,7 +98,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +1 KiB gzip and raw for the post moderation fields on attachments, the
   // shared moderation helper and the content warning covering standalone
   // media (measured 519.6 / 1593.4 KiB).
-  '/[actor]': { gzipBytes: kib(520), rawBytes: kib(1594) },
+  // Raw +1 KiB: the longer Mastodon 5 labels in post actions and menus
+  // (Save post, Remove from saved, Save to folder; measured 1594.0 KiB raw,
+  // 18 B over).
+  '/[actor]': { gzipBytes: kib(520), rawBytes: kib(1595) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send

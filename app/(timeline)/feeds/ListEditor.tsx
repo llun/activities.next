@@ -474,7 +474,7 @@ export const ListEditor: FC<ListEditorProps> = ({
           </div>
 
           {members.length > 0 ? (
-            <FramedList aria-label="Members of this list">
+            <FramedList aria-label="Members of this feed">
               {members.map((member) => {
                 const isSelf = member.id === currentAccount?.id
                 return (

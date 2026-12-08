@@ -15,4 +15,8 @@ describe('movedPagePath', () => {
       })
     ).toBe('/saved?folder=f1&folder=f2&max_id=9')
   })
+
+  it('encodes values', () => {
+    expect(movedPagePath('/saved', { q: 'a b&c' })).toBe('/saved?q=a+b%26c')
+  })
 })
