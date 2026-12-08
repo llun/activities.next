@@ -1,5 +1,3 @@
-import 'server-only'
-
 import type { Status } from '@/lib/types/domain/status'
 import type { Tag } from '@/lib/types/domain/tag'
 import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'

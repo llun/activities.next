@@ -5,7 +5,6 @@ import {
   TokenizerAndRendererExtension,
   TokenizerObject
 } from 'marked'
-import 'server-only'
 
 export type MentionMatchGroup = { username: string; domain: string | null }
 

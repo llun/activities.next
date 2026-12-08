@@ -511,7 +511,7 @@ export const createNoteWithResult = async (
     type: StatusType.enum.Note,
     text,
     sanitizedHtml: processStatusTextContent(
-      getConfig().host,
+      getConfig()?.host ?? actor?.domain ?? '',
       text,
       [],
       isLocalActor
@@ -785,7 +785,7 @@ export const createPollWithResult = async (
     type: StatusType.enum.Poll,
     text,
     sanitizedHtml: processStatusTextContent(
-      getConfig().host,
+      getConfig()?.host ?? actor?.domain ?? '',
       text,
       [],
       isLocalActor

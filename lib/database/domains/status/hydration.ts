@@ -1166,7 +1166,7 @@ export const hydrateStatusRow = async (
       ? storedBlueskyLabels(data.blueskyLabels)
       : undefined
   const isLocalActor = isLocalAccountActor(actor)
-  const host = getConfig().host
+  const host = getConfig()?.host ?? actor?.domain ?? ''
   const sanitizedHtml = processStatusTextContent(
     host,
     content.text,
