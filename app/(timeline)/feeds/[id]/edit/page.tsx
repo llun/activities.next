@@ -1,7 +1,7 @@
 import { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 
-import { ListEditor, ListMember } from '@/app/(timeline)/lists/ListEditor'
+import { ListEditor, ListMember } from '@/app/(timeline)/feeds/ListEditor'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'

@@ -80,7 +80,7 @@ describe('ListEditor', () => {
         exclusive: false
       })
     )
-    expect(mockPush).toHaveBeenCalledWith('/lists/new-list/edit')
+    expect(mockPush).toHaveBeenCalledWith('/feeds/new-list/edit')
   })
 
   it('shows an inline error and re-enables save when create rejects', async () => {
@@ -432,7 +432,7 @@ describe('ListEditor', () => {
         exclusive: true
       })
     )
-    expect(mockPush).toHaveBeenCalledWith('/lists/list-1')
+    expect(mockPush).toHaveBeenCalledWith('/feeds/list-1')
   })
 
   it('saves the new name, reply policy and visibility setting of an existing list', async () => {
@@ -457,7 +457,7 @@ describe('ListEditor', () => {
         exclusive: false
       })
     )
-    expect(mockPush).toHaveBeenCalledWith('/lists/list-1')
+    expect(mockPush).toHaveBeenCalledWith('/feeds/list-1')
   })
 
   it('shows the save error in the footer and lets the owner try again', async () => {
@@ -473,7 +473,7 @@ describe('ListEditor', () => {
     expect(mockPush).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/lists/list-1'))
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/feeds/list-1'))
   })
 
   it('leads Cancel back to the list being edited, or to the lists when creating', () => {
@@ -482,14 +482,14 @@ describe('ListEditor', () => {
     )
     expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
       'href',
-      '/lists/list-1'
+      '/feeds/list-1'
     )
     unmount()
 
     render(<ListEditor mode="create" />)
     expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
       'href',
-      '/lists'
+      '/feeds'
     )
   })
 
@@ -551,7 +551,7 @@ describe('ListEditor', () => {
         expect.stringContaining('Delete “Running club”?')
       )
       await waitFor(() => expect(deleteList).toHaveBeenCalledWith('list-1'))
-      expect(mockPush).toHaveBeenCalledWith('/lists')
+      expect(mockPush).toHaveBeenCalledWith('/feeds')
     })
 
     it('does nothing when the owner declines', () => {

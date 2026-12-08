@@ -40,7 +40,7 @@ const listMemberSummary = (list: ListSummary) => {
 
 const NewListButton = () => (
   <Button asChild>
-    <Link href="/lists/new">
+    <Link href="/feeds/new">
       <ListPlus className="size-4" />
       New custom feed
     </Link>
@@ -74,7 +74,7 @@ export const ListsIndex: FC<ListsIndexProps> = ({ lists }) => {
         <Section icon={ListIcon} title="Your feeds">
           <FramedList aria-label="Custom feeds">
             {lists.map((list) => (
-              <FramedListItem key={list.id} href={`/lists/${list.id}`}>
+              <FramedListItem key={list.id} href={`/feeds/${list.id}`}>
                 <span className="flex items-center gap-4">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                     <ListIcon className="size-5" />

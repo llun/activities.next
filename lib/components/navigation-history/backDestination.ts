@@ -19,7 +19,7 @@
 // No `'use client'` and no React: server pages build parent-route Backs from
 // the same helpers.
 import { getNavItem } from '@/lib/components/layout/nav-items'
-import { isNavItemId } from '@/lib/services/navigation/navPreferences'
+import { NAV_ITEM_IDS } from '@/lib/services/navigation/navPreferences'
 import type { NavItemId } from '@/lib/services/navigation/navPreferences'
 import { EMOJI_SHORTCODE_REGEX } from '@/lib/utils/text/getEmojiTags'
 
@@ -73,6 +73,12 @@ export const profileName = ({
 
 const sectionBack = (id: NavItemId) => backTo(getNavItem(id).label)
 
+// The navigation item whose page lives at `/<segment>`. Matched by address,
+// not id: saved posts (`bookmarks`) live at `/saved`, liked posts
+// (`favorites`) at `/liked`.
+const sectionAt = (segment: string): NavItemId | undefined =>
+  NAV_ITEM_IDS.find((id) => getNavItem(id).href === `/${segment}`)
+
 const safeDecode = (segment: string) => {
   try {
     return decodeURIComponent(segment)
@@ -95,7 +101,7 @@ export const resolveBackDestination = (
 
   if (!first) return sectionBack('timeline')
 
-  if (first === 'lists') {
+  if (first === 'feeds') {
     return second && second !== 'new'
       ? backTo('custom feed')
       : sectionBack('lists')
@@ -107,9 +113,10 @@ export const resolveBackDestination = (
   if (first === 'account') {
     return backTo('Account & security')
   }
-  // Every other first segment that is a navigation item id (`/notifications`,
+  // Every other first segment that is a navigation item's address (`/notifications`,
   // `/settings`, ...) is that section; the timeline is `/`, handled above.
-  if (isNavItemId(first)) return sectionBack(first)
+  const section = sectionAt(first)
+  if (section) return sectionBack(section)
 
   if (HANDLE_PATTERN.test(first)) {
     if (!second) return profileBack(first)

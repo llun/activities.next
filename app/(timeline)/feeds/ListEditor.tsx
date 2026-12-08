@@ -204,7 +204,7 @@ export const ListEditor: FC<ListEditorProps> = ({
           return
         }
         // Send new members straight to the member editor on the created list.
-        router.push(`/lists/${created.id}/edit`)
+        router.push(`/feeds/${created.id}/edit`)
         router.refresh()
         return
       }
@@ -220,7 +220,7 @@ export const ListEditor: FC<ListEditorProps> = ({
         setSaveError('Could not save your changes. Please try again.')
         return
       }
-      router.push(`/lists/${list.id}`)
+      router.push(`/feeds/${list.id}`)
       router.refresh()
     } catch {
       // createList/updateList throw on a network/abort error rather than
@@ -252,7 +252,7 @@ export const ListEditor: FC<ListEditorProps> = ({
         setDeleteError('Could not delete the feed. Please try again.')
         return
       }
-      router.push('/lists')
+      router.push('/feeds')
       router.refresh()
     } catch {
       setDeleteError('Could not delete the feed. Please try again.')
@@ -271,7 +271,7 @@ export const ListEditor: FC<ListEditorProps> = ({
     repliesPolicy !== (list?.replies_policy ?? 'list') ||
     exclusive !== (list?.exclusive ?? false)
 
-  const cancelHref = mode === 'edit' && list ? `/lists/${list.id}` : '/lists'
+  const cancelHref = mode === 'edit' && list ? `/feeds/${list.id}` : '/feeds'
 
   return (
     <div className="space-y-6">

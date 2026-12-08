@@ -276,7 +276,7 @@ describe('/api/v1/bookmark_folders', () => {
     )
     expect(response.status).toBe(422)
     expect(await response.json()).toEqual({
-      error: `You can have up to ${MAX_BOOKMARK_FOLDERS_PER_ACTOR} bookmark folders`
+      error: `You can have up to ${MAX_BOOKMARK_FOLDERS_PER_ACTOR} saved post folders`
     })
   })
 

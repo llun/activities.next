@@ -87,21 +87,21 @@ const NAV_ITEM_DEFINITIONS: Record<NavItemId, NavItemDefinition> = {
     blurb: 'Posts saved on this device'
   },
   favorites: {
-    href: '/favorites',
+    href: '/liked',
     label: 'Liked posts',
     shortLabel: 'Liked',
     icon: Heart,
     blurb: 'Posts you have liked'
   },
   bookmarks: {
-    href: '/bookmarks',
+    href: '/saved',
     label: 'Saved posts',
     shortLabel: 'Saved',
     icon: Bookmark,
     blurb: 'Posts you have saved'
   },
   lists: {
-    href: '/lists',
+    href: '/feeds',
     label: 'Custom feeds',
     shortLabel: 'Feeds',
     icon: List,

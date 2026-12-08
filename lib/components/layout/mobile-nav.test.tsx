@@ -44,7 +44,7 @@ vi.mock('next/link', () => ({
   )
 }))
 
-const mockPathname = vi.fn(() => '/lists')
+const mockPathname = vi.fn(() => '/feeds')
 vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname(),
   useRouter: () => ({ refresh: vi.fn() })
@@ -80,7 +80,7 @@ const renderMobileNav = (
 
 describe('MobileNav', () => {
   beforeEach(() => {
-    mockPathname.mockReturnValue('/lists')
+    mockPathname.mockReturnValue('/feeds')
   })
 
   it('renders nothing when used outside MobileNavigationProvider', () => {

@@ -44,7 +44,7 @@ describe('ListsIndex', () => {
     ).toBeInTheDocument()
     expect(
       screen.getAllByRole('link', { name: /new custom feed/i })[0]
-    ).toHaveAttribute('href', '/lists/new')
+    ).toHaveAttribute('href', '/feeds/new')
     expect(
       screen.queryByRole('link', { name: /new collection/i })
     ).not.toBeInTheDocument()
@@ -58,7 +58,7 @@ describe('ListsIndex', () => {
       .closest('[data-slot="empty-state"]') as HTMLElement
     expect(
       within(empty).getByRole('link', { name: /new custom feed/i })
-    ).toHaveAttribute('href', '/lists/new')
+    ).toHaveAttribute('href', '/feeds/new')
   })
 
   it('shows the lists as one list of rows', () => {
@@ -92,7 +92,7 @@ describe('ListsIndex', () => {
 
     expect(screen.getByRole('link', { name: /Running club/ })).toHaveAttribute(
       'href',
-      '/lists/a'
+      '/feeds/a'
     )
     expect(screen.getByText('3 members')).toBeInTheDocument()
     expect(screen.getByText('3 members · Hidden from Home')).toBeInTheDocument()

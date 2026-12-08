@@ -13,10 +13,10 @@ import NewListLoading from './new/loading'
 // as shimmer bars, with one polite "Loading" for assistive tech and no other
 // text on screen.
 describe.each([
-  ['lists', ListsLoading, 'Loading lists'],
-  ['lists/[id]', ListTimelineLoading, 'Loading list'],
-  ['lists/new', NewListLoading, 'Loading custom feed editor'],
-  ['lists/[id]/edit', ListEditLoading, 'Loading custom feed editor']
+  ['feeds', ListsLoading, 'Loading custom feeds'],
+  ['feeds/[id]', ListTimelineLoading, 'Loading custom feed'],
+  ['feeds/new', NewListLoading, 'Loading custom feed editor'],
+  ['feeds/[id]/edit', ListEditLoading, 'Loading custom feed editor']
 ])('%s loading', (_route, Loading, label) => {
   it('draws bars inside frames with one polite Loading', () => {
     const { container } = render(<Loading />)

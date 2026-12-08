@@ -321,13 +321,13 @@ describe('ListTimeline', () => {
     expect(screen.getByText('3 members · Replies: list')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /edit/i })).toHaveAttribute(
       'href',
-      '/lists/list-1/edit'
+      '/feeds/list-1/edit'
     )
     // The bar names the section over the list's own heading, and Back returns
     // to the lists index.
     const header = screen.getByTestId('page-header')
     expect(header).toHaveAttribute('data-compact-title', 'Custom feeds')
-    expect(header).toHaveAttribute('data-back-href', '/lists')
+    expect(header).toHaveAttribute('data-back-href', '/feeds')
     expect(header).toHaveAttribute('data-back-name', 'Back to custom feeds')
   })
 
@@ -346,7 +346,7 @@ describe('ListTimeline', () => {
     expect(screen.getByText('No posts yet')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add people' })).toHaveAttribute(
       'href',
-      '/lists/list-1/edit'
+      '/feeds/list-1/edit'
     )
   })
 

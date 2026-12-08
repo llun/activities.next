@@ -47,7 +47,7 @@ The features Activity.next ships today. Most lines link to the documentation tha
 ### Timelines & Notifications
 
 - ✅ **Main timeline** — Home feed with posts from followed accounts ([Architecture](architecture.md#client-component-patterns))
-- ✅ **Liked posts page** — Browse posts you've liked, Mastodon's favourites, named as Mastodon 5 names them (Mastodon 5 also renamed lists to custom feeds and bookmarks to saved posts; the web app uses those names while the API keeps Mastodon's paths) ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
+- ✅ **Liked posts page** — Browse posts you've liked, Mastodon's favourites, named as Mastodon 5 names them (Mastodon 5 also renamed lists to custom feeds and bookmarks to saved posts; the web app uses those names and the addresses `/liked`, `/saved` and `/feeds`, and the old `/favorites`, `/bookmarks` and `/lists` addresses redirect there permanently, while the API keeps Mastodon's paths) ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
 - ✅ **Custom feed timelines** — Per-feed timelines (Mastodon lists) honoring replies policy, exclusive feeds, and block/mute/keyword filtering; you can add yourself to your own list ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
 - ✅ **Notifications** — Like, follow, mention, reblog, follow request, quote, quote-update, and emoji reaction notifications ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
 - ✅ **Notification grouping** — Group similar notifications together ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))

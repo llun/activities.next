@@ -145,7 +145,7 @@ const renderTimeline = (
     window.history.replaceState(
       null,
       '',
-      `/bookmarks?folder=${props.initialFolder}`
+      `/saved?folder=${props.initialFolder}`
     )
   }
   return render(timeline(props))
@@ -180,7 +180,7 @@ describe('BookmarksTimeline folders', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBookmarkFolderStore()
-    window.history.replaceState(null, '', '/bookmarks')
+    window.history.replaceState(null, '', '/saved')
     addressSearch.current = new URLSearchParams()
     // Reset, not only cleared: a test's unused `…Once` answers must not
     // reach the next test.
@@ -274,7 +274,7 @@ describe('BookmarksTimeline folders', () => {
 
   it('replaces the address with a null state and adds no history entry', async () => {
     // The state the router stores on every entry, with its marker.
-    window.history.replaceState({ __NA: true }, '', '/bookmarks#top')
+    window.history.replaceState({ __NA: true }, '', '/saved#top')
     renderTimeline({ folders: FOLDERS })
     const replaceState = vi.spyOn(window.history, 'replaceState')
     const pushState = vi.spyOn(window.history, 'pushState')
@@ -285,7 +285,7 @@ describe('BookmarksTimeline folders', () => {
     // The router takes its address from this write: path and hash are kept.
     expect(
       window.location.pathname + window.location.search + window.location.hash
-    ).toBe('/bookmarks?folder=f-recipes#top')
+    ).toBe('/saved?folder=f-recipes#top')
     // Null, never the stored state: Next takes a state carrying its marker
     // for its own write and leaves the router on the old address.
     expect(replaceState).toHaveBeenCalledTimes(1)
@@ -356,7 +356,7 @@ describe('BookmarksTimeline folders', () => {
       within(dialog).getByRole('button', { name: 'Delete Recipes' })
     )
     expect(dialog).toHaveTextContent(
-      'Bookmarks in this folder stay in All saved posts.'
+      'Saved posts in this folder stay in All saved posts.'
     )
     expect(deleteBookmarkFolder).not.toHaveBeenCalled()
     await act(async () => {
@@ -443,7 +443,7 @@ describe('BookmarksTimeline folders', () => {
   })
 
   it('drops a ?folder= the server could not find', () => {
-    window.history.replaceState(null, '', '/bookmarks?folder=deleted-folder')
+    window.history.replaceState(null, '', '/saved?folder=deleted-folder')
 
     renderTimeline({ folders: FOLDERS })
 
@@ -454,7 +454,7 @@ describe('BookmarksTimeline folders', () => {
   // All saved posts while a folder is open (deleted elsewhere, or picked while
   // the refresh was in flight): the address keeps naming what is on screen.
   it('keeps ?folder= when a refresh answers All saved posts under an open folder', () => {
-    window.history.replaceState(null, '', '/bookmarks?folder=f-recipes')
+    window.history.replaceState(null, '', '/saved?folder=f-recipes')
     const { rerender } = renderTimeline({
       folders: FOLDERS,
       initialFolder: 'f-recipes'
@@ -477,9 +477,7 @@ describe('BookmarksTimeline folders', () => {
     ;(getBookmarks as jest.Mock).mockResolvedValue(firstPage(unfiledStatus))
 
     // A navigation: the server answers All saved posts for the new address.
-    await moveAddress('/bookmarks', () =>
-      rerender(timeline({ folders: FOLDERS }))
-    )
+    await moveAddress('/saved', () => rerender(timeline({ folders: FOLDERS })))
 
     expect(folderSelect()).toHaveTextContent('All saved posts')
     // Read again, as a pick in the select is.
@@ -496,7 +494,7 @@ describe('BookmarksTimeline folders', () => {
     ;(getBookmarks as jest.Mock).mockResolvedValue(firstPage(filedStatus))
 
     // The router shows the page it kept: the server sends nothing new.
-    await moveAddress('/bookmarks?folder=f-recipes', () =>
+    await moveAddress('/saved?folder=f-recipes', () =>
       rerender(timeline(props))
     )
 
@@ -506,7 +504,7 @@ describe('BookmarksTimeline folders', () => {
     expect(await screen.findByText('A filed recipe')).toBeInTheDocument()
     expect(window.location.search).toBe('?folder=f-recipes')
 
-    await moveAddress('/bookmarks?folder=none', () => rerender(timeline(props)))
+    await moveAddress('/saved?folder=none', () => rerender(timeline(props)))
 
     expect(folderSelect()).toHaveTextContent('Unfiled')
     expect(getBookmarks).toHaveBeenCalledTimes(2)
@@ -516,7 +514,7 @@ describe('BookmarksTimeline folders', () => {
 
   it('opens the folder in the address on a page the router kept', async () => {
     // Back from another page: the kept page was rendered for All saved posts.
-    window.history.replaceState(null, '', '/bookmarks?folder=f-recipes')
+    window.history.replaceState(null, '', '/saved?folder=f-recipes')
     addressSearch.current = new URLSearchParams(window.location.search)
     ;(getBookmarks as jest.Mock).mockResolvedValue(firstPage(filedStatus))
 
@@ -536,7 +534,7 @@ describe('BookmarksTimeline folders', () => {
     const props = { folders: FOLDERS, initialFolder: 'f-birding' }
     const { rerender } = renderTimeline(props)
 
-    await moveAddress('/bookmarks?folder=deleted-folder', () =>
+    await moveAddress('/saved?folder=deleted-folder', () =>
       rerender(timeline(props))
     )
 
@@ -550,7 +548,7 @@ describe('BookmarksTimeline folders', () => {
     const props = { folders: FOLDERS }
     const { rerender } = renderTimeline(props)
 
-    await moveAddress('/bookmarks?folder=deleted-folder', () =>
+    await moveAddress('/saved?folder=deleted-folder', () =>
       rerender(timeline(props))
     )
 
@@ -567,7 +565,7 @@ describe('BookmarksTimeline folders', () => {
     await deleteFolderInDialog('Recipes')
     await closeDialog()
 
-    await moveAddress('/bookmarks?folder=none', () => rerender(timeline(props)))
+    await moveAddress('/saved?folder=none', () => rerender(timeline(props)))
 
     // Unfiled would be a view with no folder select to leave it by.
     expect(folderNav()).not.toBeInTheDocument()
@@ -593,9 +591,7 @@ describe('BookmarksTimeline folders', () => {
     await closeDialog()
 
     // The router's kept page still has the list from before the folder.
-    await moveAddress('/bookmarks?folder=f-new', () =>
-      rerender(timeline(props))
-    )
+    await moveAddress('/saved?folder=f-new', () => rerender(timeline(props)))
 
     expect(folderSelect()).toHaveTextContent('Read later')
     expect(getBookmarks).toHaveBeenLastCalledWith({ folderId: 'f-new' })
@@ -615,10 +611,10 @@ describe('BookmarksTimeline folders', () => {
       )
       .mockResolvedValueOnce(firstPage(unfiledStatus))
 
-    await moveAddress('/bookmarks?folder=f-recipes', () =>
+    await moveAddress('/saved?folder=f-recipes', () =>
       rerender(timeline(props))
     )
-    await moveAddress('/bookmarks?folder=none', () => rerender(timeline(props)))
+    await moveAddress('/saved?folder=none', () => rerender(timeline(props)))
     await act(async () => {
       finishRecipes(firstPage(filedStatus))
     })
@@ -632,7 +628,7 @@ describe('BookmarksTimeline folders', () => {
     window.history.replaceState(
       null,
       '',
-      '/bookmarks?folder=f-recipes&folder=f-birding'
+      '/saved?folder=f-recipes&folder=f-birding'
     )
 
     renderTimeline({ folders: FOLDERS, statuses: [unfiledStatus] })
@@ -648,7 +644,7 @@ describe('BookmarksTimeline folders', () => {
     await pickView('Recipes')
 
     // Next takes its address from the pick's write and tells the page.
-    await moveAddress('/bookmarks?folder=f-recipes', () =>
+    await moveAddress('/saved?folder=f-recipes', () =>
       rerender(timeline(props))
     )
 
@@ -744,7 +740,7 @@ describe('BookmarksTimeline folders', () => {
 
   it('goes to All saved posts when the last folder is deleted from Unfiled', async () => {
     ;(deleteBookmarkFolder as jest.Mock).mockResolvedValue(true)
-    window.history.replaceState(null, '', '/bookmarks?folder=none')
+    window.history.replaceState(null, '', '/saved?folder=none')
     renderTimeline({
       folders: [folder('f-recipes', 'Recipes')],
       initialFolder: 'none'

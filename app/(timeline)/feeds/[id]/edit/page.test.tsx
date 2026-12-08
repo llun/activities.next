@@ -22,7 +22,7 @@ vi.mock('@/lib/utils/getActorFromSession', () => ({
   getActorFromSession: (...args: unknown[]) => mockGetActorFromSession(...args)
 }))
 
-vi.mock('@/app/(timeline)/lists/ListEditor', () => ({
+vi.mock('@/app/(timeline)/feeds/ListEditor', () => ({
   ListEditor: () => null
 }))
 

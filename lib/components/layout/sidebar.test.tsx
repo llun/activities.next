@@ -55,7 +55,7 @@ vi.mock('next/link', () => ({
   )
 }))
 
-const mockPathname = vi.fn(() => '/lists')
+const mockPathname = vi.fn(() => '/feeds')
 vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname()
 }))
@@ -116,7 +116,7 @@ describe('Sidebar', () => {
   })
 
   beforeEach(() => {
-    mockPathname.mockReturnValue('/lists')
+    mockPathname.mockReturnValue('/feeds')
   })
 
   it('expands the Lists group into the user lists by default on a lists route', () => {
@@ -125,10 +125,10 @@ describe('Sidebar', () => {
     const nav = screen.getAllByRole('navigation')[0]
     expect(
       within(nav).getByRole('link', { name: 'Running club' })
-    ).toHaveAttribute('href', '/lists/a')
+    ).toHaveAttribute('href', '/feeds/a')
     expect(
       within(nav).getByRole('link', { name: 'Fediverse devs' })
-    ).toHaveAttribute('href', '/lists/b')
+    ).toHaveAttribute('href', '/feeds/b')
   })
 
   // The Lists index row carries a row menu and a chevron beside its link, so
@@ -147,7 +147,7 @@ describe('Sidebar', () => {
   })
 
   it('leaves the Lists row unwashed while one of its lists is current', () => {
-    mockPathname.mockReturnValue('/lists/a')
+    mockPathname.mockReturnValue('/feeds/a')
     renderSidebar(<Sidebar lists={lists} />)
 
     const nav = screen.getAllByRole('navigation')[0]
@@ -182,7 +182,7 @@ describe('Sidebar', () => {
     const nav = screen.getAllByRole('navigation')[0]
     expect(
       within(nav).getByRole('link', { name: 'Custom feeds' })
-    ).toHaveAttribute('href', '/lists')
+    ).toHaveAttribute('href', '/feeds')
     // No collapse control without lists to collapse. The customization ⋯
     // button is still there, so this asks about the chevron specifically.
     expect(
@@ -740,7 +740,7 @@ describe('Sidebar', () => {
     })
 
     it('marks only the open list as the current page, not its section', () => {
-      mockPathname.mockReturnValue('/lists/a')
+      mockPathname.mockReturnValue('/feeds/a')
       renderSidebar(<Sidebar lists={lists} />)
 
       const nav = screen.getAllByRole('navigation')[0]
@@ -802,7 +802,7 @@ describe('Sidebar', () => {
     })
 
     it('shows the current page on the collapsed More row', () => {
-      mockPathname.mockReturnValue('/favorites')
+      mockPathname.mockReturnValue('/liked')
       renderSidebar(<Sidebar lists={[]} />, { hidden: ['favorites'] })
 
       const nav = screen.getAllByRole('navigation')[0]
@@ -813,7 +813,7 @@ describe('Sidebar', () => {
     })
 
     it('marks the current row of the rail flyout as the current page', async () => {
-      mockPathname.mockReturnValue('/favorites')
+      mockPathname.mockReturnValue('/liked')
       renderSidebar(<Sidebar lists={[]} />, { hidden: ['favorites'] })
 
       const rail = screen.getAllByRole('navigation')[1]
@@ -828,7 +828,7 @@ describe('Sidebar', () => {
     })
 
     it('opens the More group on its own for a route inside it', () => {
-      mockPathname.mockReturnValue('/favorites')
+      mockPathname.mockReturnValue('/liked')
       renderSidebar(<Sidebar lists={[]} />, { hidden: ['favorites'] })
 
       // The group opens on its own when the route is inside it.
@@ -839,7 +839,7 @@ describe('Sidebar', () => {
     })
 
     it('toggles the More group open and closed from its button', () => {
-      mockPathname.mockReturnValue('/favorites')
+      mockPathname.mockReturnValue('/liked')
       renderSidebar(<Sidebar lists={[]} />, { hidden: ['favorites'] })
 
       const nav = screen.getAllByRole('navigation')[0]

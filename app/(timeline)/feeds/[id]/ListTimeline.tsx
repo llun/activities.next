@@ -218,11 +218,11 @@ export const ListTimeline: FC<ListTimelineProps> = ({
       <PageHeader
         title={list.title}
         compactTitle="Custom feeds"
-        back={{ href: '/lists', accessibleName: 'Back to custom feeds' }}
+        back={{ href: '/feeds', accessibleName: 'Back to custom feeds' }}
         description={listSubtitle(list, memberCount)}
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link href={`/lists/${list.id}/edit`}>
+            <Link href={`/feeds/${list.id}/edit`}>
               <Pencil className="h-4 w-4" />
               Edit
             </Link>
@@ -260,7 +260,7 @@ export const ListTimeline: FC<ListTimelineProps> = ({
             // waiting on them to post.
             memberCount === 0 ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={`/lists/${list.id}/edit`}>Add people</Link>
+                <Link href={`/feeds/${list.id}/edit`}>Add people</Link>
               </Button>
             ) : undefined
           }

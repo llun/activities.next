@@ -1,77 +1,16 @@
-import { Metadata } from 'next'
-import { redirect } from 'next/navigation'
+import { permanentRedirect } from 'next/navigation'
 
-import { getConfig } from '@/lib/config'
-import { getDatabase } from '@/lib/database'
-import { getServerAuthSession } from '@/lib/services/auth/getSession'
-import { toBookmarkFolderEntity } from '@/lib/services/bookmarks/bookmarkFolders'
-import {
-  ALL_BOOKMARKS,
-  UNFILED_BOOKMARK_FOLDER
-} from '@/lib/services/bookmarks/constants'
-import { getBookmarkedStatusesPage } from '@/lib/services/bookmarks/getBookmarkedStatusesPage'
-import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkView'
-import { getActorProfile } from '@/lib/types/domain/actor'
-import { cleanJson } from '@/lib/utils/cleanJson'
-import { getActorFromSession } from '@/lib/utils/getActorFromSession'
-
-import { BookmarksTimeline } from './BookmarksTimeline'
+import { type PageSearchParams, movedPagePath } from '@/lib/utils/movedPagePath'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = {
-  title: 'Saved posts'
+
+interface PageProps {
+  searchParams: Promise<PageSearchParams>
 }
 
-interface Props {
-  // `?folder=<id|none>`: the folder the page opens on.
-  searchParams: Promise<{ folder?: string | string[] }>
-}
-
-const Page = async ({ searchParams }: Props) => {
-  const { host, mediaStorage } = getConfig()
-  const database = getDatabase()
-  if (!database) {
-    throw new Error('Failed to load database')
-  }
-
-  const session = await getServerAuthSession()
-  const actor = await getActorFromSession(database, session)
-  if (!actor) {
-    return redirect('/auth/signin')
-  }
-
-  const [settings, folders, { folder: folderParam }] = await Promise.all([
-    database.getActorSettings({ actorId: actor.id }),
-    database.getBookmarkFolders({ actorId: actor.id }),
-    searchParams
-  ])
-  const activeFolder = resolveBookmarkView(folderParam, folders)
-  const { statuses, nextMaxBookmarkId } = await getBookmarkedStatusesPage({
-    database,
-    actorId: actor.id,
-    currentActor: actor,
-    limit: 20,
-    folderId:
-      activeFolder === ALL_BOOKMARKS
-        ? undefined
-        : activeFolder === UNFILED_BOOKMARK_FOLDER
-          ? null
-          : activeFolder
-  })
-
-  return (
-    <BookmarksTimeline
-      host={host}
-      statuses={statuses.map((item) => cleanJson(item))}
-      initialNextMaxBookmarkId={nextMaxBookmarkId}
-      folders={folders.map(toBookmarkFolderEntity)}
-      initialFolder={activeFolder}
-      currentTime={Date.now()}
-      currentActor={getActorProfile(actor)}
-      isMediaUploadEnabled={Boolean(mediaStorage)}
-      postLineLimit={settings?.postLineLimit}
-    />
-  )
-}
+// Bookmarks became Saved posts (Mastodon 5's name) at `/saved`. Old links keep
+// working, with their `?folder=`.
+const Page = async ({ searchParams }: PageProps) =>
+  permanentRedirect(movedPagePath('/saved', await searchParams))
 
 export default Page
