@@ -21,6 +21,7 @@ import {
   NotificationFilterTabs,
   type NotificationTab
 } from './components/NotificationFilterTabs'
+import { resolveFailedBlueskyReply } from './failedBlueskyReply'
 import { resolveFollowRequestStatus } from './followRequestStatus'
 
 export const dynamic = 'force-dynamic'
@@ -97,12 +98,18 @@ const Page = async ({ searchParams }: Props) => {
         notification.type === 'follow_request'
           ? await resolveFollowRequestStatus(database, notification, actor.id)
           : undefined
+      const failedBlueskyReply = await resolveFailedBlueskyReply(
+        database,
+        notification,
+        actor.id
+      )
 
       return {
         ...notification,
         account,
         status,
-        followRequestStatus
+        followRequestStatus,
+        failedBlueskyReply
       }
     })
   )

@@ -406,3 +406,6 @@ CREATE TABLE IF NOT EXISTS "pds_oauth_sessions" ("id" varchar(64) primary key, "
 CREATE INDEX "pds_oauth_sessions_did_idx" on "pds_oauth_sessions" ("did");
 CREATE INDEX "pds_oauth_sessions_expires_at_idx" on "pds_oauth_sessions" ("expiresAt");
 CREATE TABLE IF NOT EXISTS "pds_oauth_authorized_clients" ("did" varchar(255) not null references "pds_repos" ("did") on delete cascade, "clientId" text not null, "scope" text not null, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null, constraint "pds_oauth_authorized_clients_pkey" primary key ("did", "clientId"));
+CREATE TABLE IF NOT EXISTS "bluesky_reply_writes" ("statusId" varchar(255) primary key, "actorId" varchar(255) not null, "did" varchar(255) not null, "uri" varchar(512) not null unique, "parentStatusId" varchar(255) not null, "record" text not null, "text" text not null, "state" varchar(16) not null, "attemptId" varchar(64), "cid" varchar(255), "error" text, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE INDEX "bluesky_reply_writes_actor_idx" on "bluesky_reply_writes" ("actorId");
+CREATE INDEX "bluesky_reply_writes_state_updated_idx" on "bluesky_reply_writes" ("state", "updatedAt");
