@@ -3,12 +3,12 @@ import { FC, MouseEvent } from 'react'
 
 import { Media } from '@/lib/components/posts/media'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import {
-  Attachment,
   isFitnessAttachment,
   isVisualAttachment
-} from '@/lib/types/domain/attachment'
-import { Status } from '@/lib/types/domain/status'
+} from '@/lib/types/domain/attachmentHelpers'
+import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import {
   formatFitnessDistance,
@@ -16,11 +16,8 @@ import {
   formatFitnessElevation
 } from '@/lib/utils/fitness'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
-import {
-  getActualStatus,
-  processStatusText
-} from '@/lib/utils/text/processStatusText'
 
 import { useMessageTimeFormat } from './useMessageTimeFormat'
 
@@ -100,7 +97,7 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
   const fitnessFile = actualStatus.fitness
   const hasText = htmlToPlainText(actualStatus.text ?? '').trim().length > 0
   const processedText = hasText
-    ? cleanClassName(processStatusText(host, status), {
+    ? cleanClassName(actualStatus.sanitizedHtml ?? actualStatus.text, {
         host,
         tags: actualStatus.tags
       })

@@ -19,7 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
-import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
+import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 

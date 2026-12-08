@@ -4,13 +4,13 @@ import { vi } from 'vitest'
 
 import { probeNow, resetConnectionForTesting } from '@/lib/client/connection'
 import { checkServerHealth } from '@/lib/client/health'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type {
   Status,
   StatusAnnounce,
-  StatusNote,
-  StatusType
+  StatusNote
 } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 
 export const MockAnnouncementIcon = () => (

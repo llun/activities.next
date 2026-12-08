@@ -9,7 +9,6 @@ import {
   StatusPoll
 } from '@/lib/types/domain/status'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 const changeLabels: Record<StatusEditChange, string> = {
   'text-added': 'Text added',
@@ -187,15 +186,10 @@ export const EditHistoryButton: FC<Props> = ({
                         No text in this version
                       </span>
                     ) : (
-                      cleanClassName(
-                        processStatusTextContent(
-                          host,
-                          edit.text,
-                          status.tags,
-                          status.isLocalActor
-                        ),
-                        { host, tags: status.tags }
-                      )
+                      cleanClassName(edit.sanitizedHtml ?? edit.text, {
+                        host,
+                        tags: status.tags
+                      })
                     )}
                   </div>
                 </li>

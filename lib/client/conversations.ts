@@ -1,4 +1,3 @@
-import { TimelineFormat } from '@/lib/services/timelines/const'
 import type { DirectConversation } from '@/lib/types/database/operations'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
@@ -23,7 +22,7 @@ export const getConversations = async ({
   minId
 }: GetConversationsParams = {}): Promise<GetConversationsResult> => {
   const url = new URL(`${window.origin}/api/v1/conversations`)
-  url.searchParams.set('format', TimelineFormat.enum.activities_next)
+  url.searchParams.set('format', 'activities_next')
   if (limit !== undefined) url.searchParams.set('limit', `${limit}`)
   if (maxId) url.searchParams.set('max_id', maxId)
   if (minId) url.searchParams.set('min_id', minId)
@@ -59,7 +58,7 @@ export const getConversationStatuses = async ({
   const url = new URL(
     `${window.origin}/api/v1/conversations/${conversationId}/statuses`
   )
-  url.searchParams.set('format', TimelineFormat.enum.activities_next)
+  url.searchParams.set('format', 'activities_next')
   if (maxStatusId) url.searchParams.set('max_id', maxStatusId)
   if (minStatusId) url.searchParams.set('min_id', minStatusId)
   if (limit) url.searchParams.set('limit', `${limit}`)

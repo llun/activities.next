@@ -10,7 +10,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
-import { Status, StatusType } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import {
   MastodonVisibility,
   getStatusVisibility

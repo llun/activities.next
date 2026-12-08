@@ -11,8 +11,8 @@ import {
   updateMediaDetails,
   uploadAttachment
 } from '@/lib/client'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { UploadedAttachment } from '@/lib/types/domain/attachment'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { UploadedAttachment } from '@/lib/types/domain/attachment'
 
 import { PostBox } from './post-box'
 

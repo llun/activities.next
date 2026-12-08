@@ -7,17 +7,9 @@ import React from 'react'
 
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
 
 import { QuotedPreview } from './quoted-preview'
 import { ReplyPreview } from './reply-preview'
-
-// Mock the processStatusText utility
-vi.mock('@/lib/utils/text/processStatusText', async () => ({
-  processStatusText: vi.fn((_host: string, status: Status) =>
-    'text' in status ? status.text : ''
-  )
-}))
 
 // Mock the cleanClassName utility
 vi.mock('@/lib/utils/text/cleanClassName', async () => ({
@@ -131,8 +123,6 @@ describe.each([
     })
 
     it('renders "No content preview" when text is empty', () => {
-      vi.mocked(processStatusText).mockReturnValueOnce('')
-
       const status = createMockStatus({ text: '' })
       render(<Preview host="example.com" status={status} />)
 
@@ -187,11 +177,13 @@ describe.each([
   })
 
   describe('text processing', () => {
-    it('passes host and status to processStatusText', () => {
-      const status = createMockStatus()
+    it('renders server-sanitized HTML when present', () => {
+      const status = createMockStatus({
+        sanitizedHtml: '<p>Server sanitized</p>'
+      })
       render(<Preview host="my-server.com" status={status} />)
 
-      expect(processStatusText).toHaveBeenCalledWith('my-server.com', status)
+      expect(screen.getByText('<p>Server sanitized</p>')).toBeInTheDocument()
     })
   })
 

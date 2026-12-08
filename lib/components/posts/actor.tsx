@@ -4,13 +4,13 @@ import { FC } from 'react'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
-import { getMentionDomainFromActorID } from '@/lib/types/domain/actor'
 import type { ActorProfile } from '@/lib/types/domain/actor'
+import { getMentionDomainFromActorID } from '@/lib/types/domain/actorHelpers'
 import { cn } from '@/lib/utils'
 import {
   getActorIdUsername,
   isOpaqueActorUsernameValue
-} from '@/lib/utils/activitypubActor'
+} from '@/lib/utils/activitypubActorId'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 
 interface Props {

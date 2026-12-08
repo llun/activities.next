@@ -16,7 +16,7 @@ import type { CompareFileInfo } from '@/lib/services/fitness-files/compareFiles'
 import { CompareView } from './CompareView'
 
 const mockGetFitnessCompareStreams = vi.fn()
-vi.mock('@/lib/client', () => ({
+vi.mock('@/lib/client/fitnessRoutes', () => ({
   getFitnessCompareStreams: (id: string) => mockGetFitnessCompareStreams(id)
 }))
 

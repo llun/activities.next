@@ -50,6 +50,7 @@ import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
+import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 interface Props {
   params: Promise<{ actor: string }>
@@ -535,8 +536,17 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
               />
             )
           }
-          summary={person.summary}
-          fields={profileFields}
+          summary={sanitizeHtmlWithEmojis(
+            person.summary || '',
+            getActorEmojiTags(person)
+          )}
+          fields={profileFields.map((field) => ({
+            ...field,
+            value: sanitizeHtmlWithEmojis(
+              field.value,
+              getActorEmojiTags(person)
+            )
+          }))}
           tags={getActorEmojiTags(person)}
         >
           {formattedSoftware && (

@@ -1,9 +1,10 @@
 'use client'
 
-import { FC, useMemo } from 'react'
+import { FC, useEffect, useMemo, useState } from 'react'
 
 import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
+import { previewProfileHtml } from '@/lib/client/preview'
 import {
   ActorDisplayName,
   type CustomEmojiTextProps
@@ -17,6 +18,7 @@ import {
   type ProfileTabContent,
   getAvailableProfileTabs
 } from '@/lib/types/domain/profileTabs'
+import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { formatProfileFieldValue } from '@/lib/utils/text/formatProfileFieldValue'
 
 import type { ProfileDraft } from './profileDraft'
@@ -47,16 +49,66 @@ export const ProfilePreview: FC<Props> = ({
   tags,
   tabContent
 }) => {
-  const fields = useMemo(
+  const rawFields = useMemo(
     () =>
       draft.fields
         .filter((field) => field.name.trim() && field.value.trim())
         .map((field) => ({
           name: field.name.trim(),
-          value: formatProfileFieldValue(field.value)
+          value: field.value
         })),
     [draft.fields]
   )
+  const fallbackFields = useMemo(
+    () =>
+      rawFields.map((field) => ({
+        name: field.name,
+        value: formatProfileFieldValue(field.value)
+      })),
+    [rawFields]
+  )
+  const fallbackSummary = useMemo(
+    () => (draft.summary ? escapeHtml(draft.summary) : ''),
+    [draft.summary]
+  )
+
+  const [serverPreview, setServerPreview] = useState<{
+    summaryHtml: string
+    fields: Array<{ name: string; value: string }>
+  } | null>(null)
+
+  useEffect(() => {
+    if (!draft.summary && rawFields.length === 0) {
+      setServerPreview(null)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      previewProfileHtml(
+        {
+          summary: draft.summary,
+          fields: rawFields
+        },
+        controller.signal
+      )
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setServerPreview(result)
+          }
+        })
+        .catch(() => {
+          // Keep safe escaped fallback on network/abort errors
+        })
+    }, 80)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [draft.summary, rawFields])
+
+  const fields = serverPreview?.fields ?? fallbackFields
+  const summaryHtml = serverPreview?.summaryHtml ?? fallbackSummary
   const displayName = draft.name.trim() || username
   const tabs = getAvailableProfileTabs({
     tabVisibility: {
@@ -102,7 +154,7 @@ export const ProfilePreview: FC<Props> = ({
           nameAs="p"
           name={<ActorDisplayName name={displayName} tags={tags} />}
           handle={<span className="block truncate">{handle}</span>}
-          summary={draft.summary}
+          summary={summaryHtml}
           fields={fields}
           tags={tags}
         />

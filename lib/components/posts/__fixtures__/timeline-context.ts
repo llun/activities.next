@@ -1,11 +1,11 @@
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type {
   Status,
   StatusAnnounce,
   StatusNote,
-  StatusPoll,
-  StatusType
+  StatusPoll
 } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import { Status as MastodonStatus } from '@/lib/types/mastodon/status'
 

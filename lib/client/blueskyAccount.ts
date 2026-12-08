@@ -1,5 +1,3 @@
-import { z } from 'zod'
-
 import { throwApiError } from '@/lib/client/http'
 import type {
   BlueskyAccountState,
@@ -7,8 +5,9 @@ import type {
 } from '@/lib/utils/blueskyAccount'
 import {
   type BlueskyLabelPrefs,
-  BlueskyLabelPrefsSchema
+  isBlueskyLabelPrefs
 } from '@/lib/utils/blueskyLabels'
+import { isRecord } from '@/lib/utils/typeGuards'
 
 const send = async <T>(
   path: string,
@@ -40,17 +39,19 @@ export const getBlueskyAccount =
     return response.json()
   }
 
-const BlueskyLabelPreferencesAnswerSchema = z.object({
-  prefs: BlueskyLabelPrefsSchema,
-  fallback: z.boolean(),
-  actorId: z.string()
-})
-
 export type BlueskyLabelPreferencesAnswer = {
   prefs: BlueskyLabelPrefs
   fallback: boolean
   actorId: string
 }
+
+const isBlueskyLabelPreferencesAnswer = (
+  value: unknown
+): value is BlueskyLabelPreferencesAnswer =>
+  isRecord(value) &&
+  isBlueskyLabelPrefs(value.prefs) &&
+  typeof value.fallback === 'boolean' &&
+  typeof value.actorId === 'string'
 
 /** The viewer's Bluesky label preferences, or null on any failure. */
 export const getBlueskyLabelPreferences =
@@ -62,10 +63,17 @@ export const getBlueskyLabelPreferences =
         cache: 'no-store'
       })
       if (!response.ok) return null
-      const parsed = BlueskyLabelPreferencesAnswerSchema.safeParse(
-        await response.json()
-      )
-      return parsed.success ? parsed.data : null
+      const data: unknown = await response.json()
+      if (!isBlueskyLabelPreferencesAnswer(data)) return null
+      return {
+        prefs: {
+          adultContentEnabled: data.prefs.adultContentEnabled,
+          global: { ...data.prefs.global },
+          moderation: { ...data.prefs.moderation }
+        },
+        fallback: data.fallback,
+        actorId: data.actorId
+      }
     } catch {
       return null
     }

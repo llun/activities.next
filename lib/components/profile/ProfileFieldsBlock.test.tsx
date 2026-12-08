@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { hydrateServerHtml } from '@/lib/testing/hydrateServerHtml'
+import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 import { sanitizeText } from '@/lib/utils/text/sanitizeText'
 
 import { ProfileFieldsBlock } from './ProfileFieldsBlock'
@@ -130,10 +131,15 @@ describe('ProfileFieldsBlock', () => {
     )
   })
 
-  it('strips scripts from a remote value', () => {
+  it('strips scripts from a remote value sanitized on the server', () => {
     render(
       <ProfileFieldsBlock
-        fields={[{ name: 'Bad', value: 'ok<script>window.x=1</script>' }]}
+        fields={[
+          {
+            name: 'Bad',
+            value: sanitizeHtmlWithEmojis('ok<script>window.x=1</script>')
+          }
+        ]}
       />
     )
     expect(screen.getByRole('listitem')).toHaveTextContent(/ok/)
@@ -141,16 +147,22 @@ describe('ProfileFieldsBlock', () => {
   })
 
   it('shows a custom emoji in the label and the value', () => {
+    const tags = [
+      {
+        type: 'emoji' as const,
+        name: ':blobcat:',
+        value: 'https://example.com/blobcat.png'
+      }
+    ]
     render(
       <ProfileFieldsBlock
-        fields={[{ name: ':blobcat: Cat', value: 'likes :blobcat:' }]}
-        tags={[
+        fields={[
           {
-            type: 'emoji',
-            name: ':blobcat:',
-            value: 'https://example.com/blobcat.png'
+            name: ':blobcat: Cat',
+            value: sanitizeHtmlWithEmojis('likes :blobcat:', tags)
           }
         ]}
+        tags={tags}
       />
     )
 

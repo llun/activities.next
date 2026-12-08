@@ -16,8 +16,10 @@ import {
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
-import { Attachment, isVisualAttachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import { isVisualAttachment } from '@/lib/types/domain/attachmentHelpers'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 
 const compactNumberFormatter = new Intl.NumberFormat('en', {

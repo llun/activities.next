@@ -396,7 +396,11 @@ describe('NotificationItem', () => {
       createdAt: currentTime,
       updatedAt: currentTime,
       account: accountWithAvatar,
-      status
+      status: {
+        ...status,
+        sanitizedHtml:
+          '<p>Morning Ride<br />20.6 km in 53:09 <a href="https://www.strava.com/activities/123" target="_blank" rel="noopener noreferrer">https://www.strava.com/activities/123</a></p>'
+      }
     })
 
     expect(

@@ -3,7 +3,10 @@
 import { Minus, Plus } from 'lucide-react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { FitnessRouteSample, FitnessRouteSegment } from '@/lib/client'
+import type {
+  FitnessRouteSample,
+  FitnessRouteSegment
+} from '@/lib/client/fitnessRoutes'
 import { AppleMapsChip } from '@/lib/components/fitness/AppleMapsChip'
 import {
   ROUTE_PRIVACY_HINT_TAP_TIMEOUT_MS,

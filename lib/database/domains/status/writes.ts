@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
 
+import { getConfig } from '@/lib/config'
 import { getActorFromId } from '@/lib/database/domains/actor/lookups'
 import { getIdempotencyKey } from '@/lib/database/domains/idempotency/queries'
 import {
@@ -44,6 +45,7 @@ import {
   getVisibility
 } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 // The status creates: notes, polls and boosts. Each writes the status row,
 // its counters and its recipients (and a poll its choices) in one transaction,
@@ -499,6 +501,7 @@ export const createNoteWithResult = async (
   await indexStatusSearchDocument(db, { status: searchStatus })
 
   const actor = await getActorFromId(db, { id: actorId })
+  const isLocalActor = isLocalAccountActor(actor)
   const status = StatusNote.parse({
     id,
     publicId: statusPublicId,
@@ -507,6 +510,12 @@ export const createNoteWithResult = async (
     actor: actor ? getStatusActorProfile(actor) : null,
     type: StatusType.enum.Note,
     text,
+    sanitizedHtml: processStatusTextContent(
+      getConfig().host,
+      text,
+      [],
+      isLocalActor
+    ),
     summary,
     sensitive,
     language,
@@ -533,7 +542,7 @@ export const createNoteWithResult = async (
     isActorLiked: false,
     isActorBookmarked: false,
     actorAnnounceStatusId: null,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })
@@ -766,6 +775,7 @@ export const createPollWithResult = async (
   await indexStatusSearchDocument(db, { status: searchStatus })
 
   const actor = await getActorFromId(db, { id: actorId })
+  const isLocalActor = isLocalAccountActor(actor)
   const status = StatusPoll.parse({
     id,
     publicId: statusPublicId,
@@ -774,6 +784,12 @@ export const createPollWithResult = async (
     actor: actor ? getStatusActorProfile(actor) : null,
     type: StatusType.enum.Poll,
     text,
+    sanitizedHtml: processStatusTextContent(
+      getConfig().host,
+      text,
+      [],
+      isLocalActor
+    ),
     summary,
     sensitive,
     language,
@@ -803,7 +819,7 @@ export const createPollWithResult = async (
     pollType,
     hideTotals,
     remoteUpdatedAt,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })

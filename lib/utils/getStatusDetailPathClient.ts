@@ -1,7 +1,7 @@
 import { Status } from '@/lib/types/domain/status'
 import { buildStatusDetailPath } from '@/lib/utils/buildStatusDetailPath'
 import { getHashFromStringClient } from '@/lib/utils/getHashFromStringClient'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 // Async twin of getStatusDetailPath that digests with WebCrypto. The branches
 // live in buildStatusDetailPath; the url digest is awaited up front, and only

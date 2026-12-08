@@ -1,4 +1,5 @@
 import sanitizeHtml from 'sanitize-html'
+import 'server-only'
 
 // The microformat and presentation classes fediverse servers put inside status
 // text: the mention wrapper and its anchor, hashtag anchors, the

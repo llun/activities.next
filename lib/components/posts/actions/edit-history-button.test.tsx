@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 import { EditHistoryButton } from './edit-history-button'
 
@@ -35,6 +36,12 @@ const status = (
   edits: [
     {
       text: editText,
+      sanitizedHtml: processStatusTextContent(
+        'llun.test',
+        editText,
+        overrides.tags ?? [],
+        overrides.isLocalActor ?? false
+      ),
       summary: null,
       createdAt: currentTime - 60_000
     }

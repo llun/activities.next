@@ -20,9 +20,10 @@ import {
 } from '@/lib/components/surface/StatStrip'
 import { Button } from '@/lib/components/ui/button'
 import { getGearKindForActivityType } from '@/lib/services/fitness-files/sportTypes'
-import { ActorProfile, getMention } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import { getMention } from '@/lib/types/domain/actorHelpers'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import {
   getFitnessSourceLabel,
@@ -30,7 +31,6 @@ import {
 } from '@/lib/utils/fitness'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
 
 import { ActivityGearMeta } from './ActivityGearMeta'
 import { ActivityReplies } from './ActivityReplies'
@@ -218,7 +218,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   // HTML and the page re-renders on every chart hover.
   const caption = useMemo(
     () =>
-      cleanClassName(processStatusText(host, status), {
+      cleanClassName(status.sanitizedHtml ?? status.text, {
         host,
         tags: status.tags
       }),

@@ -5,16 +5,14 @@ import {
   getQuoteNoteFields
 } from '@/lib/activities/quoteNoteFields'
 import { Note, Question } from '@/lib/types/activitypub'
+import { getDocumentFromAttachment } from '@/lib/types/domain/attachment'
+import { isFitnessAttachment } from '@/lib/types/domain/attachmentHelpers'
+import { Status } from '@/lib/types/domain/status'
 import {
-  getDocumentFromAttachment,
-  isFitnessAttachment
-} from '@/lib/types/domain/attachment'
-import {
-  Status,
   StatusType,
   getOriginalStatus,
   hasStatusBeenEdited
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { getEmojiFromTag, getMentionFromTag } from '@/lib/types/domain/tag'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 

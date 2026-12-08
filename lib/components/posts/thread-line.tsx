@@ -4,9 +4,9 @@ import {
   getActorDisplayName,
   getActorIdMention
 } from '@/lib/components/posts/actor'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 // The rail runs down the 40px avatar column. 19px centres its 2px line in that
 // column; the dot is 10px wide, so 15px centres it too. A label line is 24px

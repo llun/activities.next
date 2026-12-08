@@ -1,3 +1,4 @@
+import { getConfig } from '@/lib/config'
 import {
   getActorFromId,
   getActorsFromIds
@@ -87,6 +88,7 @@ import type { Tag } from '@/lib/types/domain/tag'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 // Status hydration: a `statuses` row read into the domain Status, with its
 // recipients, author, attachments, tags, counters, edits, poll, fitness file,
@@ -1163,6 +1165,14 @@ export const hydrateStatusRow = async (
     data.network === 'bluesky'
       ? storedBlueskyLabels(data.blueskyLabels)
       : undefined
+  const isLocalActor = isLocalAccountActor(actor)
+  const host = getConfig().host
+  const sanitizedHtml = processStatusTextContent(
+    host,
+    content.text,
+    tags,
+    isLocalActor
+  )
   const base = {
     id: data.id,
     publicId: data.publicId ?? null,
@@ -1173,6 +1183,7 @@ export const hydrateStatusRow = async (
     actor: actor ? getStatusActorProfile(actor) : null,
     type: data.type,
     text: content.text,
+    sanitizedHtml,
     summary: content.summary,
     sensitive: content.sensitive ?? false,
     language: content.language ?? null,
@@ -1224,7 +1235,7 @@ export const hydrateStatusRow = async (
       ? { bookmarkFolderId: actorBookmark.folderId }
       : {}),
     actorAnnounceStatusId,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     // Set only on a Bluesky post (absent otherwise, like the other optional
     // fields); `statuses.network` is NULL for ActivityPub.
     ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),
@@ -1338,6 +1349,10 @@ export const hydrateStatusRow = async (
 
     edits: edits.map((item, index) => ({
       text: item.text,
+      sanitizedHtml:
+        item.available.text && item.text.trim().length > 0
+          ? processStatusTextContent(host, item.text, tags, isLocalActor)
+          : '',
       textAvailable: item.available.text,
       summary: item.summary,
       createdAt: item.createdAt,

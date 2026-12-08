@@ -17,13 +17,14 @@ import {
 
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { Button } from '@/lib/components/ui/button'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import {
-  Attachment,
   BLUESKY_VIDEO_MEDIA_TYPE,
   isAudibleAttachment,
   isVisualAttachment
-} from '@/lib/types/domain/attachment'
-import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
+} from '@/lib/types/domain/attachmentHelpers'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 
 import { BlurhashCanvas } from './BlurhashCanvas'

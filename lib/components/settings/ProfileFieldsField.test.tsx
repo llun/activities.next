@@ -2,11 +2,24 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 import { ComponentProps } from 'react'
+
+import { previewProfileHtml } from '@/lib/client/preview'
 
 import { PROFILE_FIELD_ERROR, ProfileFieldsField } from './ProfileFieldsField'
 import { PROFILE_FIELDS_FIRST_CONTROL_ID } from './profileFieldsFieldIds'
+
+vi.mock('@/lib/client/preview', () => ({
+  previewProfileHtml: vi.fn().mockRejectedValue(new Error('not mocked'))
+}))
 
 const PROFILE_URL = 'https://llun.test/@anna'
 
@@ -723,7 +736,17 @@ describe('ProfileFieldsField', () => {
       expect(preview().querySelector('b, img')).toBeNull()
     })
 
-    it('shows a custom emoji shortcode as an image when tags are given', () => {
+    it('shows a custom emoji shortcode as an image when tags are given', async () => {
+      vi.mocked(previewProfileHtml).mockResolvedValueOnce({
+        summaryHtml: '',
+        fields: [
+          {
+            name: 'Mood',
+            value:
+              'happy <img class="emoji" src="https://example.com/blobcat.png" alt=":blobcat:" />'
+          }
+        ]
+      })
       renderField([{ name: 'Mood', value: 'happy :blobcat:' }], undefined, [
         {
           type: 'emoji',
@@ -732,10 +755,12 @@ describe('ProfileFieldsField', () => {
         }
       ])
 
-      expect(within(preview()).getByAltText(':blobcat:')).toHaveAttribute(
-        'src',
-        'https://example.com/blobcat.png'
-      )
+      await waitFor(() => {
+        expect(within(preview()).getByAltText(':blobcat:')).toHaveAttribute(
+          'src',
+          'https://example.com/blobcat.png'
+        )
+      })
     })
 
     it('marks only a saved verified value as verified', () => {

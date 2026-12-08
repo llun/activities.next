@@ -4,7 +4,7 @@ import { Play } from 'lucide-react'
 import { FC, MouseEvent, useEffect, useRef, useState } from 'react'
 
 import { safeExternalHref } from '@/lib/components/trends/safeHref'
-import { StatusLinkPreview } from '@/lib/types/domain/status'
+import type { StatusLinkPreview } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import {
   YouTubeVideo,

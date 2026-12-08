@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 
 // jsdom has no ResizeObserver. useMediaStripScroll already no-ops when it is
 // undefined, but the strip still calls `measure()` eagerly on mount, so a

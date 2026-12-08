@@ -23,13 +23,9 @@ import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 import { ListEntity } from '@/lib/types/mastodon/list'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'

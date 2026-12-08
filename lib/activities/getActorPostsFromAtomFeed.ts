@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser'
 
 import { getNote } from '@/lib/activities'
 import { isFederatedUrlForActor } from '@/lib/activities/getActorCollections'
+import { getConfig } from '@/lib/config'
 import { isFederatedRedirect } from '@/lib/services/federation/federatedRedirect'
 import { detectLanguageFromHtml } from '@/lib/services/language-detection'
 import { isPublicOrUnlisted } from '@/lib/services/statusAccess'
@@ -17,6 +18,7 @@ import {
 import { logger } from '@/lib/utils/logger'
 import { mapWithConcurrency } from '@/lib/utils/mapWithConcurrency'
 import { request } from '@/lib/utils/request'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
 
@@ -53,6 +55,12 @@ const getStatusFromNote = async (note: Note): Promise<Status | null> => {
     const status = fromNote(note)
     status.detectedLanguage =
       (await detectLanguageFromHtml(status.text))?.language ?? null
+    status.sanitizedHtml = processStatusTextContent(
+      getConfig().host,
+      status.text,
+      status.tags,
+      status.isLocalActor
+    )
     return status
   } catch (error) {
     logger.error({

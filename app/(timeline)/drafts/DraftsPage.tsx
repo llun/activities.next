@@ -5,7 +5,7 @@ import { FC } from 'react'
 
 import { DraftsList } from '@/lib/components/drafts/DraftsList'
 import { PageHeader } from '@/lib/components/page-header'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 interface Props {
   host: string

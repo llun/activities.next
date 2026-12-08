@@ -6,7 +6,7 @@ import { usePostModerationContext } from '@/lib/components/preferences/PostModer
 import { moderationFor } from '@/lib/components/preferences/useAttachmentModeration'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import type { PostModeration } from '@/lib/utils/postModeration'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 /** What the current viewer sees of a post (its covers, or that it is hidden). */
 export const usePostModeration = (

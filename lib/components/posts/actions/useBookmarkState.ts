@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { bookmarkStatus, undoBookmarkStatus } from '@/lib/client'
 import { useDismissingError } from '@/lib/components/posts/actions/actionButtonShared'
-import { StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 
 export interface BookmarkState {
   isBookmarked: boolean

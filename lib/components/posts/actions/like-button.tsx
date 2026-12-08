@@ -11,8 +11,8 @@ import {
   useDismissingError,
   useIsOffline
 } from '@/lib/components/posts/actions/actionButtonShared'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 
 interface LikeButtonProps {

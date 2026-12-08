@@ -16,8 +16,8 @@ import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisibl
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 const MAX_EMPTY_FAVOURITE_CONTINUATIONS = 5

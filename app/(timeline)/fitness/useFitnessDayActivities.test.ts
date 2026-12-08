@@ -3,7 +3,7 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import { getFitnessCalendarDayActivities } from '@/lib/client'
+import { getFitnessCalendarDayActivities } from '@/lib/client/fitnessCalendar'
 import type {
   FitnessDayActivitiesPage,
   FitnessDayActivity
@@ -14,6 +14,10 @@ import {
   DAY_ACTIVITIES_PAGE_SIZE,
   useFitnessDayActivities
 } from './useFitnessDayActivities'
+
+vi.mock('@/lib/client/fitnessCalendar', () => ({
+  getFitnessCalendarDayActivities: vi.fn()
+}))
 
 vi.mock('@/lib/client', () => ({
   getFitnessCalendarDayActivities: vi.fn()

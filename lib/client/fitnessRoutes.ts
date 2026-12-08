@@ -5,6 +5,7 @@ import type { FitnessCompareStreams } from '@/lib/fitness/compareStreams'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { ApiRequestError, parseApiError } from './http'
+import './zodConfig'
 
 export interface FitnessRouteSample {
   lat: number
@@ -146,29 +147,11 @@ export const getFitnessRouteData = async (
   return data
 }
 
-/**
- * Retries every failed/stuck fitness import for the current actor in one call,
- * so the owner doesn't have to retry each post individually.
- */
-export const retryAllFitnessImports = async (): Promise<{
-  retried: number
-  batches: number
-  failedBatches: number
-}> => {
-  const response = await fetch('/api/v1/fitness/retry-failed', {
-    method: 'POST'
-  })
-
-  if (!response.ok) {
-    const errorDetails = await parseApiError(
-      response,
-      'Failed to retry fitness imports.'
-    )
-    throw new Error(errorDetails)
-  }
-
-  return response.json()
-}
+export {
+  deleteFitnessFile,
+  deleteUnpostedFitnessFile,
+  retryAllFitnessImports
+} from './fitnessFiles'
 
 const FitnessActivitySummariesSchema = z.array(
   z.object({
@@ -238,37 +221,4 @@ export const getFitnessSummary = async ({
     throw new Error('Fitness summary response is invalid')
   }
   return parsed.data
-}
-
-export const deleteFitnessFile = async (id: string): Promise<void> => {
-  const response = await fetch(`/api/v1/accounts/fitness-files/${id}`, {
-    method: 'DELETE'
-  })
-
-  if (!response.ok) {
-    const errorDetails = await parseApiError(
-      response,
-      'Failed to delete fitness file.'
-    )
-    throw new Error(errorDetails)
-  }
-}
-
-/**
- * Deletes a fitness file only if no post uses it. Resolves false when the
- * server kept it because a post does (422), true once it is gone (a 404
- * included: deleted in another tab). Rejects with the server's message.
- */
-export const deleteUnpostedFitnessFile = async (
-  id: string
-): Promise<boolean> => {
-  const response = await fetch(
-    `/api/v1/accounts/fitness-files/${encodeURIComponent(id)}?if_unposted=true`,
-    { method: 'DELETE' }
-  )
-  if (response.status === 422) return false
-  if (response.ok || response.status === 404) return true
-  throw new Error(
-    await parseApiError(response, 'Failed to delete fitness file.')
-  )
 }

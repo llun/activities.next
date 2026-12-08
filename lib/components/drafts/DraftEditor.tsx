@@ -7,7 +7,7 @@ import type { DraftRecord } from '@/lib/client/drafts'
 import { PostBox } from '@/lib/components/post-box/post-box'
 import { StatusReplyBox } from '@/lib/components/posts/status-reply-box'
 import { Button } from '@/lib/components/ui/button'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 interface Props {
   draft: DraftRecord

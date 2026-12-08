@@ -1,0 +1,120 @@
+import { NextRequest } from 'next/server'
+
+import { getDatabase } from '@/lib/database'
+import { getTestSQLDatabase } from '@/lib/database/testUtils'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { TEST_DOMAIN } from '@/lib/stub/const'
+import { seedDatabase } from '@/lib/stub/database'
+
+import { POST } from './route'
+
+vi.mock('@/lib/services/auth/getSession')
+vi.mock('@/lib/database', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/lib/database')>('@/lib/database')
+  return {
+    ...actual,
+    getDatabase: vi.fn()
+  }
+})
+
+describe('POST /api/v1/preview', () => {
+  const database = getTestSQLDatabase()
+
+  beforeAll(async () => {
+    await database.migrate()
+    await seedDatabase(database)
+    await database.createCustomEmoji({
+      shortcode: 'blobcat',
+      url: `https://${TEST_DOMAIN}/emojis/blobcat.png`,
+      staticUrl: `https://${TEST_DOMAIN}/emojis/blobcat.png`,
+      visibleInPicker: true
+    })
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getDatabase).mockReturnValue(database)
+    vi.mocked(getServerAuthSession).mockResolvedValue({
+      user: {
+        email: 'test1@llun.test'
+      },
+      expires: ''
+    })
+  })
+
+  const makeRequest = (body: unknown) =>
+    new NextRequest(`https://${TEST_DOMAIN}/api/v1/preview`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: `https://${TEST_DOMAIN}`
+      },
+      body: JSON.stringify(body)
+    })
+
+  it('redirects unauthenticated requests to signin', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValueOnce(null)
+    const req = makeRequest({ type: 'status', text: 'hello' })
+
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(307)
+  })
+
+  it('returns 400 on invalid payload', async () => {
+    const req = makeRequest({ type: 'unknown' })
+
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(400)
+  })
+
+  it('renders status markdown, custom emojis, and strips XSS', async () => {
+    const req = makeRequest({
+      type: 'status',
+      text: '**bold** :blobcat: <script>alert(1)</script><img src="x" onerror="alert(2)">'
+    })
+
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as { html: string }
+    expect(data.html).toContain('<strong>bold</strong>')
+    expect(data.html).toContain(
+      `src="https://${TEST_DOMAIN}/emojis/blobcat.png"`
+    )
+    expect(data.html).toContain('alt=":blobcat:"')
+    expect(data.html).not.toContain('<script')
+    expect(data.html).not.toContain('onerror')
+  })
+
+  it('renders profile summary and fields with custom emojis and strips XSS', async () => {
+    const req = makeRequest({
+      type: 'profile',
+      summary: '<p>Hi :blobcat:</p><script>window.pwned=1</script>',
+      fields: [
+        { name: 'Site', value: 'https://example.com' },
+        { name: 'Mood', value: 'happy :blobcat: <script>bad()</script>' }
+      ]
+    })
+
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as {
+      summaryHtml: string
+      fields: Array<{ name: string; value: string }>
+    }
+    expect(data.summaryHtml).toContain(
+      `src="https://${TEST_DOMAIN}/emojis/blobcat.png"`
+    )
+    expect(data.summaryHtml).not.toContain('<script')
+    expect(data.fields).toHaveLength(2)
+    expect(data.fields[0].value).toContain('href="https://example.com"')
+    expect(data.fields[1].value).toContain(
+      `src="https://${TEST_DOMAIN}/emojis/blobcat.png"`
+    )
+    expect(data.fields[1].value).not.toContain('<script')
+  })
+})

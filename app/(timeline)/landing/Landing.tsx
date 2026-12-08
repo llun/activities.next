@@ -1,6 +1,6 @@
 import { FC } from 'react'
 
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 
 import { LandingAuthPanel } from './LandingAuthPanel'
 import { LandingHero } from './LandingHero'

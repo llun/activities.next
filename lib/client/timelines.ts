@@ -1,4 +1,3 @@
-import { TimelineFormat } from '@/lib/services/timelines/const'
 import { Timeline, type TimelineNetwork } from '@/lib/services/timelines/types'
 import type { Status } from '@/lib/types/domain/status'
 import type { TimelineContext } from '@/lib/types/domain/timeline'
@@ -49,7 +48,7 @@ const getTimelinePage = async ({
   network,
   signal
 }: GetTimelineParams): Promise<GetTimelineResult> => {
-  const path = `/api/v1/timelines/${timeline}?format=${TimelineFormat.enum.activities_next}`
+  const path = `/api/v1/timelines/${timeline}?format=activities_next`
   const url = new URL(`${window.origin}${path}`)
   const resolvedMinId = minStatusId || prevMinStatusId
   if (resolvedMinId) {
@@ -165,7 +164,7 @@ const getHashtagTimelinePage = async ({
   maxStatusId,
   signal
 }: GetHashtagTimelineParams): Promise<GetHashtagTimelineResult> => {
-  const path = `/api/v1/tags/${encodeURIComponent(tag)}?format=${TimelineFormat.enum.activities_next}`
+  const path = `/api/v1/tags/${encodeURIComponent(tag)}?format=activities_next`
   const url = new URL(`${window.origin}${path}`)
   if (maxStatusId) {
     url.searchParams.append('max_id', maxStatusId)
@@ -235,7 +234,7 @@ export const getListTimeline = async ({
   const url = new URL(
     `${window.origin}/api/v1/timelines/list/${encodeURIComponent(
       listId
-    )}?format=${TimelineFormat.enum.activities_next}`
+    )}?format=activities_next`
   )
   if (minStatusId) url.searchParams.set('min_id', minStatusId)
   if (maxStatusId) url.searchParams.set('max_id', maxStatusId)

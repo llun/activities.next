@@ -1,9 +1,11 @@
 import type {
   FitnessRouteHeatmapBounds,
-  FitnessRouteHeatmapSegment,
+  FitnessRouteHeatmapSegment
+} from '@/lib/client'
+import type {
   FitnessRouteSample,
   FitnessRouteSegment
-} from '@/lib/client'
+} from '@/lib/client/fitnessRoutes'
 import type { LatLng } from '@/lib/fitness/regions'
 
 // Absolute grid-cell size (degrees) used to cluster route points for the initial

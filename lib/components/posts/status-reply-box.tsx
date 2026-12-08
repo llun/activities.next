@@ -69,14 +69,17 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
 import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment, PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type {
+  Attachment,
+  PostBoxAttachment
+} from '@/lib/types/domain/attachment'
+import type { Status } from '@/lib/types/domain/status'
 import {
-  Status,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import {
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,

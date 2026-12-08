@@ -1,4 +1,4 @@
-import { isRenderableAttachment } from '@/lib/types/domain/attachment'
+import { isRenderableAttachment } from '@/lib/types/domain/attachmentHelpers'
 import type { StatusLinkPreview, StatusNote } from '@/lib/types/domain/status'
 import { isAbortError } from '@/lib/utils/isAbortError'
 

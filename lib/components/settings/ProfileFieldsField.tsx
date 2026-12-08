@@ -3,6 +3,7 @@
 import { Check, ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import { FC, useEffect, useId, useMemo, useRef, useState } from 'react'
 
+import { previewProfileHtml } from '@/lib/client/preview'
 import type { CustomEmojiTextProps } from '@/lib/components/actors/ActorDisplayName'
 import { ProfileFieldsBlock } from '@/lib/components/profile/ProfileFieldsBlock'
 import { chooseProfileFieldIcon } from '@/lib/components/profile/profileFieldIcon'
@@ -20,7 +21,6 @@ import {
   formatProfileFieldValue,
   getProfileFieldHttpsUrl
 } from '@/lib/utils/text/formatProfileFieldValue'
-import { sanitizeText } from '@/lib/utils/text/sanitizeText'
 
 export const PROFILE_FIELD_ERROR =
   'Fill in both the label and the content, or clear both.'
@@ -243,7 +243,7 @@ export const ProfileFieldsField: FC<Props> = ({
         const value = row.value.trim()
         const icon = chooseProfileFieldIcon(
           row.name,
-          sanitizeText(formatProfileFieldValue(row.value))
+          formatProfileFieldValue(row.value)
         ).kind
         // A status only for a content that is still a saved https value, or,
         // with link checks on, a https value a check is running or about to run
@@ -264,18 +264,69 @@ export const ProfileFieldsField: FC<Props> = ({
     [rows, saved, showLinkChecks, pendingValues]
   )
 
-  const previewFields = rows.flatMap((row, index) =>
-    row.name.trim() && row.value.trim()
-      ? [
-          {
-            name: row.name.trim(),
-            value: formatProfileFieldValue(row.value),
-            verifiedAt: rowViews[index].verifiedAt
-              ? new Date(rowViews[index].verifiedAt).toISOString()
-              : null
+  const fallbackPreviewFields = useMemo(
+    () =>
+      rows.flatMap((row, index) =>
+        row.name.trim() && row.value.trim()
+          ? [
+              {
+                name: row.name.trim(),
+                value: formatProfileFieldValue(row.value),
+                rawValue: row.value,
+                verifiedAt: rowViews[index].verifiedAt
+                  ? new Date(rowViews[index].verifiedAt).toISOString()
+                  : null
+              }
+            ]
+          : []
+      ),
+    [rows, rowViews]
+  )
+
+  const [serverPreviewValues, setServerPreviewValues] = useState<
+    string[] | null
+  >(null)
+
+  useEffect(() => {
+    if (!showPreview || fallbackPreviewFields.length === 0) {
+      setServerPreviewValues(null)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      previewProfileHtml(
+        {
+          fields: fallbackPreviewFields.map((field) => ({
+            name: field.name,
+            value: field.rawValue
+          }))
+        },
+        controller.signal
+      )
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setServerPreviewValues(result.fields.map((field) => field.value))
           }
-        ]
-      : []
+        })
+        .catch(() => {
+          // Keep safe formatProfileFieldValue fallback on network/abort errors
+        })
+    }, 80)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [showPreview, fallbackPreviewFields])
+
+  const previewFields = useMemo(
+    () =>
+      fallbackPreviewFields.map((field, index) => ({
+        name: field.name,
+        value: serverPreviewValues?.[index] ?? field.value,
+        verifiedAt: field.verifiedAt
+      })),
+    [fallbackPreviewFields, serverPreviewValues]
   )
 
   const left = PROFILE_FIELD_LIMIT - rows.length

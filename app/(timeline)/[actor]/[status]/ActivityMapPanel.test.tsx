@@ -12,7 +12,10 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { FitnessRouteSample, FitnessRouteSegment } from '@/lib/client'
+import type {
+  FitnessRouteSample,
+  FitnessRouteSegment
+} from '@/lib/client/fitnessRoutes'
 import { ROUTE_PRIVACY_HINT_TAP_TIMEOUT_MS } from '@/lib/components/fitness/RoutePrivacyHint'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { loadMapboxModule } from '@/lib/utils/mapbox'

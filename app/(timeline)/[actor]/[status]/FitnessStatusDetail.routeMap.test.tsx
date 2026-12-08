@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, screen, waitFor } from '@testing-library/react'
 
-import type { FitnessRouteDataResponse } from '@/lib/client'
+import type { FitnessRouteDataResponse } from '@/lib/client/fitnessRoutes'
 import type { StatusNote } from '@/lib/types/domain/status'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
@@ -18,6 +18,10 @@ import {
   routeData,
   routeDataWithHiddenSegments
 } from './FitnessStatusDetail.testUtils'
+
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessRouteData: vi.fn()
+}))
 
 vi.mock('@/lib/client', () => ({
   getFitnessFilesByStatus: vi.fn(),

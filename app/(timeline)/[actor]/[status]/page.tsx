@@ -47,12 +47,12 @@ import {
   THREAD_INITIAL_DESCENDANTS_LIMIT
 } from '@/lib/services/statuses/threadPageLimits'
 import { getActorProfile } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
 import {
-  Status,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { cleanJson } from '@/lib/utils/cleanJson'

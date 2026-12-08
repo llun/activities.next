@@ -19,6 +19,7 @@ import {
   SESSION_EXPIRED_NOTICE
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
+import { previewStatusHtml } from '@/lib/client/preview'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { createDeferred } from '@/lib/testing/deferred'
 import { Status, StatusType } from '@/lib/types/domain/status'
@@ -52,6 +53,10 @@ vi.mock('@/lib/client', () => ({
   updateNote: vi.fn(),
   uploadAttachment: vi.fn(),
   uploadFitnessFile: vi.fn()
+}))
+
+vi.mock('@/lib/client/preview', () => ({
+  previewStatusHtml: vi.fn().mockResolvedValue('')
 }))
 
 vi.mock('@/lib/client/pendingLinkPreviews', async () => {
@@ -259,6 +264,9 @@ describe('PostBox markdown preview', () => {
         category: null
       }
     ])
+    vi.mocked(previewStatusHtml).mockResolvedValueOnce(
+      '<p>hi <img class="emoji" src="https://activities.local/emojis/blobcat.png" alt=":blobcat:" /></p>'
+    )
 
     render(
       <PostBox
@@ -280,6 +288,10 @@ describe('PostBox markdown preview', () => {
       'src',
       'https://activities.local/emojis/blobcat.png'
     )
+    expect(previewStatusHtml).toHaveBeenCalledWith(
+      { text: 'hi :blobcat:', contentWarning: undefined },
+      expect.any(AbortSignal)
+    )
   })
 
   it('renders custom emoji shortcodes in content warning preview', async () => {
@@ -292,6 +304,7 @@ describe('PostBox markdown preview', () => {
         category: null
       }
     ])
+    vi.mocked(previewStatusHtml).mockResolvedValueOnce('<p>hidden secret</p>')
 
     render(
       <PostBox
@@ -316,7 +329,9 @@ describe('PostBox markdown preview', () => {
       'src',
       'https://activities.local/emojis/blobcat.png'
     )
-    expect(screen.getAllByText('hidden secret')).toHaveLength(2)
+    await waitFor(() => {
+      expect(screen.getAllByText('hidden secret')).toHaveLength(2)
+    })
   })
 
   it('shows nothing to preview message when textarea is empty', async () => {

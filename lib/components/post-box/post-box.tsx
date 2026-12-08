@@ -43,6 +43,7 @@ import {
   isPostKeptByServer
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
+import { previewStatusHtml } from '@/lib/client/preview'
 import { getMediaAttachmentCap } from '@/lib/client/share-target/classify'
 import { stageShareFiles } from '@/lib/client/share-target/shareTargetDb'
 import {
@@ -68,21 +69,26 @@ import type {
   MediaStorageSaveFileOutput
 } from '@/lib/services/medias/types'
 import { Duration } from '@/lib/services/statuses/pollDurations'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 import {
-  ActorProfile,
   getMention,
   getMentionFromActorID
-} from '@/lib/types/domain/actor'
-import { Attachment, PostBoxAttachment } from '@/lib/types/domain/attachment'
-import {
+} from '@/lib/types/domain/actorHelpers'
+import type {
+  Attachment,
+  PostBoxAttachment
+} from '@/lib/types/domain/attachment'
+import type {
   EditableStatus,
   QuoteApprovalPolicy,
   Status,
-  StatusNote,
+  StatusNote
+} from '@/lib/types/domain/status'
+import {
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { Tag } from '@/lib/types/domain/tag'
 import type { CustomEmoji } from '@/lib/types/mastodon/customEmoji'
 import { cn } from '@/lib/utils'
@@ -97,7 +103,6 @@ import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getEmojiTags } from '@/lib/utils/text/getEmojiTags'
-import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 import { DraftSaveStatus } from './DraftSaveStatus'
 import {
@@ -327,6 +332,7 @@ export const PostBox: FC<Props> = ({
   const [allowPost, setAllowPost] = useState<boolean>(false)
   const [isPosting, setIsPosting] = useState<boolean>(false)
   const [showPreview, setShowPreview] = useState<boolean>(false)
+  const [previewHtml, setPreviewHtml] = useState<string>('')
   const [text, setText] = useState<string>('')
   const [warningMsg, setWarningMsg] = useState<string | null>(null)
   // A failed submit, shown as an Alert after the composer card.
@@ -386,6 +392,43 @@ export const PostBox: FC<Props> = ({
     createDefaultState
   )
   const postExtensionRef = useRef(postExtension)
+
+  useEffect(() => {
+    if (!showPreview || !text) {
+      setPreviewHtml('')
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      previewStatusHtml(
+        {
+          text,
+          contentWarning: postExtension.contentWarningVisible
+            ? postExtension.contentWarning
+            : undefined
+        },
+        controller.signal
+      )
+        .then((html) => {
+          if (!controller.signal.aborted) {
+            setPreviewHtml(html)
+          }
+        })
+        .catch(() => {
+          // Ignore abort/network errors during live preview typing
+        })
+    }, 80)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [
+    showPreview,
+    text,
+    postExtension.contentWarningVisible,
+    postExtension.contentWarning
+  ])
   // Media ids that belong to the status being edited. They are the status's own
   // media, so abandoning the composer must never delete them.
   const originalMediaIdsRef = useRef<Set<string>>(new Set())
@@ -2492,29 +2535,12 @@ export const PostBox: FC<Props> = ({
                     defaultOpen
                   >
                     <div className="markdown-content max-w-none text-sm">
-                      {cleanClassName(
-                        processStatusTextContent(
-                          host,
-                          text,
-                          buildSyntheticEmojiTags([
-                            text,
-                            postExtension.contentWarning
-                          ]),
-                          true
-                        )
-                      )}
+                      {cleanClassName(previewHtml)}
                     </div>
                   </ContentWarning>
                 ) : text ? (
                   <div className="markdown-content max-w-none text-sm">
-                    {cleanClassName(
-                      processStatusTextContent(
-                        host,
-                        text,
-                        buildSyntheticEmojiTags(text),
-                        true
-                      )
-                    )}
+                    {cleanClassName(previewHtml)}
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">

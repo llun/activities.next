@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { FC, useMemo } from 'react'
 
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 import { FollowListView } from './FollowListView'
 

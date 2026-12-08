@@ -12,8 +12,8 @@ import {
 
 import { reactToStatus, unreactFromStatus } from '@/lib/client'
 import { useDismissingError } from '@/lib/components/posts/actions/actionButtonShared'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 // Counts of 100+ collapse to "99+", matching the announcement reaction chips.

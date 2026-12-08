@@ -1,8 +1,5 @@
-import {
-  Status,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 export interface ThreadNode {
   status: Status

@@ -7,14 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type FitnessRouteDataResponse,
   getFitnessRouteData
-} from '@/lib/client'
+} from '@/lib/client/fitnessRoutes'
 
 import {
   ROUTE_DATA_ERROR_MESSAGE,
   useActivityRouteData
 } from './useActivityRouteData'
 
-vi.mock('@/lib/client', () => ({
+vi.mock('@/lib/client/fitnessRoutes', () => ({
   getFitnessRouteData: vi.fn()
 }))
 

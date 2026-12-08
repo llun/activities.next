@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   type FitnessRouteDataResponse,
   getFitnessRouteData
-} from '@/lib/client'
+} from '@/lib/client/fitnessRoutes'
 
 export const ROUTE_DATA_ERROR_MESSAGE =
   'Could not load route and analysis data for this activity.'

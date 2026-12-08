@@ -41,13 +41,9 @@ import {
 } from '@/lib/services/bookmarks/constants'
 import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkView'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  StatusType
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 import { BookmarkFoldersDialog } from './BookmarkFoldersDialog'

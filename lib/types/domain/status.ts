@@ -14,15 +14,25 @@ import {
 import type { Announce as ActivityPubAnnounce } from '@/lib/types/activitypub/activities'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Attachment } from '@/lib/types/domain/attachment'
+import { BlueskyLabelSchema } from '@/lib/types/domain/blueskyLabelSchema'
 import { PollChoice } from '@/lib/types/domain/pollChoice'
 import { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
+import {
+  getOriginalStatus,
+  hasStatusBeenEdited,
+  isBlueskyStatus
+} from '@/lib/types/domain/statusHelpers'
 import { Tag } from '@/lib/types/domain/tag'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
-import { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { isHttpUrl } from '@/lib/utils/isHttpUrl'
 
-export { StatusFitnessFile }
+export {
+  StatusFitnessFile,
+  getOriginalStatus,
+  hasStatusBeenEdited,
+  isBlueskyStatus
+}
 
 export const StatusType = z.enum(['Note', 'Announce', 'Poll'])
 export type StatusType = z.infer<typeof StatusType>
@@ -45,6 +55,7 @@ export type StatusEditChange = z.infer<typeof StatusEditChange>
 
 export const Edited = z.object({
   text: z.string(),
+  sanitizedHtml: z.string().optional(),
   // Historical snapshots normalize missing or malformed text to an empty
   // string. Keep its availability so the UI can distinguish unknown text
   // from an intentionally blank revision.
@@ -158,6 +169,10 @@ export const StatusNote = StatusBase.extend({
   type: z.literal(StatusType.enum.Note),
   url: z.string(),
   text: z.string(),
+  // Pre-rendered, two-pass sanitized HTML (with Markdown and custom emojis
+  // already applied) computed on the server during hydration so client
+  // components pass it straight into `cleanClassName`.
+  sanitizedHtml: z.string().optional(),
   summary: z.string().nullable().optional(),
   // Explicit "mark media as sensitive" flag. Independent of `summary`: a status
   // can be sensitive without a content warning, and Mastodon also forces
@@ -195,7 +210,7 @@ export const StatusNote = StatusBase.extend({
   // A Bluesky post's labels (lib/utils/blueskyLabels.ts), stored with the
   // shared post and applied per viewer when it renders. Absent on other posts
   // and on Bluesky posts stored before labels were kept.
-  blueskyLabels: BlueskyLabel.array().optional(),
+  blueskyLabels: BlueskyLabelSchema.array().optional(),
   totalLikes: z.number(),
   totalShares: z.number().default(0),
   // Emoji-reaction rollups in first-reaction order, with `me` relative to the
@@ -274,25 +289,6 @@ export type Status = StatusNote | StatusPoll | StatusAnnounce
 export const Status: z.ZodType<Status> = z.lazy(() =>
   z.union([StatusNote, StatusPoll, StatusAnnounce])
 )
-
-export const getOriginalStatus = (status: Status): StatusNote | StatusPoll => {
-  if (status.type === StatusType.enum.Announce) {
-    return getOriginalStatus(status.originalStatus)
-  }
-
-  return status
-}
-
-// A Bluesky post, or a boost of one. Likes, reposts, and replies go through
-// the viewer's linked Bluesky account (never ActivityPub); signed-out viewers
-// see only a hosted account's own posts (`blueskyHosted`, decision 3).
-export const isBlueskyStatus = (status: Status): boolean =>
-  getOriginalStatus(status).network === 'bluesky'
-
-export const hasStatusBeenEdited = (status: Status): boolean => {
-  const originalStatus = getOriginalStatus(status)
-  return originalStatus.edits.length > 0
-}
 
 export const EditableStatus = z.union([StatusNote, StatusPoll])
 export type EditableStatus = z.infer<typeof EditableStatus>

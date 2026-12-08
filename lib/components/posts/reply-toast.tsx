@@ -3,7 +3,7 @@
 import { X } from 'lucide-react'
 import { FC, useEffect } from 'react'
 
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 
 export interface ReplyToastProps {
   status: Status

@@ -31,7 +31,7 @@ import { Media } from '@/lib/components/posts/media'
 import { Button } from '@/lib/components/ui/button'
 import type { MediaPublicDetails } from '@/lib/services/gallery/galleryEntities'
 import { ActorEmojiTag } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
 

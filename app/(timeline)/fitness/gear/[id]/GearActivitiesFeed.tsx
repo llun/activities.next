@@ -14,8 +14,8 @@ import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisibl
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Status } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
 
 const ACTIVITIES_PAGE_SIZE = 20
 

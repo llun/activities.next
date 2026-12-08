@@ -2,6 +2,7 @@ import { getNote } from '@/lib/activities'
 import { confirmActorHandle } from '@/lib/activities/confirmActorHandle'
 import { getActorPerson } from '@/lib/activities/getActorPerson'
 import { BaseNote, BaseNoteSchema } from '@/lib/activities/note'
+import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { recordRemoteActorBestEffort } from '@/lib/services/actors/refreshRemoteActor'
 import {
@@ -19,6 +20,7 @@ import {
 } from '@/lib/utils/activitypub'
 import { getActorProfileFromPerson } from '@/lib/utils/activitypubActor'
 import { logger } from '@/lib/utils/logger'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export const isUrl = (value: string): boolean => {
@@ -199,6 +201,12 @@ export const fetchEphemeralRemoteStatus = async ({
   status.actorId = actor.id
   status.detectedLanguage =
     (await detectLanguageFromHtml(status.text))?.language ?? null
+  status.sanitizedHtml = processStatusTextContent(
+    getConfig().host,
+    status.text,
+    status.tags,
+    status.isLocalActor
+  )
 
   return status
 }

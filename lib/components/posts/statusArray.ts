@@ -1,12 +1,11 @@
-import { Attachment, PlaybackType } from '@/lib/types/domain/attachment'
-import {
+import type { Attachment, PlaybackType } from '@/lib/types/domain/attachment'
+import type {
   Status,
   StatusLinkPreview,
   StatusNote,
-  StatusPoll,
-  StatusType,
-  getOriginalStatus
+  StatusPoll
 } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 export type StatusTarget = string | { id: string }
 

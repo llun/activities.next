@@ -1,6 +1,7 @@
 import { getNote } from '@/lib/activities'
 import { getActorPerson } from '@/lib/activities/getActorPerson'
 import { BaseNote, BaseNoteSchema } from '@/lib/activities/note'
+import { getConfig } from '@/lib/config'
 import { detectLanguageFromHtml } from '@/lib/services/language-detection'
 import { Actor as DomainActor } from '@/lib/types/domain/actor'
 import { StatusNote, fromNote } from '@/lib/types/domain/status'
@@ -12,6 +13,7 @@ import {
 } from '@/lib/utils/activitystream'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 type GetRemoteStatusParams = {
@@ -78,6 +80,12 @@ export const ephemeralStatusFromNote = async ({
   // computed here rather than read from status_detected_languages.
   status.detectedLanguage =
     (await detectLanguageFromHtml(status.text))?.language ?? null
+  status.sanitizedHtml = processStatusTextContent(
+    getConfig().host,
+    status.text,
+    status.tags,
+    status.isLocalActor
+  )
 
   const actorPerson = await getActorPerson({
     actorId: status.actorId,

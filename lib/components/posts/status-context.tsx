@@ -7,7 +7,6 @@ import { FC } from 'react'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import { cn } from '@/lib/utils'
-import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { renderInlineSnippet } from '@/lib/utils/text/renderInlineSnippet'
 
 export interface StatusContextIndicatorProps {
@@ -20,8 +19,7 @@ export interface StatusContextIndicatorProps {
 export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
   parentPreview,
   isReply,
-  className,
-  host
+  className
 }) => {
   const moderation = usePostModeration(
     parentPreview
@@ -47,16 +45,12 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
       parentPreview.spoilerText ||
       (parentPreview.isSensitive ? 'Sensitive content' : null)
     const hasCw = Boolean(cwLabel)
-    const rawSnippet = parentPreview.text || parentPreview.contentHtml || ''
-    const snippetHtml =
-      hasCw || !rawSnippet
-        ? ''
-        : processStatusTextContent(
-            host,
-            rawSnippet,
-            parentPreview.tags ?? [],
-            Boolean(parentPreview.isLocalActor)
-          )
+    const snippetHtml = hasCw
+      ? ''
+      : parentPreview.sanitizedHtml ||
+        parentPreview.contentHtml ||
+        parentPreview.text ||
+        ''
     const snippet = snippetHtml ? renderInlineSnippet(snippetHtml) : null
 
     const content = (

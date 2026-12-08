@@ -1,10 +1,10 @@
 import type { updateNote } from '@/lib/client'
-import {
+import type {
   Attachment,
-  PostBoxAttachment,
-  isFitnessAttachment
+  PostBoxAttachment
 } from '@/lib/types/domain/attachment'
-import { EditableStatus } from '@/lib/types/domain/status'
+import { isFitnessAttachment } from '@/lib/types/domain/attachmentHelpers'
+import type { EditableStatus } from '@/lib/types/domain/status'
 
 export type UpdateNoteResponse = Awaited<ReturnType<typeof updateNote>>
 export type UpdateNoteMediaAttachment =

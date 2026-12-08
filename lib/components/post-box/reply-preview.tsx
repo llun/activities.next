@@ -4,7 +4,7 @@ import { FC } from 'react'
 import { ActorInfo } from '@/lib/components/posts/actor'
 import { ReplyTargetContent } from '@/lib/components/posts/reply-target-content'
 import { Button } from '@/lib/components/ui/button'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 
 interface Props {

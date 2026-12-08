@@ -9,8 +9,9 @@ import {
   searchAccounts
 } from '@/lib/client'
 import type { DirectConversationView } from '@/lib/client'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 
 import { MessagesPage } from './MessagesPage'

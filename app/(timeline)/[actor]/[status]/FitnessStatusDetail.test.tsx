@@ -33,6 +33,10 @@ import {
 } from './FitnessStatusDetail.testUtils'
 import { ROUTE_DATA_ERROR_MESSAGE } from './useActivityRouteData'
 
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessRouteData: vi.fn()
+}))
+
 vi.mock('@/lib/client', () => ({
   getFitnessFilesByStatus: vi.fn(),
   getFitnessGearList: vi.fn(),

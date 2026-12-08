@@ -6,7 +6,7 @@ import { MediaStripEdges } from '@/lib/components/posts/MediaStripEdges'
 import { useMediaStripScroll } from '@/lib/components/posts/useMediaStripScroll'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import type { MediaDetailsEntity } from '@/lib/services/medias/types'
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 
 interface Props {

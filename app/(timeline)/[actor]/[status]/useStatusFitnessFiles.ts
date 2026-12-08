@@ -12,7 +12,7 @@ import {
   type StatusFitnessFileItem,
   getFitnessFilesByStatus
 } from '@/lib/client'
-import { StatusNote } from '@/lib/types/domain/status'
+import type { StatusNote } from '@/lib/types/domain/status'
 import { sortStatusFitnessFiles } from '@/lib/utils/fitness'
 
 export interface StatusFitnessFiles {

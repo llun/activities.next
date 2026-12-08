@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { runWhenIdle } from '@/lib/components/lazy/createPreloadable'
-import {
+import type {
   EditableStatus,
   Status,
   StatusNote,

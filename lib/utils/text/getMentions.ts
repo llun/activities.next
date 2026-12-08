@@ -1,10 +1,10 @@
 import { getWebfingerSelf } from '@/lib/activities/getWebfingerSelf'
 import { Mention } from '@/lib/types/activitypub'
+import { Actor } from '@/lib/types/domain/actor'
 import {
-  Actor,
   getMention,
   getMentionFromActorID
-} from '@/lib/types/domain/actor'
+} from '@/lib/types/domain/actorHelpers'
 import { Status } from '@/lib/types/domain/status'
 import {
   MENTION_GLOBAL_REGEX,

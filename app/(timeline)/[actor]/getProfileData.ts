@@ -51,14 +51,16 @@ import { overlayStoredViewerState } from '@/lib/services/statuses/overlayViewerS
 import { getProfileRepliesTabStatusIds } from '@/lib/services/statuses/repliesTab'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
 import { Actor } from '@/lib/types/activitypub'
-import { Actor as DomainActor } from '@/lib/types/domain/actor'
-import { Attachment, isVisualAttachment } from '@/lib/types/domain/attachment'
+import type { Actor as DomainActor } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import { isVisualAttachment } from '@/lib/types/domain/attachmentHelpers'
 import {
   ProfileTabContent,
   ProfileTabVisibility,
   SHOW_ALL_PROFILE_TABS
 } from '@/lib/types/domain/profileTabs'
-import { Status, StatusType } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
 import { getActorProfileFields } from '@/lib/utils/activitypubActor'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'

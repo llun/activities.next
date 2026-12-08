@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 import { StatusContextIndicator } from './status-context'
 
@@ -127,21 +128,28 @@ describe('StatusContextIndicator', () => {
   })
 
   it('renders custom emojis and formatting for local parent posts', () => {
+    const tags = [
+      {
+        id: 'tag-emoji',
+        statusId: 'parent-1',
+        type: 'emoji' as const,
+        name: 'party',
+        value: 'https://activities.local/custom-emojis/party.png',
+        createdAt: 1710000000000,
+        updatedAt: 1710000000000
+      }
+    ]
     const localParent: TimelineParentPreview = {
       ...mockParentPreview,
       isLocalActor: true,
       text: '**Exciting news** with :party:',
-      tags: [
-        {
-          id: 'tag-emoji',
-          statusId: 'parent-1',
-          type: 'emoji',
-          name: 'party',
-          value: 'https://activities.local/custom-emojis/party.png',
-          createdAt: 1710000000000,
-          updatedAt: 1710000000000
-        }
-      ]
+      sanitizedHtml: processStatusTextContent(
+        'activities.local',
+        '**Exciting news** with :party:',
+        tags,
+        true
+      ),
+      tags
     }
 
     const { container } = render(

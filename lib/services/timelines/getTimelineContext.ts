@@ -1,3 +1,4 @@
+import { getConfig } from '@/lib/config'
 import { filterReadableStatuses } from '@/lib/services/statusRouteAccess'
 import { filterBlockedStatuses } from '@/lib/services/timelines/blockFilter'
 import { filterMutedStatuses } from '@/lib/services/timelines/muteFilter'
@@ -10,6 +11,7 @@ import {
 } from '@/lib/types/domain/timeline'
 import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 interface ParentRef {
   parentId?: string
@@ -257,6 +259,19 @@ export async function getTimelineContext({
     const rawTags = s.tags as Tag[] | undefined
     const tags = hideContent ? [] : Array.isArray(rawTags) ? rawTags : []
     const isLocalActor = Boolean(s.isLocalActor)
+    const rawSnippet = text || contentHtml || ''
+    const sanitizedHtml = hideContent
+      ? ''
+      : typeof s.sanitizedHtml === 'string'
+        ? s.sanitizedHtml
+        : rawSnippet
+          ? processStatusTextContent(
+              getConfig().host,
+              rawSnippet,
+              tags,
+              isLocalActor
+            )
+          : ''
 
     const createdAt =
       typeof status.createdAt === 'string'
@@ -300,6 +315,7 @@ export async function getTimelineContext({
       url: typeof s.url === 'string' ? s.url : undefined,
       actor,
       contentHtml,
+      sanitizedHtml,
       text,
       tags,
       isLocalActor,

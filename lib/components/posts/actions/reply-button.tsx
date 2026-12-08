@@ -6,7 +6,7 @@ import {
   ActionButtonError,
   useDismissingError
 } from '@/lib/components/posts/actions/actionButtonShared'
-import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 

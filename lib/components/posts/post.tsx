@@ -8,18 +8,18 @@ import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type {
   EditableStatus,
   Status,
   StatusNote,
-  StatusPoll,
-  StatusType
+  StatusPoll
 } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { Actions } from './actions/actions'
 import {

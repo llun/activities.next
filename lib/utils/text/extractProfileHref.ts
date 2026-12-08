@@ -1,6 +1,6 @@
-import { Tag } from '@/lib/types/domain/tag'
+import type { Tag } from '@/lib/types/domain/tag'
 import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
-import { isOpaqueActorUsernameValue } from '@/lib/utils/activitypubActor'
+import { isOpaqueActorUsernameValue } from '@/lib/utils/activitypubActorId'
 
 export interface ExtractProfileHrefOptions {
   host?: string

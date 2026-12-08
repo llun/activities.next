@@ -11,13 +11,8 @@ import { chooseProfileFieldIcon } from '@/lib/components/profile/profileFieldIco
 import { PROFILE_FIELD_ICONS } from '@/lib/components/profile/profileFieldIcons'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
-import {
-  sanitizeText,
-  sanitizeTrustedStatusText
-} from '@/lib/utils/text/sanitizeText'
 
 export interface ProfileFieldItem {
   name: string
@@ -113,8 +108,9 @@ export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
           const verifiedDate = field.verifiedAt
             ? formatVerifiedDate(field.verifiedAt)
             : null
-          // Sanitized once: the icon, the title and the rendered value all use it.
-          const html = sanitizeText(field.value)
+          // `field.value` is already server-sanitized HTML (with custom emojis
+          // resolved on the server); icon, title and rendered value all read it.
+          const html = field.value
           const choice = chooseProfileFieldIcon(field.name, html)
           const label = clip(field.name.trim())
           const text = clip(htmlToPlainText(html))
@@ -135,16 +131,13 @@ export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
                   .filter(Boolean)
                   .join(' · ')
               : named,
-            value: cleanClassName(
-              sanitizeTrustedStatusText(
-                convertEmojisToImages(html, emojiTagList)
-              ),
+            value: cleanClassName(html, {
               // Keep the link the person entered (target and rel="me").
-              { rewriteProfileLinks: false }
-            )
+              rewriteProfileLinks: false
+            })
           }
         }),
-    [fields, emojiTagList]
+    [fields]
   )
   if (rows.length === 0) return null
   const hiddenOnPhone = Math.max(0, rows.length - PHONE_VISIBLE)

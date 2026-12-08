@@ -4,6 +4,7 @@ import { getNote } from '@/lib/activities'
 import { compactActivityPub } from '@/lib/activities/jsonld'
 import { BaseNote, BaseNoteSchema } from '@/lib/activities/note'
 import { toCollectionItems } from '@/lib/activities/orderedCollection'
+import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { isPixelfedActor } from '@/lib/services/federation/serverSoftware'
 import { detectLanguageFromHtml } from '@/lib/services/language-detection'
@@ -37,6 +38,7 @@ import {
 } from '@/lib/utils/activitystream'
 import { logger } from '@/lib/utils/logger'
 import { mapWithConcurrency } from '@/lib/utils/mapWithConcurrency'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
 import { isRecord } from '@/lib/utils/typeGuards'
@@ -81,6 +83,12 @@ const getStatusFromNote = async (note: BaseNote, span?: Span) => {
     // computed here rather than read from status_detected_languages.
     status.detectedLanguage =
       (await detectLanguageFromHtml(status.text))?.language ?? null
+    status.sanitizedHtml = processStatusTextContent(
+      getConfig().host,
+      status.text,
+      status.tags,
+      status.isLocalActor
+    )
     return status
   } catch (error) {
     span?.recordException(toLoggableError(error))

@@ -3,12 +3,12 @@ import { FC } from 'react'
 
 import { PostProps } from '@/lib/components/posts/post'
 import { ReactionState } from '@/lib/components/posts/useReactionState'
+import type { Status } from '@/lib/types/domain/status'
 import {
-  Status,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 
 import { ActionRowErrors } from './actionButtonShared'

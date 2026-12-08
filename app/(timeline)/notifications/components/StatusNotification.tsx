@@ -14,10 +14,7 @@ import { usePostModeration } from '@/lib/components/preferences/usePostModeratio
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import {
-  getActualStatus,
-  processStatusText
-} from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 interface Props {
   host: string
@@ -36,7 +33,8 @@ export const StatusNotification: FC<Props> = ({
   emphasizePreview
 }) => {
   const { account, status, groupedCount } = notification
-  const { warning } = usePostModeration(getActualStatus(status))
+  const actualStatus = getActualStatus(status)
+  const { warning } = usePostModeration(actualStatus)
   const name = account.display_name || account.username
   const groupedName = getGroupedName(name, groupedCount)
   const snippet = (
@@ -46,9 +44,9 @@ export const StatusNotification: FC<Props> = ({
         emphasizePreview ? 'text-foreground' : 'text-muted-foreground'
       )}
     >
-      {cleanClassName(processStatusText(host, status), {
+      {cleanClassName(actualStatus.sanitizedHtml ?? actualStatus.text, {
         host,
-        tags: 'tags' in status ? status.tags : undefined
+        tags: actualStatus.tags
       })}
     </div>
   )

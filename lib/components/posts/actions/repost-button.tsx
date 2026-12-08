@@ -11,12 +11,9 @@ import {
   useDismissingError,
   useIsOffline
 } from '@/lib/components/posts/actions/actionButtonShared'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import {
-  Status,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 
 interface RepostButtonProps {

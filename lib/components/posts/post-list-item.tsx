@@ -3,13 +3,13 @@
 import { memo } from 'react'
 
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { InlineStatusComposer } from './lazy-inline-status-composer'
 import { Post } from './post'

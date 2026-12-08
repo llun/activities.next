@@ -9,7 +9,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
-import { getMention } from '@/lib/types/domain/actor'
+import { getMention } from '@/lib/types/domain/actorHelpers'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import { getClientActorId } from '@/lib/utils/publicId'
 

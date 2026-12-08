@@ -13,6 +13,7 @@ export interface TimelineParentPreview {
     avatarUrl?: string
   }
   contentHtml: string
+  sanitizedHtml?: string
   text?: string
   tags?: Tag[]
   isLocalActor?: boolean

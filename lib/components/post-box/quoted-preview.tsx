@@ -3,10 +3,10 @@ import { FC } from 'react'
 
 import { ActorInfo } from '@/lib/components/posts/actor'
 import { Button } from '@/lib/components/ui/button'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 interface Props {
   host: string
@@ -19,7 +19,6 @@ interface Props {
 // Composer preview of the status being quoted, mirroring ReplyPreview. Pinned
 // under the textarea so the author sees what they're quoting before posting.
 export const QuotedPreview: FC<Props> = ({
-  host,
   status,
   onClose,
   disabled,
@@ -27,7 +26,8 @@ export const QuotedPreview: FC<Props> = ({
 }) => {
   if (!status) return null
 
-  const previewText = processStatusText(host, status)
+  const actualStatus = getActualStatus(status)
+  const previewText = actualStatus.sanitizedHtml ?? actualStatus.text
   const parsedPreview = previewText ? cleanClassName(previewText) : null
 
   return (

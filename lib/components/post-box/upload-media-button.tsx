@@ -4,7 +4,7 @@ import { FC, SyntheticEvent, useRef } from 'react'
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Button } from '@/lib/components/ui/button'
 import { ACCEPTED_FILE_TYPES } from '@/lib/services/medias/constants'
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'

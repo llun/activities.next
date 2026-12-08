@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
-import type { FitnessRouteSegment } from '@/lib/client'
+import type { FitnessRouteSegment } from '@/lib/client/fitnessRoutes'
 import { ROUTE_PRIVACY_HINT_TAP_TIMEOUT_MS } from '@/lib/components/fitness/RoutePrivacyHint'
 import { createMapKitTestDouble } from '@/lib/components/fitness/mapkitTestDouble'
 import { loadMapKitModule } from '@/lib/utils/mapkit'

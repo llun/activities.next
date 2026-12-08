@@ -3,7 +3,8 @@ import { FC } from 'react'
 
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
-import { getActorProfile, getMention } from '@/lib/types/domain/actor'
+import { getActorProfile } from '@/lib/types/domain/actor'
+import { getMention } from '@/lib/types/domain/actorHelpers'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { StravaGearDefaultsSection } from './StravaGearDefaultsSection'

@@ -1,9 +1,6 @@
 import { Database } from '@/lib/database/types'
-import {
-  Status,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 import { getActorFromUsernameCached } from './resolveStatusFromPath'
 

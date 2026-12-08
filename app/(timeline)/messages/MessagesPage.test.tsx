@@ -615,7 +615,12 @@ describe('MessagesPage', () => {
 
   it('renders message bubble text as rich DOM rather than escaped HTML', async () => {
     ;(getConversationStatuses as jest.Mock).mockResolvedValue({
-      statuses: [status('rich-1', '**bold**')],
+      statuses: [
+        {
+          ...status('rich-1', '**bold**'),
+          sanitizedHtml: '<p><strong>bold</strong></p>'
+        }
+      ],
       nextMaxStatusId: null
     })
 

@@ -27,7 +27,10 @@ import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { useCopyToClipboard } from '@/lib/hooks/useCopyToClipboard'
-import { getMention, getMentionFromActorID } from '@/lib/types/domain/actor'
+import {
+  getMention,
+  getMentionFromActorID
+} from '@/lib/types/domain/actorHelpers'
 import type { Status } from '@/lib/types/domain/status'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 
