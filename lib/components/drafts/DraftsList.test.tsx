@@ -37,7 +37,7 @@ import type { SendQueueStatus } from './DraftsProvider'
 import { ACTOR_ID, NOW, draftRecord, profile } from './draftFixtures.testUtils'
 
 vi.mock('@/lib/client/media', () => ({ deleteUnpostedMedia: vi.fn() }))
-vi.mock('@/lib/client/fitnessRoutes', () => ({
+vi.mock('@/lib/client/fitnessFiles', () => ({
   deleteFitnessFile: vi.fn(),
   deleteUnpostedFitnessFile: vi.fn()
 }))

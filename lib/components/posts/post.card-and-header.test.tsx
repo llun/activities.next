@@ -11,6 +11,7 @@ import {
   syncPendingLinkPreviewForStatus
 } from '@/lib/client/pendingLinkPreviews'
 import { getStatusIfReadable } from '@/lib/client/statuses'
+import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { StatusNote } from '@/lib/types/domain/status'
 import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
 
@@ -469,7 +470,7 @@ describe('Post', () => {
           <Post
             host="activities.local"
             currentTime={currentTime}
-            status={statusWithMention}
+            status={prepareStatusForWeb(statusWithMention, 'activities.local')}
             onShowAttachment={vi.fn()}
           />
         </div>

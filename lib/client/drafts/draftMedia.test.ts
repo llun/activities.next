@@ -5,7 +5,7 @@ import { deleteAccountMedia } from '@/lib/client/accounts'
 import {
   deleteFitnessFile,
   deleteUnpostedFitnessFile
-} from '@/lib/client/fitnessRoutes'
+} from '@/lib/client/fitnessFiles'
 import { deleteUnpostedMedia } from '@/lib/client/media'
 
 import {
@@ -27,7 +27,7 @@ import type { DraftAttachment, DraftRecord } from './types'
 
 vi.mock('@/lib/client/media', () => ({ deleteUnpostedMedia: vi.fn() }))
 vi.mock('@/lib/client/accounts', () => ({ deleteAccountMedia: vi.fn() }))
-vi.mock('@/lib/client/fitnessRoutes', () => ({
+vi.mock('@/lib/client/fitnessFiles', () => ({
   deleteFitnessFile: vi.fn(),
   deleteUnpostedFitnessFile: vi.fn()
 }))

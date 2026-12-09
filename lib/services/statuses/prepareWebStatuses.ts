@@ -16,7 +16,8 @@ const prepareNoteOrPollForWeb = <T extends StatusNote | StatusPoll>(
       ? status.sanitizedHtml
       : processStatusTextContent(resolvedHost, status.text, tags, isLocalActor)
 
-  const edits = status.edits.map((edit) =>
+  // Test doubles and partially built statuses can omit edits or replies.
+  const edits = status.edits?.map((edit) =>
     edit.sanitizedHtml !== undefined
       ? edit
       : {
@@ -34,7 +35,7 @@ const prepareNoteOrPollForWeb = <T extends StatusNote | StatusPoll>(
   )
 
   const replies =
-    status.replies.length > 0
+    status.replies && status.replies.length > 0
       ? status.replies.map((reply) =>
           prepareStatusForWeb(reply as unknown as Status, host)
         )

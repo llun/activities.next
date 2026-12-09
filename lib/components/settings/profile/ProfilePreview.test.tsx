@@ -69,6 +69,16 @@ const tabLabels = () =>
     .map((radio) => radio.textContent)
 
 describe('ProfilePreview', () => {
+  // The server preview is debounced; fake timers keep it from firing (and
+  // fetching) so the preview shows its escaped local fallback.
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('has the caption', () => {
     renderPreview()
 

@@ -1032,7 +1032,9 @@ describe('FitnessStatusDetail', () => {
   it('renders the caption through the same markup pipeline as the timeline, not flattened to plain text', () => {
     renderDetail({
       status: buildStatus({
-        text: '<p>Morning <strong>run</strong> &amp; coffee</p>'
+        text: '<p>Morning <strong>run</strong> &amp; coffee</p>',
+        // The server renders the caption; the page shows that HTML.
+        sanitizedHtml: '<p>Morning <strong>run</strong> &amp; coffee</p>'
       })
     })
 
@@ -1047,7 +1049,10 @@ describe('FitnessStatusDetail', () => {
   it('renders each caption <p>/<br> as real elements instead of one run-on line', () => {
     renderDetail({
       status: buildStatus({
-        text: '<p>Bennekom to Dieren ride<br>38.7 km in 1:35:23</p><p>Testing new bibs</p>'
+        text: '<p>Bennekom to Dieren ride<br>38.7 km in 1:35:23</p><p>Testing new bibs</p>',
+        // The server renders the caption; the page shows that HTML.
+        sanitizedHtml:
+          '<p>Bennekom to Dieren ride<br>38.7 km in 1:35:23</p><p>Testing new bibs</p>'
       })
     })
 
