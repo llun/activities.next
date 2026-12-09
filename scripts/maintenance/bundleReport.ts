@@ -87,7 +87,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // 503 as well (measured 1743.0 KiB raw, 27 B over).
   // Raised for the December Radix UI release, which grew the shared Radix
   // primitives (measured 572.4 / 1746.4 KiB).
-  '/': { gzipBytes: kib(573), rawBytes: kib(1747) },
+  // Raw +1 KiB: adopting shared Textarea/Input/Label primitives and the
+  // padded focus-within wrapper in the post composer (measured 1747.1 KiB
+  // raw, 127 B over).
+  '/': { gzipBytes: kib(573), rawBytes: kib(1748) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -121,7 +124,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // in the recordings picker (measured 528.5 / 1613.0 KiB).
   // Raised for the December Radix UI release, which grew the shared Radix
   // primitives (measured 529.8 / 1616.5 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(530), rawBytes: kib(1617) },
+  // Gzip +1 KiB: adopting shared Textarea/Input/Label primitives and the
+  // padded focus-within wrapper in the post composer (measured 530.0 KiB
+  // gzip, 34 B over).
+  '/[actor]/[status]': { gzipBytes: kib(531), rawBytes: kib(1617) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured

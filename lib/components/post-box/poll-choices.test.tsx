@@ -188,4 +188,63 @@ describe('PollChoices', () => {
 
     expect(screen.getAllByRole('option')).toHaveLength(8)
   })
+
+  it('renders a semantic Poll fieldset with labeled choice inputs', () => {
+    renderPollChoices({ choiceCount: 2 })
+
+    const fieldset = screen.getByRole('group', { name: 'Poll' })
+    expect(fieldset.tagName).toBe('FIELDSET')
+
+    const choice1 = screen.getByRole('textbox', { name: 'Choice 1' })
+    const choice2 = screen.getByRole('textbox', { name: 'Choice 2' })
+    expect(fieldset).toContainElement(choice1)
+    expect(fieldset).toContainElement(choice2)
+
+    for (const [index, input] of [choice1, choice2].entries()) {
+      expect(input).toHaveAttribute('data-slot', 'input')
+
+      const label = document.querySelector<HTMLLabelElement>(
+        `label[for="${CSS.escape(input.id)}"]`
+      )
+      expect(label).not.toBeNull()
+      expect(label).toHaveAttribute('data-slot', 'label')
+      expect(label?.textContent).toBe(`Choice ${index + 1}`)
+      expect(label?.control).toBe(input)
+    }
+  })
+
+  it('uses unique DOM IDs when two PollChoices instances render concurrently', () => {
+    const { container } = render(
+      <InstanceLimitsProvider>
+        <PollChoices
+          show
+          choices={buildChoices(2)}
+          durationInSeconds={86_400 as never}
+          pollType="oneOf"
+          onAddChoice={vi.fn()}
+          onRemoveChoice={vi.fn()}
+          onChooseDuration={vi.fn()}
+          onPollTypeChange={vi.fn()}
+          onRemove={vi.fn()}
+        />
+        <PollChoices
+          show
+          choices={buildChoices(2)}
+          durationInSeconds={86_400 as never}
+          pollType="oneOf"
+          onAddChoice={vi.fn()}
+          onRemoveChoice={vi.fn()}
+          onChooseDuration={vi.fn()}
+          onPollTypeChange={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+
+    const ids = Array.from(container.querySelectorAll('[id]')).map(
+      (element) => element.id
+    )
+    expect(ids.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
 })

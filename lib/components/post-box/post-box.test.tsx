@@ -1387,3 +1387,104 @@ describe('PostBox idempotency key', () => {
     expect(mockedSyncPreview).toHaveBeenCalledWith(createdStatus)
   })
 })
+
+describe('PostBox accessibility and shared primitives', () => {
+  const originalResizeObserver = global.ResizeObserver
+
+  beforeEach(() => {
+    resetEditMediaMocks()
+    global.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+  })
+
+  afterEach(() => {
+    global.ResizeObserver = originalResizeObserver
+  })
+
+  it('renders Post message textarea and Content warning input with shared primitives and labels', async () => {
+    render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const messageTextarea = screen.getByRole('textbox', {
+      name: 'Post message'
+    })
+    expect(messageTextarea.tagName).toBe('TEXTAREA')
+    expect(messageTextarea).toHaveAttribute('data-slot', 'textarea')
+    expect(messageTextarea).toHaveAttribute('name', 'message')
+    const messageLabel = document.querySelector<HTMLLabelElement>(
+      `label[for="${CSS.escape(messageTextarea.id)}"]`
+    )
+    expect(messageLabel).not.toBeNull()
+    expect(messageLabel).toHaveAttribute('data-slot', 'label')
+    expect(messageLabel?.control).toBe(messageTextarea)
+
+    await choosePostOption('Content warning')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+    const cwInput = screen.getByRole('textbox', { name: 'Content warning' })
+    expect(cwInput.tagName).toBe('INPUT')
+    expect(cwInput).toHaveAttribute('data-slot', 'input')
+    expect(cwInput).toHaveAttribute('name', 'contentWarning')
+    expect(cwInput).not.toHaveAttribute('aria-label')
+    const cwLabel = document.querySelector<HTMLLabelElement>(
+      `label[for="${CSS.escape(cwInput.id)}"]`
+    )
+    expect(cwLabel).not.toBeNull()
+    expect(cwLabel).toHaveAttribute('data-slot', 'label')
+    expect(cwLabel?.control).toBe(cwInput)
+  })
+
+  it('produces zero duplicate DOM ids when two PostBox instances have open polls', async () => {
+    const { container } = render(
+      <>
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+      </>
+    )
+
+    const optionButtons = screen.getAllByRole('button', {
+      name: 'Post options'
+    })
+    for (const button of optionButtons) {
+      fireEvent.keyDown(button, { key: 'ArrowDown' })
+      fireEvent.click(
+        await screen.findByRole('menuitemcheckbox', { name: 'Poll' })
+      )
+      const menu = screen.queryByRole('menu')
+      if (menu) fireEvent.keyDown(menu, { key: 'Escape' })
+    }
+
+    expect(screen.getAllByRole('group', { name: 'Poll' })).toHaveLength(2)
+
+    const ids = Array.from(container.querySelectorAll('[id]')).map(
+      (element) => element.id
+    )
+    expect(ids.length).toBeGreaterThan(0)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
