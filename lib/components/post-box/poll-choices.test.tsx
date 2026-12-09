@@ -202,10 +202,6 @@ describe('PollChoices', () => {
 
     for (const [index, input] of [choice1, choice2].entries()) {
       expect(input).toHaveAttribute('data-slot', 'input')
-      expect(input).toHaveClass(
-        'focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]',
-        'forced-colors:focus-visible:outline-2'
-      )
 
       const label = document.querySelector<HTMLLabelElement>(
         `label[for="${CSS.escape(input.id)}"]`

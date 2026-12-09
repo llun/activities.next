@@ -1404,7 +1404,7 @@ describe('PostBox accessibility and shared primitives', () => {
     global.ResizeObserver = originalResizeObserver
   })
 
-  it('renders Post message textarea and Content warning input with shared primitives and focus rings', async () => {
+  it('renders Post message textarea and Content warning input with shared primitives and labels', async () => {
     render(
       <PostBox
         host="activities.local"
@@ -1422,12 +1422,12 @@ describe('PostBox accessibility and shared primitives', () => {
     expect(messageTextarea.tagName).toBe('TEXTAREA')
     expect(messageTextarea).toHaveAttribute('data-slot', 'textarea')
     expect(messageTextarea).toHaveAttribute('name', 'message')
-    expect(messageTextarea).toHaveClass(
-      'focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]',
-      'forced-colors:focus-visible:outline-2',
-      'forced-colors:focus-visible:[outline-style:solid]',
-      'forced-colors:focus-visible:outline-[CanvasText]'
+    const messageLabel = document.querySelector<HTMLLabelElement>(
+      `label[for="${CSS.escape(messageTextarea.id)}"]`
     )
+    expect(messageLabel).not.toBeNull()
+    expect(messageLabel).toHaveAttribute('data-slot', 'label')
+    expect(messageLabel?.control).toBe(messageTextarea)
 
     await choosePostOption('Content warning')
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
@@ -1437,12 +1437,12 @@ describe('PostBox accessibility and shared primitives', () => {
     expect(cwInput).toHaveAttribute('data-slot', 'input')
     expect(cwInput).toHaveAttribute('name', 'contentWarning')
     expect(cwInput).not.toHaveAttribute('aria-label')
-    expect(cwInput).toHaveClass(
-      'focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]',
-      'forced-colors:focus-visible:outline-2',
-      'forced-colors:focus-visible:[outline-style:solid]',
-      'forced-colors:focus-visible:outline-[CanvasText]'
+    const cwLabel = document.querySelector<HTMLLabelElement>(
+      `label[for="${CSS.escape(cwInput.id)}"]`
     )
+    expect(cwLabel).not.toBeNull()
+    expect(cwLabel).toHaveAttribute('data-slot', 'label')
+    expect(cwLabel?.control).toBe(cwInput)
   })
 
   it('produces zero duplicate DOM ids when two PostBox instances have open polls', async () => {

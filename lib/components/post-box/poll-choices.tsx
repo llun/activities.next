@@ -95,10 +95,14 @@ export const PollChoices: FC<Props> = ({
 
   return (
     <fieldset className="mt-3 min-w-0 rounded-lg border bg-background p-3">
-      <legend className="float-left mb-2.5 flex h-8 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        <BarChart3 className="size-3" aria-hidden="true" /> Poll
-      </legend>
-      <div className="mb-2.5 flex justify-end">
+      <legend className="sr-only">Poll</legend>
+      <div className="mb-2.5 flex items-center justify-between">
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+        >
+          <BarChart3 className="size-3" /> Poll
+        </div>
         <Button
           type="button"
           variant="ghost"
@@ -111,7 +115,7 @@ export const PollChoices: FC<Props> = ({
         </Button>
       </div>
 
-      <div className="clear-both flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         {choices.map((choice, index) => {
           const choiceId = `${pollId}-choice-${choice.key}`
           return (

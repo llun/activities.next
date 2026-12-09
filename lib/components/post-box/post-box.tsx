@@ -2461,21 +2461,23 @@ export const PostBox: FC<Props> = ({
             ) : null}
 
             <div>
-              <Label htmlFor={messageId} className="sr-only">
-                Post message
-              </Label>
-              <Textarea
-                id={messageId}
-                ref={postBoxRef}
-                className="min-h-[72px] max-h-[min(320px,40dvh)] resize-none border-0 bg-transparent dark:bg-transparent p-0 leading-relaxed shadow-none overflow-y-auto"
-                rows={2}
-                onKeyDown={onQuickPost}
-                onChange={(e) => onTextChange(e.target.value)}
-                name="message"
-                placeholder="What is on your mind?"
-                value={text}
-                readOnly={draftLocked}
-              />
+              <div className="-my-1.5 -ml-1.5 rounded-md p-1.5 transition-[box-shadow] focus-within:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-within:[outline-style:solid] forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[CanvasText]">
+                <Label htmlFor={messageId} className="sr-only">
+                  Post message
+                </Label>
+                <Textarea
+                  id={messageId}
+                  ref={postBoxRef}
+                  className="min-h-[72px] max-h-[min(320px,40dvh)] resize-none border-0 bg-transparent dark:bg-transparent p-0 leading-relaxed shadow-none focus-visible:shadow-none forced-colors:focus-visible:outline-0 overflow-y-auto"
+                  rows={2}
+                  onKeyDown={onQuickPost}
+                  onChange={(e) => onTextChange(e.target.value)}
+                  name="message"
+                  placeholder="What is on your mind?"
+                  value={text}
+                  readOnly={draftLocked}
+                />
+              </div>
             </div>
 
             {composerDraft.saveState !== 'idle' ||
