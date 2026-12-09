@@ -156,10 +156,8 @@ describe('safeRemoteFetch', () => {
   })
 
   it('truncates body and destroys stream when onBodyTooLarge is truncate', async () => {
-    let chunksPushed = 0
     const body = new Readable({
       read() {
-        chunksPushed += 1
         this.push('1234')
         this.push('5678')
         this.push('9012')
