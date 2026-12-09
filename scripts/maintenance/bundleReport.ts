@@ -85,7 +85,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // and the shared moderation helper (measured 571.0 / 1742.5 KiB).
   // Raw +1 KiB: the composer locking on the Bluesky reply "saved, not shown"
   // 503 as well (measured 1743.0 KiB raw, 27 B over).
-  '/': { gzipBytes: kib(572), rawBytes: kib(1744) },
+  // Raised for the December Radix UI release, which grew the shared Radix
+  // primitives (measured 572.4 / 1746.4 KiB).
+  '/': { gzipBytes: kib(573), rawBytes: kib(1747) },
   // Raw +2 KiB: the connection status strip in the page header and its
   // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
   // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
@@ -98,7 +100,12 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +1 KiB gzip and raw for the post moderation fields on attachments, the
   // shared moderation helper and the content warning covering standalone
   // media (measured 519.6 / 1593.4 KiB).
-  '/[actor]': { gzipBytes: kib(520), rawBytes: kib(1594) },
+  // Raw +1 KiB: the longer Mastodon 5 labels in post actions and menus
+  // (Save post, Remove from saved, Save to folder; measured 1594.0 KiB raw,
+  // 18 B over).
+  // Raised for the December Radix UI release, which grew the shared Radix
+  // primitives (measured 521.0 / 1597.2 KiB).
+  '/[actor]': { gzipBytes: kib(522), rawBytes: kib(1598) },
   // Includes the drafts provider and connection status the signed-in timeline
   // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
   // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
@@ -112,7 +119,9 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // +1 KiB gzip and raw for the content warning covering standalone media
   // (measured 528.5 / 1612.7 KiB), +1 KiB raw for the Compare recordings link
   // in the recordings picker (measured 528.5 / 1613.0 KiB).
-  '/[actor]/[status]': { gzipBytes: kib(529), rawBytes: kib(1614) },
+  // Raised for the December Radix UI release, which grew the shared Radix
+  // primitives (measured 529.8 / 1616.5 KiB).
+  '/[actor]/[status]': { gzipBytes: kib(530), rawBytes: kib(1617) },
   '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
   // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
   // Raw +1 KiB again: the follow button shows the API's error (measured
@@ -129,8 +138,10 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // stay out of it (usePostModeration.ts).
   // +3 KiB gzip and +1 KiB raw for the Next.js 16.5 dependency refresh, which
   // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 405.2 / 1262.0 KiB).
-  '/[actor]/followers': { gzipBytes: kib(406), rawBytes: kib(1263) },
-  '/[actor]/following': { gzipBytes: kib(406), rawBytes: kib(1263) },
+  // Raised for the December Radix UI release, which grew the shared Radix
+  // primitives (measured 406.8 / 1265.8 KiB).
+  '/[actor]/followers': { gzipBytes: kib(407), rawBytes: kib(1266) },
+  '/[actor]/following': { gzipBytes: kib(407), rawBytes: kib(1266) },
   '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
 }
 

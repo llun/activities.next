@@ -90,7 +90,7 @@ const openMenu = async () => {
 const openFolderSubmenu = async () => {
   const menu = await openMenu()
   fireEvent.keyDown(
-    within(menu).getByRole('menuitem', { name: 'Bookmark folder' }),
+    within(menu).getByRole('menuitem', { name: 'Save to folder' }),
     { key: 'ArrowRight' }
   )
   return waitFor(() => {
@@ -110,7 +110,7 @@ class ResizeObserverStub {
   disconnect() {}
 }
 
-describe('PostMenu bookmark folder submenu', () => {
+describe('PostMenu saved post folder submenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal('ResizeObserver', ResizeObserverStub)
@@ -279,13 +279,13 @@ describe('PostMenu bookmark folder submenu', () => {
     expect(within(submenu).queryByText('Other secret')).toBeNull()
   })
 
-  it('offers no Bookmark folder without a viewer', async () => {
+  it('offers no Save to folder without a viewer', async () => {
     render(<PostMenu status={status} isOwner={false} canEdit={false} />)
 
     const menu = await openMenu()
 
     expect(
-      within(menu).queryByRole('menuitem', { name: 'Bookmark folder' })
+      within(menu).queryByRole('menuitem', { name: 'Save to folder' })
     ).toBeNull()
     expect(getBookmarkFolders).not.toHaveBeenCalled()
   })
@@ -415,7 +415,9 @@ describe('PostMenu bookmark folder submenu', () => {
     )
     // The dialog shows the failure, so the menu does not show its own.
     expect(
-      screen.queryByText("Couldn't file the bookmark. Please try again.")
+      screen.queryByText(
+        "Couldn't save the post to that folder. Please try again."
+      )
     ).not.toBeInTheDocument()
 
     // A recased name is the same folder, as the server sees it.

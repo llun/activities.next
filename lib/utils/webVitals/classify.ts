@@ -29,8 +29,8 @@ const SINGLE_PAGE_ROUTES = new Map<string, WebVitalRoute>([
   ['notifications', '/notifications'],
   ['explore', '/explore'],
   ['search', '/search'],
-  ['bookmarks', '/bookmarks'],
-  ['favorites', '/favorites'],
+  ['saved', '/saved'],
+  ['liked', '/liked'],
   ['messages', '/messages']
 ])
 
@@ -76,8 +76,8 @@ export const getWebVitalsRoute = (pathname: string): WebVitalRoute => {
       return rest.length === 1 ? '/tags/[tag]' : 'other'
     case 'app':
       return rest.length === 0 ? '/app' : 'other'
-    case 'lists':
-      return rest.length === 0 ? '/lists' : '/lists/*'
+    case 'feeds':
+      return rest.length === 0 ? '/feeds' : '/feeds/*'
     case 'fitness':
       return rest.length === 0 ? '/fitness' : '/fitness/*'
     case 'u':

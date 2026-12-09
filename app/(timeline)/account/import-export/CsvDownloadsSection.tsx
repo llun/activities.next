@@ -11,11 +11,11 @@ interface Props {
 
 const DOWNLOADS = [
   { file: 'following_accounts.csv', label: 'Following' },
-  { file: 'lists.csv', label: 'Lists' },
+  { file: 'lists.csv', label: 'Custom feeds' },
   { file: 'muted_accounts.csv', label: 'Muted accounts' },
   { file: 'blocked_accounts.csv', label: 'Blocked accounts' },
   { file: 'blocked_domains.csv', label: 'Blocked domains' },
-  { file: 'bookmarks.csv', label: 'Bookmarks' }
+  { file: 'bookmarks.csv', label: 'Saved posts' }
 ] as const
 
 export const CsvDownloadsSection = ({ actorId }: Props) => (

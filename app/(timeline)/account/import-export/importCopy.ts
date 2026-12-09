@@ -60,7 +60,7 @@ export const IMPORT_REASON_LABELS: Record<string, string> = {
   bookmark_folder_invalid: 'the folder entry could not be read',
   bookmark_folder_name_invalid: 'the folder name is not allowed',
   bookmark_folder_limit:
-    'the account already has the maximum number of bookmark folders',
+    'the account already has the maximum number of saved post folders',
   bookmark_folder_conflict:
     'the folder was changed or deleted while the import ran',
   fitness_invalid: 'the fitness file could not be read',
@@ -86,7 +86,7 @@ export const IMPORTED_KIND_LABELS: Record<
 > = {
   status: { singular: 'post', plural: 'posts' },
   like: { singular: 'like', plural: 'likes' },
-  bookmark: { singular: 'bookmark', plural: 'bookmarks' },
+  bookmark: { singular: 'saved post', plural: 'saved posts' },
   media: { singular: 'photo or video', plural: 'photos and videos' },
   'own-media': { singular: 'photo or video', plural: 'photos and videos' },
   'gallery-gear': {
@@ -183,11 +183,11 @@ export const importReportRows = (
     // however many entries it was split into.
     const noun = isBookmarkFolderEntrySkip(reason)
       ? count === 1
-        ? 'bookmark folder entry'
-        : 'bookmark folder entries'
+        ? 'saved post folder entry'
+        : 'saved post folder entries'
       : count === 1
-        ? 'bookmark folder'
-        : 'bookmark folders'
+        ? 'saved post folder'
+        : 'saved post folders'
     rows.push(
       `${countLabel(count)} ${noun} skipped: ${importReasonLabel(reason)}`
     )
