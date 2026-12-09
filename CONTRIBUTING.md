@@ -189,9 +189,10 @@ Every install step goes through the shared composite action `.github/actions/ins
 
 Dependabot: only the `/` npm entry bumps dependencies (workspaces share `yarn.lock`). npm and `github-actions` cool down 2 days vs the 1-day `npmMinimalAgeGate`; security updates may need `npmPreapprovedPackages`. Auto-merge for a default-branch PR with no new package names, no version under 1 day, and Dependabot-signed commits; else off. Install action fails on an unreviewed skipped script; list it in `.github/yarn-unneeded-build-scripts.txt`.
 
-`package.json` `resolutions` can't carry comments, so each entry's reason is recorded here; remove an entry once its parent's own range reaches the fixed version, and re-check the pin when the parent moves to a newer major:
+`package.json` `resolutions` can't carry comments, so each entry's reason is here; drop one once its parent's own range reaches the fix:
 
-- `node-gyp/tar: ^8.0.2` — node-gyp 13.1.0 (added by Yarn for bcrypt and better-sqlite3) asks for tar `^7.5.7`, and the tar advisories are fixed only in 8.0.2. node-gyp 13 fails with tar 8, but it never runs: `enableScripts` is off and both packages ship prebuilds. Remove the pin before turning on a build that compiles from source, or once node-gyp asks for tar 8.
+- `node-gyp/tar: ^8.0.2` — node-gyp 13 (Yarn adds it for bcrypt and better-sqlite3) wants tar `^7.5.7`; the advisories are fixed only in 8.0.2. node-gyp fails with tar 8 but never runs (`enableScripts` is off; both ship prebuilds). Drop it before compiling from source, or once node-gyp takes tar 8.
+- `gcp-metadata/gaxios: ^7.3.1` — prod's gcp-metadata 8.1.4 pins gaxios 7.1.3 (rimraf → glob/minimatch advisories); kept here so the sync keeps it.
 
 `All Tests` is the fail-closed fan-in over the four SQLite test shards and the two PostgreSQL test shards (`PostgreSQL Tests (shard N/2)` — shard 1 also runs the SQLite and PostgreSQL schema dump drift checks). `CI Success` is the overall aggregate of every job in the workflow: it fails closed over every upstream job (`Lint and Prettier`, `Type Check`, `Build`, `Test Shard N of 4`, `PostgreSQL Tests (shard N/2)`, `All Tests`, and the Docker smoke jobs `Docker Images Smoke Test (minimal)` / `(full)`). It is not required by the ruleset; it only reports the workflow-wide result.
 
