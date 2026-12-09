@@ -85,7 +85,11 @@ describe('MobileNavigationDrawer', () => {
     // Radix arms its outside-pointer listener on a timer after opening.
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
     fireEvent.pointerDown(document.body, { button: 0, pointerType: 'mouse' })
-    fireEvent.click(document.body)
+    // A primary-button press outside dismisses on the click that follows it,
+    // and an untrusted (test) click does so in a microtask.
+    await act(async () => {
+      fireEvent.click(document.body)
+    })
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
