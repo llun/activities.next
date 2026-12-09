@@ -5294,7 +5294,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"gaxios@npm:^7.1.3, gaxios@npm:^7.1.4":
+"gaxios@npm:^7.1.4, gaxios@npm:^7.3.1":
   version: 7.3.1
   resolution: "gaxios@npm:7.3.1"
   dependencies:
