@@ -20,7 +20,9 @@ interface Props {
   nameAs?: 'h1' | 'p'
   handle: ReactNode
   actions?: ReactNode
+  /** Server-sanitized HTML; never pass a raw remote bio. */
   summary?: string | null
+  /** Each `value` is server-sanitized HTML; never pass raw remote values. */
   fields: ProfileFieldItem[]
   tags?: CustomEmojiTextProps['tags']
   /** Page-only extras under the links (the software line, featured hashtags). */
@@ -87,9 +89,10 @@ export const ProfileHeaderBlock: FC<Props> = ({
 
         <Bio summary={summary} />
 
-        {/* Each value is HTML (a local actor's is formatted from its raw
-            text), so both kinds go through the same sanitizer in the block.
-            `verifiedAt` comes from the stored actor row. */}
+        {/* `summary` and each field value must already be server-sanitized
+            HTML (the profile page or the preview route renders them); this
+            block trusts them and does not sanitize. `verifiedAt` comes from
+            the stored actor row. */}
         <ProfileFieldsBlock fields={fields} tags={tags} />
 
         {children}

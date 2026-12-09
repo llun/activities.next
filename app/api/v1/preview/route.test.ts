@@ -150,4 +150,27 @@ describe('POST /api/v1/preview', () => {
       spy.mockRestore()
     }
   })
+  it('renders without custom emojis when loading them fails, and does not cache the failure', async () => {
+    // A distinct database object, so the per-database emoji cache starts empty.
+    const flaky = Object.create(database) as typeof database
+    flaky.getCustomEmojis = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('database down'))
+      .mockImplementation(() => database.getCustomEmojis())
+    vi.mocked(getDatabase).mockReturnValue(flaky)
+
+    const failed = await POST(
+      makeRequest({ type: 'status', text: 'hi :blobcat:' }),
+      { params: Promise.resolve({}) }
+    )
+    expect(failed.status).toBe(200)
+    expect((await failed.json()).html).not.toContain('<img')
+
+    const recovered = await POST(
+      makeRequest({ type: 'status', text: 'hi :blobcat:' }),
+      { params: Promise.resolve({}) }
+    )
+    expect((await recovered.json()).html).toContain('blobcat.png')
+    expect(flaky.getCustomEmojis).toHaveBeenCalledTimes(2)
+  })
 })

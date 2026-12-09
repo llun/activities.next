@@ -5,6 +5,7 @@ import type { Database } from '@/lib/database/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import type { CustomEmojiData } from '@/lib/types/domain/customEmoji'
+import { logger } from '@/lib/utils/logger'
 import {
   HTTP_STATUS,
   apiErrorResponse,
@@ -16,6 +17,7 @@ import {
   processStatusTextContent,
   sanitizeHtmlWithEmojis
 } from '@/lib/utils/text/processStatusText'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const HARD_TEXT_MAX_LENGTH = 50_000
@@ -34,12 +36,21 @@ const getCachedCustomEmojis = async (
   if (cached && cached.expiresAt > now) {
     return cached.emojis
   }
-  const emojis = await database.getCustomEmojis().catch(() => [])
-  emojiCacheByDb.set(database, {
-    expiresAt: now + EMOJI_CACHE_TTL_MS,
-    emojis
-  })
-  return emojis
+  try {
+    const emojis = await database.getCustomEmojis()
+    emojiCacheByDb.set(database, {
+      expiresAt: now + EMOJI_CACHE_TTL_MS,
+      emojis
+    })
+    return emojis
+  } catch (error) {
+    // Render without custom emoji this time, and do not cache the failure.
+    logger.warn({
+      message: 'Failed to load custom emojis for preview',
+      err: toLoggableError(error)
+    })
+    return []
+  }
 }
 
 const StatusPreviewRequest = z.object({

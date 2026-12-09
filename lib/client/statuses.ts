@@ -29,6 +29,7 @@ import type { Translation } from '@/lib/types/mastodon/translation'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import {
@@ -379,7 +380,7 @@ const toCreatedNoteResult = (
         ? mastodonStatus.text
         : params.message,
     ...(typeof mastodonStatus.content === 'string'
-      ? { sanitizedHtml: mastodonStatus.content }
+      ? { sanitizedHtml: withEmojiImages(mastodonStatus.content, tags) }
       : {}),
     summary: spoilerText.trim().length > 0 ? spoilerText : null,
     sensitive: Boolean(mastodonStatus.sensitive),
@@ -517,6 +518,15 @@ export const createNote = async ({
   })
 }
 
+// Mastodon `content` keeps custom emoji as `:shortcode:` text (clients draw
+// them from `emojis`). The web composer shows this content straight after
+// posting, so draw them as the server-rendered status would. The content is
+// this server's sanitized HTML and the emoji come from its own response.
+const withEmojiImages = (
+  content: string,
+  tags: Pick<Tag, 'type' | 'name' | 'value'>[]
+) => convertEmojisToImages(content, tags)
+
 export interface UpdateNoteParams {
   statusId: string
   message?: string
@@ -593,7 +603,21 @@ export const updateNote = async ({
   const mastodonStatus = await response.json()
   const createdAt = parseTimestamp(mastodonStatus.created_at, Date.now())
   return {
-    content: mastodonStatus.content,
+    content:
+      typeof mastodonStatus.content === 'string'
+        ? withEmojiImages(
+            mastodonStatus.content,
+            Array.isArray(mastodonStatus.emojis)
+              ? (mastodonStatus.emojis as MastodonStatus['emojis']).map(
+                  (emoji) => ({
+                    type: 'emoji' as const,
+                    name: `:${emoji.shortcode}:`,
+                    value: emoji.url
+                  })
+                )
+              : []
+          )
+        : mastodonStatus.content,
     spoilerText: mastodonStatus.spoiler_text ?? '',
     mediaAttachments: Array.isArray(mastodonStatus.media_attachments)
       ? mastodonStatus.media_attachments

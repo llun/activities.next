@@ -85,9 +85,9 @@ const MORE_CLASS =
 // 2 (phone) or 3 (`sm` and up). The fold is CSS only, so the server render is
 // right without measuring. A link field hides its label from sight (it stays
 // for screen readers and the title); a text field the icons cannot name keeps
-// its label visible. Hidden when there are none. The value goes through the
-// same sanitizer and emoji pipeline as the bio, so a remote actor's links work
-// and its custom emoji show.
+// its label visible. Hidden when there are none. Each value must already be
+// server-sanitized HTML with custom emoji resolved (as the bio is): this block
+// trusts it and does not sanitize, so never pass a raw remote value.
 export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
   const [expanded, setExpanded] = useState(false)
   const listId = useId()

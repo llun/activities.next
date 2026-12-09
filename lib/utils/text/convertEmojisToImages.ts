@@ -1,4 +1,4 @@
-import { Tag } from '@/lib/types/domain/tag'
+import type { Tag } from '@/lib/types/domain/tag'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
 

@@ -68,7 +68,8 @@ export const ProfilePreview: FC<Props> = ({
     [rawFields]
   )
   const fallbackSummary = useMemo(
-    () => (draft.summary ? escapeHtml(draft.summary) : ''),
+    () =>
+      draft.summary ? escapeHtml(draft.summary).replace(/\n/g, '<br>') : '',
     [draft.summary]
   )
 
@@ -78,9 +79,9 @@ export const ProfilePreview: FC<Props> = ({
   )
 
   const [serverPreview, setServerPreview] = useState<{
-    key: string
     summaryHtml: string
-    fields: Array<{ name: string; value: string }>
+    /** Rendered field values keyed by the raw value sent. */
+    values: Map<string, string>
   } | null>(null)
 
   useEffect(() => {
@@ -99,7 +100,16 @@ export const ProfilePreview: FC<Props> = ({
       )
         .then((result) => {
           if (!controller.signal.aborted) {
-            setServerPreview({ key: previewKey, ...result })
+            setServerPreview({
+              summaryHtml: result.summaryHtml,
+              values: new Map(
+                result.fields.flatMap((field, index) =>
+                  rawFields[index] !== undefined
+                    ? [[rawFields[index].value, field.value]]
+                    : []
+                )
+              )
+            })
           }
         })
         .catch(() => {
@@ -115,10 +125,17 @@ export const ProfilePreview: FC<Props> = ({
     }
   }, [draft.summary, rawFields, previewKey])
 
-  const matchingServerPreview =
-    serverPreview && serverPreview.key === previewKey ? serverPreview : null
-  const fields = matchingServerPreview?.fields ?? fallbackFields
-  const summaryHtml = matchingServerPreview?.summaryHtml ?? fallbackSummary
+  // Keep the last server render while a newer one is pending, so the bio and
+  // fields do not flash raw Markdown on every keystroke. The escaped fallback
+  // shows only before the first render, for a field not rendered yet, or after
+  // a failed request, which clears serverPreview.
+  const fields = fallbackFields.map((field, index) => ({
+    name: field.name,
+    value: serverPreview?.values.get(rawFields[index].value) ?? field.value
+  }))
+  const summaryHtml = draft.summary
+    ? serverPreview?.summaryHtml || fallbackSummary
+    : ''
   const displayName = draft.name.trim() || username
   const tabs = getAvailableProfileTabs({
     tabVisibility: {

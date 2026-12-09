@@ -434,12 +434,19 @@ export const PostBox: FC<Props> = ({
     }
   }, [showPreview, text, previewContentWarning, previewKey])
 
-  const previewHtml =
-    serverPreview && serverPreview.key === previewKey
-      ? serverPreview.html
-      : text
-        ? escapeHtml(text)
-        : ''
+  // Keep the last server render while a newer one is pending, so the preview
+  // does not flash raw Markdown on every keystroke. The escaped plain-text
+  // fallback shows only before the first render or after a failed request
+  // (offline, server error), which clear serverPreview.
+  const previewIsFallback = !serverPreview
+  const previewHtml = serverPreview
+    ? serverPreview.html
+    : text
+      ? escapeHtml(text)
+      : ''
+  const previewClassName = previewIsFallback
+    ? 'markdown-content max-w-none whitespace-pre-wrap text-sm'
+    : 'markdown-content max-w-none text-sm'
   // Media ids that belong to the status being edited. They are the status's own
   // media, so abandoning the composer must never delete them.
   const originalMediaIdsRef = useRef<Set<string>>(new Set())
@@ -2549,12 +2556,12 @@ export const PostBox: FC<Props> = ({
                     ])}
                     defaultOpen
                   >
-                    <div className="markdown-content max-w-none text-sm">
+                    <div className={previewClassName}>
                       {cleanClassName(previewHtml)}
                     </div>
                   </ContentWarning>
                 ) : text ? (
-                  <div className="markdown-content max-w-none text-sm">
+                  <div className={previewClassName}>
                     {cleanClassName(previewHtml)}
                   </div>
                 ) : (

@@ -294,10 +294,15 @@ export const ProfileFieldsField: FC<Props> = ({
     [fallbackPreviewFields]
   )
 
-  const [serverPreview, setServerPreview] = useState<{
-    key: string
-    values: string[]
-  } | null>(null)
+  // Server-rendered values keyed by the raw value they render, from the last
+  // answered request. A field's render depends only on its own value, so while
+  // a newer request is pending every unchanged field keeps its server HTML and
+  // only the edited one falls back to escaped text, instead of the whole
+  // preview flashing raw text on each keystroke.
+  const [serverPreview, setServerPreview] = useState<Map<
+    string,
+    string
+  > | null>(null)
 
   useEffect(() => {
     if (!showPreview || fallbackPreviewFields.length === 0) {
@@ -317,10 +322,14 @@ export const ProfileFieldsField: FC<Props> = ({
       )
         .then((result) => {
           if (!controller.signal.aborted) {
-            setServerPreview({
-              key: previewKey,
-              values: result.fields.map((field) => field.value)
-            })
+            const sent = fallbackPreviewFields.map((field) => field.rawValue)
+            setServerPreview(
+              new Map(
+                result.fields.flatMap((field, index) =>
+                  sent[index] !== undefined ? [[sent[index], field.value]] : []
+                )
+              )
+            )
           }
         })
         .catch(() => {
@@ -336,19 +345,14 @@ export const ProfileFieldsField: FC<Props> = ({
     }
   }, [showPreview, fallbackPreviewFields, previewKey])
 
-  const matchingServerValues =
-    serverPreview && serverPreview.key === previewKey
-      ? serverPreview.values
-      : null
-
   const previewFields = useMemo(
     () =>
-      fallbackPreviewFields.map((field, index) => ({
+      fallbackPreviewFields.map((field) => ({
         name: field.name,
-        value: matchingServerValues?.[index] ?? field.value,
+        value: serverPreview?.get(field.rawValue) ?? field.value,
         verifiedAt: field.verifiedAt
       })),
-    [fallbackPreviewFields, matchingServerValues]
+    [fallbackPreviewFields, serverPreview]
   )
 
   const left = PROFILE_FIELD_LIMIT - rows.length
