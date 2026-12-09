@@ -3,7 +3,7 @@ import {
   MAX_HEIGHT,
   MAX_WIDTH
 } from '@/lib/services/medias/constants'
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { extractVideoPoster } from '@/lib/utils/extractVideoPoster'
 import { resizeImage } from '@/lib/utils/resizeImage'
 

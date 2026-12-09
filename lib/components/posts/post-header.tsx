@@ -6,9 +6,9 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { badgeVariants } from '@/lib/components/ui/badge'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActorInfo } from './actor'
 import { formatCompactRelativeTime } from './compactRelativeTime'

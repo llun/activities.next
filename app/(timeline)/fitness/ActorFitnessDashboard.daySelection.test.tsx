@@ -24,6 +24,15 @@ import {
   waitForLoaded
 } from './ActorFitnessDashboard.testUtils'
 
+vi.mock('@/lib/client/fitnessCalendar', () => ({
+  getFitnessCalendarData: vi.fn(),
+  getFitnessCalendarDayActivities: vi.fn()
+}))
+
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessSummary: vi.fn()
+}))
+
 vi.mock('@/lib/client', async () => {
   const http =
     await vi.importActual<typeof import('@/lib/client/http')>(

@@ -1,5 +1,5 @@
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import { EditableStatus } from '@/lib/types/domain/status'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { EditableStatus } from '@/lib/types/domain/status'
 
 import {
   areAttachmentIdsEqualInOrder,

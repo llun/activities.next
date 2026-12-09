@@ -24,7 +24,7 @@ import {
 import { Badge } from '@/lib/components/ui/badge'
 import { Label } from '@/lib/components/ui/label'
 import { Select } from '@/lib/components/ui/select'
-import { AdminReport } from '@/lib/types/mastodon/admin/report'
+import type { AdminReport } from '@/lib/types/mastodon/admin/report'
 
 const acct = (account: AdminReport['account']) =>
   account.domain ? `${account.username}@${account.domain}` : account.username

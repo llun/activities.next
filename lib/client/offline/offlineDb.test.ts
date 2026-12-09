@@ -1,3 +1,4 @@
+import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ActorProfile } from '@/lib/types/domain/actor'
@@ -20,7 +21,8 @@ import {
 import {
   ClientBootstrapSnapshot,
   HydratedTimelineSegment,
-  MAX_CACHED_STATUSES_PER_TIMELINE
+  MAX_CACHED_STATUSES_PER_TIMELINE,
+  OFFLINE_DB_NAME
 } from './types'
 
 const mockStatus = (id: string, text = 'hello'): Status =>
@@ -843,6 +845,77 @@ describe('offlineDb storage layer', () => {
       // Clean up
       setIndexedDBFactory(null)
       setForceMemoryOnly(true)
+    })
+  })
+  describe('upgrading a version 1 database', () => {
+    const openV1 = (factory: IDBFactory) =>
+      new Promise<IDBDatabase>((resolve, reject) => {
+        const req = factory.open(OFFLINE_DB_NAME, 1)
+        req.onupgradeneeded = () => {
+          const db = req.result
+          db.createObjectStore('meta', { keyPath: 'key' })
+          db.createObjectStore('bootstrap', { keyPath: 'actorId' })
+          db.createObjectStore('statuses', {
+            keyPath: ['actorId', 'statusId']
+          }).createIndex('byActor', 'actorId', { unique: false })
+          db.createObjectStore('timelines', {
+            keyPath: ['actorId', 'timeline', 'filterKey']
+          }).createIndex('byActor', 'actorId', { unique: false })
+          const tx = req.transaction!
+          tx.objectStore('meta').put({
+            key: 'activeSession',
+            actorId: 'https://llun.test/users/dave'
+          })
+          tx.objectStore('statuses').put({
+            actorId: 'https://llun.test/users/dave',
+            statusId: 'old',
+            status: { id: 'old', text: '<img src=x onerror=alert(1)>' }
+          })
+          tx.objectStore('timelines').put({
+            actorId: 'https://llun.test/users/dave',
+            timeline: 'home',
+            filterKey: '',
+            segments: []
+          })
+        }
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+
+    const count = (factory: IDBFactory, store: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = factory.open(OFFLINE_DB_NAME)
+        req.onsuccess = () => {
+          const db = req.result
+          const countReq = db.transaction(store).objectStore(store).count()
+          countReq.onsuccess = () => {
+            db.close()
+            resolve(countReq.result)
+          }
+          countReq.onerror = () => reject(countReq.error)
+        }
+        req.onerror = () => reject(req.error)
+      })
+
+    it('clears cached statuses and timelines that predate pre-rendered HTML, keeping meta', async () => {
+      const factory = new IDBFactory()
+      ;(await openV1(factory)).close()
+
+      setForceMemoryOnly(false)
+      const { setIndexedDBFactory } = await import('./offlineDb')
+      setIndexedDBFactory(factory as unknown as globalThis.IDBFactory)
+      try {
+        await expect(getActiveOfflineSession()).resolves.toMatchObject({
+          actorId: 'https://llun.test/users/dave'
+        })
+      } finally {
+        setIndexedDBFactory(null)
+        setForceMemoryOnly(true)
+      }
+
+      expect(await count(factory, 'statuses')).toBe(0)
+      expect(await count(factory, 'timelines')).toBe(0)
+      expect(await count(factory, 'meta')).toBe(1)
     })
   })
 })

@@ -1,6 +1,7 @@
 import { addQuoteFallbackToContent } from '@/lib/activities/quoteNoteFields'
 import { getConfig } from '@/lib/config'
-import { Status, getOriginalStatus } from '@/lib/types/domain/status'
+import { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 
 /**

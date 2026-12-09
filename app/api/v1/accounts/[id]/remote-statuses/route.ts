@@ -8,6 +8,7 @@ import { getFederationSigningActorSafe } from '@/lib/services/federation/getFede
 import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { overlayStoredViewerState } from '@/lib/services/statuses/overlayViewerState'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { Scope } from '@/lib/types/database/operations'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -102,7 +103,11 @@ export const GET = traceApiRoute(
       req,
       allowedMethods: CORS_HEADERS,
       data: {
-        statuses: statuses.map((status) => cleanJson(status)),
+        // getActorPosts returns already-stored rows as hydrated (no
+        // sanitizedHtml), so pre-render here like every in-app status route.
+        statuses: prepareStatusesForWeb(statuses).map((status) =>
+          cleanJson(status)
+        ),
         statusesCount: result.statusesCount,
         nextPageUrl: result.nextPageUrl,
         prevPageUrl: result.prevPageUrl

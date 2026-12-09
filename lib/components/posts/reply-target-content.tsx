@@ -1,9 +1,10 @@
 import { FC, ReactNode } from 'react'
 
-import { Status, getOriginalStatus } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 interface Props {
   host: string
@@ -28,7 +29,10 @@ export const ReplyTargetContent: FC<Props> = ({
   fallback = null
 }) => {
   const actualStatus = getOriginalStatus(status)
-  const text = processStatusText(host, actualStatus)
+  const text = getSafeSanitizedHtml(
+    actualStatus.sanitizedHtml,
+    actualStatus.text
+  )
   if (!text) return <>{fallback}</>
 
   return (

@@ -141,6 +141,19 @@ describe('GET /api/v1/accounts/[id]/remote-statuses', () => {
     })
   })
 
+  it('pre-renders sanitizedHtml for stored rows returned without it', async () => {
+    const response = await GET(
+      createRequest(`?page_url=${encodeURIComponent(pageUrl)}`),
+      {
+        params: Promise.resolve({ id: urlToId(actorId) })
+      }
+    )
+
+    expect(response.status).toBe(200)
+    const data = await response.json()
+    expect(data.statuses[0].sanitizedHtml).toContain('Older status')
+  })
+
   it('issues an unsigned fetch when no signing actor can be resolved', async () => {
     // getFederationSigningActorSafe owns the warn-and-degrade behavior; the
     // route only needs to tolerate the undefined signer it returns.

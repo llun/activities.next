@@ -26,7 +26,7 @@ import {
 import { Label } from '@/lib/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group'
 import { Textarea } from '@/lib/components/ui/textarea'
-import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
 const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [

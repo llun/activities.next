@@ -15,15 +15,11 @@ import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import type { TrainingZoneSettings } from '@/lib/fitness/trainingZones'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import {
-  Status,
-  StatusNote,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
-import { Tag } from '@/lib/types/domain/tag'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
+import type { Tag } from '@/lib/types/domain/tag'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 

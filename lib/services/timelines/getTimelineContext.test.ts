@@ -333,7 +333,8 @@ describe('getTimelineContext', () => {
 
       const previewCw = result.ancestorsById['parent-cw']
       expect(previewCw).toBeDefined()
-      expect(previewCw.contentHtml).toBe('')
+      expect(previewCw.sanitizedHtml).toBe('')
+      expect('contentHtml' in previewCw).toBe(false)
       expect(previewCw.text).toBe('')
       expect(previewCw.tags).toEqual([])
       expect(previewCw.isLocalActor).toBe(false)
@@ -342,19 +343,50 @@ describe('getTimelineContext', () => {
 
       const previewSensitive = result.ancestorsById['parent-sensitive']
       expect(previewSensitive).toBeDefined()
-      expect(previewSensitive.contentHtml).toBe('')
+      expect(previewSensitive.sanitizedHtml).toBe('')
+      expect('contentHtml' in previewSensitive).toBe(false)
       expect(previewSensitive.text).toBe('')
       expect(previewSensitive.tags).toEqual([])
       expect(previewSensitive.isSensitive).toBe(true)
 
       const previewNormal = result.ancestorsById['parent-normal']
       expect(previewNormal).toBeDefined()
-      expect(previewNormal.contentHtml).toBe('<p>Normal text</p>')
+      expect(previewNormal.sanitizedHtml).toBe('<p>Normal text</p>')
+      expect('contentHtml' in previewNormal).toBe(false)
       expect(previewNormal.text).toBe('<p>Normal text</p>')
       expect(previewNormal.tags).toEqual(normalTags)
       expect(previewNormal.isLocalActor).toBe(true)
     }
   )
+
+  it('sanitizes parent content that reduces to empty without leaking raw HTML', async () => {
+    const parent = createMockStatus({
+      id: 'parent-stripped',
+      text: '<style>body{display:none}</style><script>alert(1)</script>'
+    })
+    const child = createMockStatus({
+      id: 'child-stripped',
+      reply: parent.id
+    })
+    const database = {
+      getStatusesByIds: vi.fn().mockResolvedValue([parent]),
+      getFollow: vi.fn().mockResolvedValue(null),
+      getMutes: vi.fn().mockResolvedValue([]),
+      getBlocks: vi.fn().mockResolvedValue([]),
+      getDomainBlocks: vi.fn().mockResolvedValue([])
+    } as unknown as Database
+
+    const result = await getTimelineContext({
+      database,
+      currentActor: null,
+      statuses: [child]
+    })
+
+    const preview = result.ancestorsById[parent.id]
+    expect(preview).toBeDefined()
+    expect(preview.sanitizedHtml).toBe('')
+    expect('contentHtml' in preview).toBe(false)
+  })
 
   it('gracefully returns empty ancestors when parent is missing or not found', async () => {
     const orphanChild = createMockStatus({

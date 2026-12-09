@@ -1,4 +1,5 @@
-import { StatusPoll, StatusType } from '@/lib/types/domain/status'
+import type { StatusPoll } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 
 export const pollStatusCurrentTime = new Date(
   '2026-04-26T10:00:00.000Z'

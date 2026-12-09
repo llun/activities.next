@@ -12,6 +12,7 @@ import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { groupNotifications } from '@/lib/services/notifications/groupNotifications'
+import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import type { NotificationType } from '@/lib/types/database/operations'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -85,10 +86,11 @@ const Page = async ({ searchParams }: Props) => {
 
       let status = null
       if (notification.statusId) {
-        status = await database.getStatus({
+        const loadedStatus = await database.getStatus({
           statusId: notification.statusId,
           withReplies: false
         })
+        status = loadedStatus ? prepareStatusForWeb(loadedStatus, host) : null
       }
 
       // For follow_request rows, resolve the live follow state so an already

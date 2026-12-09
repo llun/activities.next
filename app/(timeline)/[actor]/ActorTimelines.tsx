@@ -46,8 +46,9 @@ import { Button } from '@/lib/components/ui/button'
 import type { GallerySubview } from '@/lib/services/gallery/galleryEntities'
 import type { ProfileNetwork } from '@/lib/services/profiles/profileNetwork'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment, isVisualAttachment } from '@/lib/types/domain/attachment'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import { isVisualAttachment } from '@/lib/types/domain/attachmentHelpers'
 import {
   ProfileTab,
   ProfileTabVisibility,
@@ -55,14 +56,10 @@ import {
   getAvailableProfileTabs,
   parseProfileTab
 } from '@/lib/types/domain/profileTabs'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  StatusType
-} from '@/lib/types/domain/status'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 

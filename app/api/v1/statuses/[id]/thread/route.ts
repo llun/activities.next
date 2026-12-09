@@ -4,6 +4,7 @@ import { createWindowCounter } from '@/lib/services/gallery/lookups/rateLimit'
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { queueThreadGapBackfill } from '@/lib/services/statuses/parentBackfill'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import {
   THREAD_INITIAL_ANCESTORS_LIMIT,
   THREAD_INITIAL_DESCENDANTS_LIMIT,
@@ -147,8 +148,12 @@ export const GET = traceApiRoute(
         req,
         allowedMethods: [HttpMethod.enum.GET],
         data: {
-          ancestors: ancestors.map((item) => cleanJson(item)),
-          descendants: descendants.map((item) => cleanJson(item)),
+          ancestors: prepareStatusesForWeb(ancestors).map((item) =>
+            cleanJson(item)
+          ),
+          descendants: prepareStatusesForWeb(descendants).map((item) =>
+            cleanJson(item)
+          ),
           hasMoreAncestors,
           hasMoreDescendants
         }

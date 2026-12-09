@@ -45,11 +45,13 @@ import {
   parseProfileNetwork,
   profileNetworkQuery
 } from '@/lib/services/profiles/profileNetwork'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
+import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 interface Props {
   params: Promise<{ actor: string }>
@@ -535,8 +537,17 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
               />
             )
           }
-          summary={person.summary}
-          fields={profileFields}
+          summary={sanitizeHtmlWithEmojis(
+            person.summary || '',
+            getActorEmojiTags(person)
+          )}
+          fields={profileFields.map((field) => ({
+            ...field,
+            value: sanitizeHtmlWithEmojis(
+              field.value,
+              getActorEmojiTags(person)
+            )
+          }))}
           tags={getActorEmojiTags(person)}
         >
           {formattedSoftware && (
@@ -576,8 +587,12 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         mediaActorId={onBluesky ? mergedBluesky?.actorId : undefined}
         hasHeaderImage={Boolean(headerImageUrl)}
         currentTime={Date.now()}
-        statuses={statuses}
-        pinnedStatuses={pinnedStatuses}
+        statuses={prepareStatusesForWeb(statuses, host)}
+        pinnedStatuses={
+          pinnedStatuses
+            ? prepareStatusesForWeb(pinnedStatuses, host)
+            : undefined
+        }
         repliesTabStatusIds={repliesTabStatusIds}
         timelineContext={timelineContext}
         attachments={attachments}

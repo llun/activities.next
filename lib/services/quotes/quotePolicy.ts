@@ -1,4 +1,4 @@
-import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
+import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 
 type PolicyStatus = {

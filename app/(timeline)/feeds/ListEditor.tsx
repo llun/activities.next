@@ -26,7 +26,7 @@ import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
-import { ListEntity } from '@/lib/types/mastodon/list'
+import type { ListEntity } from '@/lib/types/mastodon/list'
 
 export interface ListMember {
   // The Mastodon Account `id` (a publicId, or the legacy `urlToId` form on a

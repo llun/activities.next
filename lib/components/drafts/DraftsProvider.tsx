@@ -66,7 +66,7 @@ const loadQueueApis = once(() =>
     import('@/lib/client/statuses'),
     import('@/lib/client/media'),
     import('@/lib/client/fitnessImports'),
-    import('@/lib/client/fitnessRoutes'),
+    import('@/lib/client/fitnessFiles'),
     import('@/lib/client/gallery')
   ])
 )
@@ -76,7 +76,7 @@ const loadSendQueueDeps = async (
   accountId: string,
   actorId: string
 ) => {
-  const [statuses, media, fitnessImports, fitnessRoutes, gallery] =
+  const [statuses, media, fitnessImports, fitnessFiles, gallery] =
     await loadQueueApis()
   return {
     listDrafts: m.listDrafts,
@@ -92,7 +92,7 @@ const loadSendQueueDeps = async (
     uploadAttachment: media.uploadAttachment,
     uploadFitnessFile: fitnessImports.uploadFitnessFile,
     deleteUnpostedMedia: media.deleteUnpostedMedia,
-    deleteUnpostedFitnessFile: fitnessRoutes.deleteUnpostedFitnessFile,
+    deleteUnpostedFitnessFile: fitnessFiles.deleteUnpostedFitnessFile,
     isOnline: () => getConnectionSnapshot().state === 'online',
     reportRequestFailure,
     announce: (draftId: string) =>

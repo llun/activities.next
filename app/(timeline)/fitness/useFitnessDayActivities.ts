@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { getFitnessCalendarDayActivities } from '@/lib/client'
+import { getFitnessCalendarDayActivities } from '@/lib/client/fitnessCalendar'
 import type { FitnessDayActivity } from '@/lib/fitness/calendar/types'
 import { isAbortError } from '@/lib/utils/isAbortError'
 

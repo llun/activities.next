@@ -23,5 +23,7 @@ export const BookmarkFolder = z.object({
 })
 export type BookmarkFolder = z.infer<typeof BookmarkFolder>
 
-export const MAX_BOOKMARK_FOLDERS_PER_ACTOR = 200
-export const MAX_BOOKMARK_FOLDER_NAME_LENGTH = 120
+export {
+  MAX_BOOKMARK_FOLDER_NAME_LENGTH,
+  MAX_BOOKMARK_FOLDERS_PER_ACTOR
+} from './bookmarkConstants'

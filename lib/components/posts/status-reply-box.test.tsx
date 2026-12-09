@@ -19,6 +19,7 @@ import {
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
+import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -704,11 +705,11 @@ describe('StatusReplyBox', () => {
     render(
       <StatusReplyBox
         profile={profile}
-        replyStatus={{
+        replyStatus={prepareStatusForWeb({
           ...replyStatus,
           isLocalActor: false,
           text: '<p><span class="h-card"><a href="https://remote.social/@bob" class="u-url mention">@<span>bob</span></a></span> hello there</p>'
-        }}
+        })}
         onCancel={vi.fn()}
         onPostCreated={vi.fn()}
       />

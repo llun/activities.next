@@ -11,13 +11,8 @@ import { chooseProfileFieldIcon } from '@/lib/components/profile/profileFieldIco
 import { PROFILE_FIELD_ICONS } from '@/lib/components/profile/profileFieldIcons'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
-import {
-  sanitizeText,
-  sanitizeTrustedStatusText
-} from '@/lib/utils/text/sanitizeText'
 
 export interface ProfileFieldItem {
   name: string
@@ -90,9 +85,9 @@ const MORE_CLASS =
 // 2 (phone) or 3 (`sm` and up). The fold is CSS only, so the server render is
 // right without measuring. A link field hides its label from sight (it stays
 // for screen readers and the title); a text field the icons cannot name keeps
-// its label visible. Hidden when there are none. The value goes through the
-// same sanitizer and emoji pipeline as the bio, so a remote actor's links work
-// and its custom emoji show.
+// its label visible. Hidden when there are none. Each value must already be
+// server-sanitized HTML with custom emoji resolved (as the bio is): this block
+// trusts it and does not sanitize, so never pass a raw remote value.
 export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
   const [expanded, setExpanded] = useState(false)
   const listId = useId()
@@ -113,11 +108,12 @@ export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
           const verifiedDate = field.verifiedAt
             ? formatVerifiedDate(field.verifiedAt)
             : null
-          // Sanitized once: the icon, the title and the rendered value all use it.
-          const html = sanitizeText(field.value)
+          // `field.value` is already server-sanitized HTML (with custom emojis
+          // resolved on the server); icon, title and rendered value all read it.
+          const html = field.value
           const choice = chooseProfileFieldIcon(field.name, html)
           const label = clip(field.name.trim())
-          const text = clip(htmlToPlainText(html))
+          const text = clip(htmlToPlainText(html, { preserveEmojiAlt: true }))
           const named = [label, text].filter(Boolean).join(': ')
           return {
             key: `${index}-${field.name}`,
@@ -135,16 +131,13 @@ export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
                   .filter(Boolean)
                   .join(' · ')
               : named,
-            value: cleanClassName(
-              sanitizeTrustedStatusText(
-                convertEmojisToImages(html, emojiTagList)
-              ),
+            value: cleanClassName(html, {
               // Keep the link the person entered (target and rel="me").
-              { rewriteProfileLinks: false }
-            )
+              rewriteProfileLinks: false
+            })
           }
         }),
-    [fields, emojiTagList]
+    [fields]
   )
   if (rows.length === 0) return null
   const hiddenOnPhone = Math.max(0, rows.length - PHONE_VISIBLE)

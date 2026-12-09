@@ -3,9 +3,9 @@ import { expect, vi } from 'vitest'
 
 import {
   getFitnessCalendarData,
-  getFitnessCalendarDayActivities,
-  getFitnessSummary
-} from '@/lib/client'
+  getFitnessCalendarDayActivities
+} from '@/lib/client/fitnessCalendar'
+import { getFitnessSummary } from '@/lib/client/fitnessRoutes'
 import type {
   FitnessActivitySummary,
   FitnessCalendarDay,

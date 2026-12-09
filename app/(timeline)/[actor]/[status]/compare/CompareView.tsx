@@ -11,7 +11,7 @@ import {
   useState
 } from 'react'
 
-import { getFitnessCompareStreams } from '@/lib/client'
+import { getFitnessCompareStreams } from '@/lib/client/fitnessRoutes'
 import { COMPARE_FILE_COLOURS } from '@/lib/components/fitness/palette'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'

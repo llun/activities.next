@@ -1,3 +1,4 @@
+import { getConfig } from '@/lib/config'
 import { isFederatedRedirect } from '@/lib/services/federation/federatedRedirect'
 import { detectLanguageFromHtml } from '@/lib/services/language-detection'
 import { Actor } from '@/lib/types/activitypub'
@@ -8,6 +9,7 @@ import { Tag } from '@/lib/types/domain/tag'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
 import { logger } from '@/lib/utils/logger'
 import { request } from '@/lib/utils/request'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { withSpan } from '@/lib/utils/trace'
 
@@ -153,6 +155,12 @@ export const fromPixelfedStatus = async (
     actor: actorProfile,
     type: StatusType.enum.Note,
     text: content,
+    sanitizedHtml: processStatusTextContent(
+      getConfig().host,
+      content,
+      tags,
+      false
+    ),
     summary: item.spoiler_text || null,
     sensitive: Boolean(item.sensitive),
     language: item.language || null,

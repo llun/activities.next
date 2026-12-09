@@ -17,8 +17,9 @@ import { Button } from '@/lib/components/ui/button'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { MAX_SEARCH_QUERY_LENGTH } from '@/lib/utils/searchQueryLimits'
@@ -192,7 +193,9 @@ const Page: FC<Props> = async ({ searchParams }) => {
         host={host}
         currentTime={currentTime}
         currentActor={getActorProfile(currentActor)}
-        statuses={statuses.map((status) => cleanJson(status))}
+        statuses={prepareStatusesForWeb(statuses, host).map((status) =>
+          cleanJson(status)
+        )}
         activityType={activityType}
         query={activityQuery}
       />

@@ -1,5 +1,6 @@
 import { reconcileStatusesMetadata } from '@/lib/components/posts/statusArray'
-import { Status, StatusType } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 
 import { HydratedTimelineSegment } from './types'
 

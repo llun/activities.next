@@ -22,7 +22,7 @@ import type {
   getStatusIfReadable
 } from '@/lib/client/statuses'
 import { EXPECTED_ACTOR_MISMATCH_ERROR } from '@/lib/services/statuses/expectedActor'
-import { isBlueskyStatus } from '@/lib/types/domain/status'
+import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import {
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON

@@ -29,9 +29,9 @@ import {
   getHeartRateZones,
   getPowerZones
 } from '@/lib/fitness/trainingZones'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { getFitnessPaceOrSpeed } from '@/lib/utils/fitness'
 import { type PublicMapProvider } from '@/lib/utils/mapProvider'

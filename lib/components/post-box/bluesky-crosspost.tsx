@@ -4,8 +4,10 @@ import { FC, useId } from 'react'
 
 import { BlueskyIcon } from '@/lib/components/bluesky-mark'
 import { Button } from '@/lib/components/ui/button'
-import { ActorProfile, getMention } from '@/lib/types/domain/actor'
-import { Status, StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import { getMention } from '@/lib/types/domain/actorHelpers'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import {
   BLUESKY_CROSSPOST_CUT_MESSAGE,

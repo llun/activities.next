@@ -69,19 +69,15 @@ import {
   homeOfflineTimelineKey
 } from '@/lib/services/timelines/types'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import {
   TimelineContext,
   TimelineParentPreview
 } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 

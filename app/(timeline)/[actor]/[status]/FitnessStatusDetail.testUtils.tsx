@@ -8,17 +8,19 @@ import {
 import { expect, vi } from 'vitest'
 
 import {
-  type FitnessRouteDataResponse,
   type StatusFitnessFileItem,
   getFitnessFilesByStatus,
   getFitnessGearList,
-  getFitnessRouteData,
   makeFitnessFilePrimary,
   updateFitnessFileGear
 } from '@/lib/client'
+import {
+  type FitnessRouteDataResponse,
+  getFitnessRouteData
+} from '@/lib/client/fitnessRoutes'
 import type { GearEntity } from '@/lib/services/fitness-gears/gearEntities'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { StatusNote } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { StatusNote } from '@/lib/types/domain/status'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import { FitnessStatusDetail } from './FitnessStatusDetail'

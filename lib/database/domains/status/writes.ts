@@ -499,6 +499,7 @@ export const createNoteWithResult = async (
   await indexStatusSearchDocument(db, { status: searchStatus })
 
   const actor = await getActorFromId(db, { id: actorId })
+  const isLocalActor = isLocalAccountActor(actor)
   const status = StatusNote.parse({
     id,
     publicId: statusPublicId,
@@ -533,7 +534,7 @@ export const createNoteWithResult = async (
     isActorLiked: false,
     isActorBookmarked: false,
     actorAnnounceStatusId: null,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })
@@ -766,6 +767,7 @@ export const createPollWithResult = async (
   await indexStatusSearchDocument(db, { status: searchStatus })
 
   const actor = await getActorFromId(db, { id: actorId })
+  const isLocalActor = isLocalAccountActor(actor)
   const status = StatusPoll.parse({
     id,
     publicId: statusPublicId,
@@ -803,7 +805,7 @@ export const createPollWithResult = async (
     pollType,
     hideTotals,
     remoteUpdatedAt,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     createdAt: statusCreatedAt.getTime(),
     updatedAt: statusUpdatedAt.getTime()
   })

@@ -1,4 +1,4 @@
-import { StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 
 /**
  * A post's reply count as its reply button shows it: the stored total, else

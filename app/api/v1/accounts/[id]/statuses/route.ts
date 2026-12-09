@@ -22,6 +22,7 @@ import {
   canActorReadStatus,
   resolveActorStatusesAudience
 } from '@/lib/services/statusAccess'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getProfileRepliesTabStatusIds } from '@/lib/services/statuses/repliesTab'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
@@ -447,7 +448,9 @@ export const GET = traceApiRoute(
           req,
           allowedMethods: CORS_HEADERS,
           data: {
-            statuses: visibleStatuses.map((status) => cleanJson(status)),
+            statuses: prepareStatusesForWeb(visibleStatuses).map((status) =>
+              cleanJson(status)
+            ),
             nextMaxStatusId,
             repliesTabStatusIds,
             ...(context ? { context: cleanJson(context) } : {})

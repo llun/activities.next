@@ -1,6 +1,7 @@
-import { Status, StatusType } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import {
   getStatusAliases,

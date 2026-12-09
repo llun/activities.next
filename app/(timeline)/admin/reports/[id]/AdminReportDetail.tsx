@@ -23,7 +23,7 @@ import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Select } from '@/lib/components/ui/select'
-import { AdminReport } from '@/lib/types/mastodon/admin/report'
+import type { AdminReport } from '@/lib/types/mastodon/admin/report'
 
 const CATEGORIES: ReportCategory[] = ['spam', 'legal', 'violation', 'other']
 

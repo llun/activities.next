@@ -82,7 +82,7 @@ const contextFor = (...parents: StatusNote[]): TimelineContext => ({
           domain: parent.actor!.domain,
           name: parent.actor!.name
         },
-        contentHtml: parent.text,
+        sanitizedHtml: parent.text,
         text: parent.text,
         createdAt: new Date(parent.createdAt).toISOString(),
         visibility: 'public' as const

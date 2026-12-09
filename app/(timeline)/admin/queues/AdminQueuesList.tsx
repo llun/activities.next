@@ -30,7 +30,7 @@ import {
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
-import { DeadLetterJob } from '@/lib/types/database/operations'
+import type { DeadLetterJob } from '@/lib/types/database/operations'
 import { cn } from '@/lib/utils'
 
 interface Props {

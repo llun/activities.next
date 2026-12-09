@@ -18,7 +18,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
-import { AdminAccount } from '@/lib/types/mastodon/admin/account'
+import type { AdminAccount } from '@/lib/types/mastodon/admin/account'
 
 interface Props {
   // The Mastodon account id — the same id the account entities carry

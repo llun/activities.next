@@ -1,5 +1,9 @@
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
-import { BlueskyLabel, MAX_BLUESKY_LABELS } from '@/lib/utils/blueskyLabels'
+import {
+  type BlueskyLabel,
+  MAX_BLUESKY_LABELS,
+  isBlueskyLabel
+} from '@/lib/utils/blueskyLabels'
 
 // A stored post's labels, or undefined when the column is NULL, not a string,
 // or not a JSON array (a row written by something else): never throw on a bad
@@ -18,8 +22,13 @@ export const storedBlueskyLabels = (
   const labels: BlueskyLabel[] = []
   for (const entry of parsed) {
     if (labels.length >= MAX_BLUESKY_LABELS) break
-    const label = BlueskyLabel.safeParse(entry)
-    if (label.success) labels.push(label.data)
+    if (isBlueskyLabel(entry)) {
+      labels.push({
+        val: entry.val,
+        src: entry.src,
+        ...(entry.exp !== undefined ? { exp: entry.exp } : {})
+      })
+    }
   }
   return labels
 }

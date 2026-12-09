@@ -1,5 +1,3 @@
-import { z } from 'zod'
-
 import { isRecord } from '@/lib/utils/typeGuards'
 
 // Bluesky Moderation's labeler, the only one whose labels count here (with the
@@ -150,13 +148,25 @@ const labelDefinition = (value: string) => {
 }
 
 /** A label stored with a Bluesky post: who set it, and until when. */
-export const BlueskyLabel = z.object({
-  val: z.string(),
-  src: z.enum(['moderation', 'author']),
+export type BlueskyLabel = {
+  val: string
+  src: 'moderation' | 'author'
   // Epoch ms; absent when the label does not expire.
-  exp: z.number().optional()
-})
-export type BlueskyLabel = z.infer<typeof BlueskyLabel>
+  exp?: number
+}
+
+export const isBlueskyLabel = (value: unknown): value is BlueskyLabel => {
+  if (!isRecord(value)) return false
+  if (typeof value.val !== 'string') return false
+  if (value.src !== 'moderation' && value.src !== 'author') return false
+  if (
+    value.exp !== undefined &&
+    (typeof value.exp !== 'number' || !Number.isFinite(value.exp))
+  ) {
+    return false
+  }
+  return true
+}
 
 // Bounds what one stored post can carry.
 export const MAX_BLUESKY_LABELS = 32
@@ -252,12 +262,27 @@ export const DEFAULT_BLUESKY_LABEL_PREFS: BlueskyLabelPrefs = {
   moderation: {}
 }
 
+const isVisibilityValue = (value: unknown): value is BlueskyLabelVisibility =>
+  value === 'hide' || value === 'warn' || value === 'ignore'
+
+const isVisibilityRecord = (
+  value: unknown
+): value is Record<string, BlueskyLabelVisibility> => {
+  if (!isRecord(value)) return false
+  for (const entry of Object.values(value)) {
+    if (!isVisibilityValue(entry)) return false
+  }
+  return true
+}
+
 // Validates a label preferences answer from the API or the session cache.
-export const BlueskyLabelPrefsSchema = z.object({
-  adultContentEnabled: z.boolean(),
-  global: z.record(z.string(), z.enum(['hide', 'warn', 'ignore'])),
-  moderation: z.record(z.string(), z.enum(['hide', 'warn', 'ignore']))
-})
+export const isBlueskyLabelPrefs = (
+  value: unknown
+): value is BlueskyLabelPrefs =>
+  isRecord(value) &&
+  typeof value.adultContentEnabled === 'boolean' &&
+  isVisibilityRecord(value.global) &&
+  isVisibilityRecord(value.moderation)
 
 const ADULT_CONTENT_PREF = 'app.bsky.actor.defs#adultContentPref'
 const CONTENT_LABEL_PREF = 'app.bsky.actor.defs#contentLabelPref'

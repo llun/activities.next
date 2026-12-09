@@ -82,7 +82,11 @@ describe('GET /api/v1/conversations/[id]/statuses', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      statuses: [status('2'), status('1')],
+      // The web format adds the server-rendered `sanitizedHtml`.
+      statuses: [
+        { ...status('2'), sanitizedHtml: '2' },
+        { ...status('1'), sanitizedHtml: '1' }
+      ],
       nextMaxStatusId: null
     })
     expect(mockDatabase.getDirectConversationStatuses).toHaveBeenCalledWith({
@@ -110,7 +114,11 @@ describe('GET /api/v1/conversations/[id]/statuses', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      statuses: [status('3'), status('2')],
+      // The web format adds the server-rendered `sanitizedHtml`.
+      statuses: [
+        { ...status('3'), sanitizedHtml: '3' },
+        { ...status('2'), sanitizedHtml: '2' }
+      ],
       nextMaxStatusId: status('2').id
     })
   })

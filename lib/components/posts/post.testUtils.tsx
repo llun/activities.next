@@ -1,8 +1,5 @@
-import {
-  StatusAnnounce,
-  StatusNote,
-  StatusType
-} from '@/lib/types/domain/status'
+import type { StatusAnnounce, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 
 export const currentTime = new Date('2026-04-26T10:00:00.000Z').getTime()
 

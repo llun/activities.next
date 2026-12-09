@@ -7,9 +7,10 @@ import {
   updateNote,
   uploadAttachment
 } from '@/lib/client'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { EditableStatus, StatusType } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { EditableStatus } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { resizeImage } from '@/lib/utils/resizeImage'
 
 /*

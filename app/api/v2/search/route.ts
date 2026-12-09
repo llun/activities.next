@@ -37,6 +37,7 @@ import {
 import { getSearchQueryEmbedding } from '@/lib/services/search/semantic/semanticSearch'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { getReadableStatusAndFetchedNoteForAction } from '@/lib/services/statuses/getReadableStatusForAction'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { Scope } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
@@ -895,7 +896,7 @@ export const GET = traceApiRoute(
       ])
       const statuses =
         params.format === 'activities_next'
-          ? domainStatuses
+          ? prepareStatusesForWeb(domainStatuses)
           : domainStatuses.length === 0
             ? []
             : await getMastodonStatuses(

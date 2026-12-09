@@ -73,82 +73,22 @@ const kib = (n: number) => n * 1024
 
 // Each ceiling is the measured build plus 15 KiB gzip / 45 KiB raw, rounded up: headroom for normal drift, tight enough to catch a lost code split.
 export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
-  // PR 3 (send queue) measured 562.0 / 1717.4: offline-disabled like, boost and
-  // follow, the queue hand-off in the composers and the provider's drain
-  // triggers. The sender itself (sendQueue, draftsDb) stays a lazy chunk.
-  // Raw +2 KiB: the Bluesky video poster in post media (measured 1725.8 KiB raw).
-  // +1 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
-  // the label preferences provider (measured 565.9 / 1738.7 KiB).
-  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
-  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 569.4 / 1741.6 KiB).
-  // +2 KiB gzip and +1 KiB raw for the post moderation fields on attachments
-  // and the shared moderation helper (measured 571.0 / 1742.5 KiB).
-  // Raw +1 KiB: the composer locking on the Bluesky reply "saved, not shown"
-  // 503 as well (measured 1743.0 KiB raw, 27 B over).
-  // Raised for the December Radix UI release, which grew the shared Radix
-  // primitives (measured 572.4 / 1746.4 KiB).
-  // Raw +1 KiB: adopting shared Textarea/Input/Label primitives and the
-  // padded focus-within wrapper in the post composer (measured 1747.1 KiB
-  // raw, 127 B over).
-  '/': { gzipBytes: kib(573), rawBytes: kib(1748) },
-  // Raw +2 KiB: the connection status strip in the page header and its
-  // pinned fallback (measured 1572.2 KiB raw). +1 KiB gzip and +3 KiB raw for
-  // the Bluesky video poster in post media (measured 508.5 / 1575.7 KiB).
-  // +1 KiB gzip and +2 KiB raw for the reply button's Bluesky reply limit
-  // (measured 509.1 / 1577.1 KiB).
-  // +5 KiB gzip and +12 KiB raw for Bluesky label moderation in posts and
-  // the label preferences provider (measured 514.8 / 1589.4 KiB).
-  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
-  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 518.1 / 1592.6 KiB).
-  // +1 KiB gzip and raw for the post moderation fields on attachments, the
-  // shared moderation helper and the content warning covering standalone
-  // media (measured 519.6 / 1593.4 KiB).
-  // Raw +1 KiB: the longer Mastodon 5 labels in post actions and menus
-  // (Save post, Remove from saved, Save to folder; measured 1594.0 KiB raw,
-  // 18 B over).
-  // Raised for the December Radix UI release, which grew the shared Radix
-  // primitives (measured 521.0 / 1597.2 KiB).
-  '/[actor]': { gzipBytes: kib(522), rawBytes: kib(1598) },
-  // Includes the drafts provider and connection status the signed-in timeline
-  // layout mounts (the drafts DB and the Saved to Drafts note load lazily):
-  // measured 513.5 / 1574.4 when they were added, 519.5 / 1589.0 with the send
-  // queue (offline-disabled actions, the reply box hand-off, drain triggers).
-  // Raw +1 KiB for the Bluesky reply limit in the reply button and the thread
-  // (measured 1595.4 KiB raw).
-  // +2 KiB gzip and +13 KiB raw for Bluesky label moderation in posts and
-  // the label preferences provider (measured 523.3 / 1608.5 KiB).
-  // +4 KiB gzip and +3 KiB raw for the Next.js 16.5 dependency refresh, which
-  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 527.0 / 1611.9 KiB).
-  // +1 KiB gzip and raw for the content warning covering standalone media
-  // (measured 528.5 / 1612.7 KiB), +1 KiB raw for the Compare recordings link
-  // in the recordings picker (measured 528.5 / 1613.0 KiB).
-  // Raised for the December Radix UI release, which grew the shared Radix
-  // primitives (measured 529.8 / 1616.5 KiB).
-  // Gzip +1 KiB: adopting shared Textarea/Input/Label primitives and the
-  // padded focus-within wrapper in the post composer (measured 530.0 KiB
-  // gzip, 34 B over).
-  '/[actor]/[status]': { gzipBytes: kib(531), rawBytes: kib(1617) },
-  '/tags/[tag]': { gzipBytes: kib(506), rawBytes: kib(1560) },
-  // Raw +1 KiB: fromNote's same-origin url check (status.ts) is in this bundle.
-  // Raw +1 KiB again: the follow button shows the API's error (measured
-  // 1248.3 KiB raw); +1 KiB more for the Bluesky reply handling in the shared
-  // status client (measured 1249.0 KiB raw); +1 KiB more for a dependency
-  // refresh that grew the shared client code (measured 1250.2 KiB raw); +1 KiB
-  // more for the header wrapper of a merged profile's network menu (measured
-  // 1251.4 KiB raw). The menu and its dropdown are a chunk of their own.
-  // +2 KiB gzip and +3 KiB raw for the connection status strip in the page
-  // header and its pinned fallback (measured 399.2 / 1254.4 KiB). +1 KiB gzip
-  // and raw for the Bluesky video poster in post media (measured 400.2 / 1255.6).
-  // +2 KiB gzip and +6 KiB raw for the label preferences provider the
-  // timeline layout mounts (measured 402.3 / 1261.8 KiB); the per-post hooks
-  // stay out of it (usePostModeration.ts).
-  // +3 KiB gzip and +1 KiB raw for the Next.js 16.5 dependency refresh, which
-  // grew the chunks every route shares by 2.3 / 3.3 KiB (measured 405.2 / 1262.0 KiB).
-  // Raised for the December Radix UI release, which grew the shared Radix
-  // primitives (measured 406.8 / 1265.8 KiB).
-  '/[actor]/followers': { gzipBytes: kib(407), rawBytes: kib(1266) },
-  '/[actor]/following': { gzipBytes: kib(407), rawBytes: kib(1266) },
-  '/[actor]/albums/[id]': { gzipBytes: kib(392), rawBytes: kib(1244) }
+  // Server-side sanitized HTML pre-rendering + Zod decoupling from client barrels
+  // removed sanitize-html, postcss, htmlparser2, marked, lodash/curryRight, and zod
+  // from all public routes.
+  // Measured 439.8 / 1332.9 KiB
+  '/': { gzipBytes: kib(455), rawBytes: kib(1378) },
+  // Measured 386.5 / 1179.0 KiB
+  '/[actor]': { gzipBytes: kib(402), rawBytes: kib(1224) },
+  // Measured 395.5 / 1198.8 KiB
+  '/[actor]/[status]': { gzipBytes: kib(411), rawBytes: kib(1244) },
+  // Measured 372.3 / 1133.6 KiB
+  '/tags/[tag]': { gzipBytes: kib(388), rawBytes: kib(1179) },
+  // Measured 276.8 / 862.5 KiB
+  '/[actor]/followers': { gzipBytes: kib(292), rawBytes: kib(908) },
+  '/[actor]/following': { gzipBytes: kib(292), rawBytes: kib(908) },
+  // Measured 298.1 / 917.4 KiB
+  '/[actor]/albums/[id]': { gzipBytes: kib(314), rawBytes: kib(963) }
 }
 
 export function parseArgs(args: string[]): ReportOptions {

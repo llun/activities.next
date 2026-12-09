@@ -4,7 +4,7 @@ import { FC, useMemo, useState } from 'react'
 
 import { getBlueskyFollowListPage } from '@/lib/client/accounts'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 import type { FollowListProps } from './FollowList'
 import { FollowListView } from './FollowListView'

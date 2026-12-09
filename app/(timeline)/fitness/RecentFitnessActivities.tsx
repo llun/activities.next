@@ -7,8 +7,8 @@ import { Posts } from '@/lib/components/posts/posts'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { formatActivityTypeLabel } from '@/lib/services/fitness-files/activityPresentation'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Status } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
 
 import { FitnessActivitySearch } from './FitnessActivitySearch'
 import {

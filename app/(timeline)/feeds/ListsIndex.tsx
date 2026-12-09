@@ -10,7 +10,7 @@ import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
-import { ListEntity } from '@/lib/types/mastodon/list'
+import type { ListEntity } from '@/lib/types/mastodon/list'
 
 export interface ListPreviewMember {
   id: string

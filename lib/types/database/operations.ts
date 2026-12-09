@@ -7,6 +7,7 @@ import type {
   StatusUrlRewriteDatabase,
   StatusWriteDatabase
 } from '@/lib/database/domains/status/types'
+import { UsableScopes as UsableScopeTuple } from '@/lib/types/database/oauthScopes'
 
 // ============================================================================
 // Base Database
@@ -797,67 +798,7 @@ export type UpdateNotificationPolicyParams = {
 // the legacy server-specific `read:conversations` scope kept for existing
 // clients. Granting a coarse scope (read/write) still satisfies routes that
 // require a granular one via the scope hierarchy in OAuthGuard.
-export const Scope = z.enum([
-  // OpenID Connect
-  'openid',
-  'profile',
-  'email',
-  // Read
-  'read',
-  'read:accounts',
-  'read:blocks',
-  'read:bookmarks',
-  'read:collections',
-  'read:conversations',
-  'read:favourites',
-  'read:filters',
-  'read:follows',
-  'read:lists',
-  'read:mutes',
-  'read:notifications',
-  'read:search',
-  'read:statuses',
-  // Write
-  'write',
-  'write:accounts',
-  'write:blocks',
-  'write:bookmarks',
-  'write:collections',
-  'write:conversations',
-  'write:favourites',
-  'write:filters',
-  'write:follows',
-  'write:lists',
-  'write:media',
-  'write:mutes',
-  'write:notifications',
-  'write:reports',
-  'write:statuses',
-  // Aggregate / push
-  'follow',
-  'push',
-  // Admin. The aggregate admin scopes plus Mastodon's documented granular admin
-  // scopes. These are recognized so admin clients can register and authorize
-  // with specific granular scopes. AdminApiGuard accepts the aggregate
-  // admin:read / admin:write, or a route's own granular scope when the route
-  // opts in with `{ resource }`; the coarse read / write never satisfy it.
-  'admin:read',
-  'admin:read:accounts',
-  'admin:read:reports',
-  'admin:read:domain_allows',
-  'admin:read:domain_blocks',
-  'admin:read:ip_blocks',
-  'admin:read:email_domain_blocks',
-  'admin:read:canonical_email_blocks',
-  'admin:write',
-  'admin:write:accounts',
-  'admin:write:reports',
-  'admin:write:domain_allows',
-  'admin:write:domain_blocks',
-  'admin:write:ip_blocks',
-  'admin:write:email_domain_blocks',
-  'admin:write:canonical_email_blocks'
-])
+export const Scope = z.enum(UsableScopeTuple)
 export type Scope = z.infer<typeof Scope>
 
 // Single source of truth for the scopes the server registers, authorizes, and

@@ -1,6 +1,6 @@
-import { Database } from '@/lib/database/types'
-import { Actor } from '@/lib/types/domain/actor'
-import { Status } from '@/lib/types/domain/status'
+import type { Database } from '@/lib/database/types'
+import type { Actor } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
 
 export enum Timeline {
   MAIN = 'main',

@@ -1,9 +1,10 @@
 'use client'
 
-import { FC, useMemo } from 'react'
+import { FC, useEffect, useMemo, useState } from 'react'
 
 import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
+import { previewProfileHtml } from '@/lib/client'
 import {
   ActorDisplayName,
   type CustomEmojiTextProps
@@ -17,6 +18,7 @@ import {
   type ProfileTabContent,
   getAvailableProfileTabs
 } from '@/lib/types/domain/profileTabs'
+import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { formatProfileFieldValue } from '@/lib/utils/text/formatProfileFieldValue'
 
 import type { ProfileDraft } from './profileDraft'
@@ -47,16 +49,100 @@ export const ProfilePreview: FC<Props> = ({
   tags,
   tabContent
 }) => {
-  const fields = useMemo(
+  const rawFields = useMemo(
     () =>
       draft.fields
         .filter((field) => field.name.trim() && field.value.trim())
         .map((field) => ({
           name: field.name.trim(),
-          value: formatProfileFieldValue(field.value)
+          value: field.value
         })),
     [draft.fields]
   )
+  const fallbackFields = useMemo(
+    () =>
+      rawFields.map((field) => ({
+        name: field.name,
+        value: formatProfileFieldValue(field.value)
+      })),
+    [rawFields]
+  )
+  const fallbackSummary = useMemo(
+    () =>
+      draft.summary ? escapeHtml(draft.summary).replace(/\n/g, '<br>') : '',
+    [draft.summary]
+  )
+
+  const previewKey = useMemo(
+    () => JSON.stringify({ summary: draft.summary, fields: rawFields }),
+    [draft.summary, rawFields]
+  )
+
+  const [serverPreview, setServerPreview] = useState<{
+    /** Whether the render was for a non-empty bio. */
+    summaryFor: boolean
+    summaryHtml: string
+    /** Rendered field values keyed by the raw value sent. */
+    values: Map<string, string>
+  } | null>(null)
+
+  useEffect(() => {
+    if (!draft.summary && rawFields.length === 0) {
+      setServerPreview(null)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      previewProfileHtml(
+        {
+          summary: draft.summary,
+          fields: rawFields
+        },
+        controller.signal
+      )
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setServerPreview({
+              summaryFor: Boolean(draft.summary),
+              summaryHtml: result.summaryHtml,
+              values: new Map(
+                result.fields.flatMap((field, index) =>
+                  rawFields[index] !== undefined
+                    ? [[rawFields[index].value, field.value]]
+                    : []
+                )
+              )
+            })
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setServerPreview(null)
+          }
+        })
+    }, 300)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [draft.summary, rawFields, previewKey])
+
+  // Keep the last server render while a newer one is pending, so the bio and
+  // fields do not flash raw Markdown on every keystroke. The escaped fallback
+  // shows only before the first render, for a field not rendered yet, or after
+  // a failed request, which clears serverPreview.
+  const fields = fallbackFields.map((field, index) => ({
+    name: field.name,
+    value: serverPreview?.values.get(rawFields[index].value) ?? field.value
+  }))
+  // A last render made for an empty bio has nothing to keep; a bio the server
+  // renders to nothing (only a <script>) stays empty, as on the profile.
+  const summaryHtml = draft.summary
+    ? serverPreview?.summaryFor
+      ? serverPreview.summaryHtml
+      : fallbackSummary
+    : ''
   const displayName = draft.name.trim() || username
   const tabs = getAvailableProfileTabs({
     tabVisibility: {
@@ -102,7 +188,7 @@ export const ProfilePreview: FC<Props> = ({
           nameAs="p"
           name={<ActorDisplayName name={displayName} tags={tags} />}
           handle={<span className="block truncate">{handle}</span>}
-          summary={draft.summary}
+          summary={summaryHtml}
           fields={fields}
           tags={tags}
         />

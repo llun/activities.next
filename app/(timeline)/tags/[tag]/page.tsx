@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getFilteredStatusPage } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
@@ -68,7 +69,9 @@ const Page = async ({ params }: PageProps) => {
     <HashtagTimeline
       tag={tag}
       host={host}
-      statuses={statuses.map((item) => cleanJson(item))}
+      statuses={prepareStatusesForWeb(statuses, host).map((item) =>
+        cleanJson(item)
+      )}
       nextMaxStatusId={nextMaxStatusId}
       postCount={postCount}
       currentTime={Date.now()}

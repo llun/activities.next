@@ -1,7 +1,10 @@
 import { Loader2, Play, Plus } from 'lucide-react'
 import { type FC, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { FitnessRouteSample, FitnessRouteSegment } from '@/lib/client'
+import type {
+  FitnessRouteSample,
+  FitnessRouteSegment
+} from '@/lib/client/fitnessRoutes'
 import { ActivityRouteMapKit } from '@/lib/components/fitness/ActivityRouteMapKit'
 import { AppleMapsChip } from '@/lib/components/fitness/AppleMapsChip'
 import {

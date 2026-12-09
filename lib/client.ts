@@ -2,9 +2,6 @@
 // Activities.next API Client Facade
 // Re-exports domain-specific client modules from ./client/*
 // ============================================================================
-// Must stay first: it configures zod before any re-exported module builds a
-// schema (see the file).
-import './client/zodConfig'
 
 // --- Accounts & Preferences ---
 export * from './client/accountMigration'
@@ -46,6 +43,7 @@ export * from './client/mediaEdit'
 export * from './client/notifications'
 export * from './client/notificationSettings'
 export * from './client/passkeys'
+export * from './client/preview'
 export * from './client/search'
 export * from './client/session'
 export * from './client/statuses'
@@ -54,7 +52,9 @@ export * from './client/timelines'
 export * from './client/trends'
 
 // --- Fitness & Strava ---
-export * from './client/fitnessCalendar'
+// Note: `./client/fitnessCalendar` and `./client/fitnessRoutes` validate API
+// payloads with Zod and are imported directly by fitness pages so Zod stays
+// out of the shared client barrel.
 export * from './client/fitnessFiles'
 export * from './client/fitnessGear'
 export * from './client/fitnessGeneralSettings'
@@ -62,7 +62,6 @@ export * from './client/fitnessHeatmaps'
 export * from './client/fitnessImports'
 export * from './client/fitnessPlannedRoutes'
 export * from './client/fitnessRecords'
-export * from './client/fitnessRoutes'
 export * from './client/strava'
 export * from './client/wahoo'
 

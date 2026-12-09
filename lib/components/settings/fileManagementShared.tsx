@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
-import { getMentionFromActorID } from '@/lib/types/domain/actor'
+import { getMentionFromActorID } from '@/lib/types/domain/actorHelpers'
 import { cn } from '@/lib/utils'
 
 /**

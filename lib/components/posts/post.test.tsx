@@ -5,6 +5,8 @@ import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ReactNode } from 'react'
 
+import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
+
 import { Post } from './post'
 import { currentTime, status } from './post.testUtils'
 
@@ -131,13 +133,16 @@ describe('Post', () => {
         <Post
           host="activities.local"
           currentTime={currentTime}
-          status={{
-            ...status,
-            isLocalActor: false,
-            summary: null,
-            text: remoteQuoteText,
-            quote: { quotedStatusId: quotedUrl, state: 'accepted' }
-          }}
+          status={prepareStatusForWeb(
+            {
+              ...status,
+              isLocalActor: false,
+              summary: null,
+              text: remoteQuoteText,
+              quote: { quotedStatusId: quotedUrl, state: 'accepted' }
+            },
+            'activities.local'
+          )}
           onShowAttachment={vi.fn()}
         />
       )
@@ -153,12 +158,15 @@ describe('Post', () => {
         <Post
           host="activities.local"
           currentTime={currentTime}
-          status={{
-            ...status,
-            isLocalActor: false,
-            summary: null,
-            text: remoteQuoteText
-          }}
+          status={prepareStatusForWeb(
+            {
+              ...status,
+              isLocalActor: false,
+              summary: null,
+              text: remoteQuoteText
+            },
+            'activities.local'
+          )}
           onShowAttachment={vi.fn()}
         />
       )

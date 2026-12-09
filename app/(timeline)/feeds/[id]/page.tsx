@@ -5,6 +5,7 @@ import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getMastodonList } from '@/lib/services/mastodon/getMastodonList'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
@@ -72,7 +73,9 @@ const Page = async ({ params }: PageProps) => {
       host={host}
       list={getMastodonList(list)}
       memberCount={counts[id] ?? 0}
-      statuses={statuses.map((status) => cleanJson(status))}
+      statuses={prepareStatusesForWeb(statuses, host).map((status) =>
+        cleanJson(status)
+      )}
       timelineContext={cleanJson(timelineContext)}
       currentTime={Date.now()}
       currentActor={getActorProfile(actor)}

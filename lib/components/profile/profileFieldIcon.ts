@@ -25,16 +25,29 @@ const inDomains = (host: string, domains: string[]) =>
 const isPixelfedHost = (host: string) =>
   host.split('.').slice(0, -1).includes('pixelfed')
 
-// Linear on sanitized HTML: every `<a ` is a complete tag, so the scan never
-// backtracks. Do not call it on raw input. sanitize-html always double-quotes
-// attribute values, so walk each opening tag's attributes in order and take the
-// one named `href`; an `href=` inside another attribute's value is never read.
-// The first anchor that has an href wins.
+// Linear even on hostile/unclosed `<a ` input: scan forward with `indexOf`
+// rather than regex backtracking. sanitize-html always double-quotes
+// attribute values, so walk each complete opening tag's attributes in order
+// and take the one named `href`; an `href=` inside another attribute's value
+// is never read. The first anchor that has an href wins.
 const hrefOf = (value: string) => {
-  for (const [tag] of value.matchAll(/<a\s[^>]*>/gi)) {
+  const lower = value.toLowerCase()
+  let pos = 0
+  while (pos < lower.length) {
+    const start = lower.indexOf('<a', pos)
+    if (start === -1) return null
+    const afterName = lower[start + 2]
+    if (!afterName || !/\s/.test(afterName)) {
+      pos = start + 2
+      continue
+    }
+    const end = value.indexOf('>', start + 3)
+    if (end === -1) return null
+    const tag = value.slice(start, end + 1)
     for (const [, name, attrValue] of tag.matchAll(/\s([\w-]+)="([^"]*)"/g)) {
       if (name.toLowerCase() === 'href') return attrValue
     }
+    pos = end + 1
   }
   return null
 }

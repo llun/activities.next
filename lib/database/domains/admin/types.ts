@@ -4,6 +4,7 @@
 // working.
 import { z } from 'zod'
 
+import '@/lib/client/zodConfig'
 import type { Account } from '@/lib/types/domain/account'
 import type { Actor } from '@/lib/types/domain/actor'
 

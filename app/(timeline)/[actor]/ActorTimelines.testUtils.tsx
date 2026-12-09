@@ -1,15 +1,10 @@
 import { Pin } from 'lucide-react'
 import { ReactNode } from 'react'
 
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 /** Every `onPostDeleted` the mocked Posts has been rendered with, in order. */
 export const seenOnPostDeleted: Array<((status: Status) => void) | undefined> =

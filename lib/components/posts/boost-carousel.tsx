@@ -2,8 +2,8 @@
 
 import { useRef } from 'react'
 
-import { Actor, Status } from '@/lib/types/database'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { Actor, Status } from '@/lib/types/database'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 import { Post } from './post'
 

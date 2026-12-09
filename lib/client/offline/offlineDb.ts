@@ -87,7 +87,7 @@ const createIdbTx = (
 const REQUIRED_STORES = ['meta', 'bootstrap', 'statuses', 'timelines'] as const
 
 const setupUpgrade = (req: IDBOpenDBRequest) => {
-  req.onupgradeneeded = (_event) => {
+  req.onupgradeneeded = (event) => {
     const db = req.result
     if (!db.objectStoreNames.contains('meta')) {
       db.createObjectStore('meta', { keyPath: 'key' })
@@ -100,12 +100,18 @@ const setupUpgrade = (req: IDBOpenDBRequest) => {
         keyPath: ['actorId', 'statusId']
       })
       statusStore.createIndex('byActor', 'actorId', { unique: false })
+    } else if (event.oldVersion > 0 && event.oldVersion < 2) {
+      // v1 cached statuses predate server-rendered `sanitizedHtml`; clear them
+      // so returning browsers never hydrate raw un-sanitized remote HTML.
+      req.transaction?.objectStore('statuses').clear()
     }
     if (!db.objectStoreNames.contains('timelines')) {
       const timelineStore = db.createObjectStore('timelines', {
         keyPath: ['actorId', 'timeline', 'filterKey']
       })
       timelineStore.createIndex('byActor', 'actorId', { unique: false })
+    } else if (event.oldVersion > 0 && event.oldVersion < 2) {
+      req.transaction?.objectStore('timelines').clear()
     }
   }
 }

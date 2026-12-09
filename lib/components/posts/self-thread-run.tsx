@@ -12,11 +12,11 @@ import {
 } from 'react'
 
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { Actions } from './actions/actions'
 import { PostMenuExtraItem } from './actions/post-menu'

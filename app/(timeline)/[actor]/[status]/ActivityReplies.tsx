@@ -35,9 +35,10 @@ import type { InlineComposerControls } from '@/lib/components/posts/useInlineCom
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { useScrollOpenedPostIntoView } from '@/lib/components/posts/useScrollOpenedPostIntoView'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import { Status, getOriginalStatus } from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 

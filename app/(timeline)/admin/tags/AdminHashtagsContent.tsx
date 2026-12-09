@@ -14,7 +14,10 @@ import {
   TABLE_HEAD_ROW_CLASS,
   TableFrame
 } from '@/lib/components/surface/TableFrame'
-import { AdminHashtag, HashtagSortOrder } from '@/lib/types/database/operations'
+import type {
+  AdminHashtag,
+  HashtagSortOrder
+} from '@/lib/types/database/operations'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 
 const HEAD_CELL_CLASS = 'px-3 py-2.5 font-medium'

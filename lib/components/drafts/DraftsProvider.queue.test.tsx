@@ -78,7 +78,7 @@ vi.mock('@/lib/client/media', () => ({
   deleteUnpostedMedia: vi.fn()
 }))
 vi.mock('@/lib/client/fitnessImports', () => ({ uploadFitnessFile: vi.fn() }))
-vi.mock('@/lib/client/fitnessRoutes', () => ({
+vi.mock('@/lib/client/fitnessFiles', () => ({
   deleteUnpostedFitnessFile: vi.fn()
 }))
 vi.mock('@/lib/client/gallery', () => ({ getGallerySettings: vi.fn() }))
@@ -170,7 +170,7 @@ describe('DraftsProvider send queue', () => {
     await import('@/lib/client/statuses')
     await import('@/lib/client/media')
     await import('@/lib/client/fitnessImports')
-    await import('@/lib/client/fitnessRoutes')
+    await import('@/lib/client/fitnessFiles')
     await import('@/lib/client/gallery')
   })
 

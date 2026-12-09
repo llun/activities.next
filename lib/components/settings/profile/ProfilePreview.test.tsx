@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 
+import { previewProfileHtml } from '@/lib/client/preview'
 import type { ProfileTabContent } from '@/lib/types/domain/profileTabs'
 
 import { ProfilePreview } from './ProfilePreview'
@@ -20,6 +21,10 @@ vi.mock('@/lib/components/ui/avatar', () => ({
   AvatarFallback: ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>
   )
+}))
+
+vi.mock('@/lib/client/preview', () => ({
+  previewProfileHtml: vi.fn().mockRejectedValue(new Error('not mocked'))
 }))
 
 const DRAFT: ProfileDraft = toDraft({
@@ -69,6 +74,16 @@ const tabLabels = () =>
     .map((radio) => radio.textContent)
 
 describe('ProfilePreview', () => {
+  // The server preview is debounced; fake timers keep it from firing (and
+  // fetching) so the preview shows its escaped local fallback.
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('has the caption', () => {
     renderPreview()
 
@@ -95,6 +110,37 @@ describe('ProfilePreview', () => {
     expect(
       within(preview()).getByText('Wildlife photographer.')
     ).toBeInTheDocument()
+  })
+
+  it('keeps the last server render while a newer one is pending', async () => {
+    vi.mocked(previewProfileHtml).mockResolvedValueOnce({
+      summaryHtml: '<p><strong>Wildlife</strong> photographer.</p>',
+      fields: []
+    })
+    const { rerender } = renderPreview({
+      summary: '**Wildlife** photographer.'
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    expect(preview().querySelector('strong')).toHaveTextContent('Wildlife')
+
+    vi.mocked(previewProfileHtml).mockReturnValueOnce(new Promise(() => {}))
+    rerender(
+      <ProfilePreview
+        draft={{ ...DRAFT, summary: '**Wildlife** photographer!' }}
+        actorId="https://llun.test/users/anna"
+        username="anna"
+        handle="@anna@llun.test"
+        tabContent={ALL_CONTENT}
+      />
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    // Still the rendered bio, not the raw Markdown source.
+    expect(preview().querySelector('strong')).toHaveTextContent('Wildlife')
+    expect(within(preview()).queryByText(/\*\*Wildlife\*\*/)).toBeNull()
   })
 
   it('falls back to the username without a display name, as the profile does', () => {

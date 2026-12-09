@@ -18,6 +18,10 @@ import {
   resetFitnessStatusDetailMocks
 } from './FitnessStatusDetail.testUtils'
 
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessRouteData: vi.fn()
+}))
+
 vi.mock('@/lib/client', async () => ({
   getApiErrorDescription: (await import('@/lib/client/fitnessFiles'))
     .getApiErrorDescription,

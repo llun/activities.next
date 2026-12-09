@@ -5,7 +5,8 @@ import { FC } from 'react'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
 import type { NotificationWithStatus } from '@/app/(timeline)/notifications/types'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import { processStatusText } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 interface Props {
   host: string
@@ -20,6 +21,7 @@ export const ActivityImportNotification: FC<Props> = ({
   notification
 }) => {
   const { status, groupedCount } = notification
+  const actualStatus = getActualStatus(status)
   const hasMultiple = (groupedCount ?? 0) > 1
   const statusUrl = getNotificationStatusPath(status)
 
@@ -32,10 +34,13 @@ export const ActivityImportNotification: FC<Props> = ({
         <Activity className="size-[18px]" />
       </span>
       <div className="min-w-0 flex-1 line-clamp-2 text-sm leading-snug text-foreground [&_br]:hidden [&_p]:inline">
-        {cleanClassName(processStatusText(host, status), {
-          host,
-          tags: 'tags' in status ? status.tags : undefined
-        })}
+        {cleanClassName(
+          getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
+          {
+            host,
+            tags: actualStatus.tags
+          }
+        )}
       </div>
       <Link
         href={statusUrl}

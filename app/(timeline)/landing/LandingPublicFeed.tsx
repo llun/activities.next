@@ -2,7 +2,7 @@ import Image from 'next/image'
 import { FC } from 'react'
 
 import { Posts } from '@/lib/components/posts/posts'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
 
 interface LandingPublicFeedProps {

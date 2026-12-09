@@ -1,8 +1,8 @@
 import { Heart, Repeat2, Reply } from 'lucide-react'
 import { FC } from 'react'
 
-import { Status } from '@/lib/types/domain/status'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import type { Status } from '@/lib/types/domain/status'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 interface ReadOnlyStatsProps {
   status: Status

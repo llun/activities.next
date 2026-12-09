@@ -47,14 +47,11 @@ import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { useScrollOpenedPostIntoView } from '@/lib/components/posts/useScrollOpenedPostIntoView'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
-import {
-  Status,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
-import { Tag } from '@/lib/types/domain/tag'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
+import type { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'

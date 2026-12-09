@@ -13,6 +13,7 @@ import type {
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { ApiRequestError, parseApiError } from './http'
+import './zodConfig'
 
 const FitnessCalendarDaysSchema = z.array(
   z.object({

@@ -5,9 +5,15 @@ import { initialTimelineContext, mergeTimelineContext } from './timelineContext'
 const preview = (id: string, text = id) =>
   ({
     id,
-    actor: { id: 'https://activities.local/users/llun', username: 'llun' },
-    contentHtml: text,
-    text
+    actor: {
+      id: 'https://activities.local/users/llun',
+      username: 'llun',
+      domain: 'activities.local'
+    },
+    sanitizedHtml: text,
+    text,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    visibility: 'public'
   }) as TimelineParentPreview
 
 describe('initialTimelineContext', () => {

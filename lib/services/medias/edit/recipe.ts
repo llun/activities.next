@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import '@/lib/client/zodConfig'
+
 export const RECIPE_VERSION = 1
 export const MAX_MASKS = 4
 export const MAX_MASK_POINTS = 32

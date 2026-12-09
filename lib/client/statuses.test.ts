@@ -478,6 +478,7 @@ describe('client statuses module', () => {
       )
       if (result.status.type === 'Note') {
         expect(result.status.text).toBe('Hello world')
+        expect(result.status.sanitizedHtml).toBe('<p>Hello world</p>')
         expect(result.status.summary).toBe('CW')
         expect(result.status.quoteApprovalPolicy).toBe('followers')
         expect(result.status.fitness?.id).toBe('fit-1')
@@ -549,6 +550,44 @@ describe('client statuses module', () => {
           publishedAt: null
         })
       }
+    })
+
+    it('draws custom emoji in the created status like the server render', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          id: '01950000-0000-7000-8000-000000000003',
+          uri: 'https://llun.test/users/test1/statuses/emoji-post',
+          url: 'https://llun.test/@test1/emoji-post',
+          created_at: '2026-04-26T10:00:00.000Z',
+          edited_at: null,
+          content: '<p>hi :blobcat:</p>',
+          text: 'hi :blobcat:',
+          visibility: 'public',
+          media_attachments: [],
+          mentions: [],
+          tags: [],
+          emojis: [
+            {
+              shortcode: 'blobcat',
+              url: 'https://llun.test/emojis/blobcat.png',
+              static_url: 'https://llun.test/emojis/blobcat.png',
+              visible_in_picker: true
+            }
+          ],
+          card: null
+        })
+      )
+
+      const result = await createNote({
+        message: 'hi :blobcat:',
+        attachments: []
+      })
+
+      if (result.status.type !== 'Note') throw new Error('expected a Note')
+      expect(result.status.sanitizedHtml).toContain(
+        'src="https://llun.test/emojis/blobcat.png"'
+      )
+      expect(result.status.sanitizedHtml).not.toContain(':blobcat:</p>')
     })
 
     it('forwards caller-supplied idempotencyKey header', async () => {

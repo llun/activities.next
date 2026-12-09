@@ -11,7 +11,11 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { deleteUnpostedMedia, getCustomEmojis } from '@/lib/client'
+import {
+  deleteUnpostedMedia,
+  getCustomEmojis,
+  previewStatusHtml
+} from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import {
   ApiRequestError,
@@ -49,6 +53,7 @@ vi.mock('@/lib/client', () => ({
     altTextAvailable: false
   }),
   getMedia: vi.fn().mockRejectedValue(new Error('details unavailable')),
+  previewStatusHtml: vi.fn().mockResolvedValue(''),
   updateNote: vi.fn(),
   uploadAttachment: vi.fn(),
   uploadFitnessFile: vi.fn()
@@ -259,6 +264,9 @@ describe('PostBox markdown preview', () => {
         category: null
       }
     ])
+    vi.mocked(previewStatusHtml).mockResolvedValueOnce(
+      '<p>hi <img class="emoji" src="https://activities.local/emojis/blobcat.png" alt=":blobcat:" /></p>'
+    )
 
     render(
       <PostBox
@@ -280,6 +288,73 @@ describe('PostBox markdown preview', () => {
       'src',
       'https://activities.local/emojis/blobcat.png'
     )
+    expect(previewStatusHtml).toHaveBeenCalledWith(
+      { text: 'hi :blobcat:', contentWarning: undefined },
+      expect.any(AbortSignal)
+    )
+  })
+
+  it('clears stale server preview and falls back to escaped text when preview request fails', async () => {
+    vi.mocked(previewStatusHtml)
+      .mockResolvedValueOnce('<p><strong>first</strong></p>')
+      .mockRejectedValueOnce(new Error('offline'))
+
+    const { container } = render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const textarea = screen.getByPlaceholderText('What is on your mind?')
+    fireEvent.change(textarea, { target: { value: '**first**' } })
+    await choosePostOption('Preview')
+
+    expect(await screen.findByText('first')).toBeInTheDocument()
+
+    fireEvent.change(textarea, { target: { value: '<script>second</script>' } })
+
+    await waitFor(() => {
+      const preview = container.querySelector('.markdown-content')
+      expect(preview).not.toBeNull()
+      expect(preview).not.toHaveTextContent('first')
+      expect(preview).toHaveTextContent('<script>second</script>')
+      expect(preview?.querySelector('script')).toBeNull()
+    })
+  })
+
+  it('keeps the last server preview while a newer one is pending', async () => {
+    vi.mocked(previewStatusHtml)
+      .mockResolvedValueOnce('<p><strong>first</strong></p>')
+      .mockReturnValueOnce(new Promise(() => {}))
+
+    const { container } = render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const textarea = screen.getByPlaceholderText('What is on your mind?')
+    fireEvent.change(textarea, { target: { value: '**first**' } })
+    await choosePostOption('Preview')
+    expect(await screen.findByText('first')).toBeInTheDocument()
+
+    fireEvent.change(textarea, { target: { value: '**first** and more' } })
+    await waitFor(() => expect(previewStatusHtml).toHaveBeenCalledTimes(2))
+
+    // Still the rendered post, never the raw Markdown source.
+    const preview = container.querySelector('.markdown-content')
+    expect(preview?.querySelector('strong')).toHaveTextContent('first')
+    expect(preview).not.toHaveTextContent('**first**')
   })
 
   it('renders custom emoji shortcodes in content warning preview', async () => {
@@ -292,6 +367,7 @@ describe('PostBox markdown preview', () => {
         category: null
       }
     ])
+    vi.mocked(previewStatusHtml).mockResolvedValueOnce('<p>hidden secret</p>')
 
     render(
       <PostBox
@@ -316,7 +392,9 @@ describe('PostBox markdown preview', () => {
       'src',
       'https://activities.local/emojis/blobcat.png'
     )
-    expect(screen.getAllByText('hidden secret')).toHaveLength(2)
+    await waitFor(() => {
+      expect(screen.getAllByText('hidden secret')).toHaveLength(2)
+    })
   })
 
   it('shows nothing to preview message when textarea is empty', async () => {

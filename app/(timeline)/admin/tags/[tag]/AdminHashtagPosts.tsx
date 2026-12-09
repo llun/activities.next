@@ -1,7 +1,7 @@
 'use client'
 
 import { Posts } from '@/lib/components/posts/posts'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 
 interface Props {
   host: string

@@ -1,4 +1,4 @@
-import { deleteUnpostedFitnessFile } from '@/lib/client/fitnessRoutes'
+import { deleteUnpostedFitnessFile } from '@/lib/client/fitnessFiles'
 import { deleteUnpostedMedia } from '@/lib/client/media'
 
 import { deleteDraftIfRevision } from './draftsDb'

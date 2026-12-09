@@ -8,7 +8,7 @@ import type { MediaDisplay } from '@/lib/utils/postModeration'
 export const MAX_CACHED_STATUSES_PER_TIMELINE = 200
 export const MAX_CACHED_ACTORS = 3
 export const OFFLINE_DB_NAME = 'activities_offline_v1'
-export const OFFLINE_DB_VERSION = 1
+export const OFFLINE_DB_VERSION = 2
 
 export interface BootstrapInstanceLimits {
   maxStatusCharacters: number

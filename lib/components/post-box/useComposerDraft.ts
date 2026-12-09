@@ -22,11 +22,8 @@ import {
   useDrafts
 } from '@/lib/components/drafts/DraftsProvider'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import {
-  type QuoteApprovalPolicy,
-  type Status,
-  isBlueskyStatus
-} from '@/lib/types/domain/status'
+import type { QuoteApprovalPolicy, Status } from '@/lib/types/domain/status'
+import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'

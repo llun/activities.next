@@ -1,14 +1,14 @@
+import type { ActorProfile } from '@/lib/types/domain/actor'
 import {
-  ActorProfile,
   getMention,
   getMentionFromActorID
-} from '@/lib/types/domain/actor'
+} from '@/lib/types/domain/actorHelpers'
+import type { Status } from '@/lib/types/domain/status'
 import {
-  Status,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import {
   MastodonVisibility,
   getStatusVisibility

@@ -1811,7 +1811,13 @@ describe('GET /api/v2/search', () => {
     const data = await response.json()
 
     expect(response.status).toBe(200)
-    expect(data.statuses).toEqual([domainStatus])
+    // The web format carries the server-rendered `sanitizedHtml`.
+    expect(data.statuses).toEqual([
+      expect.objectContaining({
+        ...domainStatus,
+        sanitizedHtml: expect.any(String)
+      })
+    ])
     expect(mockGetMastodonStatuses).not.toHaveBeenCalled()
   })
 

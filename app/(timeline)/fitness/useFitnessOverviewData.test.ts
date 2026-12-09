@@ -3,11 +3,9 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import {
-  ApiRequestError,
-  getFitnessCalendarData,
-  getFitnessSummary
-} from '@/lib/client'
+import { ApiRequestError } from '@/lib/client'
+import { getFitnessCalendarData } from '@/lib/client/fitnessCalendar'
+import { getFitnessSummary } from '@/lib/client/fitnessRoutes'
 import { DateKey } from '@/lib/fitness/calendar/localDay'
 import { AppliedRange } from '@/lib/fitness/calendar/ranges'
 import type {
@@ -17,6 +15,14 @@ import type {
 import { createDeferred } from '@/lib/testing/deferred'
 
 import { useFitnessOverviewData } from './useFitnessOverviewData'
+
+vi.mock('@/lib/client/fitnessCalendar', () => ({
+  getFitnessCalendarData: vi.fn()
+}))
+
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessSummary: vi.fn()
+}))
 
 vi.mock('@/lib/client', async () => {
   const http =

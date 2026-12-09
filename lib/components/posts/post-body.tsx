@@ -12,14 +12,10 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { isRenderableAttachment } from '@/lib/types/domain/attachment'
-import {
-  Status,
-  StatusNote,
-  StatusPoll,
-  StatusType
-} from '@/lib/types/domain/status'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import { isRenderableAttachment } from '@/lib/types/domain/attachmentHelpers'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import {
   formatFitnessDistance,
   formatFitnessDuration,
@@ -30,10 +26,8 @@ import {
 } from '@/lib/utils/fitness'
 import { getDeviceDisplayLabel } from '@/lib/utils/fitnessDeviceBrands'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
-import {
-  getActualStatus,
-  processStatusText
-} from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 import { BrandedDeviceLink } from './BrandedDeviceLink'
 import { Attachments, OnMediaSelectedHandle } from './attachments'
@@ -123,7 +117,7 @@ export const PostBody: FC<PostBodyProps> = ({
   const effectiveLinkPreview =
     actualStatus.linkPreview ?? matchingResolvedPreview
   const processedAndCleanedText = cleanClassName(
-    processStatusText(host, actualStatus),
+    getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
     {
       // Mastodon client contract: when the quote renders structurally (the
       // QuoteCard below renders for every edge state, tombstones included),

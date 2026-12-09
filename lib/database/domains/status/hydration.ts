@@ -1163,6 +1163,7 @@ export const hydrateStatusRow = async (
     data.network === 'bluesky'
       ? storedBlueskyLabels(data.blueskyLabels)
       : undefined
+  const isLocalActor = isLocalAccountActor(actor)
   const base = {
     id: data.id,
     publicId: data.publicId ?? null,
@@ -1224,7 +1225,7 @@ export const hydrateStatusRow = async (
       ? { bookmarkFolderId: actorBookmark.folderId }
       : {}),
     actorAnnounceStatusId,
-    isLocalActor: isLocalAccountActor(actor),
+    isLocalActor,
     // Set only on a Bluesky post (absent otherwise, like the other optional
     // fields); `statuses.network` is NULL for ActivityPub.
     ...(data.network === 'bluesky' ? { network: 'bluesky' as const } : {}),

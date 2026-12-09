@@ -15,8 +15,8 @@ import {
 import { getBlueskyLabelPreferences } from '@/lib/client/blueskyAccount'
 import {
   type BlueskyLabelPrefs,
-  BlueskyLabelPrefsSchema,
-  DEFAULT_BLUESKY_LABEL_PREFS
+  DEFAULT_BLUESKY_LABEL_PREFS,
+  isBlueskyLabelPrefs
 } from '@/lib/utils/blueskyLabels'
 import type { MediaDisplay } from '@/lib/utils/postModeration'
 
@@ -54,8 +54,13 @@ const readCachedPrefs = (
       cacheKey(actorId, blueskyActorId)
     )
     if (!cached) return null
-    const parsed = BlueskyLabelPrefsSchema.safeParse(JSON.parse(cached))
-    return parsed.success ? parsed.data : null
+    const parsed: unknown = JSON.parse(cached)
+    if (!isBlueskyLabelPrefs(parsed)) return null
+    return {
+      adultContentEnabled: parsed.adultContentEnabled,
+      global: { ...parsed.global },
+      moderation: { ...parsed.moderation }
+    }
   } catch {
     return null
   }

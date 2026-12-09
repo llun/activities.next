@@ -43,16 +43,20 @@ import {
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { queueThreadGapBackfill } from '@/lib/services/statuses/parentBackfill'
 import {
+  prepareStatusForWeb,
+  prepareStatusesForWeb
+} from '@/lib/services/statuses/prepareWebStatuses'
+import {
   THREAD_INITIAL_ANCESTORS_LIMIT,
   THREAD_INITIAL_DESCENDANTS_LIMIT
 } from '@/lib/services/statuses/threadPageLimits'
 import { getActorProfile } from '@/lib/types/domain/actor'
+import type { Status } from '@/lib/types/domain/status'
 import {
-  Status,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
-} from '@/lib/types/domain/status'
+} from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { cleanJson } from '@/lib/utils/cleanJson'
@@ -756,11 +760,15 @@ const Page: FC<Props> = async ({ params }) => {
               mapProvider={mapProvider}
               currentTime={currentTime}
               currentActor={currentActorProfile}
-              status={cleanJson(status)}
+              status={cleanJson(prepareStatusForWeb(status, host))}
               variant="detail"
               isMediaUploadEnabled={Boolean(mediaStorage)}
-              replies={replies.map((reply) => cleanJson(reply))}
-              ancestors={ancestors.map((item) => cleanJson(item))}
+              replies={prepareStatusesForWeb(replies, host).map((reply) =>
+                cleanJson(reply)
+              )}
+              ancestors={prepareStatusesForWeb(ancestors, host).map((item) =>
+                cleanJson(item)
+              )}
               hasMoreAncestors={hasMoreAncestors}
               hasMoreDescendants={hasMoreDescendants}
               fitnessFiles={fitnessFiles}
@@ -870,9 +878,13 @@ const Page: FC<Props> = async ({ params }) => {
         <PagedStatusThread
           key={status.id}
           host={host}
-          status={cleanJson(status)}
-          ancestors={ancestors.map((item) => cleanJson(item))}
-          descendants={replies.map((reply) => cleanJson(reply))}
+          status={cleanJson(prepareStatusForWeb(status, host))}
+          ancestors={prepareStatusesForWeb(ancestors, host).map((item) =>
+            cleanJson(item)
+          )}
+          descendants={prepareStatusesForWeb(replies, host).map((reply) =>
+            cleanJson(reply)
+          )}
           currentActor={currentActorProfile}
           currentTime={currentTime}
           className={currentActorProfile ? undefined : MOBILE_INSET_CARD_CLASS}

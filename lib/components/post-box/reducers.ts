@@ -4,8 +4,8 @@ import {
   DEFAULT_DURATION,
   Duration
 } from '@/lib/services/statuses/pollDurations'
-import { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
+import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
+import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 
 import { Choice } from './poll-choices'

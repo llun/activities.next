@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { getFitnessCalendarData, getFitnessSummary } from '@/lib/client'
+import { getFitnessCalendarData } from '@/lib/client/fitnessCalendar'
+import { getFitnessSummary } from '@/lib/client/fitnessRoutes'
 import type { AppliedRange } from '@/lib/fitness/calendar/ranges'
 import type {
   FitnessActivitySummary,

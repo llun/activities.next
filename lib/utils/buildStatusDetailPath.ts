@@ -1,6 +1,6 @@
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { getActorMentionPathSegment } from '@/lib/utils/getActorMentionPathSegment'
-import { getActualStatus } from '@/lib/utils/text/processStatusText'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 // Shared branch logic of the sync status-detail path. The hash is injected so
 // server code can use node's crypto while browser-reachable code (notifications)

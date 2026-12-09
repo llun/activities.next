@@ -74,14 +74,14 @@ import {
 } from '@/lib/components/ui/dropdown-menu'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { getEffectiveQuoteApprovalPolicy } from '@/lib/services/quotes/quotePolicy'
-import {
+import type {
   EditableStatus,
   QuoteApprovalPolicy,
   Status,
   StatusNote,
-  StatusPoll,
-  isBlueskyStatus
+  StatusPoll
 } from '@/lib/types/domain/status'
+import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'

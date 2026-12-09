@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 import { ReplyTargetContent } from './reply-target-content'
 
@@ -35,14 +36,28 @@ const baseNote: StatusNote = {
   tags: []
 }
 
-const renderContent = (status: Partial<StatusNote>) =>
-  render(
+const renderContent = (status: Partial<StatusNote>) => {
+  const merged: StatusNote = { ...baseNote, ...status }
+  const hydrated: StatusNote =
+    merged.sanitizedHtml === undefined && merged.text
+      ? {
+          ...merged,
+          sanitizedHtml: processStatusTextContent(
+            'llun.dev',
+            merged.text,
+            merged.tags,
+            merged.isLocalActor
+          )
+        }
+      : merged
+  return render(
     <ReplyTargetContent
       host="llun.dev"
-      status={{ ...baseNote, ...status }}
+      status={hydrated}
       fallback={<span>No content preview</span>}
     />
   )
+}
 
 describe('ReplyTargetContent', () => {
   it('renders a remote Mastodon mention as one profile link, as the status does', () => {

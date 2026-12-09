@@ -15,7 +15,7 @@ import {
 } from '@/lib/services/gallery/galleryAlbumQueries'
 import { getGalleryAlbumPublicUrl } from '@/lib/services/gallery/galleryAlbumUrls'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
-import { Actor } from '@/lib/types/domain/actor'
+import type { Actor } from '@/lib/types/domain/actor'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 

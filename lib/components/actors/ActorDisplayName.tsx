@@ -1,7 +1,7 @@
 import { FC, ReactNode } from 'react'
 
-import { ActorEmojiTag } from '@/lib/types/domain/actor'
-import { Tag } from '@/lib/types/domain/tag'
+import type { ActorEmojiTag } from '@/lib/types/domain/actor'
+import type { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
 

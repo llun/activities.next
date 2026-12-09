@@ -14,6 +14,10 @@ import {
   resetFitnessStatusDetailMocks
 } from './FitnessStatusDetail.testUtils'
 
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessRouteData: vi.fn()
+}))
+
 vi.mock('@/lib/client', () => ({
   getFitnessFilesByStatus: vi.fn(),
   getFitnessGearList: vi.fn(),

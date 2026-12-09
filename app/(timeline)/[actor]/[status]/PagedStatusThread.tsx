@@ -7,7 +7,7 @@ import {
   type StatusThreadProps
 } from '@/lib/components/posts/status-thread'
 import { useThreadContextPager } from '@/lib/components/posts/useThreadContextPager'
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 
 const EMPTY_STATUSES: Status[] = []
 

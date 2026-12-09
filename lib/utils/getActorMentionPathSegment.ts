@@ -1,4 +1,4 @@
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 /**
  * The `@username@domain` segment of a status detail path, with each part

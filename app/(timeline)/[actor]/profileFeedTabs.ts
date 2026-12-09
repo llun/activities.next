@@ -1,8 +1,5 @@
-import {
-  Status,
-  StatusType,
-  getOriginalStatus
-} from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 // How a profile's one loaded list of statuses splits into its Posts and
 // Replies tabs. Pure, so the browser rule is tested on its own.

@@ -17,7 +17,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 
 import { DraftEditor } from './DraftEditor'
 import { DraftRow } from './DraftRow'

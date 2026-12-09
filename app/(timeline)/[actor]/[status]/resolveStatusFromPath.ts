@@ -2,7 +2,8 @@ import { cache } from 'react'
 
 import { Database } from '@/lib/database/types'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
-import { Status, StatusType } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { getActorIdUsername } from '@/lib/utils/activitypubActor'
 import { isPublicId } from '@/lib/utils/publicId'
 

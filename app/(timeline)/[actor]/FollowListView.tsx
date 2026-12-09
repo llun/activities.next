@@ -10,7 +10,7 @@ import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
-import { ActorProfile } from '@/lib/types/domain/actor'
+import type { ActorProfile } from '@/lib/types/domain/actor'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 interface Props {

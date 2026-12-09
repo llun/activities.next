@@ -19,7 +19,7 @@ import {
 } from '@/lib/components/ui/dialog'
 import { Input } from '@/lib/components/ui/input'
 import type { BookmarkFolderEntity } from '@/lib/services/bookmarks/bookmarkFolders'
-import { MAX_BOOKMARK_FOLDER_NAME_LENGTH } from '@/lib/types/domain/bookmark'
+import { MAX_BOOKMARK_FOLDER_NAME_LENGTH } from '@/lib/types/domain/bookmarkConstants'
 
 interface Props {
   /** The viewer the folder is made for; the dialog only opens with one. */

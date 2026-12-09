@@ -10,10 +10,8 @@ import {
 } from 'react'
 
 import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
-import {
-  Attachment,
-  BLUESKY_VIDEO_MEDIA_TYPE
-} from '@/lib/types/domain/attachment'
+import type { Attachment } from '@/lib/types/domain/attachment'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachmentHelpers'
 import { cn } from '@/lib/utils'
 import { focalPointToCssObjectPosition } from '@/lib/utils/focalPoint'
 

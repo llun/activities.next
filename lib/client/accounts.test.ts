@@ -952,7 +952,7 @@ describe('client accounts module', () => {
           'https://other.example/statuses/parent': {
             id: 'https://other.example/statuses/parent',
             actor: { id: 'a', username: 'a', domain: 'other.example' },
-            contentHtml: 'Parent',
+            sanitizedHtml: 'Parent',
             createdAt: '2026-01-01T00:00:00.000Z',
             visibility: 'public'
           }

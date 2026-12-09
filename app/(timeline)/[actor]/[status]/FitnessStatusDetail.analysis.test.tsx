@@ -5,7 +5,7 @@ import '@testing-library/jest-dom'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { onTestFinished } from 'vitest'
 
-import type { FitnessRouteDataResponse } from '@/lib/client'
+import type { FitnessRouteDataResponse } from '@/lib/client/fitnessRoutes'
 import type { StatusNote } from '@/lib/types/domain/status'
 
 import {
@@ -18,6 +18,10 @@ import {
   resetFitnessStatusDetailMocks,
   routeData
 } from './FitnessStatusDetail.testUtils'
+
+vi.mock('@/lib/client/fitnessRoutes', () => ({
+  getFitnessRouteData: vi.fn()
+}))
 
 vi.mock('@/lib/client', () => ({
   getFitnessFilesByStatus: vi.fn(),

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { TimelineParentPreview } from '@/lib/types/domain/timeline'
+import { processStatusTextContent } from '@/lib/utils/text/processStatusText'
 
 import { StatusContextIndicator } from './status-context'
 
@@ -21,7 +22,7 @@ describe('StatusContextIndicator', () => {
       name: 'Alice Smith',
       avatarUrl: 'https://activities.local/avatars/alice.png'
     },
-    contentHtml: '<p>Original parent thought that started discussion</p>',
+    sanitizedHtml: '<p>Original parent thought that started discussion</p>',
     text: 'Original parent thought that started discussion',
     createdAt: new Date().toISOString(),
     visibility: 'public'
@@ -98,7 +99,8 @@ describe('StatusContextIndicator', () => {
     const htmlParent: TimelineParentPreview = {
       ...mockParentPreview,
       text: '<p><span class="h-card" translate="no"><a href="https://llun.dev/@null" class="u-url mention">@<span>null</span></a></span> That might be the reason why suddenly Gemini 4 is good. 🤔</p>',
-      contentHtml: ''
+      sanitizedHtml:
+        '<p><span class="h-card" translate="no"><a href="https://llun.dev/@null" class="u-url mention">@<span>null</span></a></span> That might be the reason why suddenly Gemini 4 is good. 🤔</p>'
     }
 
     render(
@@ -126,22 +128,48 @@ describe('StatusContextIndicator', () => {
     )
   })
 
+  it('never falls back to raw text when sanitizedHtml is empty', () => {
+    const emptySanitizedParent: TimelineParentPreview = {
+      ...mockParentPreview,
+      sanitizedHtml: '',
+      text: '<img src=x onerror=alert(1)><style>body{display:none}</style>'
+    }
+
+    const { container } = render(
+      <StatusContextIndicator
+        host="activities.local"
+        parentPreview={emptySanitizedParent}
+      />
+    )
+
+    expect(container.querySelector('img[src="x"]')).toBeNull()
+    expect(container.querySelector('style')).toBeNull()
+    expect(container.textContent).not.toContain('onerror')
+  })
+
   it('renders custom emojis and formatting for local parent posts', () => {
+    const tags = [
+      {
+        id: 'tag-emoji',
+        statusId: 'parent-1',
+        type: 'emoji' as const,
+        name: 'party',
+        value: 'https://activities.local/custom-emojis/party.png',
+        createdAt: 1710000000000,
+        updatedAt: 1710000000000
+      }
+    ]
     const localParent: TimelineParentPreview = {
       ...mockParentPreview,
       isLocalActor: true,
       text: '**Exciting news** with :party:',
-      tags: [
-        {
-          id: 'tag-emoji',
-          statusId: 'parent-1',
-          type: 'emoji',
-          name: 'party',
-          value: 'https://activities.local/custom-emojis/party.png',
-          createdAt: 1710000000000,
-          updatedAt: 1710000000000
-        }
-      ]
+      sanitizedHtml: processStatusTextContent(
+        'activities.local',
+        '**Exciting news** with :party:',
+        tags,
+        true
+      ),
+      tags
     }
 
     const { container } = render(

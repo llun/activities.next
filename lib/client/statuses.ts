@@ -1,19 +1,25 @@
 import { EXPECTED_ACTOR_HEADER } from '@/lib/services/statuses/expectedActor'
-import { Duration } from '@/lib/services/statuses/pollDurations'
-import { TimelineFormat } from '@/lib/services/timelines/const'
-import { ActorProfile } from '@/lib/types/domain/actor'
-import { Attachment, PostBoxAttachment } from '@/lib/types/domain/attachment'
-import {
+import type { Duration } from '@/lib/services/statuses/pollDurations'
+import type { ActorProfile } from '@/lib/types/domain/actor'
+import type {
+  Attachment,
+  PostBoxAttachment
+} from '@/lib/types/domain/attachment'
+import type {
   QuoteApprovalPolicy,
   QuoteState,
   Status,
   StatusLinkPreview,
-  StatusNote,
+  StatusNote
+} from '@/lib/types/domain/status'
+import {
   StatusType,
   getOriginalStatus,
-  isBlueskyStatus
-} from '@/lib/types/domain/status'
-import { Tag } from '@/lib/types/domain/tag'
+  isBlueskyStatus,
+  isQuoteApprovalPolicy,
+  isQuoteState
+} from '@/lib/types/domain/statusHelpers'
+import type { Tag } from '@/lib/types/domain/tag'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import type { MediaAttachment } from '@/lib/types/mastodon/mediaAttachment'
 import type { PreviewCard as MastodonPreviewCard } from '@/lib/types/mastodon/previewCard'
@@ -23,6 +29,7 @@ import type { Translation } from '@/lib/types/mastodon/translation'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import {
@@ -302,9 +309,8 @@ const toCreatedNoteResult = (
 
   const quoteEdge = (() => {
     if (mastodonStatus.quote) {
-      const parsedState = QuoteState.safeParse(mastodonStatus.quote.state)
-      const state: QuoteState = parsedState.success
-        ? parsedState.data
+      const state: QuoteState = isQuoteState(mastodonStatus.quote.state)
+        ? mastodonStatus.quote.state
         : 'accepted'
       const quotedTarget =
         'quoted_status' in mastodonStatus.quote &&
@@ -373,6 +379,14 @@ const toCreatedNoteResult = (
       typeof mastodonStatus.text === 'string'
         ? mastodonStatus.text
         : params.message,
+    ...(typeof mastodonStatus.content === 'string'
+      ? {
+          sanitizedHtml: withLocalEmojiImages(
+            mastodonStatus.content,
+            mastodonStatus.emojis
+          )
+        }
+      : {}),
     summary: spoilerText.trim().length > 0 ? spoilerText : null,
     sensitive: Boolean(mastodonStatus.sensitive),
     language: mastodonStatus.language ?? params.language ?? null,
@@ -509,6 +523,27 @@ export const createNote = async ({
   })
 }
 
+// Mastodon `content` keeps custom emoji as `:shortcode:` text (clients draw
+// them from `emojis`). The web composer shows this content straight after
+// posting or editing, so draw them as the server-rendered status would. Safe
+// only because the content is this server's sanitized HTML and the emoji are
+// this server's own (a created or edited status is always local): there is no
+// second sanitize pass here, so never use it for remote or quoted statuses.
+const withLocalEmojiImages = (
+  content: string,
+  emojis: MastodonStatus['emojis'] | undefined
+) =>
+  convertEmojisToImages(
+    content,
+    Array.isArray(emojis)
+      ? emojis.map((emoji) => ({
+          type: 'emoji' as const,
+          name: `:${emoji.shortcode}:`,
+          value: emoji.url
+        }))
+      : []
+  )
+
 export interface UpdateNoteParams {
   statusId: string
   message?: string
@@ -585,7 +620,10 @@ export const updateNote = async ({
   const mastodonStatus = await response.json()
   const createdAt = parseTimestamp(mastodonStatus.created_at, Date.now())
   return {
-    content: mastodonStatus.content,
+    content:
+      typeof mastodonStatus.content === 'string'
+        ? withLocalEmojiImages(mastodonStatus.content, mastodonStatus.emojis)
+        : mastodonStatus.content,
     spoilerText: mastodonStatus.spoiler_text ?? '',
     mediaAttachments: Array.isArray(mastodonStatus.media_attachments)
       ? mastodonStatus.media_attachments
@@ -1305,9 +1343,7 @@ export const getDefaultQuotePolicy = async (): Promise<QuoteApprovalPolicy> => {
     if (response.status !== 200) return 'public'
     const preferences = (await response.json()) as Record<string, unknown>
     const policy = preferences['posting:default:quote_policy']
-    return QuoteApprovalPolicy.safeParse(policy).success
-      ? (policy as QuoteApprovalPolicy)
-      : 'public'
+    return isQuoteApprovalPolicy(policy) ? policy : 'public'
   } catch {
     return 'public'
   }
@@ -1373,7 +1409,7 @@ export const getBookmarks = async ({
   folderId
 }: GetBookmarksParams = {}): Promise<GetBookmarksResult> => {
   const url = new URL(`${window.origin}/api/v1/bookmarks`)
-  url.searchParams.set('format', TimelineFormat.enum.activities_next)
+  url.searchParams.set('format', 'activities_next')
   if (limit) url.searchParams.set('limit', `${limit}`)
   if (maxBookmarkId) url.searchParams.set('max_id', maxBookmarkId)
   if (minBookmarkId) url.searchParams.set('min_id', minBookmarkId)
@@ -1419,7 +1455,7 @@ export const getFavourites = async ({
   minFavouriteId
 }: GetFavouritesParams = {}): Promise<GetFavouritesResult> => {
   const url = new URL(`${window.origin}/api/v1/favourites`)
-  url.searchParams.set('format', TimelineFormat.enum.activities_next)
+  url.searchParams.set('format', 'activities_next')
   if (limit) url.searchParams.set('limit', `${limit}`)
   if (maxFavouriteId) url.searchParams.set('max_id', maxFavouriteId)
   if (minFavouriteId) url.searchParams.set('min_id', minFavouriteId)

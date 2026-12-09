@@ -38,7 +38,7 @@ import {
   ACCEPTED_FITNESS_FILE_EXTENSIONS,
   DEFAULT_FITNESS_MAX_FILE_SIZE
 } from '@/lib/services/fitness-files/constants'
-import { getMentionFromActorID } from '@/lib/types/domain/actor'
+import { getMentionFromActorID } from '@/lib/types/domain/actorHelpers'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 

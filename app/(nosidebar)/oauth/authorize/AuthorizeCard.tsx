@@ -28,11 +28,11 @@ import {
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
 import { Label } from '@/lib/components/ui/label'
-import { UsableScopes } from '@/lib/types/database/operations'
-import { ActorEmojiTag } from '@/lib/types/domain/actor'
+import { UsableScopes } from '@/lib/types/database/oauthScopes'
+import type { ActorEmojiTag } from '@/lib/types/domain/actor'
 
 import { buildOAuthAuthorizePath, buildOAuthQuery } from './authorizeQuery'
-import { SearchParams } from './types'
+import type { SearchParams } from './types'
 
 interface AccountSummary {
   email: string

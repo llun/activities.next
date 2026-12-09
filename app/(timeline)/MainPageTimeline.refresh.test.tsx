@@ -2527,7 +2527,7 @@ describe('MainPageTimeline', () => {
                   username: 'other',
                   domain: 'activities.local'
                 },
-                contentHtml: '<p>Parent preview</p>',
+                sanitizedHtml: '<p>Parent preview</p>',
                 createdAt: '2026-01-01T00:00:00.000Z',
                 visibility: 'public'
               }
