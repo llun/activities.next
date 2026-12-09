@@ -2,7 +2,7 @@
   "target": 12288,
   "files": {
     "AGENTS.md": 27056,
-    "CONTRIBUTING.md": 80433,
+    "CONTRIBUTING.md": 80431,
     "REVIEW.md": 12288
   },
   "routes": ["AGENTS.md"]
