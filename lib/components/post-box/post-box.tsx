@@ -337,7 +337,6 @@ export const PostBox: FC<Props> = ({
   const [isPosting, setIsPosting] = useState<boolean>(false)
   const [showPreview, setShowPreview] = useState<boolean>(false)
   const [serverPreview, setServerPreview] = useState<{
-    key: string
     html: string
   } | null>(null)
   const [text, setText] = useState<string>('')
@@ -405,7 +404,6 @@ export const PostBox: FC<Props> = ({
   const previewContentWarning = postExtension.contentWarningVisible
     ? postExtension.contentWarning
     : undefined
-  const previewKey = `${text}\0${previewContentWarning ?? ''}`
 
   useEffect(() => {
     if (!showPreview || !text) {
@@ -423,7 +421,7 @@ export const PostBox: FC<Props> = ({
       )
         .then((html) => {
           if (!controller.signal.aborted) {
-            setServerPreview({ key: previewKey, html })
+            setServerPreview({ html })
           }
         })
         .catch(() => {
@@ -437,7 +435,7 @@ export const PostBox: FC<Props> = ({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [showPreview, text, previewContentWarning, previewKey])
+  }, [showPreview, text, previewContentWarning])
 
   // Keep the last server render while a newer one is pending, so the preview
   // does not flash raw Markdown on every keystroke. The escaped plain-text

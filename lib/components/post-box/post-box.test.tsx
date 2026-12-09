@@ -327,6 +327,36 @@ describe('PostBox markdown preview', () => {
     })
   })
 
+  it('keeps the last server preview while a newer one is pending', async () => {
+    vi.mocked(previewStatusHtml)
+      .mockResolvedValueOnce('<p><strong>first</strong></p>')
+      .mockReturnValueOnce(new Promise(() => {}))
+
+    const { container } = render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const textarea = screen.getByPlaceholderText('What is on your mind?')
+    fireEvent.change(textarea, { target: { value: '**first**' } })
+    await choosePostOption('Preview')
+    expect(await screen.findByText('first')).toBeInTheDocument()
+
+    fireEvent.change(textarea, { target: { value: '**first** and more' } })
+    await waitFor(() => expect(previewStatusHtml).toHaveBeenCalledTimes(2))
+
+    // Still the rendered post, never the raw Markdown source.
+    const preview = container.querySelector('.markdown-content')
+    expect(preview?.querySelector('strong')).toHaveTextContent('first')
+    expect(preview).not.toHaveTextContent('**first**')
+  })
+
   it('renders custom emoji shortcodes in content warning preview', async () => {
     ;(getCustomEmojis as jest.Mock).mockResolvedValueOnce([
       {

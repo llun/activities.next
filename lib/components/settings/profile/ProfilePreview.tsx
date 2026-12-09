@@ -79,6 +79,8 @@ export const ProfilePreview: FC<Props> = ({
   )
 
   const [serverPreview, setServerPreview] = useState<{
+    /** Whether the render was for a non-empty bio. */
+    summaryFor: boolean
     summaryHtml: string
     /** Rendered field values keyed by the raw value sent. */
     values: Map<string, string>
@@ -101,6 +103,7 @@ export const ProfilePreview: FC<Props> = ({
         .then((result) => {
           if (!controller.signal.aborted) {
             setServerPreview({
+              summaryFor: Boolean(draft.summary),
               summaryHtml: result.summaryHtml,
               values: new Map(
                 result.fields.flatMap((field, index) =>
@@ -133,8 +136,12 @@ export const ProfilePreview: FC<Props> = ({
     name: field.name,
     value: serverPreview?.values.get(rawFields[index].value) ?? field.value
   }))
+  // A last render made for an empty bio has nothing to keep; a bio the server
+  // renders to nothing (only a <script>) stays empty, as on the profile.
   const summaryHtml = draft.summary
-    ? serverPreview?.summaryHtml || fallbackSummary
+    ? serverPreview?.summaryFor
+      ? serverPreview.summaryHtml
+      : fallbackSummary
     : ''
   const displayName = draft.name.trim() || username
   const tabs = getAvailableProfileTabs({

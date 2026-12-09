@@ -380,7 +380,12 @@ const toCreatedNoteResult = (
         ? mastodonStatus.text
         : params.message,
     ...(typeof mastodonStatus.content === 'string'
-      ? { sanitizedHtml: withEmojiImages(mastodonStatus.content, tags) }
+      ? {
+          sanitizedHtml: withLocalEmojiImages(
+            mastodonStatus.content,
+            mastodonStatus.emojis
+          )
+        }
       : {}),
     summary: spoilerText.trim().length > 0 ? spoilerText : null,
     sensitive: Boolean(mastodonStatus.sensitive),
@@ -520,12 +525,24 @@ export const createNote = async ({
 
 // Mastodon `content` keeps custom emoji as `:shortcode:` text (clients draw
 // them from `emojis`). The web composer shows this content straight after
-// posting, so draw them as the server-rendered status would. The content is
-// this server's sanitized HTML and the emoji come from its own response.
-const withEmojiImages = (
+// posting or editing, so draw them as the server-rendered status would. Safe
+// only because the content is this server's sanitized HTML and the emoji are
+// this server's own (a created or edited status is always local): there is no
+// second sanitize pass here, so never use it for remote or quoted statuses.
+const withLocalEmojiImages = (
   content: string,
-  tags: Pick<Tag, 'type' | 'name' | 'value'>[]
-) => convertEmojisToImages(content, tags)
+  emojis: MastodonStatus['emojis'] | undefined
+) =>
+  convertEmojisToImages(
+    content,
+    Array.isArray(emojis)
+      ? emojis.map((emoji) => ({
+          type: 'emoji' as const,
+          name: `:${emoji.shortcode}:`,
+          value: emoji.url
+        }))
+      : []
+  )
 
 export interface UpdateNoteParams {
   statusId: string
@@ -605,18 +622,7 @@ export const updateNote = async ({
   return {
     content:
       typeof mastodonStatus.content === 'string'
-        ? withEmojiImages(
-            mastodonStatus.content,
-            Array.isArray(mastodonStatus.emojis)
-              ? (mastodonStatus.emojis as MastodonStatus['emojis']).map(
-                  (emoji) => ({
-                    type: 'emoji' as const,
-                    name: `:${emoji.shortcode}:`,
-                    value: emoji.url
-                  })
-                )
-              : []
-          )
+        ? withLocalEmojiImages(mastodonStatus.content, mastodonStatus.emojis)
         : mastodonStatus.content,
     spoilerText: mastodonStatus.spoiler_text ?? '',
     mediaAttachments: Array.isArray(mastodonStatus.media_attachments)

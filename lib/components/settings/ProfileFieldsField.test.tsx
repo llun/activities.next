@@ -763,6 +763,36 @@ describe('ProfileFieldsField', () => {
       })
     })
 
+    it("keeps each unchanged field's server render while another is edited", async () => {
+      vi.mocked(previewProfileHtml)
+        .mockResolvedValueOnce({
+          summaryHtml: '',
+          fields: [
+            { name: 'Mood', value: 'happy <strong>today</strong>' },
+            { name: 'City', value: 'Lisbon' }
+          ]
+        })
+        .mockReturnValueOnce(new Promise(() => {}))
+      renderField([
+        { name: 'Mood', value: 'happy **today**' },
+        { name: 'City', value: 'Lisbon' }
+      ])
+      await waitFor(() => {
+        expect(preview().querySelector('strong')).toHaveTextContent('today')
+      })
+
+      fireEvent.change(screen.getByLabelText('Field 2 content'), {
+        target: { value: 'Porto' }
+      })
+      await waitFor(() => expect(previewProfileHtml).toHaveBeenCalledTimes(2))
+
+      // The edited field falls back to its own text; the other keeps its render.
+      expect(within(preview()).getByText('Porto')).toBeInTheDocument()
+      expect(within(preview()).queryByText('Lisbon')).not.toBeInTheDocument()
+      expect(preview().querySelector('strong')).toHaveTextContent('today')
+      expect(preview()).not.toHaveTextContent('**today**')
+    })
+
     it('marks only a saved verified value as verified', () => {
       renderField([
         {
