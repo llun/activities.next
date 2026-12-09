@@ -2461,7 +2461,7 @@ export const PostBox: FC<Props> = ({
             ) : null}
 
             <div>
-              <div className="-my-1.5 -ml-1.5 rounded-md p-1.5 transition-[box-shadow] focus-within:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-within:[outline-style:solid] forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[CanvasText]">
+              <div className="-m-1.5 rounded-md p-1.5 transition-[box-shadow] focus-within:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-within:[outline-style:solid] forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[CanvasText]">
                 <Label htmlFor={messageId} className="sr-only">
                   Post message
                 </Label>
