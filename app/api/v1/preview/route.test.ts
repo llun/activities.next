@@ -117,4 +117,37 @@ describe('POST /api/v1/preview', () => {
     )
     expect(data.fields[1].value).not.toContain('<script')
   })
+
+  it('rejects status text exceeding the server posts.maxCharacters preview cap with 422', async () => {
+    const req = makeRequest({
+      type: 'status',
+      text: 'a'.repeat(5_000)
+    })
+
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(422)
+    const data = (await res.json()) as { error: string }
+    expect(data.error).toContain('maximum length')
+  })
+
+  it('caches custom emojis across preview requests on the same database', async () => {
+    const spy = vi.spyOn(database, 'getCustomEmojis')
+    try {
+      const res1 = await POST(
+        makeRequest({ type: 'status', text: 'first :blobcat:' }),
+        { params: Promise.resolve({}) }
+      )
+      const res2 = await POST(
+        makeRequest({ type: 'status', text: 'second :blobcat:' }),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(res1.status).toBe(200)
+      expect(res2.status).toBe(200)
+      // At most 1 DB call (0 if already populated by earlier test in this suite)
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

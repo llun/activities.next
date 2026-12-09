@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-import { InstanceRuleData } from '@/lib/types/database/operations'
+import '@/lib/client/zodConfig'
+import type { InstanceRuleData } from '@/lib/types/database/operations'
 
 // The instance_rules.position column is a signed 32-bit integer, so cap the
 // input at its max. Without this a larger value overflows the column and

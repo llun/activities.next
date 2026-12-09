@@ -113,7 +113,7 @@ export const ProfileFieldsBlock: FC<Props> = ({ fields, tags }) => {
           const html = field.value
           const choice = chooseProfileFieldIcon(field.name, html)
           const label = clip(field.name.trim())
-          const text = clip(htmlToPlainText(html))
+          const text = clip(htmlToPlainText(html, { preserveEmojiAlt: true }))
           const named = [label, text].filter(Boolean).join(': ')
           return {
             key: `${index}-${field.name}`,

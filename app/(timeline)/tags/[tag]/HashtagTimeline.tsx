@@ -19,7 +19,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 interface HashtagTimelineProps {
   tag: string

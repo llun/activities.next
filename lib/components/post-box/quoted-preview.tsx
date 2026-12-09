@@ -7,6 +7,7 @@ import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 interface Props {
   host: string
@@ -27,7 +28,10 @@ export const QuotedPreview: FC<Props> = ({
   if (!status) return null
 
   const actualStatus = getActualStatus(status)
-  const previewText = actualStatus.sanitizedHtml ?? actualStatus.text
+  const previewText = getSafeSanitizedHtml(
+    actualStatus.sanitizedHtml,
+    actualStatus.text
+  )
   const parsedPreview = previewText ? cleanClassName(previewText) : null
 
   return (

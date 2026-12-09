@@ -19,7 +19,7 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
-import { Tag } from '@/lib/types/domain/tag'
+import type { Tag } from '@/lib/types/domain/tag'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 

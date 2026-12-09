@@ -11,7 +11,11 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { deleteUnpostedMedia, getCustomEmojis } from '@/lib/client'
+import {
+  deleteUnpostedMedia,
+  getCustomEmojis,
+  previewStatusHtml
+} from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import {
   ApiRequestError,
@@ -19,7 +23,6 @@ import {
   SESSION_EXPIRED_NOTICE
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
-import { previewStatusHtml } from '@/lib/client/preview'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { createDeferred } from '@/lib/testing/deferred'
 import { Status, StatusType } from '@/lib/types/domain/status'
@@ -50,13 +53,10 @@ vi.mock('@/lib/client', () => ({
     altTextAvailable: false
   }),
   getMedia: vi.fn().mockRejectedValue(new Error('details unavailable')),
+  previewStatusHtml: vi.fn().mockResolvedValue(''),
   updateNote: vi.fn(),
   uploadAttachment: vi.fn(),
   uploadFitnessFile: vi.fn()
-}))
-
-vi.mock('@/lib/client/preview', () => ({
-  previewStatusHtml: vi.fn().mockResolvedValue('')
 }))
 
 vi.mock('@/lib/client/pendingLinkPreviews', async () => {
@@ -292,6 +292,39 @@ describe('PostBox markdown preview', () => {
       { text: 'hi :blobcat:', contentWarning: undefined },
       expect.any(AbortSignal)
     )
+  })
+
+  it('clears stale server preview and falls back to escaped text when preview request fails', async () => {
+    vi.mocked(previewStatusHtml)
+      .mockResolvedValueOnce('<p><strong>first</strong></p>')
+      .mockRejectedValueOnce(new Error('offline'))
+
+    const { container } = render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    const textarea = screen.getByPlaceholderText('What is on your mind?')
+    fireEvent.change(textarea, { target: { value: '**first**' } })
+    await choosePostOption('Preview')
+
+    expect(await screen.findByText('first')).toBeInTheDocument()
+
+    fireEvent.change(textarea, { target: { value: '<script>second</script>' } })
+
+    await waitFor(() => {
+      const preview = container.querySelector('.markdown-content')
+      expect(preview).not.toBeNull()
+      expect(preview).not.toHaveTextContent('first')
+      expect(preview).toHaveTextContent('<script>second</script>')
+      expect(preview?.querySelector('script')).toBeNull()
+    })
   })
 
   it('renders custom emoji shortcodes in content warning preview', async () => {

@@ -83,6 +83,53 @@ describe('PostBox edit media', () => {
     })
   })
 
+  it('updates sanitizedHtml from server content on edit instead of keeping stale HTML', async () => {
+    const onPostUpdated = vi.fn()
+    updateNoteMock.mockResolvedValueOnce({
+      content: '<p>Updated <strong>body</strong></p>',
+      spoilerText: '',
+      mediaAttachments: [],
+      status: {
+        id: editStatus.id,
+        text: 'Updated **body**',
+        createdAt: currentTime,
+        updatedAt: updatedTime,
+        reply: ''
+      }
+    })
+
+    render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        editStatus={{
+          ...editStatus,
+          text: 'Old text',
+          sanitizedHtml: '<p>Old text</p>'
+        }}
+        isMediaUploadEnabled
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={onPostUpdated}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+    fireEvent.change(screen.getByPlaceholderText('What is on your mind?'), {
+      target: { value: 'Updated **body**' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+
+    await waitFor(() => {
+      expect(onPostUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Updated **body**',
+          sanitizedHtml: '<p>Updated <strong>body</strong></p>'
+        })
+      )
+    })
+  })
+
   it('does not send legacy attachment ids as media ids', async () => {
     render(
       <PostBox

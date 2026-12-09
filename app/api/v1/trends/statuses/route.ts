@@ -1,5 +1,6 @@
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import {
   normalizeTrendsOffset,
   normalizeTrendsStatusesFormat,
@@ -45,7 +46,7 @@ export const GET = traceApiRoute(
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: statuses
+          data: prepareStatusesForWeb(statuses)
         })
       }
 

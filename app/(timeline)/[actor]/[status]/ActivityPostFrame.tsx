@@ -31,6 +31,7 @@ import {
 } from '@/lib/utils/fitness'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 import { ActivityGearMeta } from './ActivityGearMeta'
 import { ActivityReplies } from './ActivityReplies'
@@ -218,7 +219,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   // HTML and the page re-renders on every chart hover.
   const caption = useMemo(
     () =>
-      cleanClassName(status.sanitizedHtml ?? status.text, {
+      cleanClassName(getSafeSanitizedHtml(status.sanitizedHtml, status.text), {
         host,
         tags: status.tags
       }),

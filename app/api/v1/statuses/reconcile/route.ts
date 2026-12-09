@@ -7,6 +7,7 @@ import {
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParams } from '@/lib/services/mastodon/resolveClientId'
 import { filterReadableStatuses } from '@/lib/services/statusRouteAccess'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { filterBlockedStatuses } from '@/lib/services/timelines/blockFilter'
 import { filterDomainBlockedStatuses } from '@/lib/services/timelines/domainBlockFilter'
 import { filterModeratedStatuses } from '@/lib/services/timelines/moderationFilter'
@@ -140,7 +141,7 @@ export const POST = traceApiRoute(
           req,
           allowedMethods: CORS_HEADERS,
           data: {
-            statuses: Array.from(visibleById.values()),
+            statuses: prepareStatusesForWeb(Array.from(visibleById.values())),
             removedStatusIds
           }
         })

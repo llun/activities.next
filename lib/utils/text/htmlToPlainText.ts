@@ -14,7 +14,13 @@ const BLOCK_TAGS = new Set([
   'ul'
 ])
 
-const SKIP_CONTENT_TAGS = new Set(['script', 'style'])
+const SKIP_CONTENT_TAGS = new Set([
+  'noscript',
+  'option',
+  'script',
+  'style',
+  'textarea'
+])
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
@@ -22,66 +28,78 @@ const NAMED_ENTITIES: Record<string, string> = {
   gt: '>',
   quot: '"',
   apos: "'",
-  nbsp: ' ',
-  ndash: '\u2013',
+  nbsp: '\u00A0',
   mdash: '\u2014',
-  lsquo: '\u2018',
-  rsquo: '\u2019',
-  ldquo: '\u201C',
-  rdquo: '\u201D',
+  ndash: '\u2013',
   hellip: '\u2026',
-  bull: '\u2022',
-  middot: '\u00B7',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  rdquo: '\u201D',
+  ldquo: '\u201C',
   copy: '\u00A9',
   reg: '\u00AE',
   trade: '\u2122',
-  times: '\u00D7',
-  divide: '\u00F7',
+  bull: '\u2022',
+  middot: '\u00B7',
   laquo: '\u00AB',
   raquo: '\u00BB',
+  times: '\u00D7',
+  divide: '\u00F7',
+  plusmn: '\u00B1',
+  deg: '\u00B0',
   euro: '\u20AC',
   pound: '\u00A3',
   yen: '\u00A5',
-  cent: '\u00A2'
+  cent: '\u00A2',
+  sect: '\u00A7',
+  para: '\u00B6',
+  dagger: '\u2020',
+  Dagger: '\u2021',
+  larr: '\u2190',
+  rarr: '\u2192',
+  uarr: '\u2191',
+  darr: '\u2193',
+  harr: '\u2194',
+  lArr: '\u21D0',
+  rArr: '\u21D2',
+  shy: '\u00AD',
+  zwj: '\u200D',
+  zwnj: '\u200C',
+  thinsp: '\u2009',
+  ensp: '\u2002',
+  emsp: '\u2003'
 }
 
-const ENTITY_PATTERN = /&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g
+const ENTITY_PATTERN = /&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z][a-zA-Z0-9]*));/g
 
 const decodeHtmlEntitiesOnce = (text: string): string => {
   if (!text.includes('&')) return text
-  return text.replace(
-    ENTITY_PATTERN,
-    (match, hex?: string, dec?: string, named?: string) => {
-      if (hex) {
-        const codePoint = Number.parseInt(hex, 16)
-        if (codePoint >= 0 && codePoint <= 0x10ffff) {
-          try {
-            return String.fromCodePoint(codePoint)
-          } catch {
-            return match
-          }
-        }
-        return match
+  return text.replace(ENTITY_PATTERN, (match, hex, dec, named) => {
+    if (hex || dec) {
+      const codePoint = Number.parseInt(hex || dec, hex ? 16 : 10)
+      if (
+        !Number.isFinite(codePoint) ||
+        codePoint <= 0 ||
+        codePoint > 0x10ffff ||
+        (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        return '\uFFFD'
       }
-      if (dec) {
-        const codePoint = Number.parseInt(dec, 10)
-        if (codePoint >= 0 && codePoint <= 0x10ffff) {
-          try {
-            return String.fromCodePoint(codePoint)
-          } catch {
-            return match
-          }
-        }
-        return match
-      }
-      if (named) {
-        return (
-          NAMED_ENTITIES[named] ?? NAMED_ENTITIES[named.toLowerCase()] ?? match
-        )
-      }
-      return match
+      return String.fromCodePoint(codePoint)
     }
+    if (named && Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, named)) {
+      return NAMED_ENTITIES[named]
+    }
+    return match
+  })
+}
+
+const extractAltAttribute = (tagHtml: string): string | null => {
+  const match = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(
+    tagHtml
   )
+  if (!match) return null
+  return match[1] ?? match[2] ?? match[3] ?? null
 }
 
 const appendSpace = (parts: string[]) => {
@@ -95,16 +113,25 @@ const isTagNameStart = (ch: string) =>
 const isTagNameChar = (ch: string) =>
   isTagNameStart(ch) || (ch >= '0' && ch <= '9') || ch === '-' || ch === ':'
 
+export interface HtmlToPlainTextOptions {
+  /** Preserve `alt` text of `<img>` tags (for example custom emoji `:shortcode:`). */
+  preserveEmojiAlt?: boolean
+}
+
 /**
- * Iterative, zero-dependency HTML-to-plain-text converter.
+ * Iterative HTML-to-plain-text converter.
  *
- * Strips all HTML tags, drops `<script>` and `<style>` contents, separates
- * `<br>` and block-level elements with spaces while preserving adjacent inline
- * elements without extra spaces, decodes HTML entities once, and collapses
- * whitespace. Runs in linear time without recursion so deeply nested hostile
- * markup cannot overflow the call stack.
+ * Strips all HTML tags, drops `<script>`, `<style>`, `<textarea>`, `<option>`,
+ * and `<noscript>` contents, separates `<br>` and block-level elements with
+ * spaces while preserving adjacent inline elements without extra spaces,
+ * decodes HTML entities in a single pass, and collapses whitespace. Runs in
+ * linear time without recursion so deeply nested hostile markup cannot overflow
+ * the call stack.
  */
-export const htmlToPlainText = (html: string | null | undefined): string => {
+export const htmlToPlainText = (
+  html: string | null | undefined,
+  options?: HtmlToPlainTextOptions
+): string => {
   if (!html) return ''
 
   const len = html.length
@@ -182,6 +209,18 @@ export const htmlToPlainText = (html: string | null | undefined): string => {
       const selfClosing = tagEnd >= 2 && html[tagEnd - 2] === '/'
       if (!selfClosing) {
         skipUntilTag = tagName
+      }
+      i = tagEnd
+      continue
+    }
+
+    if (!isClosing && tagName === 'img' && options?.preserveEmojiAlt) {
+      const alt = extractAltAttribute(html.slice(lt, tagEnd))
+      if (alt) {
+        const decodedAlt = decodeHtmlEntitiesOnce(alt)
+        if (/^:[^\s:]+:$/.test(decodedAlt)) {
+          parts.push(decodedAlt)
+        }
       }
       i = tagEnd
       continue

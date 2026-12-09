@@ -1,4 +1,4 @@
-import { SearchParams } from './types'
+import type { SearchParams } from './types'
 
 // A stable, readable serialization order. NOT a signature-relevant one.
 //

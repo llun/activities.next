@@ -7,6 +7,7 @@ import {
 } from '@/lib/services/guards/OAuthGuard'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import {
   getFilteredStatusPage,
@@ -125,7 +126,9 @@ export const GET = traceApiRoute(
         req,
         allowedMethods: CORS_HEADERS,
         data: {
-          statuses: statuses.map((item) => cleanJson(item)),
+          statuses: prepareStatusesForWeb(statuses).map((item) =>
+            cleanJson(item)
+          ),
           nextMaxStatusId
         }
       })

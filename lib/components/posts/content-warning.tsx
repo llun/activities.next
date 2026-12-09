@@ -4,8 +4,8 @@ import { AlertTriangle } from 'lucide-react'
 import { FC, ReactNode, useId, useState } from 'react'
 
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
-import { ActorEmojiTag } from '@/lib/types/domain/actor'
-import { Tag } from '@/lib/types/domain/tag'
+import type { ActorEmojiTag } from '@/lib/types/domain/actor'
+import type { Tag } from '@/lib/types/domain/tag'
 
 interface Props {
   children: ReactNode

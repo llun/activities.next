@@ -17,6 +17,7 @@ import {
 } from '@/lib/utils/fitness'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 import { useMessageTimeFormat } from './useMessageTimeFormat'
@@ -97,10 +98,13 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
   const fitnessFile = actualStatus.fitness
   const hasText = htmlToPlainText(actualStatus.text ?? '').trim().length > 0
   const processedText = hasText
-    ? cleanClassName(actualStatus.sanitizedHtml ?? actualStatus.text, {
-        host,
-        tags: actualStatus.tags
-      })
+    ? cleanClassName(
+        getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
+        {
+          host,
+          tags: actualStatus.tags
+        }
+      )
     : null
   const time = formatTime(actualStatus.createdAt)
 

@@ -256,7 +256,7 @@ describe('TimelineFeed', () => {
             domain: mockBob.domain,
             name: mockBob.name
           },
-          contentHtml: '<p>Bob original thought</p>',
+          sanitizedHtml: '<p>Bob original thought</p>',
           text: 'Bob original thought',
           createdAt: new Date(BASE_TIME).toISOString(),
           visibility: 'public'

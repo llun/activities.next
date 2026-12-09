@@ -21,10 +21,10 @@ import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import {
   ALL_COUNTER_TYPES,
-  ServiceStatCounterType,
-  ServiceStats,
-  ServiceStatsBucket
-} from '@/lib/types/database/operations'
+  type ServiceStatCounterType,
+  type ServiceStats,
+  type ServiceStatsBucket
+} from '@/lib/database/domains/admin/types'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 import { MiniChart } from './MiniChart'

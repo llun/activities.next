@@ -166,13 +166,13 @@ describe('ProfileFieldsBlock', () => {
       />
     )
 
-    const images = within(screen.getByRole('listitem')).getAllByAltText(
-      ':blobcat:'
-    )
+    const item = screen.getByRole('listitem')
+    const images = within(item).getAllByAltText(':blobcat:')
     expect(images).toHaveLength(2)
     images.forEach((image) =>
       expect(image).toHaveAttribute('src', 'https://example.com/blobcat.png')
     )
+    expect(item).toHaveAttribute('title', ':blobcat: Cat: likes :blobcat:')
   })
 
   describe('verified items', () => {

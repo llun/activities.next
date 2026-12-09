@@ -110,7 +110,7 @@ const getStatusDocumentText = (
       : content
         ? [content.text, content.summary]
             .map((value) => (typeof value === 'string' ? value : ''))
-            .map(htmlToPlainText)
+            .map((value) => htmlToPlainText(value))
             .join(' ')
         : ''
   return normalizeSearchText([text, ...extraText].join(' '))

@@ -1,4 +1,5 @@
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import {
   HTTP_STATUS,
@@ -96,7 +97,9 @@ export const GET = traceApiRoute(
       req,
       allowedMethods: [],
       data: {
-        statuses: statuses.map((status) => cleanJson(status)),
+        statuses: prepareStatusesForWeb(statuses).map((status) =>
+          cleanJson(status)
+        ),
         hasMore,
         nextOffset: offset + page.length
       },

@@ -77,7 +77,7 @@ import {
   TimelineContext,
   TimelineParentPreview
 } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 

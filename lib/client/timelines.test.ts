@@ -70,7 +70,7 @@ describe('client timelines module', () => {
                   username: 'alice',
                   domain: 'example.com'
                 },
-                contentHtml: '<p>Parent</p>',
+                sanitizedHtml: '<p>Parent</p>',
                 createdAt: '2026-09-15T10:00:00.000Z',
                 visibility: 'public'
               }
@@ -89,7 +89,7 @@ describe('client timelines module', () => {
 
       expect(res.statuses).toEqual([{ id: 'status-1' }])
       expect(res.context?.ancestorsById['parent-1']).toBeDefined()
-      expect(res.context?.ancestorsById['parent-1'].contentHtml).toBe(
+      expect(res.context?.ancestorsById['parent-1'].sanitizedHtml).toBe(
         '<p>Parent</p>'
       )
     })

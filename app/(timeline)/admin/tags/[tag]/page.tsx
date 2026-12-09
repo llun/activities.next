@@ -9,6 +9,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
@@ -102,7 +103,9 @@ const Page = async ({ params, searchParams }: Props) => {
       ) : (
         <AdminHashtagPosts
           host={host}
-          statuses={statuses.map((s) => cleanJson(s))}
+          statuses={prepareStatusesForWeb(statuses, host).map((s) =>
+            cleanJson(s)
+          )}
           currentTime={Date.now()}
         />
       )}

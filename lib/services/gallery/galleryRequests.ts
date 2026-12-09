@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import '@/lib/client/zodConfig'
 import { MAX_FITNESS_PRIVACY_RADIUS_METERS } from '@/lib/services/fitness-files/privacy'
 import {
   MAX_GALLERY_HIDDEN_LOCATIONS,

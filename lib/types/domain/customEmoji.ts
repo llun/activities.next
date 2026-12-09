@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-import { CustomEmoji as MastodonCustomEmoji } from '@/lib/types/mastodon/customEmoji'
+import '@/lib/client/zodConfig'
+import type { CustomEmoji as MastodonCustomEmoji } from '@/lib/types/mastodon/customEmoji'
 
 // Shortcode without the surrounding colons. Matches Mastodon's
 // `SHORTCODE_RE_FRAGMENT` (`[a-zA-Z0-9_]{2,}`) — at least two characters — so we

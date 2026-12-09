@@ -4,7 +4,7 @@ import { FC, useEffect, useMemo, useState } from 'react'
 
 import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
-import { previewProfileHtml } from '@/lib/client/preview'
+import { previewProfileHtml } from '@/lib/client'
 import {
   ActorDisplayName,
   type CustomEmojiTextProps
@@ -72,7 +72,13 @@ export const ProfilePreview: FC<Props> = ({
     [draft.summary]
   )
 
+  const previewKey = useMemo(
+    () => JSON.stringify({ summary: draft.summary, fields: rawFields }),
+    [draft.summary, rawFields]
+  )
+
   const [serverPreview, setServerPreview] = useState<{
+    key: string
     summaryHtml: string
     fields: Array<{ name: string; value: string }>
   } | null>(null)
@@ -93,22 +99,26 @@ export const ProfilePreview: FC<Props> = ({
       )
         .then((result) => {
           if (!controller.signal.aborted) {
-            setServerPreview(result)
+            setServerPreview({ key: previewKey, ...result })
           }
         })
         .catch(() => {
-          // Keep safe escaped fallback on network/abort errors
+          if (!controller.signal.aborted) {
+            setServerPreview(null)
+          }
         })
-    }, 80)
+    }, 300)
 
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [draft.summary, rawFields])
+  }, [draft.summary, rawFields, previewKey])
 
-  const fields = serverPreview?.fields ?? fallbackFields
-  const summaryHtml = serverPreview?.summaryHtml ?? fallbackSummary
+  const matchingServerPreview =
+    serverPreview && serverPreview.key === previewKey ? serverPreview : null
+  const fields = matchingServerPreview?.fields ?? fallbackFields
+  const summaryHtml = matchingServerPreview?.summaryHtml ?? fallbackSummary
   const displayName = draft.name.trim() || username
   const tabs = getAvailableProfileTabs({
     tabVisibility: {

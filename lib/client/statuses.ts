@@ -378,6 +378,9 @@ const toCreatedNoteResult = (
       typeof mastodonStatus.text === 'string'
         ? mastodonStatus.text
         : params.message,
+    ...(typeof mastodonStatus.content === 'string'
+      ? { sanitizedHtml: mastodonStatus.content }
+      : {}),
     summary: spoilerText.trim().length > 0 ? spoilerText : null,
     sensitive: Boolean(mastodonStatus.sensitive),
     language: mastodonStatus.language ?? params.language ?? null,

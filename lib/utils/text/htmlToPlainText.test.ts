@@ -48,9 +48,35 @@ describe('htmlToPlainText', () => {
       description: 'does not separate adjacent inline elements',
       html: '<a href="#">@<span>null</span></a>',
       expected: '@null'
+    },
+    {
+      description: 'decodes common named HTML entities',
+      html: '<p>hello&nbsp;&mdash;&nbsp;don&rsquo;t wait&hellip; &copy; 2026</p>',
+      expected: 'hello — don’t wait… © 2026'
+    },
+    {
+      description:
+        'does not resolve Object.prototype property names as entities',
+      html: '<p>&constructor; &toString; &hasOwnProperty;</p>',
+      expected: '&constructor; &toString; &hasOwnProperty;'
+    },
+    {
+      description: 'drops textarea, option, and noscript contents',
+      html: '<p>Visible</p><textarea>draft</textarea><select><option>opt</option></select><noscript>nojs</noscript>',
+      expected: 'Visible'
     }
   ])('$description', ({ html, expected }) => {
     expect(htmlToPlainText(html)).toBe(expected)
+  })
+
+  it('preserves custom emoji img alt text when preserveEmojiAlt is enabled', () => {
+    const html =
+      'Hello <img class="emoji" alt=":blobcat:" src="https://example.com/blobcat.png"> world <img alt="photo" src="https://example.com/photo.png">'
+
+    expect(htmlToPlainText(html)).toBe('Hello world')
+    expect(htmlToPlainText(html, { preserveEmojiAlt: true })).toBe(
+      'Hello :blobcat: world'
+    )
   })
 
   it('survives markup nested far deeper than the stack allows, keeping its text', () => {

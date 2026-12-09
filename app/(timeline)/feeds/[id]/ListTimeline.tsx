@@ -27,8 +27,8 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
-import { ListEntity } from '@/lib/types/mastodon/list'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { ListEntity } from '@/lib/types/mastodon/list'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 interface ListTimelineProps {
   host: string

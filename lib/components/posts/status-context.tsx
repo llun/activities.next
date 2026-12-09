@@ -45,12 +45,7 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
       parentPreview.spoilerText ||
       (parentPreview.isSensitive ? 'Sensitive content' : null)
     const hasCw = Boolean(cwLabel)
-    const snippetHtml = hasCw
-      ? ''
-      : parentPreview.sanitizedHtml ||
-        parentPreview.contentHtml ||
-        parentPreview.text ||
-        ''
+    const snippetHtml = hasCw ? '' : (parentPreview.sanitizedHtml ?? '')
     const snippet = snippetHtml ? renderInlineSnippet(snippetHtml) : null
 
     const content = (

@@ -15,6 +15,7 @@ import {
   parseComposerMediaParam
 } from '@/lib/services/gallery/composerMedia'
 import { MAX_STORED_MEDIA_ATTACHMENTS } from '@/lib/services/mastodon/constants'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import {
   getFilteredStatusPage,
   getFilteredTimelinePage
@@ -101,7 +102,9 @@ const Page = async ({ searchParams }: PageProps = {}) => {
       <Landing
         host={host}
         currentTime={Date.now()}
-        statuses={publicStatuses.map((item) => cleanJson(item))}
+        statuses={prepareStatusesForWeb(publicStatuses, host).map((item) =>
+          cleanJson(item)
+        )}
         serviceName={serviceName}
         signupOpen={signUpDomain.open}
         domain={signUpDomain.domain}
@@ -142,6 +145,9 @@ const Page = async ({ searchParams }: PageProps = {}) => {
     currentActor: actor,
     statuses
   })
+  const preparedStatuses = prepareStatusesForWeb(statuses, host).map((item) =>
+    cleanJson(item)
+  )
   return (
     <>
       {/* The seeder writes the mixed Home's offline cache; a filtered page
@@ -150,7 +156,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         <OfflineCacheSeeder
           actorId={actor.id}
           accountId={actor.account?.id}
-          initialStatuses={statuses.map((item) => cleanJson(item))}
+          initialStatuses={preparedStatuses}
           initialTimelineContext={cleanJson(timelineContext)}
           initialNextMaxStatusId={nextMaxStatusId}
         />
@@ -162,7 +168,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         hasNetworkMenu={Boolean(blueskyAccount)}
         host={host}
         currentTime={Date.now()}
-        statuses={statuses.map((item) => cleanJson(item))}
+        statuses={preparedStatuses}
         timelineContext={cleanJson(timelineContext)}
         initialNextMaxStatusId={nextMaxStatusId}
         profile={getActorProfile(actor)}

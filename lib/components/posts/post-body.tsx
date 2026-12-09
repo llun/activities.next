@@ -27,6 +27,7 @@ import {
 import { getDeviceDisplayLabel } from '@/lib/utils/fitnessDeviceBrands'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 import { BrandedDeviceLink } from './BrandedDeviceLink'
 import { Attachments, OnMediaSelectedHandle } from './attachments'
@@ -116,7 +117,7 @@ export const PostBody: FC<PostBodyProps> = ({
   const effectiveLinkPreview =
     actualStatus.linkPreview ?? matchingResolvedPreview
   const processedAndCleanedText = cleanClassName(
-    actualStatus.sanitizedHtml ?? actualStatus.text,
+    getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
     {
       // Mastodon client contract: when the quote renders structurally (the
       // QuoteCard below renders for every edge state, tombstones included),

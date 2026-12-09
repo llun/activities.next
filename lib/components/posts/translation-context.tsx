@@ -17,7 +17,7 @@ import {
   getTranslationLanguages,
   translateStatus
 } from '@/lib/client'
-import { Translation } from '@/lib/types/mastodon/translation'
+import type { Translation } from '@/lib/types/mastodon/translation'
 
 // Two-letter, lower-case ISO 639-1 normalization (matches the server's
 // `normalizeLanguageCode`).

@@ -6,6 +6,7 @@ import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNot
 import type { NotificationWithStatus } from '@/app/(timeline)/notifications/types'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 interface Props {
   host: string
@@ -33,10 +34,13 @@ export const ActivityImportNotification: FC<Props> = ({
         <Activity className="size-[18px]" />
       </span>
       <div className="min-w-0 flex-1 line-clamp-2 text-sm leading-snug text-foreground [&_br]:hidden [&_p]:inline">
-        {cleanClassName(actualStatus.sanitizedHtml ?? actualStatus.text, {
-          host,
-          tags: actualStatus.tags
-        })}
+        {cleanClassName(
+          getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
+          {
+            host,
+            tags: actualStatus.tags
+          }
+        )}
       </div>
       <Link
         href={statusUrl}

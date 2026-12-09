@@ -314,7 +314,6 @@ export async function getTimelineContext({
       id: status.id,
       url: typeof s.url === 'string' ? s.url : undefined,
       actor,
-      contentHtml,
       sanitizedHtml,
       text,
       tags,

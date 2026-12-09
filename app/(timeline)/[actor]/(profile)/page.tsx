@@ -45,6 +45,7 @@ import {
   parseProfileNetwork,
   profileNetworkQuery
 } from '@/lib/services/profiles/profileNetwork'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
@@ -586,8 +587,12 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         mediaActorId={onBluesky ? mergedBluesky?.actorId : undefined}
         hasHeaderImage={Boolean(headerImageUrl)}
         currentTime={Date.now()}
-        statuses={statuses}
-        pinnedStatuses={pinnedStatuses}
+        statuses={prepareStatusesForWeb(statuses, host)}
+        pinnedStatuses={
+          pinnedStatuses
+            ? prepareStatusesForWeb(pinnedStatuses, host)
+            : undefined
+        }
         repliesTabStatusIds={repliesTabStatusIds}
         timelineContext={timelineContext}
         attachments={attachments}

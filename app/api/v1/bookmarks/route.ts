@@ -3,6 +3,7 @@ import { getBookmarkedStatusesPage } from '@/lib/services/bookmarks/getBookmarke
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { Scope } from '@/lib/types/database/operations'
 import { cleanJson } from '@/lib/utils/cleanJson'
@@ -71,7 +72,9 @@ export const GET = traceApiRoute(
           req,
           allowedMethods: CORS_HEADERS,
           data: {
-            statuses: statuses.map((status) => cleanJson(status)),
+            statuses: prepareStatusesForWeb(statuses).map((status) =>
+              cleanJson(status)
+            ),
             nextMaxBookmarkId,
             prevMinBookmarkId
           }

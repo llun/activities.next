@@ -3,7 +3,7 @@
 import { Check, ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import { FC, useEffect, useId, useMemo, useRef, useState } from 'react'
 
-import { previewProfileHtml } from '@/lib/client/preview'
+import { previewProfileHtml } from '@/lib/client'
 import type { CustomEmojiTextProps } from '@/lib/components/actors/ActorDisplayName'
 import { ProfileFieldsBlock } from '@/lib/components/profile/ProfileFieldsBlock'
 import { chooseProfileFieldIcon } from '@/lib/components/profile/profileFieldIcon'
@@ -283,13 +283,25 @@ export const ProfileFieldsField: FC<Props> = ({
     [rows, rowViews]
   )
 
-  const [serverPreviewValues, setServerPreviewValues] = useState<
-    string[] | null
-  >(null)
+  const previewKey = useMemo(
+    () =>
+      JSON.stringify(
+        fallbackPreviewFields.map((field) => ({
+          name: field.name,
+          value: field.rawValue
+        }))
+      ),
+    [fallbackPreviewFields]
+  )
+
+  const [serverPreview, setServerPreview] = useState<{
+    key: string
+    values: string[]
+  } | null>(null)
 
   useEffect(() => {
     if (!showPreview || fallbackPreviewFields.length === 0) {
-      setServerPreviewValues(null)
+      setServerPreview(null)
       return
     }
     const controller = new AbortController()
@@ -305,28 +317,38 @@ export const ProfileFieldsField: FC<Props> = ({
       )
         .then((result) => {
           if (!controller.signal.aborted) {
-            setServerPreviewValues(result.fields.map((field) => field.value))
+            setServerPreview({
+              key: previewKey,
+              values: result.fields.map((field) => field.value)
+            })
           }
         })
         .catch(() => {
-          // Keep safe formatProfileFieldValue fallback on network/abort errors
+          if (!controller.signal.aborted) {
+            setServerPreview(null)
+          }
         })
-    }, 80)
+    }, 300)
 
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [showPreview, fallbackPreviewFields])
+  }, [showPreview, fallbackPreviewFields, previewKey])
+
+  const matchingServerValues =
+    serverPreview && serverPreview.key === previewKey
+      ? serverPreview.values
+      : null
 
   const previewFields = useMemo(
     () =>
       fallbackPreviewFields.map((field, index) => ({
         name: field.name,
-        value: serverPreviewValues?.[index] ?? field.value,
+        value: matchingServerValues?.[index] ?? field.value,
         verifiedAt: field.verifiedAt
       })),
-    [fallbackPreviewFields, serverPreviewValues]
+    [fallbackPreviewFields, matchingServerValues]
   )
 
   const left = PROFILE_FIELD_LIMIT - rows.length

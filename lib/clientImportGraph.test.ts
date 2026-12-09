@@ -116,4 +116,63 @@ describe('client bundle imports', () => {
 
     expect(violations).toEqual([])
   })
+
+  it('imports zodConfig in every client-reachable module that imports zod', () => {
+    const zodConfigPath = path.join(ROOT, 'lib/client/zodConfig.ts')
+    const files = [
+      ...collectSourceFiles(path.join(ROOT, 'app')),
+      ...collectSourceFiles(path.join(ROOT, 'lib'))
+    ]
+    const entries = files.filter((file) =>
+      startsWithDirective(fs.readFileSync(file, 'utf-8'), 'use client')
+    )
+
+    const parents = new Map<string, string | null>()
+    const queue: string[] = []
+    for (const entry of entries) {
+      parents.set(entry, null)
+      queue.push(entry)
+    }
+
+    const chainOf = (file: string) => {
+      const chain: string[] = []
+      for (let current: string | null | undefined = file; current;) {
+        chain.push(path.relative(ROOT, current))
+        current = parents.get(current)
+      }
+      return chain.reverse().join(' -> ')
+    }
+
+    const violations: string[] = []
+    while (queue.length > 0) {
+      const file = queue.shift() as string
+      const source = fs.readFileSync(file, 'utf-8')
+      if (startsWithDirective(source, 'use server')) continue
+
+      const imports = collectImports(file, source, {
+        includeSideEffects: true
+      })
+      const importsZod = imports.includes('zod')
+      if (importsZod && file !== zodConfigPath) {
+        const importsZodConfig = imports.some(
+          (specifier) => resolveImport(specifier, file) === zodConfigPath
+        )
+        if (!importsZodConfig) {
+          violations.push(
+            `${path.relative(ROOT, file)} imports zod without lib/client/zodConfig (via ${chainOf(file)})`
+          )
+        }
+      }
+
+      for (const specifier of imports) {
+        const resolved = resolveImport(specifier, file)
+        if (resolved && !parents.has(resolved)) {
+          parents.set(resolved, file)
+          queue.push(resolved)
+        }
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
 })

@@ -5,6 +5,7 @@ import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getFavouritedStatusesPage } from '@/lib/services/favourites/getFavouritedStatusesPage'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -40,7 +41,9 @@ const Page = async () => {
   return (
     <FavoritesTimeline
       host={host}
-      statuses={statuses.map((item) => cleanJson(item))}
+      statuses={prepareStatusesForWeb(statuses, host).map((item) =>
+        cleanJson(item)
+      )}
       initialNextMaxFavouriteId={nextMaxFavouriteId}
       currentTime={Date.now()}
       currentActor={getActorProfile(actor)}

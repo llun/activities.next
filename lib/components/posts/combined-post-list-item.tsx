@@ -15,8 +15,8 @@ import type {
   StatusPoll
 } from '@/lib/types/domain/status'
 import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
-import { TimelineParentPreview } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { TimelineParentPreview } from '@/lib/types/domain/timeline'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 

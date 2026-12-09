@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 interface Props {
   host: string
@@ -44,10 +45,13 @@ export const StatusNotification: FC<Props> = ({
         emphasizePreview ? 'text-foreground' : 'text-muted-foreground'
       )}
     >
-      {cleanClassName(actualStatus.sanitizedHtml ?? actualStatus.text, {
-        host,
-        tags: actualStatus.tags
-      })}
+      {cleanClassName(
+        getSafeSanitizedHtml(actualStatus.sanitizedHtml, actualStatus.text),
+        {
+          host,
+          tags: actualStatus.tags
+        }
+      )}
     </div>
   )
 

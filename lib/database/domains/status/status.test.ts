@@ -70,7 +70,6 @@ describe('StatusDatabase', () => {
           type: 'Note',
           url: statuses.primary.post,
           text: 'This is Actor1 post',
-          sanitizedHtml: '<p>This is Actor1 post</p>',
           summary: '',
           sensitive: false,
           language: null,

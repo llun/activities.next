@@ -8,6 +8,7 @@ import {
   getMastodonConversationAccountMap,
   getMastodonConversationAccounts
 } from '@/lib/services/mastodon/getMastodonConversation'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -70,7 +71,9 @@ const Page = async () => {
       host={host}
       conversations={conversationsWithAccounts}
       initialConversationId={initialConversation?.id ?? null}
-      initialStatuses={initialStatuses.map((status) => cleanJson(status))}
+      initialStatuses={prepareStatusesForWeb(initialStatuses, host).map(
+        (status) => cleanJson(status)
+      )}
       initialNextMaxStatusId={
         hasMoreInitialStatuses && initialStatuses.length > 0
           ? initialStatuses[initialStatuses.length - 1].id

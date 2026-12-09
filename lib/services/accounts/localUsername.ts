@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import '@/lib/client/zodConfig'
 import { isFederationSigningActorUsername } from '@/lib/services/federation/instanceActor'
 import { isValidRemoteUsername } from '@/lib/utils/username'
 

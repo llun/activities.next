@@ -59,7 +59,7 @@ import {
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { TimelineContext } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 

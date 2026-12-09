@@ -3,7 +3,7 @@
 import { FC } from 'react'
 
 import { isUnicodeEmojiReaction } from '@/lib/services/reactions/reactionName'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 
 import { ReactionState, formatReactionCount } from './useReactionState'

@@ -478,6 +478,7 @@ describe('client statuses module', () => {
       )
       if (result.status.type === 'Note') {
         expect(result.status.text).toBe('Hello world')
+        expect(result.status.sanitizedHtml).toBe('<p>Hello world</p>')
         expect(result.status.summary).toBe('CW')
         expect(result.status.quoteApprovalPolicy).toBe('followers')
         expect(result.status.fitness?.id).toBe('fit-1')

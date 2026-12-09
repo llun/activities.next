@@ -1,5 +1,5 @@
-import { Status } from '@/lib/types/database'
-import { Tag } from '@/lib/types/domain/tag'
+import type { Status } from '@/lib/types/database'
+import type { Tag } from '@/lib/types/domain/tag'
 import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
 export interface TimelineParentPreview {
@@ -12,7 +12,6 @@ export interface TimelineParentPreview {
     name?: string
     avatarUrl?: string
   }
-  contentHtml: string
   sanitizedHtml?: string
   text?: string
   tags?: Tag[]

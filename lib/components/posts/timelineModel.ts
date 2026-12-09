@@ -1,6 +1,6 @@
 import type { Status } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
-import { Status as MastodonStatus } from '@/lib/types/mastodon/status'
+import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
 
 export type TimelineRow =
   | { kind: 'status'; key: string; entryId: string }

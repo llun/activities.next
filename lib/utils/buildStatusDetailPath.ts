@@ -1,4 +1,4 @@
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { getActorMentionPathSegment } from '@/lib/utils/getActorMentionPathSegment'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 

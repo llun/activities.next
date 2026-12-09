@@ -2,13 +2,14 @@ import { formatDistance } from 'date-fns/formatDistance'
 import { History, X } from 'lucide-react'
 import { FC, useId, useRef, useState } from 'react'
 
-import {
+import type {
   Status,
   StatusEditChange,
   StatusNote,
   StatusPoll
 } from '@/lib/types/domain/status'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
+import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
 
 const changeLabels: Record<StatusEditChange, string> = {
   'text-added': 'Text added',
@@ -186,10 +187,13 @@ export const EditHistoryButton: FC<Props> = ({
                         No text in this version
                       </span>
                     ) : (
-                      cleanClassName(edit.sanitizedHtml ?? edit.text, {
-                        host,
-                        tags: status.tags
-                      })
+                      cleanClassName(
+                        getSafeSanitizedHtml(edit.sanitizedHtml, edit.text),
+                        {
+                          host,
+                          tags: status.tags
+                        }
+                      )
                     )}
                   </div>
                 </li>

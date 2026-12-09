@@ -1,4 +1,4 @@
-import { Status } from '@/lib/types/domain/status'
+import type { Status } from '@/lib/types/domain/status'
 import { buildStatusDetailPath } from '@/lib/utils/buildStatusDetailPath'
 import { getHashFromStringClient } from '@/lib/utils/getHashFromStringClient'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'

@@ -21,6 +21,7 @@ import {
   getDefaultQuotePolicy,
   getGallerySettings,
   getMedia,
+  previewStatusHtml,
   suggestMediaSubjects,
   updateNote,
   uploadAttachment,
@@ -43,7 +44,6 @@ import {
   isPostKeptByServer
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
-import { previewStatusHtml } from '@/lib/client/preview'
 import { getMediaAttachmentCap } from '@/lib/client/share-target/classify'
 import { stageShareFiles } from '@/lib/client/share-target/shareTargetDb'
 import {
@@ -89,7 +89,7 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/statusHelpers'
-import { Tag } from '@/lib/types/domain/tag'
+import type { Tag } from '@/lib/types/domain/tag'
 import type { CustomEmoji } from '@/lib/types/mastodon/customEmoji'
 import { cn } from '@/lib/utils'
 import {
@@ -102,6 +102,7 @@ import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
+import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { getEmojiTags } from '@/lib/utils/text/getEmojiTags'
 
 import { DraftSaveStatus } from './DraftSaveStatus'
@@ -332,7 +333,10 @@ export const PostBox: FC<Props> = ({
   const [allowPost, setAllowPost] = useState<boolean>(false)
   const [isPosting, setIsPosting] = useState<boolean>(false)
   const [showPreview, setShowPreview] = useState<boolean>(false)
-  const [previewHtml, setPreviewHtml] = useState<string>('')
+  const [serverPreview, setServerPreview] = useState<{
+    key: string
+    html: string
+  } | null>(null)
   const [text, setText] = useState<string>('')
   const [warningMsg, setWarningMsg] = useState<string | null>(null)
   // A failed submit, shown as an Alert after the composer card.
@@ -393,9 +397,14 @@ export const PostBox: FC<Props> = ({
   )
   const postExtensionRef = useRef(postExtension)
 
+  const previewContentWarning = postExtension.contentWarningVisible
+    ? postExtension.contentWarning
+    : undefined
+  const previewKey = `${text}\0${previewContentWarning ?? ''}`
+
   useEffect(() => {
     if (!showPreview || !text) {
-      setPreviewHtml('')
+      setServerPreview(null)
       return
     }
     const controller = new AbortController()
@@ -403,32 +412,34 @@ export const PostBox: FC<Props> = ({
       previewStatusHtml(
         {
           text,
-          contentWarning: postExtension.contentWarningVisible
-            ? postExtension.contentWarning
-            : undefined
+          contentWarning: previewContentWarning
         },
         controller.signal
       )
         .then((html) => {
           if (!controller.signal.aborted) {
-            setPreviewHtml(html)
+            setServerPreview({ key: previewKey, html })
           }
         })
         .catch(() => {
-          // Ignore abort/network errors during live preview typing
+          if (!controller.signal.aborted) {
+            setServerPreview(null)
+          }
         })
-    }, 80)
+    }, 300)
 
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [
-    showPreview,
-    text,
-    postExtension.contentWarningVisible,
-    postExtension.contentWarning
-  ])
+  }, [showPreview, text, previewContentWarning, previewKey])
+
+  const previewHtml =
+    serverPreview && serverPreview.key === previewKey
+      ? serverPreview.html
+      : text
+        ? escapeHtml(text)
+        : ''
   // Media ids that belong to the status being edited. They are the status's own
   // media, so abandoning the composer must never delete them.
   const originalMediaIdsRef = useRef<Set<string>>(new Set())
@@ -1511,12 +1522,16 @@ export const PostBox: FC<Props> = ({
         markAttachmentsPosted(attachments)
         const {
           linkPreview: _previousLinkPreview,
+          sanitizedHtml: _previousSanitizedHtml,
           ...editStatusWithoutPreview
         } = editStatus
         const updatedStatus: EditableStatus = {
           ...editStatusWithoutPreview,
           id: responseStatusId,
           text: responseStatus.text ?? message,
+          ...(typeof updateResponse.content === 'string'
+            ? { sanitizedHtml: updateResponse.content }
+            : {}),
           summary: updateResponse.spoilerText.trim() || null,
           attachments: getStatusAttachmentsFromUpdateResponse({
             actorId: editStatus.actorId,

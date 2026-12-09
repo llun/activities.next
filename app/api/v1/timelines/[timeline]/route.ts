@@ -9,6 +9,7 @@ import {
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { getClientStatusCursors } from '@/lib/services/mastodon/clientCursor'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
+import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { getFilteredTimelinePage } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
@@ -134,7 +135,9 @@ export const GET = traceApiRoute(
           req,
           allowedMethods: CORS_HEADERS,
           data: {
-            statuses: statuses.map((item) => cleanJson(item)),
+            statuses: prepareStatusesForWeb(statuses).map((item) =>
+              cleanJson(item)
+            ),
             context: cleanJson(context),
             nextMaxStatusId,
             prevMinStatusId

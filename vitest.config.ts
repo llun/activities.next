@@ -146,12 +146,6 @@ export default defineConfig({
   root: ROOT,
   resolve: {
     alias: [
-      {
-        find: /^server-only$/,
-        replacement: resolvePath(
-          './node_modules/next/dist/compiled/server-only/empty.js'
-        )
-      },
       { find: /^@\/app\/(.*)$/, replacement: `${resolvePath('./app')}/$1` },
       { find: /^@\/lib\/(.*)$/, replacement: `${resolvePath('./lib')}/$1` },
       { find: /^@\/pages\/(.*)$/, replacement: `${resolvePath('./pages')}/$1` },

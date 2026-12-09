@@ -7,7 +7,7 @@ import parse, {
 import Link from 'next/link'
 import React from 'react'
 
-import { Tag } from '@/lib/types/domain/tag'
+import type { Tag } from '@/lib/types/domain/tag'
 
 import { extractProfileHref } from './extractProfileHref'
 import { MAX_HASHTAG_NAME_LENGTH } from './mastodonHashtag'

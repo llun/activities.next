@@ -85,7 +85,7 @@ export const ProfileHeaderBlock: FC<Props> = ({
           {actions}
         </div>
 
-        <Bio summary={summary} tags={tags} />
+        <Bio summary={summary} />
 
         {/* Each value is HTML (a local actor's is formatted from its raw
             text), so both kinds go through the same sanitizer in the block.

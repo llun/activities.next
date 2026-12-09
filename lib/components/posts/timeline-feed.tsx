@@ -19,12 +19,12 @@ import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
-import { Tag } from '@/lib/types/domain/tag'
-import {
+import type { Tag } from '@/lib/types/domain/tag'
+import type {
   TimelineContext,
   TimelineParentPreview
 } from '@/lib/types/domain/timeline'
-import { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
@@ -130,7 +130,7 @@ const previewFromStatus = (
       name: actor.name ?? undefined,
       avatarUrl: actor.iconUrl ?? undefined
     },
-    contentHtml: isSensitive ? '' : actual.text,
+    sanitizedHtml: isSensitive ? '' : (actual.sanitizedHtml ?? ''),
     text: isSensitive ? '' : actual.text,
     tags: actual.tags,
     isLocalActor: actual.isLocalActor,
