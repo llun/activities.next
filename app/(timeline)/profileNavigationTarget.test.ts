@@ -50,6 +50,8 @@ describe('isProfilePathname', () => {
 describe('isStatusPathname', () => {
   it.each([
     ['/@alice@example.com/01a2548f-30c0', true],
+    ['/@alice@example.com/https%3A%2F%2Fremote.test%2Fs%2F1', true],
+    ['/@testuser@localhost%3A3000/abc', true],
     ['/@alice@example.com/01a2548f-30c0/', true],
     ['/%40alice%40example.com/abc', true],
     ['/@testuser@localhost:3000/abc', true],

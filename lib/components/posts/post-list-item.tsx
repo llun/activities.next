@@ -122,6 +122,7 @@ export const PostListItem = memo(function PostListItem({
 
   return (
     <article
+      data-open-row=""
       // `feed-row` (app/globals.css) skips rendering off-screen rows with
       // `content-visibility: auto`. Its containment applies to on-screen rows
       // too: the row becomes a stacking context and the containing block of

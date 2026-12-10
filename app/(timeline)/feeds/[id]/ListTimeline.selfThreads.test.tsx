@@ -106,7 +106,7 @@ describe('ListTimeline self-threads', () => {
     })
     renderList([selfReply])
 
-    expect(screen.queryByRole('link', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 

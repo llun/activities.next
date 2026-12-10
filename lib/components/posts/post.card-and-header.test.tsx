@@ -350,7 +350,7 @@ describe('Post', () => {
         )
 
         expect(screen.getByText(expected)).toBeInTheDocument()
-        expect(screen.queryByRole('link', { name: /Open status/ })).toBeNull()
+        expect(screen.queryByLabelText(/Open status/)).toBeNull()
       }
     )
 

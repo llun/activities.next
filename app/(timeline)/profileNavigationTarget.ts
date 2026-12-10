@@ -3,8 +3,8 @@
 
 // `/@username@domain`, the `[actor]` profile route. Sub-routes are left
 // alone: followers, following and albums have their own route skeletons, and a
-// status has none on purpose but gets a delayed pending skeleton instead (see
-// `[actor]/[status]/loadingBoundary.test.ts`).
+// status has none on purpose: opening one dims the pressed row and shows a thin
+// progress bar instead (see `[actor]/[status]/loadingBoundary.test.ts`).
 const PROFILE_PATH = /^\/@[^/@]+@[^/@]+\/?$/
 
 const decodePathname = (pathname: string): string | null => {
@@ -21,8 +21,10 @@ export const isProfilePathname = (pathname: string): boolean => {
 }
 
 // `/@username@domain/<status>`, the `[actor]/[status]` route. The profile's
-// own sub-routes share the shape and are not posts.
-const STATUS_PATH = /^\/@[^/@]+@[^/@]+\/([^/]+)\/?$/
+// own sub-routes share the shape and are not posts. Split before decoding: a
+// remote post with no public id is addressed by its encoded id, whose `%2F`
+// must stay inside the one segment.
+const PROFILE_SEGMENT = /^@[^/@]+@[^/@]+$/
 const PROFILE_SUB_ROUTES = new Set([
   'albums',
   'fitness',
@@ -31,10 +33,19 @@ const PROFILE_SUB_ROUTES = new Set([
 ])
 
 export const isStatusPathname = (pathname: string): boolean => {
-  const decoded = decodePathname(pathname)
-  if (decoded === null) return false
-  const match = STATUS_PATH.exec(decoded)
-  return match !== null && !PROFILE_SUB_ROUTES.has(match[1])
+  const segments = pathname.replace(/\/$/, '').split('/')
+  if (segments.length !== 3 || segments[0] !== '') return false
+  try {
+    const profile = decodeURIComponent(segments[1])
+    const status = decodeURIComponent(segments[2])
+    return (
+      PROFILE_SEGMENT.test(profile) &&
+      status.length > 0 &&
+      !PROFILE_SUB_ROUTES.has(status)
+    )
+  } catch {
+    return false
+  }
 }
 
 interface ClickLike {

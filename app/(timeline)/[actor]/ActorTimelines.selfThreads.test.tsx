@@ -148,7 +148,7 @@ describe('ActorTimelines self-threads', () => {
     // Its post is not loaded yet: a card of its own, with reply context, on
     // the tab its chain belongs to.
     expect(screen.getByLabelText('In reply to a post')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 
@@ -255,6 +255,6 @@ describe('ActorTimelines self-threads', () => {
     })
 
     expect(texts()).toEqual(['middle', 'top'])
-    expect(screen.queryByRole('link', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
   })
 })

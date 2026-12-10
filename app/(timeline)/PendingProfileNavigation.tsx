@@ -37,8 +37,10 @@ export const PENDING_STATUS_DELAY_MS = 150
 const PRESSED_ROW_WINDOW_MS = 1_000
 
 // Marks the row a post was opened from until the navigation ends; styled in
-// app/globals.css.
+// app/globals.css. A row is an element carrying `OPEN_ROW_ATTRIBUTE`: a feed
+// row, a thread reply, a part of a self-thread run, an ancestor.
 export const OPENING_ROW_ATTRIBUTE = 'data-opening'
+export const OPEN_ROW_ATTRIBUTE = 'data-open-row'
 
 interface PendingNavigation {
   href: string
@@ -99,6 +101,7 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
 
   const releasePressedRow = useCallback(() => {
     pressedRowRef.current?.removeAttribute(OPENING_ROW_ATTRIBUTE)
+    pressedRowRef.current?.removeAttribute('aria-busy')
     pressedRowRef.current = null
   }, [])
 
@@ -109,9 +112,10 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
     lastClickRef.current = null
     if (!click || Date.now() - click.at > PRESSED_ROW_WINDOW_MS) return
     releasePressedRow()
-    const row = click.target.closest('article')
+    const row = click.target.closest(`[${OPEN_ROW_ATTRIBUTE}]`)
     if (!row) return
     row.setAttribute(OPENING_ROW_ATTRIBUTE, '')
+    row.setAttribute('aria-busy', 'true')
     pressedRowRef.current = row
   }, [releasePressedRow])
 

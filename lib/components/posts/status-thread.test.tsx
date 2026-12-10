@@ -1404,7 +1404,7 @@ describe('StatusThread', () => {
           'SPAN'
         )
         expect(
-          screen.queryByRole('link', { name: /Open part 2 of 3/i })
+          screen.queryByLabelText(/Open part 2 of 3/i)
         ).not.toBeInTheDocument()
         expect(
           screen.getByRole('link', { name: /Open part 3 of 3/i })

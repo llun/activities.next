@@ -6,7 +6,10 @@ import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect, useRef } from 'react'
 
+import { createMockNote } from '@/lib/components/posts/__fixtures__/timeline-context'
+import { StatusDetailLink } from '@/lib/components/posts/status-detail-link'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 
 import {
   OPENING_ROW_ATTRIBUTE,
@@ -152,7 +155,7 @@ const OpenButton = () => {
 
 const StatusPage = () => (
   <PendingProfileNavigationProvider>
-    <article data-testid="row">
+    <article data-testid="row" data-open-row="">
       <OpenButton />
       <a
         href="/@alice@example.com/def"
@@ -191,7 +194,7 @@ describe('pending status navigation', () => {
     vi.useRealTimers()
   })
 
-  it('pushes the path and holds the skeleton back for the delay', () => {
+  it('pushes the path and holds the progress bar back for the delay', () => {
     render(<StatusPage />)
 
     fireEvent.click(screen.getByText('Open'))
@@ -214,7 +217,7 @@ describe('pending status navigation', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('never shows the skeleton when the pathname changes within the delay', () => {
+  it('never shows the progress bar when the pathname changes within the delay', () => {
     const { rerender } = render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -230,7 +233,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('clears the skeleton when the pathname changes', () => {
+  it('clears the progress bar when the pathname changes', () => {
     const { rerender } = render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -244,7 +247,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('clears the skeleton after the safety timeout', () => {
+  it('clears the progress bar after the safety timeout', () => {
     render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -258,7 +261,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('does not show a skeleton for the current path', () => {
+  it('does not show a progress bar for the current path', () => {
     mockPathname.mockReturnValue('/@alice@example.com/abc')
     render(<StatusPage />)
 
@@ -310,7 +313,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('keeps the skeleton on a modified click', () => {
+  it('keeps the progress bar on a modified click', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -319,7 +322,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeInTheDocument()
   })
 
-  it('a profile click replaces a shown status skeleton with the profile one', () => {
+  it('a profile click replaces a shown progress bar with the profile skeleton', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -342,7 +345,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('hides the shown skeleton again on a second open and restarts the delay', () => {
+  it('hides the shown progress bar again on a second open and restarts the delay', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -388,7 +391,69 @@ describe('pressed row and plain post links', () => {
     fireEvent.click(screen.getByText('Open'))
 
     expect(row()).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(row()).toHaveAttribute('aria-busy', 'true')
     expect(statusOverlay()).toBeNull()
+  })
+
+  it('dims only a marked row, never a card that merely wraps it', () => {
+    render(
+      <PendingProfileNavigationProvider>
+        <article data-testid="card">
+          <div data-testid="part" data-open-row="">
+            <OpenButton />
+          </div>
+        </article>
+      </PendingProfileNavigationProvider>
+    )
+
+    fireEvent.click(screen.getByText('Open'))
+
+    expect(screen.getByTestId('part')).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(screen.getByTestId('card')).not.toHaveAttribute(
+      OPENING_ROW_ATTRIBUTE
+    )
+  })
+
+  it('opens once and dims once through a real timestamp link', async () => {
+    const status = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/1',
+      publicId: 'p1',
+      text: 'Ride'
+    })
+    const LinkRow = () => {
+      const open = useOpenStatusPath()
+      return (
+        <article data-testid="row" data-open-row="">
+          <StatusDetailLink
+            status={status}
+            onOpenStatus={async (target) => {
+              const path = await getStatusDetailPathClient(target)
+              if (path) open(path)
+            }}
+          >
+            5m
+          </StatusDetailLink>
+        </article>
+      )
+    }
+    render(
+      <PendingProfileNavigationProvider>
+        <LinkRow />
+        <PendingProfileOverlay variant="signed-in" />
+      </PendingProfileNavigationProvider>
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: '5m' }))
+    await act(async () => {
+      for (let tick = 0; tick < 5; tick += 1) await Promise.resolve()
+    })
+
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    expect(row()).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    act(() => {
+      vi.advanceTimersByTime(PENDING_STATUS_DELAY_MS)
+    })
+    expect(statusOverlay()).toBeInTheDocument()
   })
 
   it('undims the row when the post arrives', () => {
@@ -421,7 +486,7 @@ describe('pressed row and plain post links', () => {
         opened.current = true
         open('/@alice@example.com/abc')
       }, [open])
-      return <article data-testid="row" />
+      return <article data-testid="row" data-open-row="" />
     }
     render(
       <PendingProfileNavigationProvider>
