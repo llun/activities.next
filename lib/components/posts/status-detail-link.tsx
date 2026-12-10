@@ -39,11 +39,12 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
   children
 }) => {
   const href = useMemo(() => getStatusDetailPathSync(status), [status])
-  // A finished activity opens into its own large view: fetch that code as
-  // soon as the reader shows intent, so it is ready when the page commits.
+  // An activity opens into its own large view, in every processing state:
+  // fetch that code as soon as the reader shows intent, so it is ready when the
+  // page commits.
   const original = getOriginalStatus(status)
   const preload =
-    'fitness' in original && original.fitness?.processingStatus === 'completed'
+    'fitness' in original && original.fitness
       ? preloadFitnessStatusDetail
       : undefined
 

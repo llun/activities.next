@@ -191,7 +191,7 @@ describe('Post', () => {
       />
     )
 
-    expect(screen.getByText(/Generating route map/i)).toBeInTheDocument()
+    expect(screen.getByText(/Processing the file/i)).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /Retry/i })
     ).not.toBeInTheDocument()
@@ -218,8 +218,57 @@ describe('Post', () => {
 
     expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument()
     expect(
-      screen.queryByText(/Generating route map|Queued for processing/i)
+      screen.queryByText(/Processing the file|Waiting to process/i)
     ).not.toBeInTheDocument()
+  })
+
+  describe('a failed file', () => {
+    const failedStatus = {
+      ...status,
+      summary: null,
+      fitness: { ...fitnessBase, processingStatus: 'failed' as const }
+    }
+
+    it('gives the owner a standalone alert after the activity chip, not inside it', () => {
+      const { container } = render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          currentActor={status.actor!}
+          status={failedStatus}
+          onShowAttachment={vi.fn()}
+        />
+      )
+
+      const alert = screen
+        .getByText("Couldn't process this activity file")
+        .closest('[data-slot="alert"]')
+      expect(alert).not.toBeNull()
+      const chip = container.querySelector('.rounded-lg.border.bg-background')
+      expect(chip).not.toBeNull()
+      expect(chip?.contains(alert as Node)).toBe(false)
+      expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument()
+    })
+
+    it('gives everyone else a quiet line, with no alert and no Retry', () => {
+      render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          currentActor={undefined}
+          status={failedStatus}
+          onShowAttachment={vi.fn()}
+        />
+      )
+
+      expect(
+        screen.getByText("Activity details aren't available.")
+      ).toBeInTheDocument()
+      expect(document.querySelector('[data-slot="alert"]')).toBeNull()
+      expect(
+        screen.queryByRole('button', { name: /Retry/i })
+      ).not.toBeInTheDocument()
+    })
   })
 
   describe('fitness route map failure', () => {
@@ -253,10 +302,12 @@ describe('Post', () => {
       )
 
       expect(
-        screen.getByText(/route map image could not be generated/i)
+        screen.getByText(/route map image is missing/i)
       ).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument()
-      expect(screen.queryByText(/Processing failed/i)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/Couldn't process this activity file/i)
+      ).not.toBeInTheDocument()
     })
 
     it('keeps the stats the activity did produce', () => {
@@ -297,10 +348,12 @@ describe('Post', () => {
       // is that the old one — possibly predating a privacy location the owner
       // just added — is still on the post.
       expect(
-        screen.getByText(/could not be updated, so this is the previous one/i)
+        screen.getByText(
+          /new one couldn't be made, so this is the previous one/i
+        )
       ).toBeInTheDocument()
       expect(
-        screen.queryByText(/could not be generated/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
     })
 
@@ -316,7 +369,7 @@ describe('Post', () => {
 
       // Someone else's missing image is not a reader's problem.
       expect(
-        screen.queryByText(/route map image could not be generated/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: /Retry/i })

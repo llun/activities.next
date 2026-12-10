@@ -1,0 +1,235 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+
+import { getFitnessProcessingState, retryFitnessProcessing } from '@/lib/client'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
+import { StatusType } from '@/lib/types/domain/status'
+import type { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
+
+import { ActivityProcessingState } from './ActivityProcessingState'
+
+const mockRefresh = vi.fn()
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh })
+}))
+
+vi.mock('@/lib/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/client')>()),
+  getFitnessProcessingState: vi.fn(),
+  getStatusForWeb: vi.fn(),
+  retryFitnessProcessing: vi.fn()
+}))
+
+const makeStatus = (fitness: Partial<StatusFitnessFile>): StatusNote => ({
+  id: 'https://activities.local/users/llun/statuses/ride-1',
+  url: 'https://activities.local/@llun/ride-1',
+  actorId: 'https://activities.local/users/llun',
+  actor: null,
+  type: StatusType.enum.Note,
+  text: 'Morning ride',
+  summary: null,
+  to: [],
+  cc: [],
+  edits: [],
+  reply: '',
+  replies: [],
+  actorAnnounceStatusId: null,
+  isActorLiked: false,
+  isActorBookmarked: false,
+  isLocalActor: true,
+  totalLikes: 0,
+  totalShares: 0,
+  attachments: [],
+  tags: [],
+  createdAt: 1_000,
+  updatedAt: 1_000,
+  fitness: {
+    id: 'fit-1',
+    fileName: 'ride.fit',
+    fileType: 'fit',
+    mimeType: 'application/vnd.ant.fit',
+    bytes: 1024,
+    url: '/api/v1/fitness-files/fit-1',
+    ...fitness
+  }
+})
+
+describe('ActivityProcessingState', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getFitnessProcessingState).mockReset()
+    vi.mocked(retryFitnessProcessing).mockReset()
+    mockRefresh.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('renders nothing once the activity is ready', () => {
+    const { container } = render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'completed' })}
+        isOwner
+      />
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('tells the owner their file is processing, and says which stage it is in', () => {
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'pending' })}
+        isOwner
+      />
+    )
+
+    expect(
+      screen.getByText('Processing your activity file')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/appear here when it finishes, usually within a minute/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting to process')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('tells everyone else the activity is processing, in their words', () => {
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'processing' })}
+        isOwner={false}
+      />
+    )
+
+    expect(screen.getByText('Processing this activity')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Processing the file')
+  })
+
+  it('refreshes the page once the file has finished', async () => {
+    vi.mocked(getFitnessProcessingState).mockResolvedValue({
+      processingStatus: 'completed',
+      processingStuck: false
+    } as Awaited<ReturnType<typeof getFitnessProcessingState>>)
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'processing' })}
+        isOwner
+      />
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(getFitnessProcessingState).toHaveBeenCalled()
+    expect(mockRefresh).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['failed', {}, "Couldn't process this activity file", 'error'],
+    [
+      'stuck',
+      { processingStatus: 'processing' as const, processingStuck: true },
+      'Processing stopped before it finished',
+      'warning'
+    ]
+  ])(
+    'offers the owner a Retry for a %s file, as a standing alert',
+    (_name, fitness, title, tone) => {
+      render(
+        <ActivityProcessingState
+          status={makeStatus({ processingStatus: 'failed', ...fitness })}
+          isOwner
+        />
+      )
+
+      const alert = screen.getByText(title).closest('[data-slot="alert"]')
+      expect(alert).toHaveAttribute('data-tone', tone)
+      // Part of the page at load, so it does not announce itself.
+      expect(alert).not.toHaveAttribute('role')
+      expect(
+        screen.getByText('Your original file is safe. Try again.')
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    }
+  )
+
+  it('turns a queued retry back into the processing panel, and back into the alert if it fails again', async () => {
+    vi.mocked(retryFitnessProcessing).mockResolvedValue({
+      statusId: 'https://activities.local/users/llun/statuses/ride-1',
+      retried: 1
+    })
+    vi.mocked(getFitnessProcessingState).mockResolvedValue({
+      processingStatus: 'failed',
+      processingStuck: false
+    } as Awaited<ReturnType<typeof getFitnessProcessingState>>)
+    const { getStatusForWeb } = await import('@/lib/client')
+    vi.mocked(getStatusForWeb).mockResolvedValue(
+      makeStatus({ processingStatus: 'failed' }) as Status
+    )
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'failed' })}
+        isOwner
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    })
+
+    expect(retryFitnessProcessing).toHaveBeenCalledWith(
+      'https://activities.local/users/llun/statuses/ride-1'
+    )
+    expect(
+      screen.getByText('Processing your activity file')
+    ).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(
+      screen.getByText("Couldn't process this activity file")
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+
+  it('says why a Retry could not be queued', async () => {
+    vi.mocked(retryFitnessProcessing).mockRejectedValue(new Error('nope'))
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'failed' })}
+        isOwner
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Retry failed. Please try again.'
+    )
+  })
+
+  it('gives everyone else a quiet note, with no Retry and no alert', () => {
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'failed' })}
+        isOwner={false}
+      />
+    )
+
+    expect(
+      screen.getByText("Activity details aren't available")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="alert"]')).toBeNull()
+  })
+})

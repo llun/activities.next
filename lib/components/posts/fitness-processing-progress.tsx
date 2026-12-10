@@ -14,22 +14,22 @@ import type { Status } from '@/lib/types/domain/status'
 
 type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
-interface Props {
+interface PollOptions {
   statusId: string
   initialProcessingStatus: ProcessingStatus
   onSettled?: (refreshed: Status | null) => void
 }
 
-// A single fitness file is processed by one async job (parse + map render), so
-// there is no real percentage to report. Instead we surface the coarse stage
-// derived from the file's processing status, which reads as forward progress
-// while the polite status line conveys liveness.
+// A single fitness file is processed by one async job (parse, figures, then
+// the map), so there is no real percentage to report. The bar only says which
+// of the two stages the file is in; the words say what that stage is, and the
+// bar is hidden from assistive tech (the polite status line carries it).
 const STAGES: Record<
   Extract<ProcessingStatus, 'pending' | 'processing'>,
   { label: string; percent: number }
 > = {
-  pending: { label: 'Queued for processing', percent: 25 },
-  processing: { label: 'Generating route map', percent: 70 }
+  pending: { label: 'Waiting to process', percent: 25 },
+  processing: { label: 'Processing the file', percent: 70 }
 }
 
 const isInFlight = (
@@ -48,11 +48,17 @@ export const getFitnessPollDelayMs = (elapsedMs: number): number => {
   return 30_000
 }
 
-export const FitnessProcessingProgress: FC<Props> = ({
+/**
+ * Polls a status's fitness file while it is queued or processing, and returns
+ * the stage it is in. Once the file is finished, failed, stuck or gone it
+ * publishes the refreshed status for the feeds, refreshes the page and calls
+ * `onSettled` once.
+ */
+export const useFitnessProcessingPoll = ({
   statusId,
   initialProcessingStatus,
   onSettled
-}) => {
+}: PollOptions): Extract<ProcessingStatus, 'pending' | 'processing'> => {
   const router = useRouter()
   const [status, setStatus] = useState<ProcessingStatus>(
     initialProcessingStatus
@@ -155,7 +161,28 @@ export const FitnessProcessingProgress: FC<Props> = ({
     return stop
   }, [statusId, initialProcessingStatus, router])
 
-  const stage = isInFlight(status) ? STAGES[status] : STAGES.processing
+  return isInFlight(status) ? status : 'processing'
+}
+
+/** The stage bar: which of the two stages the file is in, not a percentage. */
+export const FitnessProcessingStageBar: FC<{
+  stage: Extract<ProcessingStatus, 'pending' | 'processing'>
+  className?: string
+}> = ({ stage, className }) => (
+  <Progress
+    aria-hidden="true"
+    value={STAGES[stage].percent}
+    className={className}
+  />
+)
+
+export const getFitnessProcessingStageLabel = (
+  stage: Extract<ProcessingStatus, 'pending' | 'processing'>
+) => STAGES[stage].label
+
+/** The processing line inside a post's activity chip, as the feeds show it. */
+export const FitnessProcessingProgress: FC<PollOptions> = (props) => {
+  const stage = useFitnessProcessingPoll(props)
 
   return (
     <div
@@ -163,8 +190,8 @@ export const FitnessProcessingProgress: FC<Props> = ({
       role="status"
       aria-live="polite"
     >
-      <div className="text-muted-foreground">{stage.label}…</div>
-      <Progress value={stage.percent} className="h-1" />
+      <div className="text-muted-foreground">{STAGES[stage].label}…</div>
+      <FitnessProcessingStageBar stage={stage} className="h-1" />
     </div>
   )
 }

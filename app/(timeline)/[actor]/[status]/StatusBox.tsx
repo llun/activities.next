@@ -84,10 +84,12 @@ export const StatusBox: FC<Props> = ({
     status.type === StatusType.enum.Announce
       ? getOriginalStatus(status)
       : status
+  // Every fitness post is an activity page, whatever state its file is in:
+  // until it is ready the page shows its processing state where the figures go.
   const shouldRenderFitnessDetail =
     variant === 'detail' &&
     actualStatus.type === StatusType.enum.Note &&
-    actualStatus.fitness?.processingStatus === 'completed'
+    Boolean(actualStatus.fitness)
 
   if (shouldRenderFitnessDetail) {
     return (

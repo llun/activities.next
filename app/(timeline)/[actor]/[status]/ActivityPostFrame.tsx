@@ -2,7 +2,7 @@
 
 import { Activity, Calendar, ExternalLink, type LucideIcon } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { CSSProperties, FC, useMemo } from 'react'
+import { CSSProperties, FC, ReactNode, useMemo } from 'react'
 
 import { Actions } from '@/lib/components/posts/actions/actions'
 import { getReplyCount } from '@/lib/components/posts/actions/replyCount'
@@ -145,6 +145,11 @@ export interface ActivityPostFrameProps {
   /** Index of the route map image in `status.attachments`, or -1. */
   mapAttachmentIndex: number
   tiles: ActivityTile[]
+  /**
+   * Shown where the figures go while the activity is not ready: processing,
+   * or the file failed (see `ActivityProcessingState`).
+   */
+  statePanel?: ReactNode
   onShowAttachment: (allMedias: Attachment[], selectedIndex: number) => void
 }
 
@@ -182,6 +187,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   compareHref,
   mapAttachmentIndex,
   tiles,
+  statePanel,
   onShowAttachment
 }) => {
   const router = useRouter()
@@ -477,6 +483,8 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
               ))}
             </StatStrip>
           ) : null}
+
+          {statePanel}
 
           {hasReactions ? (
             // Gated on the wrapper: the row renders nothing on an unreacted post,

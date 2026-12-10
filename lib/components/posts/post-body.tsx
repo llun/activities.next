@@ -8,7 +8,6 @@ import {
   subscribeStatusLinkPreview
 } from '@/lib/client/pendingLinkPreviews'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
-import { Alert } from '@/lib/components/surface/Alert'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
@@ -309,24 +308,12 @@ export const PostBody: FC<PostBodyProps> = ({
             />
           ) : null}
 
-          {isFitnessFailed ? (
-            isOwner ? (
-              <RetryFitnessButton
-                statusId={actualStatus.id}
-                variant={fitnessRetryVariant}
-              />
-            ) : (
-              <Alert
-                className="mt-2"
-                tone={fitnessRetryVariant === 'stuck' ? 'warning' : 'error'}
-                live={false}
-                title={
-                  fitnessRetryVariant === 'stuck'
-                    ? 'Processing is taking longer than expected. The original activity file is still available.'
-                    : 'Processing failed. The original activity file is still available.'
-                }
-              />
-            )
+          {/* Everyone else gets a quiet line, not an alert: the failure is
+              the owner's to fix, and the original file is theirs alone. */}
+          {isFitnessFailed && !isOwner ? (
+            <p className="mt-2 text-muted-foreground">
+              Activity details aren&apos;t available.
+            </p>
           ) : null}
 
           {fitnessMapRetryVariant && isOwner ? (
@@ -385,6 +372,15 @@ export const PostBody: FC<PostBodyProps> = ({
             </div>
           ) : null}
         </div>
+      ) : null}
+      {/* The owner's failure is a standalone Alert after the chip, never
+          inside its box. */}
+      {fitnessFile && isFitnessFailed && isOwner ? (
+        <RetryFitnessButton
+          statusId={actualStatus.id}
+          variant={fitnessRetryVariant}
+          className="mt-2"
+        />
       ) : null}
 
       <Poll

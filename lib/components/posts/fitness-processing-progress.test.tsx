@@ -95,8 +95,12 @@ describe('FitnessProcessingProgress', () => {
       />
     )
 
-    expect(screen.getByText('Queued for processing…')).toBeInTheDocument()
-    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    expect(screen.getByText('Waiting to process…')).toBeInTheDocument()
+    // The bar repeats the status line, so it is hidden from assistive tech.
+    expect(screen.getByRole('progressbar', { hidden: true })).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
   })
 
   it('advances the stage label as the file moves from pending to processing', async () => {
@@ -116,7 +120,7 @@ describe('FitnessProcessingProgress', () => {
     await vi.advanceTimersByTimeAsync(3_000)
 
     await waitFor(() => {
-      expect(screen.getByText('Generating route map…')).toBeInTheDocument()
+      expect(screen.getByText('Processing the file…')).toBeInTheDocument()
     })
     expect(mockRefresh).not.toHaveBeenCalled()
   })

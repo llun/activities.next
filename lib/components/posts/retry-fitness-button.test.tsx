@@ -89,9 +89,9 @@ describe('RetryFitnessButton', () => {
   })
 
   it.each([
-    ['failed', /Processing failed/],
-    ['stuck', /taking longer than expected/],
-    ['map-missing', /route map image could not be generated/],
+    ['failed', /Couldn't process this activity file/],
+    ['stuck', /Processing stopped before it finished/],
+    ['map-missing', /route map image is missing/],
     ['map-stale', /previous one/]
   ] as const)('explains the %s variant', (variant, text) => {
     render(<RetryFitnessButton statusId={statusId} variant={variant} />)
@@ -103,7 +103,9 @@ describe('RetryFitnessButton', () => {
   it('defaults to the failed explanation', () => {
     render(<RetryFitnessButton statusId={statusId} />)
 
-    expect(screen.getByText(/Processing failed/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Couldn't process this activity file/)
+    ).toBeInTheDocument()
   })
 
   it('queues a retry for the status and confirms it', async () => {
@@ -228,13 +230,13 @@ describe('RetryFitnessButton', () => {
       label: 'null',
       variant: 'failed' as const,
       refreshed: null,
-      expectedText: /Processing failed/
+      expectedText: /Couldn't process this activity file/
     },
     {
       label: 'failed',
       variant: 'failed' as const,
       refreshed: makeSettledStatus({ processingStatus: 'failed' }),
-      expectedText: /Processing failed/
+      expectedText: /Couldn't process this activity file/
     },
     {
       label: 'stuck',
@@ -243,7 +245,7 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'processing',
         processingStuck: true
       }),
-      expectedText: /taking longer than expected/
+      expectedText: /Processing stopped before it finished/
     },
     {
       label: 'mapFailure',
@@ -252,7 +254,7 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'completed',
         mapFailure: 'missing'
       }),
-      expectedText: /route map image could not be generated/
+      expectedText: /route map image is missing/
     }
   ])(
     'restores the failure notice and enabled Retry button when progress settles with $label',

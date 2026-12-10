@@ -360,6 +360,63 @@ describe('FitnessStatusDetail', () => {
     ).toBeInTheDocument()
   })
 
+  describe('while the file is not ready', () => {
+    const processingStatus = () =>
+      buildStatus({
+        fitness: {
+          ...buildStatus().fitness,
+          processingStatus: 'processing' as const
+        }
+      } as Partial<StatusNote>)
+
+    it('shows the processing panel in place of the figures and sections, and fetches no route', async () => {
+      renderDetail({ status: processingStatus() })
+      await act(async () => {})
+
+      expect(
+        screen.getByText('Processing your activity file')
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('activity-figure-band')
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText('Overview')).not.toBeInTheDocument()
+      expect(document.getElementById('analysis')).toBeNull()
+      expect(mockGetFitnessRouteData).not.toHaveBeenCalled()
+    })
+
+    it('fills the page in place when a refresh brings the finished file', async () => {
+      mockGetFitnessRouteData.mockResolvedValue(routeData)
+      const { rerenderDetail } = renderDetail({ status: processingStatus() })
+      await act(async () => {})
+
+      rerenderDetail({ status: buildStatus() })
+
+      expect(
+        screen.queryByText('Processing your activity file')
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('activity-figure-band')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(mockGetFitnessRouteData).toHaveBeenCalledWith('fit-1')
+      )
+    })
+
+    it('offers the owner a Retry for a failed file', () => {
+      renderDetail({
+        status: buildStatus({
+          fitness: {
+            ...buildStatus().fitness,
+            processingStatus: 'failed' as const
+          }
+        } as Partial<StatusNote>)
+      })
+
+      expect(
+        screen.getByText("Couldn't process this activity file")
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    })
+  })
+
   describe('route map failure', () => {
     // This page replaces `Post` for a completed fitness activity, so the retry
     // `Post` offers has to exist here too — otherwise the owner who opens the
@@ -372,12 +429,14 @@ describe('FitnessStatusDetail', () => {
         }
       } as Partial<StatusNote>)
 
-    it('offers the owner a retry for a missing route map', () => {
+    it('offers the owner a retry for a missing route map, as a standing info alert', () => {
       renderDetail({ status: mapFailedStatus() })
 
-      expect(
-        screen.getByText(/route map image could not be generated/i)
-      ).toBeInTheDocument()
+      const alert = screen
+        .getByText(/route map image is missing/i)
+        .closest('[data-slot="alert"]')
+      expect(alert).toHaveAttribute('data-tone', 'info')
+      expect(alert).not.toHaveAttribute('role')
       expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument()
     })
 
@@ -385,7 +444,7 @@ describe('FitnessStatusDetail', () => {
       renderDetail({ status: mapFailedStatus(), currentActor: null })
 
       expect(
-        screen.queryByText(/route map image could not be/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
     })
 
@@ -393,7 +452,7 @@ describe('FitnessStatusDetail', () => {
       renderDetail()
 
       expect(
-        screen.queryByText(/route map image could not be/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
     })
   })

@@ -195,7 +195,7 @@ const buildAnnounce = (
     originalStatus
   }) as unknown as Status
 
-// `isFitnessDashboard` keys off a completed fitness file, and that branch is a
+// `isFitnessDashboard` keys off any fitness file, and that branch is a
 // separate card from the conversation one below — same defect, its own chrome.
 const buildFitnessNote = (): StatusNote =>
   buildNote({
@@ -745,6 +745,45 @@ describe('Fitness activity card chrome', () => {
     expect(card.firstElementChild).toHaveClass('sr-only')
     expect(card.firstElementChild).not.toHaveClass('max-md:hidden')
   })
+
+  it.each(['pending', 'processing', 'failed'] as const)(
+    'keeps the activity layout while the file is %s, with no figures in its structured data',
+    async (processingStatus) => {
+      const unfinished = buildNote({
+        ...buildFitnessNote(),
+        fitness: {
+          ...buildFitnessNote().fitness!,
+          processingStatus,
+          totalDistanceMeters: 25400
+        }
+      })
+      mockResolveStatusFromPath.mockResolvedValueOnce({
+        pathActor: PATH_ACTOR,
+        status: unfinished,
+        statusId: 'ride-1',
+        fullStatusId: unfinished.url,
+        isStatusHash: true
+      })
+
+      const element = await Page({
+        params: Promise.resolve({
+          actor: '@anna@activities.local',
+          status: 'hash'
+        })
+      })
+      const { container } = render(element)
+
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Activity' })
+      ).toBeInTheDocument()
+      const script = container.querySelector(
+        'script[type="application/ld+json"]'
+      )
+      const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
+      expect(jsonLd['@type']).toBe('SocialMediaPosting')
+      expect(jsonLd.about).toBeUndefined()
+    }
+  )
 
   it('renders JSON-LD SocialMediaPosting with ExerciseAction about for public fitness activity', async () => {
     const fitnessNoteWithDistance = buildNote({

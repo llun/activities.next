@@ -554,8 +554,14 @@ const Page: FC<Props> = async ({ params }) => {
     status.type === StatusType.enum.Announce
       ? getOriginalStatus(status)
       : status
+  // Every fitness post is an activity page, whatever state its file is in, so
+  // the page keeps its title and layout when processing finishes. Only a
+  // finished file has the figures the structured data describes.
   const isFitnessDashboard =
     statusForLayout.type === StatusType.enum.Note &&
+    Boolean(statusForLayout.fitness)
+  const isFitnessCompleted =
+    isFitnessDashboard &&
     statusForLayout.fitness?.processingStatus === 'completed'
   // The mobile Back's direct-entry fallback: the profile in this URL, which is
   // the author whose post or activity is being viewed. Built from the parsed
@@ -611,7 +617,7 @@ const Page: FC<Props> = async ({ params }) => {
       ? new Date(actualStatus.createdAt).toISOString()
       : undefined
     const fitnessSummary =
-      isFitnessDashboard && actualStatus.type === StatusType.enum.Note
+      isFitnessCompleted && actualStatus.type === StatusType.enum.Note
         ? actualStatus.fitness
         : undefined
 
