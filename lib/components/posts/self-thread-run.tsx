@@ -48,6 +48,7 @@ import {
   InlineComposerControls
 } from './useInlineComposer'
 import { useReactionState } from './useReactionState'
+import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
 export interface SelfThreadRunProps {
   parts: readonly CombinedPart[]
@@ -178,7 +179,8 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
   onPostUpdated,
   onPostDeleted
 }) => {
-  const actualStatus = getActualStatus(part.status)
+  const displayStatus = useStatusWithRefreshedBody(part.status)
+  const actualStatus = getActualStatus(displayStatus)
   const reactionState = useReactionState({
     currentActor: showActions ? currentActor : undefined,
     status: actualStatus
@@ -326,7 +328,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
             <>
               {replyingTo}
               <PostHeader
-                status={part.status}
+                status={displayStatus}
                 currentTime={currentTime}
                 onOpenStatus={isOpened ? undefined : onOpenStatus}
                 lastStatus={lastStatus}
@@ -341,7 +343,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
                 </span>
               ) : (
                 <CombinedPartLabelButton
-                  status={part.status}
+                  status={displayStatus}
                   label={label}
                   compactTime={compactTime}
                   spokenTime={spokenTime}
@@ -354,7 +356,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
           <PostBody
             host={host}
             currentTime={currentTime}
-            status={part.status}
+            status={displayStatus}
             currentActor={currentActor}
             onShowAttachment={(medias, mediaIndex) =>
               onShowMedia(medias, mediaIndex, actualStatus)
@@ -368,7 +370,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
               host={host}
               currentActor={currentActor}
               currentTime={currentTime}
-              status={part.status}
+              status={displayStatus}
               editable={
                 Boolean(currentActor) &&
                 currentActor?.id === actualStatus.actorId
@@ -383,7 +385,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
               onPostDeleted={onPostDeleted}
             />
             {showReadOnlyStats && !showActions ? (
-              <ReadOnlyStats status={part.status} />
+              <ReadOnlyStats status={displayStatus} />
             ) : null}
           </div>
 

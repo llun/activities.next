@@ -99,6 +99,33 @@ describe('refreshedStatuses', () => {
     expect(getRefreshedStatus('status-64')).not.toBeNull()
   })
 
+  it('keeps a subscribed oldest entry and drops the oldest unsubscribed one', () => {
+    const unsubscribe = subscribeRefreshedStatus('status-0', vi.fn())
+    publishRefreshedStatus(makeStatus('status-0'))
+    for (let index = 1; index < 65; index += 1) {
+      publishRefreshedStatus(makeStatus(`status-${index}`))
+    }
+
+    expect(getRefreshedStatus('status-0')).not.toBeNull()
+    expect(getRefreshedStatus('status-1')).toBeNull()
+    expect(getRefreshedStatus('status-64')).not.toBeNull()
+
+    unsubscribe()
+  })
+
+  it('grows past the cap when every entry has a listener', () => {
+    const unsubscribes: (() => void)[] = []
+    for (let index = 0; index < 65; index += 1) {
+      unsubscribes.push(subscribeRefreshedStatus(`status-${index}`, vi.fn()))
+      publishRefreshedStatus(makeStatus(`status-${index}`))
+    }
+
+    expect(getRefreshedStatus('status-0')).not.toBeNull()
+    expect(getRefreshedStatus('status-64')).not.toBeNull()
+
+    for (const unsubscribe of unsubscribes) unsubscribe()
+  })
+
   it('moves a re-published id to newest so the cap keeps it', () => {
     for (let index = 0; index < 64; index += 1) {
       publishRefreshedStatus(makeStatus(`status-${index}`))

@@ -43,6 +43,7 @@ import {
   InlineComposerControls
 } from './useInlineComposer'
 import { useReactionState } from './useReactionState'
+import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
 export interface CombinedPostListItemProps {
   /** The run's author posts in order, each with the replies tucked under it. */
@@ -301,7 +302,8 @@ export const InsetReply: FC<InsetReplyProps> = ({
   onOpenStatus,
   onShowMedia
 }) => {
-  const actualStatus = getActualStatus(status)
+  const displayStatus = useStatusWithRefreshedBody(status)
+  const actualStatus = getActualStatus(displayStatus)
   const { hidden } = usePostModeration(actualStatus)
   if (hidden) {
     return <HiddenPostRow isReply className="mt-2" />
@@ -338,14 +340,14 @@ export const InsetReply: FC<InsetReplyProps> = ({
         </div>
         <div className="min-h-0 min-w-0 flex-1">
           <PostHeader
-            status={status}
+            status={displayStatus}
             currentTime={currentTime}
             onOpenStatus={onOpenStatus}
           />
           <PostBody
             host={host}
             currentTime={currentTime}
-            status={status}
+            status={displayStatus}
             currentActor={currentActor}
             collapsible
             postLineLimit={postLineLimit}
@@ -395,6 +397,214 @@ export const InsetReply: FC<InsetReplyProps> = ({
   )
 }
 
+interface CombinedPartRowProps {
+  part: CombinedPart
+  index: number
+  totalParts: number
+  isLast: boolean
+  prioritized: boolean
+  lastStatus: Status
+  threadLineBelow: boolean
+  host: string
+  currentTime: number
+  currentActor?: ActorProfile
+  showActions?: boolean
+  postLineLimit?: PostLineLimit
+  showsActionRow: boolean
+  canCompose: boolean
+  openReply: InlineComposerControls['openReply']
+  openQuote: InlineComposerControls['openQuote']
+  openEdit: InlineComposerControls['openEdit']
+  onOpenStatus: (status: Status) => void
+  onShowMedia: (
+    medias: Attachment[],
+    index: number,
+    actualStatus: StatusNote | StatusPoll
+  ) => void
+  onPostDeleted?: (status: Status) => void
+  onBookmarkChanged?: (
+    status: StatusNote | StatusPoll,
+    isBookmarked: boolean,
+    folderId?: string | null
+  ) => void
+  onLikeChanged?: (status: StatusNote | StatusPoll, isLiked: boolean) => void
+}
+
+/**
+ * One post of a combined run. It merges the finished background job's body in
+ * here, so its header, body and actions all read the same copy.
+ */
+const CombinedPartRow: FC<CombinedPartRowProps> = ({
+  part,
+  index,
+  totalParts,
+  isLast,
+  prioritized,
+  lastStatus,
+  threadLineBelow,
+  host,
+  currentTime,
+  currentActor,
+  showActions,
+  postLineLimit,
+  showsActionRow,
+  canCompose,
+  openReply,
+  openQuote,
+  openEdit,
+  onOpenStatus,
+  onShowMedia,
+  onPostDeleted,
+  onBookmarkChanged,
+  onLikeChanged
+}) => {
+  const displayStatus = useStatusWithRefreshedBody(part.status)
+  const actualStatus = getActualStatus(displayStatus)
+  const isFirst = index === 0
+  const label = `${index + 1} of ${totalParts}`
+  const isOwnPost =
+    Boolean(actualStatus.isLocalActor) &&
+    currentActor?.id === actualStatus.actorId
+  const compactTime = formatCompactRelativeTime(
+    actualStatus.createdAt,
+    currentTime
+  )
+  const spokenTime = formatDistance(actualStatus.createdAt, currentTime)
+  const {
+    isTranslatable: partTranslatable,
+    translationLanguage: partLanguage,
+    inlineTranslation: partInline
+  } = getPostTranslation(actualStatus, Boolean(currentActor), currentActor?.id)
+  const handleReply = canCompose
+    ? (target: Status) => openReply(target, target.id)
+    : undefined
+  const handleEdit = canCompose
+    ? (target: EditableStatus) => openEdit(target, target.id)
+    : undefined
+  const handleQuote = canCompose
+    ? (target: Status) => openQuote(target, target.id)
+    : undefined
+
+  const body = (
+    <>
+      <PostBody
+        host={host}
+        currentTime={currentTime}
+        status={displayStatus}
+        currentActor={currentActor}
+        collapsible
+        postLineLimit={postLineLimit}
+        prioritizeMedia={prioritized}
+        onShowAttachment={(medias, mediaIndex) =>
+          onShowMedia(medias, mediaIndex, actualStatus)
+        }
+      />
+      {part.insets.map((inset) => (
+        <InsetReply
+          key={inset.id}
+          status={inset}
+          host={host}
+          currentTime={currentTime}
+          currentActor={currentActor}
+          showActions={showActions}
+          postLineLimit={postLineLimit}
+          onReply={handleReply}
+          onEdit={handleEdit}
+          onQuote={handleQuote}
+          onPostDeleted={onPostDeleted}
+          onLikeChanged={onLikeChanged}
+          onBookmarkChanged={onBookmarkChanged}
+          onOpenStatus={onOpenStatus}
+          onShowMedia={onShowMedia}
+        />
+      ))}
+    </>
+  )
+
+  return (
+    <div className="flex min-h-0 min-w-0 gap-3">
+      <CombinedPartRailColumn
+        actualStatus={actualStatus}
+        isFirst={isFirst}
+        isLast={isLast && !threadLineBelow}
+      />
+      <div className={cn('min-h-0 min-w-0 flex-1', !isLast && 'pb-3')}>
+        {isFirst ? (
+          <>
+            <PostHeader
+              status={displayStatus}
+              currentTime={currentTime}
+              onOpenStatus={onOpenStatus}
+              lastStatus={lastStatus}
+            />
+            {body}
+          </>
+        ) : (
+          <TranslationProvider
+            key={actualStatus.id}
+            statusId={actualStatus.id}
+            language={partLanguage}
+            enabled={partTranslatable}
+            inline={partInline}
+          >
+            {/* `relative`: the edit history panel anchors to the
+                nearest positioned ancestor, which for the first
+                post is its action row; here it is this one. */}
+            <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
+              <CombinedPartLabelButton
+                status={displayStatus}
+                label={label}
+                compactTime={compactTime}
+                spokenTime={spokenTime}
+                onOpenStatus={onOpenStatus}
+              />
+              <div className="flex items-center gap-1">
+                {showsActionRow && actualStatus.edits.length > 0 ? (
+                  <EditHistoryButton
+                    status={actualStatus}
+                    host={host}
+                    currentTime={currentTime}
+                    targetLabel={`part ${label}`}
+                  />
+                ) : null}
+                {showsActionRow && currentActor ? (
+                  <LikeButton
+                    key={`${actualStatus.id}-like`}
+                    currentActor={currentActor}
+                    status={actualStatus}
+                    targetLabel={`part ${label}`}
+                    onLikeChanged={onLikeChanged}
+                    errorAlign="end"
+                    size="compact"
+                  />
+                ) : null}
+                {showsActionRow ? (
+                  <PostMenu
+                    viewerId={currentActor?.id}
+                    status={actualStatus}
+                    isOwner={isOwnPost}
+                    canEdit={isOwnPost}
+                    triggerClassName="size-6"
+                    targetLabel={`part ${label}`}
+                    onReply={handleReply}
+                    onEdit={handleEdit}
+                    onQuote={handleQuote}
+                    onPostDeleted={onPostDeleted}
+                    onBookmarkFolderChanged={(target, folderId) =>
+                      onBookmarkChanged?.(target, true, folderId)
+                    }
+                  />
+                ) : null}
+              </div>
+            </div>
+            {body}
+          </TranslationProvider>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /**
  * A run of self-replies shown as one feed row: the first post's header
  * (with the span of time the run covers), every post's content stacked down a
@@ -439,8 +649,8 @@ export const CombinedPostListItem = memo(function CombinedPostListItem({
   threadLineAbove = false,
   threadLineBelow = false
 }: CombinedPostListItemProps) {
-  const firstStatus = parts[0].status
-  const lastStatus = parts[parts.length - 1].status
+  const firstStatus = useStatusWithRefreshedBody(parts[0].status)
+  const lastStatus = useStatusWithRefreshedBody(parts[parts.length - 1].status)
   const firstActual = getActualStatus(firstStatus)
   // Each composer is anchored to the post it acts on (a part or an inset), so
   // after "Show as separate posts" it stays under that post.
@@ -501,156 +711,33 @@ export const CombinedPostListItem = memo(function CombinedPostListItem({
             />
           ) : null}
           <div>
-            {parts.map((part, index) => {
-              const isFirst = index === 0
-              const isLast = index === parts.length - 1
-              const actualStatus = getActualStatus(part.status)
-              const label = `${index + 1} of ${parts.length}`
-              const isOwnPost =
-                Boolean(actualStatus.isLocalActor) &&
-                currentActor?.id === actualStatus.actorId
-              const compactTime = formatCompactRelativeTime(
-                actualStatus.createdAt,
-                currentTime
-              )
-              const spokenTime = formatDistance(
-                actualStatus.createdAt,
-                currentTime
-              )
-              const {
-                isTranslatable: partTranslatable,
-                translationLanguage: partLanguage,
-                inlineTranslation: partInline
-              } = getPostTranslation(
-                actualStatus,
-                Boolean(currentActor),
-                currentActor?.id
-              )
-
-              const body = (
-                <>
-                  <PostBody
-                    host={host}
-                    currentTime={currentTime}
-                    status={part.status}
-                    currentActor={currentActor}
-                    collapsible
-                    postLineLimit={postLineLimit}
-                    prioritizeMedia={index === prioritizedPartIndex}
-                    onShowAttachment={(medias, mediaIndex) =>
-                      onShowMedia(medias, mediaIndex, actualStatus)
-                    }
-                  />
-                  {part.insets.map((inset) => (
-                    <InsetReply
-                      key={inset.id}
-                      status={inset}
-                      host={host}
-                      currentTime={currentTime}
-                      currentActor={currentActor}
-                      showActions={showActions}
-                      postLineLimit={postLineLimit}
-                      onReply={handleReply}
-                      onEdit={handleEdit}
-                      onQuote={handleQuote}
-                      onPostDeleted={onPostDeleted}
-                      onLikeChanged={onLikeChanged}
-                      onBookmarkChanged={onBookmarkChanged}
-                      onOpenStatus={onOpenStatus}
-                      onShowMedia={onShowMedia}
-                    />
-                  ))}
-                </>
-              )
-
-              return (
-                <div
-                  key={part.status.id}
-                  className="flex min-h-0 min-w-0 gap-3"
-                >
-                  <CombinedPartRailColumn
-                    actualStatus={actualStatus}
-                    isFirst={isFirst}
-                    isLast={isLast && !threadLineBelow}
-                  />
-                  <div
-                    className={cn('min-h-0 min-w-0 flex-1', !isLast && 'pb-3')}
-                  >
-                    {isFirst ? (
-                      <>
-                        <PostHeader
-                          status={part.status}
-                          currentTime={currentTime}
-                          onOpenStatus={onOpenStatus}
-                          lastStatus={lastStatus}
-                        />
-                        {body}
-                      </>
-                    ) : (
-                      <TranslationProvider
-                        key={actualStatus.id}
-                        statusId={actualStatus.id}
-                        language={partLanguage}
-                        enabled={partTranslatable}
-                        inline={partInline}
-                      >
-                        {/* `relative`: the edit history panel anchors to the
-                            nearest positioned ancestor, which for the first
-                            post is its action row; here it is this one. */}
-                        <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
-                          <CombinedPartLabelButton
-                            status={part.status}
-                            label={label}
-                            compactTime={compactTime}
-                            spokenTime={spokenTime}
-                            onOpenStatus={onOpenStatus}
-                          />
-                          <div className="flex items-center gap-1">
-                            {showsActionRow && actualStatus.edits.length > 0 ? (
-                              <EditHistoryButton
-                                status={actualStatus}
-                                host={host}
-                                currentTime={currentTime}
-                                targetLabel={`part ${label}`}
-                              />
-                            ) : null}
-                            {showsActionRow && currentActor ? (
-                              <LikeButton
-                                key={`${actualStatus.id}-like`}
-                                currentActor={currentActor}
-                                status={actualStatus}
-                                targetLabel={`part ${label}`}
-                                onLikeChanged={onLikeChanged}
-                                errorAlign="end"
-                                size="compact"
-                              />
-                            ) : null}
-                            {showsActionRow ? (
-                              <PostMenu
-                                viewerId={currentActor?.id}
-                                status={actualStatus}
-                                isOwner={isOwnPost}
-                                canEdit={isOwnPost}
-                                triggerClassName="size-6"
-                                targetLabel={`part ${label}`}
-                                onReply={handleReply}
-                                onEdit={handleEdit}
-                                onQuote={handleQuote}
-                                onPostDeleted={onPostDeleted}
-                                onBookmarkFolderChanged={(target, folderId) =>
-                                  onBookmarkChanged?.(target, true, folderId)
-                                }
-                              />
-                            ) : null}
-                          </div>
-                        </div>
-                        {body}
-                      </TranslationProvider>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
+            {parts.map((part, index) => (
+              <CombinedPartRow
+                key={part.status.id}
+                part={part}
+                index={index}
+                totalParts={parts.length}
+                isLast={index === parts.length - 1}
+                prioritized={index === prioritizedPartIndex}
+                lastStatus={lastStatus}
+                threadLineBelow={threadLineBelow}
+                host={host}
+                currentTime={currentTime}
+                currentActor={currentActor}
+                showActions={showActions}
+                postLineLimit={postLineLimit}
+                showsActionRow={showsActionRow}
+                canCompose={canCompose}
+                openReply={openReply}
+                openQuote={openQuote}
+                openEdit={openEdit}
+                onOpenStatus={onOpenStatus}
+                onShowMedia={onShowMedia}
+                onPostDeleted={onPostDeleted}
+                onLikeChanged={onLikeChanged}
+                onBookmarkChanged={onBookmarkChanged}
+              />
+            ))}
           </div>
           {/* The bar belongs to the whole block, so it sits outside every
               part's translation scope and under the first post's. `ml-13` is

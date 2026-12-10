@@ -14,12 +14,21 @@ const listeners = new Map<string, Set<() => void>>()
 
 const MAX_REFRESHED_STATUSES = 64
 
+const hasListeners = (statusId: string) => {
+  const statusListeners = listeners.get(statusId)
+  return Boolean(statusListeners && statusListeners.size > 0)
+}
+
 export const publishRefreshedStatus = (status: Status) => {
   // Re-publishing an id moves it to newest, so the cap drops the least
   // recently published body rather than one a feed is still showing.
   refreshedStatuses.delete(status.id)
   while (refreshedStatuses.size >= MAX_REFRESHED_STATUSES) {
-    const oldestKey = refreshedStatuses.keys().next().value
+    // Only an unsubscribed body can go: dropping one a mounted card reads
+    // would revert that card to the processing copy and restart its polling.
+    const oldestKey = [...refreshedStatuses.keys()].find(
+      (key) => !hasListeners(key)
+    )
     if (oldestKey === undefined) break
     refreshedStatuses.delete(oldestKey)
   }
