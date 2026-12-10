@@ -18,17 +18,28 @@ const loadFitnessStatusDetail = () =>
 // preloaded component renders without suspending (see `createPreloadable`).
 // The fallback (the title block and the map) only shows when an open came
 // through a link that did not preload.
-const DynamicFitnessStatusDetail = dynamic(loadFitnessStatusDetail, {
-  loading: () =>
-    createElement(
-      'div',
-      { className: 'space-y-4' },
-      createElement(SectionSkeleton, { sections: [] }),
-      createElement(SkeletonBar, {
-        className: 'aspect-video h-auto w-full rounded-md'
-      })
-    )
-})
+//
+// The `import()` stays inline in the `dynamic()` call (not the shared
+// `loadFitnessStatusDetail`): only then does Next's compiler record the chunk
+// (`loadableGenerated`), so the server-rendered page preloads it and a direct
+// load does not wait for it before hydrating. Both imports share one chunk.
+const DynamicFitnessStatusDetail = dynamic(
+  () =>
+    import('./FitnessStatusDetail').then(
+      (module) => module.FitnessStatusDetail
+    ),
+  {
+    loading: () =>
+      createElement(
+        'div',
+        { className: 'space-y-4' },
+        createElement(SectionSkeleton, { sections: [] }),
+        createElement(SkeletonBar, {
+          className: 'aspect-video h-auto w-full rounded-md'
+        })
+      )
+  }
+)
 
 const { Component, preload } = createPreloadable(
   loadFitnessStatusDetail,
