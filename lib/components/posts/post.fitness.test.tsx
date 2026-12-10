@@ -391,6 +391,8 @@ describe('Post', () => {
 
       const link = screen.getByRole('link', { name: 'View activity' })
       expect(link.getAttribute('href')).toMatch(/^\/@/)
+      // Told apart from the other cards' links by the activity's file name.
+      expect(link).toHaveAccessibleDescription('strava-123.tcx')
       link.click()
       expect(onOpenStatus).toHaveBeenCalledWith(completed)
     })

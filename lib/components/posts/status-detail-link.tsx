@@ -10,6 +10,7 @@ interface StatusDetailLinkProps {
   onOpenStatus: (status: Status) => void
   className?: string
   'aria-label'?: string
+  'aria-describedby'?: string
   children: ReactNode
 }
 
@@ -32,6 +33,7 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
   onOpenStatus,
   className,
   'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy,
   children
 }) => {
   const href = useMemo(() => getStatusDetailPathSync(status), [status])
@@ -42,6 +44,7 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
         type="button"
         className={className}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         onClick={() => onOpenStatus(status)}
       >
         {children}
@@ -54,6 +57,7 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
       href={href}
       className={className}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       onClick={(event) => {
         if (!isPlainClick(event)) return
         event.preventDefault()

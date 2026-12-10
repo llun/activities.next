@@ -1,7 +1,7 @@
 'use client'
 
 import { Activity, ChevronRight, ExternalLink } from 'lucide-react'
-import { FC, useSyncExternalStore } from 'react'
+import { FC, useId, useSyncExternalStore } from 'react'
 
 import {
   getResolvedLinkPreviewEntry,
@@ -111,6 +111,9 @@ export const PostBody: FC<PostBodyProps> = ({
   onOpenStatus
 }) => {
   const status = useStatusWithRefreshedBody(statusProp)
+  // Every finished card's "View activity" reads the same; its file name
+  // tells a links list which activity each one opens.
+  const fitnessFileNameId = useId()
   const actualStatus = getActualStatus(status)
   // Hiding is the list's job (the row is skipped); covers are this body's.
   const { warning, mediaCover } = usePostModeration(actualStatus)
@@ -258,6 +261,7 @@ export const PostBody: FC<PostBodyProps> = ({
                 href={fitnessFile.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                id={fitnessFileNameId}
                 className="truncate font-mono text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                 title={fitnessFile.fileName}
               >
@@ -265,6 +269,7 @@ export const PostBody: FC<PostBodyProps> = ({
               </a>
             ) : (
               <span
+                id={fitnessFileNameId}
                 className="truncate font-mono text-xs text-muted-foreground"
                 title={fitnessFile.fileName}
               >
@@ -277,6 +282,7 @@ export const PostBody: FC<PostBodyProps> = ({
               <StatusDetailLink
                 status={status}
                 onOpenStatus={onOpenStatus}
+                aria-describedby={fitnessFileNameId}
                 className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-2 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 View activity
