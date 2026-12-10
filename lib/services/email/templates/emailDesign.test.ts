@@ -303,15 +303,14 @@ describe('email design conformance', () => {
     "$description draws the web app's Edged corners",
     ({ email }) => {
       // Panels and media are square and controls carry 2px, as the web's
-      // --radius and --radius-ctl (docs/architecture.md, Radii). Round shapes
-      // (the avatar) and the brand logo are the only other corners.
+      // --radius and --radius-ctl (docs/architecture.md, Radii). The round
+      // avatar is the only other corner.
       const radii = new Set(
         Array.from(email.html.matchAll(/border-radius:([^;"]+)/g), (m) => m[1])
       )
       for (const radius of radii) {
-        expect(['0', '2px', '50%', '6px']).toContain(radius)
+        expect(['0', '2px', '50%']).toContain(radius)
       }
-      expect(count(email.html, 'border-radius:6px')).toBe(1)
     }
   )
 

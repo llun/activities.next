@@ -2,9 +2,11 @@
 //
 // Email has no stylesheet and no CSS variables — every value has to be inlined
 // literally at the point of use, so these constants are the only place a colour
-// or size is written down. They mirror `app/globals.css` but are NOT derived
-// from it: the app's tokens are `hsl()`/`oklch()` and Outlook only understands
-// hex, so the values are pinned as the design system spells them.
+// or size is written down. The brand, edge, link, muted, inset, border and
+// heading values mirror `app/globals.css` tokens (each names its token); the
+// remaining neutrals (page, card, body, chrome) are the email design's own
+// greys. None is derived: the app's tokens are `hsl()`/`oklch()` and Outlook
+// only understands hex, so the values are pinned as hex.
 //
 // `BUTTON_BACKGROUND` is the design's Brand/Primary `#E55F06`, the same orange
 // as the app's `--primary` `hsl(24 95% 46%)`. The design is the reviewed source

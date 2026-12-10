@@ -81,10 +81,12 @@ const renderHeader = (host: string, name: string): string => {
     // Explicit dimensions and display:block keep the three-column header intact
     // when the client blocks remote images, which most do by default. The
     // wordmark beside it is real text, so the header still reads without it.
+    // No border-radius: the icon's rounded corners are drawn in the PNG
+    // itself, as on the web, which shows it square-cut too.
     // alt is empty on purpose: the wordmark beside it says the name in real
     // text, so alt text here would make a client with images off read
     // "Activities Activities example.com".
-    `<td width="28" style="width:28px;"><img src="${escapeHtml(logoUrl)}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border-radius:6px;border:0;"></td>` +
+    `<td width="28" style="width:28px;"><img src="${escapeHtml(logoUrl)}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;"></td>` +
     `<td style="padding-left:8px;font-family:${FONT_STACK};font-size:20px;font-weight:600;letter-spacing:-0.01em;color:${TEXT_STRONG};word-wrap:break-word;">${escapeHtml(name)}</td>` +
     `<td align="right" style="font-family:${FONT_STACK};font-size:13px;color:${TEXT_CHROME};word-wrap:break-word;overflow-wrap:anywhere;">${escapeHtml(host)}</td>` +
     `</tr></table>`
