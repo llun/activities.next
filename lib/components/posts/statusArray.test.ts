@@ -14,7 +14,8 @@ import {
   reconcileStatusesMetadata,
   removeOriginalStatus,
   updateMatchingStatus,
-  withBookmarkChange
+  withBookmarkChange,
+  withRefreshedStatusBody
 } from './statusArray'
 
 const now = new Date('2026-04-30T10:00:00.000Z').getTime()
@@ -682,6 +683,116 @@ describe('withBookmarkChange', () => {
     expect(withBookmarkChange(filed, false)).toMatchObject({
       isActorBookmarked: false,
       bookmarkFolderId: null
+    })
+  })
+})
+
+describe('withRefreshedStatusBody', () => {
+  it('takes the refreshed body and keeps the feed copy interaction state', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Generating route map…',
+      isActorLiked: true,
+      isActorBookmarked: true,
+      bookmarkFolderId: 'folder-a',
+      totalLikes: 7,
+      totalShares: 2,
+      reactions: [
+        { name: '🔥', count: 3, me: true, url: null, static_url: null }
+      ]
+    })
+    const refreshed = createNoteStatus('status-1', {
+      text: 'Morning run',
+      sanitizedHtml: '<p>Morning run</p>',
+      summary: 'Run',
+      attachments: [
+        {
+          id: 'map-1',
+          actorId: current.actorId,
+          statusId: 'status-1',
+          type: 'Document',
+          mediaType: 'image/png',
+          url: 'https://llun.test/map.png',
+          name: 'Route map',
+          createdAt: now,
+          updatedAt: now
+        }
+      ],
+      fitness: {
+        id: 'fitness-1',
+        statusId: 'status-1',
+        title: 'Morning run',
+        processingStatus: 'completed',
+        hasMapData: true
+      } as unknown as StatusNote['fitness'],
+      updatedAt: now + 1_000
+    })
+
+    const merged = withRefreshedStatusBody(current, refreshed)
+
+    expect(merged).toMatchObject({
+      text: 'Morning run',
+      sanitizedHtml: '<p>Morning run</p>',
+      summary: 'Run',
+      updatedAt: now + 1_000,
+      isActorLiked: true,
+      isActorBookmarked: true,
+      bookmarkFolderId: 'folder-a',
+      totalLikes: 7,
+      totalShares: 2,
+      reactions: [
+        { name: '🔥', count: 3, me: true, url: null, static_url: null }
+      ]
+    })
+    const mergedNote = merged as StatusNote
+    expect(mergedNote.attachments).toBe(refreshed.attachments)
+    expect(mergedNote.fitness).toBe(refreshed.fitness)
+  })
+
+  it('leaves a boost wrapper alone', () => {
+    const original = createNoteStatus('status-1')
+    const announce: Status = {
+      ...createNoteStatus('announce-1'),
+      type: StatusType.enum.Announce,
+      originalStatus: original
+    } as StatusAnnounce
+
+    expect(
+      withRefreshedStatusBody(announce, createNoteStatus('status-1'))
+    ).toBe(announce)
+  })
+
+  it('ignores a refreshed copy older than the feed copy', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Edited after the re-read',
+      updatedAt: now + 2_000
+    })
+    const refreshed = createNoteStatus('status-1', {
+      text: 'Stale body',
+      updatedAt: now + 1_000
+    })
+
+    expect(withRefreshedStatusBody(current, refreshed)).toBe(current)
+  })
+
+  it('takes a refreshed copy with the same or a newer updatedAt', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Generating route map…',
+      updatedAt: now
+    })
+    const sameTime = createNoteStatus('status-1', {
+      text: 'Same time body',
+      updatedAt: now
+    })
+    const newer = createNoteStatus('status-1', {
+      text: 'Newer body',
+      updatedAt: now + 1_000
+    })
+
+    expect(withRefreshedStatusBody(current, sameTime)).toMatchObject({
+      text: 'Same time body'
+    })
+    expect(withRefreshedStatusBody(current, newer)).toMatchObject({
+      text: 'Newer body'
     })
   })
 })

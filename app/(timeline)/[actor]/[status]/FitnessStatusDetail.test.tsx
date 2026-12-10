@@ -315,10 +315,9 @@ describe('FitnessStatusDetail', () => {
     const analysisSection = screen.getByRole('region', {
       name: 'Analysis'
     })
-    const loadingRegion = within(analysisSection).getByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    const loadingRegion = within(analysisSection).getByRole('status')
     expect(loadingRegion).toBeInTheDocument()
+    expect(loadingRegion).toHaveTextContent('Loading activity analysis')
     expect(
       analysisSection.querySelectorAll('[data-slot="frame"]')
     ).toHaveLength(2)
@@ -335,6 +334,27 @@ describe('FitnessStatusDetail', () => {
     expect(
       distributionSkeleton.querySelectorAll('[data-slot="frame"]')
     ).toHaveLength(3)
+  })
+
+  it('announces a single status live region while route data and the map load', () => {
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    renderDetail({
+      status: buildStatus({
+        fitness: {
+          ...buildStatus().fitness,
+          hasMapData: true
+        }
+      } as Partial<StatusNote>)
+    })
+
+    // ActivityPostFrame keeps an empty `role="status"` live region mounted for
+    // recording updates; only one non-empty status announcement should fire
+    // while route data and the map load.
+    const activeStatuses = screen
+      .getAllByRole('status')
+      .filter((region) => Boolean(region.textContent?.trim()))
+    expect(activeStatuses).toHaveLength(1)
+    expect(activeStatuses[0]).toHaveTextContent('Loading activity analysis')
   })
 
   it('reserves the power-zones chart too, two by two, for an author with an FTP', async () => {
@@ -511,9 +531,8 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    const loading = await within(analysisSection).findByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    const loading = await within(analysisSection).findByRole('status')
+    expect(loading).toHaveTextContent('Loading activity analysis')
     await waitFor(() => expect(document.activeElement).toBe(loading))
 
     await act(async () => rejectRetry(new Error('request failed again')))
@@ -539,9 +558,9 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    await within(analysisSection).findByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    expect(
+      await within(analysisSection).findByRole('status')
+    ).toHaveTextContent('Loading activity analysis')
 
     const elsewhere = document.createElement('button')
     document.body.appendChild(elsewhere)

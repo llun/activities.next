@@ -265,10 +265,12 @@ const ActivityAnalysisLoadingState: FC<{
     <div
       ref={rootRef}
       role={failure ? undefined : 'status'}
-      aria-label={failure ? undefined : 'Loading activity analysis'}
       tabIndex={failure ? undefined : -1}
       className="relative outline-none"
     >
+      {failure ? null : (
+        <span className="sr-only">Loading activity analysis</span>
+      )}
       <div
         aria-hidden={failure ? true : undefined}
         className={cn('space-y-3', failure && FAILED_PLACEHOLDER_CLASS)}
@@ -885,6 +887,9 @@ export const FitnessStatusDetail: FC<Props> = ({
       mapProvider={mapProvider}
       routeDataError={route.error}
       isRouteDataLoading={route.isLoading}
+      // The Analysis area announces the route-data wait; one load is one
+      // announcement.
+      announceLoading={false}
       interactive
       onOpenMap={() => {
         if (mapAttachmentIndex >= 0) {

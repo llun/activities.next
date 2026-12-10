@@ -38,6 +38,7 @@ import { StatusContextIndicator } from './status-context'
 import { ThreadLineSegment } from './thread-line'
 import { TranslationProvider } from './translation-context'
 import { useReactionState } from './useReactionState'
+import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
 export interface PostProps {
   host?: string
@@ -170,7 +171,11 @@ export const Post: FC<PostProps> = (props) => {
     collapsible,
     postLineLimit
   } = props
-  const actualStatus = getActualStatus(status)
+  // A finished background job (a fitness route map and caption) is published
+  // for the feeds to take in place; the feed's own copy keeps the viewer's
+  // interaction state, so only the body fields come from the refreshed copy.
+  const displayStatus = useStatusWithRefreshedBody(status)
+  const displayActualStatus = getActualStatus(displayStatus)
   // Held here because the chips and the action-row trigger are two halves of
   // one control. An Announce wrapper carries no reactions of its own — they
   // live on the boosted status, which is what `getActualStatus` resolves to.
@@ -178,7 +183,7 @@ export const Post: FC<PostProps> = (props) => {
     currentActor: props.showActions
       ? (props.currentActor as ActorProfile)
       : undefined,
-    status: actualStatus,
+    status: displayActualStatus,
     onReactionsChanged: props.onReactionsChanged
   })
   // The same gate `Actions` applies to itself, hoisted so the chip row above it
@@ -187,40 +192,41 @@ export const Post: FC<PostProps> = (props) => {
   const fullBleed = props.fullBleed !== false
   const { isTranslatable, translationLanguage, inlineTranslation } =
     getPostTranslation(
-      actualStatus,
+      displayActualStatus,
       Boolean(props.currentActor),
       props.currentActor?.id
     )
   // Lists leave hidden posts out; a thread keeps its place with one row.
-  const { hidden } = usePostModeration(actualStatus)
-  if (hidden) return <HiddenPostRow isReply={Boolean(actualStatus.reply)} />
+  const { hidden } = usePostModeration(displayActualStatus)
+  if (hidden)
+    return <HiddenPostRow isReply={Boolean(displayActualStatus.reply)} />
 
   return (
     <TranslationProvider
       // Reset translation state cleanly if a mounted Post is reused for a
       // different status (e.g. in a virtualized feed).
-      key={actualStatus.id}
-      statusId={actualStatus.id}
+      key={displayActualStatus.id}
+      statusId={displayActualStatus.id}
       language={translationLanguage}
       enabled={isTranslatable}
       inline={inlineTranslation}
     >
       <div className="flex min-h-0 min-w-0 flex-col gap-1">
         {props.isPinned && <PinnedStatus />}
-        <BoostStatus status={status} />
+        <BoostStatus status={displayStatus} />
         {props.showReplyContext && (
           <StatusContextIndicator
             parentPreview={props.parentPreview}
-            isReply={Boolean(actualStatus.reply)}
+            isReply={Boolean(displayActualStatus.reply)}
             host={host}
           />
         )}
         <div className="flex min-h-0 min-w-0 gap-3">
           <div className="relative shrink-0">
             <ActorAvatar
-              actor={actualStatus.actor}
-              actorId={actualStatus.actorId}
-              statusUrl={actualStatus.url}
+              actor={displayActualStatus.actor}
+              actorId={displayActualStatus.actorId}
+              statusUrl={displayActualStatus.url}
             />
             {props.threadLineBelow ? (
               <ThreadLineSegment className="top-[44px] bottom-0" />
@@ -228,7 +234,7 @@ export const Post: FC<PostProps> = (props) => {
           </div>
           <div className="flex-1 min-h-0 min-w-0">
             <PostHeader
-              status={status}
+              status={displayStatus}
               currentTime={currentTime}
               onOpenStatus={props.onOpenStatus}
               focused={props.focused}
@@ -237,7 +243,7 @@ export const Post: FC<PostProps> = (props) => {
             <PostBody
               host={host}
               currentTime={currentTime}
-              status={status}
+              status={displayStatus}
               currentActor={props.currentActor}
               collapsible={collapsible}
               postLineLimit={postLineLimit}
@@ -259,12 +265,13 @@ export const Post: FC<PostProps> = (props) => {
               />
               <Actions
                 {...props}
+                status={displayStatus}
                 fullBleed={fullBleed}
                 currentTime={currentTime}
                 reactionState={reactionState}
               />
               {props.showReadOnlyStats && !props.showActions && (
-                <ReadOnlyStats status={status} />
+                <ReadOnlyStats status={displayStatus} />
               )}
             </div>
           </div>

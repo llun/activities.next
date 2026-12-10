@@ -50,6 +50,8 @@ import {
   withStatusAttachmentFile
 } from '@/lib/services/statuses/mediaIds'
 import { parseStatusRequestBody } from '@/lib/services/statuses/parseStatusRequestBody'
+import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
+import { TimelineFormat } from '@/lib/services/timelines/const'
 import { Scope } from '@/lib/types/database/operations'
 import { isFitnessAttachment } from '@/lib/types/domain/attachment'
 import {
@@ -57,6 +59,7 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
+import { cleanJson } from '@/lib/utils/cleanJson'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -107,6 +110,23 @@ export const GET = traceApiRoute(
         currentActor
       })
       if (!hasAccess) return apiCorsError(req, CORS_HEADERS, 404)
+
+      // The web client's own shape, the same domain Status the timelines'
+      // `format=activities_next` branch returns, so a feed can replace one
+      // card's body in place. An unknown or absent format keeps Mastodon's.
+      const format = TimelineFormat.safeParse(
+        new URL(req.url).searchParams.get('format')
+      )
+      if (
+        format.success &&
+        format.data === TimelineFormat.enum.activities_next
+      ) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { status: cleanJson(prepareStatusForWeb(status)) }
+        })
+      }
 
       const mastodonStatus = await getMastodonStatus(
         database,

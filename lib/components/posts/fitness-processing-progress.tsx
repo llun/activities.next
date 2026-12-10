@@ -1,18 +1,23 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { FC, useEffect, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
-import { getFitnessProcessingState } from '@/lib/client'
+import {
+  ApiRequestError,
+  getFitnessProcessingState,
+  getStatusForWeb
+} from '@/lib/client'
+import { publishRefreshedStatus } from '@/lib/client/refreshedStatuses'
 import { Progress } from '@/lib/components/ui/progress'
+import type { Status } from '@/lib/types/domain/status'
 
 type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
 interface Props {
   statusId: string
   initialProcessingStatus: ProcessingStatus
-  // Poll cadence; overridable so tests can drive it with fake timers.
-  pollIntervalMs?: number
+  onSettled?: (refreshed: Status | null) => void
 }
 
 // A single fitness file is processed by one async job (parse + map render), so
@@ -32,15 +37,31 @@ const isInFlight = (
 ): status is 'pending' | 'processing' =>
   status === 'pending' || status === 'processing'
 
+/**
+ * How long to wait before the next poll, from how long this card has been
+ * waiting: quick while a job usually finishes, then slower so a long import
+ * does not keep a tab busy.
+ */
+export const getFitnessPollDelayMs = (elapsedMs: number): number => {
+  if (elapsedMs < 60_000) return 3_000
+  if (elapsedMs < 300_000) return 10_000
+  return 30_000
+}
+
 export const FitnessProcessingProgress: FC<Props> = ({
   statusId,
   initialProcessingStatus,
-  pollIntervalMs = 3_000
+  onSettled
 }) => {
   const router = useRouter()
   const [status, setStatus] = useState<ProcessingStatus>(
     initialProcessingStatus
   )
+  const onSettledRef = useRef(onSettled)
+
+  useEffect(() => {
+    onSettledRef.current = onSettled
+  }, [onSettled])
 
   useEffect(() => {
     // Gate on the initial prop, not the reactive `status`, so a poll's
@@ -49,9 +70,38 @@ export const FitnessProcessingProgress: FC<Props> = ({
     if (!isInFlight(initialProcessingStatus)) return
 
     let active = true
+    let inFlight = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const startedAt = Date.now()
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+
+    const schedule = () => {
+      if (!active || document.hidden) return
+      timer = setTimeout(poll, getFitnessPollDelayMs(Date.now() - startedAt))
+    }
+
+    const onVisibilityChange = () => {
+      if (!active) return
+      clearTimer()
+      if (document.hidden) return
+      if (!inFlight) void poll()
+    }
+
+    const stop = () => {
+      active = false
+      clearTimer()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
 
     const poll = async () => {
+      if (!active || inFlight) return
+      inFlight = true
       try {
         const next = await getFitnessProcessingState(statusId)
         if (!active) return
@@ -65,27 +115,45 @@ export const FitnessProcessingProgress: FC<Props> = ({
           next.processingStatus === 'failed' ||
           next.processingStuck
         ) {
+          let refreshed: Status | null = null
+          if (next) {
+            // The feeds hold their own copy of the status, so a refresh alone
+            // leaves the card at "Generating route map…". Publish the finished
+            // body for them to take in place. A thrown fetch falls into the
+            // outer catch and keeps polling; a 404 returns null and stops.
+            refreshed = await getStatusForWeb(statusId)
+            if (!active) return
+            if (refreshed) publishRefreshedStatus(refreshed)
+          }
+          if (!active) return
+          stop()
           router.refresh()
+          onSettledRef.current?.(refreshed)
           return
         }
 
         setStatus(next.processingStatus)
-      } catch {
-        // Transient fetch failure — keep polling.
+      } catch (error) {
+        // A 404 means the status is gone or hidden from the viewer; nothing
+        // left to wait for. Any other failure is transient — keep polling.
+        if (error instanceof ApiRequestError && error.status === 404) {
+          if (!active) return
+          stop()
+          onSettledRef.current?.(null)
+          return
+        }
+      } finally {
+        inFlight = false
       }
 
-      if (active) {
-        timer = setTimeout(poll, pollIntervalMs)
-      }
+      schedule()
     }
 
-    timer = setTimeout(poll, pollIntervalMs)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    schedule()
 
-    return () => {
-      active = false
-      if (timer) clearTimeout(timer)
-    }
-  }, [statusId, initialProcessingStatus, pollIntervalMs, router])
+    return stop
+  }, [statusId, initialProcessingStatus, router])
 
   const stage = isInFlight(status) ? STAGES[status] : STAGES.processing
 

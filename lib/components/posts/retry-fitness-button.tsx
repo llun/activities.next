@@ -1,11 +1,15 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { FC, useState } from 'react'
+import { FC, useCallback, useState } from 'react'
 
 import { retryFitnessProcessing } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
+import type { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
+
+import { FitnessProcessingProgress } from './fitness-processing-progress'
 
 interface Props {
   statusId: string
@@ -38,12 +42,37 @@ export const RetryFitnessButton: FC<Props> = ({
   const [retryQueued, setRetryQueued] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const isMapVariant = variant.startsWith('map-')
+
+  const handleSettled = useCallback(
+    (refreshed: Status | null) => {
+      const fitness = refreshed
+        ? getOriginalStatus(refreshed).fitness
+        : undefined
+      // Keep the progress bar on success while the parent refreshes its data;
+      // resetting here would flash the stale failure notice and Retry button.
+      const succeeded =
+        fitness?.processingStatus === 'completed' &&
+        (!isMapVariant || !fitness.mapFailure)
+      if (succeeded) return
+      setRetryQueued(false)
+      setIsRetrying(false)
+    },
+    [isMapVariant]
+  )
+
   if (retryQueued) {
+    // The retried job runs in the background; poll it here so the post resolves
+    // itself instead of leaving a static "queued" line until a reload. A
+    // map-only retry re-renders the map, so it starts at `processing`.
     return (
-      <div className="mt-2 flex items-center gap-2 text-muted-foreground">
-        <RefreshCw className="size-3" />
-        <span>Retry queued. Processing will resume shortly.</span>
-      </div>
+      <FitnessProcessingProgress
+        statusId={statusId}
+        initialProcessingStatus={
+          variant.startsWith('map-') ? 'processing' : 'pending'
+        }
+        onSettled={handleSettled}
+      />
     )
   }
 
