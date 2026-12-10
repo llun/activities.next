@@ -50,9 +50,13 @@ export const useActivityRouteData = (
     fileId: string | null
     count: number
   }>({ fileId: null, count: 0 })
-  // Read in the effect without re-running it when the page re-renders.
+  // Read in the effect without re-running it when the page re-renders. Kept
+  // current in an effect (declared first, so it runs first), not during
+  // render, so the React Compiler still compiles this hook.
   const initialRef = useRef(initial)
-  initialRef.current = initial
+  useEffect(() => {
+    initialRef.current = initial
+  }, [initial])
 
   const retry = useCallback(() => {
     setState({ fileId: null, data: null, error: null })
