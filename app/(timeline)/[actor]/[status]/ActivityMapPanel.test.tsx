@@ -8,7 +8,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -340,7 +341,10 @@ describe('ActivityMapPanel', () => {
         )
 
         if (fallsBack) {
-          expect(screen.queryByText('Apple Maps')).not.toBeInTheDocument()
+          // Still the interactive map (under the route image's cover).
+          expect(
+            screen.queryByRole('button', { name: 'Open enlarged route map' })
+          ).not.toBeInTheDocument()
           fireEvent.click(screen.getByTestId('mapkit-trigger-unavailable'))
         }
 
@@ -503,6 +507,34 @@ describe('ActivityMapPanel', () => {
       )
       await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(2))
       expect(cover()).toBeNull()
+    })
+
+    it('does not cover a map the page did not arrive with', async () => {
+      const { MapConstructor } = setupGlMock()
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          coverWhileDrawing={false}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      expect(cover()).toBeNull()
+    })
+
+    it('keeps the Apple attribution on the route image while it covers the map', () => {
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'apple' }}
+        />
+      )
+
+      expect(
+        within(cover() as HTMLElement).getByText(/Apple Maps/i)
+      ).toBeInTheDocument()
     })
 
     it('keeps the route image over the Apple map until it is drawn', async () => {

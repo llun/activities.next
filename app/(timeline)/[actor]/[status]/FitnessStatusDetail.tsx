@@ -370,6 +370,9 @@ export const FitnessStatusDetail: FC<Props> = ({
     setFitnessFiles
   })
   const route = useActivityRouteData(fitness?.id, initialRouteData)
+  // The status's route image shows the recording the page arrived with, so
+  // only that recording's map may be covered by it while it draws.
+  const [arrivalFitnessFileId] = useState(fitness?.id)
   // The owner can line up this activity's recordings once it has two.
   const compareHref =
     isOwner && statusPath
@@ -894,6 +897,7 @@ export const FitnessStatusDetail: FC<Props> = ({
       // The Analysis area announces the route-data wait; one load is one
       // announcement.
       announceLoading={false}
+      coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
       interactive
       onOpenMap={() => {
         if (mapAttachmentIndex >= 0) {

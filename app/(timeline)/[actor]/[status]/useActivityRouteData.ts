@@ -28,7 +28,8 @@ export interface ActivityRouteData {
  * `initial` is what the page rendered with itself (the stored cache, read on
  * the server): the recording it covers starts loaded and is not fetched again,
  * so the map and charts are on screen with the page. Coming back to that
- * recording after picking another reuses it too; Retry always fetches.
+ * recording after picking another reuses it too, unless Retry was pressed on
+ * that recording: Retry always fetches the recording it was pressed on.
  */
 export const useActivityRouteData = (
   fitnessFileId: string | null | undefined,
@@ -43,20 +44,31 @@ export const useActivityRouteData = (
       ? { fileId: initial.fitnessFileId, data: initial.data, error: null }
       : { fileId: null, data: null, error: null }
   )
-  const [attempt, setAttempt] = useState(0)
+  // Which recording Retry was last pressed on, and how often: a Retry on one
+  // recording does not stop another from using the page's data.
+  const [attempt, setAttempt] = useState<{
+    fileId: string | null
+    count: number
+  }>({ fileId: null, count: 0 })
   // Read in the effect without re-running it when the page re-renders.
   const initialRef = useRef(initial)
   initialRef.current = initial
 
   const retry = useCallback(() => {
     setState({ fileId: null, data: null, error: null })
-    setAttempt((prev) => prev + 1)
-  }, [])
+    setAttempt((prev) => ({
+      fileId: fitnessFileId ?? null,
+      count: prev.count + 1
+    }))
+  }, [fitnessFileId])
 
   useEffect(() => {
     if (!fitnessFileId) return
     const seed = initialRef.current
-    if (attempt === 0 && seed?.fitnessFileId === fitnessFileId) {
+    if (
+      attempt.fileId !== fitnessFileId &&
+      seed?.fitnessFileId === fitnessFileId
+    ) {
       setState((prev) =>
         prev.fileId === fitnessFileId && prev.data === seed.data
           ? prev

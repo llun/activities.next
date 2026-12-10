@@ -264,6 +264,13 @@ export interface ActivityMapPanelProps {
    * it off, so one load is one announcement.
    */
   announceLoading?: boolean
+  /**
+   * Whether `mapAttachment` is a picture of the route being drawn, so it may
+   * cover the interactive map while that draws (default). The activity page
+   * turns it off once another recording than the one the page arrived with is
+   * on screen, since the status's image shows the first recording's route.
+   */
+  coverWhileDrawing?: boolean
   onRequestInteractive?: () => void
   onOpenMap?: () => void
 }
@@ -283,6 +290,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   isRouteDataLoading = false,
   interactive = true,
   announceLoading = true,
+  coverWhileDrawing = true,
   onRequestInteractive,
   onOpenMap
 }) => {
@@ -761,18 +769,19 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     source?.setData(selectionFeatureCollection)
   }, [selectionFeatureCollection, shouldRenderInteractiveMap])
 
-  // The cover is the stored image of the page's first recording, so it only
-  // ever covers the first interactive map: once that map is taken down
-  // (another recording picked, or a fall back to the static preview) it does
-  // not come back over a different route.
+  // The cover only ever covers the first interactive map of the recording the
+  // page arrived with: once that map is taken down (a fall back to the static
+  // preview) or another recording is picked, it does not come back.
   const hasShownInteractiveMapRef = useRef(false)
   useEffect(() => {
-    if (shouldRenderInteractiveMap) {
+    if (!coverWhileDrawing) {
+      setIsCoverGone(true)
+    } else if (shouldRenderInteractiveMap) {
       hasShownInteractiveMapRef.current = true
     } else if (hasShownInteractiveMapRef.current) {
       setIsCoverGone(true)
     }
-  }, [shouldRenderInteractiveMap])
+  }, [coverWhileDrawing, shouldRenderInteractiveMap])
 
   useEffect(() => {
     if (!isInteractiveMapDrawn) return
@@ -863,7 +872,10 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           while it draws, then fades out: no empty frame, no jump. It is the
           same picture the static preview shows, so it is hidden from assistive
           tech (the map below carries the label). */}
-      {shouldRenderInteractiveMap && mapAttachment && !isCoverGone ? (
+      {shouldRenderInteractiveMap &&
+      mapAttachment &&
+      coverWhileDrawing &&
+      !isCoverGone ? (
         <div
           aria-hidden="true"
           data-testid="route-map-cover"
@@ -878,6 +890,11 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             loading="eager"
             fetchPriority="high"
           />
+          {/* The stored Apple snapshot loses its baked-in logo to the same
+              crop as the static preview, so it carries the same chip. */}
+          {mapProvider.type === 'apple' ? (
+            <AppleMapsChip className="bottom-3 left-3" />
+          ) : null}
         </div>
       ) : null}
 
