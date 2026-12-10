@@ -42,8 +42,8 @@ import {
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Media } from '@/lib/components/posts/media'
 import { Alert } from '@/lib/components/surface/Alert'
-import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import type { Attachment } from '@/lib/types/domain/attachment'
+import { cn } from '@/lib/utils'
 import {
   type PublicMapProvider,
   buildGlProviderOptions
@@ -111,7 +111,7 @@ interface MapboxLayerMouseEvent {
 interface MapboxMap {
   addSource: (id: string, source: Record<string, unknown>) => void
   addLayer: (layer: Record<string, unknown>) => void
-  once: (event: 'load', listener: () => void) => void
+  once: (event: 'load' | 'idle', listener: () => void) => void
   /**
    * Layer-scoped pointer events. Registration is silently dropped if the layer
    * does not exist yet, so every `on` must come after its `addLayer`.
@@ -158,6 +158,14 @@ export const MAP_SELECTION_SOURCE_ID = 'activity-route-selection'
 // is in memory a failing style simply never fires `load` — hence the watchdog,
 // matching RouteHeatmapMap.
 export const MAP_LOAD_TIMEOUT_MS = 20_000
+/**
+ * The route image stays over the interactive map until the map has drawn its
+ * framed view (`idle`), then fades out. A map that never goes idle (a tile
+ * that keeps retrying) still takes over after this long.
+ */
+export const MAP_COVER_MAX_MS = 4_000
+/** How long the route image takes to fade out once the map is drawn. */
+const MAP_COVER_FADE_MS = 300
 
 const normalizeRouteSample = (
   sample: FitnessRouteSample
@@ -280,6 +288,10 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapboxMap | null>(null)
   const [mapLoadError, setMapLoadError] = useState<string | null>(null)
+  // The interactive map has drawn its first framed view, so the route image
+  // laid over it can fade out; then it is taken away.
+  const [isInteractiveMapDrawn, setIsInteractiveMapDrawn] = useState(false)
+  const [isCoverGone, setIsCoverGone] = useState(false)
   // Anchor for the "hidden from other viewers" hint, set while the pointer is
   // over a green segment. The GL engines hit-test their own layers, so this is
   // just the pixel they report; the Apple renderer does the same thing
@@ -411,6 +423,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
 
     let cancelled = false
     let loadWatchdog: number | undefined
+    let coverTimeout: number | undefined
     let resizeObserver: ResizeObserver | undefined
 
     const clearLoadWatchdog = () => {
@@ -422,6 +435,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     const failToStaticPreview = () => {
       if (cancelled) return
       clearLoadWatchdog()
+      window.clearTimeout(coverTimeout)
       resizeObserver?.disconnect()
       resizeObserver = undefined
       mapRef.current?.remove()
@@ -666,6 +680,14 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
                 clampLatitude(fittedView.getNorth())
               ])
           )
+
+          // The framed view's tiles are drawn: hand over from the image.
+          const markDrawn = () => {
+            window.clearTimeout(coverTimeout)
+            if (!cancelled) setIsInteractiveMapDrawn(true)
+          }
+          map.once('idle', markDrawn)
+          coverTimeout = window.setTimeout(markDrawn, MAP_COVER_MAX_MS)
         })
       } catch (_error) {
         failToStaticPreview()
@@ -677,6 +699,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     return () => {
       cancelled = true
       clearLoadWatchdog()
+      window.clearTimeout(coverTimeout)
       resizeObserver?.disconnect()
       resizeObserver = undefined
       mapRef.current?.remove()
@@ -738,6 +761,15 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   }, [selectionFeatureCollection, shouldRenderInteractiveMap])
 
   useEffect(() => {
+    if (!isInteractiveMapDrawn) return
+    const timeout = window.setTimeout(
+      () => setIsCoverGone(true),
+      MAP_COVER_FADE_MS
+    )
+    return () => window.clearTimeout(timeout)
+  }, [isInteractiveMapDrawn])
+
+  useEffect(() => {
     return () => {
       if (privacyHintTimeoutRef.current !== undefined) {
         window.clearTimeout(privacyHintTimeoutRef.current)
@@ -769,6 +801,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
               'Interactive map unavailable. Using static preview.'
             )
           }
+          onDrawn={() => setIsInteractiveMapDrawn(true)}
         />
       ) : shouldRenderInteractiveMap ? (
         <div
@@ -807,6 +840,28 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           Map preview unavailable
         </div>
       )}
+
+      {/* The route image the page arrived with stays over the interactive map
+          while it draws, then fades out: no empty frame, no jump. It is the
+          same picture the static preview shows, so it is hidden from assistive
+          tech (the map below carries the label). */}
+      {shouldRenderInteractiveMap && mapAttachment && !isCoverGone ? (
+        <div
+          aria-hidden="true"
+          data-testid="route-map-cover"
+          className={cn(
+            'pointer-events-none absolute inset-0 motion-safe:transition-opacity motion-safe:duration-300',
+            isInteractiveMapDrawn && 'opacity-0'
+          )}
+        >
+          <Media
+            attachment={mapAttachment}
+            className="h-full w-full object-cover"
+            loading="eager"
+            fetchPriority="high"
+          />
+        </div>
+      ) : null}
 
       {shouldRenderInteractiveMap ? (
         <>
@@ -875,7 +930,9 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             </>
           )}
         </button>
-      ) : onOpenMap && mapAttachment ? (
+      ) : onOpenMap && mapAttachment && !isRouteDataLoading ? (
+        // Hidden while the route loads: the image is already a button that
+        // opens it, and the interactive map is about to take its place.
         <button
           type="button"
           onClick={onOpenMap}
@@ -886,16 +943,15 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
         </button>
       ) : null}
 
-      {interactive && !shouldRenderInteractiveMap && isRouteDataLoading ? (
-        <div
-          role={announceLoading ? 'status' : undefined}
-          className="absolute left-1/2 top-3 -translate-x-1/2 rounded-sm border bg-background/95 px-3 py-2 shadow-sm"
-        >
-          {announceLoading ? (
-            <span className="sr-only">Loading interactive route</span>
-          ) : null}
-          <SkeletonBar className="h-3 w-28" />
-        </div>
+      {/* No visible loading mark: the route image is complete content while
+          the route loads. The status stays mounted so its text change is read
+          out. */}
+      {interactive && announceLoading ? (
+        <span role="status" className="sr-only">
+          {!shouldRenderInteractiveMap && isRouteDataLoading
+            ? 'Loading interactive route'
+            : ''}
+        </span>
       ) : null}
 
       {interactive &&

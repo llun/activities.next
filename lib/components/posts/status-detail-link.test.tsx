@@ -3,12 +3,17 @@
  */
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { preloadFitnessStatusDetail } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import { createMockNote } from '@/lib/components/posts/__fixtures__/timeline-context'
 import { getStatusDetailPathSync } from '@/lib/utils/getStatusDetailPathSync'
 
 import { StatusDetailLink } from './status-detail-link'
+
+vi.mock('@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk', () => ({
+  preloadFitnessStatusDetail: vi.fn()
+}))
 
 const status = createMockNote({
   id: 'https://activities.local/users/alice/statuses/1',
@@ -73,5 +78,63 @@ describe('StatusDetailLink', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '5m' }))
     expect(onOpenStatus).toHaveBeenCalledWith(noActor)
+  })
+
+  describe('preloading a finished activity', () => {
+    const withFitness = (processingStatus: 'completed' | 'processing') =>
+      ({
+        ...status,
+        fitness: {
+          id: 'fit-1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          processingStatus
+        }
+      }) as typeof status
+
+    beforeEach(() => {
+      vi.mocked(preloadFitnessStatusDetail).mockClear()
+    })
+
+    it.each([
+      ['hover', (link: HTMLElement) => fireEvent.pointerEnter(link)],
+      ['press', (link: HTMLElement) => fireEvent.pointerDown(link)],
+      ['focus', (link: HTMLElement) => fireEvent.focus(link)],
+      ['click', (link: HTMLElement) => fireEvent.click(link)]
+    ])('loads its view on %s', (_name, act) => {
+      render(
+        <StatusDetailLink
+          status={withFitness('completed')}
+          onOpenStatus={vi.fn()}
+        >
+          5m
+        </StatusDetailLink>
+      )
+
+      act(screen.getByRole('link'))
+
+      expect(preloadFitnessStatusDetail).toHaveBeenCalled()
+    })
+
+    it('loads nothing for a plain post or an activity still processing', () => {
+      render(
+        <>
+          <StatusDetailLink status={status} onOpenStatus={vi.fn()}>
+            plain
+          </StatusDetailLink>
+          <StatusDetailLink
+            status={withFitness('processing')}
+            onOpenStatus={vi.fn()}
+          >
+            processing
+          </StatusDetailLink>
+        </>
+      )
+
+      fireEvent.pointerEnter(screen.getByRole('link', { name: 'plain' }))
+      fireEvent.click(screen.getByRole('link', { name: 'processing' }))
+
+      expect(preloadFitnessStatusDetail).not.toHaveBeenCalled()
+    })
   })
 })

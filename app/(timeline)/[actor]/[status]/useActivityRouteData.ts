@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   type FitnessRouteDataResponse,
+  type InitialRouteData,
   getFitnessRouteData
 } from '@/lib/client/fitnessRoutes'
 
@@ -23,16 +24,29 @@ export interface ActivityRouteData {
  * reads it (the map, the charts, the tables), so it loads as soon as there is
  * a recording, and again whenever another recording is picked. A response that
  * lands after the reader has moved to another recording is dropped.
+ *
+ * `initial` is what the page rendered with itself (the stored cache, read on
+ * the server): the recording it covers starts loaded and is not fetched again,
+ * so the map and charts are on screen with the page. Coming back to that
+ * recording after picking another reuses it too; Retry always fetches.
  */
 export const useActivityRouteData = (
-  fitnessFileId: string | null | undefined
+  fitnessFileId: string | null | undefined,
+  initial?: InitialRouteData | null
 ): ActivityRouteData => {
   const [state, setState] = useState<{
     fileId: string | null
     data: FitnessRouteDataResponse | null
     error: string | null
-  }>({ fileId: null, data: null, error: null })
+  }>(() =>
+    initial && initial.fitnessFileId === fitnessFileId
+      ? { fileId: initial.fitnessFileId, data: initial.data, error: null }
+      : { fileId: null, data: null, error: null }
+  )
   const [attempt, setAttempt] = useState(0)
+  // Read in the effect without re-running it when the page re-renders.
+  const initialRef = useRef(initial)
+  initialRef.current = initial
 
   const retry = useCallback(() => {
     setState({ fileId: null, data: null, error: null })
@@ -41,6 +55,15 @@ export const useActivityRouteData = (
 
   useEffect(() => {
     if (!fitnessFileId) return
+    const seed = initialRef.current
+    if (attempt === 0 && seed?.fitnessFileId === fitnessFileId) {
+      setState((prev) =>
+        prev.fileId === fitnessFileId && prev.data === seed.data
+          ? prev
+          : { fileId: fitnessFileId, data: seed.data, error: null }
+      )
+      return
+    }
     let cancelled = false
 
     const load = async () => {

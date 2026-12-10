@@ -78,6 +78,15 @@ export interface FitnessRouteDataResponse {
 }
 
 /**
+ * Route data the activity page rendered with itself (from the stored cache),
+ * for the recording it shows first.
+ */
+export interface InitialRouteData {
+  fitnessFileId: string
+  data: FitnessRouteDataResponse
+}
+
+/**
  * The Compare page's streams for one of the viewer's own fitness files: every
  * recorded stream as columns at up to one sample a second, GPS or not.
  */

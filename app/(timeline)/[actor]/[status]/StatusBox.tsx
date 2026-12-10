@@ -1,10 +1,10 @@
 'use client'
 
-import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
+import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
 import { getAlbumsOwnerId } from '@/lib/components/gallery/mediaAlbumsUi'
 import { OwnPostMediasModal } from '@/lib/components/medias-modal/own-post-medias-modal'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
@@ -12,8 +12,6 @@ import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-
 import { Post } from '@/lib/components/posts/post'
 import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
-import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
-import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import type { TrainingZoneSettings } from '@/lib/fitness/trainingZones'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
@@ -24,24 +22,7 @@ import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
 import { StatusLikes } from './StatusLikes'
-
-// Only fitness posts render this (large) detail view. SSR stays on because it is
-// the primary content there; other status pages never download it. The
-// fallback only shows on a client-side navigation: the title block and the map.
-const FitnessStatusDetail = dynamic(
-  () =>
-    import('./FitnessStatusDetail').then(
-      (module) => module.FitnessStatusDetail
-    ),
-  {
-    loading: () => (
-      <div className="space-y-4">
-        <SectionSkeleton sections={[]} />
-        <SkeletonBar className="aspect-video h-auto w-full rounded-md" />
-      </div>
-    )
-  }
-)
+import { FitnessStatusDetail } from './fitnessStatusDetailChunk'
 
 interface Props {
   host: string
@@ -65,6 +46,8 @@ interface Props {
   statusPath?: string | null
   /** Owner only: per fitness file, the power durations that are all-time bests. */
   personalRecordDurations?: Record<string, number[]>
+  /** The first recording's route data, read from the cache with the page. */
+  initialRouteData?: InitialRouteData | null
   /** The fitness author's zone inputs, for the activity's zone charts. */
   trainingZones?: TrainingZoneSettings | null
 }
@@ -83,6 +66,7 @@ export const StatusBox: FC<Props> = ({
   hasMoreDescendants,
   fitnessFiles,
   personalRecordDurations,
+  initialRouteData,
   statusPath,
   trainingZones
 }) => {
@@ -122,6 +106,7 @@ export const StatusBox: FC<Props> = ({
             isMediaUploadEnabled={isMediaUploadEnabled}
             initialFitnessFiles={fitnessFiles}
             personalRecordDurations={personalRecordDurations}
+            initialRouteData={initialRouteData}
             statusPath={statusPath}
             trainingZones={trainingZones}
             onShowAttachment={(allMedias, index) => {
