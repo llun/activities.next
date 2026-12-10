@@ -230,13 +230,16 @@ describe('RetryFitnessButton', () => {
       label: 'null',
       variant: 'failed' as const,
       refreshed: null,
-      expectedText: /Couldn't process this activity file/
+      expectedText: /Couldn't process this activity file/,
+      // The status is gone: nothing to report about the retry.
+      expectedError: null
     },
     {
       label: 'failed',
       variant: 'failed' as const,
       refreshed: makeSettledStatus({ processingStatus: 'failed' }),
-      expectedText: /Couldn't process this activity file/
+      expectedText: /Couldn't process this activity file/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     },
     {
       label: 'stuck',
@@ -245,7 +248,8 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'processing',
         processingStuck: true
       }),
-      expectedText: /Processing stopped before it finished/
+      expectedText: /Processing stopped before it finished/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     },
     {
       label: 'mapFailure',
@@ -254,22 +258,29 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'completed',
         mapFailure: 'missing'
       }),
-      expectedText: /route map image is missing/
+      expectedText: /route map image is missing/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     }
   ])(
     'restores the failure notice and enabled Retry button when progress settles with $label',
-    async ({ variant, refreshed, expectedText }) => {
+    async ({ variant, refreshed, expectedText, expectedError }) => {
       ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
       render(<RetryFitnessButton statusId={statusId} variant={variant} />)
 
+      const retry = screen.getByRole('button', { name: 'Retry' })
+      retry.focus()
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        fireEvent.click(retry)
       })
 
       expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: 'Retry' })
       ).not.toBeInTheDocument()
+      // The pressed button is gone: focus stays in the retry's place, and the
+      // status region that was already mounted says the retry started.
+      expect(screen.getByRole('status')).toHaveTextContent('Trying again.')
+      expect(screen.getByRole('status').parentElement).toHaveFocus()
 
       act(() => {
         latestOnSettled?.(refreshed)
@@ -278,6 +289,12 @@ describe('RetryFitnessButton', () => {
       expect(screen.queryByTestId('fitness-progress')).not.toBeInTheDocument()
       expect(screen.getByText(expectedText)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus()
+      if (expectedError) {
+        expect(screen.getByRole('alert')).toHaveTextContent(expectedError)
+      } else {
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      }
     }
   )
 

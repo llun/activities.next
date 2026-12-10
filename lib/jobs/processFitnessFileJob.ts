@@ -716,8 +716,8 @@ const processFitnessFileJobUnlocked = createJobHandle(
       // It is deliberately NOT `processingStatus: 'failed'`: that flag means
       // "this activity is not usable" and gates the activity page's map,
       // figures and charts, the post's stat grid, the fitness overview, the
-      // profile's Fitness tab and every stats/heatmap rollup. The activity here parsed fine and its
-      // post federated — only the image is missing.
+      // profile's Fitness tab and every stats/heatmap rollup. The activity
+      // here parsed fine and its post federated — only the image is missing.
       let mapErrorMessage: string | undefined
 
       if (filteredCoordinates.length >= 2) {

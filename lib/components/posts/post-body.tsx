@@ -1,7 +1,7 @@
 'use client'
 
 import { Activity, ChevronRight, ExternalLink } from 'lucide-react'
-import { FC, useId, useSyncExternalStore } from 'react'
+import { FC, useId, useState, useSyncExternalStore } from 'react'
 
 import {
   getResolvedLinkPreviewEntry,
@@ -214,6 +214,12 @@ export const PostBody: FC<PostBodyProps> = ({
   const isOwner =
     Boolean(actualStatus.isLocalActor) &&
     currentActor?.id === actualStatus.actorId
+  // The owner's card that was processing or failed says when it is done: the
+  // progress line or Retry that held focus is gone by then. Mounted from the
+  // start, so the change is announced.
+  const [ownerWaitedForFile] = useState(
+    Boolean(fitnessFile) && isOwner && !isFitnessCompleted
+  )
   const summary = actualStatus.summary?.trim()
 
   const { translationLanguage, inlineTranslation } = getPostTranslation(
@@ -300,6 +306,12 @@ export const PostBody: FC<PostBodyProps> = ({
               {fitnessFile.fileType}
             </span>
           </div>
+
+          {ownerWaitedForFile ? (
+            <p role="status" className="sr-only">
+              {isFitnessCompleted ? 'Your activity is ready.' : ''}
+            </p>
+          ) : null}
 
           {isFitnessProcessing ? (
             <FitnessProcessingProgress

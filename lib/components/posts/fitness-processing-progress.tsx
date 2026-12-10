@@ -124,7 +124,7 @@ export const useFitnessProcessingPoll = ({
           let refreshed: Status | null = null
           if (next) {
             // The feeds hold their own copy of the status, so a refresh alone
-            // leaves the card at "Generating route map…". Publish the finished
+            // leaves the card at its processing line. Publish the finished
             // body for them to take in place. A thrown fetch falls into the
             // outer catch and keeps polling; a 404 returns null and stops.
             refreshed = await getStatusForWeb(statusId)

@@ -699,7 +699,7 @@ const Page: FC<Props> = async ({ params }) => {
             return undefined
           })
         : undefined,
-      firstFitnessFileId
+      firstFitnessFileId && isFitnessCompleted
         ? loadInitialRouteData(database, {
             fitnessFileId: firstFitnessFileId,
             statusId: statusForLayout.id,

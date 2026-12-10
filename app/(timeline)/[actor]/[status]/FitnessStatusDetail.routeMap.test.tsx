@@ -389,11 +389,20 @@ describe('FitnessStatusDetail', () => {
       const { rerenderDetail } = renderDetail({ status: processingStatus() })
       await act(async () => {})
 
+      expect(
+        screen.queryByText('Your activity is ready.')
+      ).not.toBeInTheDocument()
+
       rerenderDetail({ status: buildStatus() })
 
       expect(
         screen.queryByText('Processing your activity file')
       ).not.toBeInTheDocument()
+      // The panel and its stage line are gone; the page says it filled in.
+      expect(screen.getByText('Your activity is ready.')).toHaveAttribute(
+        'role',
+        'status'
+      )
       expect(screen.getByTestId('activity-figure-band')).toBeInTheDocument()
       await waitFor(() =>
         expect(mockGetFitnessRouteData).toHaveBeenCalledWith('fit-1')
@@ -444,7 +453,7 @@ describe('FitnessStatusDetail', () => {
   })
 
   describe('route map failure', () => {
-    // This page replaces `Post` for a completed fitness activity, so the retry
+    // This page replaces `Post` for a fitness activity, so the retry
     // `Post` offers has to exist here too — otherwise the owner who opens the
     // activity to ask where their map went cannot act on it.
     const mapFailedStatus = () =>

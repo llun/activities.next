@@ -379,6 +379,10 @@ export const FitnessStatusDetail: FC<Props> = ({
   // and fetches nothing. It fills in place once a refresh brings the finished
   // status.
   const isReady = isActivityReady(status)
+  // A page that opened before the file was ready says so when it fills in:
+  // the panel that held focus or the stage line is gone by then. The region is
+  // mounted from the start, so the change is announced.
+  const [openedBeforeReady] = useState(!isReady)
   const route = useActivityRouteData(
     isReady ? fitness?.id : undefined,
     initialRouteData
@@ -974,6 +978,15 @@ export const FitnessStatusDetail: FC<Props> = ({
 
   return (
     <div>
+      {openedBeforeReady ? (
+        <p role="status" className="sr-only">
+          {isReady
+            ? isOwner
+              ? 'Your activity is ready.'
+              : 'This activity is ready.'
+            : ''}
+        </p>
+      ) : null}
       {/* The post is flush in the page card, directly under its header, like
           the focused post on the post page; the sections after it sit in the
           padded column. */}
@@ -995,7 +1008,9 @@ export const FitnessStatusDetail: FC<Props> = ({
         files={files}
         gear={gear}
         primary={primary}
-        addRecording={isOwner ? addRecording : undefined}
+        // A recording is matched by the primary's start time and duration,
+        // which a file that is not ready does not have yet.
+        addRecording={isOwner && isReady ? addRecording : undefined}
         compareHref={compareHref}
         mapAttachmentIndex={mapAttachmentIndex}
         tiles={isReady ? tiles : EMPTY_TILES}

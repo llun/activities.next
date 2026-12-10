@@ -269,6 +269,39 @@ describe('Post', () => {
         screen.queryByRole('button', { name: /Retry/i })
       ).not.toBeInTheDocument()
     })
+
+    it("tells the owner when their card's file is done", () => {
+      const { rerender } = render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          currentActor={status.actor!}
+          status={failedStatus}
+          onShowAttachment={vi.fn()}
+        />
+      )
+      expect(
+        screen.queryByText('Your activity is ready.')
+      ).not.toBeInTheDocument()
+
+      rerender(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          currentActor={status.actor!}
+          status={{
+            ...failedStatus,
+            fitness: { ...fitnessBase, processingStatus: 'completed' as const }
+          }}
+          onShowAttachment={vi.fn()}
+        />
+      )
+
+      expect(screen.getByText('Your activity is ready.')).toHaveAttribute(
+        'role',
+        'status'
+      )
+    })
   })
 
   describe('fitness route map failure', () => {
