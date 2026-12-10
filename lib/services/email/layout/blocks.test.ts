@@ -96,7 +96,9 @@ describe('paragraph', () => {
       'Open ',
       { label: 'the page', href: 'https://example.com/x' }
     ])
-    expect(html).toContain('<a href="https://example.com/x"')
+    expect(html).toContain(
+      '<a href="https://example.com/x" style="color:#b84c05;text-decoration:underline;">'
+    )
     expect(text).toBe('Open the page (https://example.com/x)')
   })
 
@@ -130,7 +132,7 @@ describe('paragraph', () => {
 
 describe('label', () => {
   it('renders and escapes the caption', () => {
-    expect(label('Your post:').html).toContain('>Your post:</p>')
+    expect(label('Your post:').html).toContain('color:#6e6e6e;">Your post:</p>')
     expect(label(XSS).html).not.toContain('<script>')
   })
 })
@@ -160,9 +162,10 @@ describe('button', () => {
     expect(html).toContain(
       'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;mso-padding-alt:9px 20px 7px;'
     )
-    // 9 + 20 line + 7 + the 1px top and 3px bottom edge: the web's 40px
-    // control height, with the label sitting 2px above centre as on a keycap.
+    // 1px top edge + 9 + the 20px line + 7 + the 3px bottom edge: the web's
+    // 40px control height, with the label centred in it.
     expect(html).toContain('padding:9px 20px 7px;mso-padding-alt:0;')
+    expect(html).toContain('font-size:14px;font-weight:500;line-height:20px;')
   })
 
   it('escapes the label', () => {
@@ -180,6 +183,7 @@ describe('fallbackUrl', () => {
     expect(html).toContain('word-break:break-all')
     expect(html).toContain('word-wrap:break-word')
     expect(html).toContain('>https://example.com/verify?code=abc</a>')
+    expect(html).toContain('line-height:1.6;color:#6e6e6e;">Or open')
   })
 
   it('contributes nothing to the text part because the button already printed it', () => {
@@ -195,6 +199,12 @@ describe('note', () => {
   it('escapes the text', () => {
     expect(note(XSS).html).not.toContain('<script>')
   })
+
+  it('sets the note in the muted colour', () => {
+    expect(note('Ignore this').html).toContain(
+      'color:#6e6e6e;word-wrap:break-word;">Ignore this</p>'
+    )
+  })
 })
 
 describe('quote', () => {
@@ -208,6 +218,12 @@ describe('quote', () => {
     // edge on narrow screens.
     expect(html).toContain('>Ben Carter</span> <span')
     expect(html).toContain('>@ben@example.com</span>')
+  })
+
+  it('draws a square inset, as the web panel', () => {
+    expect(quote({ author }).html).toContain(
+      'border-radius:0;padding:14px 16px;'
+    )
   })
 
   it('links the name to the profile in the name colour', () => {
@@ -433,7 +449,9 @@ describe('statCard', () => {
       footnote: 'Imported from activity file · morning-run.fit'
     })
     expect(html).toContain('>Morning run</td>')
-    expect(html).toContain('>Today, 07:12</td>')
+    expect(html).toContain('font-size:12px;color:#6e6e6e;">Today, 07:12</td>')
+    // Square, as the web panel.
+    expect(html).toContain('border-radius:0;padding:16px;')
     expect(html).toContain('>Distance</div>')
     expect(html).toContain('>8.21 km</div>')
     expect(text).toContain('Morning run (Today, 07:12)')

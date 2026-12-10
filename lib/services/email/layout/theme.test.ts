@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import path from 'node:path'
 
 import {
   BORDER,
@@ -15,7 +14,10 @@ import {
 // light tokens. This keeps each copy in step with app/globals.css.
 const lightTokens = (): Map<string, string> => {
   const css = fs
-    .readFileSync(path.join(process.cwd(), 'app', 'globals.css'), 'utf8')
+    .readFileSync(
+      new URL('../../../../app/globals.css', import.meta.url),
+      'utf8'
+    )
     .replace(/\/\*[\s\S]*?\*\//g, '')
   const root = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   return new Map(

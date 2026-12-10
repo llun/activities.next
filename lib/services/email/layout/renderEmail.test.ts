@@ -63,6 +63,10 @@ describe('renderEmail', () => {
     expect(hostCell).toContain('overflow-wrap:anywhere')
   })
 
+  it('draws a square card, as the web panel', () => {
+    expect(render().html).toContain('border-radius:0;padding:28px 28px 26px;')
+  })
+
   it('renders every block in order', () => {
     const { html } = render({
       blocks: [headline('First'), paragraph('Second')]
