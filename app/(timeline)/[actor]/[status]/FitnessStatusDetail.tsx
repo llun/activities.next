@@ -383,17 +383,14 @@ export const FitnessStatusDetail: FC<Props> = ({
   // panel that held focus and its stage line are gone by then. The region is
   // mounted from the start, so the change is announced. A page that opened on
   // a failure already shows it, and its Retry speaks for itself.
+  // Read from the primary file (`status.fitness`), as `isActivityReady` does.
+  const primaryFailed =
+    status.fitness?.processingStatus === 'failed' ||
+    Boolean(status.fitness?.processingStuck)
   const [openedWhile] = useState<'ready' | 'waiting' | 'failed'>(() =>
-    isReady
-      ? 'ready'
-      : fitness?.processingStatus === 'failed' || fitness?.processingStuck
-        ? 'failed'
-        : 'waiting'
+    isReady ? 'ready' : primaryFailed ? 'failed' : 'waiting'
   )
-  const waitEndedInFailure =
-    openedWhile === 'waiting' &&
-    (fitness?.processingStatus === 'failed' ||
-      Boolean(fitness?.processingStuck))
+  const waitEndedInFailure = openedWhile === 'waiting' && primaryFailed
   const route = useActivityRouteData(
     isReady ? fitness?.id : undefined,
     initialRouteData
