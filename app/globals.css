@@ -744,10 +744,6 @@ html:has([data-gallery-wide]) {
     }
   }
 
-  .skeleton-static .skeleton::after {
-    display: none;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .skeleton::after {
       display: none;

@@ -255,6 +255,10 @@ export interface ActivityMapPanelProps {
   /** Passed to the map's container: size it by aspect ratio until resized. */
   aspectClassName?: string
   mapProvider: PublicMapProvider
+  /**
+   * The route data failed to load: the map stays its image. The caller says
+   * so (the activity page shows one alert above its sections).
+   */
   routeDataError?: string | null
   isRouteDataLoading?: boolean
   interactive?: boolean
@@ -989,12 +993,12 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
         </span>
       ) : null}
 
-      {interactive &&
-      !shouldRenderInteractiveMap &&
-      (routeDataError || mapLoadError) ? (
+      {/* A route-data failure is said once, above the page's sections; the
+          map keeps its image. Only a map that failed to draw says so here. */}
+      {interactive && mapLoadError ? (
         <Alert
           tone="warning"
-          title={routeDataError || mapLoadError}
+          title={mapLoadError}
           className="absolute left-3 right-14 top-3 px-3 py-2 shadow-sm"
         />
       ) : null}

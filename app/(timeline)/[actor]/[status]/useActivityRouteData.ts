@@ -11,6 +11,13 @@ import {
 export const ROUTE_DATA_ERROR_MESSAGE =
   'Could not load route and analysis data for this activity.'
 
+/**
+ * A failed load is tried once more on its own after this long, before the page
+ * says anything: most failures are a dropped connection or a cold server, and
+ * a second try usually lands.
+ */
+export const ROUTE_DATA_SILENT_RETRY_MS = 1_000
+
 export interface ActivityRouteData {
   /** The payload for `fitnessFileId`, or null until it has loaded. */
   data: FitnessRouteDataResponse | null
@@ -81,14 +88,22 @@ export const useActivityRouteData = (
       return
     }
     let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    const load = async () => {
+    const load = async (triesLeft: number) => {
       try {
         const data = await getFitnessRouteData(fitnessFileId)
         if (cancelled) return
         setState({ fileId: fitnessFileId, data, error: null })
       } catch {
         if (cancelled) return
+        if (triesLeft > 0) {
+          retryTimer = setTimeout(
+            () => void load(triesLeft - 1),
+            ROUTE_DATA_SILENT_RETRY_MS
+          )
+          return
+        }
         setState({
           fileId: fitnessFileId,
           data: null,
@@ -97,9 +112,13 @@ export const useActivityRouteData = (
       }
     }
 
-    void load()
+    // A first load tries once more on its own before it says it failed; a
+    // Retry the reader asked for answers at once.
+    const isReaderRetry = attempt.fileId === fitnessFileId && attempt.count > 0
+    void load(isReaderRetry ? 0 : 1)
     return () => {
       cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
     }
   }, [fitnessFileId, attempt])
 

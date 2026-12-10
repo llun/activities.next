@@ -399,9 +399,10 @@ describe('ActivityMapPanel', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('renders route data error banner clear of the expand button when routeDataError is passed', () => {
+    it('keeps the route image with no overlay when the route data failed', () => {
       render(
         <ActivityMapPanel
+          mapAttachment={sampleAttachment}
           routeSamples={[]}
           routeSegments={[]}
           routeDataError="Could not load route data"
@@ -409,10 +410,9 @@ describe('ActivityMapPanel', () => {
         />
       )
 
-      const alert = screen.getByRole('alert')
-      expect(alert).toHaveTextContent('Could not load route data')
-      expect(alert).toHaveClass('left-3', 'right-14', 'top-3')
-      expect(alert).not.toHaveClass('inset-x-3')
+      // The activity page says it once, above its sections.
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByTestId('media-attachment')).toBeInTheDocument()
     })
   })
 
@@ -901,11 +901,13 @@ describe('ActivityMapPanel', () => {
         />
       )
 
-      expect(
-        await screen.findByText(
-          'Interactive map unavailable. Using static preview.'
-        )
-      ).toBeInTheDocument()
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(
+        'Interactive map unavailable. Using static preview.'
+      )
+      // Clear of the expand button.
+      expect(alert).toHaveClass('left-3', 'right-14', 'top-3')
+      expect(alert).not.toHaveClass('inset-x-3')
       expect(screen.getByTestId('media-attachment')).toBeInTheDocument()
     })
 

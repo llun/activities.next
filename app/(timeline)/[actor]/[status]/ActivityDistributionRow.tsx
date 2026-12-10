@@ -307,7 +307,7 @@ export const ActivityDistributionRow: FC<ActivityDistributionRowProps> = ({
           icon={HeartPulse}
           meta={
             heartRateStats
-              ? `avg ${heartRateStats.avg} · max ${heartRateStats.max}`
+              ? `avg ${heartRateStats.avg} · max ${heartRateStats.max} bpm`
               : undefined
           }
           className="min-w-0"

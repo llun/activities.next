@@ -6,11 +6,7 @@ import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
-/**
- * The alt text a generated route map starts with. It is only alt text, never
- * how the map is recognised: an edit may change it.
- */
-export const ROUTE_MAP_ATTACHMENT_NAME = 'Activity route map'
+export { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/utils/routeMapAttachmentName'
 
 /**
  * Every stored file each media keeps, by canonical media id: its live file

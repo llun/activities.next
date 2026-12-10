@@ -219,6 +219,54 @@ describe('Attachments', () => {
       expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
     })
 
+    it.each([
+      ['alone', 1],
+      ['in a strip', 2]
+    ])(
+      "shows no caption for a route map's generated alt text (%s), but keeps it as the label",
+      (_, count) => {
+        render(
+          <Attachments
+            status={buildNoteStatus(
+              Array.from({ length: count }, (__, index) =>
+                buildAttachment({
+                  id: `media-${index}`,
+                  width: 800,
+                  height: 600,
+                  name: index === 0 ? 'Activity route map' : undefined
+                })
+              )
+            )}
+            onMediaSelected={vi.fn()}
+          />
+        )
+
+        expect(screen.queryByText('Activity route map')).toBeNull()
+        expect(
+          screen.getByRole('button', { name: 'Open media: Activity route map' })
+        ).toBeInTheDocument()
+      }
+    )
+
+    it('shows alt text the owner wrote for a route map', () => {
+      render(
+        <Attachments
+          status={buildNoteStatus([
+            buildAttachment({
+              width: 800,
+              height: 600,
+              name: 'Activity route map around the lake'
+            })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+
+      expect(
+        screen.getByText('Activity route map around the lake')
+      ).toBeInTheDocument()
+    })
+
     it('measures a long caption and allows expanding and collapsing it', () => {
       const description =
         'A detailed description that spans more than three lines'

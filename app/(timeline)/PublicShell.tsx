@@ -1,10 +1,12 @@
 import { FC, ReactNode } from 'react'
 
 import { Modal } from '@/app/Modal'
+import { cn } from '@/lib/utils'
 
 import { PendingProfileOverlay } from './PendingProfileNavigation'
 import { PublicFooter } from './PublicFooter'
 import { PublicTopBar } from './PublicTopBar'
+import { PUBLIC_COLUMN_WIDTH_CLASS } from './publicColumn'
 
 interface PublicShellProps {
   children: ReactNode
@@ -18,7 +20,8 @@ interface PublicShellProps {
  * (single status, profiles, hashtags, and the terms of service and privacy
  * policy pages, which pass `footer={false}` and print their own): a slim top bar with sign-in CTAs and a
  * footer in place of the nav sidebar, with a narrow reading column that widens
- * below `md` to stay aligned with the full-bleed mobile feeds. This used
+ * below `md` to stay aligned with the full-bleed mobile feeds, and to the
+ * signed-in content width on an activity page. This used
  * to live inline in the `(timeline)` layout, but the logged-out home route
  * renders a full-bleed landing instead, so the chrome moved into the sub-trees
  * that still need it (`[actor]/*`, `tags/*`, `(policies)/*`).
@@ -36,8 +39,14 @@ export const PublicShell: FC<PublicShellProps> = ({
       {/* Below `md` the reading column widens to the viewport: feed frames
           span the viewport themselves, and dropping the cap keeps the page's
           other content and chrome aligned with them between 680 and 767px.
-          From `md` up the narrow reading column is unchanged. */}
-      <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col px-4 py-6 max-md:max-w-none">
+          From `md` up it is the narrow reading column, or the content width
+          on an activity page (`PUBLIC_COLUMN_WIDTH_CLASS`). */}
+      <div
+        className={cn(
+          'mx-auto flex w-full flex-1 flex-col px-4 py-6',
+          PUBLIC_COLUMN_WIDTH_CLASS
+        )}
+      >
         {children}
       </div>
       <PendingProfileOverlay variant="public" />

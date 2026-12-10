@@ -18,6 +18,7 @@ import {
   resetFitnessStatusDetailMocks,
   routeData
 } from './FitnessStatusDetail.testUtils'
+import { ROUTE_DATA_SILENT_RETRY_MS } from './useActivityRouteData'
 
 vi.mock('@/lib/client/fitnessRoutes', () => ({
   getFitnessRouteData: vi.fn()
@@ -597,7 +598,7 @@ describe('FitnessStatusDetail analysis', () => {
     const zones = await screen.findByRole('region', {
       name: 'Heart rate zones'
     })
-    expect(within(zones).getByText('avg 150 · max 150')).toBeInTheDocument()
+    expect(within(zones).getByText('avg 150 · max 150 bpm')).toBeInTheDocument()
   })
 
   it('doubles a run cadence to steps per minute', async () => {
@@ -634,60 +635,47 @@ describe('FitnessStatusDetail analysis', () => {
   })
 
   it('says so when the route data cannot be loaded and retries when asked', async () => {
-    mockGetFitnessRouteData.mockRejectedValueOnce(new Error('boom'))
+    // The first load and its own quiet retry both fail.
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('boom'))
     renderDetail({
       status: buildStatus({
         fitness: { ...buildStatus().fitness, hasMapData: false }
       } as Partial<StatusNote>)
     })
 
-    const analysisSection = await screen.findByRole('region', {
-      name: 'Analysis'
-    })
-    const alert = await within(analysisSection).findByRole('alert')
-    expect(alert).toHaveTextContent(
-      "Couldn't load the charts for this activity"
+    const title = await screen.findByText(
+      "Couldn't load the route and charts for this activity",
+      {},
+      { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
     )
+    const alert = title.closest('[role="alert"]') as HTMLElement
     expect(alert).toHaveTextContent(
       'Could not load route and analysis data for this activity.'
     )
-    expect(within(analysisSection).queryByRole('status')).toBeNull()
     expect(
-      analysisSection.querySelectorAll('[data-slot="frame"]')
-    ).toHaveLength(2)
-    expect(
-      within(screen.getByRole('region', { name: 'Overview' })).queryByTestId(
-        'overview-placeholder-row'
-      )
+      screen.queryByRole('region', { name: 'Analysis' })
     ).not.toBeInTheDocument()
-    expect(
-      within(screen.getByRole('region', { name: 'Overview' })).getAllByTestId(
-        'overview-unavailable-row'
-      )
-    ).not.toHaveLength(0)
-    expect(
-      within(analysisSection).getByTestId('analysis-plot-skeleton')
-    ).toBeInTheDocument()
-    expect(
-      analysisSection.querySelector('.skeleton-static')
-    ).toBeInTheDocument()
 
     mockGetFitnessRouteData.mockResolvedValueOnce(routeData)
-    fireEvent.click(
-      within(analysisSection).getByRole('button', { name: 'Retry' })
-    )
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
 
-    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
     // The Retry button is gone; focus moves to the loading region, not <body>.
+    const analysisSection = screen.getByRole('region', { name: 'Analysis' })
     const loadingRegion = within(analysisSection).getByRole('status')
     expect(loadingRegion).toHaveTextContent('Loading activity analysis')
-    expect(document.activeElement).toBe(loadingRegion)
+    await waitFor(() => expect(document.activeElement).toBe(loadingRegion))
     expect(
       await within(analysisSection).findByText('4 graphs from the FIT file')
     ).toBeInTheDocument()
     expect(
       within(analysisSection).getByTestId('analysis-combined-plot')
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Couldn't load the route and charts for this activity")
+    ).not.toBeInTheDocument()
   })
 
   describe('training zones', () => {
