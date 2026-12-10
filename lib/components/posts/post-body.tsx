@@ -39,6 +39,7 @@ import { Poll } from './poll'
 import { QuoteCard } from './quote-card'
 import { RetryFitnessButton } from './retry-fitness-button'
 import { TranslateContent } from './translate-content'
+import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
 /**
  * What a post's `TranslationProvider` is given. Only signed-in viewers are
@@ -97,13 +98,14 @@ const useResolvedLinkPreviewEntry = (statusId: string) =>
 export const PostBody: FC<PostBodyProps> = ({
   host,
   currentTime,
-  status,
+  status: statusProp,
   currentActor,
   collapsible,
   postLineLimit,
   onShowAttachment = () => {},
   prioritizeMedia = false
 }) => {
+  const status = useStatusWithRefreshedBody(statusProp)
   const actualStatus = getActualStatus(status)
   // Hiding is the list's job (the row is skipped); covers are this body's.
   const { warning, mediaCover } = usePostModeration(actualStatus)

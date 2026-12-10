@@ -760,4 +760,39 @@ describe('withRefreshedStatusBody', () => {
       withRefreshedStatusBody(announce, createNoteStatus('status-1'))
     ).toBe(announce)
   })
+
+  it('ignores a refreshed copy older than the feed copy', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Edited after the re-read',
+      updatedAt: now + 2_000
+    })
+    const refreshed = createNoteStatus('status-1', {
+      text: 'Stale body',
+      updatedAt: now + 1_000
+    })
+
+    expect(withRefreshedStatusBody(current, refreshed)).toBe(current)
+  })
+
+  it('takes a refreshed copy with the same or a newer updatedAt', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Generating route map…',
+      updatedAt: now
+    })
+    const sameTime = createNoteStatus('status-1', {
+      text: 'Same time body',
+      updatedAt: now
+    })
+    const newer = createNoteStatus('status-1', {
+      text: 'Newer body',
+      updatedAt: now + 1_000
+    })
+
+    expect(withRefreshedStatusBody(current, sameTime)).toMatchObject({
+      text: 'Same time body'
+    })
+    expect(withRefreshedStatusBody(current, newer)).toMatchObject({
+      text: 'Newer body'
+    })
+  })
 })

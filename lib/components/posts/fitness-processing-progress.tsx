@@ -90,8 +90,9 @@ export const FitnessProcessingProgress: FC<Props> = ({
           if (next) {
             // The feeds hold their own copy of the status, so a refresh alone
             // leaves the card at "Generating route map…". Publish the finished
-            // body for them to take in place.
-            const refreshed = await getStatusForWeb(statusId).catch(() => null)
+            // body for them to take in place. A thrown fetch falls into the
+            // outer catch and keeps polling; a 404 returns null and stops.
+            const refreshed = await getStatusForWeb(statusId)
             if (refreshed) publishRefreshedStatus(refreshed)
           }
           if (!active) return

@@ -290,4 +290,86 @@ describe('FitnessProcessingProgress', () => {
     expect(mockGetState).toHaveBeenCalledTimes(1)
     expect(mockRefresh).not.toHaveBeenCalled()
   })
+
+  it('keeps polling when the terminal status fetch fails transiently', async () => {
+    const refreshed = makeStatus('status-1')
+    mockGetState.mockResolvedValue({
+      processingStatus: 'completed',
+      processingStuck: false,
+      hasMapData: true
+    })
+    mockGetStatusForWeb
+      .mockRejectedValueOnce(new ApiRequestError('Server error', 500))
+      .mockResolvedValueOnce(refreshed)
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    await waitFor(() => expect(mockGetStatusForWeb).toHaveBeenCalledTimes(1))
+    expect(mockRefresh).not.toHaveBeenCalled()
+    expect(getRefreshedStatus('status-1')).toBeNull()
+
+    // The next poll repeats the terminal check and the fetch.
+    await vi.advanceTimersByTimeAsync(3_000)
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+    expect(mockGetState).toHaveBeenCalledTimes(2)
+    expect(getRefreshedStatus('status-1')).toBe(refreshed)
+  })
+
+  it('does not schedule another poll when the tab hides mid-flight', async () => {
+    let hidden = false
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden
+    })
+    let resolvePoll: (value: {
+      processingStatus: 'processing'
+      processingStuck: boolean
+      hasMapData: boolean
+    }) => void = () => {}
+    mockGetState.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve
+        })
+    )
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+      />
+    )
+
+    // The first poll starts at 3s and stays in flight.
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+
+    hidden = true
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    await act(async () => {
+      resolvePoll({
+        processingStatus: 'processing',
+        processingStuck: false,
+        hasMapData: false
+      })
+    })
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+
+    hidden = false
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(mockGetState).toHaveBeenCalledTimes(2)
+  })
 })

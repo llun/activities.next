@@ -851,12 +851,14 @@ this server" }` instead of storing a post that would never be published. The
 - **`?format=activities_next`** — timeline endpoints,
   `GET /api/v1/trends/statuses`, `GET /api/v1/accounts/:id/statuses` and
   `GET /api/v1/statuses/:id` accept
-  this query flag to return the raw internal status JSON instead of the Mastodon
-  status shape (the web `/explore` Posts tab uses it to render the interactive
-  timeline post component). The single-status endpoint answers `{ status }`
-  with the same web-serialized status (sanitized HTML included) after the same
-  visibility checks as its Mastodon shape, so a feed can replace one card's
-  body in place; an unknown or absent format keeps the Mastodon entity. On the
+  this query flag to return the web client's own status shape — the internal
+  Status serialized for the web, sanitized HTML included — instead of the
+  Mastodon status shape (the web `/explore` Posts tab uses it to render the
+  interactive timeline post component). The single-status endpoint answers
+  `{ status }` after the same read checks as its Mastodon shape (404 when
+  missing or unreadable), so a feed can replace one card's body in place;
+  unlike the Mastodon shape it carries no `filtered` annotation. An unknown or
+  absent format keeps the Mastodon entity. On the
   account statuses endpoint the body is
   `{ statuses, nextMaxStatusId, repliesTabStatusIds, context }` with no `Link`
   header: a local account's profile page loads its older posts with it,

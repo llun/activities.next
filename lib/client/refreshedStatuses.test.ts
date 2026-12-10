@@ -88,4 +88,28 @@ describe('refreshedStatuses', () => {
 
     expect(result.current).toBeNull()
   })
+
+  it('caps the store at 64 entries, dropping the oldest insertion', () => {
+    for (let index = 0; index < 65; index += 1) {
+      publishRefreshedStatus(makeStatus(`status-${index}`))
+    }
+
+    expect(getRefreshedStatus('status-0')).toBeNull()
+    expect(getRefreshedStatus('status-1')).not.toBeNull()
+    expect(getRefreshedStatus('status-64')).not.toBeNull()
+  })
+
+  it('moves a re-published id to newest so the cap keeps it', () => {
+    for (let index = 0; index < 64; index += 1) {
+      publishRefreshedStatus(makeStatus(`status-${index}`))
+    }
+    publishRefreshedStatus(makeStatus('status-0', 'republished'))
+    publishRefreshedStatus(makeStatus('status-64'))
+
+    expect(getRefreshedStatus('status-0')).toMatchObject({
+      text: 'republished'
+    })
+    expect(getRefreshedStatus('status-1')).toBeNull()
+    expect(getRefreshedStatus('status-64')).not.toBeNull()
+  })
 })

@@ -4,7 +4,6 @@ import { Pin, Repeat2 } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
-import { useRefreshedStatus } from '@/lib/client/refreshedStatuses'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import type { Actor } from '@/lib/types/database'
@@ -36,10 +35,10 @@ import { PostHeader } from './post-header'
 import { ReactionRow } from './reaction-row'
 import { ReadOnlyStats } from './read-only-stats'
 import { StatusContextIndicator } from './status-context'
-import { withRefreshedStatusBody } from './statusArray'
 import { ThreadLineSegment } from './thread-line'
 import { TranslationProvider } from './translation-context'
 import { useReactionState } from './useReactionState'
+import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
 export interface PostProps {
   host?: string
@@ -172,22 +171,10 @@ export const Post: FC<PostProps> = (props) => {
     collapsible,
     postLineLimit
   } = props
-  const actualStatus = getActualStatus(status)
   // A finished background job (a fitness route map and caption) is published
   // for the feeds to take in place; the feed's own copy keeps the viewer's
   // interaction state, so only the body fields come from the refreshed copy.
-  const refreshedStatus = useRefreshedStatus(actualStatus.id)
-  const displayStatus: Status = refreshedStatus
-    ? status.type === StatusType.enum.Announce
-      ? {
-          ...status,
-          originalStatus: withRefreshedStatusBody(
-            status.originalStatus,
-            refreshedStatus
-          )
-        }
-      : withRefreshedStatusBody(status, refreshedStatus)
-    : status
+  const displayStatus = useStatusWithRefreshedBody(status)
   const displayActualStatus = getActualStatus(displayStatus)
   // Held here because the chips and the action-row trigger are two halves of
   // one control. An Announce wrapper carries no reactions of its own — they

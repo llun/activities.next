@@ -12,7 +12,17 @@ import type { Status } from '@/lib/types/domain/status'
 const refreshedStatuses = new Map<string, Status>()
 const listeners = new Map<string, Set<() => void>>()
 
+const MAX_REFRESHED_STATUSES = 64
+
 export const publishRefreshedStatus = (status: Status) => {
+  // Re-publishing an id moves it to newest, so the cap drops the least
+  // recently published body rather than one a feed is still showing.
+  refreshedStatuses.delete(status.id)
+  while (refreshedStatuses.size >= MAX_REFRESHED_STATUSES) {
+    const oldestKey = refreshedStatuses.keys().next().value
+    if (oldestKey === undefined) break
+    refreshedStatuses.delete(oldestKey)
+  }
   refreshedStatuses.set(status.id, status)
   const statusListeners = listeners.get(status.id)
   if (!statusListeners) return

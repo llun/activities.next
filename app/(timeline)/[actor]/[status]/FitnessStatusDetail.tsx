@@ -887,9 +887,9 @@ export const FitnessStatusDetail: FC<Props> = ({
       mapProvider={mapProvider}
       routeDataError={route.error}
       isRouteDataLoading={route.isLoading}
-      // The Analysis area announces this same route-data wait; one load is one
+      // The Analysis area announces the route-data wait; one load is one
       // announcement.
-      announceLoading={!isRouteAnalysisUnavailable}
+      announceLoading={false}
       interactive
       onOpenMap={() => {
         if (mapAttachmentIndex >= 0) {

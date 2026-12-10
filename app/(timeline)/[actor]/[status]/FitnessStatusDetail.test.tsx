@@ -317,6 +317,7 @@ describe('FitnessStatusDetail', () => {
     })
     const loadingRegion = within(analysisSection).getByRole('status')
     expect(loadingRegion).toBeInTheDocument()
+    expect(loadingRegion).toHaveTextContent('Loading activity analysis')
     expect(
       analysisSection.querySelectorAll('[data-slot="frame"]')
     ).toHaveLength(2)
@@ -510,6 +511,7 @@ describe('FitnessStatusDetail', () => {
     retry.focus()
     fireEvent.click(retry)
     const loading = await within(analysisSection).findByRole('status')
+    expect(loading).toHaveTextContent('Loading activity analysis')
     await waitFor(() => expect(document.activeElement).toBe(loading))
 
     await act(async () => rejectRetry(new Error('request failed again')))
@@ -535,7 +537,9 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    await within(analysisSection).findByRole('status')
+    expect(
+      await within(analysisSection).findByRole('status')
+    ).toHaveTextContent('Loading activity analysis')
 
     const elsewhere = document.createElement('button')
     document.body.appendChild(elsewhere)

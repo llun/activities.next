@@ -16,6 +16,7 @@ import {
   getFavourites,
   getStatusById,
   getStatusFavouritedBy,
+  getStatusForWeb,
   getStatusIfReadable,
   getStatusQuotes,
   getStatusThread,
@@ -1723,6 +1724,33 @@ describe('client statuses module', () => {
     it('lets a network failure propagate as TypeError', async () => {
       fetchMock.mockReject(new TypeError('Load failed'))
       await expect(getStatusIfReadable('s1')).rejects.toBeInstanceOf(TypeError)
+    })
+  })
+
+  describe('getStatusForWeb', () => {
+    it('returns the web status on 200 from the activities_next route', async () => {
+      fetchMock.mockResponse(JSON.stringify({ status: { id: 's1' } }), {
+        status: 200
+      })
+
+      expect(await getStatusForWeb('s1')).toEqual({ id: 's1' })
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        '/api/v1/statuses/s1?format=activities_next'
+      )
+    })
+
+    it('returns null on 404', async () => {
+      fetchMock.mockResponse('', { status: 404 })
+      expect(await getStatusForWeb('gone')).toBeNull()
+    })
+
+    it('throws ApiRequestError on 500', async () => {
+      fetchMock.mockResponse(JSON.stringify({ error: 'nope' }), { status: 500 })
+      await expect(getStatusForWeb('s1')).rejects.toMatchObject({
+        name: 'ApiRequestError',
+        status: 500,
+        message: 'nope'
+      })
     })
   })
 
