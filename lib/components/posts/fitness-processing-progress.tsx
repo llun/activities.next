@@ -10,13 +10,14 @@ import {
 } from '@/lib/client'
 import { publishRefreshedStatus } from '@/lib/client/refreshedStatuses'
 import { Progress } from '@/lib/components/ui/progress'
+import type { Status } from '@/lib/types/domain/status'
 
 type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
 interface Props {
   statusId: string
   initialProcessingStatus: ProcessingStatus
-  onSettled?: () => void
+  onSettled?: (refreshed: Status | null) => void
 }
 
 // A single fitness file is processed by one async job (parse + map render), so
@@ -114,18 +115,19 @@ export const FitnessProcessingProgress: FC<Props> = ({
           next.processingStatus === 'failed' ||
           next.processingStuck
         ) {
+          let refreshed: Status | null = null
           if (next) {
             // The feeds hold their own copy of the status, so a refresh alone
             // leaves the card at "Generating route map…". Publish the finished
             // body for them to take in place. A thrown fetch falls into the
             // outer catch and keeps polling; a 404 returns null and stops.
-            const refreshed = await getStatusForWeb(statusId)
+            refreshed = await getStatusForWeb(statusId)
             if (refreshed) publishRefreshedStatus(refreshed)
           }
           if (!active) return
           stop()
           router.refresh()
-          onSettledRef.current?.()
+          onSettledRef.current?.(refreshed)
           return
         }
 
@@ -136,7 +138,7 @@ export const FitnessProcessingProgress: FC<Props> = ({
         if (error instanceof ApiRequestError && error.status === 404) {
           if (!active) return
           stop()
-          onSettledRef.current?.()
+          onSettledRef.current?.(null)
           return
         }
       } finally {

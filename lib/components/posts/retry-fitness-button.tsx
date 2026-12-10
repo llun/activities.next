@@ -5,6 +5,8 @@ import { FC, useCallback, useState } from 'react'
 
 import { retryFitnessProcessing } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
+import type { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 
 import { FitnessProcessingProgress } from './fitness-processing-progress'
@@ -40,10 +42,24 @@ export const RetryFitnessButton: FC<Props> = ({
   const [retryQueued, setRetryQueued] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const handleSettled = useCallback(() => {
-    setRetryQueued(false)
-    setIsRetrying(false)
-  }, [])
+  const isMapVariant = variant.startsWith('map-')
+
+  const handleSettled = useCallback(
+    (refreshed: Status | null) => {
+      const fitness = refreshed
+        ? getOriginalStatus(refreshed).fitness
+        : undefined
+      // Keep the progress bar on success while the parent refreshes its data;
+      // resetting here would flash the stale failure notice and Retry button.
+      const succeeded =
+        fitness?.processingStatus === 'completed' &&
+        (!isMapVariant || !fitness.mapFailure)
+      if (succeeded) return
+      setRetryQueued(false)
+      setIsRetrying(false)
+    },
+    [isMapVariant]
+  )
 
   if (retryQueued) {
     // The retried job runs in the background; poll it here so the post resolves

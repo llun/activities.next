@@ -379,39 +379,57 @@ describe('FitnessProcessingProgress', () => {
       configurable: true,
       get: () => hidden
     })
-    const onSettled = vi.fn()
-    mockGetState.mockResolvedValue({
-      processingStatus: 'failed',
-      processingStuck: false,
-      hasMapData: false
-    })
-    mockGetStatusForWeb.mockResolvedValue(makeStatus('status-1'))
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    try {
+      const onSettled = vi.fn()
+      const refreshed = makeStatus('status-1')
+      mockGetState.mockResolvedValue({
+        processingStatus: 'failed',
+        processingStuck: false,
+        hasMapData: false
+      })
+      mockGetStatusForWeb.mockResolvedValue(refreshed)
 
-    render(
-      <FitnessProcessingProgress
-        statusId="status-1"
-        initialProcessingStatus="processing"
-        onSettled={onSettled}
-      />
-    )
+      render(
+        <FitnessProcessingProgress
+          statusId="status-1"
+          initialProcessingStatus="processing"
+          onSettled={onSettled}
+        />
+      )
 
-    await vi.advanceTimersByTimeAsync(3_000)
+      const visibilityListener = addSpy.mock.calls.find(
+        ([type]) => type === 'visibilitychange'
+      )?.[1]
+      expect(visibilityListener).toEqual(expect.any(Function))
 
-    expect(mockGetState).toHaveBeenCalledTimes(1)
-    expect(mockRefresh).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(3_000)
 
-    hidden = true
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    hidden = false
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
+      expect(mockGetState).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+      expect(removeSpy).toHaveBeenCalledWith(
+        'visibilitychange',
+        visibilityListener
+      )
 
-    expect(mockGetState).toHaveBeenCalledTimes(1)
-    expect(mockRefresh).toHaveBeenCalledTimes(1)
-    expect(onSettled).toHaveBeenCalledTimes(1)
+      hidden = true
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      hidden = false
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      expect(mockGetState).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledWith(refreshed)
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 
   it('detaches the visibility listener and calls onSettled once after a 404', async () => {
@@ -420,34 +438,51 @@ describe('FitnessProcessingProgress', () => {
       configurable: true,
       get: () => hidden
     })
-    const onSettled = vi.fn()
-    mockGetState.mockRejectedValue(new ApiRequestError('Not Found', 404))
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    try {
+      const onSettled = vi.fn()
+      mockGetState.mockRejectedValue(new ApiRequestError('Not Found', 404))
 
-    render(
-      <FitnessProcessingProgress
-        statusId="status-1"
-        initialProcessingStatus="processing"
-        onSettled={onSettled}
-      />
-    )
+      render(
+        <FitnessProcessingProgress
+          statusId="status-1"
+          initialProcessingStatus="processing"
+          onSettled={onSettled}
+        />
+      )
 
-    await vi.advanceTimersByTimeAsync(3_000)
+      const visibilityListener = addSpy.mock.calls.find(
+        ([type]) => type === 'visibilitychange'
+      )?.[1]
+      expect(visibilityListener).toEqual(expect.any(Function))
 
-    expect(mockGetState).toHaveBeenCalledTimes(1)
-    expect(mockRefresh).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(3_000)
 
-    hidden = true
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    hidden = false
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
+      expect(mockGetState).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).not.toHaveBeenCalled()
+      expect(removeSpy).toHaveBeenCalledWith(
+        'visibilitychange',
+        visibilityListener
+      )
 
-    expect(mockGetState).toHaveBeenCalledTimes(1)
-    expect(mockRefresh).not.toHaveBeenCalled()
-    expect(onSettled).toHaveBeenCalledTimes(1)
+      hidden = true
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      hidden = false
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      expect(mockGetState).toHaveBeenCalledTimes(1)
+      expect(mockRefresh).not.toHaveBeenCalled()
+      expect(onSettled).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledWith(null)
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 
   it('calls onSettled once when the status has no fitness file', async () => {
@@ -466,6 +501,31 @@ describe('FitnessProcessingProgress', () => {
 
     expect(mockRefresh).toHaveBeenCalledTimes(1)
     expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(null)
+  })
+
+  it('calls onSettled with null when getStatusForWeb returns null on a terminal poll', async () => {
+    const onSettled = vi.fn()
+    mockGetState.mockResolvedValue({
+      processingStatus: 'completed',
+      processingStuck: false,
+      hasMapData: true
+    })
+    mockGetStatusForWeb.mockResolvedValue(null)
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(null)
   })
 
   it('does not call onSettled when unmounted before settling', async () => {

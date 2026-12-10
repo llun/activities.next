@@ -6,6 +6,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { retryFitnessProcessing } from '@/lib/client'
 import { createDeferred } from '@/lib/testing/deferred'
+import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
+import type { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
 
 import { RetryFitnessButton } from './retry-fitness-button'
 
@@ -13,7 +15,7 @@ vi.mock('@/lib/client', () => ({
   retryFitnessProcessing: vi.fn()
 }))
 
-let latestOnSettled: (() => void) | undefined
+let latestOnSettled: ((refreshed: Status | null) => void) | undefined
 
 vi.mock('./fitness-processing-progress', () => ({
   FitnessProcessingProgress: ({
@@ -23,7 +25,7 @@ vi.mock('./fitness-processing-progress', () => ({
   }: {
     statusId: string
     initialProcessingStatus: string
-    onSettled?: () => void
+    onSettled?: (refreshed: Status | null) => void
   }) => {
     latestOnSettled = onSettled
     return (
@@ -37,6 +39,46 @@ vi.mock('./fitness-processing-progress', () => ({
 }))
 
 const statusId = 'https://activities.local/users/llun/statuses/run-1'
+
+const makeSettledStatus = (
+  fitness?: Partial<StatusFitnessFile>
+): StatusNote => ({
+  id: statusId,
+  url: 'https://activities.local/@llun/run-1',
+  actorId: 'https://activities.local/users/llun',
+  actor: null,
+  type: StatusType.enum.Note,
+  text: 'Morning run',
+  summary: null,
+  to: [],
+  cc: [],
+  edits: [],
+  reply: '',
+  replies: [],
+  actorAnnounceStatusId: null,
+  isActorLiked: false,
+  isActorBookmarked: false,
+  isLocalActor: true,
+  totalLikes: 0,
+  totalShares: 0,
+  attachments: [],
+  tags: [],
+  createdAt: 1_000,
+  updatedAt: 1_000,
+  ...(fitness
+    ? {
+        fitness: {
+          id: 'fit-1',
+          fileName: 'run.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024,
+          url: '/api/v1/fitness-files/fit-1',
+          ...fitness
+        }
+      }
+    : {})
+})
 
 describe('RetryFitnessButton', () => {
   beforeEach(() => {
@@ -181,25 +223,92 @@ describe('RetryFitnessButton', () => {
     expect(onParentClick).not.toHaveBeenCalled()
   })
 
-  it('restores the failure notice and enabled Retry button when progress settles', async () => {
-    ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
-    render(<RetryFitnessButton statusId={statusId} />)
+  it.each([
+    {
+      label: 'null',
+      variant: 'failed' as const,
+      refreshed: null,
+      expectedText: /Processing failed/
+    },
+    {
+      label: 'failed',
+      variant: 'failed' as const,
+      refreshed: makeSettledStatus({ processingStatus: 'failed' }),
+      expectedText: /Processing failed/
+    },
+    {
+      label: 'stuck',
+      variant: 'stuck' as const,
+      refreshed: makeSettledStatus({
+        processingStatus: 'processing',
+        processingStuck: true
+      }),
+      expectedText: /taking longer than expected/
+    },
+    {
+      label: 'mapFailure',
+      variant: 'map-missing' as const,
+      refreshed: makeSettledStatus({
+        processingStatus: 'completed',
+        mapFailure: 'missing'
+      }),
+      expectedText: /route map image could not be generated/
+    }
+  ])(
+    'restores the failure notice and enabled Retry button when progress settles with $label',
+    async ({ variant, refreshed, expectedText }) => {
+      ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
+      render(<RetryFitnessButton statusId={statusId} variant={variant} />)
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      })
 
-    expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Retry' })
-    ).not.toBeInTheDocument()
+      expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Retry' })
+      ).not.toBeInTheDocument()
 
-    act(() => {
-      latestOnSettled?.()
-    })
+      act(() => {
+        latestOnSettled?.(refreshed)
+      })
 
-    expect(screen.queryByTestId('fitness-progress')).not.toBeInTheDocument()
-    expect(screen.getByText(/Processing failed/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
-  })
+      expect(screen.queryByTestId('fitness-progress')).not.toBeInTheDocument()
+      expect(screen.getByText(expectedText)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    }
+  )
+
+  it.each([
+    ['failed', makeSettledStatus({ processingStatus: 'completed' })],
+    ['stuck', makeSettledStatus({ processingStatus: 'completed' })],
+    [
+      'failed',
+      makeSettledStatus({
+        processingStatus: 'completed',
+        mapFailure: 'missing'
+      })
+    ],
+    ['map-missing', makeSettledStatus({ processingStatus: 'completed' })],
+    ['map-stale', makeSettledStatus({ processingStatus: 'completed' })]
+  ] as const)(
+    'keeps the progress bar when %s settles as completed',
+    async (variant, refreshed) => {
+      ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
+      render(<RetryFitnessButton statusId={statusId} variant={variant} />)
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      })
+
+      act(() => {
+        latestOnSettled?.(refreshed)
+      })
+
+      expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Retry' })
+      ).not.toBeInTheDocument()
+    }
+  )
 })
