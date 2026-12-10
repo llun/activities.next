@@ -20,6 +20,7 @@ export const FONT_STACK =
  * Dates and counts, as the web sets every `<time>` and tabular figure in
  * `font-mono` (docs/architecture.md, Radii). The app's `--font-mono` stack,
  * plus Courier New before the generic `monospace` for Outlook's Word engine.
+ * Outlook forces Arial on table cells, so set it on a span inside the cell.
  */
 export const MONO_STACK =
   "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono','Courier New',monospace"

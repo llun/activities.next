@@ -409,11 +409,12 @@ export const statCard = (options: {
     // The timestamp is monospace, as the web sets every date: formatStartTime
     // renders "28 Sept 2026, 23:59" (the widest month), 19 characters at
     // 0.6em, about 137px at 12px, so 144px fits it with ~7px slack while long
-    // titles keep their room at 600px.
+    // titles keep their room at 600px. The span repeats the face because
+    // renderEmail's Outlook rule forces Arial on every td but not on a span.
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>` +
     `<td style="font-family:${FONT_STACK};font-size:15px;font-weight:600;color:${TEXT};word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(title)}</td>` +
     (timestamp
-      ? `<td align="right" width="144" style="width:144px;font-family:${MONO_STACK};font-size:12px;color:${TEXT_MUTED};">${escapeHtml(timestamp)}</td>`
+      ? `<td align="right" width="144" style="width:144px;font-family:${MONO_STACK};font-size:12px;color:${TEXT_MUTED};"><span style="font-family:${MONO_STACK};">${escapeHtml(timestamp)}</span></td>`
       : '') +
     `</tr></table>`
 

@@ -10,7 +10,12 @@ import {
   quote,
   statCard
 } from './blocks'
-import { INSET_BACKGROUND, MONOGRAM_PALETTE, QUOTE_LINK } from './theme'
+import {
+  INSET_BACKGROUND,
+  MONOGRAM_PALETTE,
+  MONO_STACK,
+  QUOTE_LINK
+} from './theme'
 
 const XSS = '"><script>alert(1)</script>'
 
@@ -162,8 +167,8 @@ describe('button', () => {
     expect(html).toContain(
       'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;mso-padding-alt:9px 20px 7px;'
     )
-    // 1px top edge + 9 + the 20px line + 7 + the 3px bottom edge: the web's
-    // 40px control height, with the label centred in it.
+    // 1px top edge + 9 + the 20px line + 7 + the 3px bottom edge: 40px, the
+    // web's touch control height, with the label centred in it.
     expect(html).toContain('padding:9px 20px 7px;mso-padding-alt:0;')
     expect(html).toContain('font-size:14px;font-weight:500;line-height:20px;')
   })
@@ -449,7 +454,9 @@ describe('statCard', () => {
       footnote: 'Imported from activity file · morning-run.fit'
     })
     expect(html).toContain('>Morning run</td>')
-    expect(html).toContain('font-size:12px;color:#6e6e6e;">Today, 07:12</td>')
+    expect(html).toContain(
+      `font-size:12px;color:#6e6e6e;"><span style="font-family:${MONO_STACK};">Today, 07:12</span></td>`
+    )
     // Square, as the web panel.
     expect(html).toContain('border-radius:0;padding:16px;')
     expect(html).toContain('>Distance</div>')

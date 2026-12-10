@@ -1930,8 +1930,9 @@ legacy shape left to copy.
 - **Emails follow the web's design guide, written in email-safe CSS.** Corners
   follow the app's `--radius` and `--radius-ctl` (see **Radii** under Surfaces),
   and the button's darker keycap edge is a border, never an inset `box-shadow`,
-  which Outlook and Gmail drop. A person named in a headline or a quote is a
-  `{ name, href }` run linked to their profile in the surrounding text colour:
+  which Outlook and Gmail drop. A person named in a headline (a `{ name, href }`
+  run) or a quote (`profileUrl`) links to their profile in the surrounding text
+  colour:
   Apple Mail turns an unlinked name that looks like a web address
   (`someone.bsky.social`) into its own blue underlined link.
 - **Escaping lives in the block builders, not the templates.** A builder takes
