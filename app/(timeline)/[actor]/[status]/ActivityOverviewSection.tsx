@@ -15,8 +15,9 @@ export interface OverviewRow {
   /** Null hides the row: the file has nothing for it. */
   value: string | null
   /**
-   * Whether to keep a row with no value: a placeholder while route data is
-   * pending, and the row's label with a dash when route data failed.
+   * Whether to keep a row with no value as a placeholder while route data is
+   * pending. Once it has failed the row is dropped like any other empty row,
+   * since the route-failure alert above Overview says why.
    */
   reserveWhenLoading?: boolean
 }
@@ -29,13 +30,13 @@ export interface OverviewGroup {
   rows: OverviewRow[]
 }
 
-/** What the rows with no value yet keep: a loading bar, or a dash when route data failed. */
-export type OverviewReserve = 'loading' | 'failed'
+/** What the rows with no value yet keep: a loading bar. */
+export type OverviewReserve = 'loading'
 
 /**
  * The groups with their empty rows dropped, and groups left empty dropped.
  * `keepReserved` keeps the empty rows that reserve a placeholder while route
- * data loads or when route data failed to load.
+ * data loads.
  */
 export const getVisibleOverviewGroups = (
   groups: OverviewGroup[],
@@ -81,34 +82,16 @@ const OverviewGroupFrame: FC<{
               <dd className="font-semibold whitespace-nowrap">{row.value}</dd>
             </div>
           ) : reserve && row.reserveWhenLoading ? (
-            reserve === 'failed' ? (
-              <div
-                key={row.label}
-                data-testid="overview-unavailable-row"
-                data-metric={row.label}
-                // leading-5: the same 34px as the placeholder row it replaces
-                className="flex justify-between gap-2 px-3 py-[7px] leading-5 tabular-nums"
-              >
-                <dt className="min-w-0 font-mono text-xs tracking-wide text-muted-foreground uppercase">
-                  {row.label}
-                </dt>
-                <dd className="font-semibold whitespace-nowrap text-muted-foreground">
-                  <span aria-hidden="true">—</span>
-                  <span className="sr-only">Not available</span>
-                </dd>
-              </div>
-            ) : (
-              <div
-                key={row.label}
-                aria-hidden="true"
-                data-testid="overview-placeholder-row"
-                data-metric={row.label}
-                className="flex items-center justify-between gap-2 px-3 py-[7px]"
-              >
-                <SkeletonBar className="h-5 w-20" />
-                <SkeletonBar className="h-5 w-14" />
-              </div>
-            )
+            <div
+              key={row.label}
+              aria-hidden="true"
+              data-testid="overview-placeholder-row"
+              data-metric={row.label}
+              className="flex items-center justify-between gap-2 px-3 py-[7px]"
+            >
+              <SkeletonBar className="h-5 w-20" />
+              <SkeletonBar className="h-5 w-14" />
+            </div>
           ) : null
         )}
       </dl>
@@ -122,7 +105,7 @@ export interface ActivityOverviewSectionProps {
   /** The route map, or null when the activity has no route. */
   map: ReactNode | null
   groups: OverviewGroup[]
-  /** Keeps the rows that reserve a place while route data loads or failed; undefined reserves nothing. */
+  /** Keeps the rows that reserve a place while route data loads; undefined reserves nothing. */
   reserve?: OverviewReserve
 }
 

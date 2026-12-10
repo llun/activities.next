@@ -8,9 +8,12 @@ import {
   type FitnessRouteDataResponse,
   getFitnessRouteData
 } from '@/lib/client/fitnessRoutes'
+import { ApiRequestError } from '@/lib/client/http'
 
 import {
   ROUTE_DATA_ERROR_MESSAGE,
+  ROUTE_DATA_SILENT_RETRY_MS,
+  ROUTE_DATA_UNAVAILABLE_MESSAGE,
   useActivityRouteData
 } from './useActivityRouteData'
 
@@ -30,8 +33,10 @@ describe('useActivityRouteData', () => {
     mockGetFitnessRouteData.mockReset()
   })
 
-  it('re-fetches the current file when retry is called after a failure', async () => {
-    mockGetFitnessRouteData.mockRejectedValueOnce(new Error('network error'))
+  it('tries a failed load once more on its own, then reports the failure', async () => {
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockRejectedValueOnce(new Error('network error'))
 
     const { result } = renderHook(() => useActivityRouteData('fit-1'))
 
@@ -39,12 +44,22 @@ describe('useActivityRouteData', () => {
     expect(result.current.error).toBeNull()
     expect(result.current.data).toBeNull()
 
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false)
-    })
+    await waitFor(() =>
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+    )
+    // The first failure says nothing: the page still shows it loading.
+    expect(result.current.isLoading).toBe(true)
+    expect(result.current.error).toBeNull()
+
+    await waitFor(
+      () => {
+        expect(result.current.isLoading).toBe(false)
+      },
+      { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
+    )
     expect(result.current.error).toBe(ROUTE_DATA_ERROR_MESSAGE)
     expect(result.current.data).toBeNull()
-    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
     expect(mockGetFitnessRouteData).toHaveBeenLastCalledWith('fit-1')
 
     let resolveRetry!: (value: FitnessRouteDataResponse) => void
@@ -62,7 +77,7 @@ describe('useActivityRouteData', () => {
     expect(result.current.isLoading).toBe(true)
     expect(result.current.error).toBeNull()
     expect(result.current.data).toBeNull()
-    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
     expect(mockGetFitnessRouteData).toHaveBeenLastCalledWith('fit-1')
 
     const payload = sampleRouteData(1800)
@@ -73,6 +88,177 @@ describe('useActivityRouteData', () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.error).toBeNull()
     expect(result.current.data).toEqual(payload)
+  })
+
+  it('quietly recovers when the second try lands', async () => {
+    const payload = sampleRouteData(600)
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(payload)
+
+    const { result } = renderHook(() => useActivityRouteData('fit-1'))
+
+    await waitFor(() => expect(result.current.data).toEqual(payload), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(result.current.error).toBeNull()
+  })
+
+  it("answers a reader's Retry at once, without a quiet second try", async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result } = renderHook(() => useActivityRouteData('fit-1'))
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+
+    act(() => {
+      result.current.retry()
+    })
+    await waitFor(() =>
+      expect(result.current.error).toBe(ROUTE_DATA_ERROR_MESSAGE)
+    )
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not retry an answer that would come back the same', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(
+      new ApiRequestError('Not found', 404)
+    )
+    const { result } = renderHook(() => useActivityRouteData('fit-1'))
+
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.error).toBe(ROUTE_DATA_UNAVAILABLE_MESSAGE)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([503, 429, 408])(
+    'retries a %i quietly, since another try could answer',
+    async (status) => {
+      const payload = sampleRouteData(300)
+      mockGetFitnessRouteData
+        .mockRejectedValueOnce(new ApiRequestError('busy', status))
+        .mockResolvedValueOnce(payload)
+      const { result } = renderHook(() => useActivityRouteData('fit-1'))
+
+      await waitFor(() => expect(result.current.data).toEqual(payload), {
+        timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+      })
+      expect(result.current.error).toBeNull()
+    }
+  )
+
+  it('treats a recording as an ordinary load again after its Retry was left before it landed', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+
+    // Retry on A stays pending; the reader moves to B and straight back.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    act(() => {
+      result.current.retry()
+    })
+    rerender({ fileId: 'fit-b' })
+    expect(result.current.afterRetry).toBe(false)
+
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('blip'))
+      .mockResolvedValueOnce(sampleRouteData(90))
+    rerender({ fileId: 'fit-a' })
+    expect(result.current.afterRetry).toBe(false)
+    await waitFor(() => expect(result.current.data).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    expect(result.current.afterRetry).toBe(false)
+  })
+
+  it('does not mark a later visit after a Retry that failed', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    act(() => {
+      result.current.retry()
+    })
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.afterRetry).toBe(true)
+
+    // B never lands; the reader comes straight back to A.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    rerender({ fileId: 'fit-b' })
+    rerender({ fileId: 'fit-a' })
+    expect(result.current.afterRetry).toBe(false)
+  })
+
+  it('stops the quiet retry when the page moves on during the wait', async () => {
+    vi.useFakeTimers()
+    try {
+      mockGetFitnessRouteData.mockRejectedValueOnce(new Error('network error'))
+      const { unmount } = renderHook(() => useActivityRouteData('fit-1'))
+      await act(async () => {})
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+
+      unmount()
+      await act(async () => {
+        vi.advanceTimersByTime(ROUTE_DATA_SILENT_RETRY_MS * 2)
+      })
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('marks only the load a Retry started, and not a later visit to that recording', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(result.current.afterRetry).toBe(false)
+
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockResolvedValue(sampleRouteData(60))
+    act(() => {
+      result.current.retry()
+    })
+    expect(result.current.afterRetry).toBe(true)
+    await waitFor(() => expect(result.current.data).not.toBeNull())
+    expect(result.current.afterRetry).toBe(true)
+
+    rerender({ fileId: 'fit-b' })
+    expect(result.current.afterRetry).toBe(false)
+    await waitFor(() => expect(result.current.data).not.toBeNull())
+    expect(result.current.afterRetry).toBe(false)
+
+    // Back on the retried recording: an ordinary load again, with its quiet
+    // retry.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('blip'))
+      .mockResolvedValueOnce(sampleRouteData(90))
+    rerender({ fileId: 'fit-a' })
+    await waitFor(() => expect(result.current.data).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(result.current.error).toBeNull()
+    expect(result.current.afterRetry).toBe(false)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
   })
 
   it('drops a late response from an earlier file, and retries the current file', async () => {
@@ -187,7 +373,9 @@ describe('useActivityRouteData', () => {
     })
 
     it('still reuses the page data after a Retry on another recording', async () => {
-      mockGetFitnessRouteData.mockRejectedValueOnce(new Error('boom'))
+      mockGetFitnessRouteData
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockRejectedValueOnce(new Error('boom'))
       const payloadB = sampleRouteData(900)
       mockGetFitnessRouteData.mockResolvedValueOnce(payloadB)
       const { result, rerender } = renderHook(
@@ -196,16 +384,18 @@ describe('useActivityRouteData', () => {
       )
 
       rerender({ fileId: 'fit-b' })
-      await waitFor(() => expect(result.current.error).not.toBeNull())
+      await waitFor(() => expect(result.current.error).not.toBeNull(), {
+        timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+      })
       act(() => {
         result.current.retry()
       })
       await waitFor(() => expect(result.current.data).toBe(payloadB))
-      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
 
       rerender({ fileId: 'fit-a' })
       await waitFor(() => expect(result.current.data).toBe(seeded))
-      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
     })
 
     it('ignores page data for a different recording', async () => {

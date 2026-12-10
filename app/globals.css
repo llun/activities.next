@@ -744,14 +744,18 @@ html:has([data-gallery-wide]) {
     }
   }
 
-  .skeleton-static .skeleton::after {
-    display: none;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .skeleton::after {
       display: none;
     }
+  }
+
+  /* A section heading or alert that takes focus only to hand over the
+     reading position (the activity page after a route Retry) draws no ring:
+     it is not a control. */
+  [data-slot='section'] :is(h2, h3, h4)[tabindex='-1']:focus,
+  [data-slot='alert'][tabindex='-1']:focus {
+    outline: none;
   }
 
   /* Opening a post (PendingProfileNavigation.tsx): the page stays as it is,

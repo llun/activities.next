@@ -26,6 +26,7 @@ import {
 import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
+import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/utils/routeMapAttachmentName'
 
 import { BlurhashCanvas } from './BlurhashCanvas'
 import { MediaStripEdges } from './MediaStripEdges'
@@ -129,6 +130,16 @@ const MEDIA_ITEM_INSET_CLASS =
   'pl-[var(--post-media-bleed-left,4.25rem)] pr-[var(--post-media-bleed-right,1rem)]'
 const MEDIA_STRIP_SNAP_INSET_CLASS =
   'scroll-pl-[var(--post-media-bleed-left,4.25rem)]'
+
+/**
+ * The text shown under a picture: its alt text, except a generated route
+ * map's own alt text, which only says "map" under a map. Alt text the owner
+ * wrote for the map still shows.
+ */
+const getCaption = (attachment: Attachment) => {
+  const caption = attachment.name?.trim()
+  return caption === ROUTE_MAP_ATTACHMENT_NAME ? undefined : caption
+}
 
 interface CaptionProps {
   identity: string
@@ -563,7 +574,7 @@ export const Attachments: FC<Props> = ({
         Math.round(SINGLE_MAX_HEIGHT * ratio)
       )
     )
-    const caption = attachment.name?.trim()
+    const caption = getCaption(attachment)
     const isAnimation = isAnimationAttachment(attachment)
     return (
       <>
@@ -656,7 +667,7 @@ export const Attachments: FC<Props> = ({
               style={stripStyle}
             >
               {items.map(({ attachment, width }, index) => {
-                const caption = attachment.name?.trim()
+                const caption = getCaption(attachment)
                 const cornerClass = getStripItemCornerClass(index, items.length)
                 const isAnimation = isAnimationAttachment(attachment)
                 return (

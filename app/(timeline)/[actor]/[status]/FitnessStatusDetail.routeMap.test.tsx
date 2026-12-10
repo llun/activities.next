@@ -18,6 +18,7 @@ import {
   routeData,
   routeDataWithHiddenSegments
 } from './FitnessStatusDetail.testUtils'
+import { ROUTE_DATA_SILENT_RETRY_MS } from './useActivityRouteData'
 
 vi.mock('@/lib/client/fitnessRoutes', () => ({
   getFitnessRouteData: vi.fn()
@@ -355,7 +356,10 @@ describe('FitnessStatusDetail', () => {
 
     expect(
       await screen.findByText(
-        'Could not load route and analysis data for this activity.'
+        "Couldn't load the route and charts for this activity",
+        {},
+        // It retries once on its own first.
+        { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
       )
     ).toBeInTheDocument()
   })

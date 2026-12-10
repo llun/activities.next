@@ -13,7 +13,16 @@ import {
   Zap
 } from 'lucide-react'
 import Link from 'next/link'
-import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  FC,
+  RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
 import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
@@ -87,7 +96,11 @@ import {
   createScrubStore,
   useScrubPosition
 } from './scrubStore'
-import { useActivityRouteData } from './useActivityRouteData'
+import {
+  ROUTE_DATA_UNAVAILABLE_MESSAGE,
+  ROUTE_FAILURE_TITLE,
+  useActivityRouteData
+} from './useActivityRouteData'
 import { useAddRecording } from './useAddRecording'
 import { useFitnessGearAssignment } from './useFitnessGearAssignment'
 import { useMakePrimaryRecording } from './useMakePrimaryRecording'
@@ -157,45 +170,45 @@ const ScrubbedAnalysisChart: FC<
     onHighlightElapsedSeconds={scrubStore.set}
   />
 )
-// A reserved placeholder that stays on screen, faded and still, when route data failed.
-const FAILED_PLACEHOLDER_CLASS =
-  'skeleton-static pointer-events-none select-none opacity-40'
 const MAP_ASPECT_CLASS = 'aspect-video @min-[820px]:aspect-[4/3]'
 const EMPTY_TILES: ActivityTile[] = []
+
+/** Whether focus was dropped (it fell to <body>) rather than moved on. */
+const isFocusDropped = () =>
+  !document.activeElement || document.activeElement === document.body
 
 const ActivityAnalysisLoadingState: FC<{
   series: Array<{ key: string; label: string; widthClass: string }>
   hasLikelyLaps: boolean
   hasMap: boolean
-  failure?: {
-    message: string
-    onRetry: () => void
-    announce: boolean
-  }
-}> = ({ series, hasLikelyLaps, hasMap, failure }) => {
+  /**
+   * After the route-failure alert's Retry: that button is gone, so focus
+   * waits here, on the region that says the analysis is loading.
+   */
+  takeFocus?: boolean
+  /**
+   * Set, as the region goes, to whether it still held focus, so what replaces
+   * it takes focus only from the region and never from a reader who clicked
+   * somewhere else while it loaded.
+   */
+  heldFocusRef?: RefObject<boolean>
+}> = ({ series, hasLikelyLaps, hasMap, takeFocus, heldFocusRef }) => {
   const rootRef = useRef<HTMLDivElement>(null)
-  const overlayRef = useRef<HTMLDivElement>(null)
-  const retryInFlight = useRef(false)
-  const failed = Boolean(failure)
-  // Retry unmounts its own button, so focus would fall to <body>; park it on
-  // the loading region that replaces the failure note, and on the new Retry
-  // button if the retried load fails again. `failed` (not `failure`, a fresh
-  // object each render) keeps this from re-running on unrelated renders.
+  // Read once: only the mount follows the Retry that unmounted the alert.
+  const [focusOnMount] = useState(takeFocus)
   useEffect(() => {
-    if (!retryInFlight.current) return
-    if (failed) {
-      retryInFlight.current = false
-      // Only when focus is still on the loading region (or fell to <body>
-      // with it: browsers run focus fixup when a focused node loses its
-      // tabindex or is replaced), not when the reader moved to another control.
-      const active = document.activeElement
-      if (active === document.body || rootRef.current?.contains(active)) {
-        overlayRef.current?.querySelector('button')?.focus()
+    if (focusOnMount && isFocusDropped()) rootRef.current?.focus()
+  }, [focusOnMount])
+  // A layout cleanup runs before React removes the node, while focus is
+  // still where it was.
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    return () => {
+      if (heldFocusRef) {
+        heldFocusRef.current = Boolean(root?.contains(document.activeElement))
       }
-    } else {
-      rootRef.current?.focus()
     }
-  }, [failed])
+  }, [heldFocusRef])
   const skeletonTree = (
     <>
       <div data-testid="analysis-controls-skeleton">
@@ -270,43 +283,57 @@ const ActivityAnalysisLoadingState: FC<{
     </>
   )
 
-  // One tree for both states: the failure note is laid over the same
-  // placeholder nodes, so nothing is remounted or moved when a load fails.
   return (
     <div
       ref={rootRef}
-      role={failure ? undefined : 'status'}
-      tabIndex={failure ? undefined : -1}
+      role="status"
+      tabIndex={-1}
       className="relative outline-none"
     >
-      {failure ? null : (
-        <span className="sr-only">Loading activity analysis</span>
-      )}
-      <div
-        aria-hidden={failure ? true : undefined}
-        className={cn('space-y-3', failure && FAILED_PLACEHOLDER_CLASS)}
-      >
-        {skeletonTree}
-      </div>
-      {failure ? (
-        <div
-          ref={overlayRef}
-          className="absolute inset-0 flex items-center justify-center p-4"
-        >
-          <Alert
-            tone="warning"
-            title="Couldn't load the charts for this activity"
-            onRetry={() => {
-              retryInFlight.current = true
-              failure.onRetry()
-            }}
-            live={failure.announce}
-            className="max-w-md"
-          >
-            {failure.message}
-          </Alert>
-        </div>
-      ) : null}
+      <span className="sr-only">Loading activity analysis</span>
+      <div className="space-y-3">{skeletonTree}</div>
+    </div>
+  )
+}
+
+/**
+ * The one place a route-data failure shows, at the top of the sections: the
+ * map keeps its image and the sections that need the route are left out, so
+ * nothing else says it again. It appears after the page has loaded (the load
+ * runs in the browser, and has already been retried once on its own), so it
+ * announces itself. After a Retry that fails again, focus goes to the new
+ * Retry.
+ */
+const RouteFailureAlert: FC<{
+  message: string
+  /** Left out when another try would get the same answer. */
+  onRetry?: () => void
+  takeFocus: boolean
+  heldFocusRef: RefObject<boolean>
+}> = ({ message, onRetry, takeFocus, heldFocusRef }) => {
+  const rootRef = useRef<HTMLDivElement>(null)
+  // Read once: a failed Retry mounts a new alert.
+  const [focusOnMount] = useState(takeFocus)
+  useEffect(() => {
+    if (!focusOnMount || !heldFocusRef.current || !isFocusDropped()) return
+    heldFocusRef.current = false
+    // Its Retry, or the alert itself when it has none.
+    const retry = rootRef.current?.querySelector<HTMLElement>('button')
+    const alert = rootRef.current?.querySelector<HTMLElement>(
+      '[data-slot="alert"]'
+    )
+    if (retry) {
+      retry.focus()
+    } else if (alert) {
+      alert.tabIndex = -1
+      alert.focus()
+    }
+  }, [focusOnMount, heldFocusRef])
+  return (
+    <div ref={rootRef}>
+      <Alert tone="warning" title={ROUTE_FAILURE_TITLE} onRetry={onRetry}>
+        {message}
+      </Alert>
     </div>
   )
 }
@@ -406,7 +433,31 @@ export const FitnessStatusDetail: FC<Props> = ({
     isOwner && statusPath
       ? getCompareRecordingsHref(statusPath, fitnessFiles, fitness?.id)
       : null
-  const isRouteAnalysisUnavailable = route.isLoading || Boolean(route.error)
+  // While route data loads, the sections that need it hold placeholders. If
+  // it fails they are left out, and one alert at the top says so.
+  const isRouteLoading = route.isLoading
+  // After the route-failure alert's Retry, focus follows it: to the loading
+  // region, then to the next Retry if it fails again. Only for that Retry's
+  // own load, never one the reader did not start.
+  const routeRetried = route.afterRetry
+  // A Retry that lands takes away the loading region that held focus. When
+  // focus fell to the page body with it, it goes to the first section the
+  // route filled in (Analysis, else Overview), so a keyboard or screen reader
+  // user is told the charts arrived and carries on from there.
+  const retriedData = route.afterRetry ? route.data : null
+  const loadingHeldFocusRef = useRef(false)
+  useEffect(() => {
+    if (!retriedData || !loadingHeldFocusRef.current || !isFocusDropped()) {
+      return
+    }
+    loadingHeldFocusRef.current = false
+    const section =
+      document.getElementById('analysis') ?? document.getElementById('overview')
+    const heading = section?.querySelector<HTMLElement>('h2, h3')
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus()
+  }, [retriedData])
 
   const [graphDisplayMode, setGraphDisplayMode] =
     useState<GraphDisplayMode>('combined')
@@ -1052,26 +1103,32 @@ export const FitnessStatusDetail: FC<Props> = ({
             />
           ) : null}
 
+          {route.error ? (
+            <RouteFailureAlert
+              message={route.error}
+              onRetry={
+                route.error === ROUTE_DATA_UNAVAILABLE_MESSAGE
+                  ? undefined
+                  : route.retry
+              }
+              takeFocus={routeRetried}
+              heldFocusRef={loadingHeldFocusRef}
+            />
+          ) : null}
+
           <ActivityOverviewSection
             meta={overviewMeta}
             map={map}
             groups={overviewGroups}
-            reserve={
-              route.error ? 'failed' : route.isLoading ? 'loading' : undefined
-            }
+            reserve={isRouteLoading ? 'loading' : undefined}
           />
 
-          {isRouteAnalysisUnavailable ||
-          (analysis && availableSeries.length > 0) ? (
+          {isRouteLoading || (analysis && availableSeries.length > 0) ? (
             <Section
               id="analysis"
               title="Analysis"
               icon={Activity}
-              meta={
-                !isRouteAnalysisUnavailable && analysis
-                  ? analysisMeta
-                  : undefined
-              }
+              meta={!isRouteLoading && analysis ? analysisMeta : undefined}
               actions={
                 compareHref ? (
                   <Button variant="ghost" size="sm" asChild>
@@ -1083,20 +1140,13 @@ export const FitnessStatusDetail: FC<Props> = ({
                 ) : undefined
               }
             >
-              {isRouteAnalysisUnavailable ? (
+              {isRouteLoading ? (
                 <ActivityAnalysisLoadingState
                   series={expectedAnalysisSeries}
                   hasLikelyLaps={likelyHasLaps}
                   hasMap={shouldRenderMap}
-                  failure={
-                    route.error
-                      ? {
-                          message: route.error,
-                          onRetry: route.retry,
-                          announce: !map
-                        }
-                      : undefined
-                  }
+                  takeFocus={routeRetried}
+                  heldFocusRef={loadingHeldFocusRef}
                 />
               ) : analysis ? (
                 <>
@@ -1135,7 +1185,7 @@ export const FitnessStatusDetail: FC<Props> = ({
             </Section>
           ) : null}
 
-          {isRouteAnalysisUnavailable ? (
+          {isRouteLoading ? (
             <>
               {hasSummaryPower && durationSeconds >= 5 ? (
                 <Section
@@ -1143,8 +1193,6 @@ export const FitnessStatusDetail: FC<Props> = ({
                   title="Best efforts"
                   icon={Trophy}
                   meta="power"
-                  aria-hidden={route.error ? true : undefined}
-                  className={route.error ? FAILED_PLACEHOLDER_CLASS : undefined}
                 >
                   <Frame className="p-3">
                     <SkeletonBar className="h-12 w-full rounded-md" />
@@ -1153,12 +1201,8 @@ export const FitnessStatusDetail: FC<Props> = ({
               ) : null}
               {expectedDistributionCount > 0 ? (
                 <div
-                  aria-hidden={route.error ? 'true' : undefined}
                   data-testid="analysis-distribution-skeleton"
-                  className={cn(
-                    distributionGridClass(expectedDistributionCount),
-                    route.error && FAILED_PLACEHOLDER_CLASS
-                  )}
+                  className={distributionGridClass(expectedDistributionCount)}
                 >
                   {Array.from(
                     { length: expectedDistributionCount },

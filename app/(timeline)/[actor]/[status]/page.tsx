@@ -712,6 +712,9 @@ const Page: FC<Props> = async ({ params }) => {
       <>
         <MobileCompactHeader title="Activity" />
         <div
+          // Widens `PublicShell`'s column for a logged-out visitor
+          // (`PUBLIC_COLUMN_WIDTH_CLASS`).
+          data-activity-page=""
           className={cn(
             // Signed-in viewers render inside the `(timeline)` layout, whose
             // content wrapper has no top padding, so the card sits with a top

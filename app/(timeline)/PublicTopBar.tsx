@@ -5,7 +5,10 @@ import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
+import { cn } from '@/lib/utils'
 import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
+
+import { PUBLIC_COLUMN_WIDTH_CLASS } from './publicColumn'
 
 // Public top bar shown to logged-out visitors in place of the app nav sidebar:
 // a slim sticky bar with the brand logo and Sign in / Create account links to
@@ -28,10 +31,15 @@ export const PublicTopBar = async () => {
       data-public-top-bar=""
       className="sticky top-0 z-30 border-b bg-surface-chrome backdrop-blur"
     >
-      {/* Full width below `md` to stay aligned with PublicShell's content
-          column, which drops the same 680px cap while mobile feeds span the
-          viewport. From `md` up both keep the narrow reading width. */}
-      <div className="mx-auto flex h-16 w-full max-w-[680px] items-center gap-3 px-4 max-md:max-w-none">
+      {/* The same width as PublicShell's content column (full width below
+          `md`, then the reading width), so the logo and the CTAs line up with
+          the page under them. */}
+      <div
+        className={cn(
+          'mx-auto flex h-16 w-full items-center gap-3 px-4',
+          PUBLIC_COLUMN_WIDTH_CLASS
+        )}
+      >
         <Logo size="md" src={logoSrc} />
         <div className="ml-auto flex items-center gap-2">
           <Button asChild variant="outline" size="sm">

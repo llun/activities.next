@@ -2,7 +2,10 @@ import Image from 'next/image'
 import Link from 'next/link'
 
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import { cn } from '@/lib/utils'
 import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
+
+import { PUBLIC_COLUMN_WIDTH_CLASS } from './publicColumn'
 
 // Public footer shown to logged-out visitors, matching the web-public design:
 // a single bordered card with the brand line, the visited domain's terms of
@@ -16,8 +19,10 @@ export const PublicFooter = async () => {
   // `next dev` it stays root-relative so it loads from the browser's origin.
   const logoSrc = getBrandAssetSrc('/logo-nav.png')
   return (
-    // Matches PublicShell/PublicTopBar: full width below `md`, narrow from `md`.
-    <footer className="mx-auto w-full max-w-[680px] px-4 py-8 max-md:max-w-none">
+    // Matches PublicShell/PublicTopBar's column width.
+    <footer
+      className={cn('mx-auto w-full px-4 py-8', PUBLIC_COLUMN_WIDTH_CLASS)}
+    >
       <div className="rounded-xl border bg-background/70 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <div className="flex items-center gap-2 text-muted-foreground">

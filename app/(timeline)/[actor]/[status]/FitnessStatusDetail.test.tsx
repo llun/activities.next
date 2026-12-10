@@ -31,7 +31,17 @@ import {
   renderDetail,
   resetFitnessStatusDetailMocks
 } from './FitnessStatusDetail.testUtils'
-import { ROUTE_DATA_ERROR_MESSAGE } from './useActivityRouteData'
+import {
+  ROUTE_DATA_SILENT_RETRY_MS,
+  ROUTE_FAILURE_TITLE
+} from './useActivityRouteData'
+
+/** The load retries once on its own before it says it failed. */
+const FAILURE_WAIT = { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
+const findRouteFailure = async (wait: { timeout?: number } = FAILURE_WAIT) =>
+  (await screen.findByText(ROUTE_FAILURE_TITLE, {}, wait)).closest(
+    '[role="alert"]'
+  ) as HTMLElement
 
 vi.mock('@/lib/client/fitnessRoutes', () => ({
   getFitnessRouteData: vi.fn()
@@ -386,7 +396,7 @@ describe('FitnessStatusDetail', () => {
     )
   })
 
-  it('keeps reserved layout static with em-dash overview rows and a retry overlay when route data fails', async () => {
+  it('says a route-data failure once, above the sections it leaves out', async () => {
     mockGetFitnessRouteData.mockRejectedValue(new Error('request failed'))
     renderDetail({
       status: buildStatus({
@@ -413,114 +423,45 @@ describe('FitnessStatusDetail', () => {
       } as unknown as Partial<StatusNote>)
     })
 
-    const analysisSection = await screen.findByRole('region', {
-      name: 'Analysis'
-    })
-    await within(analysisSection).findByRole('button', { name: 'Retry' })
+    const alert = await findRouteFailure()
+    expect(alert).toHaveTextContent('Try again in a moment.')
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeVisible()
+    // It retried once quietly first.
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    // The one live alert: the map keeps its image and says nothing.
+    expect(screen.getAllByRole('alert')).toEqual([alert])
 
     const overview = screen.getByRole('region', { name: 'Overview' })
-    const rideGroup = within(overview).getByTestId('overview-group-ride')
-    expect(within(rideGroup).getByText('Elapsed time')).toBeInTheDocument()
-    expect(within(rideGroup).getByText('Avg speed')).toBeInTheDocument()
+    // Above Overview.
+    expect(
+      alert.compareDocumentPosition(overview) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    // Overview keeps what the post's stored figures give, and drops the rows
+    // that need the route, with no placeholders or dashes.
     expect(within(overview).getByText('215 / 580 W')).toBeInTheDocument()
     expect(within(overview).getByText('387 kJ')).toBeInTheDocument()
     expect(within(overview).getByText('148 / 172 bpm')).toBeInTheDocument()
     expect(
       within(overview).queryByTestId('overview-placeholder-row')
     ).not.toBeInTheDocument()
+    expect(within(overview).queryByText('—')).not.toBeInTheDocument()
 
-    const unavailableRows = within(overview).getAllByTestId(
-      'overview-unavailable-row'
-    )
+    // The sections that need the route are left out, not faded.
     expect(
-      unavailableRows.map((row) => row.getAttribute('data-metric'))
-    ).toEqual([
-      'Max speed',
-      'Calories',
-      'Laps',
-      'Weighted',
-      'Variability',
-      'L / R balance',
-      'Time in Z3–Z4',
-      'Decoupling',
-      'Avg cadence',
-      'Time at 0 W'
-    ])
-    for (const row of unavailableRows) {
-      expect(row.querySelector('dd')).toHaveTextContent('—')
-      expect(row.querySelector('dd')).toHaveTextContent('Not available')
-    }
-
-    const mapAlert = within(overview).getByRole('alert')
-    expect(mapAlert).toHaveTextContent(ROUTE_DATA_ERROR_MESSAGE)
-    expect(mapAlert).toHaveClass('left-3', 'right-14', 'top-3')
-    expect(mapAlert).not.toHaveClass('inset-x-3')
-
-    // The map's banner is the one live alert; the analysis failure overlay is
-    // silent when a map is present so a screen reader hears the failure once.
-    expect(screen.getAllByRole('alert')).toEqual([mapAlert])
-    expect(within(analysisSection).queryByRole('status')).toBeNull()
-    expect(
-      within(analysisSection).getByText(
-        "Couldn't load the charts for this activity"
-      )
-    ).toBeInTheDocument()
-    expect(
-      within(analysisSection).getByText(ROUTE_DATA_ERROR_MESSAGE)
-    ).toBeInTheDocument()
-    expect(
-      within(analysisSection).getByRole('button', { name: 'Retry' })
-    ).toBeInTheDocument()
-
-    // Reserved frames and placeholders stay mounted with static shimmer so the
-    // page keeps its height.
-    expect(
-      analysisSection.querySelectorAll('[data-slot="frame"]')
-    ).toHaveLength(2)
-    expect(
-      within(analysisSection).getByTestId('analysis-controls-skeleton')
-    ).toBeInTheDocument()
-    expect(
-      within(analysisSection).getByTestId('analysis-laps-skeleton')
-    ).toBeInTheDocument()
-    expect(
-      within(analysisSection).getByTestId('analysis-plot-skeleton')
-    ).toBeInTheDocument()
-    expect(
-      analysisSection.querySelector('.skeleton-static')
-    ).toBeInTheDocument()
-
-    // The faded skeleton is hidden from assistive tech; only the Alert is read.
-    expect(
-      within(analysisSection)
-        .getByTestId('analysis-plot-skeleton')
-        .closest('[aria-hidden="true"]')
-    ).toHaveClass('skeleton-static')
-    expect(
-      screen.queryByRole('region', { name: 'Best efforts' })
+      screen.queryByRole('region', { name: 'Analysis' })
     ).not.toBeInTheDocument()
-    const bestEffortsSection = document.getElementById(
-      'best-efforts'
-    ) as HTMLElement
-    expect(bestEffortsSection).toHaveAttribute('aria-hidden', 'true')
-    expect(bestEffortsSection).toHaveClass('skeleton-static')
-    const distributionSkeleton = screen.getByTestId(
-      'analysis-distribution-skeleton'
-    )
-    expect(distributionSkeleton).toHaveClass('skeleton-static')
-    expect(distributionSkeleton).toHaveAttribute('aria-hidden', 'true')
+    expect(document.getElementById('best-efforts')).toBeNull()
+    expect(
+      screen.queryByTestId('analysis-distribution-skeleton')
+    ).not.toBeInTheDocument()
   })
 
-  it('keeps keyboard focus on Retry when a retried route-data load fails again', async () => {
+  it('moves focus through a Retry that fails again', async () => {
     mockGetFitnessRouteData.mockRejectedValue(new Error('request failed'))
     renderDetail()
 
-    const analysisSection = await screen.findByRole('region', {
-      name: 'Analysis'
-    })
-    const retry = await within(analysisSection).findByRole('button', {
-      name: 'Retry'
-    })
+    const alert = await findRouteFailure()
+    const retry = within(alert).getByRole('button', { name: 'Retry' })
     // The first failure is nobody's retry, so it must not take focus.
     expect(document.activeElement).not.toBe(retry)
 
@@ -531,25 +472,28 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    const loading = await within(analysisSection).findByRole('status')
+    const analysisSection = await screen.findByRole('region', {
+      name: 'Analysis'
+    })
+    const loading = within(analysisSection).getByRole('status')
     expect(loading).toHaveTextContent('Loading activity analysis')
     await waitFor(() => expect(document.activeElement).toBe(loading))
 
+    // A Retry the reader asked for is not retried quietly again.
     await act(async () => rejectRetry(new Error('request failed again')))
-    const retryAgain = await within(analysisSection).findByRole('button', {
-      name: 'Retry'
-    })
-    await waitFor(() => expect(document.activeElement).toBe(retryAgain))
+    const alertAgain = await findRouteFailure({})
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(alertAgain).getByRole('button', { name: 'Retry' })
+      )
+    )
   })
 
   it('leaves focus where the reader moved it while a retried load was pending', async () => {
     mockGetFitnessRouteData.mockRejectedValue(new Error('request failed'))
     renderDetail()
 
-    const analysisSection = await screen.findByRole('region', {
-      name: 'Analysis'
-    })
-    const retry = await within(analysisSection).findByRole('button', {
+    const retry = within(await findRouteFailure()).getByRole('button', {
       name: 'Retry'
     })
     let rejectRetry: (error: Error) => void = () => {}
@@ -559,7 +503,9 @@ describe('FitnessStatusDetail', () => {
     retry.focus()
     fireEvent.click(retry)
     expect(
-      await within(analysisSection).findByRole('status')
+      within(await screen.findByRole('region', { name: 'Analysis' })).getByRole(
+        'status'
+      )
     ).toHaveTextContent('Loading activity analysis')
 
     const elsewhere = document.createElement('button')
@@ -567,11 +513,19 @@ describe('FitnessStatusDetail', () => {
     try {
       elsewhere.focus()
       await act(async () => rejectRetry(new Error('request failed again')))
-      await within(analysisSection).findByRole('button', { name: 'Retry' })
+      await findRouteFailure({})
       expect(document.activeElement).toBe(elsewhere)
     } finally {
       elsewhere.remove()
     }
+  })
+
+  it('stays quiet when the route data loads on its own retry', async () => {
+    mockGetFitnessRouteData.mockRejectedValueOnce(new Error('blip'))
+    renderDetail()
+
+    await screen.findByRole('region', { name: 'Best efforts' }, FAILURE_WAIT)
+    expect(screen.queryByText(ROUTE_FAILURE_TITLE)).not.toBeInTheDocument()
   })
 
   it('leaves no placeholder or em-dash overview rows once route data loads', async () => {
@@ -598,26 +552,6 @@ describe('FitnessStatusDetail', () => {
     expect(
       within(overview).queryAllByTestId('overview-placeholder-row')
     ).toHaveLength(0)
-    expect(
-      within(overview).queryAllByTestId('overview-unavailable-row')
-    ).toHaveLength(0)
-  })
-
-  it('announces a route-data failure once when the activity has no map', async () => {
-    mockGetFitnessRouteData.mockRejectedValue(new Error('request failed'))
-    renderDetail()
-
-    const analysisSection = await screen.findByRole('region', {
-      name: 'Analysis'
-    })
-    const alerts = await screen.findAllByRole('alert')
-    expect(alerts).toHaveLength(1)
-    expect(analysisSection).toContainElement(alerts[0])
-    expect(alerts[0]).toHaveTextContent(
-      "Couldn't load the charts for this activity"
-    )
-    expect(alerts[0]).toHaveTextContent(ROUTE_DATA_ERROR_MESSAGE)
-    expect(within(analysisSection).queryByRole('status')).toBeNull()
   })
 
   it.each([
