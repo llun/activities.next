@@ -17,7 +17,7 @@ const loadFitnessStatusDetail = () =>
 // so on a client-side open it is there by the time the page commits, and a
 // preloaded component renders without suspending (see `createPreloadable`).
 // The fallback (the title block and the map) only shows when an open came
-// through a link that did not preload.
+// through a link that did not preload, or whose preload had not finished.
 //
 // The `import()` stays inline in the `dynamic()` call (not the shared
 // `loadFitnessStatusDetail`): only then does Next's compiler record the chunk

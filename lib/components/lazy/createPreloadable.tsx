@@ -20,8 +20,11 @@ import { ComponentType, createElement, useState } from 'react'
  * `preload()` is safe to call repeatedly: an in-flight or successful load is
  * shared, and only a failed one is retried by the next call.
  *
- * Pass the result of a module-scope `dynamic(load, {...})` call; `dynamic`
- * must keep its inline options object literal where Next's compiler sees it.
+ * Pass the result of a module-scope `dynamic(...)` call; `dynamic` must keep
+ * its inline options object literal where Next's compiler sees it. A split
+ * that is rendered on the server also writes its `import()` inline in that
+ * call rather than passing `load`: only then does the compiler record the
+ * chunk, so the server-rendered page preloads it before hydration.
  * Never call `preload()` at module top level: start it from an event handler or
  * an effect so it cannot change what hydration renders.
  */

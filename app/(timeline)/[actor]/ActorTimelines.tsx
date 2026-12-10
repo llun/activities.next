@@ -76,12 +76,18 @@ const loadProfileGalleryTab = () =>
 const galleryFallback = (
   <SectionSkeleton sections={[3]} headings={false} descriptions={false} />
 )
-const DynamicActorMediaGallery = dynamic(loadActorMediaGallery, {
-  loading: () => galleryFallback
-})
-const DynamicProfileGalleryTab = dynamic(loadProfileGalleryTab, {
-  loading: () => galleryFallback
-})
+// The `import()`s stay inline in `dynamic()` (not the loaders above) so the
+// server-rendered page records and preloads the chunks; see `createPreloadable`.
+const DynamicActorMediaGallery = dynamic(
+  () =>
+    import('./ActorMediaGallery').then((module) => module.ActorMediaGallery),
+  { loading: () => galleryFallback }
+)
+const DynamicProfileGalleryTab = dynamic(
+  () =>
+    import('./ProfileGalleryTab').then((module) => module.ProfileGalleryTab),
+  { loading: () => galleryFallback }
+)
 
 // Only a merged profile has the network menu, so its dropdown stays out of
 // every other profile's first load. SSR stays on, so the server's row is
