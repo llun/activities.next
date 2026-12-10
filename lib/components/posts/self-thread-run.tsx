@@ -22,7 +22,7 @@ import { Actions } from './actions/actions'
 import { PostMenuExtraItem } from './actions/post-menu'
 import { getActorDisplayName } from './actor'
 import {
-  CombinedPartLabelButton,
+  CombinedPartLabelLink,
   CombinedPartRailColumn,
   InsetReply,
   OPENED_ROW_TINT,
@@ -345,7 +345,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
                   {[authorName, label, compactTime].filter(Boolean).join(' · ')}
                 </span>
               ) : (
-                <CombinedPartLabelButton
+                <CombinedPartLabelLink
                   status={displayStatus}
                   label={label}
                   compactTime={compactTime}

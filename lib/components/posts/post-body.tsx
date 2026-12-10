@@ -280,7 +280,10 @@ export const PostBody: FC<PostBodyProps> = ({
                 className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-2 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 View activity
-                <ChevronRight aria-hidden="true" className="size-3.5" />
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 text-primary"
+                />
               </StatusDetailLink>
             ) : null}
             <span

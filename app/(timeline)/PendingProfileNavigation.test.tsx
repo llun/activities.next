@@ -213,8 +213,9 @@ describe('pending status navigation', () => {
     expect(
       screen.getByRole('progressbar', { name: 'Opening post' })
     ).toBeInTheDocument()
-    // A progress bar, never a skeleton over the page being read.
-    expect(screen.queryByRole('status')).toBeNull()
+    // Announced once; a progress bar, never a skeleton over the page.
+    expect(screen.getByRole('status')).toHaveTextContent('Opening post')
+    expect(screen.queryByTestId('pending-profile-overlay')).toBeNull()
   })
 
   it('never shows the progress bar when the pathname changes within the delay', () => {

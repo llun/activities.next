@@ -190,7 +190,7 @@ export const CombinedPartRailColumn: FC<CombinedPartRailColumnProps> = ({
   </div>
 )
 
-export interface CombinedPartLabelButtonProps {
+export interface CombinedPartLabelLinkProps {
   status: Status
   /** "i of n"; left out (the time alone) when the numbering is unknown. */
   label?: string
@@ -199,7 +199,7 @@ export interface CombinedPartLabelButtonProps {
   onOpenStatus: (status: Status) => void
 }
 
-export const CombinedPartLabelButton: FC<CombinedPartLabelButtonProps> = ({
+export const CombinedPartLabelLink: FC<CombinedPartLabelLinkProps> = ({
   status,
   label,
   compactTime,
@@ -328,6 +328,7 @@ export const InsetReply: FC<InsetReplyProps> = ({
     >
       <div
         role="group"
+        data-open-row=""
         aria-label={`Reply by ${name}`}
         className="mt-2 flex min-h-0 min-w-0 gap-2 rounded-lg border bg-card p-2.5"
       >
@@ -525,7 +526,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 gap-3">
+    <div data-open-row="" className="flex min-h-0 min-w-0 gap-3">
       <CombinedPartRailColumn
         actualStatus={actualStatus}
         isFirst={isFirst}
@@ -554,7 +555,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                 nearest positioned ancestor, which for the first
                 post is its action row; here it is this one. */}
             <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
-              <CombinedPartLabelButton
+              <CombinedPartLabelLink
                 status={displayStatus}
                 label={label}
                 compactTime={compactTime}

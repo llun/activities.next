@@ -252,8 +252,9 @@ const PROGRESS_BAR_CLASS = {
   // safe area.
   'signed-in':
     'top-[env(safe-area-inset-top,0px)] right-0 left-0 z-35 md:left-[calc(72px+env(safe-area-inset-left,0px))] xl:left-[calc(280px+env(safe-area-inset-left,0px))]',
-  // On the bottom border of `PublicShell`'s sticky top bar.
-  public: 'inset-x-0 top-16 z-20'
+  // Just under `PublicShell`'s sticky top bar (h-16 plus its bottom border),
+  // like the profile overlay.
+  public: 'inset-x-0 top-[calc(4rem+1px)] z-20'
 } as const
 
 interface PendingProfileOverlayProps {
@@ -293,15 +294,21 @@ export const PendingProfileOverlay: FC<PendingProfileOverlayProps> = ({
 
   if (pendingStatus) {
     return (
-      <div
-        data-testid="pending-status-progress"
-        role="progressbar"
-        aria-label="Opening post"
-        className={cn(
-          'pending-progress pointer-events-none fixed h-0.5',
-          PROGRESS_BAR_CLASS[variant]
-        )}
-      />
+      <>
+        <div
+          data-testid="pending-status-progress"
+          role="progressbar"
+          aria-label="Opening post"
+          className={cn(
+            'pending-progress pointer-events-none fixed h-0.5',
+            PROGRESS_BAR_CLASS[variant]
+          )}
+        />
+        {/* A progress bar is not announced; say it once, politely. */}
+        <span role="status" className="sr-only">
+          Opening post
+        </span>
+      </>
     )
   }
 
