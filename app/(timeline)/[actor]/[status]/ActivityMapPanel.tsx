@@ -42,6 +42,7 @@ import {
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Media } from '@/lib/components/posts/media'
 import { Alert } from '@/lib/components/surface/Alert'
+import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 import {
@@ -835,6 +836,10 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             <AppleMapsChip className="bottom-3 left-3" />
           ) : null}
         </>
+      ) : interactive && isRouteDataLoading ? (
+        // No stored image to show while the route loads (its snapshot failed
+        // or was never made): the frame itself shows it is on its way.
+        <SkeletonBar className="h-full w-full rounded-none" />
       ) : (
         <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
           Map preview unavailable

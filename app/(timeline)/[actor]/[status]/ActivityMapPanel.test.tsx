@@ -484,6 +484,22 @@ describe('ActivityMapPanel', () => {
       await waitFor(() => expect(cover()).toBeNull())
     })
 
+    it('shows a skeleton frame, not "Map preview unavailable", when there is no image while the route loads', () => {
+      const { container } = render(
+        <ActivityMapPanel
+          routeSamples={[]}
+          routeSegments={[]}
+          isRouteDataLoading
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+
+      expect(
+        container.querySelector('[data-slot="skeleton-bar"]')
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Map preview unavailable')).toBeNull()
+    })
+
     it('shows no visible loading mark or Play key while the route loads', () => {
       render(
         <ActivityMapPanel
