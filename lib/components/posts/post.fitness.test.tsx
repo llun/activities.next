@@ -281,7 +281,7 @@ describe('Post', () => {
         />
       )
       expect(
-        screen.queryByText('Your activity is ready.')
+        screen.queryByText(/Your activity is ready/)
       ).not.toBeInTheDocument()
 
       rerender(
@@ -297,10 +297,9 @@ describe('Post', () => {
         />
       )
 
-      expect(screen.getByText('Your activity is ready.')).toHaveAttribute(
-        'role',
-        'status'
-      )
+      expect(
+        screen.getByText(`Your activity is ready: ${fitnessBase.fileName}`)
+      ).toHaveAttribute('role', 'status')
     })
   })
 

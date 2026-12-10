@@ -314,7 +314,7 @@ const formatKm = (meters: number) => {
 }
 
 /**
- * A completed fitness activity's own page: the post (with its photos, figures
+ * A fitness post's own page: the post (with its photos, figures
  * and replies), then the route and figures, the analysis charts, best efforts,
  * the zone and power charts, and the laps and climbs. Every section below the
  * post reads the recording's route data and is left out when the file has
@@ -379,10 +379,21 @@ export const FitnessStatusDetail: FC<Props> = ({
   // and fetches nothing. It fills in place once a refresh brings the finished
   // status.
   const isReady = isActivityReady(status)
-  // A page that opened before the file was ready says so when it fills in:
-  // the panel that held focus or the stage line is gone by then. The region is
-  // mounted from the start, so the change is announced.
-  const [openedBeforeReady] = useState(!isReady)
+  // A page that opened before the file was ready says how the wait ended: the
+  // panel that held focus and its stage line are gone by then. The region is
+  // mounted from the start, so the change is announced. A page that opened on
+  // a failure already shows it, and its Retry speaks for itself.
+  const [openedWhile] = useState<'ready' | 'waiting' | 'failed'>(() =>
+    isReady
+      ? 'ready'
+      : fitness?.processingStatus === 'failed' || fitness?.processingStuck
+        ? 'failed'
+        : 'waiting'
+  )
+  const waitEndedInFailure =
+    openedWhile === 'waiting' &&
+    (fitness?.processingStatus === 'failed' ||
+      Boolean(fitness?.processingStuck))
   const route = useActivityRouteData(
     isReady ? fitness?.id : undefined,
     initialRouteData
@@ -978,13 +989,17 @@ export const FitnessStatusDetail: FC<Props> = ({
 
   return (
     <div>
-      {openedBeforeReady ? (
+      {openedWhile !== 'ready' ? (
         <p role="status" className="sr-only">
           {isReady
             ? isOwner
               ? 'Your activity is ready.'
               : 'This activity is ready.'
-            : ''}
+            : waitEndedInFailure
+              ? isOwner
+                ? "Couldn't process your activity file."
+                : "This activity couldn't be processed."
+              : ''}
         </p>
       ) : null}
       {/* The post is flush in the page card, directly under its header, like

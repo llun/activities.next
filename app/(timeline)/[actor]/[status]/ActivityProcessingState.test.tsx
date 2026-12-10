@@ -243,18 +243,24 @@ describe('ActivityProcessingState', () => {
     )
   })
 
-  it('gives everyone else a quiet note, with no Retry and no alert', () => {
-    render(
-      <ActivityProcessingState
-        status={makeStatus({ processingStatus: 'failed' })}
-        isOwner={false}
-      />
-    )
+  it.each([
+    ['failed', { processingStatus: 'failed' as const }],
+    [
+      'stuck',
+      { processingStatus: 'processing' as const, processingStuck: true }
+    ]
+  ])(
+    'gives everyone else a quiet note for a %s file, with no Retry and no alert',
+    (_name, fitness) => {
+      render(
+        <ActivityProcessingState status={makeStatus(fitness)} isOwner={false} />
+      )
 
-    expect(
-      screen.getByText("Activity details aren't available")
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    expect(document.querySelector('[data-slot="alert"]')).toBeNull()
-  })
+      expect(
+        screen.getByText("Activity details aren't available")
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      expect(document.querySelector('[data-slot="alert"]')).toBeNull()
+    }
+  )
 })

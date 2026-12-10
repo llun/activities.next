@@ -309,7 +309,10 @@ export const PostBody: FC<PostBodyProps> = ({
 
           {ownerWaitedForFile ? (
             <p role="status" className="sr-only">
-              {isFitnessCompleted ? 'Your activity is ready.' : ''}
+              {/* Named: a feed can hold several of the owner's imports. */}
+              {isFitnessCompleted
+                ? `Your activity is ready: ${fitnessFile.fileName}`
+                : ''}
             </p>
           ) : null}
 

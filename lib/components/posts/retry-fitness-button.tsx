@@ -216,15 +216,15 @@ const RetryFitnessButtonState: FC<
   const copy = FITNESS_RETRY_COPY[variant]
 
   if (retryQueued) {
-    // A map-only retry re-renders the map, so it starts at `processing`.
+    // A map-only retry re-renders the map, so it starts at `processing`. The
+    // progress line brings its own top margin, so `className` (the notice's
+    // spacing) is not added on top of it.
     return (
-      <div className={className}>
-        <FitnessProcessingProgress
-          statusId={statusId}
-          initialProcessingStatus={isMapVariant ? 'processing' : 'pending'}
-          onSettled={onSettled}
-        />
-      </div>
+      <FitnessProcessingProgress
+        statusId={statusId}
+        initialProcessingStatus={isMapVariant ? 'processing' : 'pending'}
+        onSettled={onSettled}
+      />
     )
   }
 

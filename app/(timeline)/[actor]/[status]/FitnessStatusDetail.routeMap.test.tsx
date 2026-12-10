@@ -435,6 +435,32 @@ describe('FitnessStatusDetail', () => {
       ).toBeInTheDocument()
     })
 
+    it('says when the file it was waiting on fails, but not for a page that opened on the failure', async () => {
+      const failed = () =>
+        buildStatus({
+          fitness: {
+            ...buildStatus().fitness,
+            processingStatus: 'failed' as const
+          }
+        } as Partial<StatusNote>)
+      const { rerenderDetail, unmount } = renderDetail({
+        status: processingStatus()
+      })
+      await act(async () => {})
+
+      rerenderDetail({ status: failed() })
+
+      expect(
+        screen.getByText("Couldn't process your activity file.")
+      ).toHaveAttribute('role', 'status')
+
+      unmount()
+      renderDetail({ status: failed() })
+      expect(
+        screen.queryByText("Couldn't process your activity file.")
+      ).not.toBeInTheDocument()
+    })
+
     it('offers the owner a Retry for a failed file', () => {
       renderDetail({
         status: buildStatus({
