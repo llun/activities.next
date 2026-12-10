@@ -670,20 +670,6 @@ const Page: FC<Props> = async ({ params }) => {
       Boolean(currentActor) &&
       statusForLayout.isLocalActor !== false &&
       currentActor?.id === statusForLayout.actorId
-    const personalRecordDurations = isOwner
-      ? await getPersonalRecordDurations(database, {
-          actorId: statusForLayout.actorId,
-          fitnessFileIds: fitnessFiles.map((file) => file.id)
-        }).catch((error) => {
-          logger.warn({
-            message: 'Failed to read the activity personal records',
-            statusId: statusForLayout.id,
-            err: toLoggableError(error)
-          })
-          return undefined
-        })
-      : undefined
-
     // The map and charts arrive with the page when the first recording's route
     // data is cached; otherwise the page fetches it in the browser as before.
     // The recording shown first is the one `useStatusFitnessFiles` picks.
@@ -693,13 +679,28 @@ const Page: FC<Props> = async ({ params }) => {
         sortedFitnessFiles.find((file) => file.isPrimary) ??
         sortedFitnessFiles[0]
       )?.id ?? statusForLayout.fitness?.id
-    const initialRouteData = firstFitnessFileId
-      ? await loadInitialRouteData(database, {
-          fitnessFileId: firstFitnessFileId,
-          statusId: statusForLayout.id,
-          viewerAccountId: currentActor?.account?.id
-        })
-      : null
+    const [personalRecordDurations, initialRouteData] = await Promise.all([
+      isOwner
+        ? getPersonalRecordDurations(database, {
+            actorId: statusForLayout.actorId,
+            fitnessFileIds: fitnessFiles.map((file) => file.id)
+          }).catch((error) => {
+            logger.warn({
+              message: 'Failed to read the activity personal records',
+              statusId: statusForLayout.id,
+              err: toLoggableError(error)
+            })
+            return undefined
+          })
+        : undefined,
+      firstFitnessFileId
+        ? loadInitialRouteData(database, {
+            fitnessFileId: firstFitnessFileId,
+            statusId: statusForLayout.id,
+            viewerAccountId: currentActor?.account?.id
+          })
+        : null
+    ])
 
     return (
       <>

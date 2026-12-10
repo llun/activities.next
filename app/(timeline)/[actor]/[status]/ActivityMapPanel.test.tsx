@@ -469,6 +469,42 @@ describe('ActivityMapPanel', () => {
       expect(cover()).toBeNull()
     })
 
+    it('does not bring the image back over another recording’s map', async () => {
+      const { map, MapConstructor } = setupGlMock()
+      // The first map never reaches idle before the reader switches.
+      map.once.mockImplementation((event: string, listener: () => void) => {
+        if (event === 'load') listener()
+      })
+      const { rerender } = render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      expect(cover()).toBeInTheDocument()
+
+      // Another recording: its route is loading, then arrives.
+      rerender(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={[]}
+          isRouteDataLoading
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      rerender(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute.slice(1)}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(2))
+      expect(cover()).toBeNull()
+    })
+
     it('keeps the route image over the Apple map until it is drawn', async () => {
       render(
         <ActivityMapPanel

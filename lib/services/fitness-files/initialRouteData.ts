@@ -11,12 +11,13 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 /**
  * Above this many bytes of JSON the page leaves the route data to the
- * browser's own fetch. The served payload is capped at
- * `MAX_ROUTE_SAMPLE_POINTS` samples, so a normal activity stays well under it
- * (about 0.5 MB for 1,500 samples with power and heart rate, about 60 KB
- * gzipped); the cap only guards against an unusual file.
+ * browser's own fetch. The route samples are capped at
+ * `MAX_ROUTE_SAMPLE_POINTS` (and sent twice, flat and in segments), about
+ * 0.5-0.7 MB with the usual sensors; the power, heart-rate, altitude and speed
+ * series are not capped and add roughly 70 KB per hour of a 1 Hz recording.
+ * This cap lets a ride of up to about 10 hours through.
  */
-export const MAX_INITIAL_ROUTE_DATA_BYTES = 1_000_000
+export const MAX_INITIAL_ROUTE_DATA_BYTES = 1_500_000
 
 interface LoadInitialRouteDataParams {
   fitnessFileId: string
@@ -40,18 +41,20 @@ export const loadInitialRouteData = async (
   { fitnessFileId, statusId, viewerAccountId }: LoadInitialRouteDataParams
 ): Promise<InitialRouteData | null> => {
   try {
-    const file = await database.getFitnessFile({ id: fitnessFileId })
+    // Read together: nothing from the cache is used until the file checks out.
+    const [file, preParsed] = await Promise.all([
+      database.getFitnessFile({ id: fitnessFileId }),
+      loadPreParsedRouteData(database, fitnessFileId)
+    ])
     if (
       !file ||
       file.statusId !== statusId ||
       file.processingStatus !== 'completed' ||
-      !isParseableFitnessFileType(file.fileType)
+      !isParseableFitnessFileType(file.fileType) ||
+      !preParsed
     ) {
       return null
     }
-
-    const preParsed = await loadPreParsedRouteData(database, fitnessFileId)
-    if (!preParsed) return null
 
     const [fileActor, privacySettings] = await Promise.all([
       database.getActorFromId({ id: file.actorId }),

@@ -259,9 +259,9 @@ export interface ActivityMapPanelProps {
   isRouteDataLoading?: boolean
   interactive?: boolean
   /**
-   * Whether the loading pill speaks as a polite status (default). A screen
-   * that already announces the same fetch elsewhere turns it off, so one load
-   * is one announcement.
+   * Whether the panel announces the route load in a polite `sr-only` status
+   * (default). A screen that already announces the same fetch elsewhere turns
+   * it off, so one load is one announcement.
    */
   announceLoading?: boolean
   onRequestInteractive?: () => void
@@ -760,6 +760,19 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
       MapboxGeoJSONSource | undefined
     source?.setData(selectionFeatureCollection)
   }, [selectionFeatureCollection, shouldRenderInteractiveMap])
+
+  // The cover is the stored image of the page's first recording, so it only
+  // ever covers the first interactive map: once that map is taken down
+  // (another recording picked, or a fall back to the static preview) it does
+  // not come back over a different route.
+  const hasShownInteractiveMapRef = useRef(false)
+  useEffect(() => {
+    if (shouldRenderInteractiveMap) {
+      hasShownInteractiveMapRef.current = true
+    } else if (hasShownInteractiveMapRef.current) {
+      setIsCoverGone(true)
+    }
+  }, [shouldRenderInteractiveMap])
 
   useEffect(() => {
     if (!isInteractiveMapDrawn) return
