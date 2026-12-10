@@ -1935,6 +1935,12 @@ legacy shape left to copy.
   colour:
   Apple Mail turns an unlinked name that looks like a web address
   (`someone.bsky.social`) into its own blue underlined link.
+- **A notification email leads with the web's type tile** (`typeIcon`): the
+  row's `Badge` tint and glyph, with the tones pinned in
+  `lib/services/email/layout/typeIcons.ts`. Mail clients don't draw SVG, so
+  the glyphs are PNGs in `public/email-icons/` that
+  `scripts/maintenance/generateEmailIcons.ts` draws from the web's own icons;
+  rerun it when an icon or tone changes. Emails stay light in every client.
 - **Escaping lives in the block builders, not the templates.** A builder takes
   plain strings and escapes them itself, so a template cannot forget one. Nothing
   in the layout emits an unescaped value today. When the notification templates

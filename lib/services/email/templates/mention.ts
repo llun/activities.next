@@ -3,7 +3,12 @@ import {
   getShortName,
   toQuoteAuthor
 } from '@/lib/services/email/layout/actorDisplay'
-import { button, headline, quote } from '@/lib/services/email/layout/blocks'
+import {
+  button,
+  headline,
+  quote,
+  typeIcon
+} from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
 import { ActorProfile, getMention } from '@/lib/types/domain/actor'
@@ -38,6 +43,7 @@ export const buildMentionEmail = ({
     subject: `@${actor.username} mentions you in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} mentioned you in a post.`,
     blocks: [
+      typeIcon('mention'),
       headline([getEmailActorName(actor, brand), ' mentioned you in a post']),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),

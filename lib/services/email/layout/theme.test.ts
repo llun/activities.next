@@ -1,14 +1,24 @@
 import fs from 'node:fs'
 
+import { NOTIFICATION_TYPE_CONFIG } from '@/app/(timeline)/notifications/notificationConfig'
+
 import {
   BORDER,
   BUTTON_BACKGROUND,
   BUTTON_EDGE,
+  CARD_BACKGROUND,
   INSET_BACKGROUND,
   TEXT,
   TEXT_LINK,
   TEXT_MUTED
 } from './theme'
+import {
+  EMAIL_ICON_TONES,
+  EMAIL_ICON_TYPES,
+  type EmailIconTone,
+  type EmailIconType,
+  getEmailIconPath
+} from './typeIcons'
 
 // Email can't read CSS variables, so the theme pins hex copies of the app's
 // light tokens. This keeps each copy in step with app/globals.css.
@@ -62,5 +72,59 @@ describe('email theme', () => {
     hexToRgb(hex).forEach((channel, i) =>
       expect(Math.abs(channel - expected[i])).toBeLessThanOrEqual(1)
     )
+  })
+})
+
+// The web's Badge tints its tile with the tone at this opacity
+// (`bg-<tone>/<n>` in lib/components/ui/badge.tsx).
+const badgeOpacity = (tone: EmailIconTone): number => {
+  const badge = fs.readFileSync(
+    new URL('../../../components/ui/badge.tsx', import.meta.url),
+    'utf8'
+  )
+  const match = new RegExp(`${tone}:\\s*'bg-${tone}/(\\d+)`).exec(badge)
+  if (!match) throw new Error(`No light tint for the ${tone} badge`)
+  return Number(match[1]) / 100
+}
+
+const expectNear = (hex: string, expected: number[]) =>
+  hexToRgb(hex).forEach((channel, i) =>
+    expect(Math.abs(channel - expected[i])).toBeLessThanOrEqual(1)
+  )
+
+describe('email notification type tiles', () => {
+  const tokens = lightTokens()
+  const tones = Object.keys(EMAIL_ICON_TONES) as EmailIconTone[]
+  const types = Object.keys(EMAIL_ICON_TYPES) as EmailIconType[]
+
+  it.each(tones)('%s tile is the web badge tint over the card', (tone) => {
+    const base = hslToRgb(tokens.get(`--${tone}`) as string)
+    const card = hexToRgb(CARD_BACKGROUND)
+    const alpha = badgeOpacity(tone)
+    expectNear(
+      EMAIL_ICON_TONES[tone].tile,
+      base.map((channel, i) => alpha * channel + (1 - alpha) * card[i])
+    )
+  })
+
+  it.each(tones)('%s glyph is the web badge text colour', (tone) => {
+    expectNear(
+      EMAIL_ICON_TONES[tone].glyph,
+      hslToRgb(tokens.get(`--${tone}-text`) as string)
+    )
+  })
+
+  it.each(types)('%s uses the web notification tone', (type) => {
+    expect(EMAIL_ICON_TYPES[type]).toBe(
+      NOTIFICATION_TYPE_CONFIG[type].badgeTone
+    )
+  })
+
+  it.each(types)('%s has its glyph image in public/', (type) => {
+    const file = new URL(
+      `../../../../public${getEmailIconPath(type)}`,
+      import.meta.url
+    )
+    expect(fs.existsSync(file)).toBe(true)
   })
 })

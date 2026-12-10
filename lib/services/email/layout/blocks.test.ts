@@ -8,7 +8,8 @@ import {
   note,
   paragraph,
   quote,
-  statCard
+  statCard,
+  typeIcon
 } from './blocks'
 import {
   INSET_BACKGROUND,
@@ -556,5 +557,21 @@ describe('statCard', () => {
     const { html } = statCard({ title: XSS, stats: [], footnote: XSS })
     expect(html).not.toContain(XSS)
     expect(html).not.toContain('<script')
+  })
+})
+
+describe('typeIcon', () => {
+  it('draws the web tile: a 28px tint with a 2px corner around a 15px glyph', () => {
+    const { html } = typeIcon('follow')
+    expect(html).toContain(
+      'bgcolor="#e7eefb" style="width:28px;height:28px;background-color:#e7eefb;border-radius:2px;"'
+    )
+    expect(html).toContain(
+      '<img src="https://test.llun.dev/email-icons/follow.png" width="15" height="15" alt=""'
+    )
+  })
+
+  it('adds nothing to the plain-text part', () => {
+    expect(typeIcon('like').text).toBe('')
   })
 })

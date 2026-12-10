@@ -7,7 +7,8 @@ import {
   button,
   headline,
   label,
-  quote
+  quote,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -43,6 +44,7 @@ export const buildLikeEmail = ({
     subject: `@${actor.username} liked your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} liked your post.`,
     blocks: [
+      typeIcon('like'),
       headline([getEmailActorName(actor, brand), ' liked your post']),
       label('Your post:'),
       quote({

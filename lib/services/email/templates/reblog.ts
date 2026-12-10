@@ -7,7 +7,8 @@ import {
   button,
   headline,
   label,
-  quote
+  quote,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -51,6 +52,7 @@ export const buildBoostEmail = ({
     subject: `@${actor.username} boosted your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} boosted your post.`,
     blocks: [
+      typeIcon('reblog'),
       headline([getEmailActorName(actor, brand), ' boosted your post']),
       label('Your post:'),
       quote({

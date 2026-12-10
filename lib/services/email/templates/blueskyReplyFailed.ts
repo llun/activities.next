@@ -7,7 +7,8 @@ import {
   button,
   headline,
   label,
-  paragraph
+  paragraph,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -43,6 +44,7 @@ export const buildBlueskyReplyFailedEmail = ({
     subject: `Your reply was not posted to Bluesky from ${brandHost(brand)}`,
     preheader: reason,
     blocks: [
+      typeIcon('bluesky_reply_failed'),
       headline('Your reply was not posted to Bluesky'),
       paragraph(
         `${withFullStop(reason)} The reply was removed, and its text is below and in Notifications.`

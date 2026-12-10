@@ -363,6 +363,19 @@ describe('email design conformance', () => {
     expect(email.html).not.toMatch(/(?:href|src)="\/(?!\/)/)
   })
 
+  it.each(cases)(
+    '$description leads with the type tile only when it is a notification',
+    ({ email, footer }) => {
+      const tile = email.html.indexOf('/email-icons/')
+      if (footer === 'notification') {
+        expect(tile).toBeGreaterThan(-1)
+        expect(tile).toBeLessThan(email.html.indexOf('<h1'))
+      } else {
+        expect(tile).toBe(-1)
+      }
+    }
+  )
+
   it.each(cases)('$description inlines all styling', ({ email }) => {
     expect(email.html).not.toContain('class="')
     // Exactly one <style>: the MSO font conditional.
@@ -553,9 +566,10 @@ describe('email design brand', () => {
     // The logo img src is the one exception: it is served from the configured
     // host, never the brand domain.
     expect(email.html).toContain(`<img src="https://${HOST}/logo-nav.png"`)
-    // Every other image src stays on the brand domain too. Two exceptions,
-    // both identified by what the layout itself emits rather than by fixture
-    // data: the header logo above (configured host, logo-nav.png), and the
+    // Every other image src stays on the brand domain too. Three exceptions,
+    // all identified by what the layout itself emits rather than by fixture
+    // data: the header logo above and the type tile's glyph (configured host,
+    // logo-nav.png and email-icons/), and the
     // quoted-actor avatar — the only 24px image the layout renders
     // (AVATAR_SIZE), which carries the actor's iconUrl as stored and so is
     // off the brand domain by design.
@@ -564,6 +578,8 @@ describe('email design brand', () => {
     )
     for (const image of images) {
       if (image.includes(`src="https://${HOST}/logo-nav.png"`)) continue
+      // The type tile's glyph is a layout asset like the logo.
+      if (image.includes(`src="https://${HOST}/email-icons/`)) continue
       if (image.includes('width="24"')) continue
       const src = image.match(/src="([^"]+)"/)?.[1] ?? ''
       expect(src).toContain(`//${BRAND_HOST}`)
