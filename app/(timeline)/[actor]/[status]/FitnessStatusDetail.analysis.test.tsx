@@ -674,6 +674,13 @@ describe('FitnessStatusDetail analysis', () => {
     expect(
       screen.queryByText("Couldn't load the route and charts for this activity")
     ).not.toBeInTheDocument()
+    // The loading region that held focus is gone; focus goes to the section
+    // the route filled in, not the page body.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(analysisSection).getByRole('heading', { name: 'Analysis' })
+      )
+    )
   })
 
   describe('training zones', () => {

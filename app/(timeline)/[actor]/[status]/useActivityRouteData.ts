@@ -9,8 +9,14 @@ import {
 } from '@/lib/client/fitnessRoutes'
 import { ApiRequestError } from '@/lib/client/http'
 
-export const ROUTE_DATA_ERROR_MESSAGE =
-  'Could not load route and analysis data for this activity.'
+/**
+ * What the activity page's alert says under its title, by why the load
+ * failed: no answer or a server error, which another try may fix, or an
+ * answer that will not change (the file went away or cannot be read).
+ */
+export const ROUTE_DATA_ERROR_MESSAGE = 'Check your connection and try again.'
+export const ROUTE_DATA_UNAVAILABLE_MESSAGE =
+  "The route data for this activity isn't available."
 
 /** The title of the activity page's one alert for a failed route load. */
 export const ROUTE_FAILURE_TITLE =
@@ -163,7 +169,9 @@ export const useActivityRouteData = (
         setState({
           fileId: fitnessFileId,
           data: null,
-          error: ROUTE_DATA_ERROR_MESSAGE,
+          error: isWorthRetrying(error)
+            ? ROUTE_DATA_ERROR_MESSAGE
+            : ROUTE_DATA_UNAVAILABLE_MESSAGE,
           retriedFileId
         })
       }

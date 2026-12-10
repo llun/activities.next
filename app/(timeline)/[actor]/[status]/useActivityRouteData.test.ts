@@ -13,6 +13,7 @@ import { ApiRequestError } from '@/lib/client/http'
 import {
   ROUTE_DATA_ERROR_MESSAGE,
   ROUTE_DATA_SILENT_RETRY_MS,
+  ROUTE_DATA_UNAVAILABLE_MESSAGE,
   useActivityRouteData
 } from './useActivityRouteData'
 
@@ -127,6 +128,7 @@ describe('useActivityRouteData', () => {
     const { result } = renderHook(() => useActivityRouteData('fit-1'))
 
     await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.error).toBe(ROUTE_DATA_UNAVAILABLE_MESSAGE)
     expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
   })
 
