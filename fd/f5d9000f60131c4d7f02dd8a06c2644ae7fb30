@@ -1,0 +1,47 @@
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.analysis.test.tsx
+  s_6a7d4813c3487b::t_804287b53b99cc 682-684
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.test.tsx
+  s_6a7d4813c3487b::t_702897434787fd 320,514,540-542
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.tsx
+  s_6a7d4813c3487b::t_9523661549440c 890,892
+docs/mastodon-api-compatibility.md
+  s_6a7d4813c3487b::t_bbaaa609ca2754 854-861
+lib/client/refreshedStatuses.test.ts
+  s_6a7d4813c3487b::t_1d9a2a612413e2 91-114
+lib/client/refreshedStatuses.ts
+  s_6a7d4813c3487b::t_33ceb076f09052 15-16,18-25
+lib/client/statuses.test.ts
+  s_6a7d4813c3487b::t_d27747df530278 19,1730-1756
+lib/components/posts/fitness-processing-progress.test.tsx
+  s_6a7d4813c3487b::t_95e2e97a9a0cd6 293-374
+lib/components/posts/fitness-processing-progress.tsx
+  s_6a7d4813c3487b::t_116e3da4359984 93-95
+lib/components/posts/post-body.tsx
+  s_6a7d4813c3487b::t_5141e87969a346 42,101,108
+lib/components/posts/post.tsx
+  s_6a7d4813c3487b::t_6fce11e06b404b 41,177
+lib/components/posts/statusArray.test.ts
+  s_6a7d4813c3487b::t_a1c0717ae1f01c 763-797
+lib/components/posts/statusArray.ts
+  s_6a7d4813c3487b::t_80346997e2d7b2 252-254,262-263
+lib/components/posts/useStatusWithRefreshedBody.test.tsx
+  s_6a7d4813c3487b::t_fe82c515f9b722 1-162
+lib/components/posts/useStatusWithRefreshedBody.ts
+  s_6a7d4813c3487b::t_e23b4a0881bdfc 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fdf5d9000f60131c4d7f02dd8a06c2644ae7fb30",
+  "prompts": {},
+  "sessions": {
+    "s_6a7d4813c3487b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "914dc698-5048-4f36-8ea3-c8e7d3dd4111",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
