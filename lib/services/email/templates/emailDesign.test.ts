@@ -9,6 +9,7 @@ import { buildActorDeletedEmail } from './actorDeleted'
 import { buildBlueskyRecoveryKeyNoticeEmail } from './blueskyRecoveryKeyNotice'
 import { buildBlueskyReplyFailedEmail } from './blueskyReplyFailed'
 import { buildChangeEmail } from './changeEmail'
+import { buildEmailChangeNoticeEmail } from './emailChangeNotice'
 import { buildFollowEmail } from './follow'
 import { buildFollowRequestEmail } from './followRequest'
 import { buildGearServiceDueEmail } from './gearServiceDue'
@@ -64,7 +65,7 @@ const hostileStatus = {
 interface Case {
   description: string
   email: RenderedEmail
-  /** actor-deleted is the only email with no call to action. */
+  /** Notices with nothing to do (actor deleted, email changed, recovery key) have no button. */
   buttons: number
   footer: 'notification' | 'account'
 }
@@ -80,6 +81,16 @@ const cases: Case[] = [
     description: 'change email',
     email: buildChangeEmail({ recipientEmail: XSS, emailChangeCode: CODE }),
     buttons: 1,
+    footer: 'account'
+  },
+  {
+    description: 'email change notice',
+    email: buildEmailChangeNoticeEmail({
+      recipientEmail: XSS,
+      newEmail: XSS,
+      contactEmail: XSS
+    }),
+    buttons: 0,
     footer: 'account'
   },
   {
