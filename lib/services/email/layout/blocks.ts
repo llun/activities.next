@@ -1,3 +1,4 @@
+import { getBaseURL } from '@/lib/config'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 
 import { QuoteAuthor, getInitials, getMonogramColor } from './actorDisplay'
@@ -13,7 +14,7 @@ import {
   MAP_BACKGROUND,
   MONO_STACK,
   QUOTE_LINK,
-  RADIUS_BUTTON,
+  RADIUS_CONTROL,
   RADIUS_INSET,
   RADIUS_MEDIA,
   TEXT,
@@ -23,6 +24,12 @@ import {
   TEXT_MUTED,
   TEXT_STRONG
 } from './theme'
+import {
+  EMAIL_ICON_TONES,
+  EMAIL_ICON_TYPES,
+  type EmailIconType,
+  getEmailIconPath
+} from './typeIcons'
 
 /**
  * One row of an email card. Every builder produces BOTH media at once, so a
@@ -162,6 +169,30 @@ export const paragraph = (
   text: renderInlineText(content)
 })
 
+/**
+ * The notification's type tile above the headline, as the web leads each
+ * notification row with it: a 28px tinted square with a 2px corner holding the
+ * 15px glyph. The glyph is an image, so with images blocked the tile shows
+ * empty in its tint; `alt` stays empty because the headline already says what
+ * happened. Like the header logo, the image comes from the configured host.
+ * The tile adds nothing to the plain-text part.
+ */
+export const typeIcon = (type: EmailIconType): EmailBlock => {
+  const { tile } = EMAIL_ICON_TONES[EMAIL_ICON_TYPES[type]]
+  const src = new URL(getEmailIconPath(type), getBaseURL()).toString()
+  return {
+    html:
+      // The gap to the headline is padding on an outer cell: Outlook's Word
+      // engine ignores a margin on a table.
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 0 14px;">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+      `<td width="28" height="28" align="center" valign="middle" bgcolor="${tile}" style="width:28px;height:28px;background-color:${tile};border-radius:${RADIUS_CONTROL};">` +
+      `<img src="${escapeHtml(src)}" width="15" height="15" alt="" style="display:block;width:15px;height:15px;margin:0 auto;border:0;">` +
+      `</td></tr></table></td></tr></table>`,
+    text: ''
+  }
+}
+
 /** Small muted caption above a quote block — "Your post:", "Reply:". */
 export const label = (text: string): EmailBlock => ({
   html: `<p style="margin:0 0 8px;font-family:${FONT_STACK};font-size:13px;color:${TEXT_MUTED};">${escapeHtml(text)}</p>`,
@@ -192,12 +223,12 @@ export const button = (options: { label: string; url: string }): EmailBlock => {
       // the web's 1px border plus its 2px inset edge. The anchor's padding
       // gives those 4px back (9px top, 7px bottom), so the button stays 40px
       // tall with its label 10px from either outer edge.
-      `<td align="center" bgcolor="${BUTTON_BACKGROUND}" style="background-color:${BUTTON_BACKGROUND};border:1px solid ${BUTTON_EDGE};border-bottom:3px solid ${BUTTON_EDGE};border-radius:${RADIUS_BUTTON};mso-padding-alt:9px 20px 7px;">` +
+      `<td align="center" bgcolor="${BUTTON_BACKGROUND}" style="background-color:${BUTTON_BACKGROUND};border:1px solid ${BUTTON_EDGE};border-bottom:3px solid ${BUTTON_EDGE};border-radius:${RADIUS_CONTROL};mso-padding-alt:9px 20px 7px;">` +
       // mso-padding-alt:0 on the anchor is the other half of the recipe: Word
       // DOES apply horizontal padding to an inline element, so without the
       // reset the button gets the cell's 20px plus the anchor's 20px on each
       // side. Every other client ignores the property.
-      `<a href="${escapeHtml(url)}" style="display:block;padding:9px 20px 7px;mso-padding-alt:0;font-family:${FONT_STACK};font-size:14px;font-weight:500;line-height:20px;color:${BUTTON_TEXT};text-decoration:none;border-radius:${RADIUS_BUTTON};">${escapeHtml(options.label)}</a>` +
+      `<a href="${escapeHtml(url)}" style="display:block;padding:9px 20px 7px;mso-padding-alt:0;font-family:${FONT_STACK};font-size:14px;font-weight:500;line-height:20px;color:${BUTTON_TEXT};text-decoration:none;border-radius:${RADIUS_CONTROL};">${escapeHtml(options.label)}</a>` +
       `</td></tr></table>`,
     text: `${options.label}: ${url}`
   }

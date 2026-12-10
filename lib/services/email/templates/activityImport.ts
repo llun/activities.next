@@ -4,7 +4,8 @@ import {
   button,
   headline,
   paragraph,
-  statCard
+  statCard,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -142,6 +143,7 @@ export const buildActivityImportEmail = ({
     preheader:
       'Your fitness activity has been imported and posted as a status.',
     blocks: [
+      typeIcon('activity_import'),
       headline('Your fitness activity was imported'),
       paragraph(
         // An import whose route map failed is still sent — the activity did

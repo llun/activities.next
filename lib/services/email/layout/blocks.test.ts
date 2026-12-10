@@ -8,7 +8,8 @@ import {
   note,
   paragraph,
   quote,
-  statCard
+  statCard,
+  typeIcon
 } from './blocks'
 import {
   INSET_BACKGROUND,
@@ -556,5 +557,23 @@ describe('statCard', () => {
     const { html } = statCard({ title: XSS, stats: [], footnote: XSS })
     expect(html).not.toContain(XSS)
     expect(html).not.toContain('<script')
+  })
+})
+
+describe('typeIcon', () => {
+  it('draws the web tile: a 28px tint with a 2px corner around a 15px glyph', () => {
+    // Pinned whole: Outlook reads the width/height attributes, every other
+    // client the styles, so both have to agree.
+    expect(typeIcon('follow').html).toBe(
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 0 14px;">' +
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+        '<td width="28" height="28" align="center" valign="middle" bgcolor="#e7eefb" style="width:28px;height:28px;background-color:#e7eefb;border-radius:2px;">' +
+        '<img src="https://test.llun.dev/email-icons/follow.png" width="15" height="15" alt="" style="display:block;width:15px;height:15px;margin:0 auto;border:0;">' +
+        '</td></tr></table></td></tr></table>'
+    )
+  })
+
+  it('adds nothing to the plain-text part', () => {
+    expect(typeIcon('like').text).toBe('')
   })
 })

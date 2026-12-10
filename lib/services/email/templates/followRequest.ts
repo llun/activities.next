@@ -8,7 +8,8 @@ import {
   button,
   headline,
   paragraph,
-  quote
+  quote,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -38,6 +39,7 @@ export const buildFollowRequestEmail = ({
     subject: `@${actor.username} wants to follow you in ${brandHost(brand)}`,
     preheader: `${author.displayName} (${author.handle}) has requested to follow you.`,
     blocks: [
+      typeIcon('follow_request'),
       headline([getEmailActorName(actor, brand), ' wants to follow you']),
       paragraph(
         'Your account approves followers manually. Review this request to approve or reject it.'

@@ -7,7 +7,8 @@ import {
   button,
   headline,
   label,
-  quote
+  quote,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -44,6 +45,7 @@ export const buildReplyEmail = ({
     subject: `@${actor.username} replied to your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} replied to your post.`,
     blocks: [
+      typeIcon('reply'),
       headline([getEmailActorName(actor, brand), ' replied to your post']),
       label('Reply:'),
       quote({

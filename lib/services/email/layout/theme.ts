@@ -81,11 +81,12 @@ export const QUOTE_LINK = '#0272AC'
 export const CONTENT_WIDTH = 600
 
 // The app's Edged radii (docs/architecture.md, Radii): panels are square
-// (`--radius` 0) and controls carry a 2px corner (`--radius-ctl`). Media
-// (the route map) is square too.
+// (`--radius` 0) and controls carry a 2px corner (`--radius-ctl`): the button
+// and the notification type tile (the web's `rounded-md` Badge). Media (the
+// route map) is square too.
 export const RADIUS_CARD = '0'
 export const RADIUS_INSET = '0'
-export const RADIUS_BUTTON = '2px'
+export const RADIUS_CONTROL = '2px'
 export const RADIUS_MEDIA = '0'
 export const RADIUS_FULL = '9999px'
 

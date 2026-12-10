@@ -1,3 +1,5 @@
+import { typeIcon } from '@/lib/services/email/layout/blocks'
+import { type EmailIconType } from '@/lib/services/email/layout/typeIcons'
 import { RenderedEmail } from '@/lib/services/email/types'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { EditableStatus, StatusType } from '@/lib/types/domain/status'
@@ -68,6 +70,8 @@ interface Case {
   /** Notices with nothing to do (actor deleted, email changed, recovery key) have no button. */
   buttons: number
   footer: 'notification' | 'account'
+  /** The type tile a notification email leads with. */
+  icon?: EmailIconType
 }
 
 const cases: Case[] = [
@@ -114,6 +118,7 @@ const cases: Case[] = [
   },
   {
     description: 'follow',
+    icon: 'follow',
     email: buildFollowEmail({
       recipient: hostileActor,
       actor: hostileActor
@@ -123,6 +128,7 @@ const cases: Case[] = [
   },
   {
     description: 'follow request',
+    icon: 'follow_request',
     email: buildFollowRequestEmail({
       recipient: hostileActor,
       actor: hostileActor
@@ -132,6 +138,7 @@ const cases: Case[] = [
   },
   {
     description: 'mention',
+    icon: 'mention',
     email: buildMentionEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -145,6 +152,7 @@ const cases: Case[] = [
   },
   {
     description: 'reply',
+    icon: 'reply',
     email: buildReplyEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -155,6 +163,7 @@ const cases: Case[] = [
   },
   {
     description: 'like',
+    icon: 'like',
     email: buildLikeEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -165,6 +174,7 @@ const cases: Case[] = [
   },
   {
     description: 'boost',
+    icon: 'reblog',
     email: buildBoostEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -175,6 +185,7 @@ const cases: Case[] = [
   },
   {
     description: 'activity import',
+    icon: 'activity_import',
     email: buildActivityImportEmail({
       recipient: hostileActor,
       status: hostileStatus,
@@ -200,6 +211,7 @@ const cases: Case[] = [
   },
   {
     description: 'gear service due',
+    icon: 'gear_service_due',
     email: buildGearServiceDueEmail({
       recipient: hostileActor,
       gearId: XSS,
@@ -213,6 +225,7 @@ const cases: Case[] = [
   },
   {
     description: 'bluesky reply failed',
+    icon: 'bluesky_reply_failed',
     email: buildBlueskyReplyFailedEmail({
       recipient: hostileActor,
       reason: XSS,
@@ -362,6 +375,21 @@ describe('email design conformance', () => {
     // A mail client has no origin to resolve one against.
     expect(email.html).not.toMatch(/(?:href|src)="\/(?!\/)/)
   })
+
+  it.each(cases)(
+    '$description leads with its own type tile only when it is a notification',
+    ({ email, footer, icon }) => {
+      expect(icon !== undefined).toBe(footer === 'notification')
+      if (icon) {
+        const tile = email.html.indexOf(typeIcon(icon).html)
+        expect(tile).toBeGreaterThan(-1)
+        expect(tile).toBeLessThan(email.html.indexOf('<h1'))
+        expect(email.html.split('/email-icons/')).toHaveLength(2)
+      } else {
+        expect(email.html).not.toContain('/email-icons/')
+      }
+    }
+  )
 
   it.each(cases)('$description inlines all styling', ({ email }) => {
     expect(email.html).not.toContain('class="')
@@ -553,9 +581,10 @@ describe('email design brand', () => {
     // The logo img src is the one exception: it is served from the configured
     // host, never the brand domain.
     expect(email.html).toContain(`<img src="https://${HOST}/logo-nav.png"`)
-    // Every other image src stays on the brand domain too. Two exceptions,
-    // both identified by what the layout itself emits rather than by fixture
-    // data: the header logo above (configured host, logo-nav.png), and the
+    // Every other image src stays on the brand domain too. Three exceptions,
+    // all identified by what the layout itself emits rather than by fixture
+    // data: the header logo above and the type tile's glyph (configured host,
+    // logo-nav.png and email-icons/), and the
     // quoted-actor avatar — the only 24px image the layout renders
     // (AVATAR_SIZE), which carries the actor's iconUrl as stored and so is
     // off the brand domain by design.
@@ -564,6 +593,8 @@ describe('email design brand', () => {
     )
     for (const image of images) {
       if (image.includes(`src="https://${HOST}/logo-nav.png"`)) continue
+      // The type tile's glyph is a layout asset like the logo.
+      if (image.includes(`src="https://${HOST}/email-icons/`)) continue
       if (image.includes('width="24"')) continue
       const src = image.match(/src="([^"]+)"/)?.[1] ?? ''
       expect(src).toContain(`//${BRAND_HOST}`)

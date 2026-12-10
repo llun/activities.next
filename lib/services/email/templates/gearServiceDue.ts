@@ -8,7 +8,8 @@ import {
   button,
   headline,
   paragraph,
-  statCard
+  statCard,
+  typeIcon
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -69,6 +70,7 @@ export const buildGearServiceDueEmail = ({
     subject: `${subjectName} has passed ${formatKilometres(thresholdMeters)} in ${brandHost(brand)}`,
     preheader: `${subjectName} has reached the distance you set a reminder for.`,
     blocks: [
+      typeIcon('gear_service_due'),
       headline('Your gear is due for service'),
       paragraph(
         componentName
