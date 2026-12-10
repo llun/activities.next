@@ -397,6 +397,25 @@ describe('GET /api/v1/statuses/[id]', () => {
       expect(data.uri).toBe(statusId)
       expect(data.status).toBeUndefined()
     })
+
+    it('keeps the Mastodon shape for an unknown format', async () => {
+      const statusId = `${ACTOR1_ID}/statuses/api-web-format-unknown`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text: 'Unknown format target',
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      })
+
+      const response = await get(statusId, 'unknown')
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.uri).toBe(statusId)
+      expect(data.status).toBeUndefined()
+    })
   })
 
   describe('Bluesky delete and edit', () => {

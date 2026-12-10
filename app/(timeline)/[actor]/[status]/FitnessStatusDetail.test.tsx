@@ -336,6 +336,27 @@ describe('FitnessStatusDetail', () => {
     ).toHaveLength(3)
   })
 
+  it('announces a single status live region while route data and the map load', () => {
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    renderDetail({
+      status: buildStatus({
+        fitness: {
+          ...buildStatus().fitness,
+          hasMapData: true
+        }
+      } as Partial<StatusNote>)
+    })
+
+    // ActivityPostFrame keeps an empty `role="status"` live region mounted for
+    // recording updates; only one non-empty status announcement should fire
+    // while route data and the map load.
+    const activeStatuses = screen
+      .getAllByRole('status')
+      .filter((region) => Boolean(region.textContent?.trim()))
+    expect(activeStatuses).toHaveLength(1)
+    expect(activeStatuses[0]).toHaveTextContent('Loading activity analysis')
+  })
+
   it('reserves the power-zones chart too, two by two, for an author with an FTP', async () => {
     mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
     renderDetail({

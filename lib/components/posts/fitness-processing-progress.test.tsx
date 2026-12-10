@@ -564,4 +564,40 @@ describe('FitnessProcessingProgress', () => {
     expect(onSettled).not.toHaveBeenCalled()
     expect(mockRefresh).not.toHaveBeenCalled()
   })
+
+  it('does not publish or refresh when unmounted while fetching the terminal status', async () => {
+    const onSettled = vi.fn()
+    let resolveStatus: (value: StatusNote | null) => void = () => {}
+    mockGetState.mockResolvedValue({
+      processingStatus: 'completed',
+      processingStuck: false,
+      hasMapData: true
+    })
+    mockGetStatusForWeb.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve
+        })
+    )
+
+    const { unmount } = render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mockGetStatusForWeb).toHaveBeenCalledTimes(1)
+    unmount()
+
+    await act(async () => {
+      resolveStatus(makeStatus('status-1'))
+    })
+
+    expect(getRefreshedStatus('status-1')).toBeNull()
+    expect(mockRefresh).not.toHaveBeenCalled()
+    expect(onSettled).not.toHaveBeenCalled()
+  })
 })

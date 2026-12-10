@@ -122,6 +122,7 @@ export const FitnessProcessingProgress: FC<Props> = ({
             // body for them to take in place. A thrown fetch falls into the
             // outer catch and keeps polling; a 404 returns null and stops.
             refreshed = await getStatusForWeb(statusId)
+            if (!active) return
             if (refreshed) publishRefreshedStatus(refreshed)
           }
           if (!active) return
