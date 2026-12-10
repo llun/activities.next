@@ -36,6 +36,29 @@ describe('headline', () => {
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
   })
+
+  it('links a name in the headline colour without an underline', () => {
+    // Apple Mail would otherwise turn a name that looks like a web address
+    // into its own blue underlined link.
+    const { html, text } = headline([
+      { name: 'someone.bsky.social', href: 'https://example.com/@someone' },
+      ' is following you'
+    ])
+    expect(html).toContain(
+      '<a href="https://example.com/@someone" style="color:#0a0a0a;font-weight:inherit;text-decoration:none;">someone.bsky.social</a> is following you</h1>'
+    )
+    expect(text).toBe('someone.bsky.social is following you')
+  })
+
+  it('degrades a name with an unsafe link to plain text', () => {
+    const { html } = headline([
+      { name: XSS, href: 'javascript:alert(1)' },
+      ' is following you'
+    ])
+    expect(html).not.toContain('<a ')
+    expect(html).not.toContain('javascript:')
+    expect(html).toContain('&lt;script&gt;')
+  })
 })
 
 describe('paragraph', () => {
@@ -132,6 +155,13 @@ describe('button', () => {
     expect(button({ label: 'Go', url })).toEqual({ html: '', text: '' })
   })
 
+  it('draws the web keycap: a 2px corner and a darker 3px bottom edge', () => {
+    const { html } = button({ label: 'Go', url: 'https://example.com/' })
+    expect(html).toContain(
+      'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;'
+    )
+  })
+
   it('escapes the label', () => {
     expect(
       button({ label: XSS, url: 'https://example.com' }).html
@@ -175,6 +205,16 @@ describe('quote', () => {
     // edge on narrow screens.
     expect(html).toContain('>Ben Carter</span> <span')
     expect(html).toContain('>@ben@example.com</span>')
+  })
+
+  it('links the name to the profile in the name colour', () => {
+    const { html } = quote({
+      author,
+      profileUrl: 'https://example.com/@ben@example.com'
+    })
+    expect(html).toContain(
+      '<a href="https://example.com/@ben@example.com" style="color:#191919;font-weight:inherit;text-decoration:none;">Ben Carter</a></span>'
+    )
   })
 
   it('keeps the inset and author tables fixed-layout', () => {
@@ -419,11 +459,13 @@ describe('statCard', () => {
     expect(html).toContain(
       'style="margin:0 0 20px;width:100%;table-layout:fixed;"'
     )
-    // The timestamp column is an explicit 126px — "28 Sept 2026, 23:59" at
-    // 12px measures 117.6px in WebKit with the system font (the widest month),
-    // so 126px fits it with slack — and the title keeps the rest; nowrap would
-    // defeat the fixed layout by forcing min-content width.
-    expect(html).toContain('width="126" style="width:126px;')
+    // The timestamp column is an explicit 144px — "28 Sept 2026, 23:59" (the
+    // widest month) is 19 monospace characters, 0.6em each, so about 137px at
+    // 12px — and the title keeps the rest; nowrap would defeat the fixed
+    // layout by forcing min-content width.
+    expect(html).toContain(
+      'width="144" style="width:144px;font-family:ui-monospace,'
+    )
     expect(html).not.toContain('white-space:nowrap')
     // Title and filename break anywhere instead of pushing the card wide.
     expect(

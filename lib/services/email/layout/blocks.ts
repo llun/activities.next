@@ -6,16 +6,20 @@ import {
   BORDER,
   BORDER_SUBTLE,
   BUTTON_BACKGROUND,
+  BUTTON_EDGE,
   BUTTON_TEXT,
   FONT_STACK,
   INSET_BACKGROUND,
   MAP_BACKGROUND,
+  MONO_STACK,
   QUOTE_LINK,
   RADIUS_BUTTON,
   RADIUS_INSET,
+  RADIUS_MEDIA,
   TEXT,
   TEXT_BODY,
   TEXT_CHROME,
+  TEXT_LINK,
   TEXT_MUTED,
   TEXT_STRONG
 } from './theme'
@@ -33,11 +37,15 @@ export interface EmailBlock {
   readonly text: string
 }
 
-/** A run inside a paragraph: plain text, a link, or a bolded fragment. */
+/**
+ * A run inside a paragraph or headline: plain text, a link, a bolded fragment,
+ * or a person's name linked to their profile.
+ */
 export type Inline =
   | string
   | { readonly label: string; readonly href: string }
   | { readonly strong: string }
+  | { readonly name: string; readonly href: string }
 
 export type InlineContent = string | readonly Inline[]
 
@@ -74,10 +82,28 @@ const safeImageUrl = (url: string): string | null => {
 const toInlines = (content: InlineContent): readonly Inline[] =>
   typeof content === 'string' ? [content] : content
 
-const renderInlineHtml = (content: InlineContent): string =>
+/**
+ * A name links to the profile in the surrounding text's own colour and weight,
+ * with no underline, as the web draws a name in a notification. It is a real
+ * link on purpose: Apple Mail turns any text that looks like a web address (a
+ * Bluesky handle used as a display name, `someone.bsky.social`) into its own
+ * blue underlined link, and it leaves text that is already a link alone.
+ */
+//
+// The colour is written out rather than `inherit`, which Outlook's Word engine
+// ignores on a link and paints its default blue.
+const renderNameHtml = (name: string, href: string, color: string): string => {
+  const safe = safeUrl(href)
+  if (!safe) return escapeHtml(name)
+  return `<a href="${escapeHtml(safe)}" style="color:${color};font-weight:inherit;text-decoration:none;">${escapeHtml(name)}</a>`
+}
+
+/** `textColor` is the colour of the text the runs sit in, which a name keeps. */
+const renderInlineHtml = (content: InlineContent, textColor: string): string =>
   toInlines(content)
     .map((part) => {
       if (typeof part === 'string') return escapeHtml(part)
+      if ('name' in part) return renderNameHtml(part.name, part.href, textColor)
       if ('strong' in part) {
         return `<strong style="font-weight:600;color:${TEXT};">${escapeHtml(part.strong)}</strong>`
       }
@@ -85,7 +111,7 @@ const renderInlineHtml = (content: InlineContent): string =>
       // An unusable href degrades to plain text rather than a dead or dangerous
       // link — the sentence still reads correctly without it.
       if (!href) return escapeHtml(part.label)
-      return `<a href="${escapeHtml(href)}" style="color:${TEXT_MUTED};text-decoration:underline;">${escapeHtml(part.label)}</a>`
+      return `<a href="${escapeHtml(href)}" style="color:${TEXT_LINK};text-decoration:underline;">${escapeHtml(part.label)}</a>`
     })
     .join('')
 
@@ -93,6 +119,9 @@ const renderInlineText = (content: InlineContent): string =>
   toInlines(content)
     .map((part) => {
       if (typeof part === 'string') return part
+      // The text part names the person without the profile URL: the button
+      // line under the headline already carries the link that matters.
+      if ('name' in part) return part.name
       if ('strong' in part) return part.strong
       const href = safeUrl(part.href)
       // Don't repeat the destination when the label already is it — a mailto
@@ -104,10 +133,13 @@ const renderInlineText = (content: InlineContent): string =>
     })
     .join('')
 
-/** The one-line statement of what happened. Sentence case, never a greeting. */
-export const headline = (text: string): EmailBlock => ({
-  html: `<h1 style="margin:0 0 12px;font-family:${FONT_STACK};font-size:19px;font-weight:600;letter-spacing:-0.01em;line-height:1.35;color:${TEXT};word-wrap:break-word;overflow-wrap:anywhere;">${escapeHtml(text)}</h1>`,
-  text
+/**
+ * The one-line statement of what happened. Sentence case, never a greeting.
+ * A person named in it is a `{ name, href }` run, linked to their profile.
+ */
+export const headline = (content: InlineContent): EmailBlock => ({
+  html: `<h1 style="margin:0 0 12px;font-family:${FONT_STACK};font-size:19px;font-weight:600;letter-spacing:-0.01em;line-height:1.35;color:${TEXT};word-wrap:break-word;overflow-wrap:anywhere;">${renderInlineHtml(content, TEXT)}</h1>`,
+  text: renderInlineText(content)
 })
 
 /**
@@ -126,7 +158,7 @@ export const paragraph = (
   content: InlineContent,
   options: { tight?: boolean } = {}
 ): EmailBlock => ({
-  html: `<p style="margin:0 0 ${options.tight ? '4px' : '20px'};font-family:${FONT_STACK};font-size:14px;line-height:1.65;color:${TEXT_BODY};word-wrap:break-word;">${renderInlineHtml(content)}</p>`,
+  html: `<p style="margin:0 0 ${options.tight ? '4px' : '20px'};font-family:${FONT_STACK};font-size:14px;line-height:1.65;color:${TEXT_BODY};word-wrap:break-word;">${renderInlineHtml(content, TEXT_BODY)}</p>`,
   text: renderInlineText(content)
 })
 
@@ -155,12 +187,17 @@ export const button = (options: { label: string; url: string }): EmailBlock => {
       // engine ignores `display:block`, so the anchor stays inline and its
       // vertical padding adds no height to the line box — leaving a 20px-tall
       // orange strip instead of a 40px button.
-      `<td align="center" bgcolor="${BUTTON_BACKGROUND}" style="background-color:${BUTTON_BACKGROUND};border-radius:${RADIUS_BUTTON};mso-padding-alt:10px 20px;">` +
+      // The keycap edge is a border, not the web's inset box-shadow, which
+      // Outlook and Gmail drop: 1px round the button and 3px along the bottom,
+      // the web's 1px border plus its 2px inset edge. The anchor's padding
+      // gives those 4px back (9px top, 7px bottom), so the button stays 40px
+      // tall with its label 10px from either outer edge.
+      `<td align="center" bgcolor="${BUTTON_BACKGROUND}" style="background-color:${BUTTON_BACKGROUND};border:1px solid ${BUTTON_EDGE};border-bottom:3px solid ${BUTTON_EDGE};border-radius:${RADIUS_BUTTON};mso-padding-alt:9px 20px 7px;">` +
       // mso-padding-alt:0 on the anchor is the other half of the recipe: Word
       // DOES apply horizontal padding to an inline element, so without the
       // reset the button gets the cell's 20px plus the anchor's 20px on each
       // side. Every other client ignores the property.
-      `<a href="${escapeHtml(url)}" style="display:block;padding:10px 20px;mso-padding-alt:0;font-family:${FONT_STACK};font-size:14px;font-weight:500;line-height:20px;color:${BUTTON_TEXT};text-decoration:none;border-radius:${RADIUS_BUTTON};">${escapeHtml(options.label)}</a>` +
+      `<a href="${escapeHtml(url)}" style="display:block;padding:9px 20px 7px;mso-padding-alt:0;font-family:${FONT_STACK};font-size:14px;font-weight:500;line-height:20px;color:${BUTTON_TEXT};text-decoration:none;border-radius:${RADIUS_BUTTON};">${escapeHtml(options.label)}</a>` +
       `</td></tr></table>`,
     text: `${options.label}: ${url}`
   }
@@ -192,7 +229,7 @@ export const fallbackUrl = (url: string): EmailBlock => {
  * expiry, who to contact. Separated from the body by a hairline rule.
  */
 export const note = (content: InlineContent): EmailBlock => ({
-  html: `<p style="margin:20px 0 0;padding-top:16px;border-top:1px solid ${BORDER_SUBTLE};font-family:${FONT_STACK};font-size:13px;line-height:1.6;color:${TEXT_MUTED};word-wrap:break-word;">${renderInlineHtml(content)}</p>`,
+  html: `<p style="margin:20px 0 0;padding-top:16px;border-top:1px solid ${BORDER_SUBTLE};font-family:${FONT_STACK};font-size:13px;line-height:1.6;color:${TEXT_MUTED};word-wrap:break-word;">${renderInlineHtml(content, TEXT_MUTED)}</p>`,
   text: renderInlineText(content)
 })
 
@@ -265,8 +302,10 @@ const styleQuotedBody = (html: string): string => {
 export const quote = (options: {
   author: QuoteAuthor
   body?: SanitizedBody
+  /** The author's profile on the recipient's server; links the name. */
+  profileUrl?: string
 }): EmailBlock => {
-  const { author, body } = options
+  const { author, body, profileUrl } = options
   const initials = getInitials(author.displayName)
   const monogram = getMonogramColor(author.handle)
   const iconUrl = author.iconUrl ? safeImageUrl(author.iconUrl) : null
@@ -315,7 +354,7 @@ export const quote = (options: {
       // Outlook's Word engine ignores padding on a span, so there the gap is
       // just the space. `white-space:nowrap` stays OFF the name so it can
       // wrap too.
-      `<td valign="middle" style="padding-left:8px;font-family:${FONT_STACK};word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;"><span style="font-size:14px;font-weight:600;color:${TEXT_STRONG};">${escapeHtml(author.displayName)}</span> <span style="font-size:13px;color:${TEXT_CHROME};padding-left:2px;">${escapeHtml(author.handle)}</span></td>` +
+      `<td valign="middle" style="padding-left:8px;font-family:${FONT_STACK};word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;"><span style="font-size:14px;font-weight:600;color:${TEXT_STRONG};">${profileUrl ? renderNameHtml(author.displayName, profileUrl, TEXT_STRONG) : escapeHtml(author.displayName)}</span> <span style="font-size:13px;color:${TEXT_CHROME};padding-left:2px;">${escapeHtml(author.handle)}</span></td>` +
       `</tr></table>${bodyHtml}` +
       `</td></tr></table>`,
     text: body
@@ -356,8 +395,8 @@ export const statCard = (options: {
   // scale keeps the whole route visible.
   const mapHtml = safeMap
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;margin:0 0 12px;"><tr>` +
-      `<td style="border:1px solid ${BORDER};border-radius:6px;background-color:${MAP_BACKGROUND};">` +
-      `<img src="${escapeHtml(safeMap)}" width="512" alt="Route map" style="display:block;width:100%;max-width:512px;height:auto;border:0;border-radius:6px;">` +
+      `<td style="border:1px solid ${BORDER};border-radius:${RADIUS_MEDIA};background-color:${MAP_BACKGROUND};">` +
+      `<img src="${escapeHtml(safeMap)}" width="512" alt="Route map" style="display:block;width:100%;max-width:512px;height:auto;border:0;border-radius:${RADIUS_MEDIA};">` +
       `</td></tr></table>`
     : ''
 
@@ -366,15 +405,15 @@ export const statCard = (options: {
     // shrinks below its min-content width, which pushed the card past the
     // screen edge on narrow phones. With fixed layout the column widths come
     // from the first row's cells, so the title keeps `width:auto` (it takes
-    // the remaining space and wraps) and the timestamp gets an explicit 126px.
-    // formatStartTime renders "28 Sept 2026, 23:59", whose widest month
-    // measures 117.6px at 12px in WebKit with the system font, so 126px fits
-    // the widest month plus ~8px slack while long titles keep their room at
-    // 600px.
+    // the remaining space and wraps) and the timestamp gets an explicit 144px.
+    // The timestamp is monospace, as the web sets every date: formatStartTime
+    // renders "28 Sept 2026, 23:59" (the widest month), 19 characters at
+    // 0.6em, about 137px at 12px, so 144px fits it with ~7px slack while long
+    // titles keep their room at 600px.
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>` +
     `<td style="font-family:${FONT_STACK};font-size:15px;font-weight:600;color:${TEXT};word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(title)}</td>` +
     (timestamp
-      ? `<td align="right" width="126" style="width:126px;font-family:${FONT_STACK};font-size:12px;color:${TEXT_MUTED};">${escapeHtml(timestamp)}</td>`
+      ? `<td align="right" width="144" style="width:144px;font-family:${MONO_STACK};font-size:12px;color:${TEXT_MUTED};">${escapeHtml(timestamp)}</td>`
       : '') +
     `</tr></table>`
 

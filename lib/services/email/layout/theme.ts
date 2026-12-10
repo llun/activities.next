@@ -13,6 +13,14 @@
 export const FONT_STACK =
   "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
+/**
+ * Dates and counts, as the web sets every `<time>` and tabular figure in
+ * `font-mono` (docs/architecture.md, Radii). The app's `--font-mono` stack,
+ * ending in Courier New for Outlook's Word engine.
+ */
+export const MONO_STACK =
+  "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono','Courier New',monospace"
+
 /** Outer canvas the 600px column floats on. */
 export const PAGE_BACKGROUND = '#f4f4f4'
 /** The single card holding the message body. */
@@ -32,13 +40,28 @@ export const TEXT = '#0a0a0a'
 export const TEXT_STRONG = '#191919'
 /** Body copy. */
 export const TEXT_BODY = '#404040'
-/** In-card secondary copy: labels, fallback URLs, expiry notes. */
-export const TEXT_MUTED = '#737373'
+/**
+ * In-card secondary copy: labels, fallback URLs, expiry notes. The app's
+ * `--muted-foreground` (`hsl(0 0% 43%)`), which clears 4.5:1 on the inset.
+ */
+export const TEXT_MUTED = '#6e6e6e'
 /** Chrome outside the card: host, handles, footer. */
 export const TEXT_CHROME = '#8a8a8a'
 
 export const BUTTON_BACKGROUND = '#E55F06'
 export const BUTTON_TEXT = '#ffffff'
+/**
+ * The keycap's darker edge, the app's `--primary-edge` (`hsl(24 95% 33%)`):
+ * a 1px outline with a 3px bottom, as the web Button draws its 1px
+ * `border-primary-edge` plus the 2px inset bottom edge.
+ */
+export const BUTTON_EDGE = '#a44404'
+
+/**
+ * A link in card copy, the app's `--primary-text` (`hsl(24 95% 37%)`), the
+ * orange the web uses for text links; it clears 4.5:1 on the card and inset.
+ */
+export const TEXT_LINK = '#b84c05'
 
 /**
  * Hashtag and mention links inside a quoted post, set without an underline. A
@@ -53,9 +76,13 @@ export const QUOTE_LINK = '#0272AC'
 
 export const CONTENT_WIDTH = 600
 
-export const RADIUS_CARD = '12px'
-export const RADIUS_INSET = '8px'
-export const RADIUS_BUTTON = '6px'
+// The app's Edged radii (docs/architecture.md, Radii): panels are square
+// (`--radius` 0) and controls carry a 2px corner (`--radius-ctl`). Media
+// (the route map) is square too.
+export const RADIUS_CARD = '0'
+export const RADIUS_INSET = '0'
+export const RADIUS_BUTTON = '2px'
+export const RADIUS_MEDIA = '0'
 export const RADIUS_FULL = '9999px'
 
 /** Side of the quoted-actor avatar, in px — one number for width and height. */

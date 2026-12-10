@@ -1,4 +1,6 @@
 import { type EmailBrand, brandBaseURL } from '@/lib/services/email/brand'
+import { getShortName } from '@/lib/services/email/layout/actorDisplay'
+import { ActorProfile, getMention } from '@/lib/types/domain/actor'
 import { EditableStatus } from '@/lib/types/domain/status'
 import { getStatusDetailPath } from '@/lib/utils/getStatusDetailPath'
 
@@ -31,3 +33,15 @@ export const getEmailStatusUrl = (
 /** Absolute URL of an actor's profile on the recipient's own server. */
 export const getEmailActorUrl = (handle: string, brand?: EmailBrand): string =>
   `${brandBaseURL(brand)}/${handle}`
+
+/**
+ * The actor's short name as a headline run, linked to their profile on the
+ * recipient's server ("Ben" in "Ben boosted your post").
+ */
+export const getEmailActorName = (
+  actor: ActorProfile,
+  brand?: EmailBrand
+): { readonly name: string; readonly href: string } => ({
+  name: getShortName(actor),
+  href: getEmailActorUrl(getMention(actor, true), brand)
+})

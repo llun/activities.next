@@ -10,7 +10,11 @@ import { ActorProfile, getMention } from '@/lib/types/domain/actor'
 import { EditableStatus } from '@/lib/types/domain/status'
 
 import { getStatusBody } from './statusBody'
-import { getEmailStatusUrl } from './statusUrl'
+import {
+  getEmailActorName,
+  getEmailActorUrl,
+  getEmailStatusUrl
+} from './statusUrl'
 
 export interface MentionEmailParams {
   /** The mentioned actor — receives this email. */
@@ -34,9 +38,13 @@ export const buildMentionEmail = ({
     subject: `@${actor.username} mentions you in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} mentioned you in a post.`,
     blocks: [
-      headline(`${getShortName(actor)} mentioned you in a post`),
+      headline([getEmailActorName(actor, brand), ' mentioned you in a post']),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),
+        profileUrl: getEmailActorUrl(
+          getMention(status.actor ?? actor, true),
+          brand
+        ),
         body: getStatusBody(status, brand)
       }),
       button({ label: 'View post', url: getEmailStatusUrl(status, brand) })
