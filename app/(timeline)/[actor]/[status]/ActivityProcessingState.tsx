@@ -63,8 +63,8 @@ const ProcessingPanel: FC<{
 /**
  * The poll refreshes the page when the file settles, but a 404 (the post was
  * deleted or hidden from this viewer) only stops it. The feed has its own way
- * to drop the card; this page has nothing else, so it refreshes to show what
- * the viewer may see now.
+ * to drop the card; this page's panels (the first wait and a Retry's) have
+ * nothing else, so they refresh to show what the viewer may see now.
  */
 const useRefreshWhenGone = () => {
   const router = useRouter()
@@ -82,6 +82,14 @@ const OwnerFailure: FC<{
 }> = ({ statusId, variant }) => {
   const { retry, isRetrying, retryQueued, error, onSettled, containerRef } =
     useFitnessRetry(statusId, variant)
+  const refreshWhenGone = useRefreshWhenGone()
+  const onRetrySettled = useCallback(
+    (refreshed: Status | null) => {
+      onSettled(refreshed)
+      refreshWhenGone(refreshed)
+    },
+    [onSettled, refreshWhenGone]
+  )
   return (
     <RetryScope containerRef={containerRef} retryQueued={retryQueued}>
       {retryQueued ? (
@@ -89,7 +97,7 @@ const OwnerFailure: FC<{
           statusId={statusId}
           initialProcessingStatus="pending"
           isOwner
-          onSettled={onSettled}
+          onSettled={onRetrySettled}
         />
       ) : (
         <FitnessRetryAlert

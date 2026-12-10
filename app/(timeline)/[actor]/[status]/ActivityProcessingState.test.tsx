@@ -13,9 +13,12 @@ import type { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
 import { ActivityProcessingState } from './ActivityProcessingState'
 
 const mockRefresh = vi.fn()
+// One router for every render, as in the app, so the poll effect is not torn
+// down and restarted by a new router each render.
+const mockRouter = { push: vi.fn(), refresh: mockRefresh }
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh })
+  useRouter: () => mockRouter
 }))
 
 vi.mock('@/lib/client', async (importOriginal) => ({
@@ -145,8 +148,38 @@ describe('ActivityProcessingState', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000)
     })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
 
-    expect(mockRefresh).toHaveBeenCalled()
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(getFitnessProcessingState).toHaveBeenCalledTimes(1)
+  })
+
+  it("refreshes the page when the post is gone during the owner's Retry", async () => {
+    vi.mocked(retryFitnessProcessing).mockResolvedValue({
+      statusId: 'https://activities.local/users/llun/statuses/ride-1',
+      retried: 1
+    })
+    vi.mocked(getFitnessProcessingState).mockRejectedValue(
+      new ApiRequestError('Not Found', 404)
+    )
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'failed' })}
+        isOwner
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it.each([
