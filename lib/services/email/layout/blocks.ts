@@ -88,10 +88,10 @@ const toInlines = (content: InlineContent): readonly Inline[] =>
  * link on purpose: Apple Mail turns any text that looks like a web address (a
  * Bluesky handle used as a display name, `someone.bsky.social`) into its own
  * blue underlined link, and it leaves text that is already a link alone.
+ *
+ * The colour is written out rather than `inherit`, which Outlook's Word engine
+ * ignores on a link and paints its default blue.
  */
-//
-// The colour is written out rather than `inherit`, which Outlook's Word engine
-// ignores on a link and paints its default blue.
 const renderNameHtml = (name: string, href: string, color: string): string => {
   const safe = safeUrl(href)
   if (!safe) return escapeHtml(name)

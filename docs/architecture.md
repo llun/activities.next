@@ -1927,17 +1927,13 @@ legacy shape left to copy.
   skeleton, the `<head>`, the header, and both footer variants. Colours and sizes
   come from `@/lib/services/email/layout/theme` — email has no stylesheet, so
   nothing may reference a CSS variable or a Tailwind class.
-- **Emails follow the web's design guide, written in email-safe CSS.** The
-  card, quote box and route map are square and the button is a 2px keycap, as
-  the app's `--radius` and `--radius-ctl` (see **Radii** under Surfaces); the
-  keycap's darker edge is a 1px border with a 3px bottom (`BUTTON_EDGE`, the
-  app's `--primary-edge`), never an inset `box-shadow`, which Outlook and Gmail
-  drop. Dates are monospace (`MONO_STACK`), card links take the app's
-  `--primary-text` orange (`TEXT_LINK`), and a person named in a headline or a
-  quote is a `{ name, href }` run linked to their profile here in the
-  surrounding text colour: Apple Mail turns an unlinked name that looks like a
-  web address (`someone.bsky.social`) into its own blue underlined link.
-  `emailDesign.test.ts` fails on any other corner radius.
+- **Emails follow the web's design guide, written in email-safe CSS.** Corners
+  follow the app's `--radius` and `--radius-ctl` (see **Radii** under Surfaces),
+  and the button's darker keycap edge is a border, never an inset `box-shadow`,
+  which Outlook and Gmail drop. A person named in a headline or a quote is a
+  `{ name, href }` run linked to their profile in the surrounding text colour:
+  Apple Mail turns an unlinked name that looks like a web address
+  (`someone.bsky.social`) into its own blue underlined link.
 - **Escaping lives in the block builders, not the templates.** A builder takes
   plain strings and escapes them itself, so a template cannot forget one. Nothing
   in the layout emits an unescaped value today. When the notification templates

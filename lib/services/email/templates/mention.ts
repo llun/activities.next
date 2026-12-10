@@ -12,7 +12,7 @@ import { EditableStatus } from '@/lib/types/domain/status'
 import { getStatusBody } from './statusBody'
 import {
   getEmailActorName,
-  getEmailActorUrl,
+  getEmailActorProfileUrl,
   getEmailStatusUrl
 } from './statusUrl'
 
@@ -41,10 +41,7 @@ export const buildMentionEmail = ({
       headline([getEmailActorName(actor, brand), ' mentioned you in a post']),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),
-        profileUrl: getEmailActorUrl(
-          getMention(status.actor ?? actor, true),
-          brand
-        ),
+        profileUrl: getEmailActorProfileUrl(status.actor ?? actor, brand),
         body: getStatusBody(status, brand)
       }),
       button({ label: 'View post', url: getEmailStatusUrl(status, brand) })

@@ -158,8 +158,11 @@ describe('button', () => {
   it('draws the web keycap: a 2px corner and a darker 3px bottom edge', () => {
     const { html } = button({ label: 'Go', url: 'https://example.com/' })
     expect(html).toContain(
-      'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;'
+      'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;mso-padding-alt:9px 20px 7px;'
     )
+    // 9 + 20 line + 7 + the 1px top and 3px bottom edge: the web's 40px
+    // control height, with the label sitting 2px above centre as on a keycap.
+    expect(html).toContain('padding:9px 20px 7px;mso-padding-alt:0;')
   })
 
   it('escapes the label', () => {
@@ -497,6 +500,9 @@ describe('statCard', () => {
     // No fixed height: the generated map is 4:3 and the slot is wider, so
     // letting the client scale keeps the whole route visible.
     expect(html).toContain('height:auto')
+    // Square, as the web's media corners.
+    expect(html).toContain('border-radius:0;background-color:')
+    expect(html).toContain('border:0;border-radius:0;')
   })
 
   it('omits the map for an activity with no route', () => {

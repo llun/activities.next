@@ -6,7 +6,8 @@
 // heading values mirror `app/globals.css` tokens (each names its token); the
 // remaining neutrals (page, card, body, chrome) are the email design's own
 // greys. None is derived: the app's tokens are `hsl()`/`oklch()` and Outlook
-// only understands hex, so the values are pinned as hex.
+// only understands hex, so the values are pinned as hex; `theme.test.ts`
+// fails when one drifts from its token.
 //
 // `BUTTON_BACKGROUND` is the design's Brand/Primary `#E55F06`, the same orange
 // as the app's `--primary` `hsl(24 95% 46%)`. The design is the reviewed source
@@ -18,7 +19,7 @@ export const FONT_STACK =
 /**
  * Dates and counts, as the web sets every `<time>` and tabular figure in
  * `font-mono` (docs/architecture.md, Radii). The app's `--font-mono` stack,
- * ending in Courier New for Outlook's Word engine.
+ * plus Courier New before the generic `monospace` for Outlook's Word engine.
  */
 export const MONO_STACK =
   "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono','Courier New',monospace"

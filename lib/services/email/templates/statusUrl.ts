@@ -34,6 +34,12 @@ export const getEmailStatusUrl = (
 export const getEmailActorUrl = (handle: string, brand?: EmailBrand): string =>
   `${brandBaseURL(brand)}/${handle}`
 
+/** Absolute URL of `actor`'s profile on the recipient's own server. */
+export const getEmailActorProfileUrl = (
+  actor: ActorProfile,
+  brand?: EmailBrand
+): string => getEmailActorUrl(getMention(actor, true), brand)
+
 /**
  * The actor's short name as a headline run, linked to their profile on the
  * recipient's server ("Ben" in "Ben boosted your post").
@@ -43,5 +49,5 @@ export const getEmailActorName = (
   brand?: EmailBrand
 ): { readonly name: string; readonly href: string } => ({
   name: getShortName(actor),
-  href: getEmailActorUrl(getMention(actor, true), brand)
+  href: getEmailActorProfileUrl(actor, brand)
 })

@@ -17,7 +17,7 @@ import { EditableStatus } from '@/lib/types/domain/status'
 import { getStatusBody } from './statusBody'
 import {
   getEmailActorName,
-  getEmailActorUrl,
+  getEmailActorProfileUrl,
   getEmailStatusUrl
 } from './statusUrl'
 
@@ -49,10 +49,7 @@ export const buildLikeEmail = ({
         // The recipient wrote the post being liked, so quote them — falling
         // back to the recipient when the status carries no actor.
         author: toQuoteAuthor(status.actor ?? recipient),
-        profileUrl: getEmailActorUrl(
-          getMention(status.actor ?? recipient, true),
-          brand
-        ),
+        profileUrl: getEmailActorProfileUrl(status.actor ?? recipient, brand),
         body: getStatusBody(status, brand)
       }),
       button({ label: 'View post', url: getEmailStatusUrl(status, brand) })
