@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronRight, RefreshCw, X } from 'lucide-react'
 import Link from 'next/link'
 import { KeyboardEvent, useId } from 'react'
 
+import { fitnessActivityLinkPreloadProps } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import { Button } from '@/lib/components/ui/button'
 import {
   formatActivityCount,
@@ -188,6 +189,7 @@ export function ActivityRow({
         <Link
           href={activity.statusPath}
           prefetch={false}
+          {...fitnessActivityLinkPreloadProps}
           className={cn(
             rowClass,
             'hover:bg-accent/50 focus-visible:ring-ring rounded-md outline-none focus-visible:ring-2'

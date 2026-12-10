@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { FC, useEffect, useState } from 'react'
 
 import { formatEffortDuration } from '@/app/(timeline)/[actor]/[status]/ActivityBestEfforts'
+import { fitnessActivityLinkPreloadProps } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import { getFitnessRecords } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -61,6 +62,7 @@ const RecordRow: FC<{
           <Link
             href={entry.activity.statusPath}
             prefetch={false}
+            {...fitnessActivityLinkPreloadProps}
             className="min-w-0 flex-1 truncate hover:underline"
           >
             {entry.activity.title}

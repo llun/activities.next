@@ -2,6 +2,7 @@ import { Activity } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { fitnessActivityLinkPreloadProps } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
 import type { NotificationWithStatus } from '@/app/(timeline)/notifications/types'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
@@ -45,6 +46,7 @@ export const ActivityImportNotification: FC<Props> = ({
       <Link
         href={statusUrl}
         prefetch={false}
+        {...fitnessActivityLinkPreloadProps}
         className="shrink-0 text-sm font-medium text-primary-text hover:underline"
       >
         {hasMultiple ? 'View latest activity' : 'View activity'}
