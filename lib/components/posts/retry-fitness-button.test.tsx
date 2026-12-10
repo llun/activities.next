@@ -13,20 +13,27 @@ vi.mock('@/lib/client', () => ({
   retryFitnessProcessing: vi.fn()
 }))
 
+let latestOnSettled: (() => void) | undefined
+
 vi.mock('./fitness-processing-progress', () => ({
   FitnessProcessingProgress: ({
     statusId,
-    initialProcessingStatus
+    initialProcessingStatus,
+    onSettled
   }: {
     statusId: string
     initialProcessingStatus: string
-  }) => (
-    <div
-      data-testid="fitness-progress"
-      data-status-id={statusId}
-      data-initial-status={initialProcessingStatus}
-    />
-  )
+    onSettled?: () => void
+  }) => {
+    latestOnSettled = onSettled
+    return (
+      <div
+        data-testid="fitness-progress"
+        data-status-id={statusId}
+        data-initial-status={initialProcessingStatus}
+      />
+    )
+  }
 }))
 
 const statusId = 'https://activities.local/users/llun/statuses/run-1'
@@ -36,6 +43,7 @@ describe('RetryFitnessButton', () => {
     // mockReset (not clearAllMocks) so no unused mock...Once value leaks
     // from one test into the next.
     vi.mocked(retryFitnessProcessing).mockReset()
+    latestOnSettled = undefined
   })
 
   it.each([
@@ -171,5 +179,27 @@ describe('RetryFitnessButton', () => {
 
     expect(notCancelled).toBe(false)
     expect(onParentClick).not.toHaveBeenCalled()
+  })
+
+  it('restores the failure notice and enabled Retry button when progress settles', async () => {
+    ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
+    render(<RetryFitnessButton statusId={statusId} />)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    })
+
+    expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Retry' })
+    ).not.toBeInTheDocument()
+
+    act(() => {
+      latestOnSettled?.()
+    })
+
+    expect(screen.queryByTestId('fitness-progress')).not.toBeInTheDocument()
+    expect(screen.getByText(/Processing failed/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
   })
 })

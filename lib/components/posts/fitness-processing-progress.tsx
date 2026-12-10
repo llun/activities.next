@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { FC, useEffect, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
 import {
   ApiRequestError,
@@ -16,6 +16,7 @@ type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
 interface Props {
   statusId: string
   initialProcessingStatus: ProcessingStatus
+  onSettled?: () => void
 }
 
 // A single fitness file is processed by one async job (parse + map render), so
@@ -48,12 +49,18 @@ export const getFitnessPollDelayMs = (elapsedMs: number): number => {
 
 export const FitnessProcessingProgress: FC<Props> = ({
   statusId,
-  initialProcessingStatus
+  initialProcessingStatus,
+  onSettled
 }) => {
   const router = useRouter()
   const [status, setStatus] = useState<ProcessingStatus>(
     initialProcessingStatus
   )
+  const onSettledRef = useRef(onSettled)
+
+  useEffect(() => {
+    onSettledRef.current = onSettled
+  }, [onSettled])
 
   useEffect(() => {
     // Gate on the initial prop, not the reactive `status`, so a poll's
@@ -66,9 +73,29 @@ export const FitnessProcessingProgress: FC<Props> = ({
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
 
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+
     const schedule = () => {
       if (!active || document.hidden) return
       timer = setTimeout(poll, getFitnessPollDelayMs(Date.now() - startedAt))
+    }
+
+    const onVisibilityChange = () => {
+      if (!active) return
+      clearTimer()
+      if (document.hidden) return
+      if (!inFlight) void poll()
+    }
+
+    const stop = () => {
+      active = false
+      clearTimer()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
 
     const poll = async () => {
@@ -96,7 +123,9 @@ export const FitnessProcessingProgress: FC<Props> = ({
             if (refreshed) publishRefreshedStatus(refreshed)
           }
           if (!active) return
+          stop()
           router.refresh()
+          onSettledRef.current?.()
           return
         }
 
@@ -104,7 +133,12 @@ export const FitnessProcessingProgress: FC<Props> = ({
       } catch (error) {
         // A 404 means the status is gone or hidden from the viewer; nothing
         // left to wait for. Any other failure is transient — keep polling.
-        if (error instanceof ApiRequestError && error.status === 404) return
+        if (error instanceof ApiRequestError && error.status === 404) {
+          if (!active) return
+          stop()
+          onSettledRef.current?.()
+          return
+        }
       } finally {
         inFlight = false
       }
@@ -112,30 +146,10 @@ export const FitnessProcessingProgress: FC<Props> = ({
       schedule()
     }
 
-    const onVisibilityChange = () => {
-      if (!active) return
-      if (document.hidden) {
-        if (timer) {
-          clearTimeout(timer)
-          timer = undefined
-        }
-        return
-      }
-      if (timer) {
-        clearTimeout(timer)
-        timer = undefined
-      }
-      if (!inFlight) void poll()
-    }
-
     document.addEventListener('visibilitychange', onVisibilityChange)
     schedule()
 
-    return () => {
-      active = false
-      if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
+    return stop
   }, [statusId, initialProcessingStatus, router])
 
   const stage = isInFlight(status) ? STAGES[status] : STAGES.processing

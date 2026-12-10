@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { FC, useState } from 'react'
+import { FC, useCallback, useState } from 'react'
 
 import { retryFitnessProcessing } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -40,6 +40,11 @@ export const RetryFitnessButton: FC<Props> = ({
   const [retryQueued, setRetryQueued] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const handleSettled = useCallback(() => {
+    setRetryQueued(false)
+    setIsRetrying(false)
+  }, [])
+
   if (retryQueued) {
     // The retried job runs in the background; poll it here so the post resolves
     // itself instead of leaving a static "queued" line until a reload. A
@@ -50,6 +55,7 @@ export const RetryFitnessButton: FC<Props> = ({
         initialProcessingStatus={
           variant.startsWith('map-') ? 'processing' : 'pending'
         }
+        onSettled={handleSettled}
       />
     )
   }

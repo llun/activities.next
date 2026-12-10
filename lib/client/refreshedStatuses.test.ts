@@ -89,6 +89,35 @@ describe('refreshedStatuses', () => {
     expect(result.current).toBeNull()
   })
 
+  it('does not resubscribe when rerendering with the same statusId', () => {
+    const setSpy = vi.spyOn(Map.prototype, 'set')
+    const deleteSpy = vi.spyOn(Map.prototype, 'delete')
+
+    try {
+      const { rerender } = renderHook(
+        ({ id }: { id: string }) => useRefreshedStatus(id),
+        { initialProps: { id: 'status-1' } }
+      )
+      expect(setSpy).toHaveBeenCalledWith('status-1', expect.any(Set))
+
+      setSpy.mockClear()
+      deleteSpy.mockClear()
+
+      rerender({ id: 'status-1' })
+
+      expect(deleteSpy).not.toHaveBeenCalledWith('status-1')
+      expect(setSpy).not.toHaveBeenCalledWith('status-1', expect.anything())
+
+      rerender({ id: 'status-2' })
+
+      expect(deleteSpy).toHaveBeenCalledWith('status-1')
+      expect(setSpy).toHaveBeenCalledWith('status-2', expect.any(Set))
+    } finally {
+      setSpy.mockRestore()
+      deleteSpy.mockRestore()
+    }
+  })
+
   it('caps the store at 64 entries, dropping the oldest insertion', () => {
     for (let index = 0; index < 65; index += 1) {
       publishRefreshedStatus(makeStatus(`status-${index}`))

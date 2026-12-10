@@ -1,6 +1,6 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 import type { Status } from '@/lib/types/domain/status'
 
@@ -60,13 +60,20 @@ export const subscribeRefreshedStatus = (
   }
 }
 
+const getServerSnapshot = () => null
+
 /** The refreshed copy of `statusId`, or null while the feed's own copy stands. */
-export const useRefreshedStatus = (statusId: string): Status | null =>
-  useSyncExternalStore(
-    (listener) => subscribeRefreshedStatus(statusId, listener),
-    () => getRefreshedStatus(statusId),
-    () => null
+export const useRefreshedStatus = (statusId: string): Status | null => {
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeRefreshedStatus(statusId, listener),
+    [statusId]
   )
+  const getSnapshot = useCallback(
+    () => getRefreshedStatus(statusId),
+    [statusId]
+  )
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+}
 
 export const resetRefreshedStatusesForTesting = () => {
   refreshedStatuses.clear()

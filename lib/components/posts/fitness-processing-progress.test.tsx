@@ -372,4 +372,136 @@ describe('FitnessProcessingProgress', () => {
     })
     expect(mockGetState).toHaveBeenCalledTimes(2)
   })
+
+  it('detaches the visibility listener and calls onSettled once after a terminal poll', async () => {
+    let hidden = false
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden
+    })
+    const onSettled = vi.fn()
+    mockGetState.mockResolvedValue({
+      processingStatus: 'failed',
+      processingStuck: false,
+      hasMapData: false
+    })
+    mockGetStatusForWeb.mockResolvedValue(makeStatus('status-1'))
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+    hidden = true
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    hidden = false
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('detaches the visibility listener and calls onSettled once after a 404', async () => {
+    let hidden = false
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden
+    })
+    const onSettled = vi.fn()
+    mockGetState.mockRejectedValue(new ApiRequestError('Not Found', 404))
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+    expect(mockRefresh).not.toHaveBeenCalled()
+
+    hidden = true
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    hidden = false
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    expect(mockGetState).toHaveBeenCalledTimes(1)
+    expect(mockRefresh).not.toHaveBeenCalled()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls onSettled once when the status has no fitness file', async () => {
+    const onSettled = vi.fn()
+    mockGetState.mockResolvedValue(null)
+
+    render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call onSettled when unmounted before settling', async () => {
+    const onSettled = vi.fn()
+    let resolvePoll: (value: {
+      processingStatus: 'completed'
+      processingStuck: boolean
+      hasMapData: boolean
+    }) => void = () => {}
+    mockGetState.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve
+        })
+    )
+
+    const { unmount } = render(
+      <FitnessProcessingProgress
+        statusId="status-1"
+        initialProcessingStatus="processing"
+        onSettled={onSettled}
+      />
+    )
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    unmount()
+
+    await act(async () => {
+      resolvePoll({
+        processingStatus: 'completed',
+        processingStuck: false,
+        hasMapData: true
+      })
+    })
+
+    expect(onSettled).not.toHaveBeenCalled()
+    expect(mockRefresh).not.toHaveBeenCalled()
+  })
 })
