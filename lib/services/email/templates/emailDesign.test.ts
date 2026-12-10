@@ -1,3 +1,5 @@
+import { typeIcon } from '@/lib/services/email/layout/blocks'
+import { type EmailIconType } from '@/lib/services/email/layout/typeIcons'
 import { RenderedEmail } from '@/lib/services/email/types'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { EditableStatus, StatusType } from '@/lib/types/domain/status'
@@ -68,6 +70,8 @@ interface Case {
   /** Notices with nothing to do (actor deleted, email changed, recovery key) have no button. */
   buttons: number
   footer: 'notification' | 'account'
+  /** The type tile a notification email leads with. */
+  icon?: EmailIconType
 }
 
 const cases: Case[] = [
@@ -114,6 +118,7 @@ const cases: Case[] = [
   },
   {
     description: 'follow',
+    icon: 'follow',
     email: buildFollowEmail({
       recipient: hostileActor,
       actor: hostileActor
@@ -123,6 +128,7 @@ const cases: Case[] = [
   },
   {
     description: 'follow request',
+    icon: 'follow_request',
     email: buildFollowRequestEmail({
       recipient: hostileActor,
       actor: hostileActor
@@ -132,6 +138,7 @@ const cases: Case[] = [
   },
   {
     description: 'mention',
+    icon: 'mention',
     email: buildMentionEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -145,6 +152,7 @@ const cases: Case[] = [
   },
   {
     description: 'reply',
+    icon: 'reply',
     email: buildReplyEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -155,6 +163,7 @@ const cases: Case[] = [
   },
   {
     description: 'like',
+    icon: 'like',
     email: buildLikeEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -165,6 +174,7 @@ const cases: Case[] = [
   },
   {
     description: 'boost',
+    icon: 'reblog',
     email: buildBoostEmail({
       recipient: hostileActor,
       actor: hostileActor,
@@ -175,6 +185,7 @@ const cases: Case[] = [
   },
   {
     description: 'activity import',
+    icon: 'activity_import',
     email: buildActivityImportEmail({
       recipient: hostileActor,
       status: hostileStatus,
@@ -200,6 +211,7 @@ const cases: Case[] = [
   },
   {
     description: 'gear service due',
+    icon: 'gear_service_due',
     email: buildGearServiceDueEmail({
       recipient: hostileActor,
       gearId: XSS,
@@ -213,6 +225,7 @@ const cases: Case[] = [
   },
   {
     description: 'bluesky reply failed',
+    icon: 'bluesky_reply_failed',
     email: buildBlueskyReplyFailedEmail({
       recipient: hostileActor,
       reason: XSS,
@@ -364,14 +377,16 @@ describe('email design conformance', () => {
   })
 
   it.each(cases)(
-    '$description leads with the type tile only when it is a notification',
-    ({ email, footer }) => {
-      const tile = email.html.indexOf('/email-icons/')
-      if (footer === 'notification') {
+    '$description leads with its own type tile only when it is a notification',
+    ({ email, footer, icon }) => {
+      expect(icon !== undefined).toBe(footer === 'notification')
+      if (icon) {
+        const tile = email.html.indexOf(typeIcon(icon).html)
         expect(tile).toBeGreaterThan(-1)
         expect(tile).toBeLessThan(email.html.indexOf('<h1'))
+        expect(email.html.split('/email-icons/')).toHaveLength(2)
       } else {
-        expect(tile).toBe(-1)
+        expect(email.html).not.toContain('/email-icons/')
       }
     }
   )

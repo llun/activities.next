@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import sharp from 'sharp'
 
 import { NOTIFICATION_TYPE_CONFIG } from '@/app/(timeline)/notifications/notificationConfig'
 
@@ -120,11 +121,44 @@ describe('email notification type tiles', () => {
     )
   })
 
-  it.each(types)('%s has its glyph image in public/', (type) => {
-    const file = new URL(
-      `../../../../public${getEmailIconPath(type)}`,
-      import.meta.url
-    )
-    expect(fs.existsSync(file)).toBe(true)
+  const glyphFile = (type: EmailIconType) =>
+    new URL(`../../../../public${getEmailIconPath(type)}`, import.meta.url)
+
+  // The glyphs are committed PNGs from generateEmailIcons.ts, so check what
+  // is in them: three times the 15px glyph, drawn in the type's glyph colour.
+  it.each(types)('%s glyph image is 45px in its tone colour', async (type) => {
+    const { data, info } = await sharp(fs.readFileSync(glyphFile(type)))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    expect([info.width, info.height]).toEqual([45, 45])
+    const expected = hexToRgb(EMAIL_ICON_TONES[EMAIL_ICON_TYPES[type]].glyph)
+    let opaque = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 255) continue
+      opaque += 1
+      for (let c = 0; c < 3; c += 1) {
+        expect(Math.abs(data[i + c] - expected[c])).toBeLessThanOrEqual(1)
+      }
+    }
+    expect(opaque).toBeGreaterThan(0)
+  })
+
+  it('draws a different glyph for every icon the web tells apart', () => {
+    const byIcon = new Map<unknown, Buffer>()
+    const seen = new Set<string>()
+    for (const type of types) {
+      const icon = NOTIFICATION_TYPE_CONFIG[type].icon
+      const png = fs.readFileSync(glyphFile(type))
+      const previous = byIcon.get(icon)
+      if (previous) {
+        expect(png.equals(previous)).toBe(true)
+        continue
+      }
+      byIcon.set(icon, png)
+      const key = png.toString('base64')
+      expect(seen.has(key)).toBe(false)
+      seen.add(key)
+    }
   })
 })

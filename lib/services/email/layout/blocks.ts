@@ -182,10 +182,13 @@ export const typeIcon = (type: EmailIconType): EmailBlock => {
   const src = new URL(getEmailIconPath(type), getBaseURL()).toString()
   return {
     html:
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;"><tr>` +
+      // The gap to the headline is padding on an outer cell: Outlook's Word
+      // engine ignores a margin on a table.
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 0 14px;">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
       `<td width="28" height="28" align="center" valign="middle" bgcolor="${tile}" style="width:28px;height:28px;background-color:${tile};border-radius:${RADIUS_CONTROL};">` +
       `<img src="${escapeHtml(src)}" width="15" height="15" alt="" style="display:block;width:15px;height:15px;margin:0 auto;border:0;">` +
-      `</td></tr></table>`,
+      `</td></tr></table></td></tr></table>`,
     text: ''
   }
 }

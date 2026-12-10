@@ -4,7 +4,7 @@ import type { NotificationType } from '@/lib/types/database/operations'
  * The web's notification type tiles (`NotificationTypeBadge`), for the
  * notification emails. Each tone is the `Badge` tint over the email card and
  * its `-text` token for the glyph, pinned as hex because Outlook reads no
- * `hsl()` and an email can't layer a translucent fill. `typeIcons.test.ts`
+ * `hsl()` and an email can't layer a translucent fill. `theme.test.ts`
  * checks them against `app/globals.css` and the web's tones per type.
  */
 export type EmailIconTone =
