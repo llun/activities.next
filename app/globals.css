@@ -750,10 +750,11 @@ html:has([data-gallery-wide]) {
     }
   }
 
-  /* A section heading that takes focus only to hand over the reading
-     position (the activity page after a route Retry lands) draws no ring:
+  /* A section heading or alert that takes focus only to hand over the
+     reading position (the activity page after a route Retry) draws no ring:
      it is not a control. */
-  [data-slot='section'] :is(h2, h3, h4)[tabindex='-1']:focus {
+  [data-slot='section'] :is(h2, h3, h4)[tabindex='-1']:focus,
+  [data-slot='alert'][tabindex='-1']:focus {
     outline: none;
   }
 

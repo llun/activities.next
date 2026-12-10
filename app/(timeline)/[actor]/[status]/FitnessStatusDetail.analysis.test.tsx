@@ -742,6 +742,21 @@ describe('FitnessStatusDetail analysis', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('focuses the alert itself when a Retry gets an answer it cannot retry', async () => {
+    const alert = await failTwiceThenOpenAlert()
+    mockGetFitnessRouteData.mockRejectedValueOnce(
+      new ApiRequestError('Not found', 404)
+    )
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+
+    const unavailable = await screen.findByText(
+      "The route data for this activity isn't available."
+    )
+    const newAlert = unavailable.closest('[role="alert"]') as HTMLElement
+    expect(within(newAlert).queryByRole('button')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(newAlert))
+  })
+
   it('offers no Retry when another try would get the same answer', async () => {
     mockGetFitnessRouteData.mockRejectedValue(
       new ApiRequestError('Not found', 404)
