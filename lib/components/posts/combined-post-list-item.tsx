@@ -36,6 +36,7 @@ import { showsPrioritizableMedia } from './posts'
 import { ReactionRow } from './reaction-row'
 import { ReadOnlyStats } from './read-only-stats'
 import { StatusContextIndicator } from './status-context'
+import { StatusDetailLink } from './status-detail-link'
 import { RAIL_LINE, ThreadLineSegment } from './thread-line'
 import { TranslationProvider } from './translation-context'
 import {
@@ -205,18 +206,18 @@ export const CombinedPartLabelButton: FC<CombinedPartLabelButtonProps> = ({
   spokenTime,
   onOpenStatus
 }) => (
-  <button
-    type="button"
+  <StatusDetailLink
+    status={status}
+    onOpenStatus={onOpenStatus}
     className="-mx-1 rounded-sm px-1 py-0.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     aria-label={
       label
         ? `Open part ${label}, posted ${spokenTime} ago`
         : `Open post, posted ${spokenTime} ago`
     }
-    onClick={() => onOpenStatus(status)}
   >
     {label ? `${label} · ${compactTime}` : compactTime}
-  </button>
+  </StatusDetailLink>
 )
 
 const sameStatusList = (a: readonly Status[], b: readonly Status[]) =>
@@ -351,6 +352,7 @@ export const InsetReply: FC<InsetReplyProps> = ({
             currentActor={currentActor}
             collapsible
             postLineLimit={postLineLimit}
+            onOpenStatus={onOpenStatus}
             onShowAttachment={(medias, index) =>
               onShowMedia(medias, index, actualStatus)
             }
@@ -495,6 +497,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
         collapsible
         postLineLimit={postLineLimit}
         prioritizeMedia={prioritized}
+        onOpenStatus={onOpenStatus}
         onShowAttachment={(medias, mediaIndex) =>
           onShowMedia(medias, mediaIndex, actualStatus)
         }

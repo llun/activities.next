@@ -20,6 +20,23 @@ export const isProfilePathname = (pathname: string): boolean => {
   return decoded !== null && PROFILE_PATH.test(decoded)
 }
 
+// `/@username@domain/<status>`, the `[actor]/[status]` route. The profile's
+// own sub-routes share the shape and are not posts.
+const STATUS_PATH = /^\/@[^/@]+@[^/@]+\/([^/]+)\/?$/
+const PROFILE_SUB_ROUTES = new Set([
+  'albums',
+  'fitness',
+  'followers',
+  'following'
+])
+
+export const isStatusPathname = (pathname: string): boolean => {
+  const decoded = decodePathname(pathname)
+  if (decoded === null) return false
+  const match = STATUS_PATH.exec(decoded)
+  return match !== null && !PROFILE_SUB_ROUTES.has(match[1])
+}
+
 interface ClickLike {
   button: number
   metaKey: boolean
@@ -61,6 +78,30 @@ export const isSameTabNavigationClick = (event: ClickLike): boolean =>
   getSameTabAnchor(event) !== null
 
 /**
+ * The same-origin pathname a plain click on a link is about to navigate this
+ * tab to, when it is a page other than the one on screen.
+ */
+const getSameTabTargetPathname = (
+  event: ClickLike,
+  location: LocationLike
+): string | null => {
+  const anchor = getSameTabAnchor(event)
+  if (!anchor) return null
+
+  let url: URL
+  try {
+    url = new URL(anchor.href, location.origin)
+  } catch {
+    return null
+  }
+  if (url.origin !== location.origin) return null
+  if (decodePathname(url.pathname) === decodePathname(location.pathname)) {
+    return null
+  }
+  return url.pathname
+}
+
+/**
  * The profile pathname a click is about to navigate this tab to, or `null`
  * when the click is not a same-tab navigation to a different profile: a
  * modified or non-primary click (new tab/window, download), a link that opens
@@ -77,20 +118,20 @@ export const getProfileNavigationTarget = (
   event: ClickLike,
   location: LocationLike
 ): string | null => {
-  const anchor = getSameTabAnchor(event)
-  if (!anchor) return null
+  const pathname = getSameTabTargetPathname(event, location)
+  return pathname !== null && isProfilePathname(pathname) ? pathname : null
+}
 
-  let url: URL
-  try {
-    url = new URL(anchor.href, location.origin)
-  } catch {
-    return null
-  }
-  if (url.origin !== location.origin) return null
-  if (!isProfilePathname(url.pathname)) return null
-  if (decodePathname(url.pathname) === decodePathname(location.pathname)) {
-    return null
-  }
-
-  return url.pathname
+/**
+ * The post pathname a click is about to navigate this tab to, or `null`, on
+ * the same terms as `getProfileNavigationTarget`. Links to a post from
+ * anywhere (feed timestamps, the Fitness calendar, records, gear, files,
+ * notifications) get the same pending feedback through it.
+ */
+export const getStatusNavigationTarget = (
+  event: ClickLike,
+  location: LocationLike
+): string | null => {
+  const pathname = getSameTabTargetPathname(event, location)
+  return pathname !== null && isStatusPathname(pathname) ? pathname : null
 }

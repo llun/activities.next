@@ -312,7 +312,7 @@ describe('Post', () => {
     const MINUTE = 60 * 1000
     const HOUR = 60 * MINUTE
 
-    it('shows the compact time and keeps the spelled-out distance in the button name', () => {
+    it('shows the compact time and keeps the spelled-out distance in the link name', () => {
       render(
         <Post
           host="activities.local"
@@ -327,10 +327,10 @@ describe('Post', () => {
         />
       )
 
-      const button = screen.getByRole('button', {
+      const link = screen.getByRole('link', {
         name: 'Open status by Llun, posted 35 minutes ago'
       })
-      expect(button).toHaveTextContent('35m')
+      expect(link).toHaveTextContent('35m')
     })
 
     it.each([
@@ -350,7 +350,7 @@ describe('Post', () => {
         )
 
         expect(screen.getByText(expected)).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /Open status/ })).toBeNull()
+        expect(screen.queryByRole('link', { name: /Open status/ })).toBeNull()
       }
     )
 
@@ -408,7 +408,7 @@ describe('Post', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /Open status/ }))
+      fireEvent.click(screen.getByRole('link', { name: /Open status/ }))
       expect(handleOpenStatus).toHaveBeenCalledWith(
         expect.objectContaining({ id: status.id })
       )

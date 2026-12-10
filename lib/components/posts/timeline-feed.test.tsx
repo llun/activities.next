@@ -456,10 +456,10 @@ describe('TimelineFeed', () => {
         expect(screen.getByText(`Text of ${name}`)).toBeInTheDocument()
       }
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 4/ })
+        screen.getByRole('link', { name: /Open part 2 of 4/ })
       ).toHaveTextContent('2 of 4 · 9m')
       expect(
-        screen.getByRole('button', { name: /Open part 4 of 4/ })
+        screen.getByRole('link', { name: /Open part 4 of 4/ })
       ).toHaveTextContent('4 of 4 · 7m')
       expect(screen.queryByText(/1 of 4/)).not.toBeInTheDocument()
     })
@@ -479,11 +479,11 @@ describe('TimelineFeed', () => {
       expect(actionBars()).toHaveLength(1)
       expect(screen.getAllByRole('article')).toHaveLength(1)
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 3/ })
+        screen.getByRole('link', { name: /Open part 2 of 3/ })
       ).toHaveTextContent('2 of 3 · 2m')
       // The header shows the span from the first post to the last.
       expect(
-        screen.getByRole('button', { name: /Open status by Alice Smith/ })
+        screen.getByRole('link', { name: /Open status by Alice Smith/ })
       ).toHaveTextContent('3m – 1m')
       for (const text of [
         'Thread part 1: The introduction',
@@ -504,7 +504,7 @@ describe('TimelineFeed', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /Open part 2 of 3/ }))
+      fireEvent.click(screen.getByRole('link', { name: /Open part 2 of 3/ }))
 
       await waitFor(() =>
         expect(mockPush).toHaveBeenCalledWith('/@alice/thread-2')
@@ -795,7 +795,7 @@ describe('TimelineFeed', () => {
       expect(actionBars()).toHaveLength(2)
       expect(screen.getAllByRole('article')).toHaveLength(2)
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 3/ })
+        screen.getByRole('link', { name: /Open part 2 of 3/ })
       ).toBeInTheDocument()
       expect(screen.queryByText(/1 of 3/)).not.toBeInTheDocument()
       expect(screen.getByText('Text of r0')).toBeInTheDocument()
@@ -1050,7 +1050,7 @@ describe('TimelineFeed', () => {
       ).toBeInTheDocument()
       expect(within(inset).queryByRole('button', { name: /Repost/ })).toBeNull()
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 2/ })
+        screen.getByRole('link', { name: /Open part 2 of 2/ })
       ).toBeInTheDocument()
       // Everything else is in the card's own ⋯ menu.
       fireEvent.keyDown(
@@ -1441,7 +1441,7 @@ describe('TimelineFeed', () => {
       const { container } = renderFeed([self, middle, top])
 
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 2/ })
+        screen.getByRole('link', { name: /Open part 2 of 2/ })
       ).toBeInTheDocument()
       expect(prioritizedImages(container)).toEqual([
         expect.stringContaining('top.jpg')

@@ -1,6 +1,6 @@
 'use client'
 
-import { Activity, ExternalLink } from 'lucide-react'
+import { Activity, ChevronRight, ExternalLink } from 'lucide-react'
 import { FC, useSyncExternalStore } from 'react'
 
 import {
@@ -16,6 +16,7 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import { isRenderableAttachment } from '@/lib/types/domain/attachmentHelpers'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
+import { cn } from '@/lib/utils'
 import {
   formatFitnessDistance,
   formatFitnessDuration,
@@ -38,6 +39,7 @@ import { LinkPreviewCard } from './link-preview-card'
 import { Poll } from './poll'
 import { QuoteCard } from './quote-card'
 import { RetryFitnessButton } from './retry-fitness-button'
+import { StatusDetailLink } from './status-detail-link'
 import { TranslateContent } from './translate-content'
 import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
 
@@ -78,6 +80,8 @@ interface PostBodyProps {
   onShowAttachment?: OnMediaSelectedHandle
   /** Reveal this post's first picture without the hydration fade (eager only where it would otherwise be lazy). */
   prioritizeMedia?: boolean
+  /** Opens the post's page; given in feeds, where a finished activity gets a "View activity" link. */
+  onOpenStatus?: (status: Status) => void
 }
 
 const getEmptyLinkPreviewSnapshot = () => null
@@ -103,7 +107,8 @@ export const PostBody: FC<PostBodyProps> = ({
   collapsible,
   postLineLimit,
   onShowAttachment = () => {},
-  prioritizeMedia = false
+  prioritizeMedia = false,
+  onOpenStatus
 }) => {
   const status = useStatusWithRefreshedBody(statusProp)
   const actualStatus = getActualStatus(status)
@@ -266,7 +271,24 @@ export const PostBody: FC<PostBodyProps> = ({
                 {fitnessFile.fileName}
               </span>
             )}
-            <span className="ml-auto shrink-0 rounded-sm bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+            {/* In a feed the finished activity has its own way in, besides
+                the small timestamp. */}
+            {onOpenStatus && isFitnessCompleted ? (
+              <StatusDetailLink
+                status={status}
+                onOpenStatus={onOpenStatus}
+                className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-2 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                View activity
+                <ChevronRight aria-hidden="true" className="size-3.5" />
+              </StatusDetailLink>
+            ) : null}
+            <span
+              className={cn(
+                'shrink-0 rounded-sm bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground',
+                !(onOpenStatus && isFitnessCompleted) && 'ml-auto'
+              )}
+            >
               {fitnessFile.fileType}
             </span>
           </div>

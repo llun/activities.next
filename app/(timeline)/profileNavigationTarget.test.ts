@@ -3,8 +3,10 @@
  */
 import {
   getProfileNavigationTarget,
+  getStatusNavigationTarget,
   isProfilePathname,
-  isSameTabNavigationClick
+  isSameTabNavigationClick,
+  isStatusPathname
 } from './profileNavigationTarget'
 
 const location = { origin: window.location.origin, pathname: '/' }
@@ -42,6 +44,71 @@ describe('isProfilePathname', () => {
     ['/%E0%A4%A', false]
   ])('treats %s as a profile: %s', (pathname, expected) => {
     expect(isProfilePathname(pathname)).toBe(expected)
+  })
+})
+
+describe('isStatusPathname', () => {
+  it.each([
+    ['/@alice@example.com/01a2548f-30c0', true],
+    ['/@alice@example.com/01a2548f-30c0/', true],
+    ['/%40alice%40example.com/abc', true],
+    ['/@testuser@localhost:3000/abc', true],
+    ['/@alice@example.com', false],
+    ['/@alice@example.com/followers', false],
+    ['/@alice@example.com/following', false],
+    ['/@alice@example.com/albums', false],
+    ['/@alice@example.com/fitness', false],
+    ['/@alice@example.com/abc/compare', false],
+    ['/@alice/abc', false],
+    ['/notifications', false],
+    ['/%E0%A4%A', false]
+  ])('treats %s as a post: %s', (pathname, expected) => {
+    expect(isStatusPathname(pathname)).toBe(expected)
+  })
+})
+
+describe('getStatusNavigationTarget', () => {
+  it('returns the post pathname for a plain click on a post link', () => {
+    expect(
+      getStatusNavigationTarget(
+        clickOn('<a href="/@alice@example.com/abc"><span>Ride</span></a>'),
+        location
+      )
+    ).toBe('/@alice@example.com/abc')
+  })
+
+  it('ignores a modified click, another origin and the post on screen', () => {
+    expect(
+      getStatusNavigationTarget(
+        clickOn('<a href="/@alice@example.com/abc">Ride</a>', {
+          metaKey: true
+        }),
+        location
+      )
+    ).toBeNull()
+    expect(
+      getStatusNavigationTarget(
+        clickOn(
+          '<a href="https://elsewhere.test/@alice@example.com/abc">Ride</a>'
+        ),
+        location
+      )
+    ).toBeNull()
+    expect(
+      getStatusNavigationTarget(
+        clickOn('<a href="/@alice@example.com/abc">Ride</a>'),
+        { ...location, pathname: '/@alice@example.com/abc' }
+      )
+    ).toBeNull()
+  })
+
+  it('ignores a profile link', () => {
+    expect(
+      getStatusNavigationTarget(
+        clickOn('<a href="/@alice@example.com">Alice</a>'),
+        location
+      )
+    ).toBeNull()
   })
 })
 

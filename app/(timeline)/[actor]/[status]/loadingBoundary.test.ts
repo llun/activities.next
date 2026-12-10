@@ -7,9 +7,9 @@ import path from 'path'
 // before the page arrives, on every click. The status route therefore has no
 // loading boundary on purpose: the timeline stays on screen until the status
 // page is ready and then shows it complete, as a logged-out full load does.
-// A slow open still gets feedback: `PendingProfileOverlay` paints
-// `StatusLoadingSkeleton` only after `PENDING_STATUS_DELAY_MS`, so a fast
-// navigation never flashes it.
+// The open still gets feedback without a skeleton: the pressed row dims at
+// once and `PendingProfileOverlay` runs a thin progress bar along the top
+// after `PENDING_STATUS_DELAY_MS`.
 // The profile skeleton lives in `[actor]/(profile)/loading.tsx`, a route
 // group that wraps only the profile page (see "Link prefetching in feeds" in
 // docs/architecture.md).

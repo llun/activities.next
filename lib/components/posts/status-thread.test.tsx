@@ -1337,7 +1337,7 @@ describe('StatusThread', () => {
       expect(screen.getByText('16m – 12m')).toBeInTheDocument()
       // Part 2 has a clickable "2 of 3" label button
       expect(
-        screen.getByRole('button', { name: /Open part 2 of 3/i })
+        screen.getByRole('link', { name: /Open part 2 of 3/i })
       ).toBeInTheDocument()
       // Opened part 3 has author name in a static span ("Alice Smith · 3 of 3 · 12m")
       expect(screen.getByText('Alice Smith · 3 of 3 · 12m')).toBeInTheDocument()
@@ -1404,10 +1404,10 @@ describe('StatusThread', () => {
           'SPAN'
         )
         expect(
-          screen.queryByRole('button', { name: /Open part 2 of 3/i })
+          screen.queryByRole('link', { name: /Open part 2 of 3/i })
         ).not.toBeInTheDocument()
         expect(
-          screen.getByRole('button', { name: /Open part 3 of 3/i })
+          screen.getByRole('link', { name: /Open part 3 of 3/i })
         ).toBeInTheDocument()
 
         expect(scrollIntoView).toHaveBeenCalledWith({
@@ -1643,7 +1643,7 @@ describe('StatusThread', () => {
       expect(run).toHaveTextContent('Jasmine run part 1')
       expect(run).toHaveTextContent('Jasmine run part 2')
       expect(
-        within(run).getByRole('button', { name: /Open part 2 of 2/i })
+        within(run).getByRole('link', { name: /Open part 2 of 2/i })
       ).toBeInTheDocument()
 
       // The line above the opened post's header links to the part it answers.
@@ -2058,7 +2058,7 @@ describe('StatusThread', () => {
 
       // The run folds around the answered part: part 4 stays visible.
       expect(
-        screen.getByRole('button', { name: /Open part 4 of 8/i })
+        screen.getByRole('link', { name: /Open part 4 of 8/i })
       ).toBeInTheDocument()
       expect(
         screen.getByText('Show 1 more post in this thread')
@@ -3252,7 +3252,7 @@ describe('StatusThread', () => {
         within(runs[1]).getByText('Second block part 1 after visibility change')
       ).toBeInTheDocument()
       expect(
-        within(runs[1]).getByRole('button', { name: /Open part 2 of 2/i })
+        within(runs[1]).getByRole('link', { name: /Open part 2 of 2/i })
       ).toBeInTheDocument()
       expect(runs[1].querySelector('[aria-current="location"]')).toBeNull()
       expect(screen.queryByTestId('thread-descendants')).not.toBeInTheDocument()

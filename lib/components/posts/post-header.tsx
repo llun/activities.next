@@ -12,6 +12,7 @@ import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActorInfo } from './actor'
 import { formatCompactRelativeTime } from './compactRelativeTime'
+import { StatusDetailLink } from './status-detail-link'
 
 interface PostHeaderProps {
   status: Status
@@ -90,7 +91,7 @@ export const PostHeader: FC<PostHeaderProps> = ({
   const showExternalLink =
     !actualStatus.isLocalActor && Boolean(externalStatusUrl)
   // The header shows the compact form ("35m", "2h", "3d"); the accessible name
-  // of the timestamp button keeps the spelled-out distance, which a screen
+  // of the timestamp link keeps the spelled-out distance, which a screen
   // reader says better than "35m".
   const relativeCreatedAt = formatDistance(actualStatus.createdAt, currentTime)
   const compactCreatedAt = formatCompactRelativeTime(
@@ -130,7 +131,7 @@ export const PostHeader: FC<PostHeaderProps> = ({
         actorId={actualStatus.actorId}
         statusUrl={actualStatus.url}
         bluesky={actualStatus.network === 'bluesky'}
-        // When the header wraps, the timestamp button's 32px box
+        // When the header wraps, the timestamp link's 32px box
         // reaches 6px up over the author link and, being later in the
         // DOM, would win the hit test there. A positioned element
         // paints above an unpositioned one without creating a stacking
@@ -139,20 +140,18 @@ export const PostHeader: FC<PostHeaderProps> = ({
       />
       <span className="text-muted-foreground">·</span>
       {onOpenStatus ? (
-        <button
-          type="button"
+        <StatusDetailLink
+          status={status}
+          onOpenStatus={onOpenStatus}
           // `min-h-8` keeps the 32px tap target; the `-my-2` cancels what
           // that adds to the layout (32 - 16 of text, split over the two
-          // sides), so the button no longer stretches the 20px header
-          // row and the body text starts where the design draws it.
+          // sides), so the link no longer stretches the 20px header row and
+          // the body text starts where the design draws it.
           className={`${timestampClassName} -mx-1 -my-2 inline-flex min-h-8 items-center rounded-sm px-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
           aria-label={openStatusLabel}
-          onClick={() => {
-            onOpenStatus(status)
-          }}
         >
           {compactLabel}
-        </button>
+        </StatusDetailLink>
       ) : (
         // No button name to carry the long form here, so it rides along
         // as visually hidden text and the compact form is hidden from

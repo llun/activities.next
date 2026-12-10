@@ -112,7 +112,7 @@ describe('StatusBox', () => {
     expect(mockGetStatusDetailPathClient).not.toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: /Open status by Llun/ }))
+    fireEvent.click(screen.getByRole('link', { name: /Open status by Llun/ }))
 
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith('/@llun/poll-1')
