@@ -15,7 +15,11 @@ import { ActorProfile, getMention } from '@/lib/types/domain/actor'
 import { EditableStatus } from '@/lib/types/domain/status'
 
 import { getStatusBody } from './statusBody'
-import { getEmailStatusUrl } from './statusUrl'
+import {
+  getEmailActorName,
+  getEmailActorProfileUrl,
+  getEmailStatusUrl
+} from './statusUrl'
 
 export interface LikeEmailParams {
   /** The post's author — receives this email. */
@@ -39,12 +43,13 @@ export const buildLikeEmail = ({
     subject: `@${actor.username} liked your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} liked your post.`,
     blocks: [
-      headline(`${getShortName(actor)} liked your post`),
+      headline([getEmailActorName(actor, brand), ' liked your post']),
       label('Your post:'),
       quote({
         // The recipient wrote the post being liked, so quote them — falling
         // back to the recipient when the status carries no actor.
         author: toQuoteAuthor(status.actor ?? recipient),
+        profileUrl: getEmailActorProfileUrl(status.actor ?? recipient, brand),
         body: getStatusBody(status, brand)
       }),
       button({ label: 'View post', url: getEmailStatusUrl(status, brand) })

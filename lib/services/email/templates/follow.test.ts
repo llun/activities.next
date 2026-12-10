@@ -35,7 +35,9 @@ describe('buildFollowEmail', () => {
     const { subject, html } = build()
     // The subject is the one the codebase already used.
     expect(subject).toBe(`@ben is following you in ${HOST}`)
-    expect(html).toContain('Ben is following you')
+    expect(html).toContain(
+      `<a href="${BASE_URL}/@ben@remote.example.com" style="color:#0a0a0a;font-weight:inherit;text-decoration:none;">Ben</a> is following you`
+    )
     expect(html).toContain('email notifications for new followers')
     expect(html).toContain(`@anna@${HOST}`)
     expect(html).toContain(`${BASE_URL}/settings/notifications`)
@@ -43,7 +45,7 @@ describe('buildFollowEmail', () => {
 
   it('quotes the follower with their handle', () => {
     const { html } = build()
-    expect(html).toContain('>Ben Carter</span>')
+    expect(html).toContain('>Ben Carter</a></span>')
     expect(html).toContain('>@ben@remote.example.com</span>')
   })
 

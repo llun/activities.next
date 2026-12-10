@@ -30,8 +30,10 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 
+import { buildAccountArchiveReadyEmail } from '@/lib/services/email/templates/accountArchiveReady'
 import { buildActivityImportEmail } from '@/lib/services/email/templates/activityImport'
 import { buildActorDeletedEmail } from '@/lib/services/email/templates/actorDeleted'
+import { buildBlueskyRecoveryKeyNoticeEmail } from '@/lib/services/email/templates/blueskyRecoveryKeyNotice'
 import { buildBlueskyReplyFailedEmail } from '@/lib/services/email/templates/blueskyReplyFailed'
 import { buildChangeEmail } from '@/lib/services/email/templates/changeEmail'
 import { buildEmailChangeNoticeEmail } from '@/lib/services/email/templates/emailChangeNotice'
@@ -91,6 +93,9 @@ const ben = fixtureActor(
   'https://www.gravatar.com/avatar/00000000000000000000000000000000?s=96&d=identicon'
 )
 const rin = fixtureActor('rin', 'pixelfed.social', 'Rin')
+// A Bluesky follower whose display name is their handle, which looks like a
+// web address: the case Apple Mail would turn into a blue underlined link.
+const kai = fixtureActor('kai.bsky.social', 'bsky.app', 'kai.bsky.social')
 const marisol = fixtureActor(
   'marisolvega',
   'social.example',
@@ -171,6 +176,27 @@ const buildPreviews = (): Preview[] => [
     })
   },
   {
+    slug: 'account-archive-ready',
+    group: 'Account & security',
+    email: buildAccountArchiveReadyEmail({
+      recipientEmail: RECIPIENT,
+      archiveId: '01J9Z6M3K7Q2W8E4R5T6Y7U8I9',
+      bytes: 48_234_496,
+      expiresAt: Date.UTC(2026, 11, 17)
+    })
+  },
+  {
+    slug: 'bluesky-recovery-key-notice',
+    group: 'Account & security',
+    email: buildBlueskyRecoveryKeyNoticeEmail({
+      recipientEmail: RECIPIENT,
+      handle: 'anna.llun.social',
+      recoveryKeyDid:
+        'did:key:zQ3shMASi45ub7Qe4ZE36UT5G6cU4ud8Fhhe4deS4F3cw9KTA',
+      contactEmail: 'admin@llun.social'
+    })
+  },
+  {
     slug: 'actor-deleted',
     group: 'Account & security',
     email: buildActorDeletedEmail({
@@ -183,6 +209,11 @@ const buildPreviews = (): Preview[] => [
     slug: 'follow',
     group: 'Notifications',
     email: buildFollowEmail({ recipient: anna, actor: jasmine })
+  },
+  {
+    slug: 'follow-bluesky',
+    group: 'Notifications',
+    email: buildFollowEmail({ recipient: anna, actor: kai })
   },
   {
     slug: 'follow-request',

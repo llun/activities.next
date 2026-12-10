@@ -3,11 +3,16 @@ import { ActorProfile } from '@/lib/types/domain/actor'
 import { EditableStatus, StatusType } from '@/lib/types/domain/status'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 
+import { buildAccountArchiveReadyEmail } from './accountArchiveReady'
 import { buildActivityImportEmail } from './activityImport'
 import { buildActorDeletedEmail } from './actorDeleted'
+import { buildBlueskyRecoveryKeyNoticeEmail } from './blueskyRecoveryKeyNotice'
+import { buildBlueskyReplyFailedEmail } from './blueskyReplyFailed'
 import { buildChangeEmail } from './changeEmail'
+import { buildEmailChangeNoticeEmail } from './emailChangeNotice'
 import { buildFollowEmail } from './follow'
 import { buildFollowRequestEmail } from './followRequest'
+import { buildGearServiceDueEmail } from './gearServiceDue'
 import { buildLikeEmail } from './like'
 import { buildMentionEmail } from './mention'
 import { buildBoostEmail } from './reblog'
@@ -60,7 +65,7 @@ const hostileStatus = {
 interface Case {
   description: string
   email: RenderedEmail
-  /** actor-deleted is the only email with no call to action. */
+  /** Notices with nothing to do (actor deleted, email changed, recovery key) have no button. */
   buttons: number
   footer: 'notification' | 'account'
 }
@@ -76,6 +81,16 @@ const cases: Case[] = [
     description: 'change email',
     email: buildChangeEmail({ recipientEmail: XSS, emailChangeCode: CODE }),
     buttons: 1,
+    footer: 'account'
+  },
+  {
+    description: 'email change notice',
+    email: buildEmailChangeNoticeEmail({
+      recipientEmail: XSS,
+      newEmail: XSS,
+      contactEmail: XSS
+    }),
+    buttons: 0,
     footer: 'account'
   },
   {
@@ -182,6 +197,51 @@ const cases: Case[] = [
     }),
     buttons: 1,
     footer: 'notification'
+  },
+  {
+    description: 'gear service due',
+    email: buildGearServiceDueEmail({
+      recipient: hostileActor,
+      gearId: XSS,
+      gearName: XSS,
+      componentName: XSS,
+      totalDistanceMeters: 5_120_000,
+      thresholdMeters: 5_000_000
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'bluesky reply failed',
+    email: buildBlueskyReplyFailedEmail({
+      recipient: hostileActor,
+      reason: XSS,
+      text: XSS
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'account archive ready',
+    email: buildAccountArchiveReadyEmail({
+      recipientEmail: XSS,
+      archiveId: XSS,
+      bytes: 12_345_678,
+      expiresAt: 1_700_000_000_000
+    }),
+    buttons: 1,
+    footer: 'account'
+  },
+  {
+    description: 'bluesky recovery key notice',
+    email: buildBlueskyRecoveryKeyNoticeEmail({
+      recipientEmail: XSS,
+      handle: XSS,
+      recoveryKeyDid: XSS,
+      contactEmail: XSS
+    }),
+    buttons: 0,
+    footer: 'account'
   }
 ]
 
@@ -247,6 +307,21 @@ describe('email design conformance', () => {
       expect(email.html).toContain(
         `<title>${escapeHtml(email.subject)}</title>`
       )
+    }
+  )
+
+  it.each(cases)(
+    "$description draws the web app's Edged corners",
+    ({ email }) => {
+      // Panels and media are square and controls carry 2px, as the web's
+      // --radius and --radius-ctl (docs/architecture.md, Radii). The round
+      // avatar is the only other corner.
+      const radii = new Set(
+        Array.from(email.html.matchAll(/border-radius:([^;"]+)/g), (m) => m[1])
+      )
+      for (const radius of radii) {
+        expect(['0', '2px', '50%']).toContain(radius)
+      }
     }
   )
 

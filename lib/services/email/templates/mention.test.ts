@@ -70,7 +70,7 @@ describe('buildMentionEmail', () => {
 
   it('quotes the sender, not the recipient', () => {
     const { html } = build()
-    expect(html).toContain('>Ben Carter</span>')
+    expect(html).toContain('>Ben Carter</a></span>')
     expect(html).toContain('>@ben@remote.example.com</span>')
   })
 

@@ -1927,6 +1927,14 @@ legacy shape left to copy.
   skeleton, the `<head>`, the header, and both footer variants. Colours and sizes
   come from `@/lib/services/email/layout/theme` — email has no stylesheet, so
   nothing may reference a CSS variable or a Tailwind class.
+- **Emails follow the web's design guide, written in email-safe CSS.** Corners
+  follow the app's `--radius` and `--radius-ctl` (see **Radii** under Surfaces),
+  and the button's darker keycap edge is a border, never an inset `box-shadow`,
+  which Outlook and Gmail drop. A person named in a headline (a `{ name, href }`
+  run) or a quote (`profileUrl`) links to their profile in the surrounding text
+  colour:
+  Apple Mail turns an unlinked name that looks like a web address
+  (`someone.bsky.social`) into its own blue underlined link.
 - **Escaping lives in the block builders, not the templates.** A builder takes
   plain strings and escapes them itself, so a template cannot forget one. Nothing
   in the layout emits an unescaped value today. When the notification templates
@@ -2033,9 +2041,9 @@ legacy shape left to copy.
   line breaks survive; a long code line wraps), and the headline `h1` carries
   `overflow-wrap:anywhere`, for the same reason. The stat card gets the same
   treatment: the outer table and its title, stats and map tables carry
-  `width:100%;table-layout:fixed`, the timestamp column is an explicit 126px
-  ("28 Sept 2026, 23:59" — en-GB medium, the widest month — measures about
-  118px at 12px in WebKit with the system font, plus ~8px slack) with no
+  `width:100%;table-layout:fixed`, the monospace timestamp column is an explicit
+  144px ("28 Sept 2026, 23:59" — en-GB medium, the widest month — is 19
+  characters at 0.6em, about 137px at 12px, plus ~7px slack) with no
   `white-space:nowrap`, and the title and footnote carry the break properties.
   The header table is auto-layout: a normal wordmark and host keep their
   natural widths, so the 20px wordmark stays on one line even at a 320px

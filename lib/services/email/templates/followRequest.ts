@@ -3,10 +3,7 @@ import {
   brandBaseURL,
   brandHost
 } from '@/lib/services/email/brand'
-import {
-  getShortName,
-  toQuoteAuthor
-} from '@/lib/services/email/layout/actorDisplay'
+import { toQuoteAuthor } from '@/lib/services/email/layout/actorDisplay'
 import {
   button,
   headline,
@@ -16,6 +13,8 @@ import {
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
 import { ActorProfile, getMention } from '@/lib/types/domain/actor'
+
+import { getEmailActorName, getEmailActorUrl } from './statusUrl'
 
 export interface FollowRequestEmailParams {
   /** The locked account being asked — receives this email. */
@@ -39,11 +38,11 @@ export const buildFollowRequestEmail = ({
     subject: `@${actor.username} wants to follow you in ${brandHost(brand)}`,
     preheader: `${author.displayName} (${author.handle}) has requested to follow you.`,
     blocks: [
-      headline(`${getShortName(actor)} wants to follow you`),
+      headline([getEmailActorName(actor, brand), ' wants to follow you']),
       paragraph(
         'Your account approves followers manually. Review this request to approve or reject it.'
       ),
-      quote({ author }),
+      quote({ author, profileUrl: getEmailActorUrl(author.handle, brand) }),
       // Notifications, not the profile: the approve/reject controls live there.
       button({
         label: 'Review request',

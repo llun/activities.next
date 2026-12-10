@@ -68,7 +68,7 @@ describe('buildLikeEmail', () => {
   it('labels the quote as the recipient own post', () => {
     const { html } = build()
     expect(html).toContain('>Your post:</p>')
-    expect(html).toContain('>Anna</span>')
+    expect(html).toContain('>Anna</a></span>')
     expect(html).toContain(`>@anna@${HOST}</span>`)
   })
 

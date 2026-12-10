@@ -15,7 +15,11 @@ import { ActorProfile, getMention } from '@/lib/types/domain/actor'
 import { EditableStatus } from '@/lib/types/domain/status'
 
 import { getStatusBody } from './statusBody'
-import { getEmailStatusUrl } from './statusUrl'
+import {
+  getEmailActorName,
+  getEmailActorProfileUrl,
+  getEmailStatusUrl
+} from './statusUrl'
 
 export interface ReplyEmailParams {
   /** The actor replied to — receives this email. */
@@ -40,10 +44,11 @@ export const buildReplyEmail = ({
     subject: `@${actor.username} replied to your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} replied to your post.`,
     blocks: [
-      headline(`${getShortName(actor)} replied to your post`),
+      headline([getEmailActorName(actor, brand), ' replied to your post']),
       label('Reply:'),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),
+        profileUrl: getEmailActorProfileUrl(status.actor ?? actor, brand),
         body: getStatusBody(status, brand)
       }),
       button({ label: 'View post', url: getEmailStatusUrl(status, brand) })
