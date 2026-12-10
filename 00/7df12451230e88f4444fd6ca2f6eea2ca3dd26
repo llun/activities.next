@@ -1,0 +1,29 @@
+lib/client/refreshedStatuses.test.ts
+  s_da3e926c1b5c0e::t_f95e3b50d1846e 92-120
+lib/client/refreshedStatuses.ts
+  s_da3e926c1b5c0e::t_535f463a485bce 3,63-64,66-71,73,75-76
+lib/components/posts/fitness-processing-progress.test.tsx
+  s_da3e926c1b5c0e::t_968219bb525f7a 375-506
+lib/components/posts/fitness-processing-progress.tsx
+  s_da3e926c1b5c0e::t_fadfda3ffc2fd5 4,19,52-53,59-63,76-82,88-100,126,128,136-141,152
+lib/components/posts/retry-fitness-button.test.tsx
+  s_da3e926c1b5c0e::t_71ead97a94b3c4 16-17,21-22,26-36,46,183-204
+lib/components/posts/retry-fitness-button.tsx
+  s_da3e926c1b5c0e::t_738bf1cbe6f9da 4,43-47,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "007df12451230e88f4444fd6ca2f6eea2ca3dd26",
+  "prompts": {},
+  "sessions": {
+    "s_da3e926c1b5c0e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "95d8b712-b413-475d-8810-495d53bc48cd",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
