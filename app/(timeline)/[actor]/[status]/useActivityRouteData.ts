@@ -137,6 +137,15 @@ export const useActivityRouteData = (
     // Retry the reader pressed on this recording answers at once.
     const isReaderRetry = pendingRetryRef.current === fitnessFileId
     const retriedFileId = isReaderRetry ? fitnessFileId : null
+    // A Retry for another recording that never landed (the reader moved on)
+    // is dropped, so coming back to that recording is an ordinary load.
+    if (!isReaderRetry && pendingRetryRef.current !== null) {
+      setState((prev) =>
+        prev.fileId === null && prev.retriedFileId !== null
+          ? { ...prev, retriedFileId: null }
+          : prev
+      )
+    }
 
     const load = async (triesLeft: number) => {
       try {

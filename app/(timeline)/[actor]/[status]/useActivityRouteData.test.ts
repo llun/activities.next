@@ -130,6 +130,54 @@ describe('useActivityRouteData', () => {
     expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
   })
 
+  it.each([503, 429, 408])(
+    'retries a %i quietly, since another try could answer',
+    async (status) => {
+      const payload = sampleRouteData(300)
+      mockGetFitnessRouteData
+        .mockRejectedValueOnce(new ApiRequestError('busy', status))
+        .mockResolvedValueOnce(payload)
+      const { result } = renderHook(() => useActivityRouteData('fit-1'))
+
+      await waitFor(() => expect(result.current.data).toEqual(payload), {
+        timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+      })
+      expect(result.current.error).toBeNull()
+    }
+  )
+
+  it('treats a recording as an ordinary load again after its Retry was left before it landed', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+
+    // Retry on A stays pending; the reader moves to B and straight back.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    act(() => {
+      result.current.retry()
+    })
+    rerender({ fileId: 'fit-b' })
+    expect(result.current.afterRetry).toBe(false)
+
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('blip'))
+      .mockResolvedValueOnce(sampleRouteData(90))
+    rerender({ fileId: 'fit-a' })
+    expect(result.current.afterRetry).toBe(false)
+    await waitFor(() => expect(result.current.data).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    expect(result.current.afterRetry).toBe(false)
+  })
+
   it('stops the quiet retry when the page moves on during the wait', async () => {
     vi.useFakeTimers()
     try {

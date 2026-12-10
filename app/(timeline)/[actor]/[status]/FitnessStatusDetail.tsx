@@ -178,11 +178,11 @@ const ActivityAnalysisLoadingState: FC<{
   takeFocus?: boolean
 }> = ({ series, hasLikelyLaps, hasMap, takeFocus }) => {
   const rootRef = useRef<HTMLDivElement>(null)
+  // Read once: only the mount follows the Retry that unmounted the alert.
+  const [focusOnMount] = useState(takeFocus)
   useEffect(() => {
-    if (takeFocus && isFocusDropped()) rootRef.current?.focus()
-    // Only on mount: the Retry that unmounted the alert mounted this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (focusOnMount && isFocusDropped()) rootRef.current?.focus()
+  }, [focusOnMount])
   const skeletonTree = (
     <>
       <div data-testid="analysis-controls-skeleton">
@@ -283,13 +283,13 @@ const RouteFailureAlert: FC<{ onRetry: () => void; takeFocus: boolean }> = ({
   takeFocus
 }) => {
   const rootRef = useRef<HTMLDivElement>(null)
+  // Read once: a failed Retry mounts a new alert.
+  const [focusOnMount] = useState(takeFocus)
   useEffect(() => {
-    if (takeFocus && isFocusDropped()) {
+    if (focusOnMount && isFocusDropped()) {
       rootRef.current?.querySelector('button')?.focus()
     }
-    // Only on mount: a failed Retry mounts a new alert.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [focusOnMount])
   return (
     <div ref={rootRef}>
       <Alert tone="warning" title={ROUTE_FAILURE_TITLE} onRetry={onRetry}>
