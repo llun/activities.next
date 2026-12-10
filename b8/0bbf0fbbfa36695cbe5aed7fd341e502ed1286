@@ -1,0 +1,25 @@
+lib/components/posts/fitness-processing-progress.test.tsx
+  s_6549cfd49d198f::t_a639f405070ba9 382-392,394-400,402-405,407,409-423,425-432,441-488,490,502,504,507,509-514,528
+lib/components/posts/fitness-processing-progress.tsx
+  s_6549cfd49d198f::t_2c48cb0e9e1397 13,20,118,124,130,141
+lib/components/posts/retry-fitness-button.test.tsx
+  s_6549cfd49d198f::t_3933b0a227c823 9-10,18,28,43-82,226-261,263-265,267-270,272-274,276-313
+lib/components/posts/retry-fitness-button.tsx
+  s_6549cfd49d198f::t_f6c4852628cf26 8-9,45-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b80bbf0fbbfa36695cbe5aed7fd341e502ed1286",
+  "prompts": {},
+  "sessions": {
+    "s_6549cfd49d198f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d072f9db-eaea-4744-9daa-3d68f97e4b55",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
