@@ -8,7 +8,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,6 +25,7 @@ import { loadMaplibreModule } from '@/lib/utils/maplibre'
 import {
   ActivityMapPanel,
   MAP_ACTIVE_POINT_SOURCE_ID,
+  MAP_COVER_MAX_MS,
   MAP_LOAD_TIMEOUT_MS,
   MAP_ROUTE_CASING_LAYER_ID,
   MAP_ROUTE_HIDDEN_HIT_LAYER_ID,
@@ -65,12 +67,14 @@ vi.mock('@/lib/components/fitness/ActivityRouteMapKit', () => ({
     routeSegments,
     routeSamples,
     highlightedElapsedSeconds,
-    onUnavailable
+    onUnavailable,
+    onDrawn
   }: {
     routeSegments: FitnessRouteSegment[]
     routeSamples: FitnessRouteSample[]
     highlightedElapsedSeconds?: number | null
     onUnavailable?: () => void
+    onDrawn?: () => void
   }) => (
     <div
       data-testid="mapkit-route-map"
@@ -88,6 +92,13 @@ vi.mock('@/lib/components/fitness/ActivityRouteMapKit', () => ({
         onClick={onUnavailable}
       >
         Fail MapKit
+      </button>
+      <button
+        type="button"
+        data-testid="mapkit-trigger-drawn"
+        onClick={onDrawn}
+      >
+        Draw MapKit
       </button>
     </div>
   )
@@ -330,7 +341,10 @@ describe('ActivityMapPanel', () => {
         )
 
         if (fallsBack) {
-          expect(screen.queryByText('Apple Maps')).not.toBeInTheDocument()
+          // Still the interactive map (under the route image's cover).
+          expect(
+            screen.queryByRole('button', { name: 'Open enlarged route map' })
+          ).not.toBeInTheDocument()
           fireEvent.click(screen.getByTestId('mapkit-trigger-unavailable'))
         }
 
@@ -399,6 +413,184 @@ describe('ActivityMapPanel', () => {
       expect(alert).toHaveTextContent('Could not load route data')
       expect(alert).toHaveClass('left-3', 'right-14', 'top-3')
       expect(alert).not.toHaveClass('inset-x-3')
+    })
+  })
+
+  describe('route image hand-over', () => {
+    const cover = () => screen.queryByTestId('route-map-cover')
+
+    it('keeps the route image over the GL map until it is drawn, then fades it out', async () => {
+      const { map, MapConstructor } = setupGlMock()
+      let fireIdle: (() => void) | undefined
+      map.once.mockImplementation((event: string, listener: () => void) => {
+        if (event === 'load') listener()
+        if (event === 'idle') fireIdle = listener
+      })
+
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+
+      expect(cover()).toBeInTheDocument()
+      expect(cover()).toHaveAttribute('aria-hidden', 'true')
+      expect(cover()).not.toHaveClass('opacity-0')
+      expect(fireIdle).toBeDefined()
+
+      act(() => fireIdle?.())
+      expect(cover()).toHaveClass('opacity-0')
+      await waitFor(() => expect(cover()).toBeNull())
+    })
+
+    it('hands over even when the map never goes idle', async () => {
+      vi.useFakeTimers()
+      const { MapConstructor } = setupGlMock()
+
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(MapConstructor).toHaveBeenCalledTimes(1)
+      expect(cover()).not.toHaveClass('opacity-0')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MAP_COVER_MAX_MS)
+      })
+      expect(cover()).toHaveClass('opacity-0')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+      expect(cover()).toBeNull()
+    })
+
+    it('does not bring the image back over another recording’s map', async () => {
+      const { map, MapConstructor } = setupGlMock()
+      // The first map never reaches idle before the reader switches.
+      map.once.mockImplementation((event: string, listener: () => void) => {
+        if (event === 'load') listener()
+      })
+      const { rerender } = render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      expect(cover()).toBeInTheDocument()
+
+      // Another recording: its route is loading, then arrives.
+      rerender(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={[]}
+          isRouteDataLoading
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      rerender(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute.slice(1)}
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(2))
+      expect(cover()).toBeNull()
+    })
+
+    it('does not cover a map the page did not arrive with', async () => {
+      const { MapConstructor } = setupGlMock()
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          coverWhileDrawing={false}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      expect(cover()).toBeNull()
+    })
+
+    it('keeps the Apple attribution on the route image while it covers the map', () => {
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'apple' }}
+        />
+      )
+
+      expect(
+        within(cover() as HTMLElement).getByText(/Apple Maps/i)
+      ).toBeInTheDocument()
+    })
+
+    it('keeps the route image over the Apple map until it is drawn', async () => {
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'apple' }}
+        />
+      )
+
+      expect(cover()).toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('mapkit-trigger-drawn'))
+      expect(cover()).toHaveClass('opacity-0')
+      await waitFor(() => expect(cover()).toBeNull())
+    })
+
+    it('shows a skeleton frame, not "Map preview unavailable", when there is no image while the route loads', () => {
+      const { container } = render(
+        <ActivityMapPanel
+          routeSamples={[]}
+          routeSegments={[]}
+          isRouteDataLoading
+          mapProvider={{ type: 'osm' }}
+        />
+      )
+
+      expect(
+        container.querySelector('[data-slot="skeleton-bar"]')
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Map preview unavailable')).toBeNull()
+    })
+
+    it('shows no visible loading mark or Play key while the route loads', () => {
+      render(
+        <ActivityMapPanel
+          mapAttachment={sampleAttachment}
+          routeSamples={[]}
+          routeSegments={[]}
+          isRouteDataLoading
+          mapProvider={{ type: 'osm' }}
+          onOpenMap={vi.fn()}
+        />
+      )
+
+      // The image is complete content and is itself the way to open the map.
+      expect(
+        screen.getByRole('button', { name: 'Open enlarged route map' })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Open route map image' })
+      ).toBeNull()
+      expect(screen.getByRole('status')).toHaveClass('sr-only')
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Loading interactive route'
+      )
     })
   })
 

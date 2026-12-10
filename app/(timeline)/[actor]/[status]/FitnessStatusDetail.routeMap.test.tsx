@@ -125,6 +125,32 @@ describe('FitnessStatusDetail', () => {
     resetFitnessStatusDetailMocks()
   })
 
+  describe('route data rendered with the page', () => {
+    it('shows the analysis at once and does not fetch the route again', async () => {
+      renderDetail({
+        initialRouteData: { fitnessFileId: 'fit-1', data: routeData }
+      })
+      await act(async () => {})
+
+      expect(mockGetFitnessRouteData).not.toHaveBeenCalled()
+      expect(
+        screen.queryByText('Loading activity analysis')
+      ).not.toBeInTheDocument()
+    })
+
+    it('still fetches when the page data is for another recording', async () => {
+      mockGetFitnessRouteData.mockResolvedValue(routeData)
+      renderDetail({
+        initialRouteData: { fitnessFileId: 'fit-other', data: routeData }
+      })
+
+      expect(screen.getByText('Loading activity analysis')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(mockGetFitnessRouteData).toHaveBeenCalledWith('fit-1')
+      )
+    })
+  })
+
   describe('route privacy hint', () => {
     // A GL map stub that actually runs its `load` callback, so the layers and
     // the layer-scoped handlers are really registered, and that records every

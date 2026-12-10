@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
 
 import { votePoll } from '@/lib/client'
+import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
 import {
   pollStatusCurrentTime,
   pollStatusFixture
@@ -25,11 +26,17 @@ vi.mock('@/lib/components/posts/collapsible-content', () => ({
 
 vi.mock('./FitnessStatusDetail', () => ({
   FitnessStatusDetail: ({
-    onShowAttachment
+    onShowAttachment,
+    initialRouteData
   }: {
     onShowAttachment: (medias: unknown[], index: number) => void
+    initialRouteData?: { fitnessFileId: string } | null
   }) => (
-    <button type="button" onClick={() => onShowAttachment([{}], 0)}>
+    <button
+      type="button"
+      data-initial-route-file={initialRouteData?.fitnessFileId ?? ''}
+      onClick={() => onShowAttachment([{}], 0)}
+    >
       Open fitness photo
     </button>
   )
@@ -337,6 +344,31 @@ describe('StatusBox', () => {
         'data-albums-owner',
         author.id
       )
+    })
+
+    it('hands the route data the page brought on to the activity view', async () => {
+      render(
+        <StatusBox
+          host="activities.local"
+          mapProvider={{ type: 'osm' }}
+          currentActor={author}
+          currentTime={pollStatusCurrentTime}
+          status={withPhoto({
+            fitness: { processingStatus: 'completed' }
+          } as unknown as Partial<StatusNote>)}
+          initialRouteData={
+            {
+              fitnessFileId: 'fit-1',
+              data: {}
+            } as unknown as InitialRouteData
+          }
+          variant="detail"
+        />
+      )
+
+      expect(
+        await screen.findByRole('button', { name: 'Open fitness photo' })
+      ).toHaveAttribute('data-initial-route-file', 'fit-1')
     })
 
     it('offers others none on a fitness post’s photos', async () => {

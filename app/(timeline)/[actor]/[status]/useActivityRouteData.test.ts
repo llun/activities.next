@@ -136,4 +136,87 @@ describe('useActivityRouteData', () => {
     })
     expect(result.current.data).toEqual(refreshedB)
   })
+
+  describe('with route data rendered with the page', () => {
+    const seeded = sampleRouteData(1800)
+    const initial = { fitnessFileId: 'fit-a', data: seeded }
+
+    it('starts loaded and does not fetch it again', async () => {
+      const { result } = renderHook(() =>
+        useActivityRouteData('fit-a', initial)
+      )
+
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.data).toBe(seeded)
+      await act(async () => {})
+      expect(mockGetFitnessRouteData).not.toHaveBeenCalled()
+    })
+
+    it('fetches another recording, and reuses the page data on the way back', async () => {
+      const payloadB = sampleRouteData(900)
+      mockGetFitnessRouteData.mockResolvedValueOnce(payloadB)
+      const { result, rerender } = renderHook(
+        ({ fileId }) => useActivityRouteData(fileId, initial),
+        { initialProps: { fileId: 'fit-a' } }
+      )
+
+      rerender({ fileId: 'fit-b' })
+      expect(result.current.isLoading).toBe(true)
+      await waitFor(() => expect(result.current.data).toBe(payloadB))
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+      expect(mockGetFitnessRouteData).toHaveBeenLastCalledWith('fit-b')
+
+      rerender({ fileId: 'fit-a' })
+      await waitFor(() => expect(result.current.data).toBe(seeded))
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+    })
+
+    it('fetches on Retry', async () => {
+      const refreshed = sampleRouteData(1700)
+      mockGetFitnessRouteData.mockResolvedValueOnce(refreshed)
+      const { result } = renderHook(() =>
+        useActivityRouteData('fit-a', initial)
+      )
+
+      act(() => {
+        result.current.retry()
+      })
+
+      expect(mockGetFitnessRouteData).toHaveBeenLastCalledWith('fit-a')
+      await waitFor(() => expect(result.current.data).toBe(refreshed))
+    })
+
+    it('still reuses the page data after a Retry on another recording', async () => {
+      mockGetFitnessRouteData.mockRejectedValueOnce(new Error('boom'))
+      const payloadB = sampleRouteData(900)
+      mockGetFitnessRouteData.mockResolvedValueOnce(payloadB)
+      const { result, rerender } = renderHook(
+        ({ fileId }) => useActivityRouteData(fileId, initial),
+        { initialProps: { fileId: 'fit-a' } }
+      )
+
+      rerender({ fileId: 'fit-b' })
+      await waitFor(() => expect(result.current.error).not.toBeNull())
+      act(() => {
+        result.current.retry()
+      })
+      await waitFor(() => expect(result.current.data).toBe(payloadB))
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+
+      rerender({ fileId: 'fit-a' })
+      await waitFor(() => expect(result.current.data).toBe(seeded))
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
+    })
+
+    it('ignores page data for a different recording', async () => {
+      const payloadB = sampleRouteData(900)
+      mockGetFitnessRouteData.mockResolvedValueOnce(payloadB)
+      const { result } = renderHook(() =>
+        useActivityRouteData('fit-b', initial)
+      )
+
+      expect(result.current.isLoading).toBe(true)
+      await waitFor(() => expect(result.current.data).toBe(payloadB))
+    })
+  })
 })

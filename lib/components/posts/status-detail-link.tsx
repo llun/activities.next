@@ -2,7 +2,9 @@
 
 import { FC, MouseEvent, ReactNode, useMemo } from 'react'
 
+import { preloadFitnessStatusDetail } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import type { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import { getStatusDetailPathSync } from '@/lib/utils/getStatusDetailPathSync'
 
 interface StatusDetailLinkProps {
@@ -37,6 +39,13 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
   children
 }) => {
   const href = useMemo(() => getStatusDetailPathSync(status), [status])
+  // A finished activity opens into its own large view: fetch that code as
+  // soon as the reader shows intent, so it is ready when the page commits.
+  const original = getOriginalStatus(status)
+  const preload =
+    'fitness' in original && original.fitness?.processingStatus === 'completed'
+      ? preloadFitnessStatusDetail
+      : undefined
 
   if (!href) {
     return (
@@ -45,7 +54,13 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
         className={className}
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
-        onClick={() => onOpenStatus(status)}
+        onPointerEnter={preload}
+        onPointerDown={preload}
+        onFocus={preload}
+        onClick={() => {
+          preload?.()
+          onOpenStatus(status)
+        }}
       >
         {children}
       </button>
@@ -58,7 +73,11 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
       className={className}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
+      onPointerEnter={preload}
+      onPointerDown={preload}
+      onFocus={preload}
       onClick={(event) => {
+        preload?.()
         if (!isPlainClick(event)) return
         event.preventDefault()
         onOpenStatus(status)

@@ -117,6 +117,25 @@ describe('ActivityRouteMapKit', () => {
     expect(screen.getByText('Apple Maps')).toHaveClass('bottom-3', 'right-3')
   })
 
+  it('reports the route drawn once it is framed, so a cover can fade', async () => {
+    const double = createMapKitTestDouble()
+    mockLoadMapKitModule.mockImplementation((() =>
+      Promise.resolve(double.mapkit)) as never)
+    const onDrawn = vi.fn()
+
+    render(
+      <ActivityRouteMapKit
+        routeSegments={routeSegments}
+        routeSamples={routeSamples}
+        onUnavailable={vi.fn()}
+        onDrawn={onDrawn}
+      />
+    )
+
+    await waitFor(() => expect(onDrawn).toHaveBeenCalled())
+    expect(double.getMap()!.region).toBeDefined()
+  })
+
   it('draws a white casing and a route line per drawable segment once MapKit resolves', async () => {
     const double = createMapKitTestDouble()
     mockLoadMapKitModule.mockImplementation((() =>

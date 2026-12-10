@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   type FitnessRouteDataResponse,
+  type InitialRouteData,
   getFitnessRouteData
 } from '@/lib/client/fitnessRoutes'
 
@@ -23,24 +24,62 @@ export interface ActivityRouteData {
  * reads it (the map, the charts, the tables), so it loads as soon as there is
  * a recording, and again whenever another recording is picked. A response that
  * lands after the reader has moved to another recording is dropped.
+ *
+ * `initial` is what the page rendered with itself (the stored cache, read on
+ * the server): the recording it covers starts loaded and is not fetched again,
+ * so the map and charts are on screen with the page. Coming back to that
+ * recording after picking another reuses it too, unless Retry was pressed on
+ * that recording: Retry always fetches the recording it was pressed on.
  */
 export const useActivityRouteData = (
-  fitnessFileId: string | null | undefined
+  fitnessFileId: string | null | undefined,
+  initial?: InitialRouteData | null
 ): ActivityRouteData => {
   const [state, setState] = useState<{
     fileId: string | null
     data: FitnessRouteDataResponse | null
     error: string | null
-  }>({ fileId: null, data: null, error: null })
-  const [attempt, setAttempt] = useState(0)
+  }>(() =>
+    initial && initial.fitnessFileId === fitnessFileId
+      ? { fileId: initial.fitnessFileId, data: initial.data, error: null }
+      : { fileId: null, data: null, error: null }
+  )
+  // Which recording Retry was last pressed on, and how often: a Retry on one
+  // recording does not stop another from using the page's data.
+  const [attempt, setAttempt] = useState<{
+    fileId: string | null
+    count: number
+  }>({ fileId: null, count: 0 })
+  // Read in the effect without re-running it when the page re-renders. Kept
+  // current in an effect (declared first, so it runs first), not during
+  // render, so the React Compiler still compiles this hook.
+  const initialRef = useRef(initial)
+  useEffect(() => {
+    initialRef.current = initial
+  }, [initial])
 
   const retry = useCallback(() => {
     setState({ fileId: null, data: null, error: null })
-    setAttempt((prev) => prev + 1)
-  }, [])
+    setAttempt((prev) => ({
+      fileId: fitnessFileId ?? null,
+      count: prev.count + 1
+    }))
+  }, [fitnessFileId])
 
   useEffect(() => {
     if (!fitnessFileId) return
+    const seed = initialRef.current
+    if (
+      attempt.fileId !== fitnessFileId &&
+      seed?.fitnessFileId === fitnessFileId
+    ) {
+      setState((prev) =>
+        prev.fileId === fitnessFileId && prev.data === seed.data
+          ? prev
+          : { fileId: fitnessFileId, data: seed.data, error: null }
+      )
+      return
+    }
     let cancelled = false
 
     const load = async () => {

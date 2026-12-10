@@ -26,6 +26,7 @@ import {
   isLocalFederationDomain
 } from '@/lib/services/federation/domainPolicy'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
+import { loadInitialRouteData } from '@/lib/services/fitness-files/initialRouteData'
 import { getPersonalRecordDurations } from '@/lib/services/fitness-files/personalRecords'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
@@ -60,6 +61,7 @@ import {
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { cleanJson } from '@/lib/utils/cleanJson'
+import { sortStatusFitnessFiles } from '@/lib/utils/fitness'
 import { getActorMentionPathSegment } from '@/lib/utils/getActorMentionPathSegment'
 import { getStatusDetailPath } from '@/lib/utils/getStatusDetailPath'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
@@ -668,19 +670,37 @@ const Page: FC<Props> = async ({ params }) => {
       Boolean(currentActor) &&
       statusForLayout.isLocalActor !== false &&
       currentActor?.id === statusForLayout.actorId
-    const personalRecordDurations = isOwner
-      ? await getPersonalRecordDurations(database, {
-          actorId: statusForLayout.actorId,
-          fitnessFileIds: fitnessFiles.map((file) => file.id)
-        }).catch((error) => {
-          logger.warn({
-            message: 'Failed to read the activity personal records',
-            statusId: statusForLayout.id,
-            err: toLoggableError(error)
+    // The map and charts arrive with the page when the first recording's route
+    // data is cached; otherwise the page fetches it in the browser as before.
+    // The recording shown first is the one `useStatusFitnessFiles` picks.
+    const sortedFitnessFiles = sortStatusFitnessFiles(fitnessFiles)
+    const firstFitnessFileId =
+      (
+        sortedFitnessFiles.find((file) => file.isPrimary) ??
+        sortedFitnessFiles[0]
+      )?.id ?? statusForLayout.fitness?.id
+    const [personalRecordDurations, initialRouteData] = await Promise.all([
+      isOwner
+        ? getPersonalRecordDurations(database, {
+            actorId: statusForLayout.actorId,
+            fitnessFileIds: fitnessFiles.map((file) => file.id)
+          }).catch((error) => {
+            logger.warn({
+              message: 'Failed to read the activity personal records',
+              statusId: statusForLayout.id,
+              err: toLoggableError(error)
+            })
+            return undefined
           })
-          return undefined
-        })
-      : undefined
+        : undefined,
+      firstFitnessFileId
+        ? loadInitialRouteData(database, {
+            fitnessFileId: firstFitnessFileId,
+            statusId: statusForLayout.id,
+            viewerAccountId: currentActor?.account?.id
+          })
+        : null
+    ])
 
     return (
       <>
@@ -774,6 +794,7 @@ const Page: FC<Props> = async ({ params }) => {
               fitnessFiles={fitnessFiles}
               statusPath={getStatusDetailPath(status)}
               personalRecordDurations={personalRecordDurations}
+              initialRouteData={initialRouteData}
               trainingZones={trainingZones}
             />
           </div>

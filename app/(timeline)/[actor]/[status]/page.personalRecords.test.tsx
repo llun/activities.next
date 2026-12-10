@@ -6,6 +6,7 @@ import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { Actor } from '@/lib/types/domain/actor'
 import { StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -144,6 +145,12 @@ vi.mock('@/lib/services/fitness-files/personalRecords', () => ({
     mockGetPersonalRecordDurations(...args)
 }))
 
+const mockLoadInitialRouteData = vi.fn()
+vi.mock('@/lib/services/fitness-files/initialRouteData', () => ({
+  loadInitialRouteData: (...args: unknown[]) =>
+    mockLoadInitialRouteData(...args)
+}))
+
 vi.mock('@/lib/services/fitness-files/statusFitnessFiles', () => ({
   getStatusFitnessFiles: vi.fn(async () => [{ id: 'fit-1' }, { id: 'fit-2' }])
 }))
@@ -248,6 +255,7 @@ const renderActivityPage = async (note: StatusNote = buildFitnessNote()) => {
   expect(screen.getByTestId(`status-${note.id}`)).toBeInTheDocument()
   return mockStatusBox.mock.calls.at(-1)?.[0] as {
     personalRecordDurations?: Record<string, number[]>
+    initialRouteData?: unknown
   }
 }
 
@@ -313,5 +321,67 @@ describe('activity page personal records', () => {
 
     expect(mockGetPersonalRecordDurations).toHaveBeenCalledTimes(1)
     expect(props.personalRecordDurations).toBeUndefined()
+  })
+})
+
+describe('activity page route data', () => {
+  const pageRouteData = {
+    fitnessFileId: 'fit-1',
+    data: { samples: [], segments: [], totalDurationSeconds: 600 }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetStatus.mockReset()
+    mockGetServerAuthSession.mockResolvedValue({
+      user: { email: 'viewer@activities.local' }
+    } as never)
+    mockGetStatusReplies.mockResolvedValue([])
+    mockGetPersonalRecordDurations.mockResolvedValue(undefined)
+    mockLoadInitialRouteData.mockResolvedValue(pageRouteData)
+  })
+
+  it("reads the first recording's route data for the viewer's account and passes it on", async () => {
+    mockGetActorFromSession.mockResolvedValue({
+      ...buildAuthor(),
+      account: { id: 'account-anna' }
+    } as Actor)
+
+    const props = await renderActivityPage()
+
+    expect(mockLoadInitialRouteData).toHaveBeenCalledTimes(1)
+    expect(mockLoadInitialRouteData).toHaveBeenCalledWith(expect.anything(), {
+      fitnessFileId: 'fit-1',
+      statusId: 'ride-1',
+      viewerAccountId: 'account-anna'
+    })
+    expect(props.initialRouteData).toEqual(pageRouteData)
+  })
+
+  it('reads it with no account for a signed-out visitor', async () => {
+    mockGetActorFromSession.mockResolvedValue(null)
+
+    await renderActivityPage()
+
+    expect(mockLoadInitialRouteData).toHaveBeenCalledWith(expect.anything(), {
+      fitnessFileId: 'fit-1',
+      statusId: 'ride-1',
+      viewerAccountId: undefined
+    })
+  })
+
+  it('reads the primary recording, the one the page shows first', async () => {
+    mockGetActorFromSession.mockResolvedValue(null)
+    vi.mocked(getStatusFitnessFiles).mockResolvedValueOnce([
+      { id: 'fit-1', fileName: 'a.fit', isPrimary: false },
+      { id: 'fit-2', fileName: 'b.fit', isPrimary: true }
+    ] as never)
+
+    await renderActivityPage()
+
+    expect(mockLoadInitialRouteData).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fitnessFileId: 'fit-2' })
+    )
   })
 })

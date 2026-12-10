@@ -16,6 +16,7 @@ import Link from 'next/link'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
+import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
 import { RetryFitnessButton } from '@/lib/components/posts/retry-fitness-button'
 import { useThreadContextPager } from '@/lib/components/posts/useThreadContextPager'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -102,6 +103,8 @@ interface Props {
   statusPath?: string | null
   /** Owner only: per fitness file, the power durations that are all-time bests. */
   personalRecordDurations?: Record<string, number[]>
+  /** The first recording's route data, read from the cache with the page. */
+  initialRouteData?: InitialRouteData | null
   /**
    * The status author's own zone inputs (their general fitness settings), or
    * null when they set none or are not on this server.
@@ -325,6 +328,7 @@ export const FitnessStatusDetail: FC<Props> = ({
   isMediaUploadEnabled,
   initialFitnessFiles,
   personalRecordDurations,
+  initialRouteData,
   statusPath,
   trainingZones = null,
   onShowAttachment
@@ -365,7 +369,10 @@ export const FitnessStatusDetail: FC<Props> = ({
     statusId: status.id,
     setFitnessFiles
   })
-  const route = useActivityRouteData(fitness?.id)
+  const route = useActivityRouteData(fitness?.id, initialRouteData)
+  // The status's route image shows the recording the page arrived with, so
+  // only that recording's map may be covered by it while it draws.
+  const [arrivalFitnessFileId] = useState(fitness?.id)
   // The owner can line up this activity's recordings once it has two.
   const compareHref =
     isOwner && statusPath
@@ -890,6 +897,7 @@ export const FitnessStatusDetail: FC<Props> = ({
       // The Analysis area announces the route-data wait; one load is one
       // announcement.
       announceLoading={false}
+      coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
       interactive
       onOpenMap={() => {
         if (mapAttachmentIndex >= 0) {

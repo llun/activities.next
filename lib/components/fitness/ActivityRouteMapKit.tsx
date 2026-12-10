@@ -224,6 +224,8 @@ export interface ActivityRouteMapKitProps {
   highlightedRange?: { startSeconds: number; endSeconds: number } | null
   /** Called when MapKit can't load/render so the caller can fall back. */
   onUnavailable: () => void
+  /** Called once the route is drawn and framed, so a cover can fade out. */
+  onDrawn?: () => void
 }
 
 /**
@@ -237,7 +239,8 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
   routeSamples,
   highlightedElapsedSeconds = null,
   highlightedRange = null,
-  onUnavailable
+  onUnavailable,
+  onDrawn
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
@@ -246,6 +249,7 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
   const overlaysRef = useRef<MapKitOverlay[]>([])
   const selectionOverlaysRef = useRef<MapKitOverlay[]>([])
   const onUnavailableRef = useRef(onUnavailable)
+  const onDrawnRef = useRef(onDrawn)
   const [isMapLoaded, setIsMapLoaded] = useState(false)
   const [privacyHintPoint, setPrivacyHintPoint] =
     useState<RoutePrivacyHintPoint | null>(null)
@@ -256,6 +260,9 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
   useEffect(() => {
     onUnavailableRef.current = onUnavailable
   }, [onUnavailable])
+  useEffect(() => {
+    onDrawnRef.current = onDrawn
+  }, [onDrawn])
 
   const drawableRouteSegments = useMemo(
     () => routeSegments.filter((segment) => segment.samples.length >= 2),
@@ -407,6 +414,7 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
     }
 
     map.region = boundsToRegion(mapkit, getRouteBounds(boundsSamples))
+    onDrawnRef.current?.()
     // The polylines under the hint were just replaced, so an open hint would be
     // pointing at geometry that no longer exists.
     clearTimeout(privacyHintTimeoutRef.current)

@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { AnchorHTMLAttributes, ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { preloadFitnessStatusDetail } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
 import { DateKey, parseDateKey } from '@/lib/fitness/calendar/localDay'
 import { FitnessDayActivity } from '@/lib/fitness/calendar/types'
 
@@ -14,6 +15,18 @@ import {
   DayDetailsContentProps,
   formatDayTotals
 } from './DayDetails'
+
+vi.mock('@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk', () => {
+  const preloadFitnessStatusDetail = vi.fn()
+  return {
+    preloadFitnessStatusDetail,
+    fitnessActivityLinkPreloadProps: {
+      onPointerEnter: preloadFitnessStatusDetail,
+      onPointerDown: preloadFitnessStatusDetail,
+      onFocus: preloadFitnessStatusDetail
+    }
+  }
+})
 
 // next/link swallows `prefetch` instead of reflecting it in the DOM, so the
 // only way to assert on it is to render the prop ourselves.
@@ -147,6 +160,12 @@ describe('DayDetails', () => {
     for (const link of links) {
       expect(link).toHaveAttribute('data-prefetch', 'false')
     }
+  })
+
+  it("loads the activity page's view when a row is hovered", () => {
+    render(<DayDetails {...props()} />)
+    fireEvent.pointerEnter(screen.getAllByRole('link')[0])
+    expect(preloadFitnessStatusDetail).toHaveBeenCalled()
   })
 
   it('shows "Linked post unavailable" with no link, and still counts the row', () => {
