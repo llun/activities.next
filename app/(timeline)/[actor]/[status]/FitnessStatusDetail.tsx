@@ -88,7 +88,7 @@ import {
   useScrubPosition
 } from './scrubStore'
 import {
-  ROUTE_DATA_ERROR_MESSAGE,
+  ROUTE_FAILURE_TITLE,
   useActivityRouteData
 } from './useActivityRouteData'
 import { useAddRecording } from './useAddRecording'
@@ -270,9 +270,6 @@ const ActivityAnalysisLoadingState: FC<{
   )
 }
 
-export const ROUTE_FAILURE_TITLE =
-  "Couldn't load the route and charts for this activity"
-
 /**
  * The one place a route-data failure shows, at the top of the sections: the
  * map keeps its image and the sections that need the route are left out, so
@@ -296,7 +293,7 @@ const RouteFailureAlert: FC<{ onRetry: () => void; takeFocus: boolean }> = ({
   return (
     <div ref={rootRef}>
       <Alert tone="warning" title={ROUTE_FAILURE_TITLE} onRetry={onRetry}>
-        {ROUTE_DATA_ERROR_MESSAGE}
+        Check your connection and try again.
       </Alert>
     </div>
   )
@@ -400,14 +397,10 @@ export const FitnessStatusDetail: FC<Props> = ({
   // While route data loads, the sections that need it hold placeholders. If
   // it fails they are left out, and one alert at the top says so.
   const isRouteLoading = route.isLoading
-  // Set by the route-failure alert's Retry, so focus follows it (to the
-  // loading region, then to the next Retry if it fails again).
-  const [routeRetried, setRouteRetried] = useState(false)
-  const { retry: retryRouteData } = route
-  const retryRoute = useCallback(() => {
-    setRouteRetried(true)
-    retryRouteData()
-  }, [retryRouteData])
+  // After the route-failure alert's Retry, focus follows it: to the loading
+  // region, then to the next Retry if it fails again. Only for that Retry's
+  // own load, never one the reader did not start.
+  const routeRetried = route.afterRetry
 
   const [graphDisplayMode, setGraphDisplayMode] =
     useState<GraphDisplayMode>('combined')
@@ -1054,7 +1047,7 @@ export const FitnessStatusDetail: FC<Props> = ({
           ) : null}
 
           {route.error ? (
-            <RouteFailureAlert onRetry={retryRoute} takeFocus={routeRetried} />
+            <RouteFailureAlert onRetry={route.retry} takeFocus={routeRetried} />
           ) : null}
 
           <ActivityOverviewSection

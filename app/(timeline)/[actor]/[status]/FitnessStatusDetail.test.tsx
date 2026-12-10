@@ -17,7 +17,6 @@ import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import { REPLIES_EXPANDED_STORAGE_KEY } from './ActivityReplies'
-import { ROUTE_FAILURE_TITLE } from './FitnessStatusDetail'
 import { mockPush } from './FitnessStatusDetail.mocks'
 import {
   actor,
@@ -33,8 +32,8 @@ import {
   resetFitnessStatusDetailMocks
 } from './FitnessStatusDetail.testUtils'
 import {
-  ROUTE_DATA_ERROR_MESSAGE,
-  ROUTE_DATA_SILENT_RETRY_MS
+  ROUTE_DATA_SILENT_RETRY_MS,
+  ROUTE_FAILURE_TITLE
 } from './useActivityRouteData'
 
 /** The load retries once on its own before it says it failed. */
@@ -425,7 +424,7 @@ describe('FitnessStatusDetail', () => {
     })
 
     const alert = await findRouteFailure()
-    expect(alert).toHaveTextContent(ROUTE_DATA_ERROR_MESSAGE)
+    expect(alert).toHaveTextContent('Check your connection and try again.')
     expect(within(alert).getByRole('button', { name: 'Retry' })).toBeVisible()
     // It retried once quietly first.
     expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)

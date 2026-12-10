@@ -356,7 +356,7 @@ describe('FitnessStatusDetail', () => {
 
     expect(
       await screen.findByText(
-        'Could not load route and analysis data for this activity.',
+        "Couldn't load the route and charts for this activity",
         {},
         // It retries once on its own first.
         { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }

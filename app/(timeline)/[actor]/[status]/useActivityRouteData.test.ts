@@ -8,6 +8,7 @@ import {
   type FitnessRouteDataResponse,
   getFitnessRouteData
 } from '@/lib/client/fitnessRoutes'
+import { ApiRequestError } from '@/lib/client/http'
 
 import {
   ROUTE_DATA_ERROR_MESSAGE,
@@ -117,6 +118,74 @@ describe('useActivityRouteData', () => {
       expect(result.current.error).toBe(ROUTE_DATA_ERROR_MESSAGE)
     )
     expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not retry an answer that would come back the same', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(
+      new ApiRequestError('Not found', 404)
+    )
+    const { result } = renderHook(() => useActivityRouteData('fit-1'))
+
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the quiet retry when the page moves on during the wait', async () => {
+    vi.useFakeTimers()
+    try {
+      mockGetFitnessRouteData.mockRejectedValueOnce(new Error('network error'))
+      const { unmount } = renderHook(() => useActivityRouteData('fit-1'))
+      await act(async () => {})
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+
+      unmount()
+      await act(async () => {
+        vi.advanceTimersByTime(ROUTE_DATA_SILENT_RETRY_MS * 2)
+      })
+      expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('marks only the load a Retry started, and not a later visit to that recording', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(result.current.afterRetry).toBe(false)
+
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockResolvedValue(sampleRouteData(60))
+    act(() => {
+      result.current.retry()
+    })
+    expect(result.current.afterRetry).toBe(true)
+    await waitFor(() => expect(result.current.data).not.toBeNull())
+    expect(result.current.afterRetry).toBe(true)
+
+    rerender({ fileId: 'fit-b' })
+    expect(result.current.afterRetry).toBe(false)
+    await waitFor(() => expect(result.current.data).not.toBeNull())
+    expect(result.current.afterRetry).toBe(false)
+
+    // Back on the retried recording: an ordinary load again, with its quiet
+    // retry.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('blip'))
+      .mockResolvedValueOnce(sampleRouteData(90))
+    rerender({ fileId: 'fit-a' })
+    await waitFor(() => expect(result.current.data).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    expect(result.current.error).toBeNull()
+    expect(result.current.afterRetry).toBe(false)
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
   })
 
   it('drops a late response from an earlier file, and retries the current file', async () => {

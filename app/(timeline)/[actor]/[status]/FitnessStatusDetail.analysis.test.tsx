@@ -651,9 +651,7 @@ describe('FitnessStatusDetail analysis', () => {
       { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
     )
     const alert = title.closest('[role="alert"]') as HTMLElement
-    expect(alert).toHaveTextContent(
-      'Could not load route and analysis data for this activity.'
-    )
+    expect(alert).toHaveTextContent('Check your connection and try again.')
     expect(
       screen.queryByRole('region', { name: 'Analysis' })
     ).not.toBeInTheDocument()
