@@ -1,0 +1,49 @@
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.analysis.test.tsx
+  s_6a7d4813c3487b::t_5d427266db25a0 683
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.test.tsx
+  s_6a7d4813c3487b::t_c70e6f46d5ac1e 318,512,538
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.tsx
+  s_6a7d4813c3487b::t_a306d1e1f3c3e3 271-273,890-892
+app/api/v1/statuses/[id]/route.test.ts
+  s_6a7d4813c3487b::t_bd0cb66f78dbb7 318-401
+app/api/v1/statuses/[id]/route.ts
+  s_6a7d4813c3487b::t_25bf9f38d5b904 53-54,62,114-130
+docs/mastodon-api-compatibility.md
+  s_6a7d4813c3487b::t_0082e076d79195 852-853,856-860
+lib/client/refreshedStatuses.test.ts
+  s_6a7d4813c3487b::t_5319b693d80ba3 1-91
+lib/client/refreshedStatuses.ts
+  s_6a7d4813c3487b::t_6bd6e5a0754940 1-55
+lib/client/statuses.ts
+  s_6a7d4813c3487b::t_1d5149c61951cc 1297-1322
+lib/components/posts/fitness-processing-progress.test.tsx
+  s_6a7d4813c3487b::t_035255103ac3cd 5,7-13,15-18,29-32,38-75,80,87,116,124-191,197,206,211-212,221,230,243,252,258-292
+lib/components/posts/fitness-processing-progress.tsx
+  s_6a7d4813c3487b::t_4bd88a75b1d84a 6-11,38-48,51,65,67-72,75-76,90-97,103-108,111-125,127,130-131,136,138
+lib/components/posts/post.tsx
+  s_6a7d4813c3487b::t_0ba9e726284980 7,39,176-191,199,208,213-215,221-222,229,233,240-242,250,259,281,287
+lib/components/posts/retry-fitness-button.test.tsx
+  s_6a7d4813c3487b::t_d4bb18694a46c7 16-31,68-71,77-97,109,152
+lib/components/posts/retry-fitness-button.tsx
+  s_6a7d4813c3487b::t_d9515240904dee 10-11,44-46,48-53
+lib/components/posts/statusArray.test.ts
+  s_6a7d4813c3487b::t_1a0b2fc7cdf2ef 17-18,689-763
+lib/components/posts/statusArray.ts
+  s_6a7d4813c3487b::t_aec024a1b1a979 247-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0ff7cb815fcea154d5b75315da9fb5e210b8ef4",
+  "prompts": {},
+  "sessions": {
+    "s_6a7d4813c3487b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "914dc698-5048-4f36-8ea3-c8e7d3dd4111",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
