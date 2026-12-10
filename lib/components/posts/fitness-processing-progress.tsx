@@ -3,7 +3,12 @@
 import { useRouter } from 'next/navigation'
 import { FC, useEffect, useState } from 'react'
 
-import { getFitnessProcessingState } from '@/lib/client'
+import {
+  ApiRequestError,
+  getFitnessProcessingState,
+  getStatusForWeb
+} from '@/lib/client'
+import { publishRefreshedStatus } from '@/lib/client/refreshedStatuses'
 import { Progress } from '@/lib/components/ui/progress'
 
 type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
@@ -11,8 +16,6 @@ type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
 interface Props {
   statusId: string
   initialProcessingStatus: ProcessingStatus
-  // Poll cadence; overridable so tests can drive it with fake timers.
-  pollIntervalMs?: number
 }
 
 // A single fitness file is processed by one async job (parse + map render), so
@@ -32,10 +35,20 @@ const isInFlight = (
 ): status is 'pending' | 'processing' =>
   status === 'pending' || status === 'processing'
 
+/**
+ * How long to wait before the next poll, from how long this card has been
+ * waiting: quick while a job usually finishes, then slower so a long import
+ * does not keep a tab busy.
+ */
+export const getFitnessPollDelayMs = (elapsedMs: number): number => {
+  if (elapsedMs < 60_000) return 3_000
+  if (elapsedMs < 300_000) return 10_000
+  return 30_000
+}
+
 export const FitnessProcessingProgress: FC<Props> = ({
   statusId,
-  initialProcessingStatus,
-  pollIntervalMs = 3_000
+  initialProcessingStatus
 }) => {
   const router = useRouter()
   const [status, setStatus] = useState<ProcessingStatus>(
@@ -49,9 +62,18 @@ export const FitnessProcessingProgress: FC<Props> = ({
     if (!isInFlight(initialProcessingStatus)) return
 
     let active = true
+    let inFlight = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const startedAt = Date.now()
+
+    const schedule = () => {
+      if (!active || document.hidden) return
+      timer = setTimeout(poll, getFitnessPollDelayMs(Date.now() - startedAt))
+    }
 
     const poll = async () => {
+      if (!active || inFlight) return
+      inFlight = true
       try {
         const next = await getFitnessProcessingState(statusId)
         if (!active) return
@@ -65,27 +87,55 @@ export const FitnessProcessingProgress: FC<Props> = ({
           next.processingStatus === 'failed' ||
           next.processingStuck
         ) {
+          if (next) {
+            // The feeds hold their own copy of the status, so a refresh alone
+            // leaves the card at "Generating route map…". Publish the finished
+            // body for them to take in place.
+            const refreshed = await getStatusForWeb(statusId).catch(() => null)
+            if (refreshed) publishRefreshedStatus(refreshed)
+          }
+          if (!active) return
           router.refresh()
           return
         }
 
         setStatus(next.processingStatus)
-      } catch {
-        // Transient fetch failure — keep polling.
+      } catch (error) {
+        // A 404 means the status is gone or hidden from the viewer; nothing
+        // left to wait for. Any other failure is transient — keep polling.
+        if (error instanceof ApiRequestError && error.status === 404) return
+      } finally {
+        inFlight = false
       }
 
-      if (active) {
-        timer = setTimeout(poll, pollIntervalMs)
-      }
+      schedule()
     }
 
-    timer = setTimeout(poll, pollIntervalMs)
+    const onVisibilityChange = () => {
+      if (!active) return
+      if (document.hidden) {
+        if (timer) {
+          clearTimeout(timer)
+          timer = undefined
+        }
+        return
+      }
+      if (timer) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      if (!inFlight) void poll()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    schedule()
 
     return () => {
       active = false
       if (timer) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [statusId, initialProcessingStatus, pollIntervalMs, router])
+  }, [statusId, initialProcessingStatus, router])
 
   const stage = isInFlight(status) ? STAGES[status] : STAGES.processing
 

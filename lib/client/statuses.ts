@@ -1294,6 +1294,32 @@ export const getStatusIfReadable = async (
   return (await response.json()) as MastodonStatus
 }
 
+/**
+ * The same status in the web's own domain shape (`?format=activities_next`),
+ * the one the timelines hand the feed, so a card can take a finished body
+ * (fitness, route map, caption) without a reload. A 404 means gone or hidden
+ * from the viewer; every other failure throws (`ApiRequestError`).
+ */
+export const getStatusForWeb = async (
+  statusId: string,
+  { signal }: { signal?: AbortSignal } = {}
+): Promise<Status | null> => {
+  const response = await fetch(
+    `/api/v1/statuses/${toIdPathSegment(statusId)}?format=activities_next`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      ...(signal ? { signal } : {})
+    }
+  )
+  if (response.status === 404) return null
+  if (response.status !== 200) {
+    await throwApiError(response, 'Failed to load status')
+  }
+  const data = (await response.json()) as { status?: Status }
+  return data.status ?? null
+}
+
 export interface RevokeStatusQuoteParams {
   quotedStatusId: string
   quotingStatusId: string

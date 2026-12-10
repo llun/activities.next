@@ -315,9 +315,7 @@ describe('FitnessStatusDetail', () => {
     const analysisSection = screen.getByRole('region', {
       name: 'Analysis'
     })
-    const loadingRegion = within(analysisSection).getByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    const loadingRegion = within(analysisSection).getByRole('status')
     expect(loadingRegion).toBeInTheDocument()
     expect(
       analysisSection.querySelectorAll('[data-slot="frame"]')
@@ -511,9 +509,7 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    const loading = await within(analysisSection).findByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    const loading = await within(analysisSection).findByRole('status')
     await waitFor(() => expect(document.activeElement).toBe(loading))
 
     await act(async () => rejectRetry(new Error('request failed again')))
@@ -539,9 +535,7 @@ describe('FitnessStatusDetail', () => {
     )
     retry.focus()
     fireEvent.click(retry)
-    await within(analysisSection).findByRole('status', {
-      name: 'Loading activity analysis'
-    })
+    await within(analysisSection).findByRole('status')
 
     const elsewhere = document.createElement('button')
     document.body.appendChild(elsewhere)

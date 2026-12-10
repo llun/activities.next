@@ -1,0 +1,55 @@
+'use client'
+
+import { useSyncExternalStore } from 'react'
+
+import type { Status } from '@/lib/types/domain/status'
+
+// A status re-read after its background work finished (a fitness file's map and
+// caption), keyed by id, so every feed showing that post can take the new body
+// without a reload. The feed's own copy keeps the viewer's interaction state;
+// only the body fields are read from here (see `withRefreshedStatusBody`).
+
+const refreshedStatuses = new Map<string, Status>()
+const listeners = new Map<string, Set<() => void>>()
+
+export const publishRefreshedStatus = (status: Status) => {
+  refreshedStatuses.set(status.id, status)
+  const statusListeners = listeners.get(status.id)
+  if (!statusListeners) return
+  for (const listener of [...statusListeners]) listener()
+}
+
+export const getRefreshedStatus = (statusId: string): Status | null =>
+  refreshedStatuses.get(statusId) ?? null
+
+export const subscribeRefreshedStatus = (
+  statusId: string,
+  listener: () => void
+): (() => void) => {
+  let statusListeners = listeners.get(statusId)
+  if (!statusListeners) {
+    statusListeners = new Set()
+    listeners.set(statusId, statusListeners)
+  }
+  statusListeners.add(listener)
+
+  return () => {
+    const current = listeners.get(statusId)
+    if (!current) return
+    current.delete(listener)
+    if (current.size === 0) listeners.delete(statusId)
+  }
+}
+
+/** The refreshed copy of `statusId`, or null while the feed's own copy stands. */
+export const useRefreshedStatus = (statusId: string): Status | null =>
+  useSyncExternalStore(
+    (listener) => subscribeRefreshedStatus(statusId, listener),
+    () => getRefreshedStatus(statusId),
+    () => null
+  )
+
+export const resetRefreshedStatusesForTesting = () => {
+  refreshedStatuses.clear()
+  listeners.clear()
+}

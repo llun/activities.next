@@ -315,6 +315,90 @@ describe('GET /api/v1/statuses/[id]', () => {
     })
   })
 
+  describe('format=activities_next', () => {
+    const get = (statusId: string, format?: string) =>
+      GET(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}${
+            format ? `?format=${format}` : ''
+          }`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+
+    it('returns the web domain status for a readable status', async () => {
+      const statusId = `${ACTOR1_ID}/statuses/api-web-format-read`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text: 'Web format read target',
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      })
+
+      const response = await get(statusId, 'activities_next')
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.status).toMatchObject({
+        id: statusId,
+        type: 'Note',
+        text: 'Web format read target'
+      })
+      // The web shape carries the server-rendered HTML the feeds render.
+      expect(typeof data.status.sanitizedHtml).toBe('string')
+      // Not the Mastodon entity.
+      expect(data.uri).toBeUndefined()
+    })
+
+    it('returns 404 for a followers-only status the viewer cannot read', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+
+      const statusId = `${ACTOR1_ID}/statuses/api-web-format-private`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text: 'Web format private target',
+        to: [`${ACTOR1_ID}/followers`],
+        cc: []
+      })
+
+      const response = await get(statusId, 'activities_next')
+
+      expect(response.status).toBe(404)
+    })
+
+    it('returns 404 for a missing status', async () => {
+      const response = await get(
+        `${ACTOR1_ID}/statuses/api-web-format-missing`,
+        'activities_next'
+      )
+
+      expect(response.status).toBe(404)
+    })
+
+    it('keeps the Mastodon shape without a format', async () => {
+      const statusId = `${ACTOR1_ID}/statuses/api-web-format-mastodon`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text: 'Mastodon shape target',
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      })
+
+      const response = await get(statusId)
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.uri).toBe(statusId)
+      expect(data.status).toBeUndefined()
+    })
+  })
+
   describe('Bluesky delete and edit', () => {
     const OWN_DID = `did:plc:${'d'.repeat(24)}`
     const OTHER_DID = `did:plc:${'e'.repeat(24)}`

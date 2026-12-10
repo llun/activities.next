@@ -244,3 +244,37 @@ export const reconcileStatusesMetadata = (
 
   return hasChanges ? updated : currentStatuses
 }
+
+/**
+ * Take a re-read status's body (text, sanitized HTML, summary, media, fitness,
+ * quote, link preview, edits) while keeping the feed copy's interaction state
+ * (like/bookmark/reaction, counts, announce wrapper). A boost is left as it is:
+ * the caller applies this to the status the card renders as its original.
+ */
+export const withRefreshedStatusBody = (
+  current: Status,
+  refreshed: Status
+): Status => {
+  if (
+    current.type === StatusType.enum.Announce ||
+    refreshed.type === StatusType.enum.Announce
+  ) {
+    return current
+  }
+  return {
+    ...current,
+    text: refreshed.text,
+    sanitizedHtml: refreshed.sanitizedHtml,
+    summary: refreshed.summary,
+    sensitive: refreshed.sensitive,
+    language: refreshed.language,
+    detectedLanguage: refreshed.detectedLanguage,
+    attachments: refreshed.attachments,
+    tags: refreshed.tags,
+    fitness: refreshed.fitness,
+    quote: refreshed.quote,
+    linkPreview: refreshed.linkPreview,
+    edits: refreshed.edits,
+    updatedAt: refreshed.updatedAt
+  }
+}

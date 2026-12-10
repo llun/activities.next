@@ -1,0 +1,91 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, renderHook } from '@testing-library/react'
+
+import { StatusNote, StatusType } from '@/lib/types/domain/status'
+
+import {
+  getRefreshedStatus,
+  publishRefreshedStatus,
+  resetRefreshedStatusesForTesting,
+  subscribeRefreshedStatus,
+  useRefreshedStatus
+} from './refreshedStatuses'
+
+const makeStatus = (id: string, text = 'body'): StatusNote => ({
+  id,
+  url: `https://llun.test/@alice/${id}`,
+  actorId: 'https://llun.test/users/alice',
+  actor: null,
+  type: StatusType.enum.Note,
+  text,
+  summary: null,
+  to: [],
+  cc: [],
+  edits: [],
+  reply: '',
+  replies: [],
+  actorAnnounceStatusId: null,
+  isActorLiked: false,
+  isActorBookmarked: false,
+  isLocalActor: true,
+  totalLikes: 0,
+  totalShares: 0,
+  attachments: [],
+  tags: [],
+  createdAt: 1_000,
+  updatedAt: 1_000
+})
+
+describe('refreshedStatuses', () => {
+  beforeEach(() => {
+    resetRefreshedStatusesForTesting()
+  })
+
+  it('returns null until a status is published', () => {
+    expect(getRefreshedStatus('status-1')).toBeNull()
+  })
+
+  it('publishes a status keyed by its id', () => {
+    const status = makeStatus('status-1', 'finished')
+    publishRefreshedStatus(status)
+
+    expect(getRefreshedStatus('status-1')).toBe(status)
+    expect(getRefreshedStatus('status-2')).toBeNull()
+  })
+
+  it('notifies only the listeners of the published status', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const unsubscribeFirst = subscribeRefreshedStatus('status-1', first)
+    subscribeRefreshedStatus('status-2', second)
+
+    publishRefreshedStatus(makeStatus('status-1'))
+
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).not.toHaveBeenCalled()
+
+    unsubscribeFirst()
+    publishRefreshedStatus(makeStatus('status-1'))
+    expect(first).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-renders a hook when its status is published', () => {
+    const { result } = renderHook(() => useRefreshedStatus('status-1'))
+    expect(result.current).toBeNull()
+
+    const status = makeStatus('status-1', 'finished')
+    act(() => publishRefreshedStatus(status))
+
+    expect(result.current).toBe(status)
+  })
+
+  it('leaves other statuses alone', () => {
+    const { result } = renderHook(() => useRefreshedStatus('status-1'))
+
+    act(() => publishRefreshedStatus(makeStatus('status-2')))
+
+    expect(result.current).toBeNull()
+  })
+})

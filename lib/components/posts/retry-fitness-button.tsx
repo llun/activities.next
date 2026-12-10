@@ -7,6 +7,8 @@ import { retryFitnessProcessing } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
 import { cn } from '@/lib/utils'
 
+import { FitnessProcessingProgress } from './fitness-processing-progress'
+
 interface Props {
   statusId: string
   // `failed`: the job threw and gave up. `stuck`: the file is still marked
@@ -39,11 +41,16 @@ export const RetryFitnessButton: FC<Props> = ({
   const [error, setError] = useState<string | null>(null)
 
   if (retryQueued) {
+    // The retried job runs in the background; poll it here so the post resolves
+    // itself instead of leaving a static "queued" line until a reload. A
+    // map-only retry re-renders the map, so it starts at `processing`.
     return (
-      <div className="mt-2 flex items-center gap-2 text-muted-foreground">
-        <RefreshCw className="size-3" />
-        <span>Retry queued. Processing will resume shortly.</span>
-      </div>
+      <FitnessProcessingProgress
+        statusId={statusId}
+        initialProcessingStatus={
+          variant.startsWith('map-') ? 'processing' : 'pending'
+        }
+      />
     )
   }
 

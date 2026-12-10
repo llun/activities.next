@@ -13,6 +13,22 @@ vi.mock('@/lib/client', () => ({
   retryFitnessProcessing: vi.fn()
 }))
 
+vi.mock('./fitness-processing-progress', () => ({
+  FitnessProcessingProgress: ({
+    statusId,
+    initialProcessingStatus
+  }: {
+    statusId: string
+    initialProcessingStatus: string
+  }) => (
+    <div
+      data-testid="fitness-progress"
+      data-status-id={statusId}
+      data-initial-status={initialProcessingStatus}
+    />
+  )
+}))
+
 const statusId = 'https://activities.local/users/llun/statuses/run-1'
 
 describe('RetryFitnessButton', () => {
@@ -49,11 +65,35 @@ describe('RetryFitnessButton', () => {
     })
 
     expect(retryFitnessProcessing).toHaveBeenCalledWith(statusId)
-    expect(screen.getByText(/Retry queued/)).toBeInTheDocument()
+    expect(screen.getByTestId('fitness-progress')).toHaveAttribute(
+      'data-initial-status',
+      'pending'
+    )
     expect(
       screen.queryByRole('button', { name: 'Retry' })
     ).not.toBeInTheDocument()
   })
+
+  it.each([
+    ['failed', 'pending'],
+    ['stuck', 'pending'],
+    ['map-missing', 'processing'],
+    ['map-stale', 'processing']
+  ] as const)(
+    'polls the retried %s variant from %s',
+    async (variant, initialStatus) => {
+      ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
+      render(<RetryFitnessButton statusId={statusId} variant={variant} />)
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      })
+
+      const progress = screen.getByTestId('fitness-progress')
+      expect(progress).toHaveAttribute('data-status-id', statusId)
+      expect(progress).toHaveAttribute('data-initial-status', initialStatus)
+    }
+  )
 
   it('disables the button while the retry is being queued', async () => {
     const deferred = createDeferred<void>()
@@ -66,7 +106,7 @@ describe('RetryFitnessButton', () => {
     await act(async () => {
       deferred.resolve()
     })
-    expect(screen.getByText(/Retry queued/)).toBeInTheDocument()
+    expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
   })
 
   it('shows an error and re-enables the button when queueing fails', async () => {
@@ -109,7 +149,7 @@ describe('RetryFitnessButton', () => {
     await act(async () => {
       second.resolve()
     })
-    expect(screen.getByText(/Retry queued/)).toBeInTheDocument()
+    expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
   })
 
   it('stops the click from reaching a parent handler or following a parent link', async () => {

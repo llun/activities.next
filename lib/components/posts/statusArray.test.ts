@@ -14,7 +14,8 @@ import {
   reconcileStatusesMetadata,
   removeOriginalStatus,
   updateMatchingStatus,
-  withBookmarkChange
+  withBookmarkChange,
+  withRefreshedStatusBody
 } from './statusArray'
 
 const now = new Date('2026-04-30T10:00:00.000Z').getTime()
@@ -683,5 +684,80 @@ describe('withBookmarkChange', () => {
       isActorBookmarked: false,
       bookmarkFolderId: null
     })
+  })
+})
+
+describe('withRefreshedStatusBody', () => {
+  it('takes the refreshed body and keeps the feed copy interaction state', () => {
+    const current = createNoteStatus('status-1', {
+      text: 'Generating route map…',
+      isActorLiked: true,
+      isActorBookmarked: true,
+      bookmarkFolderId: 'folder-a',
+      totalLikes: 7,
+      totalShares: 2,
+      reactions: [
+        { name: '🔥', count: 3, me: true, url: null, static_url: null }
+      ]
+    })
+    const refreshed = createNoteStatus('status-1', {
+      text: 'Morning run',
+      sanitizedHtml: '<p>Morning run</p>',
+      summary: 'Run',
+      attachments: [
+        {
+          id: 'map-1',
+          actorId: current.actorId,
+          statusId: 'status-1',
+          type: 'Document',
+          mediaType: 'image/png',
+          url: 'https://llun.test/map.png',
+          name: 'Route map',
+          createdAt: now,
+          updatedAt: now
+        }
+      ],
+      fitness: {
+        id: 'fitness-1',
+        statusId: 'status-1',
+        title: 'Morning run',
+        processingStatus: 'completed',
+        hasMapData: true
+      } as unknown as StatusNote['fitness'],
+      updatedAt: now + 1_000
+    })
+
+    const merged = withRefreshedStatusBody(current, refreshed)
+
+    expect(merged).toMatchObject({
+      text: 'Morning run',
+      sanitizedHtml: '<p>Morning run</p>',
+      summary: 'Run',
+      updatedAt: now + 1_000,
+      isActorLiked: true,
+      isActorBookmarked: true,
+      bookmarkFolderId: 'folder-a',
+      totalLikes: 7,
+      totalShares: 2,
+      reactions: [
+        { name: '🔥', count: 3, me: true, url: null, static_url: null }
+      ]
+    })
+    const mergedNote = merged as StatusNote
+    expect(mergedNote.attachments).toBe(refreshed.attachments)
+    expect(mergedNote.fitness).toBe(refreshed.fitness)
+  })
+
+  it('leaves a boost wrapper alone', () => {
+    const original = createNoteStatus('status-1')
+    const announce: Status = {
+      ...createNoteStatus('announce-1'),
+      type: StatusType.enum.Announce,
+      originalStatus: original
+    } as StatusAnnounce
+
+    expect(
+      withRefreshedStatusBody(announce, createNoteStatus('status-1'))
+    ).toBe(announce)
   })
 })
