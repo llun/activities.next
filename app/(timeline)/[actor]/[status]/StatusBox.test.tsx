@@ -346,6 +346,25 @@ describe('StatusBox', () => {
       )
     })
 
+    it('shows the activity view while the file is still processing, too', async () => {
+      render(
+        <StatusBox
+          host="activities.local"
+          mapProvider={{ type: 'osm' }}
+          currentActor={author}
+          currentTime={pollStatusCurrentTime}
+          status={withPhoto({
+            fitness: { processingStatus: 'processing' }
+          } as unknown as Partial<StatusNote>)}
+          variant="detail"
+        />
+      )
+
+      expect(
+        await screen.findByRole('button', { name: 'Open fitness photo' })
+      ).toBeInTheDocument()
+    })
+
     it('hands the route data the page brought on to the activity view', async () => {
       render(
         <StatusBox

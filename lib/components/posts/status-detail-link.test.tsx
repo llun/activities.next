@@ -116,23 +116,30 @@ describe('StatusDetailLink', () => {
       expect(preloadFitnessStatusDetail).toHaveBeenCalled()
     })
 
-    it('loads nothing for a plain post or an activity still processing', () => {
+    it('loads it for an activity still processing too, since it opens the same view', () => {
       render(
-        <>
-          <StatusDetailLink status={status} onOpenStatus={vi.fn()}>
-            plain
-          </StatusDetailLink>
-          <StatusDetailLink
-            status={withFitness('processing')}
-            onOpenStatus={vi.fn()}
-          >
-            processing
-          </StatusDetailLink>
-        </>
+        <StatusDetailLink
+          status={withFitness('processing')}
+          onOpenStatus={vi.fn()}
+        >
+          processing
+        </StatusDetailLink>
+      )
+
+      fireEvent.pointerEnter(screen.getByRole('link', { name: 'processing' }))
+
+      expect(preloadFitnessStatusDetail).toHaveBeenCalled()
+    })
+
+    it('loads nothing for a plain post', () => {
+      render(
+        <StatusDetailLink status={status} onOpenStatus={vi.fn()}>
+          plain
+        </StatusDetailLink>
       )
 
       fireEvent.pointerEnter(screen.getByRole('link', { name: 'plain' }))
-      fireEvent.click(screen.getByRole('link', { name: 'processing' }))
+      fireEvent.click(screen.getByRole('link', { name: 'plain' }))
 
       expect(preloadFitnessStatusDetail).not.toHaveBeenCalled()
     })

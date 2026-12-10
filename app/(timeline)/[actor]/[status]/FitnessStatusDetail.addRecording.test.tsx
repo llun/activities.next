@@ -10,6 +10,7 @@ import { createDeferred } from '@/lib/testing/deferred'
 
 import {
   buildFitnessFile,
+  buildStatus,
   getRecordingRow,
   mockGetFitnessFilesByStatus,
   notMe,
@@ -189,6 +190,22 @@ describe('FitnessStatusDetail "Add recording"', () => {
     renderDetail({ currentActor })
 
     expect(await screen.findByText('Forerunner 965')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Add recording' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('offers no Add recording before the file is ready, since there is nothing to match against', async () => {
+    mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
+    renderDetail({
+      status: buildStatus({
+        fitness: { ...buildStatus().fitness, processingStatus: 'failed' }
+      } as Parameters<typeof buildStatus>[0])
+    })
+
+    expect(
+      await screen.findByText("Couldn't process this activity file")
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Add recording' })
     ).not.toBeInTheDocument()

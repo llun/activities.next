@@ -1,14 +1,13 @@
 'use client'
 
 import { Activity, ChevronRight, ExternalLink } from 'lucide-react'
-import { FC, useId, useSyncExternalStore } from 'react'
+import { FC, useId, useState, useSyncExternalStore } from 'react'
 
 import {
   getResolvedLinkPreviewEntry,
   subscribeStatusLinkPreview
 } from '@/lib/client/pendingLinkPreviews'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
-import { Alert } from '@/lib/components/surface/Alert'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
@@ -38,7 +37,7 @@ import { FitnessProcessingProgress } from './fitness-processing-progress'
 import { LinkPreviewCard } from './link-preview-card'
 import { Poll } from './poll'
 import { QuoteCard } from './quote-card'
-import { RetryFitnessButton } from './retry-fitness-button'
+import { FITNESS_RETRY_COPY, RetryFitnessButton } from './retry-fitness-button'
 import { StatusDetailLink } from './status-detail-link'
 import { TranslateContent } from './translate-content'
 import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
@@ -215,6 +214,17 @@ export const PostBody: FC<PostBodyProps> = ({
   const isOwner =
     Boolean(actualStatus.isLocalActor) &&
     currentActor?.id === actualStatus.actorId
+  // The owner's card that was processing or failed says how the wait ended:
+  // the progress line or Retry that held focus is gone by then. Mounted from
+  // the start, so the change is announced. A card that mounted on a failure
+  // already shows it, and its Retry speaks for itself.
+  const [ownerWaitedFrom] = useState<'none' | 'waiting' | 'failed'>(() =>
+    !fitnessFile || !isOwner || isFitnessCompleted
+      ? 'none'
+      : isFitnessFailed
+        ? 'failed'
+        : 'waiting'
+  )
   const summary = actualStatus.summary?.trim()
 
   const { translationLanguage, inlineTranslation } = getPostTranslation(
@@ -302,6 +312,17 @@ export const PostBody: FC<PostBodyProps> = ({
             </span>
           </div>
 
+          {ownerWaitedFrom !== 'none' ? (
+            <p role="status" className="sr-only">
+              {/* Named: a feed can hold several of the owner's imports. */}
+              {isFitnessCompleted
+                ? `Your activity is ready: ${fitnessFile.fileName}`
+                : ownerWaitedFrom === 'waiting' && isFitnessFailed
+                  ? `${FITNESS_RETRY_COPY[fitnessRetryVariant].title}: ${fitnessFile.fileName}`
+                  : ''}
+            </p>
+          ) : null}
+
           {isFitnessProcessing ? (
             <FitnessProcessingProgress
               statusId={actualStatus.id}
@@ -309,24 +330,12 @@ export const PostBody: FC<PostBodyProps> = ({
             />
           ) : null}
 
-          {isFitnessFailed ? (
-            isOwner ? (
-              <RetryFitnessButton
-                statusId={actualStatus.id}
-                variant={fitnessRetryVariant}
-              />
-            ) : (
-              <Alert
-                className="mt-2"
-                tone={fitnessRetryVariant === 'stuck' ? 'warning' : 'error'}
-                live={false}
-                title={
-                  fitnessRetryVariant === 'stuck'
-                    ? 'Processing is taking longer than expected. The original activity file is still available.'
-                    : 'Processing failed. The original activity file is still available.'
-                }
-              />
-            )
+          {/* Everyone else gets a quiet line, not an alert: the failure is
+              the owner's to fix, and the original file is theirs alone. */}
+          {isFitnessFailed && !isOwner ? (
+            <p className="mt-2 text-muted-foreground">
+              Activity details aren&apos;t available.
+            </p>
           ) : null}
 
           {fitnessMapRetryVariant && isOwner ? (
@@ -385,6 +394,15 @@ export const PostBody: FC<PostBodyProps> = ({
             </div>
           ) : null}
         </div>
+      ) : null}
+      {/* The owner's failure is a standalone Alert after the chip, never
+          inside its box. */}
+      {fitnessFile && isFitnessFailed && isOwner ? (
+        <RetryFitnessButton
+          statusId={actualStatus.id}
+          variant={fitnessRetryVariant}
+          className="mt-2"
+        />
       ) : null}
 
       <Poll

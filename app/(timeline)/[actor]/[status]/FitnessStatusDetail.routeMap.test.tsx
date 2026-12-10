@@ -360,8 +360,146 @@ describe('FitnessStatusDetail', () => {
     ).toBeInTheDocument()
   })
 
+  describe('while the file is not ready', () => {
+    const processingStatus = () =>
+      buildStatus({
+        fitness: {
+          ...buildStatus().fitness,
+          processingStatus: 'processing' as const
+        }
+      } as Partial<StatusNote>)
+
+    it('shows the processing panel in place of the figures and sections, and fetches no route', async () => {
+      renderDetail({ status: processingStatus() })
+      await act(async () => {})
+
+      expect(
+        screen.getByText('Processing your activity file')
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('activity-figure-band')
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText('Overview')).not.toBeInTheDocument()
+      expect(document.getElementById('analysis')).toBeNull()
+      expect(mockGetFitnessRouteData).not.toHaveBeenCalled()
+    })
+
+    it('fills the page in place when a refresh brings the finished file', async () => {
+      mockGetFitnessRouteData.mockResolvedValue(routeData)
+      const { rerenderDetail } = renderDetail({ status: processingStatus() })
+      await act(async () => {})
+
+      expect(
+        screen.queryByText('Your activity is ready.')
+      ).not.toBeInTheDocument()
+
+      rerenderDetail({ status: buildStatus() })
+
+      expect(
+        screen.queryByText('Processing your activity file')
+      ).not.toBeInTheDocument()
+      // The panel and its stage line are gone; the page says it filled in.
+      expect(screen.getByText('Your activity is ready.')).toHaveAttribute(
+        'role',
+        'status'
+      )
+      expect(screen.getByTestId('activity-figure-band')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(mockGetFitnessRouteData).toHaveBeenCalledWith('fit-1')
+      )
+    })
+
+    it('keeps the route map image in the media strip, since no map panel is drawn', () => {
+      renderDetail({
+        status: {
+          ...processingStatus(),
+          attachments: [
+            {
+              id: 'route-map',
+              actorId: 'https://activities.local/users/llun',
+              statusId: 'status-1',
+              type: 'Document',
+              mediaType: 'image/png',
+              url: 'https://activities.local/media/route-map.png',
+              name: 'Activity route map',
+              isRouteMap: true,
+              createdAt: 1_000,
+              updatedAt: 1_000
+            }
+          ]
+        }
+      })
+
+      expect(
+        screen.getByRole('button', { name: 'Open media: Activity route map' })
+      ).toBeInTheDocument()
+    })
+
+    it.each([
+      {
+        who: 'the owner',
+        currentActor: undefined,
+        fitness: { processingStatus: 'failed' as const },
+        said: "Couldn't process this activity file."
+      },
+      {
+        who: 'the owner',
+        currentActor: undefined,
+        fitness: {
+          processingStatus: 'processing' as const,
+          processingStuck: true
+        },
+        said: 'Processing stopped before it finished.'
+      },
+      {
+        who: 'a visitor',
+        currentActor: null,
+        fitness: { processingStatus: 'failed' as const },
+        said: "This activity couldn't be processed."
+      }
+    ])(
+      'tells $who when the file it was waiting on ends as "$said", but not on a page that opened on it',
+      async ({ currentActor, fitness, said }) => {
+        const ended = () =>
+          buildStatus({
+            fitness: { ...buildStatus().fitness, ...fitness }
+          } as Partial<StatusNote>)
+        const actor = currentActor === undefined ? {} : { currentActor }
+        const { rerenderDetail, unmount } = renderDetail({
+          ...actor,
+          status: processingStatus()
+        })
+        await act(async () => {})
+
+        rerenderDetail({ ...actor, status: ended() })
+
+        expect(screen.getByText(said)).toHaveAttribute('role', 'status')
+
+        unmount()
+        renderDetail({ ...actor, status: ended() })
+        expect(screen.queryByText(said)).not.toBeInTheDocument()
+      }
+    )
+
+    it('offers the owner a Retry for a failed file', () => {
+      renderDetail({
+        status: buildStatus({
+          fitness: {
+            ...buildStatus().fitness,
+            processingStatus: 'failed' as const
+          }
+        } as Partial<StatusNote>)
+      })
+
+      expect(
+        screen.getByText("Couldn't process this activity file")
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    })
+  })
+
   describe('route map failure', () => {
-    // This page replaces `Post` for a completed fitness activity, so the retry
+    // This page replaces `Post` for a fitness activity, so the retry
     // `Post` offers has to exist here too — otherwise the owner who opens the
     // activity to ask where their map went cannot act on it.
     const mapFailedStatus = () =>
@@ -372,12 +510,14 @@ describe('FitnessStatusDetail', () => {
         }
       } as Partial<StatusNote>)
 
-    it('offers the owner a retry for a missing route map', () => {
+    it('offers the owner a retry for a missing route map, as a standing info alert', () => {
       renderDetail({ status: mapFailedStatus() })
 
-      expect(
-        screen.getByText(/route map image could not be generated/i)
-      ).toBeInTheDocument()
+      const alert = screen
+        .getByText(/route map image is missing/i)
+        .closest('[data-slot="alert"]')
+      expect(alert).toHaveAttribute('data-tone', 'info')
+      expect(alert).not.toHaveAttribute('role')
       expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument()
     })
 
@@ -385,7 +525,7 @@ describe('FitnessStatusDetail', () => {
       renderDetail({ status: mapFailedStatus(), currentActor: null })
 
       expect(
-        screen.queryByText(/route map image could not be/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
     })
 
@@ -393,7 +533,7 @@ describe('FitnessStatusDetail', () => {
       renderDetail()
 
       expect(
-        screen.queryByText(/route map image could not be/i)
+        screen.queryByText(/route map image is missing/i)
       ).not.toBeInTheDocument()
     })
   })

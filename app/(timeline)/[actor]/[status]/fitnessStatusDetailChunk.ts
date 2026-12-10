@@ -12,8 +12,9 @@ const loadFitnessStatusDetail = () =>
 
 // Only fitness posts render this (large) detail view, so other status pages
 // never download it. SSR stays on because it is the primary content there.
-// Links to a finished activity preload the chunk on hover, focus or press
-// (`StatusDetailLink`, or `fitnessActivityLinkPreloadProps` on a plain link),
+// Links to a fitness post preload the chunk on hover, focus or press
+// (`StatusDetailLink` in any processing state, or
+// `fitnessActivityLinkPreloadProps` on a plain link to a finished activity),
 // so on a client-side open it is there by the time the page commits, and a
 // preloaded component renders without suspending (see `createPreloadable`).
 // The fallback (the title block and the map) only shows when an open came

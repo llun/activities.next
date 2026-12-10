@@ -89,9 +89,9 @@ describe('RetryFitnessButton', () => {
   })
 
   it.each([
-    ['failed', /Processing failed/],
-    ['stuck', /taking longer than expected/],
-    ['map-missing', /route map image could not be generated/],
+    ['failed', /Couldn't process this activity file/],
+    ['stuck', /Processing stopped before it finished/],
+    ['map-missing', /route map image is missing/],
     ['map-stale', /previous one/]
   ] as const)('explains the %s variant', (variant, text) => {
     render(<RetryFitnessButton statusId={statusId} variant={variant} />)
@@ -103,7 +103,9 @@ describe('RetryFitnessButton', () => {
   it('defaults to the failed explanation', () => {
     render(<RetryFitnessButton statusId={statusId} />)
 
-    expect(screen.getByText(/Processing failed/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Couldn't process this activity file/)
+    ).toBeInTheDocument()
   })
 
   it('queues a retry for the status and confirms it', async () => {
@@ -228,13 +230,16 @@ describe('RetryFitnessButton', () => {
       label: 'null',
       variant: 'failed' as const,
       refreshed: null,
-      expectedText: /Processing failed/
+      expectedText: /Couldn't process this activity file/,
+      // The status is gone: nothing to report about the retry.
+      expectedError: null
     },
     {
       label: 'failed',
       variant: 'failed' as const,
       refreshed: makeSettledStatus({ processingStatus: 'failed' }),
-      expectedText: /Processing failed/
+      expectedText: /Couldn't process this activity file/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     },
     {
       label: 'stuck',
@@ -243,7 +248,8 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'processing',
         processingStuck: true
       }),
-      expectedText: /taking longer than expected/
+      expectedText: /Processing stopped before it finished/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     },
     {
       label: 'mapFailure',
@@ -252,22 +258,29 @@ describe('RetryFitnessButton', () => {
         processingStatus: 'completed',
         mapFailure: 'missing'
       }),
-      expectedText: /route map image could not be generated/
+      expectedText: /route map image is missing/,
+      expectedError: "The retry didn't work. Try again in a few minutes."
     }
   ])(
     'restores the failure notice and enabled Retry button when progress settles with $label',
-    async ({ variant, refreshed, expectedText }) => {
+    async ({ variant, refreshed, expectedText, expectedError }) => {
       ;(retryFitnessProcessing as jest.Mock).mockResolvedValue(undefined)
       render(<RetryFitnessButton statusId={statusId} variant={variant} />)
 
+      const retry = screen.getByRole('button', { name: 'Retry' })
+      retry.focus()
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        fireEvent.click(retry)
       })
 
       expect(screen.getByTestId('fitness-progress')).toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: 'Retry' })
       ).not.toBeInTheDocument()
+      // The pressed button is gone: focus stays in the retry's place, and the
+      // status region that was already mounted says the retry started.
+      expect(screen.getByRole('status')).toHaveTextContent('Trying again.')
+      expect(screen.getByRole('status').parentElement).toHaveFocus()
 
       act(() => {
         latestOnSettled?.(refreshed)
@@ -276,6 +289,12 @@ describe('RetryFitnessButton', () => {
       expect(screen.queryByTestId('fitness-progress')).not.toBeInTheDocument()
       expect(screen.getByText(expectedText)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus()
+      if (expectedError) {
+        expect(screen.getByRole('alert')).toHaveTextContent(expectedError)
+      } else {
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      }
     }
   )
 

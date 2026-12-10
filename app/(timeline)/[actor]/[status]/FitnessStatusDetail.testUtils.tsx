@@ -165,20 +165,32 @@ export const buildFitnessFile = (
   ...overrides
 })
 
+const detailElement = (
+  props: Partial<Parameters<typeof FitnessStatusDetail>[0]> = {}
+) => (
+  <FitnessStatusDetail
+    host="activities.local"
+    mapProvider={{ type: 'osm' }}
+    currentTime={Date.parse('2026-05-27T12:00:00Z')}
+    currentActor={actor}
+    status={buildStatus()}
+    onShowAttachment={vi.fn()}
+    {...props}
+  />
+)
+
+/** Renders the page; `rerenderDetail` re-renders it with new props, as a refresh does. */
 export const renderDetail = (
   props: Partial<Parameters<typeof FitnessStatusDetail>[0]> = {}
-) =>
-  render(
-    <FitnessStatusDetail
-      host="activities.local"
-      mapProvider={{ type: 'osm' }}
-      currentTime={Date.parse('2026-05-27T12:00:00Z')}
-      currentActor={actor}
-      status={buildStatus()}
-      onShowAttachment={vi.fn()}
-      {...props}
-    />
-  )
+) => {
+  const result = render(detailElement(props))
+  return {
+    ...result,
+    rerenderDetail: (
+      next: Partial<Parameters<typeof FitnessStatusDetail>[0]> = {}
+    ) => result.rerender(detailElement(next))
+  }
+}
 
 export const openSectionMenu = async () => {
   fireEvent.keyDown(screen.getByRole('button', { name: /Overview/ }), {
