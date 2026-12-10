@@ -178,6 +178,29 @@ describe('useActivityRouteData', () => {
     expect(result.current.afterRetry).toBe(false)
   })
 
+  it('does not mark a later visit after a Retry that failed', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(new Error('network error'))
+    const { result, rerender } = renderHook(
+      ({ fileId }: { fileId: string }) => useActivityRouteData(fileId),
+      { initialProps: { fileId: 'fit-a' } }
+    )
+    await waitFor(() => expect(result.current.error).not.toBeNull(), {
+      timeout: ROUTE_DATA_SILENT_RETRY_MS * 3
+    })
+    act(() => {
+      result.current.retry()
+    })
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.afterRetry).toBe(true)
+
+    // B never lands; the reader comes straight back to A.
+    mockGetFitnessRouteData.mockReset()
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    rerender({ fileId: 'fit-b' })
+    rerender({ fileId: 'fit-a' })
+    expect(result.current.afterRetry).toBe(false)
+  })
+
   it('stops the quiet retry when the page moves on during the wait', async () => {
     vi.useFakeTimers()
     try {

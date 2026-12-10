@@ -113,6 +113,17 @@ export const useActivityRouteData = (
   }, [fitnessFileId])
 
   useEffect(() => {
+    // A first load tries once more on its own before it says it failed; a
+    // Retry the reader pressed on this recording answers at once. This effect
+    // runs again only for another recording or a new Retry, so any other run
+    // is an ordinary load and drops what an earlier Retry marked.
+    const isReaderRetry =
+      Boolean(fitnessFileId) && pendingRetryRef.current === fitnessFileId
+    if (!isReaderRetry) {
+      setState((prev) =>
+        prev.retriedFileId !== null ? { ...prev, retriedFileId: null } : prev
+      )
+    }
     if (!fitnessFileId) return
     const seed = initialRef.current
     if (
@@ -133,19 +144,7 @@ export const useActivityRouteData = (
     }
     let cancelled = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
-    // A first load tries once more on its own before it says it failed; a
-    // Retry the reader pressed on this recording answers at once.
-    const isReaderRetry = pendingRetryRef.current === fitnessFileId
     const retriedFileId = isReaderRetry ? fitnessFileId : null
-    // A Retry for another recording that never landed (the reader moved on)
-    // is dropped, so coming back to that recording is an ordinary load.
-    if (!isReaderRetry && pendingRetryRef.current !== null) {
-      setState((prev) =>
-        prev.fileId === null && prev.retriedFileId !== null
-          ? { ...prev, retriedFileId: null }
-          : prev
-      )
-    }
 
     const load = async (triesLeft: number) => {
       try {

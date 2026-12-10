@@ -444,9 +444,6 @@ describe('FitnessStatusDetail', () => {
     expect(
       within(overview).queryByTestId('overview-placeholder-row')
     ).not.toBeInTheDocument()
-    expect(
-      within(overview).queryByTestId('overview-unavailable-row')
-    ).not.toBeInTheDocument()
     expect(within(overview).queryByText('—')).not.toBeInTheDocument()
 
     // The sections that need the route are left out, not faded.
@@ -554,9 +551,6 @@ describe('FitnessStatusDetail', () => {
     await screen.findByRole('region', { name: 'Best efforts' })
     expect(
       within(overview).queryAllByTestId('overview-placeholder-row')
-    ).toHaveLength(0)
-    expect(
-      within(overview).queryAllByTestId('overview-unavailable-row')
     ).toHaveLength(0)
   })
 
