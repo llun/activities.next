@@ -248,6 +248,7 @@ export const Post: FC<PostProps> = (props) => {
               collapsible={collapsible}
               postLineLimit={postLineLimit}
               onShowAttachment={onShowAttachment}
+              onOpenStatus={props.onOpenStatus}
               prioritizeMedia={Boolean(props.focused || props.prioritizeMedia)}
             />
 

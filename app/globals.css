@@ -754,6 +754,50 @@ html:has([data-gallery-wide]) {
     }
   }
 
+  /* Opening a post (PendingProfileNavigation.tsx): the page stays as it is,
+     the row that was pressed dims at once, and a thin bar runs along the top
+     of the column if the post takes longer than a moment. The bar is an
+     indeterminate sweep of the primary colour; under prefers-reduced-motion
+     it stands still at a third of the width. */
+  [data-opening] {
+    opacity: 0.6;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-opening] {
+      transition: opacity 150ms;
+    }
+  }
+
+  .pending-progress {
+    overflow: hidden;
+  }
+
+  .pending-progress::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 33%;
+    background-color: var(--primary);
+    animation: pending-progress-sweep 1.2s ease-in-out infinite;
+  }
+
+  @keyframes pending-progress-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pending-progress::after {
+      animation: none;
+    }
+  }
+
   /* A list reordered by dragging (`startDragReorder` in
      lib/components/drag-reorder). The drag marks its rows with `data-drag` and
      nothing re-renders, so their look mid-drag lives here instead of in the

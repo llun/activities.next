@@ -36,6 +36,7 @@ import { showsPrioritizableMedia } from './posts'
 import { ReactionRow } from './reaction-row'
 import { ReadOnlyStats } from './read-only-stats'
 import { StatusContextIndicator } from './status-context'
+import { StatusDetailLink } from './status-detail-link'
 import { RAIL_LINE, ThreadLineSegment } from './thread-line'
 import { TranslationProvider } from './translation-context'
 import {
@@ -189,7 +190,7 @@ export const CombinedPartRailColumn: FC<CombinedPartRailColumnProps> = ({
   </div>
 )
 
-export interface CombinedPartLabelButtonProps {
+export interface CombinedPartLabelLinkProps {
   status: Status
   /** "i of n"; left out (the time alone) when the numbering is unknown. */
   label?: string
@@ -198,25 +199,25 @@ export interface CombinedPartLabelButtonProps {
   onOpenStatus: (status: Status) => void
 }
 
-export const CombinedPartLabelButton: FC<CombinedPartLabelButtonProps> = ({
+export const CombinedPartLabelLink: FC<CombinedPartLabelLinkProps> = ({
   status,
   label,
   compactTime,
   spokenTime,
   onOpenStatus
 }) => (
-  <button
-    type="button"
+  <StatusDetailLink
+    status={status}
+    onOpenStatus={onOpenStatus}
     className="-mx-1 rounded-sm px-1 py-0.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     aria-label={
       label
         ? `Open part ${label}, posted ${spokenTime} ago`
         : `Open post, posted ${spokenTime} ago`
     }
-    onClick={() => onOpenStatus(status)}
   >
     {label ? `${label} · ${compactTime}` : compactTime}
-  </button>
+  </StatusDetailLink>
 )
 
 const sameStatusList = (a: readonly Status[], b: readonly Status[]) =>
@@ -327,6 +328,7 @@ export const InsetReply: FC<InsetReplyProps> = ({
     >
       <div
         role="group"
+        data-open-row=""
         aria-label={`Reply by ${name}`}
         className="mt-2 flex min-h-0 min-w-0 gap-2 rounded-lg border bg-card p-2.5"
       >
@@ -351,6 +353,7 @@ export const InsetReply: FC<InsetReplyProps> = ({
             currentActor={currentActor}
             collapsible
             postLineLimit={postLineLimit}
+            onOpenStatus={onOpenStatus}
             onShowAttachment={(medias, index) =>
               onShowMedia(medias, index, actualStatus)
             }
@@ -495,6 +498,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
         collapsible
         postLineLimit={postLineLimit}
         prioritizeMedia={prioritized}
+        onOpenStatus={onOpenStatus}
         onShowAttachment={(medias, mediaIndex) =>
           onShowMedia(medias, mediaIndex, actualStatus)
         }
@@ -522,7 +526,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 gap-3">
+    <div data-open-row="" className="flex min-h-0 min-w-0 gap-3">
       <CombinedPartRailColumn
         actualStatus={actualStatus}
         isFirst={isFirst}
@@ -551,7 +555,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                 nearest positioned ancestor, which for the first
                 post is its action row; here it is this one. */}
             <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
-              <CombinedPartLabelButton
+              <CombinedPartLabelLink
                 status={displayStatus}
                 label={label}
                 compactTime={compactTime}
@@ -684,6 +688,7 @@ export const CombinedPostListItem = memo(function CombinedPostListItem({
 
   return (
     <article
+      data-open-row=""
       // See `PostListItem` for what `feed-row` contains.
       className={cn(
         'feed-row min-h-0 min-w-0 px-4 pt-3',

@@ -11,9 +11,10 @@ export const OpenStatusPathContext = createContext<
 >(null)
 
 /**
- * Opens a status detail page. Inside the `(timeline)` layout a slow
- * navigation (see `PENDING_STATUS_DELAY_MS`) gets a delayed skeleton; without
- * a provider this is a plain `router.push`.
+ * Opens a status detail page. Inside the `(timeline)` layout the row it was
+ * opened from dims at once and a slow navigation (see
+ * `PENDING_STATUS_DELAY_MS`) gets a thin progress bar; without a provider this
+ * is a plain `router.push`.
  */
 export const useOpenStatusPath = (): ((path: string) => void) => {
   const router = useRouter()

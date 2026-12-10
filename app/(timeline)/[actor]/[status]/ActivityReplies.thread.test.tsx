@@ -188,7 +188,7 @@ describe('ActivityReplies in a conversation', () => {
 
     const followUps = screen.getByTestId('activity-follow-ups')
     expect(
-      within(followUps).getByRole('button', { name: /Open part 3 of 3/ })
+      within(followUps).getByRole('link', { name: /Open part 3 of 3/ })
     ).toBeInTheDocument()
     expect(within(followUps).queryByText('Heading out')).not.toBeInTheDocument()
     expect(screen.queryByText('No replies yet')).not.toBeInTheDocument()

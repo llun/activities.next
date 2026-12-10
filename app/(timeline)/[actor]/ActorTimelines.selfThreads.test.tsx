@@ -112,7 +112,7 @@ describe('ActorTimelines self-threads', () => {
 
     expect(screen.getByRole('radio', { name: 'Posts' })).toBeChecked()
     expect(
-      screen.getByRole('button', { name: /Open part 2 of 2/ })
+      screen.getByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
     // The card sits where its latest part is, above the post written between.
     expect(texts()).toEqual(['top', 'self', 'middle'])
@@ -125,7 +125,7 @@ describe('ActorTimelines self-threads', () => {
 
     expect(texts()).toEqual(['to-other', 'under-other'])
     expect(
-      screen.getByRole('button', { name: /Open part 2 of 2/ })
+      screen.getByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
   })
 
@@ -148,12 +148,12 @@ describe('ActorTimelines self-threads', () => {
     // Its post is not loaded yet: a card of its own, with reply context, on
     // the tab its chain belongs to.
     expect(screen.getByLabelText('In reply to a post')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 
     expect(
-      await screen.findByRole('button', { name: /Open part 2 of 2/ })
+      await screen.findByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
     expect(texts()).toEqual(['top', 'self', 'middle'])
   })
@@ -190,7 +190,7 @@ describe('ActorTimelines self-threads', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Replies' }))
     expect(texts()).toEqual(['to-other', 'old-to-other', 'old-under'])
     expect(
-      screen.getByRole('button', { name: /Open part 2 of 2/ })
+      screen.getByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
   })
 
@@ -255,6 +255,6 @@ describe('ActorTimelines self-threads', () => {
     })
 
     expect(texts()).toEqual(['middle', 'top'])
-    expect(screen.queryByRole('button', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
   })
 })

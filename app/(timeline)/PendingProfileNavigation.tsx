@@ -13,12 +13,12 @@ import {
 } from 'react'
 
 import { ProfileLoading } from '@/app/(timeline)/[actor]/(profile)/loading'
-import { StatusLoadingSkeleton } from '@/app/(timeline)/[actor]/[status]/StatusLoadingSkeleton'
 import { OpenStatusPathContext } from '@/lib/components/posts/useOpenStatusPath'
 import { cn } from '@/lib/utils'
 
 import {
   getProfileNavigationTarget,
+  getStatusNavigationTarget,
   isSameTabNavigationClick
 } from './profileNavigationTarget'
 
@@ -26,10 +26,21 @@ import {
 // without changing the URL), stop covering the page that is still there.
 export const PENDING_NAVIGATION_TIMEOUT_MS = 15_000
 
-// A post opens fast enough (about 250 ms in production) that painting a
-// skeleton for it would only flash; only a slow open (for example a remote
-// post that is not stored yet, fetched before the page can render) gets one.
-export const PENDING_STATUS_DELAY_MS = 500
+// A post opens in about 250 ms in production. The row that was pressed dims at
+// once; the thin progress bar waits this long, so a fast open does not flash
+// it, while anything slower (a cold activity page, a remote post fetched
+// before the page can render) shows it.
+export const PENDING_STATUS_DELAY_MS = 150
+
+// The pressed row is found from the last click, which `openStatusPath` may
+// follow only after an await (a post without a public id hashes its url).
+const PRESSED_ROW_WINDOW_MS = 1_000
+
+// Marks the row a post was opened from until the navigation ends; styled in
+// app/globals.css. A row is an element carrying `OPEN_ROW_ATTRIBUTE`: a feed
+// row, a thread reply, a part of a self-thread run, an ancestor.
+export const OPENING_ROW_ATTRIBUTE = 'data-opening'
+export const OPEN_ROW_ATTRIBUTE = 'data-open-row'
 
 interface PendingNavigation {
   href: string
@@ -84,24 +95,62 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
     pathnameRef.current = pathname
   }, [pathname])
 
+  // The last click, so a post open can dim the row it came from.
+  const lastClickRef = useRef<{ target: Element; at: number } | null>(null)
+  const pressedRowRef = useRef<Element | null>(null)
+
+  const releasePressedRow = useCallback(() => {
+    pressedRowRef.current?.removeAttribute(OPENING_ROW_ATTRIBUTE)
+    pressedRowRef.current?.removeAttribute('aria-busy')
+    pressedRowRef.current = null
+  }, [])
+
+  const pressRowOfLastClick = useCallback(() => {
+    // No fresh click (an open from code, or a link click the capture listener
+    // already handled): leave the pressed row as it is.
+    const click = lastClickRef.current
+    lastClickRef.current = null
+    if (!click || Date.now() - click.at > PRESSED_ROW_WINDOW_MS) return
+    releasePressedRow()
+    const row = click.target.closest(`[${OPEN_ROW_ATTRIBUTE}]`)
+    if (!row) return
+    row.setAttribute(OPENING_ROW_ATTRIBUTE, '')
+    row.setAttribute('aria-busy', 'true')
+    pressedRowRef.current = row
+  }, [releasePressedRow])
+
   const openStatusPath = useCallback(
     (path: string) => {
       const current = pathnameRef.current
       if (path.split(/[?#]/)[0] !== current) {
         setPendingStatus({ href: path, fromPathname: current })
+        pressRowOfLastClick()
       }
       router.push(path)
     },
-    [router]
+    [router, pressRowOfLastClick]
   )
 
   useEffect(() => {
     // Capture phase: some profile links stop propagation of their click.
     const onClick = (event: MouseEvent) => {
+      lastClickRef.current =
+        event.target instanceof Element
+          ? { target: event.target, at: Date.now() }
+          : null
       const href = getProfileNavigationTarget(event, window.location)
+      const statusHref = href
+        ? null
+        : getStatusNavigationTarget(event, window.location)
       if (href) {
         setPending({ href, fromPathname: pathname })
         setPendingStatus(null)
+      } else if (statusHref) {
+        // A plain link to a post (the Fitness calendar, records, a
+        // notification): the same feedback as an open done in code.
+        setPending(null)
+        setPendingStatus({ href: statusHref, fromPathname: pathname })
+        pressRowOfLastClick()
       } else if (isSameTabNavigationClick(event)) {
         // Another same-tab link replaces whatever was pending. If it keeps
         // the pathname, the render-phase clear would never fire and the
@@ -111,8 +160,10 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
       }
     }
     // A plain `<a>` reloads the document; coming back to it from the
-    // back/forward cache must not restore the skeleton.
-    const onPageShow = () => {
+    // back/forward cache must not restore the skeleton. A fresh load's own
+    // `pageshow` (after `load`) leaves an open already in flight alone.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
       setPending(null)
       setPendingStatus(null)
     }
@@ -139,6 +190,12 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
     )
     return () => clearTimeout(timer)
   }, [pending])
+
+  // The row stays dimmed exactly as long as its open is pending.
+  useEffect(() => {
+    if (!pendingStatus) releasePressedRow()
+  }, [pendingStatus, releasePressedRow])
+  useEffect(() => releasePressedRow, [releasePressedRow])
 
   useEffect(() => {
     if (!pendingStatus) return
@@ -192,15 +249,28 @@ const COLUMN_CLASS = {
     'mx-auto flex w-full max-w-[680px] flex-col px-4 py-6 max-md:max-w-none'
 } as const
 
+const PROGRESS_BAR_CLASS = {
+  // Along the top edge of the same content column, under the status bar's
+  // safe area.
+  'signed-in':
+    'top-[env(safe-area-inset-top,0px)] right-0 left-0 z-35 md:left-[calc(72px+env(safe-area-inset-left,0px))] xl:left-[calc(280px+env(safe-area-inset-left,0px))]',
+  // Just under `PublicShell`'s sticky top bar (h-16 plus its bottom border),
+  // like the profile overlay.
+  public: 'inset-x-0 top-[calc(4rem+1px)] z-20'
+} as const
+
 interface PendingProfileOverlayProps {
   variant: keyof typeof OVERLAY_CLASS
 }
 
 /**
- * The skeleton laid over the current page while a navigation is pending: the
- * profile's at once, a post's only after `PENDING_STATUS_DELAY_MS`. An overlay
- * rather than a swap: the page underneath keeps its height and scroll
- * position, which the browser records for Back when the navigation commits.
+ * What stands in for the next page while a navigation is pending. A profile
+ * gets its skeleton laid over the current page at once: an overlay rather than
+ * a swap, so the page underneath keeps the height and scroll position the
+ * browser records for Back when the navigation commits. A post gets no
+ * skeleton: the page stays readable, the pressed row dims
+ * (`OPENING_ROW_ATTRIBUTE`) and, after `PENDING_STATUS_DELAY_MS`, a thin
+ * progress bar runs along the top of the column until the post arrives whole.
  */
 export const PendingProfileOverlay: FC<PendingProfileOverlayProps> = ({
   variant
@@ -208,27 +278,47 @@ export const PendingProfileOverlay: FC<PendingProfileOverlayProps> = ({
   const pending = usePendingProfileNavigation()
   const pendingStatus = useContext(VisibleStatusNavigationContext)
 
-  let testId: string
-  let skeleton: ReactNode
+  // The live region stays mounted and only its text changes: a region
+  // inserted with its text already in it is often not read out.
+  const announcement = (
+    <span role="status" className="sr-only">
+      {!pending && pendingStatus ? 'Opening post' : ''}
+    </span>
+  )
+
   if (pending) {
-    testId = 'pending-profile-overlay'
-    skeleton = <ProfileLoading />
-  } else if (pendingStatus) {
-    testId = 'pending-status-overlay'
-    skeleton = <StatusLoadingSkeleton />
-  } else {
-    return null
+    return (
+      <>
+        <div
+          data-testid="pending-profile-overlay"
+          className={cn(
+            'app-backdrop fixed overflow-hidden',
+            OVERLAY_CLASS[variant]
+          )}
+        >
+          <div className={COLUMN_CLASS[variant]}>
+            <ProfileLoading />
+          </div>
+        </div>
+        {announcement}
+      </>
+    )
   }
 
   return (
-    <div
-      data-testid={testId}
-      className={cn(
-        'app-backdrop fixed overflow-hidden',
-        OVERLAY_CLASS[variant]
-      )}
-    >
-      <div className={COLUMN_CLASS[variant]}>{skeleton}</div>
-    </div>
+    <>
+      {pendingStatus ? (
+        <div
+          data-testid="pending-status-progress"
+          role="progressbar"
+          aria-label="Opening post"
+          className={cn(
+            'pending-progress pointer-events-none fixed h-0.5',
+            PROGRESS_BAR_CLASS[variant]
+          )}
+        />
+      ) : null}
+      {announcement}
+    </>
   )
 }

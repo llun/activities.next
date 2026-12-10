@@ -834,6 +834,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
                       id={ancestor.id}
                       data-testid={`status-${ancestor.id}`}
                       data-row-status-ids={ancestor.id}
+                      data-open-row=""
                       tabIndex={-1}
                       className="focus:outline-none"
                     >

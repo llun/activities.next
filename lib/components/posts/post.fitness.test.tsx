@@ -370,6 +370,71 @@ describe('Post', () => {
     expect(screen.queryByText(/Distance:/)).not.toBeInTheDocument()
   })
 
+  describe('View activity link', () => {
+    const completed = {
+      ...status,
+      summary: null,
+      fitness: { ...fitnessBase, totalDistanceMeters: 26200 }
+    }
+
+    it('links a finished activity in a feed to its page', () => {
+      const onOpenStatus = vi.fn()
+      render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          status={completed}
+          onShowAttachment={vi.fn()}
+          onOpenStatus={onOpenStatus}
+        />
+      )
+
+      const link = screen.getByRole('link', { name: 'View activity' })
+      expect(link.getAttribute('href')).toMatch(/^\/@/)
+      // Told apart from the other cards' links by the activity's file name.
+      expect(link).toHaveAccessibleDescription('strava-123.tcx')
+      link.click()
+      expect(onOpenStatus).toHaveBeenCalledWith(completed)
+    })
+
+    it('is not shown where the post cannot be opened (its own page)', () => {
+      render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          status={completed}
+          onShowAttachment={vi.fn()}
+        />
+      )
+
+      expect(
+        screen.queryByRole('link', { name: 'View activity' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('is not shown while the activity is still processing', () => {
+      render(
+        <Post
+          host="activities.local"
+          currentTime={currentTime}
+          status={{
+            ...completed,
+            fitness: {
+              ...completed.fitness,
+              processingStatus: 'processing' as const
+            }
+          }}
+          onShowAttachment={vi.fn()}
+          onOpenStatus={vi.fn()}
+        />
+      )
+
+      expect(
+        screen.queryByRole('link', { name: 'View activity' })
+      ).not.toBeInTheDocument()
+    })
+  })
+
   it('surfaces Avg speed (not Pace) for a cycling activity', () => {
     render(
       <Post

@@ -4,10 +4,15 @@
  */
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEffect, useRef } from 'react'
 
+import { createMockNote } from '@/lib/components/posts/__fixtures__/timeline-context'
+import { StatusDetailLink } from '@/lib/components/posts/status-detail-link'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 
 import {
+  OPENING_ROW_ATTRIBUTE,
   PENDING_NAVIGATION_TIMEOUT_MS,
   PENDING_STATUS_DELAY_MS,
   PendingProfileNavigationProvider,
@@ -64,7 +69,10 @@ describe('PendingProfileNavigation', () => {
     fireEvent.click(screen.getByText('Alice'))
 
     expect(overlay()).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading profile')
+    expect(screen.getByText('Loading profile')).toHaveAttribute(
+      'role',
+      'status'
+    )
   })
 
   it('shows the skeleton even when the link stops the click propagating', () => {
@@ -130,7 +138,9 @@ describe('PendingProfileNavigation', () => {
     fireEvent.click(screen.getByText('Alice'))
 
     act(() => {
-      window.dispatchEvent(new Event('pageshow'))
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: true })
+      )
     })
 
     expect(overlay()).toBeNull()
@@ -150,7 +160,21 @@ const OpenButton = () => {
 
 const StatusPage = () => (
   <PendingProfileNavigationProvider>
-    <OpenButton />
+    <article data-testid="row" data-open-row="">
+      <OpenButton />
+      <a
+        href="/@alice@example.com/def"
+        onClick={(event) => event.preventDefault()}
+      >
+        Activity link
+      </a>
+      <a
+        href="/@alice@example.com/followers"
+        onClick={(event) => event.preventDefault()}
+      >
+        Followers
+      </a>
+    </article>
     <a href="/@bob@example.com" onClick={(event) => event.preventDefault()}>
       Bob
     </a>
@@ -161,7 +185,7 @@ const StatusPage = () => (
   </PendingProfileNavigationProvider>
 )
 
-const statusOverlay = () => screen.queryByTestId('pending-status-overlay')
+const statusOverlay = () => screen.queryByTestId('pending-status-progress')
 
 describe('pending status navigation', () => {
   beforeEach(() => {
@@ -175,8 +199,11 @@ describe('pending status navigation', () => {
     vi.useRealTimers()
   })
 
-  it('pushes the path and holds the skeleton back for the delay', () => {
+  it('pushes the path and holds the progress bar back for the delay', () => {
     render(<StatusPage />)
+    // The live region is on the page before anything opens, so a screen
+    // reader hears the text change instead of a region appearing.
+    expect(screen.getByRole('status')).toHaveTextContent('')
 
     fireEvent.click(screen.getByText('Open'))
     expect(mockPush).toHaveBeenCalledWith('/@alice@example.com/abc')
@@ -191,10 +218,15 @@ describe('pending status navigation', () => {
       vi.advanceTimersByTime(1)
     })
     expect(statusOverlay()).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading post')
+    expect(
+      screen.getByRole('progressbar', { name: 'Opening post' })
+    ).toBeInTheDocument()
+    // Announced once; a progress bar, never a skeleton over the page.
+    expect(screen.getByRole('status')).toHaveTextContent('Opening post')
+    expect(screen.queryByTestId('pending-profile-overlay')).toBeNull()
   })
 
-  it('never shows the skeleton when the pathname changes within the delay', () => {
+  it('never shows the progress bar when the pathname changes within the delay', () => {
     const { rerender } = render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -210,7 +242,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('clears the skeleton when the pathname changes', () => {
+  it('clears the progress bar when the pathname changes', () => {
     const { rerender } = render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -224,7 +256,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('clears the skeleton after the safety timeout', () => {
+  it('clears the progress bar after the safety timeout', () => {
     render(<StatusPage />)
     fireEvent.click(screen.getByText('Open'))
     act(() => {
@@ -238,7 +270,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('does not show a skeleton for the current path', () => {
+  it('does not show a progress bar for the current path', () => {
     mockPathname.mockReturnValue('/@alice@example.com/abc')
     render(<StatusPage />)
 
@@ -284,13 +316,28 @@ describe('pending status navigation', () => {
     openAndShow()
 
     act(() => {
-      window.dispatchEvent(new Event('pageshow'))
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: true })
+      )
     })
 
     expect(statusOverlay()).toBeNull()
   })
 
-  it('keeps the skeleton on a modified click', () => {
+  it("keeps the progress bar on a fresh load's own pageshow", () => {
+    render(<StatusPage />)
+    openAndShow()
+
+    act(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: false })
+      )
+    })
+
+    expect(statusOverlay()).toBeInTheDocument()
+  })
+
+  it('keeps the progress bar on a modified click', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -299,7 +346,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeInTheDocument()
   })
 
-  it('a profile click replaces a shown status skeleton with the profile one', () => {
+  it('a profile click replaces a shown progress bar with the profile skeleton', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -322,7 +369,7 @@ describe('pending status navigation', () => {
     expect(statusOverlay()).toBeNull()
   })
 
-  it('hides the shown skeleton again on a second open and restarts the delay', () => {
+  it('hides the shown progress bar again on a second open and restarts the delay', () => {
     render(<StatusPage />)
     openAndShow()
 
@@ -345,5 +392,168 @@ describe('pending status navigation', () => {
     fireEvent.click(screen.getByText('Open'))
 
     expect(mockPush).toHaveBeenCalledWith('/@alice@example.com/abc')
+  })
+})
+
+describe('pressed row and plain post links', () => {
+  beforeEach(() => {
+    mockPathname.mockReturnValue('/')
+    mockPush.mockClear()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  const row = () => screen.getByTestId('row')
+
+  it('dims the row a post is opened from at once, before the bar', () => {
+    render(<StatusPage />)
+
+    fireEvent.click(screen.getByText('Open'))
+
+    expect(row()).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(row()).toHaveAttribute('aria-busy', 'true')
+    expect(statusOverlay()).toBeNull()
+  })
+
+  it('dims only a marked row, never a card that merely wraps it', () => {
+    render(
+      <PendingProfileNavigationProvider>
+        <article data-testid="card">
+          <div data-testid="part" data-open-row="">
+            <OpenButton />
+          </div>
+        </article>
+      </PendingProfileNavigationProvider>
+    )
+
+    fireEvent.click(screen.getByText('Open'))
+
+    expect(screen.getByTestId('part')).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(screen.getByTestId('card')).not.toHaveAttribute(
+      OPENING_ROW_ATTRIBUTE
+    )
+  })
+
+  it('opens once and dims once through a real timestamp link', async () => {
+    const status = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/1',
+      publicId: 'p1',
+      text: 'Ride'
+    })
+    const LinkRow = () => {
+      const open = useOpenStatusPath()
+      return (
+        <article data-testid="row" data-open-row="">
+          <StatusDetailLink
+            status={status}
+            onOpenStatus={async (target) => {
+              const path = await getStatusDetailPathClient(target)
+              if (path) open(path)
+            }}
+          >
+            5m
+          </StatusDetailLink>
+        </article>
+      )
+    }
+    render(
+      <PendingProfileNavigationProvider>
+        <LinkRow />
+        <PendingProfileOverlay variant="signed-in" />
+      </PendingProfileNavigationProvider>
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: '5m' }))
+    await act(async () => {
+      for (let tick = 0; tick < 5; tick += 1) await Promise.resolve()
+    })
+
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    expect(row()).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    act(() => {
+      vi.advanceTimersByTime(PENDING_STATUS_DELAY_MS)
+    })
+    expect(statusOverlay()).toBeInTheDocument()
+  })
+
+  it('undims the row when the post arrives', () => {
+    const { rerender } = render(<StatusPage />)
+    fireEvent.click(screen.getByText('Open'))
+
+    mockPathname.mockReturnValue('/@alice@example.com/abc')
+    rerender(<StatusPage />)
+
+    expect(row()).not.toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+  })
+
+  it('undims the row when the open is abandoned', () => {
+    render(<StatusPage />)
+    fireEvent.click(screen.getByText('Open'))
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+
+    expect(row()).not.toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+  })
+
+  it('does not dim a row for an open from code with no click', () => {
+    const Opener = () => {
+      const open = useOpenStatusPath()
+      const opened = useRef(false)
+      useEffect(() => {
+        if (opened.current) return
+        opened.current = true
+        open('/@alice@example.com/abc')
+      }, [open])
+      return <article data-testid="row" data-open-row="" />
+    }
+    render(
+      <PendingProfileNavigationProvider>
+        <Opener />
+      </PendingProfileNavigationProvider>
+    )
+
+    expect(row()).not.toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+  })
+
+  it('gives a plain link to a post the same feedback', () => {
+    render(<StatusPage />)
+
+    fireEvent.click(screen.getByText('Activity link'))
+    expect(row()).toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    act(() => {
+      vi.advanceTimersByTime(PENDING_STATUS_DELAY_MS)
+    })
+
+    expect(statusOverlay()).toBeInTheDocument()
+  })
+
+  it('leaves a link to a profile sub-page alone', () => {
+    render(<StatusPage />)
+
+    fireEvent.click(screen.getByText('Followers'))
+    act(() => {
+      vi.advanceTimersByTime(PENDING_STATUS_DELAY_MS)
+    })
+
+    expect(row()).not.toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(statusOverlay()).toBeNull()
+  })
+
+  it('leaves a modified click on a post link alone', () => {
+    render(<StatusPage />)
+
+    fireEvent.click(screen.getByText('Activity link'), { metaKey: true })
+    act(() => {
+      vi.advanceTimersByTime(PENDING_STATUS_DELAY_MS)
+    })
+
+    expect(row()).not.toHaveAttribute(OPENING_ROW_ATTRIBUTE)
+    expect(statusOverlay()).toBeNull()
   })
 })

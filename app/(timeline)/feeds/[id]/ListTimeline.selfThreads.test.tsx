@@ -92,7 +92,7 @@ describe('ListTimeline self-threads', () => {
     renderList()
 
     expect(
-      screen.getByRole('button', { name: /Open part 2 of 2/ })
+      screen.getByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
     // As on Home, the card sits at its latest part's place.
     expect(texts()).toEqual(['top', 'self', 'bob'])
@@ -106,12 +106,12 @@ describe('ListTimeline self-threads', () => {
     })
     renderList([selfReply])
 
-    expect(screen.queryByRole('button', { name: /Open part/ })).toBeNull()
+    expect(screen.queryByLabelText(/Open part/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 
     expect(
-      await screen.findByRole('button', { name: /Open part 2 of 2/ })
+      await screen.findByRole('link', { name: /Open part 2 of 2/ })
     ).toBeInTheDocument()
     expect(texts()).toEqual(['top', 'self', 'bob'])
   })

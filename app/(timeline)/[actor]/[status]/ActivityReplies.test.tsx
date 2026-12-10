@@ -254,10 +254,10 @@ describe('ActivityReplies', () => {
         within(rail).queryByText('Morning ride activity')
       ).not.toBeInTheDocument()
       expect(
-        within(rail).getByRole('button', { name: /Open part 2 of 3/i })
+        within(rail).getByRole('link', { name: /Open part 2 of 3/i })
       ).toHaveTextContent('2 of 3 · 4m')
       expect(
-        within(rail).getByRole('button', { name: /Open part 3 of 3/i })
+        within(rail).getByRole('link', { name: /Open part 3 of 3/i })
       ).toHaveTextContent('3 of 3 · 2m')
 
       // Parts carry data-node-id and data-testid="status-<id>"

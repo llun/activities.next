@@ -22,7 +22,7 @@ import { Actions } from './actions/actions'
 import { PostMenuExtraItem } from './actions/post-menu'
 import { getActorDisplayName } from './actor'
 import {
-  CombinedPartLabelButton,
+  CombinedPartLabelLink,
   CombinedPartRailColumn,
   InsetReply,
   OPENED_ROW_TINT,
@@ -221,6 +221,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
     <div
       key={inset.id}
       data-node-id={inset.id}
+      data-open-row=""
       data-testid={`status-${inset.id}`}
     >
       <InsetReply
@@ -268,6 +269,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
       <div
         id={part.status.id}
         data-node-id={part.status.id}
+        data-open-row=""
         data-testid={`status-${part.status.id}`}
         className="flex min-h-0 min-w-0 gap-3"
       >
@@ -303,6 +305,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
         // "Replying to i of n" line.
         id={part.status.id}
         data-node-id={part.status.id}
+        data-open-row=""
         data-testid={`status-${part.status.id}`}
         aria-current={isOpened ? 'location' : undefined}
         tabIndex={-1}
@@ -342,7 +345,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
                   {[authorName, label, compactTime].filter(Boolean).join(' · ')}
                 </span>
               ) : (
-                <CombinedPartLabelButton
+                <CombinedPartLabelLink
                   status={displayStatus}
                   label={label}
                   compactTime={compactTime}
