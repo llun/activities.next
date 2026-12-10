@@ -1,0 +1,25 @@
+app/api/v1/statuses/[id]/route.test.ts
+  s_da3e926c1b5c0e::t_b7046c80cd225c 400-418
+lib/components/posts/fitness-processing-progress.test.tsx
+  s_da3e926c1b5c0e::t_22fb9c4d3b6562 567-602
+lib/components/posts/fitness-processing-progress.tsx
+  s_da3e926c1b5c0e::t_dee6f36a8f20eb 125
+app/(timeline)/[actor]/[status]/FitnessStatusDetail.test.tsx
+  s_da3e926c1b5c0e::t_837a9839f21d17 339-359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1cb61db139fc2d6b5af64def6058d9cc53bd47a3",
+  "prompts": {},
+  "sessions": {
+    "s_da3e926c1b5c0e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "95d8b712-b413-475d-8810-495d53bc48cd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
