@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { onTestFinished } from 'vitest'
 
 import type { FitnessRouteDataResponse } from '@/lib/client/fitnessRoutes'
+import { ApiRequestError } from '@/lib/client/http'
 import type { StatusNote } from '@/lib/types/domain/status'
 
 import {
@@ -651,7 +652,7 @@ describe('FitnessStatusDetail analysis', () => {
       { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
     )
     const alert = title.closest('[role="alert"]') as HTMLElement
-    expect(alert).toHaveTextContent('Check your connection and try again.')
+    expect(alert).toHaveTextContent('Try again in a moment.')
     expect(
       screen.queryByRole('region', { name: 'Analysis' })
     ).not.toBeInTheDocument()
@@ -681,6 +682,81 @@ describe('FitnessStatusDetail analysis', () => {
         within(analysisSection).getByRole('heading', { name: 'Analysis' })
       )
     )
+  })
+
+  const failTwiceThenOpenAlert = async () => {
+    mockGetFitnessRouteData
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('boom'))
+    renderDetail({
+      status: buildStatus({
+        fitness: { ...buildStatus().fitness, hasMapData: false }
+      } as Partial<StatusNote>)
+    })
+    const title = await screen.findByText(
+      "Couldn't load the route and charts for this activity",
+      {},
+      { timeout: ROUTE_DATA_SILENT_RETRY_MS * 3 }
+    )
+    return title.closest('[role="alert"]') as HTMLElement
+  }
+
+  it('leaves focus where the reader put it while a Retry loaded', async () => {
+    const alert = await failTwiceThenOpenAlert()
+    let resolveRetry: (data: typeof routeData) => void = () => {}
+    mockGetFitnessRouteData.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveRetry = resolve))
+    )
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    const loadingRegion = within(
+      screen.getByRole('region', { name: 'Analysis' })
+    ).getByRole('status')
+    await waitFor(() => expect(document.activeElement).toBe(loadingRegion))
+
+    // The reader clicks plain text elsewhere: focus falls to the body.
+    loadingRegion.blur()
+    expect(document.activeElement).toBe(document.body)
+    resolveRetry(routeData)
+    expect(
+      await screen.findByText('4 graphs from the FIT file')
+    ).toBeInTheDocument()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('hands focus to Overview when a Retry lands with nothing to chart', async () => {
+    const alert = await failTwiceThenOpenAlert()
+    mockGetFitnessRouteData.mockResolvedValueOnce({
+      samples: [],
+      totalDurationSeconds: 1800
+    })
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+
+    const overview = screen.getByRole('region', { name: 'Overview' })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(overview).getByRole('heading', { name: 'Overview' })
+      )
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Analysis' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('offers no Retry when another try would get the same answer', async () => {
+    mockGetFitnessRouteData.mockRejectedValue(
+      new ApiRequestError('Not found', 404)
+    )
+    renderDetail()
+
+    const title = await screen.findByText(
+      "Couldn't load the route and charts for this activity"
+    )
+    const alert = title.closest('[role="alert"]') as HTMLElement
+    expect(alert).toHaveTextContent(
+      "The route data for this activity isn't available."
+    )
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(1)
   })
 
   describe('training zones', () => {

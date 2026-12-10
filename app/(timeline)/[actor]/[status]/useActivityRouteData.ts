@@ -14,7 +14,7 @@ import { ApiRequestError } from '@/lib/client/http'
  * failed: no answer or a server error, which another try may fix, or an
  * answer that will not change (the file went away or cannot be read).
  */
-export const ROUTE_DATA_ERROR_MESSAGE = 'Check your connection and try again.'
+export const ROUTE_DATA_ERROR_MESSAGE = 'Try again in a moment.'
 export const ROUTE_DATA_UNAVAILABLE_MESSAGE =
   "The route data for this activity isn't available."
 

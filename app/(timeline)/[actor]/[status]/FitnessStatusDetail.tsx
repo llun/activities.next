@@ -13,7 +13,16 @@ import {
   Zap
 } from 'lucide-react'
 import Link from 'next/link'
-import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  FC,
+  RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
 import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
@@ -88,6 +97,7 @@ import {
   useScrubPosition
 } from './scrubStore'
 import {
+  ROUTE_DATA_UNAVAILABLE_MESSAGE,
   ROUTE_FAILURE_TITLE,
   useActivityRouteData
 } from './useActivityRouteData'
@@ -176,13 +186,29 @@ const ActivityAnalysisLoadingState: FC<{
    * waits here, on the region that says the analysis is loading.
    */
   takeFocus?: boolean
-}> = ({ series, hasLikelyLaps, hasMap, takeFocus }) => {
+  /**
+   * Set, as the region goes, to whether it still held focus, so what replaces
+   * it takes focus only from the region and never from a reader who clicked
+   * somewhere else while it loaded.
+   */
+  heldFocusRef?: RefObject<boolean>
+}> = ({ series, hasLikelyLaps, hasMap, takeFocus, heldFocusRef }) => {
   const rootRef = useRef<HTMLDivElement>(null)
   // Read once: only the mount follows the Retry that unmounted the alert.
   const [focusOnMount] = useState(takeFocus)
   useEffect(() => {
     if (focusOnMount && isFocusDropped()) rootRef.current?.focus()
   }, [focusOnMount])
+  // A layout cleanup runs before React removes the node, while focus is
+  // still where it was.
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    return () => {
+      if (heldFocusRef) {
+        heldFocusRef.current = Boolean(root?.contains(document.activeElement))
+      }
+    }
+  }, [heldFocusRef])
   const skeletonTree = (
     <>
       <div data-testid="analysis-controls-skeleton">
@@ -280,17 +306,29 @@ const ActivityAnalysisLoadingState: FC<{
  */
 const RouteFailureAlert: FC<{
   message: string
-  onRetry: () => void
+  /** Left out when another try would get the same answer. */
+  onRetry?: () => void
   takeFocus: boolean
-}> = ({ message, onRetry, takeFocus }) => {
+  heldFocusRef: RefObject<boolean>
+}> = ({ message, onRetry, takeFocus, heldFocusRef }) => {
   const rootRef = useRef<HTMLDivElement>(null)
   // Read once: a failed Retry mounts a new alert.
   const [focusOnMount] = useState(takeFocus)
   useEffect(() => {
-    if (focusOnMount && isFocusDropped()) {
-      rootRef.current?.querySelector('button')?.focus()
+    if (!focusOnMount || !heldFocusRef.current || !isFocusDropped()) return
+    heldFocusRef.current = false
+    // Its Retry, or the alert itself when it has none.
+    const retry = rootRef.current?.querySelector<HTMLElement>('button')
+    const alert = rootRef.current?.querySelector<HTMLElement>(
+      '[data-slot="alert"]'
+    )
+    if (retry) {
+      retry.focus()
+    } else if (alert) {
+      alert.tabIndex = -1
+      alert.focus()
     }
-  }, [focusOnMount])
+  }, [focusOnMount, heldFocusRef])
   return (
     <div ref={rootRef}>
       <Alert tone="warning" title={ROUTE_FAILURE_TITLE} onRetry={onRetry}>
@@ -407,8 +445,12 @@ export const FitnessStatusDetail: FC<Props> = ({
   // route filled in (Analysis, else Overview), so a keyboard or screen reader
   // user is told the charts arrived and carries on from there.
   const retriedData = route.afterRetry ? route.data : null
+  const loadingHeldFocusRef = useRef(false)
   useEffect(() => {
-    if (!retriedData || !isFocusDropped()) return
+    if (!retriedData || !loadingHeldFocusRef.current || !isFocusDropped()) {
+      return
+    }
+    loadingHeldFocusRef.current = false
     const section =
       document.getElementById('analysis') ?? document.getElementById('overview')
     const heading = section?.querySelector<HTMLElement>('h2, h3')
@@ -1064,8 +1106,13 @@ export const FitnessStatusDetail: FC<Props> = ({
           {route.error ? (
             <RouteFailureAlert
               message={route.error}
-              onRetry={route.retry}
+              onRetry={
+                route.error === ROUTE_DATA_UNAVAILABLE_MESSAGE
+                  ? undefined
+                  : route.retry
+              }
               takeFocus={routeRetried}
+              heldFocusRef={loadingHeldFocusRef}
             />
           ) : null}
 
@@ -1099,6 +1146,7 @@ export const FitnessStatusDetail: FC<Props> = ({
                   hasLikelyLaps={likelyHasLaps}
                   hasMap={shouldRenderMap}
                   takeFocus={routeRetried}
+                  heldFocusRef={loadingHeldFocusRef}
                 />
               ) : analysis ? (
                 <>

@@ -750,6 +750,13 @@ html:has([data-gallery-wide]) {
     }
   }
 
+  /* A section heading that takes focus only to hand over the reading
+     position (the activity page after a route Retry lands) draws no ring:
+     it is not a control. */
+  [data-slot='section'] :is(h2, h3, h4)[tabindex='-1']:focus {
+    outline: none;
+  }
+
   /* Opening a post (PendingProfileNavigation.tsx): the page stays as it is,
      the row that was pressed dims at once, and a thin bar runs along the top
      of the column if the post takes longer than a moment. The bar is an

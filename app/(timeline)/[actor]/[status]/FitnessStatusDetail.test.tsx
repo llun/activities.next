@@ -424,7 +424,7 @@ describe('FitnessStatusDetail', () => {
     })
 
     const alert = await findRouteFailure()
-    expect(alert).toHaveTextContent('Check your connection and try again.')
+    expect(alert).toHaveTextContent('Try again in a moment.')
     expect(within(alert).getByRole('button', { name: 'Retry' })).toBeVisible()
     // It retried once quietly first.
     expect(mockGetFitnessRouteData).toHaveBeenCalledTimes(2)
