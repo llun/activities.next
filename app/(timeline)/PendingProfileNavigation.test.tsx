@@ -69,7 +69,10 @@ describe('PendingProfileNavigation', () => {
     fireEvent.click(screen.getByText('Alice'))
 
     expect(overlay()).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading profile')
+    expect(screen.getByText('Loading profile')).toHaveAttribute(
+      'role',
+      'status'
+    )
   })
 
   it('shows the skeleton even when the link stops the click propagating', () => {
@@ -135,7 +138,9 @@ describe('PendingProfileNavigation', () => {
     fireEvent.click(screen.getByText('Alice'))
 
     act(() => {
-      window.dispatchEvent(new Event('pageshow'))
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: true })
+      )
     })
 
     expect(overlay()).toBeNull()
@@ -196,6 +201,9 @@ describe('pending status navigation', () => {
 
   it('pushes the path and holds the progress bar back for the delay', () => {
     render(<StatusPage />)
+    // The live region is on the page before anything opens, so a screen
+    // reader hears the text change instead of a region appearing.
+    expect(screen.getByRole('status')).toHaveTextContent('')
 
     fireEvent.click(screen.getByText('Open'))
     expect(mockPush).toHaveBeenCalledWith('/@alice@example.com/abc')
@@ -308,10 +316,25 @@ describe('pending status navigation', () => {
     openAndShow()
 
     act(() => {
-      window.dispatchEvent(new Event('pageshow'))
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: true })
+      )
     })
 
     expect(statusOverlay()).toBeNull()
+  })
+
+  it("keeps the progress bar on a fresh load's own pageshow", () => {
+    render(<StatusPage />)
+    openAndShow()
+
+    act(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: false })
+      )
+    })
+
+    expect(statusOverlay()).toBeInTheDocument()
   })
 
   it('keeps the progress bar on a modified click', () => {

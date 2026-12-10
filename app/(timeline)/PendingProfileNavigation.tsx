@@ -160,8 +160,10 @@ export const PendingProfileNavigationProvider: FC<{ children: ReactNode }> = ({
       }
     }
     // A plain `<a>` reloads the document; coming back to it from the
-    // back/forward cache must not restore the skeleton.
-    const onPageShow = () => {
+    // back/forward cache must not restore the skeleton. A fresh load's own
+    // `pageshow` (after `load`) leaves an open already in flight alone.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
       setPending(null)
       setPendingStatus(null)
     }
@@ -276,25 +278,36 @@ export const PendingProfileOverlay: FC<PendingProfileOverlayProps> = ({
   const pending = usePendingProfileNavigation()
   const pendingStatus = useContext(VisibleStatusNavigationContext)
 
+  // The live region stays mounted and only its text changes: a region
+  // inserted with its text already in it is often not read out.
+  const announcement = (
+    <span role="status" className="sr-only">
+      {!pending && pendingStatus ? 'Opening post' : ''}
+    </span>
+  )
+
   if (pending) {
     return (
-      <div
-        data-testid="pending-profile-overlay"
-        className={cn(
-          'app-backdrop fixed overflow-hidden',
-          OVERLAY_CLASS[variant]
-        )}
-      >
-        <div className={COLUMN_CLASS[variant]}>
-          <ProfileLoading />
+      <>
+        <div
+          data-testid="pending-profile-overlay"
+          className={cn(
+            'app-backdrop fixed overflow-hidden',
+            OVERLAY_CLASS[variant]
+          )}
+        >
+          <div className={COLUMN_CLASS[variant]}>
+            <ProfileLoading />
+          </div>
         </div>
-      </div>
+        {announcement}
+      </>
     )
   }
 
-  if (pendingStatus) {
-    return (
-      <>
+  return (
+    <>
+      {pendingStatus ? (
         <div
           data-testid="pending-status-progress"
           role="progressbar"
@@ -304,13 +317,8 @@ export const PendingProfileOverlay: FC<PendingProfileOverlayProps> = ({
             PROGRESS_BAR_CLASS[variant]
           )}
         />
-        {/* A progress bar is not announced; say it once, politely. */}
-        <span role="status" className="sr-only">
-          Opening post
-        </span>
-      </>
-    )
-  }
-
-  return null
+      ) : null}
+      {announcement}
+    </>
+  )
 }
