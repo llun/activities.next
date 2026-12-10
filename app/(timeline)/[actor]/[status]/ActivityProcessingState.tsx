@@ -1,7 +1,8 @@
 'use client'
 
 import { FileWarning, Hourglass } from 'lucide-react'
-import { FC, MouseEvent } from 'react'
+import { useRouter } from 'next/navigation'
+import { FC, MouseEvent, useCallback } from 'react'
 
 import {
   FitnessProcessingStageBar,
@@ -59,6 +60,22 @@ const ProcessingPanel: FC<{
   )
 }
 
+/**
+ * The poll refreshes the page when the file settles, but a 404 (the post was
+ * deleted or hidden from this viewer) only stops it. The feed has its own way
+ * to drop the card; this page has nothing else, so it refreshes to show what
+ * the viewer may see now.
+ */
+const useRefreshWhenGone = () => {
+  const router = useRouter()
+  return useCallback(
+    (refreshed: Status | null) => {
+      if (!refreshed) router.refresh()
+    },
+    [router]
+  )
+}
+
 const OwnerFailure: FC<{
   statusId: string
   variant: 'failed' | 'stuck'
@@ -100,6 +117,7 @@ export const ActivityProcessingState: FC<{
   status: StatusNote
   isOwner: boolean
 }> = ({ status, isOwner }) => {
+  const refreshWhenGone = useRefreshWhenGone()
   const fitness = status.fitness
   if (!fitness || isActivityReady(status)) return null
 
@@ -115,6 +133,7 @@ export const ActivityProcessingState: FC<{
         statusId={status.id}
         initialProcessingStatus={processingStatus}
         isOwner={isOwner}
+        onSettled={refreshWhenGone}
       />
     )
   }

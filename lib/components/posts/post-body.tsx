@@ -37,7 +37,7 @@ import { FitnessProcessingProgress } from './fitness-processing-progress'
 import { LinkPreviewCard } from './link-preview-card'
 import { Poll } from './poll'
 import { QuoteCard } from './quote-card'
-import { RetryFitnessButton } from './retry-fitness-button'
+import { FITNESS_RETRY_COPY, RetryFitnessButton } from './retry-fitness-button'
 import { StatusDetailLink } from './status-detail-link'
 import { TranslateContent } from './translate-content'
 import { useStatusWithRefreshedBody } from './useStatusWithRefreshedBody'
@@ -214,11 +214,16 @@ export const PostBody: FC<PostBodyProps> = ({
   const isOwner =
     Boolean(actualStatus.isLocalActor) &&
     currentActor?.id === actualStatus.actorId
-  // The owner's card that was processing or failed says when it is done: the
-  // progress line or Retry that held focus is gone by then. Mounted from the
-  // start, so the change is announced.
-  const [ownerWaitedForFile] = useState(
-    Boolean(fitnessFile) && isOwner && !isFitnessCompleted
+  // The owner's card that was processing or failed says how the wait ended:
+  // the progress line or Retry that held focus is gone by then. Mounted from
+  // the start, so the change is announced. A card that mounted on a failure
+  // already shows it, and its Retry speaks for itself.
+  const [ownerWaitedFrom] = useState<'none' | 'waiting' | 'failed'>(() =>
+    !fitnessFile || !isOwner || isFitnessCompleted
+      ? 'none'
+      : isFitnessFailed
+        ? 'failed'
+        : 'waiting'
   )
   const summary = actualStatus.summary?.trim()
 
@@ -307,12 +312,14 @@ export const PostBody: FC<PostBodyProps> = ({
             </span>
           </div>
 
-          {ownerWaitedForFile ? (
+          {ownerWaitedFrom !== 'none' ? (
             <p role="status" className="sr-only">
               {/* Named: a feed can hold several of the owner's imports. */}
               {isFitnessCompleted
                 ? `Your activity is ready: ${fitnessFile.fileName}`
-                : ''}
+                : ownerWaitedFrom === 'waiting' && isFitnessFailed
+                  ? `${FITNESS_RETRY_COPY[fitnessRetryVariant].title}: ${fitnessFile.fileName}`
+                  : ''}
             </p>
           ) : null}
 

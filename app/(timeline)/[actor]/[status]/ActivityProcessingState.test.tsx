@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { getFitnessProcessingState, retryFitnessProcessing } from '@/lib/client'
+import { ApiRequestError } from '@/lib/client/http'
 import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/status'
 import type { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
@@ -127,6 +128,24 @@ describe('ActivityProcessingState', () => {
     })
 
     expect(getFitnessProcessingState).toHaveBeenCalled()
+    expect(mockRefresh).toHaveBeenCalled()
+  })
+
+  it('refreshes the page when the post is gone or hidden mid-wait', async () => {
+    vi.mocked(getFitnessProcessingState).mockRejectedValue(
+      new ApiRequestError('Not Found', 404)
+    )
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'processing' })}
+        isOwner={false}
+      />
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
     expect(mockRefresh).toHaveBeenCalled()
   })
 

@@ -17,7 +17,10 @@ import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { StatusFitnessFileItem } from '@/lib/client'
 import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
-import { RetryFitnessButton } from '@/lib/components/posts/retry-fitness-button'
+import {
+  FITNESS_RETRY_COPY,
+  RetryFitnessButton
+} from '@/lib/components/posts/retry-fitness-button'
 import { useThreadContextPager } from '@/lib/components/posts/useThreadContextPager'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -994,7 +997,7 @@ export const FitnessStatusDetail: FC<Props> = ({
               : 'This activity is ready.'
             : waitEndedInFailure
               ? isOwner
-                ? "Couldn't process your activity file."
+                ? `${FITNESS_RETRY_COPY[status.fitness?.processingStuck ? 'stuck' : 'failed'].title}.`
                 : "This activity couldn't be processed."
               : ''}
         </p>

@@ -435,31 +435,51 @@ describe('FitnessStatusDetail', () => {
       ).toBeInTheDocument()
     })
 
-    it('says when the file it was waiting on fails, but not for a page that opened on the failure', async () => {
-      const failed = () =>
-        buildStatus({
-          fitness: {
-            ...buildStatus().fitness,
-            processingStatus: 'failed' as const
-          }
-        } as Partial<StatusNote>)
-      const { rerenderDetail, unmount } = renderDetail({
-        status: processingStatus()
-      })
-      await act(async () => {})
+    it.each([
+      {
+        who: 'the owner',
+        currentActor: undefined,
+        fitness: { processingStatus: 'failed' as const },
+        said: "Couldn't process this activity file."
+      },
+      {
+        who: 'the owner',
+        currentActor: undefined,
+        fitness: {
+          processingStatus: 'processing' as const,
+          processingStuck: true
+        },
+        said: 'Processing stopped before it finished.'
+      },
+      {
+        who: 'a visitor',
+        currentActor: null,
+        fitness: { processingStatus: 'failed' as const },
+        said: "This activity couldn't be processed."
+      }
+    ])(
+      'tells $who when the file it was waiting on ends as "$said", but not on a page that opened on it',
+      async ({ currentActor, fitness, said }) => {
+        const ended = () =>
+          buildStatus({
+            fitness: { ...buildStatus().fitness, ...fitness }
+          } as Partial<StatusNote>)
+        const actor = currentActor === undefined ? {} : { currentActor }
+        const { rerenderDetail, unmount } = renderDetail({
+          ...actor,
+          status: processingStatus()
+        })
+        await act(async () => {})
 
-      rerenderDetail({ status: failed() })
+        rerenderDetail({ ...actor, status: ended() })
 
-      expect(
-        screen.getByText("Couldn't process your activity file.")
-      ).toHaveAttribute('role', 'status')
+        expect(screen.getByText(said)).toHaveAttribute('role', 'status')
 
-      unmount()
-      renderDetail({ status: failed() })
-      expect(
-        screen.queryByText("Couldn't process your activity file.")
-      ).not.toBeInTheDocument()
-    })
+        unmount()
+        renderDetail({ ...actor, status: ended() })
+        expect(screen.queryByText(said)).not.toBeInTheDocument()
+      }
+    )
 
     it('offers the owner a Retry for a failed file', () => {
       renderDetail({

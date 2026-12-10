@@ -301,6 +301,32 @@ describe('Post', () => {
         screen.getByText(`Your activity is ready: ${fitnessBase.fileName}`)
       ).toHaveAttribute('role', 'status')
     })
+
+    it("tells the owner when their card's waited-on file fails, by name", () => {
+      const props = {
+        host: 'activities.local',
+        currentTime,
+        currentActor: status.actor!,
+        onShowAttachment: vi.fn()
+      }
+      const { rerender } = render(
+        <Post
+          {...props}
+          status={{
+            ...failedStatus,
+            fitness: { ...fitnessBase, processingStatus: 'processing' as const }
+          }}
+        />
+      )
+
+      rerender(<Post {...props} status={failedStatus} />)
+
+      expect(
+        screen.getByText(
+          `Couldn't process this activity file: ${fitnessBase.fileName}`
+        )
+      ).toHaveAttribute('role', 'status')
+    })
   })
 
   describe('fitness route map failure', () => {
