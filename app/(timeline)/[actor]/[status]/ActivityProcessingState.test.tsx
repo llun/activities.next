@@ -179,8 +179,10 @@ describe('ActivityProcessingState', () => {
       />
     )
 
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    retryButton.focus()
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      fireEvent.click(retryButton)
     })
 
     expect(retryFitnessProcessing).toHaveBeenCalledWith(
@@ -189,6 +191,11 @@ describe('ActivityProcessingState', () => {
     expect(
       screen.getByText('Processing your activity file')
     ).toBeInTheDocument()
+    // The pressed button is gone: focus stays on the retry's place in the
+    // page, and the region that was already there says the retry started.
+    const scope = screen.getByText('Trying again.').parentElement
+    expect(scope).toHaveFocus()
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Trying again.')
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000)
@@ -197,7 +204,25 @@ describe('ActivityProcessingState', () => {
     expect(
       screen.getByText("Couldn't process this activity file")
     ).toBeInTheDocument()
+    // The retried job failing is news: it announces itself, and focus goes
+    // back to the Retry.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "The retry didn't work. Try again in a few minutes."
+    )
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus()
+  })
+
+  it('does not take focus when the page merely shows the failure', () => {
+    render(
+      <ActivityProcessingState
+        status={makeStatus({ processingStatus: 'failed' })}
+        isOwner
+      />
+    )
+
+    expect(document.body).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('says why a Retry could not be queued', async () => {

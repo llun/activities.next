@@ -10,6 +10,7 @@ import {
 } from '@/lib/components/posts/fitness-processing-progress'
 import {
   FitnessRetryAlert,
+  RetryScope,
   useFitnessRetry
 } from '@/lib/components/posts/retry-fitness-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -62,31 +63,30 @@ const OwnerFailure: FC<{
   statusId: string
   variant: 'failed' | 'stuck'
 }> = ({ statusId, variant }) => {
-  const { retry, isRetrying, retryQueued, error, onSettled } = useFitnessRetry(
-    statusId,
-    variant
-  )
-  if (retryQueued) {
-    return (
-      <ProcessingPanel
-        statusId={statusId}
-        initialProcessingStatus="pending"
-        isOwner
-        onSettled={onSettled}
-      />
-    )
-  }
+  const { retry, isRetrying, retryQueued, error, onSettled, containerRef } =
+    useFitnessRetry(statusId, variant)
   return (
-    <FitnessRetryAlert
-      className="mt-4"
-      variant={variant}
-      isRetrying={isRetrying}
-      error={error}
-      onRetry={(event: MouseEvent) => {
-        event.preventDefault()
-        void retry()
-      }}
-    />
+    <RetryScope containerRef={containerRef} retryQueued={retryQueued}>
+      {retryQueued ? (
+        <ProcessingPanel
+          statusId={statusId}
+          initialProcessingStatus="pending"
+          isOwner
+          onSettled={onSettled}
+        />
+      ) : (
+        <FitnessRetryAlert
+          className="mt-4"
+          variant={variant}
+          isRetrying={isRetrying}
+          error={error}
+          onRetry={(event: MouseEvent) => {
+            event.preventDefault()
+            void retry()
+          }}
+        />
+      )}
+    </RetryScope>
   )
 }
 

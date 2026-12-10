@@ -884,10 +884,14 @@ export const FitnessStatusDetail: FC<Props> = ({
 
   // ---- map ----------------------------------------------------------------
 
-  const mapAttachmentIndex = getRouteMapAttachmentIndex(
-    status.attachments,
-    Boolean(fitness?.hasMapData)
-  )
+  // Until the file is ready the map panel is not drawn, so the route map image
+  // stays in the media strip instead of being taken out of it for the panel.
+  const mapAttachmentIndex = isReady
+    ? getRouteMapAttachmentIndex(
+        status.attachments,
+        Boolean(fitness?.hasMapData)
+      )
+    : -1
   const mapAttachment =
     mapAttachmentIndex >= 0 ? status.attachments[mapAttachmentIndex] : undefined
   const routeSamples = route.data?.samples

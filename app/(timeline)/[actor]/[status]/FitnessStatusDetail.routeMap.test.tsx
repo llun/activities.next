@@ -400,6 +400,32 @@ describe('FitnessStatusDetail', () => {
       )
     })
 
+    it('keeps the route map image in the media strip, since no map panel is drawn', () => {
+      renderDetail({
+        status: {
+          ...processingStatus(),
+          attachments: [
+            {
+              id: 'route-map',
+              actorId: 'https://activities.local/users/llun',
+              statusId: 'status-1',
+              type: 'Document',
+              mediaType: 'image/png',
+              url: 'https://activities.local/media/route-map.png',
+              name: 'Activity route map',
+              isRouteMap: true,
+              createdAt: 1_000,
+              updatedAt: 1_000
+            }
+          ]
+        }
+      })
+
+      expect(
+        screen.getByRole('button', { name: 'Open media: Activity route map' })
+      ).toBeInTheDocument()
+    })
+
     it('offers the owner a Retry for a failed file', () => {
       renderDetail({
         status: buildStatus({

@@ -1,7 +1,16 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { FC, MouseEvent, useCallback, useState } from 'react'
+import {
+  FC,
+  MouseEvent,
+  ReactNode,
+  RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState
+} from 'react'
 
 import { retryFitnessProcessing } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -46,13 +55,20 @@ export const FITNESS_RETRY_COPY: Record<
 }
 
 export const RETRY_FAILED_MESSAGE = 'Retry failed. Please try again.'
+/** The retried job ran and the file is still failed, stuck or map-less. */
+export const RETRY_DID_NOT_WORK_MESSAGE =
+  "The retry didn't work. Try again in a few minutes."
+export const RETRY_QUEUED_MESSAGE = 'Trying again.'
 
 /**
  * Queues a retry of a status's fitness processing: whether one is being
  * queued, whether it was queued (the caller then shows the processing state),
  * and the error of the last attempt. `onSettled` hands the processing state's
  * result back: anything short of the retried job succeeding brings the retry
- * back so the owner can try again.
+ * back, with that error, so the owner can try again. Attach `containerRef` to
+ * the `RetryScope` around both states: the Retry button is replaced as it is
+ * pressed, so focus moves to the scope while the retry runs and back to the
+ * Retry button when it comes back.
  */
 export const useFitnessRetry = (
   statusId: string,
@@ -62,13 +78,30 @@ export const useFitnessRetry = (
   const [retryQueued, setRetryQueued] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMapVariant = variant.startsWith('map-')
+  const containerRef = useRef<HTMLDivElement>(null)
+  // Set by the owner's own action, so a page that merely renders the failure
+  // never takes focus.
+  const moveFocus = useRef(false)
+
+  useEffect(() => {
+    if (!moveFocus.current || isRetrying) return
+    moveFocus.current = false
+    const container = containerRef.current
+    if (!container) return
+    const target = retryQueued
+      ? container
+      : (container.querySelector<HTMLElement>('button') ?? container)
+    target.focus()
+  }, [retryQueued, isRetrying])
 
   const retry = useCallback(async () => {
     setIsRetrying(true)
     setError(null)
+    moveFocus.current = true
     try {
       await retryFitnessProcessing(statusId)
       setRetryQueued(true)
+      setIsRetrying(false)
     } catch {
       setIsRetrying(false)
       setError(RETRY_FAILED_MESSAGE)
@@ -86,14 +119,38 @@ export const useFitnessRetry = (
         fitness?.processingStatus === 'completed' &&
         (!isMapVariant || !fitness.mapFailure)
       if (succeeded) return
+      // A status that is gone (null) has nothing left to retry; anything else
+      // means the retried job ran and did not fix it, which is news.
+      if (refreshed) setError(RETRY_DID_NOT_WORK_MESSAGE)
+      moveFocus.current = true
       setRetryQueued(false)
       setIsRetrying(false)
     },
     [isMapVariant]
   )
 
-  return { retry, isRetrying, retryQueued, error, onSettled }
+  return { retry, isRetrying, retryQueued, error, onSettled, containerRef }
 }
+
+/**
+ * Wraps a retry's two states (its Retry and the processing that follows) so
+ * focus has somewhere to go when the pressed button is replaced, and holds a
+ * status region that is mounted from the start, so "Trying again." is
+ * announced when the retry is queued (a region added together with its text
+ * is not reliably announced).
+ */
+export const RetryScope: FC<{
+  containerRef: RefObject<HTMLDivElement | null>
+  retryQueued: boolean
+  children: ReactNode
+}> = ({ containerRef, retryQueued, children }) => (
+  <div ref={containerRef} tabIndex={-1} className="outline-none">
+    <p role="status" className="sr-only">
+      {retryQueued ? RETRY_QUEUED_MESSAGE : ''}
+    </p>
+    {children}
+  </div>
+)
 
 interface Props {
   statusId: string
@@ -118,10 +175,43 @@ export const RetryFitnessButton: FC<Props> = ({
   layout = 'inline',
   className
 }) => {
-  const { retry, isRetrying, retryQueued, error, onSettled } = useFitnessRetry(
-    statusId,
-    variant
+  const { retry, isRetrying, retryQueued, error, onSettled, containerRef } =
+    useFitnessRetry(statusId, variant)
+  return (
+    <RetryScope containerRef={containerRef} retryQueued={retryQueued}>
+      <RetryFitnessButtonState
+        statusId={statusId}
+        variant={variant}
+        layout={layout}
+        className={className}
+        retry={retry}
+        isRetrying={isRetrying}
+        retryQueued={retryQueued}
+        error={error}
+        onSettled={onSettled}
+      />
+    </RetryScope>
   )
+}
+
+const RetryFitnessButtonState: FC<
+  Required<Pick<Props, 'variant' | 'layout'>> &
+    Pick<Props, 'statusId' | 'className'> &
+    Pick<
+      ReturnType<typeof useFitnessRetry>,
+      'retry' | 'isRetrying' | 'retryQueued' | 'error' | 'onSettled'
+    >
+> = ({
+  statusId,
+  variant,
+  layout,
+  className,
+  retry,
+  isRetrying,
+  retryQueued,
+  error,
+  onSettled
+}) => {
   const isMapVariant = variant.startsWith('map-')
   const copy = FITNESS_RETRY_COPY[variant]
 
@@ -195,8 +285,8 @@ export const RetryFitnessButton: FC<Props> = ({
 /**
  * The owner's failure as a standalone `Alert` with its Retry. The post or page
  * is rendered with the failure already in it, so the alert is standing content
- * (`live={false}`); the failure of a retry attempt is the news, and announces
- * itself.
+ * (`live={false}`); the failure of a retry attempt (the request, or the job it
+ * queued) is the news: its line is a `role="alert"` inserted with its text.
  */
 export const FitnessRetryAlert: FC<{
   variant: FitnessRetryVariant
