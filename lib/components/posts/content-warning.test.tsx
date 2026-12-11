@@ -100,4 +100,29 @@ describe('ContentWarning', () => {
 
     expect(screen.getByText('Hidden details')).toBeInTheDocument()
   })
+
+  it('follows a controlled open state and reports each toggle', () => {
+    const onOpenChange = vi.fn()
+    const { rerender } = render(
+      <ContentWarning
+        summary="Spoilers"
+        open={false}
+        onOpenChange={onOpenChange}
+      >
+        <p>Hidden details</p>
+      </ContentWarning>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(onOpenChange).toHaveBeenCalledWith(true)
+    // Still closed until the owner of the state opens it.
+    expect(screen.queryByText('Hidden details')).not.toBeInTheDocument()
+
+    rerender(
+      <ContentWarning summary="Spoilers" open onOpenChange={onOpenChange}>
+        <p>Hidden details</p>
+      </ContentWarning>
+    )
+    expect(screen.getByText('Hidden details')).toBeInTheDocument()
+  })
 })

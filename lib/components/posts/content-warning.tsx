@@ -6,6 +6,7 @@ import { FC, ReactNode, useId, useState } from 'react'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import type { ActorEmojiTag } from '@/lib/types/domain/actor'
 import type { Tag } from '@/lib/types/domain/tag'
+import { cn } from '@/lib/utils'
 
 interface Props {
   children: ReactNode
@@ -13,6 +14,13 @@ interface Props {
   // Who set the label this warning stands for (a Bluesky label's warning).
   labeledBy?: string
   defaultOpen?: boolean
+  /**
+   * Controlled open state, for a page where something outside this card (the
+   * activity page's route map) follows whether the content is shown.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  className?: string
   tags?:
     | (
         | Pick<Tag, 'type' | 'name' | 'value'>
@@ -27,13 +35,26 @@ export const ContentWarning: FC<Props> = ({
   summary,
   labeledBy,
   defaultOpen = false,
+  open,
+  onOpenChange,
+  className,
   tags
 }) => {
-  const [isExpanded, setIsExpanded] = useState(defaultOpen)
+  const [ownExpanded, setOwnExpanded] = useState(defaultOpen)
+  const isExpanded = open ?? ownExpanded
+  const setIsExpanded = (next: boolean) => {
+    if (open === undefined) setOwnExpanded(next)
+    onOpenChange?.(next)
+  }
   const contentId = useId()
 
   return (
-    <div className="mt-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 [--post-media-bleed-left:0.75rem] [--post-media-bleed-right:0.75rem]">
+    <div
+      className={cn(
+        'mt-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 [--post-media-bleed-left:0.75rem] [--post-media-bleed-right:0.75rem]',
+        className
+      )}
+    >
       <button
         type="button"
         className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"

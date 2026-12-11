@@ -27,6 +27,8 @@ vi.mock('@/lib/client', async () => ({
   getApiErrorDescription: (await import('@/lib/client/fitnessFiles'))
     .getApiErrorDescription,
   addFitnessRecording: vi.fn(),
+  getTranslationCapability: vi.fn().mockResolvedValue({ enabled: false }),
+  getTranslationLanguages: vi.fn().mockResolvedValue({}),
   getFitnessFilesByStatus: vi.fn(),
   getFitnessGearList: vi.fn(),
   getFitnessRouteData: vi.fn(),

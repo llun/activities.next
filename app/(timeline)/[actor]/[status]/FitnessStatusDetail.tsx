@@ -57,6 +57,10 @@ import {
 } from './ActivityAnalysisChart'
 import { ActivityBestEfforts } from './ActivityBestEfforts'
 import {
+  HiddenRouteMap,
+  useActivityContentWarnings
+} from './ActivityContentWarning'
+import {
   ActivityDistributionRow,
   distributionGridClass
 } from './ActivityDistributionRow'
@@ -392,6 +396,21 @@ export const FitnessStatusDetail: FC<Props> = ({
   const isOwner =
     Boolean(status.isLocalActor) && currentActor?.id === status.actorId
   const files = useStatusFitnessFiles(status, initialFitnessFiles)
+  // The post's warnings: the frame shows them, the route map waits on them.
+  const contentWarnings = useActivityContentWarnings(status)
+  // After Show map: the button that held focus is gone, so focus goes to the
+  // map it showed rather than falling to the page.
+  const mapRegionRef = useRef<HTMLDivElement>(null)
+  const focusMapOnShowRef = useRef(false)
+  const isMapCovered = contentWarnings.mapCover !== null
+  useEffect(() => {
+    if (isMapCovered || !focusMapOnShowRef.current) return
+    focusMapOnShowRef.current = false
+    if (!isFocusDropped()) return
+    // The map's own control (Open enlarged route map) when it has one.
+    const region = mapRegionRef.current
+    ;(region?.querySelector<HTMLElement>('button, a[href]') ?? region)?.focus()
+  }, [isMapCovered])
   const { fitness, fitnessFiles, setFitnessFiles, setSelectedFitnessFileId } =
     files
   const gear = useFitnessGearAssignment({ isOwner, fitness, setFitnessFiles })
@@ -966,29 +985,48 @@ export const FitnessStatusDetail: FC<Props> = ({
     (routeSegments?.length ?? 0) > 0 || (routeSamples?.length ?? 0) >= 2
   const shouldRenderMap =
     Boolean(mapAttachment) || Boolean(fitness?.hasMapData) || hasRouteGeometry
-  const map = shouldRenderMap ? (
-    <ScrubbedMapPanel
-      scrubStore={scrubStore}
-      mapAttachment={mapAttachment}
-      routeSamples={routeSamples}
-      routeSegments={routeSegments}
-      highlightedRange={highlightedRange}
+  const isMapHidden =
+    contentWarnings.contentHidden || contentWarnings.mapCover !== null
+  const map = !shouldRenderMap ? null : isMapHidden ? (
+    <HiddenRouteMap
       aspectClassName={MAP_ASPECT_CLASS}
-      mapProvider={mapProvider}
-      routeDataError={route.error}
-      isRouteDataLoading={route.isLoading}
-      // The Analysis area announces the route-data wait; one load is one
-      // announcement.
-      announceLoading={false}
-      coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
-      interactive
-      onOpenMap={() => {
-        if (mapAttachmentIndex >= 0) {
-          onShowAttachment(status.attachments, mapAttachmentIndex)
-        }
+      cover={contentWarnings.contentHidden ? null : contentWarnings.mapCover}
+      onShow={() => {
+        focusMapOnShowRef.current = true
+        contentWarnings.showMap()
       }}
     />
-  ) : null
+  ) : (
+    // Show map is gone once the map draws, so focus it dropped lands here.
+    <div ref={mapRegionRef} tabIndex={-1} className="focus:outline-none">
+      <ScrubbedMapPanel
+        scrubStore={scrubStore}
+        mapAttachment={mapAttachment}
+        routeSamples={routeSamples}
+        routeSegments={routeSegments}
+        highlightedRange={highlightedRange}
+        aspectClassName={MAP_ASPECT_CLASS}
+        mapProvider={mapProvider}
+        routeDataError={route.error}
+        isRouteDataLoading={route.isLoading}
+        // The Analysis area announces the route-data wait; one load is one
+        // announcement.
+        announceLoading={false}
+        coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
+        interactive
+        onOpenMap={() => {
+          if (mapAttachmentIndex < 0) return
+          // While the post's photos are covered, the enlarged view holds the
+          // map alone: showing the map is not showing the photos.
+          if (contentWarnings.photosCovered && mapAttachment) {
+            onShowAttachment([mapAttachment], 0)
+          } else {
+            onShowAttachment(status.attachments, mapAttachmentIndex)
+          }
+        }}
+      />
+    </div>
+  )
 
   // ---- analysis -----------------------------------------------------------
 
@@ -1023,8 +1061,8 @@ export const FitnessStatusDetail: FC<Props> = ({
   const analysisMeta = `${graphCount} ${graphCount === 1 ? 'graph' : 'graphs'} from the ${fileLabel ? `${fileLabel} ` : ''}file`
   const graphHint =
     graphDisplayMode === 'combined'
-      ? `Pick the graphs to overlay in one chart.${map ? ' Hover it to follow that time point on the map.' : ''}`
-      : `Pick the graphs to show.${map ? ' Hover any graph to follow that time point on the map.' : ''}`
+      ? `Pick the graphs to overlay in one chart.${map && !isMapHidden ? ' Hover it to follow that time point on the map.' : ''}`
+      : `Pick the graphs to show.${map && !isMapHidden ? ' Hover any graph to follow that time point on the map.' : ''}`
 
   const overviewMeta =
     distanceMeters > 0 && durationSeconds > 0
@@ -1085,6 +1123,7 @@ export const FitnessStatusDetail: FC<Props> = ({
             <ActivityProcessingState status={status} isOwner={isOwner} />
           )
         }
+        contentWarnings={contentWarnings}
         onShowAttachment={onShowAttachment}
       />
 
@@ -1144,7 +1183,7 @@ export const FitnessStatusDetail: FC<Props> = ({
                 <ActivityAnalysisLoadingState
                   series={expectedAnalysisSeries}
                   hasLikelyLaps={likelyHasLaps}
-                  hasMap={shouldRenderMap}
+                  hasMap={shouldRenderMap && !isMapHidden}
                   takeFocus={routeRetried}
                   heldFocusRef={loadingHeldFocusRef}
                 />

@@ -1,5 +1,7 @@
 import { vi } from 'vitest'
 
+import { useTranslationContext } from '@/lib/components/posts/translation-context'
+
 // Kept apart from the testUtils module on purpose: the vi.mock factories load
 // this file, and testUtils imports the component under test, which would make
 // a factory wait on a module that is itself waiting on that factory.
@@ -99,6 +101,17 @@ interface MockPostMenuExtraItem {
 // `lib/components/posts/actions/post-menu.test.tsx`. The items render as
 // role-bearing divs, which is what Radix emits for a `DropdownMenuItem` — so
 // they stay out of the action row's own button list.
+// The menu's "Translate…", gated as the real menu gates it, so a test can see
+// that the page puts its post inside a translation provider.
+const MockTranslateItem = () => {
+  const translation = useTranslationContext()
+  return translation?.canManualTranslate && translation.state === 'idle' ? (
+    <div role="menuitem" tabIndex={0}>
+      Translate…
+    </div>
+  ) : null
+}
+
 export const MockPostMenu = ({
   status,
   canEdit,
@@ -114,6 +127,7 @@ export const MockPostMenu = ({
 }) => (
   <div data-testid="post-menu">
     <button type="button">More</button>
+    <MockTranslateItem />
     {canEdit ? (
       <div role="menuitem" tabIndex={0} onClick={() => onEdit?.(status)}>
         Edit post
