@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import {
@@ -10,6 +11,8 @@ import {
   retryFitnessImportBatch
 } from '@/lib/services/fitness-files/retryImports'
 import { getQueue } from '@/lib/services/queue'
+import { seedDatabase } from '@/lib/stub/database'
+import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 
 vi.mock('@/lib/services/queue', () => ({
@@ -439,15 +442,16 @@ describe('retryFitnessImportBatch', () => {
     // Written back as running, each would restart its clock and lose its
     // Retry for another staleness window.
     for (const id of ['running', 'queued']) {
-      expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
-        id,
-        'completed',
-        undefined
-      )
       expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
         id,
         'failed',
         reason
+      )
+      // Its import was never reset, so it is not written either.
+      expect(database.updateFitnessFileImportStatus).not.toHaveBeenCalledWith(
+        id,
+        expect.anything(),
+        expect.anything()
       )
     }
     expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
@@ -455,9 +459,11 @@ describe('retryFitnessImportBatch', () => {
       'failed',
       reason
     )
-    expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+    // A processing write would clear the import's reason.
+    expect(database.updateFitnessFileProcessingStatus).not.toHaveBeenCalledWith(
       'orphan',
-      'pending'
+      expect.anything(),
+      expect.anything()
     )
   })
 
@@ -490,11 +496,39 @@ describe('retryFitnessImportBatch', () => {
       'failed',
       'bad file'
     )
-    // Its processing never ran, so no processing reason overwrites the
-    // import's.
-    expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+    // Its processing was never reset, and writing it would clear the
+    // import's reason.
+    expect(database.updateFitnessFileProcessingStatus).not.toHaveBeenCalled()
+  })
+
+  it('logs a rollback write that fails and still throws the queue error', async () => {
+    const database = makeDatabase()
+    ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+    database.updateFitnessFileImportStatus.mockRejectedValueOnce(
+      new Error('database down')
+    )
+
+    await expect(
+      retryFitnessImportBatch({
+        database,
+        batchId: 'manual-batch',
+        batchActorId: 'actor-1',
+        files: [
+          file({ id: 'a', importStatus: 'failed', importError: 'x' }),
+          file({ id: 'b', importStatus: 'failed', importError: 'y' })
+        ],
+        visibility: 'private',
+        now: NOW
+      })
+    ).rejects.toThrow('queue down')
+
+    // The other file is still put back.
+    expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
+      'b',
       'failed',
-      'pending'
+      'y'
     )
   })
 
@@ -594,5 +628,120 @@ describe('retryFitnessImportBatch', () => {
     })
     const freshJobId = (getQueue().publish as jest.Mock).mock.calls[0][0].id
     expect(freshJobId).not.toBe(fixedJobId1)
+  })
+})
+
+describe('retryFitnessImportBatch when the queue is down, on a real database', () => {
+  const { database, prepare } = createTestDatabase()
+
+  beforeAll(async () => {
+    await prepare()
+    await database.migrate()
+    await seedDatabase(database)
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // Both status writes set `importError`, and a reset to `pending` clears it,
+  // so only the stored row shows which reason a file is left with.
+  it('leaves each file failed with its own reason or the queue error', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2030-03-01T00:00:00.000Z'))
+    const create = async (name: string) =>
+      (await database.createFitnessFile({
+        actorId: ACTOR1_ID,
+        path: `fitness/rollback-${name}.fit`,
+        fileName: `rollback-${name}.fit`,
+        fileType: 'fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1024,
+        importBatchId: 'rollback-batch'
+      }))!
+    const post = async (name: string) =>
+      (
+        await database.createNote({
+          id: `${ACTOR1_ID}/statuses/rollback-${name}`,
+          url: `${ACTOR1_ID}/statuses/rollback-${name}`,
+          actorId: ACTOR1_ID,
+          text: '',
+          to: [],
+          cc: []
+        })
+      ).id
+    // Import failed before processing ran.
+    const failed = await create('failed')
+    await database.updateFitnessFileImportStatus(
+      failed.id,
+      'failed',
+      'Could not read the file'
+    )
+    // The importer died before reaching a post.
+    const orphan = await create('orphan')
+    // Processing failed for a finished import.
+    const processingFailed = await create('processing-failed')
+    await database.updateFitnessFileImportStatus(
+      processingFailed.id,
+      'completed'
+    )
+    await database.updateFitnessFileStatus(
+      processingFailed.id,
+      await post('processing-failed')
+    )
+    await database.updateFitnessFileProcessingStatus(
+      processingFailed.id,
+      'failed',
+      'No track points'
+    )
+    // Processing queued for a finished import and never started.
+    const queued = await create('queued')
+    await database.updateFitnessFileImportStatus(queued.id, 'completed')
+    await database.updateFitnessFileStatus(queued.id, await post('queued'))
+
+    vi.setSystemTime(
+      new Date(Date.now() + STUCK_PROCESSING_THRESHOLD_MS + 60_000)
+    )
+    ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+    const files = await Promise.all(
+      [failed, orphan, processingFailed, queued].map(
+        async ({ id }) => (await database.getFitnessFile({ id }))!
+      )
+    )
+
+    await expect(
+      retryFitnessImportBatch({
+        database,
+        batchId: 'rollback-batch',
+        batchActorId: ACTOR1_ID,
+        files,
+        visibility: 'private',
+        now: Date.now()
+      })
+    ).rejects.toThrow('queue down')
+
+    const read = async (id: string) => {
+      const row = (await database.getFitnessFile({ id }))!
+      return [row.importStatus, row.processingStatus, row.importError]
+    }
+    const reason = 'Could not queue the retry: queue down'
+    expect(await read(failed.id)).toEqual([
+      'failed',
+      'pending',
+      'Could not read the file'
+    ])
+    expect(await read(orphan.id)).toEqual(['failed', 'pending', reason])
+    expect(await read(processingFailed.id)).toEqual([
+      'completed',
+      'failed',
+      'No track points'
+    ])
+    expect(await read(queued.id)).toEqual(['completed', 'failed', reason])
   })
 })

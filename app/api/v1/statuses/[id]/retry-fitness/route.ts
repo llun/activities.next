@@ -98,13 +98,19 @@ export const POST = traceApiRoute(
       })
     }
 
-    // A whole-activity retry sends the post to followers when it finishes:
-    // a first run that failed or never started never sent it. A receiver that
-    // already has it ignores a repeat Create, and the Bluesky copy is claimed
-    // once per post. Not for a map-only retry (the activity arrived and was
-    // sent), and never for a moved account or a record made while moved,
-    // which have no one to send to.
+    // The post's own Retry asks (`{ publish: true }`) for a whole-activity
+    // rerun to send the post to followers when it finishes: a first run that
+    // failed or never started never sent it. Retry on Files or the overview
+    // does not ask, because it also reaches bulk imports, which stay unsent.
+    // A receiver that already has the post ignores a repeat Create, and the
+    // Bluesky copy is claimed once per post. Never for a map-only retry (the
+    // activity arrived and was sent), a moved account or a record made while
+    // moved, which have no one to send to.
+    const body = (await req.json().catch(() => null)) as {
+      publish?: unknown
+    } | null
     const mayPublish =
+      body?.publish === true &&
       !isMovedActor(currentActor) &&
       !(status.type === StatusType.enum.Note && status.createdWhileMoved)
     const retryTimestamp = Date.now()

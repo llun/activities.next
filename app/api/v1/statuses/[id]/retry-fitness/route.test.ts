@@ -10,7 +10,7 @@ import {
   ACTOR1_ID,
   seedActor1
 } from '@/lib/stub/seed/actor1'
-import { seedActor2 } from '@/lib/stub/seed/actor2'
+import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
 
@@ -51,11 +51,18 @@ vi.mock('@/lib/services/queue', () => ({
   })
 }))
 
-const callRetry = (statusId: string) =>
+const callRetry = (statusId: string, body?: Record<string, unknown>) =>
   POST(
     new NextRequest(
       `https://llun.test/api/v1/statuses/${urlToId(statusId)}/retry-fitness`,
-      { method: 'POST', headers: { Origin: 'https://llun.test' } }
+      {
+        method: 'POST',
+        headers: {
+          Origin: 'https://llun.test',
+          ...(body ? { 'Content-Type': 'application/json' } : {})
+        },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      }
     ),
     { params: Promise.resolve({ id: urlToId(statusId) }) }
   )
@@ -218,7 +225,8 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
       mapError: 'Failed to store generated route map image'
     })
 
-    const response = await callRetry(status.id)
+    // Even when the post's own Retry asks to send it.
+    const response = await callRetry(status.id, { publish: true })
     expect(response.status).toBe(200)
     const json = (await response.json()) as { retried: number }
     expect(json.retried).toBe(1)
@@ -278,7 +286,8 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     const { status, file } = await seedFitnessStatus(database, 'plain-failed')
     await database.updateFitnessFileProcessingStatus(file.id, 'failed')
 
-    await callRetry(status.id)
+    // The post's own Retry asks for the post to be sent.
+    await callRetry(status.id, { publish: true })
 
     // This one never imported, so a failure in the retry SHOULD keep it failed.
     // Its first run never sent the post either, so this run sends it.
@@ -290,6 +299,38 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
         })
       })
     )
+  })
+
+  it('does not send the post when the Retry does not ask', async () => {
+    // Retry on Files and the overview, which also reach bulk imports.
+    const { status, file } = await seedFitnessStatus(database, 'no-publish')
+    await database.updateFitnessFileProcessingStatus(file.id, 'failed')
+
+    const response = await callRetry(status.id)
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote: false })
+      })
+    )
+  })
+
+  it('does not send the post of an account that has moved', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'moved-actor')
+    await database.updateFitnessFileProcessingStatus(file.id, 'failed')
+    await database.updateActor({ actorId: ACTOR1_ID, movedTo: ACTOR2_ID })
+
+    try {
+      const response = await callRetry(status.id, { publish: true })
+      expect(response.status).toBe(200)
+      expect(getQueue().publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ publishSendNote: false })
+        })
+      )
+    } finally {
+      await database.updateActor({ actorId: ACTOR1_ID, movedTo: null })
+    }
   })
 
   it('does not send a hidden record made while the account was moved', async () => {
@@ -313,7 +354,7 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     })
     await database.updateFitnessFileProcessingStatus(file!.id, 'failed')
 
-    const response = await callRetry(status.id)
+    const response = await callRetry(status.id, { publish: true })
     expect(response.status).toBe(200)
     expect(getQueue().publish).toHaveBeenCalledWith(
       expect.objectContaining({

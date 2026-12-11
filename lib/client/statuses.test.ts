@@ -1900,6 +1900,23 @@ describe('client statuses module', () => {
       )
     })
 
+    it('asks for the post to be sent only when told to', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({ statusId: 'status-123', retried: 1 }),
+        { status: 200 }
+      )
+
+      await retryFitnessProcessing('status-123', { publish: true })
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/statuses/status-123/retry-fitness',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ publish: true })
+        }
+      )
+    })
+
     it('throws on non-ok response', async () => {
       fetchMock.mockResponse(
         JSON.stringify({ error: 'Processing retry failed' }),
