@@ -15,7 +15,8 @@ import type {
  *   counts too). A file with no post and no running import (never posted, or
  *   its post deleted) has nothing to run it, so it has no state;
  * - `failed`: the import or the processing gave up;
- * - `stuck`: still marked as running long after its worker died
+ * - `stuck`: still marked as running, or as waiting for a job that never
+ *   started, long after its worker died or its job was lost
  *   (`STUCK_PROCESSING_THRESHOLD_MS`);
  * - `refused`: a recording its post already has, which is never retried.
  * A finished file has no state (`null`).
@@ -62,9 +63,8 @@ const getProcessingState = (
     case 'failed':
       return 'failed'
     case 'processing':
-      return isFitnessProcessingStuck(file, now) ? 'stuck' : 'processing'
     case 'pending':
-      return 'processing'
+      return isFitnessProcessingStuck(file, now) ? 'stuck' : 'processing'
     default:
       return null
   }

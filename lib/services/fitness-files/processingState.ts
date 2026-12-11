@@ -11,6 +11,13 @@ import {
 // this threshold is treated as stuck and eligible for retry. Real processing
 // completes in seconds, so a generous window avoids racing a genuinely
 // in-flight job.
+//
+// A file still `pending` past the same threshold counts too: its job was
+// queued but never started (the job's first write is `processing`), because
+// the queue dropped or lost the message. Nothing else ever runs it, so it
+// gets the same Retry. A long queue (a large account import) can outlast the
+// threshold; a Retry then runs the activity a second time, which replaces its
+// route map rather than adding one.
 export const STUCK_PROCESSING_THRESHOLD_MS = 15 * 60 * 1000
 
 interface FitnessProcessingState {
@@ -24,7 +31,12 @@ export const isFitnessProcessingStuck = (
   file: FitnessProcessingState,
   now: number = Date.now()
 ): boolean => {
-  if (file.processingStatus !== 'processing') return false
+  if (
+    file.processingStatus !== 'processing' &&
+    file.processingStatus !== 'pending'
+  ) {
+    return false
+  }
   return now - file.updatedAt >= STUCK_PROCESSING_THRESHOLD_MS
 }
 

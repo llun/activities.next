@@ -135,11 +135,42 @@ describe('isRetriableFitnessFile', () => {
       expected: false
     },
     {
+      // Not a stuck import (it reached its post), but its processing never
+      // started either.
       description: 'old pending import that already has a status',
       file: {
         importStatus: 'pending',
         processingStatus: 'pending',
         statusId: 'status-1',
+        updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+      },
+      expected: true
+    },
+    {
+      description: 'processing queued long ago that never started',
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'pending',
+        statusId: 'status-1',
+        updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+      },
+      expected: true
+    },
+    {
+      description: 'processing queued recently',
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'pending',
+        statusId: 'status-1',
+        updatedAt: NOW
+      },
+      expected: false
+    },
+    {
+      description: 'processing queued long ago whose post was deleted',
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'pending',
         updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
       },
       expected: false
@@ -281,6 +312,35 @@ describe('retryFitnessImportBatch', () => {
     expect(job.data).not.toHaveProperty('publishSendNote')
   })
 
+  it('writes processing that never started pending again', async () => {
+    const database = makeDatabase()
+    const result = await retryFitnessImportBatch({
+      database,
+      batchId: 'manual-batch',
+      batchActorId: 'actor-1',
+      files: [
+        file({
+          id: 'queued',
+          statusId: 'actor-1/statuses/s1',
+          importStatus: 'completed',
+          processingStatus: 'pending',
+          updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+        })
+      ],
+      visibility: 'private',
+      now: NOW
+    })
+
+    expect(result.retried).toBe(1)
+    expect(database.updateFitnessFilesImportStatus).not.toHaveBeenCalled()
+    // Restarts its clock, so it reads as queued instead of offering a second
+    // Retry at once.
+    expect(database.updateFitnessFilesProcessingStatus).toHaveBeenCalledWith({
+      fitnessFileIds: ['queued'],
+      processingStatus: 'pending'
+    })
+  })
+
   it('retries a stuck-processing file by resetting it to pending', async () => {
     const database = makeDatabase()
     const result = await retryFitnessImportBatch({
@@ -330,6 +390,111 @@ describe('retryFitnessImportBatch', () => {
       'failed',
       'failed',
       'x'
+    )
+  })
+
+  it('puts stuck files back as failed when the queue publish fails', async () => {
+    const database = makeDatabase()
+    ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+    const stale = NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+
+    await expect(
+      retryFitnessImportBatch({
+        database,
+        batchId: 'manual-batch',
+        batchActorId: 'actor-1',
+        files: [
+          // Processing stopped mid-job.
+          file({
+            id: 'running',
+            importStatus: 'completed',
+            processingStatus: 'processing',
+            statusId: 'status-1',
+            updatedAt: stale
+          }),
+          // Processing queued but never started.
+          file({
+            id: 'queued',
+            importStatus: 'completed',
+            processingStatus: 'pending',
+            statusId: 'status-2',
+            updatedAt: stale
+          }),
+          // The import itself died before reaching a post.
+          file({
+            id: 'orphan',
+            importStatus: 'pending',
+            processingStatus: 'pending',
+            updatedAt: stale
+          })
+        ],
+        visibility: 'private',
+        now: NOW
+      })
+    ).rejects.toThrow('queue down')
+
+    const reason = 'Could not queue the retry: queue down'
+    // Written back as running, each would restart its clock and lose its
+    // Retry for another staleness window.
+    for (const id of ['running', 'queued']) {
+      expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
+        id,
+        'completed',
+        undefined
+      )
+      expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+        id,
+        'failed',
+        reason
+      )
+    }
+    expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
+      'orphan',
+      'failed',
+      reason
+    )
+    expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+      'orphan',
+      'pending'
+    )
+  })
+
+  it('keeps a failed import reason when the queue publish fails', async () => {
+    const database = makeDatabase()
+    ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+
+    await expect(
+      retryFitnessImportBatch({
+        database,
+        batchId: 'manual-batch',
+        batchActorId: 'actor-1',
+        files: [
+          file({
+            id: 'failed',
+            importStatus: 'failed',
+            importError: 'bad file',
+            processingStatus: 'pending'
+          })
+        ],
+        visibility: 'private',
+        now: NOW
+      })
+    ).rejects.toThrow('queue down')
+
+    expect(database.updateFitnessFileImportStatus).toHaveBeenCalledWith(
+      'failed',
+      'failed',
+      'bad file'
+    )
+    // Its processing never ran, so no processing reason overwrites the
+    // import's.
+    expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+      'failed',
+      'pending'
     )
   })
 

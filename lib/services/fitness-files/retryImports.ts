@@ -4,6 +4,7 @@ import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
 } from '@/lib/jobs/names'
+import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
 import {
   isFitnessImportStuck,
   isFitnessProcessingStuck
@@ -138,10 +139,15 @@ export const retryFitnessImportBatch = async ({
         importStatus === 'failed' || importStatus === 'pending'
     )
     .map(({ file }) => file.id)
+  // Processing queued but never started is written `pending` again for the
+  // same reason, once its import has finished (an import that is rerun
+  // restarts the clock already).
   const processingResetFileIds = retriableFiles
     .filter(
-      ({ processingStatus }) =>
-        processingStatus === 'failed' || processingStatus === 'processing'
+      ({ importStatus, processingStatus }) =>
+        processingStatus === 'failed' ||
+        processingStatus === 'processing' ||
+        (processingStatus === 'pending' && importStatus === 'completed')
     )
     .map(({ file }) => file.id)
 
@@ -193,19 +199,40 @@ export const retryFitnessImportBatch = async ({
   try {
     await getQueue().publish(retryJob)
   } catch (error) {
+    // A file that was stuck goes back as `failed`, with the queue error as
+    // its reason, never as the `pending`/`processing` it was: either write
+    // stamps a fresh `updatedAt`, so it would read as running again and lose
+    // its Retry for another staleness window. A file that had failed gets its
+    // own state and reason back.
+    const reason = `Could not queue the retry: ${toImportErrorMessage(error)}`
     await Promise.all(
       retriableFiles.map(async (item) => {
-        await Promise.all([
-          database.updateFitnessFileImportStatus(
+        const importWasRunning = item.importStatus === 'pending'
+        const processingWasRunning =
+          item.processingStatus === 'pending' ||
+          item.processingStatus === 'processing'
+        // In sequence: a processing failure writes its reason to the same
+        // `importError` column that the import write sets.
+        await database.updateFitnessFileImportStatus(
+          item.file.id,
+          importWasRunning ? 'failed' : item.importStatus,
+          importWasRunning ? reason : (item.importError ?? undefined)
+        )
+        // Processing only ran for a completed import. Any other import (failed,
+        // or going back as failed) carries the failure and is what its Retry
+        // reruns, so its processing keeps the state it had.
+        if (item.importStatus === 'completed' && processingWasRunning) {
+          await database.updateFitnessFileProcessingStatus(
             item.file.id,
-            item.importStatus,
-            item.importError ?? undefined
-          ),
-          database.updateFitnessFileProcessingStatus(
-            item.file.id,
-            item.processingStatus
+            'failed',
+            reason
           )
-        ])
+          return
+        }
+        await database.updateFitnessFileProcessingStatus(
+          item.file.id,
+          item.processingStatus
+        )
       })
     )
 

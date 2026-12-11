@@ -1,9 +1,11 @@
 import { PROCESS_FITNESS_FILE_JOB_NAME } from '@/lib/jobs/names'
+import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { isFitnessProcessingStuck } from '@/lib/services/fitness-files/processingState'
 import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
 import { Scope } from '@/lib/types/database/operations'
+import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -50,8 +52,10 @@ export const POST = traceApiRoute(
     // `failed` files are the explicit failure case. A file still marked
     // `processing` long after the job started is stranded too: the worker was
     // killed mid-job (e.g. OOM/deploy) before it could write `completed` or
-    // `failed`, and nothing re-queues it. Treat such stuck files as retriable
-    // while leaving genuinely in-flight jobs (recent `processing`) alone.
+    // `failed`, and nothing re-queues it. So is one still `pending` that long:
+    // its job was lost before it started. Treat such stuck files as retriable
+    // while leaving genuinely in-flight jobs (recent `processing`/`pending`)
+    // alone.
     //
     // A `completed` file carrying a `mapError` is the third case: the activity
     // imported, but its route map could not be rendered or stored. Re-running
@@ -94,6 +98,15 @@ export const POST = traceApiRoute(
       })
     }
 
+    // A whole-activity retry sends the post to followers when it finishes:
+    // a first run that failed or never started never sent it. A receiver that
+    // already has it ignores a repeat Create, and the Bluesky copy is claimed
+    // once per post. Not for a map-only retry (the activity arrived and was
+    // sent), and never for a moved account or a record made while moved,
+    // which have no one to send to.
+    const mayPublish =
+      !isMovedActor(currentActor) &&
+      !(status.type === StatusType.enum.Note && status.createdWhileMoved)
     const retryTimestamp = Date.now()
     const publishedFileIds: string[] = []
     try {
@@ -102,10 +115,9 @@ export const POST = traceApiRoute(
         // as in flight, so a second click (a stale tab, an impatient owner)
         // finds nothing retriable instead of queueing a second job that
         // attaches a second map — the queue ids are salted per request, so
-        // nothing else de-duplicates them. `pending` would not do: it is never
-        // detected as stranded, so a dropped queue message would leave the post
-        // spinning with no retry left to offer, while a stuck `processing` file
-        // gets its retry back after the staleness window.
+        // nothing else de-duplicates them. A dropped queue message leaves
+        // either state stranded, and both get their retry back after the
+        // staleness window (see isFitnessProcessingStuck).
         await database.updateFitnessFileProcessingStatus(
           file.id,
           isRetriableMapFailure(file) ? 'processing' : 'pending'
@@ -119,7 +131,7 @@ export const POST = traceApiRoute(
             actorId: currentActor.id,
             statusId,
             fitnessFileId: file.id,
-            publishSendNote: false,
+            publishSendNote: mayPublish && !isMapOnlyFailure(file),
             // This file's activity is live and fine; only its map is not. Tells
             // the job not to demote it if this run fails too.
             retryingMapFailure: isMapOnlyFailure(file)

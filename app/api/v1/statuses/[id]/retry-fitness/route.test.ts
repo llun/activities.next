@@ -129,6 +129,36 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     expect(refreshed?.processingStatus).toBe('pending')
   })
 
+  it('retries a file whose processing was queued but never started', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2030-01-15T00:00:00.000Z'))
+
+    // A new file is `pending` until its job starts; this one's job was lost.
+    const { status, file } = await seedFitnessStatus(database, 'lost-job')
+    await database.updateFitnessFileProcessingStatus(file.id, 'pending')
+
+    vi.setSystemTime(
+      new Date(Date.now() + STUCK_PROCESSING_THRESHOLD_MS + 60_000)
+    )
+
+    const response = await callRetry(status.id)
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry a file that was queued recently', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2030-01-20T00:00:00.000Z'))
+
+    const { status, file } = await seedFitnessStatus(database, 'queued')
+    await database.updateFitnessFileProcessingStatus(file.id, 'pending')
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+
+    const response = await callRetry(status.id)
+    expect(response.status).toBe(422)
+    expect(getQueue().publish).not.toHaveBeenCalled()
+  })
+
   it('does not retry a file that is still actively processing', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2030-02-01T00:00:00.000Z'))
@@ -210,7 +240,9 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           fitnessFileId: file.id,
-          retryingMapFailure: true
+          retryingMapFailure: true,
+          // The activity arrived and was sent; only its map is redrawn.
+          publishSendNote: false
         })
       })
     )
@@ -249,9 +281,43 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     await callRetry(status.id)
 
     // This one never imported, so a failure in the retry SHOULD keep it failed.
+    // Its first run never sent the post either, so this run sends it.
     expect(getQueue().publish).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ retryingMapFailure: false })
+        data: expect.objectContaining({
+          retryingMapFailure: false,
+          publishSendNote: true
+        })
+      })
+    )
+  })
+
+  it('does not send a hidden record made while the account was moved', async () => {
+    const status = await database.createNote({
+      id: `${ACTOR1_ID}/statuses/retry-fitness-moved-record`,
+      url: `${ACTOR1_ID}/statuses/retry-fitness-moved-record`,
+      actorId: ACTOR1_ID,
+      text: '',
+      to: [],
+      cc: [],
+      createdWhileMoved: true
+    })
+    const file = await database.createFitnessFile({
+      actorId: ACTOR1_ID,
+      statusId: status.id,
+      path: 'fitness/retry-moved-record.tcx',
+      fileName: 'retry-moved-record.tcx',
+      fileType: 'tcx',
+      mimeType: 'application/vnd.garmin.tcx+xml',
+      bytes: 1_024
+    })
+    await database.updateFitnessFileProcessingStatus(file!.id, 'failed')
+
+    const response = await callRetry(status.id)
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote: false })
       })
     )
   })

@@ -66,8 +66,8 @@ const JobData = z.object({
   // Whether this run should tell the actor their activity arrived.
   //
   // Deliberately NOT derived from publishSendNote, which is false for the
-  // Strava path, the user-triggered retry endpoint AND the scripts/fitness
-  // backfills alike — reusing it would mass-mail on a backfill. Only a genuine
+  // Strava path and the scripts/fitness backfills alike, and true on a
+  // whole-activity retry — reusing it would mass-mail on a backfill. Only a genuine
   // first import sets this, and only an unattended importer sets it at all: a
   // direct upload needs no email, because the user is watching the composer.
   notifyOnComplete: z.boolean().optional().default(false),
