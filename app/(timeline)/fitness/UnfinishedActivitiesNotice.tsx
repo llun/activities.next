@@ -49,6 +49,8 @@ const SINGLE_SENTENCE: Record<UnfinishedActivity['state'], string> = {
   processing: 'is still processing'
 }
 
+const RETRY_CONCURRENCY = 4
+
 const retryKey = (target: UnfinishedRetryTarget) =>
   target.kind === 'batch'
     ? `batch:${target.batchId}`
@@ -86,15 +88,21 @@ export const UnfinishedActivitiesNotice: FC<Props> = ({
     if (retrying) return
     setRetrying(true)
     setRetryError(null)
-    const results = await Promise.allSettled(
-      targets.map((target) =>
-        target.kind === 'batch'
-          ? // As on Files: the original visibility is not stored on the
-            // file, so a retried manual upload is never made more public.
-            retryFitnessImportBatch(target.batchId, 'private')
-          : retryFitnessProcessing(target.statusId)
+    // A few at a time: after a large import fails there can be hundreds.
+    const results: PromiseSettledResult<unknown>[] = []
+    for (let start = 0; start < targets.length; start += RETRY_CONCURRENCY) {
+      results.push(
+        ...(await Promise.allSettled(
+          targets.slice(start, start + RETRY_CONCURRENCY).map((target) =>
+            target.kind === 'batch'
+              ? // As on Files: the original visibility is not stored on the
+                // file, so a retried manual upload is never made more public.
+                retryFitnessImportBatch(target.batchId, 'private')
+              : retryFitnessProcessing(target.statusId)
+          )
+        ))
       )
-    )
+    }
     setRetrying(false)
     if (results.some((result) => result.status === 'rejected')) {
       setRetryError(

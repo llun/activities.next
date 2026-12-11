@@ -38,7 +38,7 @@ describe('getUnfinishedFileState', () => {
   it('counts pending and running processing as processing', () => {
     expect(
       getUnfinishedFileState(
-        { processingStatus: 'pending', updatedAt: old },
+        { processingStatus: 'pending', statusId: 'status-1', updatedAt: old },
         now
       )
     ).toBe('processing')
@@ -48,6 +48,15 @@ describe('getUnfinishedFileState', () => {
         now
       )
     ).toBe('processing')
+  })
+
+  it('has no state for an upload that was never posted', () => {
+    expect(
+      getUnfinishedFileState(
+        { processingStatus: 'pending', updatedAt: old },
+        now
+      )
+    ).toBeNull()
   })
 
   it('calls processing stuck past the threshold', () => {
@@ -170,6 +179,26 @@ describe('getUnfinishedRetryTarget', () => {
         'stuck'
       )
     ).toEqual({ kind: 'batch', batchId: 'batch-1' })
+  })
+
+  it("retries another actor's post on the account as a batch", () => {
+    const file = {
+      actorId: 'actor-2',
+      importStatus: 'completed' as const,
+      statusId: 'status-1'
+    }
+    expect(getUnfinishedRetryTarget(file, 'failed', 'actor-1')).toBeNull()
+    expect(
+      getUnfinishedRetryTarget(
+        { ...file, importBatchId: 'batch-1' },
+        'failed',
+        'actor-1'
+      )
+    ).toEqual({ kind: 'batch', batchId: 'batch-1' })
+    expect(getUnfinishedRetryTarget(file, 'failed', 'actor-2')).toEqual({
+      kind: 'status',
+      statusId: 'status-1'
+    })
   })
 
   it('has none for a file with neither a post nor a batch', () => {

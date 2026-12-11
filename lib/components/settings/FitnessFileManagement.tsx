@@ -141,10 +141,15 @@ const retryKey = (target: UnfinishedRetryTarget) =>
     ? `batch:${target.batchId}`
     : `status:${target.statusId}`
 
-const formatClock = (time: number, timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone }).format(
-    time
-  )
+// With the day: a file stranded since last week must not read like today.
+const formatSince = (time: number, timeZone: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone
+  }).format(time)
 
 /** The badge and the line under the facts that say why a file is not counted. */
 const describeUnfinished = (
@@ -182,7 +187,7 @@ const describeUnfinished = (
           <>
             Processing since{' '}
             <time dateTime={new Date(file.since).toISOString()}>
-              {formatClock(file.since, timeZone)}
+              {formatSince(file.since, timeZone)}
             </time>
             . It usually takes under a minute.
           </>

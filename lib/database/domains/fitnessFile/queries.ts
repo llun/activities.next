@@ -274,16 +274,25 @@ export const getRetriableFitnessImportBatchIds = async (
 // lib/services/fitness-files/unfinishedState.ts names which). A NULL status is
 // a finished legacy row, so the finished side spells out its NULLs rather than
 // negating this (NOT of a NULL comparison is NULL, which drops the row).
+// Unfinished: an import still running or failed, processing running or
+// failed, or processing waiting with a post or an import to run it. A file
+// uploaded and never posted stays `pending` with neither; nothing will ever
+// process it, so it is not "processing" and stays in the dated list.
 const isUnfinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
   eb.or([
     eb('fitness_files.importStatus', 'in', ['pending', 'failed']),
-    eb('fitness_files.processingStatus', 'in', [
-      'pending',
-      'processing',
-      'failed'
+    eb('fitness_files.processingStatus', 'in', ['processing', 'failed']),
+    eb.and([
+      eb('fitness_files.processingStatus', '=', 'pending'),
+      eb.or([
+        eb('fitness_files.statusId', 'is not', null),
+        eb('fitness_files.importBatchId', 'is not', null)
+      ])
     ])
   ])
 
+// The complement of `isUnfinished`, with every NULL spelled out: `NOT (x IN
+// …)` is NULL, not true, for a NULL column, on SQLite and PostgreSQL alike.
 const isFinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
   eb.and([
     eb.or([
@@ -296,6 +305,11 @@ const isFinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
         'pending',
         'processing',
         'failed'
+      ]),
+      eb.and([
+        eb('fitness_files.processingStatus', '=', 'pending'),
+        eb('fitness_files.statusId', 'is', null),
+        eb('fitness_files.importBatchId', 'is', null)
       ])
     ])
   ])
@@ -359,6 +373,8 @@ export const getUnfinishedFitnessFiles = async (
     limit = 100
   }: GetUnfinishedFitnessFilesParams
 ): Promise<PaginatedFitnessFiles> => {
+  // An empty owner (a session missing its account) must not mean "everyone".
+  if (!accountId && !actorId) return { items: [], total: 0 }
   const base = db
     .selectFrom('fitness_files')
     .innerJoin('actors', 'fitness_files.actorId', 'actors.id')

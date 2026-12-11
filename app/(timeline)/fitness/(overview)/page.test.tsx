@@ -172,6 +172,9 @@ const createDatabase = () => ({
 const unfinishedFile = (overrides: Partial<FitnessFile>) =>
   ({
     id: 'file-unfinished',
+    actorId: currentActor.id,
+    // A posted file: an upload never posted has nothing to process it.
+    statusId: 'status-unfinished',
     fileName: 'evening-run.fit',
     fileType: 'fit',
     processingStatus: 'pending',

@@ -833,6 +833,10 @@ describe('FitnessFileManagement', () => {
       expect(screen.getByText(/^Processing since/)).toHaveTextContent(
         'It usually takes under a minute.'
       )
+      // The day too, so a file stranded for days does not read like today.
+      expect(screen.getByText(/^Processing since/)).toHaveTextContent(
+        /Processing since [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}/
+      )
       // Only the failed file offers a Retry; the running one waits.
       expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
     })
@@ -908,7 +912,12 @@ describe('FitnessFileManagement', () => {
           limit={10485760}
           fitnessFiles={[]}
           unfinishedFiles={[
-            asUnfinished(file('reading', { processingStatus: 'pending' }))
+            asUnfinished(
+              file('reading', {
+                processingStatus: 'pending',
+                statusId: 'status-reading'
+              })
+            )
           ]}
           unfinishedTotal={140}
           currentPage={1}

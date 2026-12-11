@@ -87,7 +87,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
           id: file.id,
           fileName: file.fileName,
           state,
-          retry: getUnfinishedRetryTarget(file, state)
+          retry: getUnfinishedRetryTarget(file, state, currentActor.id)
         }
       ]
     }

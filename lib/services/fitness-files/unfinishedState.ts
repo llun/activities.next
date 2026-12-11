@@ -11,7 +11,9 @@ import type {
 /**
  * Why a fitness file is not counted yet, for the fitness overview's notice and
  * the "Not processed" group on Files:
- * - `processing`: still being imported or processed (pending counts too);
+ * - `processing`: still being imported or processed (pending counts too, once
+ *   the file has a post or an import batch: an upload that was never posted
+ *   has nothing to run it, so it is not counted as unfinished);
  * - `failed`: the import or the processing gave up;
  * - `stuck`: still marked as running long after its worker died
  *   (`STUCK_PROCESSING_THRESHOLD_MS`);
@@ -59,7 +61,8 @@ const getProcessingState = (
     case 'processing':
       return isFitnessProcessingStuck(file, now) ? 'stuck' : 'processing'
     case 'pending':
-      return 'processing'
+      // Processing starts once a post (or an import) owns the file.
+      return file.statusId || file.importBatchId ? 'processing' : null
     default:
       return null
   }
@@ -79,15 +82,21 @@ export const getUnfinishedRetryTarget = (
   file: Pick<
     UnfinishedFileFacts,
     'importStatus' | 'statusId' | 'importBatchId'
-  >,
-  state: UnfinishedFileState | null
+  > & { actorId?: string },
+  state: UnfinishedFileState | null,
+  /**
+   * The signed-in actor. A post's `retry-fitness` accepts only its own
+   * author, so another actor's file on the same account retries as a batch.
+   */
+  viewerActorId?: string
 ): UnfinishedRetryTarget | null => {
   if (state !== 'failed' && state !== 'stuck') return null
   // An import that failed, or never reached its post, runs again as a batch.
   const importUnfinished =
     file.importStatus === 'failed' ||
     (file.importStatus === 'pending' && !file.statusId)
-  if (!importUnfinished && file.statusId) {
+  const ownPost = viewerActorId === undefined || file.actorId === viewerActorId
+  if (!importUnfinished && file.statusId && ownPost) {
     return { kind: 'status', statusId: file.statusId }
   }
   if (file.importBatchId) {

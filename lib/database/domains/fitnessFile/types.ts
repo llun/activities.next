@@ -156,9 +156,11 @@ export interface GetFitnessFilesForAccountParams {
  * Whose unfinished files: an account's (Files lists every actor of it) or one
  * actor's. `primaryOnly` keeps the files an activity is counted by.
  */
-export interface GetUnfinishedFitnessFilesParams {
-  accountId?: string
-  actorId?: string
+/** Always scoped to one account or one actor, never every account's files. */
+export type GetUnfinishedFitnessFilesParams = (
+  | { accountId: string; actorId?: never }
+  | { actorId: string; accountId?: never }
+) & {
   primaryOnly?: boolean
   limit?: number
 }

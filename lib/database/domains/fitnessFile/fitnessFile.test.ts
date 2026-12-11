@@ -1421,6 +1421,8 @@ describe('FitnessFileDatabase', () => {
         const actorId = actors.pollAuthor.id
         const actor = await database.getActorFromId({ id: actorId })
         const accountId = actor!.account!.id
+        // Processing runs once a post owns the file (or an import does).
+        const postId = statuses.poll.status
         const file = (name: string, importBatchId?: string) =>
           database.createFitnessFile({
             actorId,
@@ -1429,10 +1431,21 @@ describe('FitnessFileDatabase', () => {
             fileType: 'fit',
             mimeType: 'application/vnd.ant.fit',
             bytes: 1024,
-            importBatchId
+            importBatchId,
+            statusId: importBatchId ? undefined : postId
           })
 
         const pending = await file('pending')
+        // Uploaded and never posted: nothing will process it, so it is not
+        // "processing" and stays in the dated list.
+        const unposted = await database.createFitnessFile({
+          actorId,
+          path: 'fitness/unfinished-unposted.fit',
+          fileName: 'unposted.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024
+        })
         const processing = await file('processing')
         await database.updateFitnessFileProcessingStatus(
           processing!.id,
@@ -1477,7 +1490,7 @@ describe('FitnessFileDatabase', () => {
           importFailed!.id,
           secondary!.id
         ]
-        const finishedIds = [done!.id, importDone!.id]
+        const finishedIds = [done!.id, importDone!.id, unposted!.id]
 
         const unfinished = await database.getUnfinishedFitnessFiles({
           accountId,
@@ -1536,6 +1549,13 @@ describe('FitnessFileDatabase', () => {
         expect(all.items.map((item) => item.id)).toEqual(
           expect.arrayContaining([...unfinishedIds, ...finishedIds])
         )
+      })
+
+      it('returns nothing without an owner', async () => {
+        const unscoped = await database.getUnfinishedFitnessFiles({
+          accountId: ''
+        })
+        expect(unscoped).toEqual({ items: [], total: 0 })
       })
     })
 

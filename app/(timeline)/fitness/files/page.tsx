@@ -121,7 +121,7 @@ const Page = async ({
       {
         ...toFileItem(fitnessFile),
         state,
-        retry: getUnfinishedRetryTarget(fitnessFile, state),
+        retry: getUnfinishedRetryTarget(fitnessFile, state, actor.id),
         since: fitnessFile.updatedAt
       }
     ]
