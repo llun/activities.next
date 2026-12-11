@@ -41,8 +41,11 @@ const runBody = (block: string) => {
 }
 
 describe('dependabot auto-merge workflow', () => {
-  it('runs on pull_request_target with the permissions gh pr merge needs', () => {
-    expect(workflow).toContain('on:\n  pull_request_target:\n')
+  // GitHub blocks `pull_request_target` on public repositories by default, so
+  // a run on it ends in `startup_failure` before any job starts.
+  it('runs on pull_request with the permissions gh pr merge needs', () => {
+    expect(workflow).toContain('on:\n  pull_request:\n')
+    expect(workflow).not.toMatch(/^\s*pull_request_target:/m)
     expect(workflow).toContain(
       'permissions:\n  contents: write\n  pull-requests: write\n'
     )
