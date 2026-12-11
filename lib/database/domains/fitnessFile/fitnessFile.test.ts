@@ -455,6 +455,51 @@ describe('FitnessFileDatabase', () => {
 
         expect(ids).toEqual([second!.id, first!.id])
       })
+
+      it('finds the file a status was made with, even once deleted or demoted', async () => {
+        const testStatusId = (
+          await database.createNote({
+            id: `${actors.primary.id}/statuses/first-file-of-status`,
+            url: `${actors.primary.id}/statuses/first-file-of-status`,
+            actorId: actors.primary.id,
+            text: 'Ride',
+            to: [],
+            cc: []
+          })
+        ).id
+        const made = await database.createFitnessFile({
+          actorId: actors.primary.id,
+          path: 'fitness/status-first-made.fit',
+          fileName: 'status-first-made.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024
+        })
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        const merged = await database.createFitnessFile({
+          actorId: actors.primary.id,
+          path: 'fitness/status-first-merged.fit',
+          fileName: 'status-first-merged.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024
+        })
+        await database.updateFitnessFileStatus(merged!.id, testStatusId)
+        await database.updateFitnessFileStatus(made!.id, testStatusId)
+        await database.updateFitnessFilePrimary(made!.id, false)
+        await database.updateFitnessFilePrimary(merged!.id, true)
+        await database.deleteFitnessFile({ id: made!.id })
+
+        const first = await database.getFirstFitnessFileOfStatus({
+          statusId: testStatusId
+        })
+        expect(first?.id).toBe(made!.id)
+        expect(
+          await database.getFirstFitnessFileOfStatus({
+            statusId: `${actors.primary.id}/statuses/no-fitness-file`
+          })
+        ).toBeNull()
+      })
     })
 
     describe('updateFitnessFileProcessingStatus/updateFitnessFileActivityData', () => {

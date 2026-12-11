@@ -298,6 +298,14 @@ export interface FitnessFileDatabase {
   getFitnessFilesByStatus(
     params: GetFitnessFileByStatusParams
   ): Promise<FitnessFile[]>
+  /**
+   * The earliest saved file of a status, soft-deleted ones included: the file
+   * whose run made the post, which a later merge, promotion or delete does not
+   * change.
+   */
+  getFirstFitnessFileOfStatus(
+    params: GetFitnessFileByStatusParams
+  ): Promise<FitnessFile | null>
   getFitnessStorageUsageForAccount(
     params: GetFitnessStorageUsageForAccountParams
   ): Promise<number>

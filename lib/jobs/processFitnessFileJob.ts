@@ -68,9 +68,9 @@ const JobData = z.object({
   // Deliberately NOT derived from publishSendNote, which is false for
   // uploads on Files, archives and the scripts/fitness backfills, and true for
   // a composer post, a live Strava or Wahoo ride and their post's own Retry —
-  // reusing it would mass-mail on a retry. Only a genuine first import sets this, and only an unattended
-  // importer sets it at all: a direct upload needs no email, because the user
-  // is watching the composer.
+  // reusing it would mass-mail on a retry. Only a genuine first import sets
+  // this, and only an unattended importer sets it at all: a direct upload needs
+  // no email, because the user is watching the composer.
   notifyOnComplete: z.boolean().optional().default(false),
   // Set only by the per-status retry endpoint, and only for a file whose
   // activity is fine and whose route map is not. It says: this run is a

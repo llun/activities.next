@@ -444,9 +444,17 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
       importBatchId: `wahoo:${live.id}:summary-3:0`
     })
     await database.updateFitnessFileProcessingStatus(merged!.id, 'failed')
+    // The Wahoo file is the richer one, so it took over as primary, and the
+    // owner then removed the upload's own file.
+    const [uploadFile] = (
+      await database.getFitnessFilesByStatus({ statusId: uploaded.id })
+    ).filter((file) => file.id !== merged!.id)
+    await database.updateFitnessFilePrimary(uploadFile.id, false)
+    await database.updateFitnessFilePrimary(merged!.id, true)
+    await database.deleteFitnessFile({ id: uploadFile.id })
 
     await callRetry(uploaded.id, { publish: true })
-    expect(getQueue().publish).toHaveBeenCalledTimes(2)
+    expect(getQueue().publish).toHaveBeenCalledTimes(1)
     expect(getQueue().publish).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ publishSendNote: true })

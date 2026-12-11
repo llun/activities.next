@@ -122,19 +122,16 @@ export const POST = traceApiRoute(
         targetId: statusId
       }))
     // Whether the run that made this post would have sent it, judged by the
-    // post's first file (a file merged in later, even one promoted to
-    // primary, ran with the send off): a post made in the composer (no import
-    // batch), a Strava ride (the webhook's `strava-activity:` batch, which
-    // operator scripts reuse) or a live Wahoo ride (its Wahoo import carries
-    // no `historyImportId`; a history scan that touches the row later only
-    // makes this say no). Uploads on Files, archives and history imports never
-    // send. The answer is the same for every file of the post.
+    // post's first saved file, deleted or not (a file merged in later, even
+    // one promoted to primary, ran with the send off): a post made in the
+    // composer (no import batch), a Strava ride (the webhook's
+    // `strava-activity:` batch, which operator scripts reuse) or a live Wahoo
+    // ride (its Wahoo import carries no `historyImportId`; a history scan that
+    // touches the row later only makes this say no). Uploads on Files,
+    // archives and history imports never send. The answer is the same for
+    // every file of the post.
     const postFirstRunSends = async () => {
-      const first = files.reduce<(typeof files)[number] | undefined>(
-        (earliest, file) =>
-          !earliest || file.createdAt < earliest.createdAt ? file : earliest,
-        undefined
-      )
+      const first = await database.getFirstFitnessFileOfStatus({ statusId })
       const batchId = first?.importBatchId
       if (!first) return false
       if (!batchId) return true
