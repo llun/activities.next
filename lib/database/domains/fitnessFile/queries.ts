@@ -415,6 +415,8 @@ export const getUnfinishedFitnessFiles = async (
     base
       .selectAll('fitness_files')
       .orderBy('fitness_files.createdAt', 'desc')
+      // Ties at one millisecond keep one order, so the newest-N cut is stable.
+      .orderBy('fitness_files.id', 'desc')
       .limit(limit)
       .execute()
   ])
