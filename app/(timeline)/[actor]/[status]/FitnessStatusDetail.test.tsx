@@ -48,6 +48,8 @@ vi.mock('@/lib/client/fitnessRoutes', () => ({
 }))
 
 vi.mock('@/lib/client', () => ({
+  getTranslationCapability: vi.fn().mockResolvedValue({ enabled: false }),
+  getTranslationLanguages: vi.fn().mockResolvedValue({}),
   getFitnessFilesByStatus: vi.fn(),
   getFitnessGearList: vi.fn(),
   getFitnessRouteData: vi.fn(),

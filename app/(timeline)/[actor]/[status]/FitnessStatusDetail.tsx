@@ -57,6 +57,10 @@ import {
 } from './ActivityAnalysisChart'
 import { ActivityBestEfforts } from './ActivityBestEfforts'
 import {
+  HiddenRouteMap,
+  useActivityContentWarnings
+} from './ActivityContentWarning'
+import {
   ActivityDistributionRow,
   distributionGridClass
 } from './ActivityDistributionRow'
@@ -392,6 +396,8 @@ export const FitnessStatusDetail: FC<Props> = ({
   const isOwner =
     Boolean(status.isLocalActor) && currentActor?.id === status.actorId
   const files = useStatusFitnessFiles(status, initialFitnessFiles)
+  // The post's warnings: the frame shows them, the route map waits on them.
+  const contentWarnings = useActivityContentWarnings(status)
   const { fitness, fitnessFiles, setFitnessFiles, setSelectedFitnessFileId } =
     files
   const gear = useFitnessGearAssignment({ isOwner, fitness, setFitnessFiles })
@@ -966,7 +972,9 @@ export const FitnessStatusDetail: FC<Props> = ({
     (routeSegments?.length ?? 0) > 0 || (routeSamples?.length ?? 0) >= 2
   const shouldRenderMap =
     Boolean(mapAttachment) || Boolean(fitness?.hasMapData) || hasRouteGeometry
-  const map = shouldRenderMap ? (
+  const map = !shouldRenderMap ? null : contentWarnings.contentHidden ? (
+    <HiddenRouteMap aspectClassName={MAP_ASPECT_CLASS} />
+  ) : (
     <ScrubbedMapPanel
       scrubStore={scrubStore}
       mapAttachment={mapAttachment}
@@ -988,7 +996,7 @@ export const FitnessStatusDetail: FC<Props> = ({
         }
       }}
     />
-  ) : null
+  )
 
   // ---- analysis -----------------------------------------------------------
 
@@ -1085,6 +1093,7 @@ export const FitnessStatusDetail: FC<Props> = ({
             <ActivityProcessingState status={status} isOwner={isOwner} />
           )
         }
+        contentWarnings={contentWarnings}
         onShowAttachment={onShowAttachment}
       />
 
