@@ -20,24 +20,40 @@ const collectFiles = (directory: string, pattern: RegExp): string[] =>
     return [entryPath]
   })
 
-// A quoted string on one line whose words all look like utility classes.
+// A quoted string on one line, or a template literal over several lines,
+// whose words all look like utility classes. Template-literal `${…}` holes
+// are dropped first, so the static classes around them are still checked.
 const STRING_LITERAL = /(['"`])([^'"`\n]*)\1/g
-const CLASS_TOKEN = /^[!-]?[a-z0-9:[\]()/._%&>*=+-]+$/
+const MULTILINE_TEMPLATE = /`([^`]*\n[^`]*)`/g
+const TEMPLATE_HOLE = /\$\{[^}]*\}/g
+const CLASS_TOKEN = /^[!-]?[a-z0-9:[\]()/._%&>*=+-]+!?$/
+// Every side and corner form: rounded, rounded-t, rounded-tl, rounded-ss, …
+const SIDE = '(?:-(?:[trblse]|[tb][lr]|[se][se]))?'
+const BARE_OR_XS = new RegExp(`^rounded${SIDE}(?:-xs)?$`)
+const ARBITRARY = new RegExp(
+  `^rounded${SIDE}-\\[(\\d+(?:\\.\\d+)?)(px|rem|em)\\]$`
+)
 // 1px switch thumbs and the 2px tooltip arrow are the only arbitrary radii.
 const isOffScaleRadius = (token: string) => {
-  const utility = token.split(':').pop() ?? token
-  if (utility === 'rounded' || utility === 'rounded-xs') return true
-  const arbitrary = /^rounded(?:-[a-z]{1,2})?-\[(\d+(?:\.\d+)?)px\]$/.exec(
-    utility
-  )
-  return arbitrary !== null && Number(arbitrary[1]) > 2
+  // `!rounded` / `rounded!` mark the class important; the radius is the same.
+  const utility = (token.split(':').pop() ?? token).replace(/^!|!$/g, '')
+  if (BARE_OR_XS.test(utility)) return true
+  const arbitrary = ARBITRARY.exec(utility)
+  if (!arbitrary) return false
+  const px = Number(arbitrary[1]) * (arbitrary[2] === 'px' ? 1 : 16)
+  return px > 2
 }
 
-// A literal radius in a stylesheet: anything but 0, a token or a full round.
-const CSS_RADIUS = /border(?:-[a-z]+)*-radius:\s*([^;]+);/g
+// A stylesheet radius is 0, a full round, a radius token, or a ring drawn
+// outside an element: its token plus the ring's offset, so the corners stay
+// concentric (`calc(var(--cell-radius) + 3px)` for a ring at `inset: -3px`).
+const CSS_RADIUS = /border(?:-[a-z]+)*-radius:\s*([^;}]+)[;}]/g
+const TOKEN = 'var\\(--(?:radius|radius-ctl|cell-radius)(?:,\\s*[\\d.]+px)?\\)'
+const ALLOWED_CSS_RADIUS = new RegExp(
+  `^(?:0|0px|9999px|${TOKEN}|calc\\(${TOKEN} \\+ \\d+px\\))$`
+)
 const isAllowedCssRadius = (value: string) =>
-  /^(0|0px|9999px|50%|inherit)$/.test(value.trim()) ||
-  /^(calc\()?var\(--(radius|radius-ctl|cell-radius)/.test(value.trim())
+  ALLOWED_CSS_RADIUS.test(value.trim())
 
 const relative = (file: string) => path.relative(process.cwd(), file)
 
@@ -47,21 +63,35 @@ describe('Radius scale', () => {
       collectFiles(path.join(process.cwd(), root), /\.tsx?$/)
     )
     expect(files.length).toBeGreaterThan(100)
-    const offenders = files.flatMap((file) =>
-      fs
-        .readFileSync(file, 'utf8')
-        .split('\n')
-        .flatMap((line, index) =>
-          [...line.matchAll(STRING_LITERAL)].flatMap(([, , body]) => {
-            const tokens = body.trim().split(/\s+/)
-            if (tokens.length < 2 || !tokens.every((t) => CLASS_TOKEN.test(t)))
-              return []
-            return tokens
-              .filter(isOffScaleRadius)
-              .map((token) => `${relative(file)}:${index + 1} ${token}`)
-          })
+    const offRadii = (body: string) => {
+      const tokens = body.replace(TEMPLATE_HOLE, ' ').trim().split(/\s+/)
+      // A lone word is a class only when it is a radius utility
+      // (`cn('rounded', …)`); other single words are ordinary strings.
+      const looksLikeClasses =
+        tokens.length > 1 || /^[!a-z:-]*rounded/.test(tokens[0])
+      if (!looksLikeClasses || !tokens.every((t) => CLASS_TOKEN.test(t)))
+        return []
+      return tokens.filter(isOffScaleRadius)
+    }
+    const offenders = files.flatMap((file) => {
+      const source = fs.readFileSync(file, 'utf8')
+      const lineOf = (index: number) =>
+        source.slice(0, index).split('\n').length
+      return [
+        ...source
+          .split('\n')
+          .flatMap((line, index) =>
+            [...line.matchAll(STRING_LITERAL)].flatMap(([, , body]) =>
+              offRadii(body).map((t) => `${relative(file)}:${index + 1} ${t}`)
+            )
+          ),
+        ...[...source.matchAll(MULTILINE_TEMPLATE)].flatMap((match) =>
+          offRadii(match[1]).map(
+            (t) => `${relative(file)}:${lineOf(match.index)} ${t}`
+          )
         )
-    )
+      ]
+    })
     expect(offenders).toEqual([])
   })
 
@@ -69,7 +99,7 @@ describe('Radius scale', () => {
     const files = SOURCE_ROOTS.flatMap((root) =>
       collectFiles(path.join(process.cwd(), root), /\.css$/)
     )
-    expect(files.length).toBeGreaterThan(0)
+    expect(files.length).toBeGreaterThan(1)
     const offenders = files.flatMap((file) =>
       [...fs.readFileSync(file, 'utf8').matchAll(CSS_RADIUS)]
         .filter(([, value]) => !isAllowedCssRadius(value))
