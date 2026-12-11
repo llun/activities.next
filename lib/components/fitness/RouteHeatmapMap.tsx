@@ -17,6 +17,7 @@ import {
   useHeatmapTiles
 } from '@/lib/components/fitness/useHeatmapTiles'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
+import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import {
   HEAT_COUNT_COLOR_STOPS,
   HEAT_COUNT_SATURATION,
@@ -286,17 +287,21 @@ const RouteHeatmapGlMap: FC<RouteHeatmapGlMapProps> = ({
   // map without an API key (instead of a static, non-interactive image). Keyed
   // on the descriptor's fields (not its object identity) so an inline prop
   // literal doesn't tear the map down on every parent render.
+  // A theme change redraws the map on the matching basemap.
+  const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
   const providerAccessToken =
     mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const provider = useMemo<RouteMapProvider>(() => {
-    const options = buildGlProviderOptions(mapProvider, 'light')
+    const options = buildGlProviderOptions(mapProvider, 'light', {
+      dark: isDark
+    })
     return {
       loadModule: () => options.loadModule() as Promise<RouteGlModule>,
       mapOptions: options.mapOptions,
       label: options.label
     }
-  }, [providerType, providerAccessToken])
+  }, [providerType, providerAccessToken, isDark])
 
   const mapFallbackErrorMessage =
     process.env.NODE_ENV !== 'production'

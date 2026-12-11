@@ -89,6 +89,36 @@ describe('GalleryMapKit', () => {
     expect(map.region.span.latitudeDelta).toBeCloseTo(3.6)
   })
 
+  it('draws the dark basemap on a dark page and follows a theme change', async () => {
+    document.documentElement.classList.add('dark')
+    const double = createMapKitTestDouble()
+    mockLoadMapKitModule.mockResolvedValue(double.mapkit as never)
+
+    try {
+      render(
+        <GalleryMapKit
+          points={[makePoint(0)]}
+          onPick={vi.fn()}
+          onUnavailable={vi.fn()}
+        />
+      )
+
+      await waitFor(() => expect(double.getMap()).not.toBeNull())
+      const map = double.getMap()!
+      expect(map.options.colorScheme).toBe('dark')
+
+      document.documentElement.classList.remove('dark')
+      await waitFor(() =>
+        expect((map as unknown as { colorScheme?: string }).colorScheme).toBe(
+          'light'
+        )
+      )
+      expect(double.getMap()).toBe(map)
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+
   it('keeps a lone point framed with some context around it', async () => {
     const double = createMapKitTestDouble()
     mockLoadMapKitModule.mockResolvedValue(double.mapkit as never)

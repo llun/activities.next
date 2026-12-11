@@ -150,6 +150,8 @@ describe('PlannedRouteMapKit', () => {
     expect(double.maps).toHaveLength(1)
     expect(map.options).toEqual({
       mapType: 'mutedStandard',
+      // A light page: the light basemap.
+      colorScheme: 'light',
       showsMapTypeControl: false,
       showsZoomControl: false
     })

@@ -7,6 +7,7 @@ import {
 } from '@/lib/utils/mapProvider'
 import { loadMapboxModule } from '@/lib/utils/mapbox'
 import {
+  OPENFREEMAP_DARK_STYLE_URL,
   OPENFREEMAP_HEATMAP_STYLE_URL,
   OPENFREEMAP_STYLE_URL,
   loadMaplibreModule
@@ -31,6 +32,29 @@ interface Case {
 }
 
 describe('buildGlProviderOptions', () => {
+  it.each([
+    ['mapbox', 'outdoors'],
+    ['mapbox', 'light'],
+    ['osm', 'outdoors'],
+    ['osm', 'light']
+  ] as const)(
+    'draws the dark basemap for %s + %s on a dark page',
+    (type, variant) => {
+      const provider: PublicMapProvider =
+        type === 'mapbox'
+          ? { type, accessToken: MAPBOX_TOKEN }
+          : { type: 'osm' }
+      expect(
+        buildGlProviderOptions(provider, variant, { dark: true }).mapOptions
+          .style
+      ).toBe(
+        type === 'mapbox'
+          ? 'mapbox://styles/mapbox/dark-v11'
+          : OPENFREEMAP_DARK_STYLE_URL
+      )
+    }
+  )
+
   const cases: Case[] = [
     {
       description: 'mapbox + outdoors',

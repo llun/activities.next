@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react'
 
 import { PlannedRouteMap } from '@/lib/components/fitness/PlannedRouteMap'
@@ -76,6 +76,26 @@ describe('PlannedRouteMapView', () => {
       BASE_PROPS
     )
     expect(lastGlProvider()).toMatchObject({ label: 'OpenFreeMap' })
+  })
+
+  it('builds the GL map again on the dark style when the page turns dark', async () => {
+    render(
+      <PlannedRouteMapView {...BASE_PROPS} mapProvider={{ type: 'osm' }} />
+    )
+    expect(mounts.gl).toBe(1)
+    expect(lastGlProvider().mapOptions.style).not.toMatch(/dark/)
+
+    try {
+      // A theme toggle, or the switch hydration brings on a dark page: the
+      // map reads its provider once, so it is built again.
+      await act(async () => {
+        document.documentElement.classList.add('dark')
+      })
+      expect(lastGlProvider().mapOptions.style).toMatch(/\/styles\/dark$/)
+      expect(mounts.gl).toBe(2)
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
   })
 
   it('keeps the same GL provider for an equal Mapbox provider object', () => {

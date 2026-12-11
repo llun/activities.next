@@ -12,6 +12,7 @@ import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
+import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
 import type { GalleryMapPoint } from '@/lib/services/gallery/galleryEntities'
 import { cn } from '@/lib/utils'
@@ -185,12 +186,17 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
 
   // Keyed on the descriptor's fields, not its identity, so an inline prop
   // literal doesn't tear the map down on every parent render.
+  // A theme change redraws the map on the matching basemap.
+  const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
   const providerAccessToken =
     mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const provider = useMemo(
-    () => buildGlProviderOptions(mapProvider, 'outdoors'),
-    [providerType, providerAccessToken]
+    () =>
+      buildGlProviderOptions(mapProvider, 'outdoors', {
+        dark: isDark
+      }),
+    [providerType, providerAccessToken, isDark]
   )
 
   useEffect(() => {

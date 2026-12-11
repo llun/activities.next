@@ -31,6 +31,13 @@ export const MAPKIT_LOAD_TIMEOUT_MS = 20_000
  */
 export const MAPKIT_MUTED_STANDARD_MAP_TYPE = 'mutedStandard'
 
+/**
+ * MapKit's own `mapkit.Map.ColorSchemes` values: every Apple-rendered map draws
+ * the dark basemap while the page is dark (`useMapKitColorScheme`).
+ */
+export const mapkitColorScheme = (dark: boolean): 'dark' | 'light' =>
+  dark ? 'dark' : 'light'
+
 /** Minimum rendered span (degrees) so a single-point route still frames sanely. */
 const MIN_REGION_SPAN_DEG = 0.01
 /** Framing headroom around the fitted extent (MapKit has no `fitBounds` padding). */
@@ -68,6 +75,8 @@ export interface MapKitMapSurface {
   isScrollEnabled: boolean
   isZoomEnabled: boolean
   isRotationEnabled: boolean
+  /** `light` or `dark` (`mapkitColorScheme`); settable on a live map. */
+  colorScheme?: string
   addOverlay: (overlay: MapKitOverlay) => void
   addOverlays: (overlays: MapKitOverlay[]) => void
   removeOverlay: (overlay: MapKitOverlay) => void

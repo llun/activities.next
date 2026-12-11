@@ -38,6 +38,7 @@ vi.mock('@/lib/utils/mapbox', () => ({
 
 vi.mock('@/lib/utils/maplibre', () => ({
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_DARK_STYLE_URL: 'https://tiles.openfreemap.org/styles/dark',
   OPENFREEMAP_HEATMAP_STYLE_URL:
     'https://tiles.openfreemap.org/styles/positron',
   loadMaplibreModule: vi.fn()
@@ -708,6 +709,38 @@ describe('ActivityMapPanel', () => {
           accessToken: 'mapbox-token-123'
         })
       )
+    })
+
+    it('draws the dark style on a dark page, and rebuilds on the light one when the theme changes', async () => {
+      const { map, MapConstructor } = setupGlMock()
+      document.documentElement.classList.add('dark')
+      try {
+        render(
+          <ActivityMapPanel
+            routeSamples={sampleRoute}
+            mapProvider={{ type: 'osm' }}
+          />
+        )
+
+        await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+        expect(MapConstructor).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            style: 'https://tiles.openfreemap.org/styles/dark'
+          })
+        )
+
+        act(() => document.documentElement.classList.remove('dark'))
+
+        await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(2))
+        expect(map.remove).toHaveBeenCalled()
+        expect(MapConstructor).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            style: 'https://tiles.openfreemap.org/styles/bright'
+          })
+        )
+      } finally {
+        document.documentElement.classList.remove('dark')
+      }
     })
 
     it('normalizes raw samples into a single segment when routeSegments is omitted', async () => {

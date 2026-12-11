@@ -621,6 +621,21 @@ Read the applicable rules and review checks below before changing this subsystem
   stay the most prominent thing on the map. Do not give one surface its own map
   type, and do not re-enable `showsMapTypeControl` — a reader switching to
   satellite loses that contrast.
+- **Every interactive map follows the page's theme.** On a dark page the Apple
+  maps draw MapKit's dark `colorScheme` (`useMapKitColorScheme`, which sets it
+  on the live map when the theme changes, so its view and overlays stay), and
+  the GL maps draw the provider's dark style (`buildGlProviderOptions` with
+  `{ dark: true }`: Mapbox `dark-v11`, OpenFreeMap `dark`, from the same origin, so no CSP
+  change). A theme change rebuilds a GL map on the new style (the planned-route
+  map is keyed on the theme, since it reads its provider once), except the
+  heatmap region picker, which swaps the style in place (`setStyle` with
+  `diff: false`; one standing `style.load` listener re-adds the box when its
+  source is missing, so quick toggles add it once) so the drawn box and
+  view stay and the reader's location never re-seeds it. Both read
+  `useIsDarkTheme` (the `.dark` class on `<html>`), so they need no
+  `ThemeProvider`. Stored route images are always the light basemap: the cover
+  the activity page shows while its map draws is dimmed on a dark page
+  (`dark:brightness-[0.55]`) so the frame does not flash bright.
 - **`mutedStandardMapType` falls back to the literal on purpose.**
   `mapkit.Map.MapTypes` is a static of the `map` library rather than of
   `mapkit.core.js`, and every component builds its map inside a `try` that drops

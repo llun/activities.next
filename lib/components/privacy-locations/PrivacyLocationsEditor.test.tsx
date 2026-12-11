@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { createDeferred } from '@/lib/testing/deferred'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
@@ -20,6 +20,7 @@ vi.mock('@/lib/utils/mapbox', () => ({
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_DARK_STYLE_URL: 'https://tiles.openfreemap.org/styles/dark',
   OPENFREEMAP_HEATMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/positron'
 }))
 
@@ -320,6 +321,58 @@ describe('PrivacyLocationsEditor', () => {
     expect(
       screen.getByRole('button', { name: 'Save custom places' })
     ).toBeEnabled()
+  })
+
+  it('builds one map, on the new style, when the theme changes during the location lookup', async () => {
+    const lookups: Array<(position: GeolocationPosition) => void> = []
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        getCurrentPosition: vi.fn(
+          (success: (position: GeolocationPosition) => void) => {
+            lookups.push(success)
+          }
+        )
+      },
+      configurable: true
+    })
+    const MapStub = vi.fn(function MapStub() {
+      return {
+        addSource: vi.fn(),
+        addLayer: vi.fn(),
+        getSource: vi.fn(() => ({ setData: vi.fn() })),
+        once: vi.fn(),
+        on: vi.fn(),
+        flyTo: vi.fn(),
+        remove: vi.fn()
+      }
+    })
+    vi.mocked(loadMaplibreModule).mockResolvedValue({ Map: MapStub } as never)
+
+    try {
+      renderEditor()
+      // The light build is waiting on the reader's location.
+      await waitFor(() => expect(lookups.length).toBeGreaterThan(0))
+      act(() => document.documentElement.classList.add('dark'))
+      // The dark build asks too; then both lookups answer.
+      await waitFor(() => expect(lookups.length).toBe(2))
+      const position = {
+        coords: { latitude: 13.75, longitude: 100.5 }
+      } as GeolocationPosition
+      await act(async () => {
+        lookups.forEach((resolve) => resolve(position))
+      })
+
+      await waitFor(() => expect(MapStub).toHaveBeenCalledTimes(1))
+      expect(MapStub).toHaveBeenCalledWith(
+        expect.objectContaining({
+          style: 'https://tiles.openfreemap.org/styles/dark'
+        })
+      )
+    } finally {
+      document.documentElement.classList.remove('dark')
+      // @ts-expect-error reset between tests
+      delete navigator.geolocation
+    }
   })
 
   it('derives the GL source and layer ids from mapIdPrefix', async () => {
