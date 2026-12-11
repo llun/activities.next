@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 
 import type {
   FitnessRouteHeatmapData,
@@ -260,6 +260,33 @@ describe('RouteHeatmapMap tiled rendering', () => {
     setData.mock.calls[setData.mock.calls.length - 1]?.[0] as {
       features: Array<{ properties: { count: number } }>
     }
+
+  it('draws the dark style on a dark page, and rebuilds when the theme changes', async () => {
+    const { gl, map } = createFakeGl()
+    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    document.documentElement.classList.add('dark')
+    try {
+      render(
+        <RouteHeatmapMap
+          heatmap={heatmap}
+          mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        />
+      )
+      await waitFor(() => expect(gl.Map).toHaveBeenCalledTimes(1))
+      expect(gl.Map).toHaveBeenLastCalledWith(
+        expect.objectContaining({ style: 'mapbox://styles/mapbox/dark-v11' })
+      )
+
+      act(() => document.documentElement.classList.remove('dark'))
+      await waitFor(() => expect(gl.Map).toHaveBeenCalledTimes(2))
+      expect(map.remove).toHaveBeenCalled()
+      expect(gl.Map).toHaveBeenLastCalledWith(
+        expect.objectContaining({ style: 'mapbox://styles/mapbox/light-v11' })
+      )
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
 
   it('asks for the tiles its opening view covers, without waiting for a pan', async () => {
     // fitBounds is what first gives the map a viewport; without reporting it

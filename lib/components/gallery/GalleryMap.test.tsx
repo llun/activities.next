@@ -28,6 +28,7 @@ vi.mock('@/lib/utils/mapbox', () => ({ loadMapboxModule: vi.fn() }))
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_DARK_STYLE_URL: 'https://tiles.openfreemap.org/styles/dark',
   OPENFREEMAP_HEATMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/positron'
 }))
 vi.mock('@/lib/utils/mapkit', () => ({ loadMapKitModule: vi.fn() }))
@@ -166,6 +167,38 @@ describe('GalleryMap', () => {
         expect.objectContaining({ duration: 0 })
       )
       expect(await screen.findByText('OpenFreeMap')).toBeInTheDocument()
+    })
+
+    it('draws the dark style on a dark page, and rebuilds when the theme changes', async () => {
+      const fake = createFakeGl()
+      vi.mocked(loadMaplibreModule).mockResolvedValue(fake.gl as never)
+      document.documentElement.classList.add('dark')
+      try {
+        render(
+          <GalleryMap
+            ownerActorId="owner"
+            points={[makePoint(0)]}
+            mapProvider={{ type: 'osm' }}
+          />
+        )
+        await waitFor(() => expect(fake.gl.Map).toHaveBeenCalledTimes(1))
+        expect(fake.gl.Map).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            style: 'https://tiles.openfreemap.org/styles/dark'
+          })
+        )
+
+        act(() => document.documentElement.classList.remove('dark'))
+        await waitFor(() => expect(fake.gl.Map).toHaveBeenCalledTimes(2))
+        expect(fake.map.remove).toHaveBeenCalled()
+        expect(fake.gl.Map).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            style: 'https://tiles.openfreemap.org/styles/bright'
+          })
+        )
+      } finally {
+        document.documentElement.classList.remove('dark')
+      }
     })
 
     it('draws thumbnail markers with count badges for what the source exposes', async () => {

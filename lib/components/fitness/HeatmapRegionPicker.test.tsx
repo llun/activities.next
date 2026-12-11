@@ -24,6 +24,7 @@ vi.mock('@/lib/utils/mapbox', () => ({
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_DARK_STYLE_URL: 'https://tiles.openfreemap.org/styles/dark',
   OPENFREEMAP_HEATMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/positron'
 }))
 vi.mock('@/lib/utils/mapkit', () => ({
@@ -174,6 +175,33 @@ describe('HeatmapRegionPicker', () => {
             '<a href="https://maplibre.org/" target="_blank">MapLibre</a>'
         })
       )
+    })
+
+    it('draws the dark style on a dark page', async () => {
+      const { gl } = createGl()
+      mockLoadMaplibreModule.mockImplementationOnce(() => Promise.resolve(gl))
+      document.documentElement.classList.add('dark')
+      try {
+        render(
+          <HeatmapRegionPicker
+            value={[]}
+            onChange={vi.fn()}
+            mapProvider={{ type: 'osm' }}
+          />
+        )
+        fireEvent.click(
+          screen.getByRole('button', { name: /Draw area on map/i })
+        )
+        await waitFor(() =>
+          expect(gl.Map).toHaveBeenCalledWith(
+            expect.objectContaining({
+              style: 'https://tiles.openfreemap.org/styles/dark'
+            })
+          )
+        )
+      } finally {
+        document.documentElement.classList.remove('dark')
+      }
     })
 
     it('adds no library credit to the Mapbox map', async () => {
