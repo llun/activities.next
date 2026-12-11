@@ -1010,9 +1010,11 @@ describe('fitness import batch route', () => {
       'failed',
       'parse failed'
     )
+    // The reset to `pending` cleared the reason, so it is written back.
     expect(db.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
       'file-1',
-      'failed'
+      'failed',
+      'parse failed'
     )
   })
 
@@ -1052,14 +1054,12 @@ describe('fitness import batch route', () => {
       fitnessFileIds: ['file-1'],
       processingStatus: 'pending'
     })
-    expect(db.updateFitnessFileImportStatus).toHaveBeenCalledWith(
-      'file-1',
-      'completed',
-      undefined
-    )
+    // Only the column the reset wrote is written back.
+    expect(db.updateFitnessFileImportStatus).not.toHaveBeenCalled()
     expect(db.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
       'file-1',
-      'failed'
+      'failed',
+      undefined
     )
   })
 
