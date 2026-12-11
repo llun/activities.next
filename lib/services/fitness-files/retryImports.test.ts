@@ -501,6 +501,41 @@ describe('retryFitnessImportBatch', () => {
     expect(database.updateFitnessFileProcessingStatus).not.toHaveBeenCalled()
   })
 
+  it('leaves an import that is still running as it is', async () => {
+    const database = makeDatabase()
+    ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+
+    await expect(
+      retryFitnessImportBatch({
+        database,
+        batchId: 'manual-batch',
+        batchActorId: 'actor-1',
+        files: [
+          // Retried for its failed processing while the import still runs.
+          file({
+            id: 'running',
+            importStatus: 'pending',
+            processingStatus: 'failed',
+            importError: 'No track points',
+            updatedAt: NOW
+          })
+        ],
+        visibility: 'private',
+        now: NOW
+      })
+    ).rejects.toThrow('queue down')
+
+    expect(database.updateFitnessFileProcessingStatus).toHaveBeenCalledWith(
+      'running',
+      'failed',
+      'No track points'
+    )
+    // Written again, the import would clear that reason.
+    expect(database.updateFitnessFileImportStatus).not.toHaveBeenCalled()
+  })
+
   it('logs a rollback write that fails and still throws the queue error', async () => {
     const database = makeDatabase()
     ;(getQueue().publish as jest.Mock).mockRejectedValueOnce(
@@ -683,6 +718,18 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
     )
     // The importer died before reaching a post.
     const orphan = await create('orphan')
+    // The importer died after its processing had already failed: both columns
+    // are reset, so the order of the writes decides the reason it keeps.
+    const both = await create('both')
+    await database.updateFitnessFileProcessingStatus(
+      both.id,
+      'failed',
+      'No track points'
+    )
+    // A recording that failed to join an existing post keeps that post, and
+    // a Retry that never ran left its import `pending` with it.
+    const joining = await create('joining')
+    await database.updateFitnessFileStatus(joining.id, await post('joining'))
     // Processing failed for a finished import.
     const processingFailed = await create('processing-failed')
     await database.updateFitnessFileImportStatus(
@@ -710,7 +757,7 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
       new Error('queue down')
     )
     const files = await Promise.all(
-      [failed, orphan, processingFailed, queued].map(
+      [failed, orphan, both, joining, processingFailed, queued].map(
         async ({ id }) => (await database.getFitnessFile({ id }))!
       )
     )
@@ -737,6 +784,10 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
       'Could not read the file'
     ])
     expect(await read(orphan.id)).toEqual(['failed', 'pending', reason])
+    // The import write comes last: the import is what failed this time.
+    expect(await read(both.id)).toEqual(['failed', 'failed', reason])
+    // Its post does not make the stopped import any less stuck.
+    expect(await read(joining.id)).toEqual(['failed', 'pending', reason])
     expect(await read(processingFailed.id)).toEqual([
       'completed',
       'failed',

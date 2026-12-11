@@ -6,6 +6,7 @@ import {
 } from '@/lib/jobs/names'
 import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
 import {
+  STUCK_PROCESSING_THRESHOLD_MS,
   isFitnessImportStuck,
   isFitnessProcessingStuck
 } from '@/lib/services/fitness-files/processingState'
@@ -235,13 +236,17 @@ export const retryFitnessImportBatch = async ({
                 'failed',
                 item.importError ?? undefined
               )
-            } else if (isFitnessImportStuck(item.file, now)) {
+            } else if (
+              now - item.file.updatedAt >=
+              STUCK_PROCESSING_THRESHOLD_MS
+            ) {
+              // Stuck, with or without a post: a post does not make an import
+              // that stopped any less stopped.
               await database.updateFitnessFileImportStatus(id, 'failed', reason)
-            } else {
-              // Still running (retried for its failed processing): it stays
-              // running.
-              await database.updateFitnessFileImportStatus(id, 'pending')
             }
+            // An import still running (retried for its failed processing) is
+            // left as the reset wrote it: running, with no reason of its own.
+            // Writing it again would clear the processing reason above.
           }
         } catch (rollbackError) {
           // Contained, so the queue error below is still logged and thrown.
