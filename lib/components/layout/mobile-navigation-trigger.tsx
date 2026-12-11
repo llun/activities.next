@@ -30,15 +30,6 @@ export const FLOATING_TRIGGER_TOP_PX = 64
 // finger's jitter does not flicker it.
 export const FLOATING_TRIGGER_SCROLL_SLOP_PX = 8
 
-const matchesFocusVisible = (element: Element) => {
-  try {
-    return element.matches(':focus-visible')
-  } catch {
-    // An engine without the selector: keep focus rather than guess.
-    return true
-  }
-}
-
 /**
  * Whether the floating button hides: once the page is scrolled down past
  * `FLOATING_TRIGGER_TOP_PX`, until it is scrolled back up by
@@ -54,19 +45,29 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
     // hidden, up while it shows. A turn is measured from there.
     let anchorY = window.scrollY
     let isHidden = false
+    // Whether the reader's last input was a key. Browsers disagree on whether
+    // a focus Radix sets after a tap is `:focus-visible` (WebKit can say yes),
+    // so the input itself decides.
+    let lastInputWasKey = false
+    const onKeyDown = () => {
+      lastInputWasKey = true
+    }
+    const onPointerDown = () => {
+      lastInputWasKey = false
+    }
     const update = (next: boolean) => {
       isHidden = next
       setHidden(next)
       // Focus keeps it shown (see the trigger). Radix hands focus back to it
       // when a tap closes the drawer, and a scroll does not move focus, so
-      // that pointer focus is dropped as it hides; a keyboard reader's
-      // (`:focus-visible`) stays, so they keep seeing what they are on.
+      // that focus is dropped as it hides; a keyboard reader's stays, so they
+      // keep seeing what they are on.
       const active = document.activeElement
       if (
         next &&
+        !lastInputWasKey &&
         active instanceof HTMLElement &&
-        active.hasAttribute('data-floating-nav-trigger') &&
-        !matchesFocusVisible(active)
+        active.hasAttribute('data-floating-nav-trigger')
       ) {
         active.blur()
       }
@@ -92,8 +93,12 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
       }
     }
     window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
     return () => {
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
       // The next listener starts shown, so the state does too.
       setHidden(false)
     }
@@ -129,9 +134,9 @@ export const MobileNavigationTrigger = forwardRef<
   if (!nav) return null
 
   // Hidden only with the drawer closed. Focus brings it back in CSS, so a
-  // keyboard or screen reader that reaches it sees and can press it (`focus`,
-  // not `focus-visible`: VoiceOver's cursor does not always match the latter,
-  // and Radix returns focus here when the drawer closes).
+  // keyboard reader, or a screen reader that focuses it, sees and can press
+  // it (`focus`, not `focus-visible`, which a screen reader's focus does not
+  // always match).
   const isHidden = isFloating && isScrolledAway && !nav.isOpen
 
   return (

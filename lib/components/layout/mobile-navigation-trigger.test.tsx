@@ -161,35 +161,24 @@ describe('MobileNavigationTrigger', () => {
       expect(button()).not.toHaveAttribute('data-scroll-hidden')
     })
 
-    // `matches` is stubbed for `:focus-visible` only (jsdom cannot tell a tap
-    // from a key), so the element is held rather than queried again.
-    const stubFocusVisible = (element: HTMLElement, visible: boolean) => {
-      const real = element.matches.bind(element)
-      vi.spyOn(element, 'matches').mockImplementation((selector: string) =>
-        selector === ':focus-visible' ? visible : real(selector)
-      )
-    }
-
     it('drops the focus a tap left on it as it hides', () => {
       renderFloating()
-      const trigger = button()
-      // Radix hands focus back to the trigger when a tap closes the drawer.
-      trigger.focus()
-      expect(trigger).toHaveFocus()
-      stubFocusVisible(trigger, false)
+      // A tap closes the drawer, and Radix hands focus back to the trigger.
+      fireEvent.pointerDown(document.body)
+      button().focus()
+      expect(button()).toHaveFocus()
       scrollTo(800)
-      expect(trigger).toHaveAttribute('data-scroll-hidden')
-      expect(trigger).not.toHaveFocus()
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      expect(button()).not.toHaveFocus()
     })
 
     it("keeps a keyboard reader's focus as it hides", () => {
       renderFloating()
-      const trigger = button()
-      trigger.focus()
-      stubFocusVisible(trigger, true)
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      button().focus()
       scrollTo(800)
-      expect(trigger).toHaveAttribute('data-scroll-hidden')
-      expect(trigger).toHaveFocus()
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      expect(button()).toHaveFocus()
     })
 
     it('ignores the bounce past the bottom of the page', () => {
