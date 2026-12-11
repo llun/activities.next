@@ -83,7 +83,9 @@ describe('Radius scale', () => {
         ...source
           .split('\n')
           .flatMap((line, index) =>
-            [...line.matchAll(STRING_LITERAL)].flatMap(([, , body]) =>
+            [
+              ...line.replace(TEMPLATE_HOLE, ' ').matchAll(STRING_LITERAL)
+            ].flatMap(([, , body]) =>
               offRadii(body).map((t) => `${relative(file)}:${index + 1} ${t}`)
             )
           ),
