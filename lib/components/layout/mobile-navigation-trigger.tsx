@@ -29,12 +29,27 @@ export const FLOATING_TRIGGER_TOP_PX = 64
 // How far the page must move in one direction before the button changes, so a
 // finger's jitter does not flicker it.
 export const FLOATING_TRIGGER_SCROLL_SLOP_PX = 8
+// The keys that move or act on focus, which make the last input a keyboard's.
+const NAVIGATION_KEYS = new Set([
+  'Tab',
+  'Enter',
+  ' ',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown'
+])
 
 /**
  * Whether the floating button hides: once the page is scrolled down past
  * `FLOATING_TRIGGER_TOP_PX`, until it is scrolled back up by
  * `FLOATING_TRIGGER_SCROLL_SLOP_PX` or returns to the top. Listens only while
- * `enabled`, passively, and cleans up its listener.
+ * `enabled`, passively, and cleans up its listeners.
  */
 const useHiddenWhileScrollingDown = (enabled: boolean) => {
   const [hidden, setHidden] = useState(false)
@@ -49,7 +64,10 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
     // a focus Radix sets after a tap is `:focus-visible` (WebKit can say yes),
     // so the input itself decides.
     let lastInputWasKey = false
-    const onKeyDown = () => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A lone modifier (or a key the browser forwards, like a media key) is
+      // not someone moving focus with the keyboard.
+      if (!NAVIGATION_KEYS.has(event.key)) return
       lastInputWasKey = true
     }
     const onPointerDown = () => {

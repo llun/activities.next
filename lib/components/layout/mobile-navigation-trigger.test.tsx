@@ -197,6 +197,16 @@ describe('MobileNavigationTrigger', () => {
       expect(button()).not.toHaveFocus()
     })
 
+    it('does not count a lone modifier key as keyboard use', () => {
+      renderFloating()
+      fireEvent.pointerDown(document.body)
+      button().focus()
+      fireEvent.keyDown(document.body, { key: 'Shift' })
+      scrollTo(800)
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      expect(button()).not.toHaveFocus()
+    })
+
     it('ignores the bounce past the bottom of the page', () => {
       renderFloating()
       const maxY = 5000 - window.innerHeight
