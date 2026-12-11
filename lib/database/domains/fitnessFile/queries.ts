@@ -247,10 +247,21 @@ export const getRetriableFitnessImportBatchIds = async (
     .where((eb) =>
       eb.or([
         eb('importStatus', '=', 'failed'),
-        eb('processingStatus', '=', 'failed'),
+        // Processing that failed or stopped, while a post owns the file or
+        // its import still runs: a deleted post (statusId cleared) is never
+        // made again by a rerun (see isRetriableFitnessFile).
         eb.and([
-          eb('processingStatus', '=', 'processing'),
-          eb('updatedAt', '<=', stuckBeforeTime)
+          eb.or([
+            eb('statusId', 'is not', null),
+            eb('importStatus', '=', 'pending')
+          ]),
+          eb.or([
+            eb('processingStatus', '=', 'failed'),
+            eb.and([
+              eb('processingStatus', '=', 'processing'),
+              eb('updatedAt', '<=', stuckBeforeTime)
+            ])
+          ])
         ]),
         // A SIGABRT/OOM crashes the importer before its catch can write
         // 'failed', stranding the file at importStatus='pending' with no
@@ -269,15 +280,12 @@ export const getRetriableFitnessImportBatchIds = async (
     .filter((batchId): batchId is string => Boolean(batchId))
 }
 
-// A file not counted yet: its import is still running or failed, or its
-// processing is pending, running or failed (`getUnfinishedFileState` in
-// lib/services/fitness-files/unfinishedState.ts names which). A NULL status is
-// a finished legacy row, so the finished side spells out its NULLs rather than
-// negating this (NOT of a NULL comparison is NULL, which drops the row).
 // Unfinished: an import still running or failed, or processing pending,
 // running or failed for a post. A file with no post outside an import (never
 // posted, or its post deleted) has nothing to process it: it stays in the
 // dated list, and a Retry would only bring a deleted post back.
+// `getUnfinishedFileState` (lib/services/fitness-files/unfinishedState.ts)
+// names which state each row is in.
 const isUnfinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
   eb.or([
     eb('fitness_files.importStatus', 'in', ['pending', 'failed']),

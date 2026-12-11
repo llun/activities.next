@@ -170,8 +170,9 @@ const describeUnfinished = (
             {importFailed ? 'Import failed' : 'Processing failed'}
           </Badge>
         ),
+        // Processing writes its own error to importError too.
         note:
-          (importFailed && file.importError) ||
+          file.importError ||
           `Couldn’t ${importFailed ? 'import' : 'process'} this activity file. Your original file is safe.`,
         destructive: true
       }

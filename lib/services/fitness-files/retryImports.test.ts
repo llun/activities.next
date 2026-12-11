@@ -61,8 +61,26 @@ describe('isRetriableFitnessFile', () => {
     },
     {
       description: 'failed processing',
-      file: { importStatus: 'completed', processingStatus: 'failed' },
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'failed',
+        statusId: 'status-1'
+      },
       expected: true
+    },
+    {
+      description: 'failed processing whose post was deleted',
+      file: { importStatus: 'completed', processingStatus: 'failed' },
+      expected: false
+    },
+    {
+      description: 'stuck processing whose post was deleted',
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'processing',
+        updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+      },
+      expected: false
     },
     {
       description: 'a recording refused as one its post already has',
@@ -78,6 +96,7 @@ describe('isRetriableFitnessFile', () => {
       file: {
         importStatus: 'completed',
         processingStatus: 'processing',
+        statusId: 'status-1',
         updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
       },
       expected: true

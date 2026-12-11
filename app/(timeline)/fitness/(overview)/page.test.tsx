@@ -454,7 +454,11 @@ describe('fitness page', () => {
       const element = await Page({ searchParams: Promise.resolve({}) })
 
       expect(database.getUnfinishedFitnessFiles).toHaveBeenCalledWith(
-        expect.objectContaining({ actorId: currentActor.id, primaryOnly: true })
+        expect.objectContaining({
+          actorId: currentActor.id,
+          primaryOnly: true,
+          countableOnly: true
+        })
       )
       const props = findElementByType(element, UnfinishedActivitiesNotice)
         ?.props as { activities: unknown[]; isFirst?: boolean } | undefined
