@@ -3,7 +3,9 @@ import { ReactElement, isValidElement } from 'react'
 import { ActorFitnessDashboard } from '@/app/(timeline)/fitness/ActorFitnessDashboard'
 import { OverviewHeaderSlot } from '@/app/(timeline)/fitness/FitnessOverviewHeader'
 import { RecentFitnessActivities } from '@/app/(timeline)/fitness/RecentFitnessActivities'
+import { UnfinishedActivitiesNotice } from '@/app/(timeline)/fitness/UnfinishedActivitiesNotice'
 import { PageHeader } from '@/lib/components/page-header'
+import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
 import { createDeferred } from '@/lib/testing/deferred'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { ActorProfile } from '@/lib/types/domain/actor'
@@ -38,6 +40,10 @@ vi.mock('@/app/(timeline)/fitness/ActorFitnessDashboard', () => ({
 
 vi.mock('@/app/(timeline)/fitness/RecentFitnessActivities', () => ({
   RecentFitnessActivities: () => null
+}))
+
+vi.mock('@/app/(timeline)/fitness/UnfinishedActivitiesNotice', () => ({
+  UnfinishedActivitiesNotice: () => null
 }))
 
 const currentTime = new Date('2026-05-17T12:00:00.000Z').getTime()
@@ -159,8 +165,22 @@ const createDatabase = () => ({
     .mockResolvedValue(status('https://example.com/users/me/s/1')),
   getFitnessActivityTimeBounds: vi
     .fn()
-    .mockResolvedValue({ earliest: EARLIEST_ACTIVITY_TIME })
+    .mockResolvedValue({ earliest: EARLIEST_ACTIVITY_TIME }),
+  getUnfinishedFitnessFiles: vi.fn().mockResolvedValue({ items: [], total: 0 })
 })
+
+const unfinishedFile = (overrides: Partial<FitnessFile>) =>
+  ({
+    id: 'file-unfinished',
+    actorId: currentActor.id,
+    // A posted file: an upload never posted has nothing to process it.
+    statusId: 'status-unfinished',
+    fileName: 'evening-run.fit',
+    fileType: 'fit',
+    processingStatus: 'pending',
+    updatedAt: Date.now(),
+    ...overrides
+  }) as FitnessFile
 
 describe('fitness page', () => {
   beforeEach(() => {
@@ -404,5 +424,76 @@ describe('fitness page', () => {
     expect(header?.description.props).toEqual({ slot: 'dates' })
     expect(header?.actions.type).toBe(OverviewHeaderSlot)
     expect(header?.actions.props).toEqual({ slot: 'range' })
+  })
+
+  describe('activities not counted yet', () => {
+    it("reads the actor's own unfinished activities for the notice", async () => {
+      const database = createDatabase()
+      database.getUnfinishedFitnessFiles.mockResolvedValue({
+        items: [
+          unfinishedFile({
+            id: 'a',
+            processingStatus: 'failed',
+            statusId: 's1'
+          }),
+          unfinishedFile({ id: 'b' }),
+          // An archive's ZIP and a refused recording are not activities
+          // waiting to count.
+          unfinishedFile({ id: 'zip', fileType: 'zip' }),
+          unfinishedFile({
+            id: 'dup',
+            importStatus: 'failed',
+            importError: DUPLICATE_RECORDING_IMPORT_ERROR,
+            importBatchId: 'batch'
+          })
+        ],
+        total: 4
+      })
+      mockGetDatabase.mockReturnValue(database)
+
+      const element = await Page({ searchParams: Promise.resolve({}) })
+
+      expect(database.getUnfinishedFitnessFiles).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: currentActor.id,
+          primaryOnly: true,
+          countableOnly: true
+        })
+      )
+      const props = findElementByType(element, UnfinishedActivitiesNotice)
+        ?.props as { activities: unknown[]; isFirst?: boolean } | undefined
+      expect(props?.isFirst).toBeUndefined()
+      expect(props?.activities).toEqual([
+        {
+          id: 'a',
+          fileName: 'evening-run.fit',
+          state: 'failed',
+          retry: { kind: 'status', statusId: 's1' }
+        },
+        {
+          id: 'b',
+          fileName: 'evening-run.fit',
+          state: 'processing',
+          retry: null
+        }
+      ])
+    })
+
+    it('puts the notice above the empty state for a first activity', async () => {
+      const database = createDatabase()
+      database.getActorHasFitnessData.mockResolvedValue(false)
+      database.getUnfinishedFitnessFiles.mockResolvedValue({
+        items: [unfinishedFile({})],
+        total: 1
+      })
+      mockGetDatabase.mockReturnValue(database)
+
+      const element = await Page({ searchParams: Promise.resolve({}) })
+
+      const props = findElementByType(element, UnfinishedActivitiesNotice)
+        ?.props as { activities: unknown[]; isFirst?: boolean } | undefined
+      expect(props?.isFirst).toBe(true)
+      expect(props?.activities).toHaveLength(1)
+    })
   })
 })

@@ -46,11 +46,18 @@ export const isRetriableFitnessFile = (
     file.importError === DUPLICATE_RECORDING_IMPORT_ERROR
   ) &&
   (file.importStatus === 'failed' ||
-    file.processingStatus === 'failed' ||
-    isFitnessProcessingStuck(
-      { processingStatus: file.processingStatus, updatedAt: file.updatedAt },
-      now
-    ) ||
+    // Processing runs for a post. A file whose post was deleted (deletion
+    // clears statusId) outside a running import is left alone: a rerun would
+    // make that deleted post again.
+    ((Boolean(file.statusId) || file.importStatus === 'pending') &&
+      (file.processingStatus === 'failed' ||
+        isFitnessProcessingStuck(
+          {
+            processingStatus: file.processingStatus,
+            updatedAt: file.updatedAt
+          },
+          now
+        ))) ||
     isFitnessImportStuck(
       {
         importStatus: file.importStatus,
@@ -122,8 +129,14 @@ export const retryFitnessImportBatch = async ({
     )
     .map((file) => file.id)
 
+  // A stuck import (still `pending` long after its worker died) is written
+  // `pending` again too: that restarts its clock, so it reads as running
+  // instead of offering a second Retry that would queue a duplicate import.
   const importResetFileIds = retriableFiles
-    .filter(({ importStatus }) => importStatus === 'failed')
+    .filter(
+      ({ importStatus }) =>
+        importStatus === 'failed' || importStatus === 'pending'
+    )
     .map(({ file }) => file.id)
   const processingResetFileIds = retriableFiles
     .filter(

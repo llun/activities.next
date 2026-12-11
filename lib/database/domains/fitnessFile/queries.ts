@@ -1,3 +1,5 @@
+import type { ExpressionBuilder } from 'kysely'
+
 import { fitnessFileOverviewQueries } from '@/lib/database/domains/fitnessFile/overview'
 import {
   toFitnessFile,
@@ -12,6 +14,7 @@ import type {
   GetFitnessFilesByIdsParams,
   GetFitnessFilesForAccountParams,
   GetFitnessStorageUsageForAccountParams,
+  GetUnfinishedFitnessFilesParams,
   PaginatedFitnessFiles
 } from '@/lib/database/domains/fitnessFile/types'
 import { fitnessFileWrites } from '@/lib/database/domains/fitnessFile/writes'
@@ -21,6 +24,7 @@ import {
 } from '@/lib/database/domains/search/rows'
 import type { Db } from '@/lib/database/kysely'
 import { getCounterValue } from '@/lib/database/kysely/counter'
+import type { DB } from '@/lib/database/kysely/db'
 import { inTextList, timestampValue } from '@/lib/database/kysely/dialect'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import { CounterKey } from '@/lib/database/utils/counter'
@@ -243,10 +247,21 @@ export const getRetriableFitnessImportBatchIds = async (
     .where((eb) =>
       eb.or([
         eb('importStatus', '=', 'failed'),
-        eb('processingStatus', '=', 'failed'),
+        // Processing that failed or stopped, while a post owns the file or
+        // its import still runs: a deleted post (statusId cleared) is never
+        // made again by a rerun (see isRetriableFitnessFile).
         eb.and([
-          eb('processingStatus', '=', 'processing'),
-          eb('updatedAt', '<=', stuckBeforeTime)
+          eb.or([
+            eb('statusId', 'is not', null),
+            eb('importStatus', '=', 'pending')
+          ]),
+          eb.or([
+            eb('processingStatus', '=', 'failed'),
+            eb.and([
+              eb('processingStatus', '=', 'processing'),
+              eb('updatedAt', '<=', stuckBeforeTime)
+            ])
+          ])
         ]),
         // A SIGABRT/OOM crashes the importer before its catch can write
         // 'failed', stranding the file at importStatus='pending' with no
@@ -265,29 +280,96 @@ export const getRetriableFitnessImportBatchIds = async (
     .filter((batchId): batchId is string => Boolean(batchId))
 }
 
+// Unfinished: an import still running or failed, or processing pending,
+// running or failed for a post. A file with no post outside an import (never
+// posted, or its post deleted) has nothing to process it: it stays in the
+// dated list, and a Retry would only bring a deleted post back.
+// `getUnfinishedFileState` (lib/services/fitness-files/unfinishedState.ts)
+// names which state each row is in.
+const isUnfinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
+  eb.or([
+    eb('fitness_files.importStatus', 'in', ['pending', 'failed']),
+    eb.and([
+      eb('fitness_files.statusId', 'is not', null),
+      eb('fitness_files.processingStatus', 'in', [
+        'pending',
+        'processing',
+        'failed'
+      ])
+    ])
+  ])
+
+// The complement of `isUnfinished`, with every NULL spelled out: `NOT (x IN
+// …)` is NULL, not true, for a NULL column, on SQLite and PostgreSQL alike.
+const isFinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
+  eb.and([
+    eb.or([
+      eb('fitness_files.importStatus', 'is', null),
+      eb('fitness_files.importStatus', 'not in', ['pending', 'failed'])
+    ]),
+    eb.or([
+      eb('fitness_files.statusId', 'is', null),
+      eb('fitness_files.processingStatus', 'is', null),
+      eb('fitness_files.processingStatus', 'not in', [
+        'pending',
+        'processing',
+        'failed'
+      ])
+    ])
+  ])
+
+// What the overview can count: not a Strava archive's ZIP (its activities
+// are rows of their own) and not a recording refused as one its post already
+// has (never retried, so those would pile up and crowd out real failures).
+const isCountable = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
+  eb.and([
+    eb('fitness_files.fileType', '!=', 'zip'),
+    eb.or([
+      eb('fitness_files.importStatus', 'is', null),
+      eb('fitness_files.importStatus', '!=', 'failed'),
+      eb('fitness_files.importError', 'is', null),
+      eb('fitness_files.importError', '!=', DUPLICATE_RECORDING_IMPORT_ERROR)
+    ])
+  ])
+
 export const getFitnessFilesWithStatusForAccount = async (
   db: Db,
   {
     accountId,
     limit = 100,
     page = 1,
-    maxCreatedAt
+    maxCreatedAt,
+    finishedOnly = false
   }: GetFitnessFilesForAccountParams
 ): Promise<PaginatedFitnessFiles> => {
-  // The total comes from the account's counter, not a count of the rows.
-  const query = db
+  const base = db
     .selectFrom('fitness_files')
     .innerJoin('actors', 'fitness_files.actorId', 'actors.id')
-    .selectAll('fitness_files')
     .where('actors.accountId', '=', accountId)
     .where('fitness_files.deletedAt', 'is', null)
+    .$if(finishedOnly, (qb) => qb.where(isFinished))
+  const query = base
+    .selectAll('fitness_files')
     .$if(Boolean(maxCreatedAt), (qb) =>
       qb.where('fitness_files.createdAt', '<', timestampValue(maxCreatedAt!))
     )
     .orderBy('fitness_files.createdAt', 'desc')
 
+  // Every file: the account's counter, not a count of the rows. The finished
+  // ones are counted, since the counter cannot tell them apart.
+  const readTotal = async () =>
+    finishedOnly
+      ? Number(
+          (
+            await base
+              .select((eb) => eb.fn.countAll<number | string>().as('count'))
+              .executeTakeFirst()
+          )?.count ?? 0
+        )
+      : getCounterValue(db, CounterKey.totalFitness(accountId))
+
   const [total, rows] = await Promise.all([
-    getCounterValue(db, CounterKey.totalFitness(accountId)),
+    readTotal(),
     withLenientPaging(db, query, {
       limit,
       offset: (page - 1) * limit
@@ -297,6 +379,51 @@ export const getFitnessFilesWithStatusForAccount = async (
   return {
     items: rows.map(toFitnessFile),
     total
+  }
+}
+
+export const getUnfinishedFitnessFiles = async (
+  db: Db,
+  {
+    accountId,
+    actorId,
+    primaryOnly = false,
+    countableOnly = false,
+    limit = 100
+  }: GetUnfinishedFitnessFilesParams
+): Promise<PaginatedFitnessFiles> => {
+  // An empty owner (a session missing its account) must not mean "everyone".
+  if (!accountId && !actorId) return { items: [], total: 0 }
+  const base = db
+    .selectFrom('fitness_files')
+    .innerJoin('actors', 'fitness_files.actorId', 'actors.id')
+    .where('fitness_files.deletedAt', 'is', null)
+    .$if(Boolean(accountId), (qb) =>
+      qb.where('actors.accountId', '=', accountId!)
+    )
+    .$if(Boolean(actorId), (qb) =>
+      qb.where('fitness_files.actorId', '=', actorId!)
+    )
+    .$if(primaryOnly, (qb) => qb.where('fitness_files.isPrimary', '=', true))
+    .$if(countableOnly, (qb) => qb.where(isCountable))
+    .where(isUnfinished)
+
+  const [countRow, rows] = await Promise.all([
+    base
+      .select((eb) => eb.fn.countAll<number | string>().as('count'))
+      .executeTakeFirst(),
+    base
+      .selectAll('fitness_files')
+      .orderBy('fitness_files.createdAt', 'desc')
+      // Ties at one millisecond keep one order, so the newest-N cut is stable.
+      .orderBy('fitness_files.id', 'desc')
+      .limit(limit)
+      .execute()
+  ])
+
+  return {
+    items: rows.map(toFitnessFile),
+    total: Number(countRow?.count ?? 0)
   }
 }
 
@@ -359,6 +486,7 @@ export const fitnessFileQueries = {
   countFitnessFilesByActor,
   getRetriableFitnessImportBatchIds,
   getFitnessFilesWithStatusForAccount,
+  getUnfinishedFitnessFiles,
   getFitnessFileByStatus,
   getFitnessFilesByBatchId,
   getFitnessFilesByStatus,

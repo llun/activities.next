@@ -848,8 +848,18 @@ describe('file reads', () => {
 
     await seed('retry-import-failed', { importStatus: 'failed' })
     await seed('retry-import-failed', { importStatus: 'failed' })
-    await seed('retry-processing-failed', { processingStatus: 'failed' })
+    await seed('retry-processing-failed', {
+      processingStatus: 'failed',
+      statusId
+    })
     await seed('retry-processing-stuck', {
+      processingStatus: 'processing',
+      statusId,
+      updatedAt: stuckBefore
+    })
+    // Its post deleted (statusId cleared): a rerun would make it again.
+    await seed('retry-processing-post-deleted', { processingStatus: 'failed' })
+    await seed('retry-stuck-post-deleted', {
       processingStatus: 'processing',
       updatedAt: stuckBefore
     })

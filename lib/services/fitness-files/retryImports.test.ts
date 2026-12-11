@@ -61,8 +61,26 @@ describe('isRetriableFitnessFile', () => {
     },
     {
       description: 'failed processing',
-      file: { importStatus: 'completed', processingStatus: 'failed' },
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'failed',
+        statusId: 'status-1'
+      },
       expected: true
+    },
+    {
+      description: 'failed processing whose post was deleted',
+      file: { importStatus: 'completed', processingStatus: 'failed' },
+      expected: false
+    },
+    {
+      description: 'stuck processing whose post was deleted',
+      file: {
+        importStatus: 'completed',
+        processingStatus: 'processing',
+        updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+      },
+      expected: false
     },
     {
       description: 'a recording refused as one its post already has',
@@ -78,6 +96,7 @@ describe('isRetriableFitnessFile', () => {
       file: {
         importStatus: 'completed',
         processingStatus: 'processing',
+        statusId: 'status-1',
         updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
       },
       expected: true
@@ -151,6 +170,35 @@ describe('retryFitnessImportBatch', () => {
 
     expect(result.retried).toBe(0)
     expect(getQueue().publish).not.toHaveBeenCalled()
+  })
+
+  it('writes a stuck import pending again, so its clock restarts', async () => {
+    const database = makeDatabase()
+    const result = await retryFitnessImportBatch({
+      database,
+      batchId: 'batch-1',
+      batchActorId: 'actor-1',
+      files: [
+        // A crash-orphan: still pending long after its worker died, no post.
+        file({
+          id: 'f1',
+          importStatus: 'pending',
+          processingStatus: 'pending',
+          updatedAt: NOW - STUCK_PROCESSING_THRESHOLD_MS - 1
+        })
+      ],
+      visibility: 'private',
+      now: NOW
+    })
+
+    expect(result.retried).toBe(1)
+    // Without this the row stays stuck after a refresh and offers a second
+    // Retry, which would queue a duplicate import.
+    expect(database.updateFitnessFilesImportStatus).toHaveBeenCalledWith({
+      fitnessFileIds: ['f1'],
+      importStatus: 'pending'
+    })
+    expect(database.updateFitnessFilesProcessingStatus).not.toHaveBeenCalled()
   })
 
   it('resets only the columns that failed and requeues the Strava importer without visibility', async () => {

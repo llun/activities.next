@@ -17,7 +17,8 @@ import { useViewerTimeZone } from '@/app/(timeline)/fitness/useViewerTimeZone'
 import {
   deleteFitnessFile,
   retryAllFitnessImports,
-  retryFitnessImportBatch
+  retryFitnessImportBatch,
+  retryFitnessProcessing
 } from '@/lib/client'
 import {
   FileListPagination,
@@ -41,10 +42,14 @@ import {
 } from '@/lib/components/ui/dialog'
 import { Progress } from '@/lib/components/ui/progress'
 import { formatInteger } from '@/lib/fitness/calendar/format'
-import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
+import type {
+  UnfinishedFileState,
+  UnfinishedRetryTarget
+} from '@/lib/services/fitness-files/unfinishedState'
+import { cn } from '@/lib/utils'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
-interface FitnessFileItem {
+export interface FitnessFileItem {
   id: string
   actorId: string
   fileName: string
@@ -71,10 +76,27 @@ interface FitnessFileItem {
   importBatchId?: string
 }
 
+/** A file not counted yet, listed in "Not processed". */
+export interface UnfinishedFitnessFileItem extends FitnessFileItem {
+  state: UnfinishedFileState
+  /** What Retry runs; none while it still runs or for a refused recording. */
+  retry: UnfinishedRetryTarget | null
+  /** When its import or processing last moved (epoch milliseconds). */
+  since: number
+}
+
 interface Props {
   used: number
   limit: number
+  /** The page of finished files. */
   fitnessFiles: FitnessFileItem[]
+  /**
+   * The newest files not counted yet (importing, processing, failed, stopped
+   * or refused), listed above Storage instead of in the dated list.
+   */
+  unfinishedFiles?: UnfinishedFitnessFileItem[]
+  /** How many files are not counted yet, when more than the ones listed. */
+  unfinishedTotal?: number
   // Computed server-side across ALL the actor's files (failed import / failed
   // processing / stuck processing), so the "Retry all failed" button stays
   // visible even when the retriable files are on another page. Defaults to a
@@ -82,6 +104,7 @@ interface Props {
   hasRetriableImport?: boolean
   currentPage: number
   itemsPerPage: number
+  /** How many finished files there are: the list's heading and pages. */
   totalItems: number
   /** The import section, rendered between the storage strip and the list. */
   children?: ReactNode
@@ -111,10 +134,140 @@ const FileUploadedAt: FC<{ createdAt: number; timeZone: string }> = ({
   )
 }
 
+const EMPTY_UNFINISHED: UnfinishedFitnessFileItem[] = []
+
+const retryKey = (target: UnfinishedRetryTarget) =>
+  target.kind === 'batch'
+    ? `batch:${target.batchId}`
+    : `status:${target.statusId}`
+
+// With the day: a file stranded since last week must not read like today.
+const formatSince = (time: number, timeZone: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone
+  }).format(time)
+
+/** The badge and the line under the facts that say why a file is not counted. */
+const describeUnfinished = (
+  file: UnfinishedFitnessFileItem,
+  timeZone: string
+): { badge: ReactNode; note: ReactNode; destructive?: boolean } => {
+  const importFailed = file.importStatus === 'failed'
+  switch (file.state) {
+    case 'refused':
+      return {
+        badge: <Badge tone="gray">Not added</Badge>,
+        note: file.importError
+      }
+    case 'failed':
+      return {
+        badge: (
+          <Badge tone="destructive">
+            {importFailed ? 'Import failed' : 'Processing failed'}
+          </Badge>
+        ),
+        // Processing writes its own error to importError too.
+        note:
+          file.importError ||
+          `Couldn’t ${importFailed ? 'import' : 'process'} this activity file. Your original file is safe.`,
+        destructive: true
+      }
+    case 'stuck':
+      return {
+        badge: <Badge tone="warning">Processing stopped</Badge>,
+        note: 'It stopped before it finished. Retry to run it again.'
+      }
+    case 'processing':
+      return {
+        badge: <Badge tone="info">Processing</Badge>,
+        note: (
+          <>
+            Processing since{' '}
+            <time dateTime={new Date(file.since).toISOString()}>
+              {formatSince(file.since, timeZone)}
+            </time>
+            . It usually takes under a minute.
+          </>
+        )
+      }
+  }
+}
+
+/** One file: its name and badges, a line of facts, notes, and its actions. */
+const FileRow: FC<{
+  file: FitnessFileItem
+  timeZone: string
+  badges?: ReactNode
+  notes?: ReactNode
+  actions?: ReactNode
+  onDelete: () => void
+}> = ({ file, timeZone, badges, notes, actions, onDelete }) => {
+  const postLink = file.statusId
+    ? getFileStatusLink(file.actorId, file.statusId)
+    : null
+  return (
+    <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium break-all">{file.fileName}</span>
+          <Badge tone="gray" className="uppercase">
+            {file.fileType}
+          </Badge>
+          {badges}
+        </div>
+        {/* One muted line of facts. The ID stays: it is what the fitness
+            maintenance scripts take. */}
+        <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs font-mono tabular-nums">
+          <span>{formatFileSize(file.bytes)}</span>
+          <span aria-hidden="true">·</span>
+          <FileUploadedAt createdAt={file.createdAt} timeZone={timeZone} />
+          <span aria-hidden="true">·</span>
+          <span className="font-mono break-all">ID: {file.id}</span>
+        </div>
+        {notes}
+        {file.description && <div className="text-sm">{file.description}</div>}
+        {postLink && (
+          <Link
+            href={postLink}
+            className="text-primary-text inline-block text-xs hover:underline"
+          >
+            View in post →
+          </Link>
+        )}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {actions}
+        <Button variant="outline" size="sm" asChild>
+          <a href={file.url} download>
+            <Download aria-hidden="true" />
+            Download
+          </a>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
+          onClick={onDelete}
+        >
+          <Trash2 aria-hidden="true" />
+          Delete
+        </Button>
+      </div>
+    </li>
+  )
+}
+
 export function FitnessFileManagement({
   used,
   limit,
   fitnessFiles: initialFitnessFiles,
+  unfinishedFiles: initialUnfinishedFiles = EMPTY_UNFINISHED,
+  unfinishedTotal = initialUnfinishedFiles.length,
   hasRetriableImport = false,
   currentPage,
   itemsPerPage,
@@ -123,43 +276,51 @@ export function FitnessFileManagement({
 }: Props) {
   const router = useRouter()
   const [fitnessFiles, setFitnessFiles] = useState(initialFitnessFiles)
+  const [unfinishedFiles, setUnfinishedFiles] = useState(initialUnfinishedFiles)
   const [currentUsed, setCurrentUsed] = useState(used)
-  // Counted down on a delete like `currentUsed`, so the strip and the heading
-  // do not keep counting a file that is gone.
-  const [currentTotal, setCurrentTotal] = useState(totalItems)
+  // Counted down on a delete like `currentUsed`, so the strip and the
+  // headings do not keep counting a file that is gone.
+  const [finishedCount, setFinishedCount] = useState(totalItems)
+  const [unfinishedCount, setUnfinishedCount] = useState(unfinishedTotal)
   // Read once here rather than per row; see `FileUploadedAt`.
   const timeZone = useViewerTimeZone() ?? 'UTC'
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [fileToDelete, setFileToDelete] = useState<FitnessFileItem | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [retryingBatchId, setRetryingBatchId] = useState<string | null>(null)
-  const [queuedBatchIds, setQueuedBatchIds] = useState<Set<string>>(new Set())
+  const [retryingKey, setRetryingKey] = useState<string | null>(null)
+  const [queuedKeys, setQueuedKeys] = useState<Set<string>>(new Set())
   const [retryError, setRetryError] = useState<string | null>(null)
   const [retryingAll, setRetryingAll] = useState(false)
 
   useEffect(() => {
     setFitnessFiles(initialFitnessFiles)
+    setUnfinishedFiles(initialUnfinishedFiles)
     setCurrentUsed(used)
-    setCurrentTotal(totalItems)
-    // Drop the "retry queued" flag for any batch that is still failing in the
-    // refreshed data, so its Retry button reappears instead of being stuck on
-    // "Retry queued" forever when a retry did not clear the failure.
-    setQueuedBatchIds((prev) => {
+    setFinishedCount(totalItems)
+    setUnfinishedCount(unfinishedTotal)
+    // Drop the "retry queued" flag for any file that still needs a retry in
+    // the refreshed data, so its Retry button reappears instead of being stuck
+    // on "Retry queued" forever when a retry did not clear the failure.
+    setQueuedKeys((prev) => {
       if (prev.size === 0) return prev
-      const stillFailingBatchIds = new Set(
-        initialFitnessFiles
-          .filter(
-            (file) => file.importStatus === 'failed' && file.importBatchId
-          )
-          .map((file) => file.importBatchId as string)
+      const stillFailingKeys = new Set(
+        initialUnfinishedFiles.flatMap((file) =>
+          file.retry ? [retryKey(file.retry)] : []
+        )
       )
       const next = new Set(
-        [...prev].filter((batchId) => !stillFailingBatchIds.has(batchId))
+        [...prev].filter((key) => !stillFailingKeys.has(key))
       )
       return next.size === prev.size ? prev : next
     })
-  }, [initialFitnessFiles, used, totalItems])
+  }, [
+    initialFitnessFiles,
+    initialUnfinishedFiles,
+    used,
+    totalItems,
+    unfinishedTotal
+  ])
 
   const handleDeleteClick = (fitnessFile: FitnessFileItem) => {
     setFileToDelete(fitnessFile)
@@ -175,11 +336,21 @@ export function FitnessFileManagement({
     try {
       await deleteFitnessFile(fileToDelete.id)
 
-      setFitnessFiles((prev) =>
-        prev.filter((file) => file.id !== fileToDelete.id)
+      const wasUnfinished = unfinishedFiles.some(
+        (file) => file.id === fileToDelete.id
       )
+      if (wasUnfinished) {
+        setUnfinishedFiles((prev) =>
+          prev.filter((file) => file.id !== fileToDelete.id)
+        )
+        setUnfinishedCount((prev) => Math.max(0, prev - 1))
+      } else {
+        setFitnessFiles((prev) =>
+          prev.filter((file) => file.id !== fileToDelete.id)
+        )
+        setFinishedCount((prev) => Math.max(0, prev - 1))
+      }
       setCurrentUsed((prev) => Math.max(0, prev - fileToDelete.bytes))
-      setCurrentTotal((prev) => Math.max(0, prev - 1))
       setDeleteDialogOpen(false)
       setFileToDelete(null)
     } catch (error) {
@@ -193,30 +364,38 @@ export function FitnessFileManagement({
     }
   }
 
-  const handleRetryImport = async (batchId: string) => {
-    if (retryingBatchId) return
+  const handleRetry = async (target: UnfinishedRetryTarget) => {
+    if (retryingKey) return
 
-    setRetryingBatchId(batchId)
+    const key = retryKey(target)
+    setRetryingKey(key)
     setRetryError(null)
     try {
-      // Visibility is only consulted for manual-upload batches (Strava-activity
-      // retries use the account's configured default visibility from fitness
-      // settings). The original choice is not stored on the file, so retry
-      // with the safe, non-publicizing `private` rather than risk
-      // re-publishing an originally unlisted/private post as public. The
-      // import runs asynchronously on the queue, so refresh to pick up the new
+      if (target.kind === 'batch') {
+        // Visibility is only consulted for manual-upload batches
+        // (Strava-activity retries use the account's configured default
+        // visibility from fitness settings). The original choice is not
+        // stored on the file, so retry with the safe, non-publicizing
+        // `private` rather than risk re-publishing an originally
+        // unlisted/private post as public.
+        await retryFitnessImportBatch(target.batchId, 'private')
+      } else {
+        // Processing failed or stopped after the post was made: the post's
+        // own retry runs it again, as its Retry on the activity page does.
+        await retryFitnessProcessing(target.statusId)
+      }
+      // It runs asynchronously on the queue, so refresh to pick up the new
       // status.
-      await retryFitnessImportBatch(batchId, 'private')
-      setQueuedBatchIds((prev) => new Set(prev).add(batchId))
+      setQueuedKeys((prev) => new Set(prev).add(key))
       router.refresh()
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : 'Failed to retry import. Please try again.'
+          : 'Failed to retry. Please try again.'
       setRetryError(message)
     } finally {
-      setRetryingBatchId(null)
+      setRetryingKey(null)
     }
   }
 
@@ -253,8 +432,96 @@ export function FitnessFileManagement({
     router.push(`/fitness/files?limit=${itemsPerPage}&page=${page}`)
   }
 
+  const retryErrorAlert = retryError ? (
+    <Alert title="We couldn’t retry">{retryError}</Alert>
+  ) : null
+
   return (
     <div className="space-y-6">
+      {unfinishedFiles.length > 0 ? (
+        <Section
+          title="Not processed"
+          meta={`${formatInteger(unfinishedCount)} ${unfinishedCount === 1 ? 'file' : 'files'}`}
+          actions={
+            hasRetriableImport ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRetryAllFailed}
+                disabled={retryingAll}
+              >
+                <RefreshCw aria-hidden="true" />
+                {retryingAll ? 'Retrying…' : 'Retry all failed'}
+              </Button>
+            ) : null
+          }
+        >
+          {retryErrorAlert}
+          <ul className="divide-y rounded-lg border">
+            {unfinishedFiles.map((fitnessFile) => {
+              const { badge, note, destructive } = describeUnfinished(
+                fitnessFile,
+                timeZone
+              )
+              const target = fitnessFile.retry
+              const key = target ? retryKey(target) : null
+              const retryQueued = Boolean(key && queuedKeys.has(key))
+              return (
+                <FileRow
+                  key={fitnessFile.id}
+                  file={fitnessFile}
+                  timeZone={timeZone}
+                  badges={badge}
+                  notes={
+                    <div className="space-y-0.5 text-xs">
+                      {note ? (
+                        <p
+                          className={cn(
+                            'break-words',
+                            destructive
+                              ? 'text-destructive-text'
+                              : 'text-muted-foreground'
+                          )}
+                        >
+                          {note}
+                        </p>
+                      ) : null}
+                      {retryQueued ? (
+                        <p className="text-muted-foreground">
+                          Retry queued — refresh to see the result.
+                        </p>
+                      ) : null}
+                    </div>
+                  }
+                  actions={
+                    target && !retryQueued ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleRetry(target)}
+                        disabled={retryingKey !== null}
+                        // Which file, for a screen reader moving between rows.
+                        aria-label={`${retryingKey === key ? 'Retrying' : 'Retry'} ${fitnessFile.fileName}`}
+                      >
+                        <RefreshCw aria-hidden="true" />
+                        {retryingKey === key ? 'Retrying…' : 'Retry'}
+                      </Button>
+                    ) : null
+                  }
+                  onDelete={() => handleDeleteClick(fitnessFile)}
+                />
+              )
+            })}
+          </ul>
+          {unfinishedCount > unfinishedFiles.length ? (
+            <p className="text-muted-foreground text-xs">
+              Showing the newest {formatInteger(unfinishedFiles.length)} of{' '}
+              {formatInteger(unfinishedCount)}.
+            </p>
+          ) : null}
+        </Section>
+      ) : null}
+
       <Section
         title="Storage"
         description="Fitness files share quota with media uploads."
@@ -274,7 +541,7 @@ export function FitnessFileManagement({
             <StatCell
               label="Fitness files"
               icon={Files}
-              value={formatInteger(currentTotal)}
+              value={formatInteger(finishedCount + unfinishedCount)}
             />
           </StatStrip>
           <Progress
@@ -291,162 +558,59 @@ export function FitnessFileManagement({
 
       <Section
         title="Files"
-        meta={`${formatInteger(currentTotal)} ${currentTotal === 1 ? 'file' : 'files'}`}
+        meta={`${formatInteger(finishedCount)} ${finishedCount === 1 ? 'file' : 'files'}`}
         actions={
-          <>
-            {hasRetriableImport ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRetryAllFailed}
-                disabled={retryingAll}
-              >
-                <RefreshCw aria-hidden="true" />
-                {retryingAll ? 'Retrying…' : 'Retry all failed'}
-              </Button>
-            ) : null}
-            <ItemsPerPageDropdown
-              itemsPerPage={itemsPerPage}
-              onChange={handleItemsPerPageChange}
-            />
-          </>
+          <ItemsPerPageDropdown
+            itemsPerPage={itemsPerPage}
+            onChange={handleItemsPerPageChange}
+          />
         }
       >
-        {retryError && (
-          <Alert title="We couldn’t retry the import">{retryError}</Alert>
-        )}
+        {unfinishedFiles.length === 0 ? retryErrorAlert : null}
         {fitnessFiles.length === 0 ? (
-          <EmptyState icon={FileUp} title="No fitness files uploaded yet.">
-            Import a FIT, GPX, or TCX file above, or connect Strava, and its
-            source file is kept here.
-          </EmptyState>
+          unfinishedFiles.length > 0 ? (
+            <EmptyState icon={FileUp} title="No processed files yet.">
+              Files show up here once they finish processing.
+            </EmptyState>
+          ) : (
+            <EmptyState icon={FileUp} title="No fitness files uploaded yet.">
+              Import a FIT, GPX, or TCX file above, or connect Strava, and its
+              source file is kept here.
+            </EmptyState>
+          )
         ) : (
           <>
             <ul className="divide-y rounded-lg border">
               {fitnessFiles.map((fitnessFile) => {
-                const postLink = fitnessFile.statusId
-                  ? getFileStatusLink(fitnessFile.actorId, fitnessFile.statusId)
-                  : null
-                const importFailed = fitnessFile.importStatus === 'failed'
-                // A recording refused as one its post already has is never
-                // retried, so it offers no retry.
-                const retryBatchId =
-                  importFailed &&
-                  fitnessFile.importError !== DUPLICATE_RECORDING_IMPORT_ERROR
-                    ? fitnessFile.importBatchId
-                    : undefined
-                const retryQueued = Boolean(
-                  retryBatchId && queuedBatchIds.has(retryBatchId)
-                )
-
+                // Muted, not destructive: the activity imported — only its
+                // route map is wrong. Retrying is offered on the post itself.
+                // A non-primary file never owns the post's map.
+                const showMapError =
+                  Boolean(fitnessFile.mapError) &&
+                  fitnessFile.isPrimary !== false
                 return (
-                  <li
+                  <FileRow
                     key={fitnessFile.id}
-                    className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium break-all">
-                          {fitnessFile.fileName}
-                        </span>
-                        <Badge tone="gray" className="uppercase">
-                          {fitnessFile.fileType}
+                    file={fitnessFile}
+                    timeZone={timeZone}
+                    badges={
+                      showMapError ? (
+                        <Badge tone="gray">
+                          {fitnessFile.hasMapData
+                            ? 'Route map out of date'
+                            : 'No route map'}
                         </Badge>
-                        {importFailed && (
-                          <Badge tone="destructive">Import failed</Badge>
-                        )}
-                        {fitnessFile.mapError &&
-                          !importFailed &&
-                          fitnessFile.isPrimary !== false && (
-                            // Muted, not destructive: the activity imported —
-                            // only its route map is wrong. Retrying is offered
-                            // on the post itself.
-                            <Badge tone="gray">
-                              {fitnessFile.hasMapData
-                                ? 'Route map out of date'
-                                : 'No route map'}
-                            </Badge>
-                          )}
-                      </div>
-                      {/* One muted line of facts. The ID stays: it is what the
-                          fitness maintenance scripts take. */}
-                      <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs font-mono tabular-nums">
-                        <span>{formatFileSize(fitnessFile.bytes)}</span>
-                        <span aria-hidden="true">·</span>
-                        <FileUploadedAt
-                          createdAt={fitnessFile.createdAt}
-                          timeZone={timeZone}
-                        />
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono break-all">
-                          ID: {fitnessFile.id}
-                        </span>
-                      </div>
-                      {fitnessFile.description && (
-                        <div className="text-sm">{fitnessFile.description}</div>
-                      )}
-                      {importFailed &&
-                        (retryQueued || fitnessFile.importError) && (
-                          <div className="space-y-0.5 text-xs">
-                            {retryQueued && (
-                              <p className="text-muted-foreground">
-                                Retry queued — refresh to see the result.
-                              </p>
-                            )}
-                            {fitnessFile.importError && (
-                              <p className="text-destructive-text break-words">
-                                {fitnessFile.importError}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      {fitnessFile.mapError &&
-                        !importFailed &&
-                        fitnessFile.isPrimary !== false && (
-                          <p className="text-muted-foreground text-xs break-words">
-                            {fitnessFile.mapError}
-                          </p>
-                        )}
-                      {postLink && (
-                        <Link
-                          href={postLink}
-                          className="text-primary-text inline-block text-xs hover:underline"
-                        >
-                          View in post →
-                        </Link>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      {retryBatchId && !retryQueued && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleRetryImport(retryBatchId)}
-                          disabled={retryingBatchId !== null}
-                        >
-                          {retryingBatchId === retryBatchId
-                            ? 'Retrying…'
-                            : 'Retry import'}
-                        </Button>
-                      )}
-                      <Button variant="outline" size="sm" asChild>
-                        <a href={fitnessFile.url} download>
-                          <Download aria-hidden="true" />
-                          Download
-                        </a>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-                        onClick={() => handleDeleteClick(fitnessFile)}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        Delete
-                      </Button>
-                    </div>
-                  </li>
+                      ) : null
+                    }
+                    notes={
+                      showMapError ? (
+                        <p className="text-muted-foreground text-xs break-words">
+                          {fitnessFile.mapError}
+                        </p>
+                      ) : null
+                    }
+                    onDelete={() => handleDeleteClick(fitnessFile)}
+                  />
                 )
               })}
             </ul>
@@ -460,7 +624,6 @@ export function FitnessFileManagement({
           </>
         )}
       </Section>
-
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent>
           <DialogHeader>
