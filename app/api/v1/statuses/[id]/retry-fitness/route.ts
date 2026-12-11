@@ -4,6 +4,7 @@ import { isFitnessProcessingStuck } from '@/lib/services/fitness-files/processin
 import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
+import { STRAVA_ACTIVITY_BATCH_PREFIX } from '@/lib/services/strava/activityBatch'
 import { Scope } from '@/lib/types/database/operations'
 import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -99,20 +100,55 @@ export const POST = traceApiRoute(
     }
 
     // The post's own Retry asks (`{ publish: true }`) for a whole-activity
-    // rerun to send the post to followers when it finishes: a first run that
-    // failed or never started never sent it. Retry on Files or the overview
-    // does not ask, because it also reaches bulk imports, which stay unsent.
-    // A receiver that already has the post ignores a repeat Create, and the
-    // Bluesky copy is claimed once per post. Never for a map-only retry (the
-    // activity arrived and was sent), a moved account or a record made while
-    // moved, which have no one to send to.
+    // rerun to send the post to followers when it finishes, for a post whose
+    // first run would have sent it (see postFirstRunSends): that run failed or
+    // never started, so it did not. Imports stay unsent whichever Retry runs
+    // them, as their first run was, and Retry on Files or the overview never
+    // asks. A receiver that already has the post ignores a repeat Create, and
+    // the Bluesky copy is claimed once per post. Never for a map-only retry
+    // (the activity arrived and was sent), a moved account, a record made
+    // while moved, which have no one to send to, or a post an account import
+    // brought in.
     const body = (await req.json().catch(() => null)) as {
       publish?: unknown
     } | null
     const mayPublish =
       body?.publish === true &&
       !isMovedActor(currentActor) &&
-      !(status.type === StatusType.enum.Note && status.createdWhileMoved)
+      !(status.type === StatusType.enum.Note && status.createdWhileMoved) &&
+      !(await database.isAccountImportTarget({
+        actorId: currentActor.id,
+        kind: 'status',
+        targetId: statusId
+      }))
+    // Whether the run that made this post would have sent it, judged by the
+    // post's first file (a file merged in later, even one promoted to
+    // primary, ran with the send off): a post made in the composer (no import
+    // batch), a Strava ride (the webhook's `strava-activity:` batch, which
+    // operator scripts reuse) or a live Wahoo ride (its Wahoo import carries
+    // no `historyImportId`; a history scan that touches the row later only
+    // makes this say no). Uploads on Files, archives and history imports never
+    // send. The answer is the same for every file of the post.
+    const postFirstRunSends = async () => {
+      const first = files.reduce<(typeof files)[number] | undefined>(
+        (earliest, file) =>
+          !earliest || file.createdAt < earliest.createdAt ? file : earliest,
+        undefined
+      )
+      const batchId = first?.importBatchId
+      if (!first) return false
+      if (!batchId) return true
+      if (batchId.startsWith(STRAVA_ACTIVITY_BATCH_PREFIX)) return true
+      const wahooImportId = /^wahoo:([^:]+):/.exec(batchId)?.[1]
+      if (!wahooImportId) return false
+      const wahooImport = await database.getWahooImport(wahooImportId)
+      return Boolean(
+        wahooImport &&
+        wahooImport.actorId === currentActor.id &&
+        !wahooImport.historyImportId
+      )
+    }
+    const sendsPost = mayPublish && (await postFirstRunSends())
     const retryTimestamp = Date.now()
     const publishedFileIds: string[] = []
     try {
@@ -137,7 +173,7 @@ export const POST = traceApiRoute(
             actorId: currentActor.id,
             statusId,
             fitnessFileId: file.id,
-            publishSendNote: mayPublish && !isMapOnlyFailure(file),
+            publishSendNote: sendsPost && !isMapOnlyFailure(file),
             // This file's activity is live and fine; only its map is not. Tells
             // the job not to demote it if this run fails too.
             retryingMapFailure: isMapOnlyFailure(file)

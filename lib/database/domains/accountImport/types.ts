@@ -173,6 +173,11 @@ export interface AccountImportDatabase {
   getAccountImportItemReferences(
     params: GetAccountImportItemReferencesParams
   ): Promise<AccountImportItemReference[]>
+  isAccountImportTarget(params: {
+    actorId: string
+    kind: string
+    targetId: string
+  }): Promise<boolean>
   countAccountImportItemsByOutcome(params: {
     importId: string
   }): Promise<AccountImportOutcomeReport>

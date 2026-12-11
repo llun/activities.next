@@ -315,6 +315,181 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     )
   })
 
+  it('does not send a post whose file came from an import batch', async () => {
+    // Uploads on Files and archives never send their first run, so their
+    // Retry does not either.
+    const status = await database.createNote({
+      id: `${ACTOR1_ID}/statuses/retry-fitness-batch`,
+      url: `${ACTOR1_ID}/statuses/retry-fitness-batch`,
+      actorId: ACTOR1_ID,
+      text: 'Imported ride',
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [ACTOR1_FOLLOWER_URL]
+    })
+    const file = await database.createFitnessFile({
+      actorId: ACTOR1_ID,
+      statusId: status.id,
+      path: 'fitness/retry-batch.tcx',
+      fileName: 'retry-batch.tcx',
+      fileType: 'tcx',
+      mimeType: 'application/vnd.garmin.tcx+xml',
+      bytes: 1_024,
+      importBatchId: 'retry-fitness-batch'
+    })
+    await database.updateFitnessFileProcessingStatus(file!.id, 'failed')
+
+    const response = await callRetry(status.id, { publish: true })
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote: false })
+      })
+    )
+  })
+
+  const seedImportedFitnessStatus = async (
+    suffix: string,
+    importBatchId: string
+  ) => {
+    const status = await database.createNote({
+      id: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
+      url: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
+      actorId: ACTOR1_ID,
+      text: 'Imported ride',
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [ACTOR1_FOLLOWER_URL]
+    })
+    const file = await database.createFitnessFile({
+      actorId: ACTOR1_ID,
+      statusId: status.id,
+      path: `fitness/retry-${suffix}.tcx`,
+      fileName: `retry-${suffix}.tcx`,
+      fileType: 'tcx',
+      mimeType: 'application/vnd.garmin.tcx+xml',
+      bytes: 1_024,
+      importBatchId
+    })
+    await database.updateFitnessFileProcessingStatus(file!.id, 'failed')
+    return status
+  }
+
+  const expectSendsPost = (publishSendNote: boolean) =>
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote })
+      })
+    )
+
+  it('sends a live Strava ride, whose webhook run would have sent it', async () => {
+    const status = await seedImportedFitnessStatus(
+      'strava-webhook',
+      'strava-activity:9001'
+    )
+
+    const response = await callRetry(status.id, { publish: true })
+    expect(response.status).toBe(200)
+    expectSendsPost(true)
+  })
+
+  it('sends a live Wahoo ride but not one a history import made', async () => {
+    const live = await database.upsertWahooImport({
+      actorId: ACTOR1_ID,
+      providerUserId: 'wahoo-user',
+      workoutId: 'workout-live'
+    })
+    const liveStatus = await seedImportedFitnessStatus(
+      'wahoo-webhook',
+      `wahoo:${live.id}:summary-1:0`
+    )
+    await callRetry(liveStatus.id, { publish: true })
+    expectSendsPost(true)
+
+    vi.clearAllMocks()
+    const history = await database.upsertWahooImport({
+      actorId: ACTOR1_ID,
+      providerUserId: 'wahoo-user',
+      workoutId: 'workout-history',
+      historyImportId: 'history-1'
+    })
+    const historyStatus = await seedImportedFitnessStatus(
+      'wahoo-history',
+      `wahoo:${history.id}:summary-2:0`
+    )
+    await callRetry(historyStatus.id, { publish: true })
+    expectSendsPost(false)
+  })
+
+  it("judges the send by the post's first file, not a file merged in later", async () => {
+    // A Files upload made this post, so it never went out; a live Wahoo ride
+    // of the same activity merged in later and is the one that failed.
+    const uploaded = await seedImportedFitnessStatus(
+      'merged-upload',
+      'retry-fitness-files-upload'
+    )
+    const live = await database.upsertWahooImport({
+      actorId: ACTOR1_ID,
+      providerUserId: 'wahoo-user',
+      workoutId: 'workout-merged'
+    })
+    // Created after the upload's file, as a merge always is.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const merged = await database.createFitnessFile({
+      actorId: ACTOR1_ID,
+      statusId: uploaded.id,
+      path: 'fitness/retry-merged-wahoo.fit',
+      fileName: 'retry-merged-wahoo.fit',
+      fileType: 'fit',
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 2_048,
+      importBatchId: `wahoo:${live.id}:summary-3:0`
+    })
+    await database.updateFitnessFileProcessingStatus(merged!.id, 'failed')
+
+    await callRetry(uploaded.id, { publish: true })
+    expect(getQueue().publish).toHaveBeenCalledTimes(2)
+    expect(getQueue().publish).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote: true })
+      })
+    )
+  })
+
+  it('does not send a post an account import brought in', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'account-import')
+    await database.updateFitnessFileProcessingStatus(file.id, 'failed')
+    const account = (await database.getActorFromEmail({
+      email: seedActor1.email
+    }))!.account!
+    await database.createAccountImport({
+      id: 'retry-fitness-account-import',
+      accountId: account.id,
+      actorId: ACTOR1_ID,
+      options: '{}'
+    })
+    await database.upsertAccountImportItems({
+      importId: 'retry-fitness-account-import',
+      actorId: ACTOR1_ID,
+      items: [{ kind: 'status', sourceId: 'source-status', position: 0 }]
+    })
+    const [item] = await database.getAccountImportItems({
+      importId: 'retry-fitness-account-import',
+      limit: 1
+    })
+    await database.markAccountImportItem({
+      id: item.id,
+      state: 'done',
+      targetId: status.id
+    })
+
+    const response = await callRetry(status.id, { publish: true })
+    expect(response.status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ publishSendNote: false })
+      })
+    )
+  })
+
   it('does not send the post of an account that has moved', async () => {
     const { status, file } = await seedFitnessStatus(database, 'moved-actor')
     await database.updateFitnessFileProcessingStatus(file.id, 'failed')

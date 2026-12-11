@@ -1123,4 +1123,49 @@ describe('account import queries', () => {
       failed: {}
     })
   })
+
+  it('knows which rows an account import made', async () => {
+    await database.createAccountImport({
+      id: 'import-targets',
+      accountId,
+      actorId: 'actor-targets',
+      options: '{}'
+    })
+    await database.upsertAccountImportItems({
+      importId: 'import-targets',
+      actorId: 'actor-targets',
+      items: [
+        { kind: 'status', sourceId: 'made', position: 0 },
+        { kind: 'status', sourceId: 'pending', position: 1 }
+      ]
+    })
+    const [made] = await database.getAccountImportItems({
+      importId: 'import-targets',
+      limit: 1
+    })
+    await database.markAccountImportItem({
+      id: made.id,
+      state: 'done',
+      targetId: 'status-made'
+    })
+
+    const check = (params: {
+      actorId?: string
+      kind?: string
+      targetId: string
+    }) =>
+      database.isAccountImportTarget({
+        actorId: params.actorId ?? 'actor-targets',
+        kind: params.kind ?? 'status',
+        targetId: params.targetId
+      })
+    expect(await check({ targetId: 'status-made' })).toBe(true)
+    expect(await check({ targetId: 'status-other' })).toBe(false)
+    expect(await check({ targetId: 'status-made', kind: 'fitness-file' })).toBe(
+      false
+    )
+    expect(
+      await check({ targetId: 'status-made', actorId: 'actor-other' })
+    ).toBe(false)
+  })
 })
