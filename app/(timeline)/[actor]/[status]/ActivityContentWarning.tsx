@@ -33,6 +33,11 @@ export interface ActivityContentWarnings {
    */
   mapCover: { label: string; detail: string } | null
   showMap: () => void
+  /**
+   * The post's photos are covered for this reader, shown map or not: the
+   * enlarged map then opens on its own, without the photos beside it.
+   */
+  photosCovered: boolean
 }
 
 type OpenState = {
@@ -81,7 +86,8 @@ export const useActivityContentWarnings = (
       ),
     contentHidden,
     mapCover: mediaCover && !current.map ? mediaCover : null,
-    showMap: () => setOpen({ ...current, map: true })
+    showMap: () => setOpen({ ...current, map: true }),
+    photosCovered: mediaCover !== null
   }
 }
 

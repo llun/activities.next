@@ -290,6 +290,8 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
 
   return (
     <TranslationProvider
+      // Another post's translation starts over; what the frame holds (the
+      // replies' paging and expansion) starts over with it, as for a new post.
       key={status.id}
       statusId={status.id}
       language={translationLanguage}

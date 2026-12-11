@@ -406,7 +406,10 @@ export const FitnessStatusDetail: FC<Props> = ({
   useEffect(() => {
     if (isMapCovered || !focusMapOnShowRef.current) return
     focusMapOnShowRef.current = false
-    if (isFocusDropped()) mapRegionRef.current?.focus()
+    if (!isFocusDropped()) return
+    // The map's own control (Open enlarged route map) when it has one.
+    const region = mapRegionRef.current
+    ;(region?.querySelector<HTMLElement>('button, a[href]') ?? region)?.focus()
   }, [isMapCovered])
   const { fitness, fitnessFiles, setFitnessFiles, setSelectedFitnessFileId } =
     files
@@ -995,13 +998,7 @@ export const FitnessStatusDetail: FC<Props> = ({
     />
   ) : (
     // Show map is gone once the map draws, so focus it dropped lands here.
-    <div
-      ref={mapRegionRef}
-      tabIndex={-1}
-      role="group"
-      aria-label="Route map"
-      className="focus:outline-none"
-    >
+    <div ref={mapRegionRef} tabIndex={-1} className="focus:outline-none">
       <ScrubbedMapPanel
         scrubStore={scrubStore}
         mapAttachment={mapAttachment}
@@ -1018,7 +1015,12 @@ export const FitnessStatusDetail: FC<Props> = ({
         coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
         interactive
         onOpenMap={() => {
-          if (mapAttachmentIndex >= 0) {
+          if (mapAttachmentIndex < 0) return
+          // While the post's photos are covered, the enlarged view holds the
+          // map alone: showing the map is not showing the photos.
+          if (contentWarnings.photosCovered && mapAttachment) {
+            onShowAttachment([mapAttachment], 0)
+          } else {
             onShowAttachment(status.attachments, mapAttachmentIndex)
           }
         }}

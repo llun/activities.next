@@ -239,6 +239,29 @@ describe('FitnessStatusDetail content warnings', () => {
     expect(routeMap()).toBeInTheDocument()
   })
 
+  it("closes the author's warning again with the label's card around it", () => {
+    renderDetail({
+      currentActor: notMe,
+      status: withMap({
+        summary: 'Crash, minor injury',
+        blueskyLabels: [{ val: 'misleading', src: 'moderation' }]
+      } as Partial<StatusNote>)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(hiddenMapNote()).not.toBeInTheDocument()
+
+    // Hide the label's card (the first Hide), then open it again.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hide content' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(
+      screen.getByText(/Sensitive content — Crash, minor injury/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Sunset loop')).not.toBeInTheDocument()
+    expect(hiddenMapNote()).toBeInTheDocument()
+  })
+
   it('hides the map behind a label warning on a post with no warning of its own', () => {
     renderDetail({
       currentActor: notMe,
@@ -324,7 +347,33 @@ describe('FitnessStatusDetail covered photos', () => {
     const showMap = screen.getByRole('button', { name: 'Show map' })
     showMap.focus()
     fireEvent.click(showMap)
-    expect(screen.getByRole('group', { name: 'Route map' })).toHaveFocus()
+    expect(routeMap()).toHaveFocus()
+  })
+
+  it('opens the shown map enlarged on its own while the photos stay covered', () => {
+    const onShowAttachment = vi.fn()
+    const status = withMap({ sensitive: true } as Partial<StatusNote>)
+    status.attachments = [
+      {
+        id: 'photo-1',
+        type: 'image',
+        mediaType: 'image/jpeg',
+        url: 'https://remote.example/photo.jpg',
+        name: 'Summit',
+        width: 1200,
+        height: 800
+      },
+      ...status.attachments
+    ] as StatusNote['attachments']
+    renderDetail({ currentActor: notMe, status, onShowAttachment })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show map' }))
+    fireEvent.click(routeMap()!)
+
+    expect(onShowAttachment).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'map-1' })],
+      0
+    )
   })
 
   it('covers the map again once the warning is closed and reopened', () => {
