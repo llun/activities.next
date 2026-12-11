@@ -257,8 +257,10 @@ export const getRetriableFitnessImportBatchIds = async (
           ]),
           eb.or([
             eb('processingStatus', '=', 'failed'),
+            // Still running, or queued but never started, long after its
+            // worker died or its job was lost (see isFitnessProcessingStuck).
             eb.and([
-              eb('processingStatus', '=', 'processing'),
+              eb('processingStatus', 'in', ['processing', 'pending']),
               eb('updatedAt', '<=', stuckBeforeTime)
             ])
           ])

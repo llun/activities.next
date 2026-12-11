@@ -38,7 +38,7 @@ describe('getUnfinishedFileState', () => {
   it('counts pending and running processing as processing', () => {
     expect(
       getUnfinishedFileState(
-        { processingStatus: 'pending', statusId: 'status-1', updatedAt: old },
+        { processingStatus: 'pending', statusId: 'status-1', updatedAt: fresh },
         now
       )
     ).toBe('processing')
@@ -96,6 +96,28 @@ describe('getUnfinishedFileState', () => {
     ).toBe('stuck')
   })
 
+  it('calls processing queued past the threshold stuck', () => {
+    // The job was queued but never started: the queue lost it.
+    expect(
+      getUnfinishedFileState(
+        { processingStatus: 'pending', statusId: 'status-1', updatedAt: old },
+        now
+      )
+    ).toBe('stuck')
+    expect(
+      getUnfinishedFileState(
+        {
+          importStatus: 'completed',
+          importBatchId: 'batch-1',
+          processingStatus: 'pending',
+          statusId: 'status-1',
+          updatedAt: old
+        },
+        now
+      )
+    ).toBe('stuck')
+  })
+
   it('calls failed processing failed', () => {
     expect(
       getUnfinishedFileState(
@@ -130,7 +152,7 @@ describe('getUnfinishedFileState', () => {
     ).toBe('failed')
   })
 
-  it('calls a pending import stuck only once it stalls without a post', () => {
+  it('calls a stalled pending import stuck, with or without a post', () => {
     const importing = {
       importStatus: 'pending' as const,
       importBatchId: 'batch-1',
@@ -142,12 +164,13 @@ describe('getUnfinishedFileState', () => {
     expect(getUnfinishedFileState({ ...importing, updatedAt: old }, now)).toBe(
       'stuck'
     )
+    // Past its post, it is its processing that stalled.
     expect(
       getUnfinishedFileState(
         { ...importing, statusId: 'status-1', updatedAt: old },
         now
       )
-    ).toBe('processing')
+    ).toBe('stuck')
   })
 
   it('shows failed processing under a pending import', () => {

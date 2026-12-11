@@ -50,8 +50,10 @@ export const POST = traceApiRoute(
     // `failed` files are the explicit failure case. A file still marked
     // `processing` long after the job started is stranded too: the worker was
     // killed mid-job (e.g. OOM/deploy) before it could write `completed` or
-    // `failed`, and nothing re-queues it. Treat such stuck files as retriable
-    // while leaving genuinely in-flight jobs (recent `processing`) alone.
+    // `failed`, and nothing re-queues it. So is one still `pending` that long:
+    // its job was lost before it started. Treat such stuck files as retriable
+    // while leaving genuinely in-flight jobs (recent `processing`/`pending`)
+    // alone.
     //
     // A `completed` file carrying a `mapError` is the third case: the activity
     // imported, but its route map could not be rendered or stored. Re-running
@@ -102,13 +104,12 @@ export const POST = traceApiRoute(
         // as in flight, so a second click (a stale tab, an impatient owner)
         // finds nothing retriable instead of queueing a second job that
         // attaches a second map — the queue ids are salted per request, so
-        // nothing else de-duplicates them. `pending` would not do: it is never
-        // detected as stranded, so a dropped queue message would leave the post
-        // spinning with no retry left to offer, while a stuck `processing` file
-        // gets its retry back after the staleness window.
+        // nothing else de-duplicates them. A dropped queue message leaves
+        // either state stranded, and both get their retry back after the
+        // staleness window (see isFitnessProcessingStuck).
         await database.updateFitnessFileProcessingStatus(
           file.id,
-          isRetriableMapFailure(file) ? 'processing' : 'pending'
+          isMapOnlyFailure(file) ? 'processing' : 'pending'
         )
         await getQueue().publish({
           id: getHashFromString(

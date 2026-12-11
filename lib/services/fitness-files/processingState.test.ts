@@ -28,7 +28,29 @@ describe('isFitnessProcessingStuck', () => {
     ).toBe(false)
   })
 
-  it.each(['pending', 'completed', 'failed'] as const)(
+  it('returns true for a pending file whose job never started in time', () => {
+    // Queued, but the queue lost the message: nothing else will run it.
+    expect(
+      isFitnessProcessingStuck(
+        {
+          processingStatus: 'pending',
+          updatedAt: now - STUCK_PROCESSING_THRESHOLD_MS - 1
+        },
+        now
+      )
+    ).toBe(true)
+  })
+
+  it('returns false for a recently queued pending file', () => {
+    expect(
+      isFitnessProcessingStuck(
+        { processingStatus: 'pending', updatedAt: now - 1_000 },
+        now
+      )
+    ).toBe(false)
+  })
+
+  it.each(['completed', 'failed'] as const)(
     'returns false for %s status no matter how old it is',
     (processingStatus) => {
       expect(

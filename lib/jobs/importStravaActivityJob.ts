@@ -722,12 +722,12 @@ export const importStravaActivityJob = createJobHandle(
     //
     // Publishing it after the photos is too late: by now
     // assignFitnessFilesToImportedStatus has already set the primary file to
-    // importStatus 'completed' / processingStatus 'pending', which NO retry
-    // predicate matches (isFitnessProcessingStuck wants 'processing',
-    // isFitnessImportStuck wants an import-'pending' file with no status). A
-    // worker killed during the photo downloads — four HTTP fetches plus
-    // transcodes, against QStash's 30s cap and zero retries — would leave the
-    // ride permanently unprocessed and unreachable by every retry path.
+    // importStatus 'completed' / processingStatus 'pending'. A worker killed
+    // during the photo downloads — four HTTP fetches plus transcodes, against
+    // QStash's 30s cap and zero retries — would leave the ride unprocessed
+    // until isFitnessProcessingStuck counts that `pending` as stuck, a
+    // staleness window later, and its Retry processes it without ever
+    // sending it to followers.
     //
     // The cost is that a photo attached after this point may miss the Create.
     // Under QStash it almost never does: the process job still has to generate

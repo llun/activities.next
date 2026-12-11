@@ -857,6 +857,21 @@ describe('file reads', () => {
       statusId,
       updatedAt: stuckBefore
     })
+    // Queued for processing, and the job never started.
+    await seed('retry-processing-queued', {
+      processingStatus: 'pending',
+      statusId,
+      updatedAt: stuckBefore
+    })
+    await seed('retry-processing-queued-fresh', {
+      processingStatus: 'pending',
+      statusId,
+      updatedAt: fresh
+    })
+    await seed('retry-queued-post-deleted', {
+      processingStatus: 'pending',
+      updatedAt: old
+    })
     // Its post deleted (statusId cleared): a rerun would make it again.
     await seed('retry-processing-post-deleted', { processingStatus: 'failed' })
     await seed('retry-stuck-post-deleted', {
@@ -897,6 +912,7 @@ describe('file reads', () => {
       'retry-import-failed',
       'retry-import-stuck',
       'retry-processing-failed',
+      'retry-processing-queued',
       'retry-processing-stuck'
     ])
   })

@@ -501,7 +501,9 @@ export const POST = traceApiRoute(
     } catch (error) {
       // Only with an inline queue: a matching retry runs here, under the
       // actor's import lock, and another import held it for the whole wait.
-      // The retried files are back as they were, so the retry can be resent.
+      // retryFitnessImportBatch's rollback has put the retried files back (a
+      // stuck one Failed with the lock error, a stuck map retry completed), so
+      // the retry can be resent.
       if (error instanceof ImportLockTimeoutError) {
         return apiResponse({
           req,

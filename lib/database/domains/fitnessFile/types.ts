@@ -269,7 +269,8 @@ export interface FitnessFileDatabase {
   /**
    * Returns the distinct import-batch ids the "retry all failed" action would
    * requeue for the actor: batches with a failed import, a failed map
-   * processing, or a file stranded in `processing` since before `stuckBefore`.
+   * processing, or a file stranded in `processing` or `pending` since before
+   * `stuckBefore`.
    * One lean query (only batch-id strings) instead of paginating every file
    * row — used by the retry-all endpoint and to decide button visibility across
    * ALL of the actor's files (not just the current page).

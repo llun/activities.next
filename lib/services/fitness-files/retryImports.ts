@@ -4,7 +4,9 @@ import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ACTIVITY_JOB_NAME
 } from '@/lib/jobs/names'
+import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
 import {
+  STUCK_PROCESSING_THRESHOLD_MS,
   isFitnessImportStuck,
   isFitnessProcessingStuck
 } from '@/lib/services/fitness-files/processingState'
@@ -13,14 +15,16 @@ import { getStravaActivityIdFromBatchId } from '@/lib/services/strava/activityBa
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export type RetryFitnessVisibility =
   'public' | 'unlisted' | 'private' | 'direct'
 
 /**
  * A fitness file is worth retrying when its import failed, its map processing
- * failed, it was stranded in `processing` long enough that its worker must have
- * died mid-job (see {@link isFitnessProcessingStuck}), or its import itself was
+ * failed, it was stranded in `processing` (or queued in `pending`) long enough
+ * that its worker must have died or its job was lost (see
+ * {@link isFitnessProcessingStuck}), or its import itself was
  * killed before it could mark `failed` — an uncatchable SIGABRT/OOM leaves the
  * file `pending` with no status (see {@link isFitnessImportStuck}). Without the
  * last case the "retry failed" endpoint would find the crash-orphan's batch (via
@@ -93,8 +97,9 @@ interface RetryFitnessImportBatchParams {
  * Strava importer (re-fetching caption and photos); other batches re-run
  * the file importer with the surviving completed files as overlap context.
  *
- * Throws if the queue publish fails (after restoring the pre-retry state) so
- * callers can surface the error.
+ * Throws if the queue publish fails (after putting each file back as failed,
+ * with its own reason or the queue error, or a stuck map-only retry back as
+ * completed) so callers can surface the error.
  */
 export const retryFitnessImportBatch = async ({
   database,
@@ -138,10 +143,15 @@ export const retryFitnessImportBatch = async ({
         importStatus === 'failed' || importStatus === 'pending'
     )
     .map(({ file }) => file.id)
+  // Processing queued but never started is written `pending` again for the
+  // same reason, once its import has finished (an import that is rerun
+  // restarts the clock already).
   const processingResetFileIds = retriableFiles
     .filter(
-      ({ processingStatus }) =>
-        processingStatus === 'failed' || processingStatus === 'processing'
+      ({ importStatus, processingStatus }) =>
+        processingStatus === 'failed' ||
+        processingStatus === 'processing' ||
+        (processingStatus === 'pending' && importStatus === 'completed')
     )
     .map(({ file }) => file.id)
 
@@ -193,19 +203,77 @@ export const retryFitnessImportBatch = async ({
   try {
     await getQueue().publish(retryJob)
   } catch (error) {
+    // Only the columns the reset above wrote are written back. A file that
+    // was stuck goes back as `failed` (a map-only retry as `completed`, below),
+    // with the queue error as its reason, never as the `pending`/`processing`
+    // it was: either write stamps a fresh `updatedAt`, so it would read as
+    // running again and lose its Retry for another staleness window. A file
+    // that had failed gets its own state and reason back.
+    const reason = `Could not queue the retry: ${toImportErrorMessage(error)}`
+    const importReset = new Set(importResetFileIds)
+    const processingReset = new Set(processingResetFileIds)
     await Promise.all(
       retriableFiles.map(async (item) => {
-        await Promise.all([
-          database.updateFitnessFileImportStatus(
-            item.file.id,
-            item.importStatus,
-            item.importError ?? undefined
-          ),
-          database.updateFitnessFileProcessingStatus(
-            item.file.id,
-            item.processingStatus
-          )
-        ])
+        const { id } = item.file
+        try {
+          // Processing first, import last: both write `importError`, and a
+          // reset to `pending` cleared it, so the last write decides the
+          // reason the file is left with.
+          if (processingReset.has(id)) {
+            if (
+              (item.processingStatus === 'processing' ||
+                item.processingStatus === 'pending') &&
+              item.file.mapError &&
+              item.file.isPrimary !== false
+            ) {
+              // A map-only retry parked here (the post's Retry keeps the
+              // activity live while it redraws the map), or left queued by an
+              // earlier batch reset: the activity is
+              // fine, so it goes back to `completed` with its `mapError`,
+              // which keeps its Retry a map retry, as the post's own
+              // rollback does. `failed` would hide a live activity everywhere.
+              await database.updateFitnessFileProcessingStatus(id, 'completed')
+            } else {
+              // Processing that was running (or queued) only for a completed
+              // import is what failed. Otherwise the import carries the
+              // failure, and a failed processing keeps its own reason.
+              await database.updateFitnessFileProcessingStatus(
+                id,
+                'failed',
+                item.processingStatus === 'failed'
+                  ? (item.importError ?? undefined)
+                  : reason
+              )
+            }
+          }
+          if (importReset.has(id)) {
+            if (item.importStatus === 'failed') {
+              await database.updateFitnessFileImportStatus(
+                id,
+                'failed',
+                item.importError ?? undefined
+              )
+            } else if (
+              now - item.file.updatedAt >=
+              STUCK_PROCESSING_THRESHOLD_MS
+            ) {
+              // Stuck, with or without a post: a post does not make an import
+              // that stopped any less stopped.
+              await database.updateFitnessFileImportStatus(id, 'failed', reason)
+            }
+            // An import still running (retried for its failed processing) is
+            // left as the reset wrote it: running, with no reason of its own.
+            // Writing it again would clear the processing reason above.
+          }
+        } catch (rollbackError) {
+          // Contained, so the queue error below is still logged and thrown.
+          logger.error({
+            message: 'Failed to roll back fitness file status',
+            fitnessFileId: id,
+            batchId,
+            err: toLoggableError(rollbackError)
+          })
+        }
       })
     )
 
@@ -214,7 +282,8 @@ export const retryFitnessImportBatch = async ({
       actorId: batchActorId,
       batchId,
       retried: retriableFiles.length,
-      error: error instanceof Error ? error.message : String(error)
+      error: reason,
+      err: toLoggableError(error)
     })
 
     throw error
