@@ -30,6 +30,15 @@ export const FLOATING_TRIGGER_TOP_PX = 64
 // finger's jitter does not flicker it.
 export const FLOATING_TRIGGER_SCROLL_SLOP_PX = 8
 
+const matchesFocusVisible = (element: Element) => {
+  try {
+    return element.matches(':focus-visible')
+  } catch {
+    // An engine without the selector: keep focus rather than guess.
+    return true
+  }
+}
+
 /**
  * Whether the floating button hides: once the page is scrolled down past
  * `FLOATING_TRIGGER_TOP_PX`, until it is scrolled back up by
@@ -48,18 +57,33 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
     const update = (next: boolean) => {
       isHidden = next
       setHidden(next)
+      // Focus keeps it shown (see the trigger). Radix hands focus back to it
+      // when a tap closes the drawer, and a scroll does not move focus, so
+      // that pointer focus is dropped as it hides; a keyboard reader's
+      // (`:focus-visible`) stays, so they keep seeing what they are on.
+      const active = document.activeElement
+      if (
+        next &&
+        active instanceof HTMLElement &&
+        active.hasAttribute('data-floating-nav-trigger') &&
+        !matchesFocusVisible(active)
+      ) {
+        active.blur()
+      }
     }
     const onScroll = () => {
       const y = window.scrollY
-      // iOS bounces past the bottom and settles back; that settle is not the
-      // reader scrolling up, so a position past the end is ignored.
-      const maxY = document.documentElement.scrollHeight - window.innerHeight
-      if (y > maxY) return
+      // The top first: a page no taller than the viewport has nothing past
+      // its end, and must still bring the button back.
       if (y <= FLOATING_TRIGGER_TOP_PX) {
         anchorY = y
         if (isHidden) update(false)
         return
       }
+      // iOS bounces past the bottom and settles back; that settle is not the
+      // reader scrolling up, so a position past the end is ignored.
+      const maxY = document.documentElement.scrollHeight - window.innerHeight
+      if (y > maxY) return
       if (isHidden ? y > anchorY : y < anchorY) {
         anchorY = y
       } else if (Math.abs(y - anchorY) > FLOATING_TRIGGER_SCROLL_SLOP_PX) {

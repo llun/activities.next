@@ -82,6 +82,9 @@ describe('MobileNavigationTrigger', () => {
       cleanup()
       vi.restoreAllMocks()
       Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+      // Back to jsdom's own (prototype) value.
+      delete (document.documentElement as { scrollHeight?: number })
+        .scrollHeight
     })
 
     it('renders with rounded-md, border-input, and control-edge inset shadow', () => {
@@ -143,6 +146,50 @@ describe('MobileNavigationTrigger', () => {
         'focus:pointer-events-auto',
         'focus:opacity-100'
       )
+    })
+
+    it('comes back at the top of a page no taller than the viewport', () => {
+      renderFloating()
+      scrollTo(800)
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      // A tab with little in it: the page now fits the viewport.
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        value: window.innerHeight,
+        configurable: true
+      })
+      scrollTo(0)
+      expect(button()).not.toHaveAttribute('data-scroll-hidden')
+    })
+
+    // `matches` is stubbed for `:focus-visible` only (jsdom cannot tell a tap
+    // from a key), so the element is held rather than queried again.
+    const stubFocusVisible = (element: HTMLElement, visible: boolean) => {
+      const real = element.matches.bind(element)
+      vi.spyOn(element, 'matches').mockImplementation((selector: string) =>
+        selector === ':focus-visible' ? visible : real(selector)
+      )
+    }
+
+    it('drops the focus a tap left on it as it hides', () => {
+      renderFloating()
+      const trigger = button()
+      // Radix hands focus back to the trigger when a tap closes the drawer.
+      trigger.focus()
+      expect(trigger).toHaveFocus()
+      stubFocusVisible(trigger, false)
+      scrollTo(800)
+      expect(trigger).toHaveAttribute('data-scroll-hidden')
+      expect(trigger).not.toHaveFocus()
+    })
+
+    it("keeps a keyboard reader's focus as it hides", () => {
+      renderFloating()
+      const trigger = button()
+      trigger.focus()
+      stubFocusVisible(trigger, true)
+      scrollTo(800)
+      expect(trigger).toHaveAttribute('data-scroll-hidden')
+      expect(trigger).toHaveFocus()
     })
 
     it('ignores the bounce past the bottom of the page', () => {
