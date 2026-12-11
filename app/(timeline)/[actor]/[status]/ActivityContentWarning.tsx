@@ -65,8 +65,20 @@ export const useActivityContentWarnings = (
     summary,
     labelOpen,
     summaryOpen,
-    setLabelOpen: (next) => setOpen({ ...current, label: next }),
-    setSummaryOpen: (next) => setOpen({ ...current, summary: next }),
+    // Closing a warning hides all it held again, as the feed's card remounts
+    // closed: the author's warning inside it, and a map shown past its cover.
+    setLabelOpen: (next) =>
+      setOpen(
+        next
+          ? { ...current, label: true }
+          : { ...current, label: false, summary: false, map: false }
+      ),
+    setSummaryOpen: (next) =>
+      setOpen(
+        next
+          ? { ...current, summary: true }
+          : { ...current, summary: false, map: false }
+      ),
     contentHidden,
     mapCover: mediaCover && !current.map ? mediaCover : null,
     showMap: () => setOpen({ ...current, map: true })

@@ -398,6 +398,16 @@ export const FitnessStatusDetail: FC<Props> = ({
   const files = useStatusFitnessFiles(status, initialFitnessFiles)
   // The post's warnings: the frame shows them, the route map waits on them.
   const contentWarnings = useActivityContentWarnings(status)
+  // After Show map: the button that held focus is gone, so focus goes to the
+  // map it showed rather than falling to the page.
+  const mapRegionRef = useRef<HTMLDivElement>(null)
+  const focusMapOnShowRef = useRef(false)
+  const isMapCovered = contentWarnings.mapCover !== null
+  useEffect(() => {
+    if (isMapCovered || !focusMapOnShowRef.current) return
+    focusMapOnShowRef.current = false
+    if (isFocusDropped()) mapRegionRef.current?.focus()
+  }, [isMapCovered])
   const { fitness, fitnessFiles, setFitnessFiles, setSelectedFitnessFileId } =
     files
   const gear = useFitnessGearAssignment({ isOwner, fitness, setFitnessFiles })
@@ -978,30 +988,42 @@ export const FitnessStatusDetail: FC<Props> = ({
     <HiddenRouteMap
       aspectClassName={MAP_ASPECT_CLASS}
       cover={contentWarnings.contentHidden ? null : contentWarnings.mapCover}
-      onShow={contentWarnings.showMap}
-    />
-  ) : (
-    <ScrubbedMapPanel
-      scrubStore={scrubStore}
-      mapAttachment={mapAttachment}
-      routeSamples={routeSamples}
-      routeSegments={routeSegments}
-      highlightedRange={highlightedRange}
-      aspectClassName={MAP_ASPECT_CLASS}
-      mapProvider={mapProvider}
-      routeDataError={route.error}
-      isRouteDataLoading={route.isLoading}
-      // The Analysis area announces the route-data wait; one load is one
-      // announcement.
-      announceLoading={false}
-      coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
-      interactive
-      onOpenMap={() => {
-        if (mapAttachmentIndex >= 0) {
-          onShowAttachment(status.attachments, mapAttachmentIndex)
-        }
+      onShow={() => {
+        focusMapOnShowRef.current = true
+        contentWarnings.showMap()
       }}
     />
+  ) : (
+    // Show map is gone once the map draws, so focus it dropped lands here.
+    <div
+      ref={mapRegionRef}
+      tabIndex={-1}
+      role="group"
+      aria-label="Route map"
+      className="focus:outline-none"
+    >
+      <ScrubbedMapPanel
+        scrubStore={scrubStore}
+        mapAttachment={mapAttachment}
+        routeSamples={routeSamples}
+        routeSegments={routeSegments}
+        highlightedRange={highlightedRange}
+        aspectClassName={MAP_ASPECT_CLASS}
+        mapProvider={mapProvider}
+        routeDataError={route.error}
+        isRouteDataLoading={route.isLoading}
+        // The Analysis area announces the route-data wait; one load is one
+        // announcement.
+        announceLoading={false}
+        coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
+        interactive
+        onOpenMap={() => {
+          if (mapAttachmentIndex >= 0) {
+            onShowAttachment(status.attachments, mapAttachmentIndex)
+          }
+        }}
+      />
+    </div>
   )
 
   // ---- analysis -----------------------------------------------------------
@@ -1159,7 +1181,7 @@ export const FitnessStatusDetail: FC<Props> = ({
                 <ActivityAnalysisLoadingState
                   series={expectedAnalysisSeries}
                   hasLikelyLaps={likelyHasLaps}
-                  hasMap={shouldRenderMap}
+                  hasMap={shouldRenderMap && !isMapHidden}
                   takeFocus={routeRetried}
                   heldFocusRef={loadingHeldFocusRef}
                 />

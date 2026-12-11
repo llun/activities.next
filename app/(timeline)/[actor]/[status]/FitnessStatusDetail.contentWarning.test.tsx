@@ -314,6 +314,37 @@ describe('FitnessStatusDetail covered photos', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
     expect(screen.getByRole('button', { name: 'Show map' })).toBeInTheDocument()
   })
+
+  it('moves focus to the map that Show map revealed', () => {
+    renderDetail({
+      currentActor: notMe,
+      status: withMap({ sensitive: true } as Partial<StatusNote>)
+    })
+
+    const showMap = screen.getByRole('button', { name: 'Show map' })
+    showMap.focus()
+    fireEvent.click(showMap)
+    expect(screen.getByRole('group', { name: 'Route map' })).toHaveFocus()
+  })
+
+  it('covers the map again once the warning is closed and reopened', () => {
+    renderDetail({
+      currentActor: notMe,
+      status: withMap({
+        sensitive: true,
+        summary: 'Crash, minor injury'
+      } as Partial<StatusNote>)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show map' }))
+    expect(routeMap()).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide content' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(routeMap()).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show map' })).toBeInTheDocument()
+  })
 })
 
 describe('FitnessStatusDetail translation', () => {
