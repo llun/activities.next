@@ -17,6 +17,7 @@ import { FC, useId, useMemo, useState } from 'react'
 
 import { GlModule, RegionMap } from '@/lib/components/fitness/RegionMap'
 import { RegionMapKit } from '@/lib/components/fitness/RegionMapKit'
+import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import {
@@ -249,19 +250,23 @@ const RectComposer: FC<RectComposerProps> = ({
   // Either way a new area starts at the user's location. Keyed on the
   // descriptor's fields (not its object identity) so an inline prop literal
   // doesn't recreate the map on every parent render.
+  // A theme change redraws the map on the matching basemap.
+  const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
   const providerAccessToken =
     mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const glProvider = useMemo(() => {
     if (mapProvider.type === 'apple') return null
-    const options = buildGlProviderOptions(mapProvider, 'outdoors')
+    const options = buildGlProviderOptions(mapProvider, 'outdoors', {
+      dark: isDark
+    })
     return {
       loadModule: () => options.loadModule() as Promise<GlModule>,
       mapOptions: options.mapOptions,
       providerLabel: options.label,
       customAttribution: options.customAttribution
     }
-  }, [providerType, providerAccessToken])
+  }, [providerType, providerAccessToken, isDark])
 
   return (
     <div className="rounded-lg border bg-background p-3">

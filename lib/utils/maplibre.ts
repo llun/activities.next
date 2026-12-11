@@ -36,6 +36,15 @@ export const OPENFREEMAP_STYLE_URL =
 export const OPENFREEMAP_HEATMAP_STYLE_URL =
   'https://tiles.openfreemap.org/styles/positron'
 
+/**
+ * Keyless OpenFreeMap dark style, for every GL map while the page is dark: a
+ * light basemap there is a bright slab in a dark page. Low-contrast like
+ * positron, so the route and heat overlays stay the most prominent thing. Same
+ * `tiles.openfreemap.org` origin, so no extra CSP allowance.
+ */
+export const OPENFREEMAP_DARK_STYLE_URL =
+  'https://tiles.openfreemap.org/styles/dark'
+
 let maplibreModulePromise: Promise<unknown> | null = null
 
 export const loadMaplibreModule = async <T>(): Promise<T> => {

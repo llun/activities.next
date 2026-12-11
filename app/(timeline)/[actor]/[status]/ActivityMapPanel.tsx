@@ -43,6 +43,7 @@ import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContaine
 import { Media } from '@/lib/components/posts/media'
 import { Alert } from '@/lib/components/surface/Alert'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
+import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 import {
@@ -345,6 +346,8 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   // Keyed on the descriptor's fields (not its object identity) so an inline prop
   // literal doesn't tear the map down on every parent render. Apple renders
   // through MapKit JS, not a GL engine, so it has no GL provider descriptor.
+  // A theme change redraws the map on the matching basemap.
+  const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
   const providerAccessToken =
     mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
@@ -352,8 +355,10 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     () =>
       mapProvider.type === 'apple'
         ? null
-        : buildGlProviderOptions(mapProvider, 'outdoors'),
-    [providerType, providerAccessToken]
+        : buildGlProviderOptions(mapProvider, 'outdoors', {
+            dark: isDark
+          }),
+    [providerType, providerAccessToken, isDark]
   )
 
   // Every provider now renders a real, interactive map — the pre-generated
@@ -888,9 +893,12 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             isInteractiveMapDrawn && 'opacity-0'
           )}
         >
+          {/* The stored image is always the light basemap. On a dark page it
+              is dimmed, so the frame does not flash bright before the dark
+              map draws over it. */}
           <Media
             attachment={mapAttachment}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover dark:brightness-[0.55]"
             loading="eager"
             fetchPriority="high"
           />

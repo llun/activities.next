@@ -23,6 +23,7 @@ import {
   HeatmapTileFetcher,
   useHeatmapTiles
 } from '@/lib/components/fitness/useHeatmapTiles'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import {
   HEAT_COUNT_COLOR_STOPS,
@@ -119,6 +120,7 @@ export const RouteHeatmapMapKit: FC<RouteHeatmapMapKitProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const overlaysRef = useRef<MapKitOverlay[]>([])
   // Keyed by tile so a pan adds and removes only what moved. MapKit gives an
@@ -195,6 +197,7 @@ export const RouteHeatmapMapKit: FC<RouteHeatmapMapKitProps> = ({
         try {
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false
           })
           // The heatmap has no reason to rotate, and a rotated viewport's region

@@ -23,6 +23,7 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
+import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
@@ -467,6 +468,8 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
   // Keyed on the descriptor's fields (not its object identity) so an inline prop
   // literal doesn't recreate the map on every parent render. Apple renders
   // through MapKit JS, not a GL engine, so it has no GL provider descriptor.
+  // A theme change redraws the map on the matching basemap.
+  const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
   const providerAccessToken =
     mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
@@ -474,8 +477,10 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
     () =>
       mapProvider.type === 'apple'
         ? null
-        : buildGlProviderOptions(mapProvider, 'outdoors'),
-    [providerType, providerAccessToken]
+        : buildGlProviderOptions(mapProvider, 'outdoors', {
+            dark: isDark
+          }),
+    [providerType, providerAccessToken, isDark]
   )
 
   const markerCoordinates = useMemo<[number, number] | null>(() => {
@@ -654,6 +659,12 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
         }
 
         const initialView = await getInitialMapView()
+        // A theme change rebuilds the map while the location lookup (which can
+        // wait on a permission prompt) is still pending; the older build stops
+        // here instead of leaving a second map in the container.
+        if (cancelled || !mapContainerRef.current) {
+          return
+        }
 
         const map = new mapbox.Map({
           container: mapContainerRef.current,

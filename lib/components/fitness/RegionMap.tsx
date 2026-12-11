@@ -41,6 +41,7 @@ type GlMap = {
   ) => void
   dragPan: { enable: () => void; disable: () => void }
   addControl: (control: unknown) => void
+  setStyle: (style: unknown, options?: { diff?: boolean }) => void
 }
 
 export type GlModule = {
@@ -52,6 +53,26 @@ export type GlModule = {
 }
 
 const BOX_SOURCE_ID = 'region-box'
+
+// The drawn box's source and layers, on load and again after a style swap.
+const addBoxLayers = (map: GlMap, box: Box) => {
+  map.addSource(BOX_SOURCE_ID, {
+    type: 'geojson',
+    data: boxToPolygon(box)
+  })
+  map.addLayer({
+    id: 'region-box-fill',
+    type: 'fill',
+    source: BOX_SOURCE_ID,
+    paint: { 'fill-color': SELECTION_COLOR, 'fill-opacity': 0.15 }
+  })
+  map.addLayer({
+    id: 'region-box-line',
+    type: 'line',
+    source: BOX_SOURCE_ID,
+    paint: { 'line-color': SELECTION_COLOR, 'line-width': 2 }
+  })
+}
 // What the credit's lift (below) is derived from: the hint pill's `bottom-2`
 // inset, the 10px margin the GL attribution control brings of its own, and the
 // 12px the design draws between the credit and the hint. A one-line hint
@@ -129,6 +150,8 @@ export const RegionMap: FC<RegionMapProps> = ({
   const startRef = useRef<LatLng | null>(null)
   const didDrawRef = useRef(false)
   const didSeedRef = useRef(false)
+  // The basemap style the map was built with or last swapped to.
+  const appliedStyleRef = useRef<unknown>(mapOptions.style)
 
   useEffect(() => {
     boxRef.current = box
@@ -213,6 +236,7 @@ export const RegionMap: FC<RegionMapProps> = ({
           ...mapOptionsRef.current
         })
         mapRef.current = map
+        appliedStyleRef.current = mapOptionsRef.current.style
         // `compact` keeps the credit behind the "i" button at every width on
         // both libraries, with the credits their styles declare (OpenFreeMap /
         // OpenMapTiles / OpenStreetMap, or Mapbox's) and the library's own,
@@ -275,21 +299,19 @@ export const RegionMap: FC<RegionMapProps> = ({
           try {
             foldMaplibreCredit()
             map.resize()
-            map.addSource(BOX_SOURCE_ID, {
-              type: 'geojson',
-              data: boxToPolygon(boxRef.current)
-            })
-            map.addLayer({
-              id: 'region-box-fill',
-              type: 'fill',
-              source: BOX_SOURCE_ID,
-              paint: { 'fill-color': SELECTION_COLOR, 'fill-opacity': 0.15 }
-            })
-            map.addLayer({
-              id: 'region-box-line',
-              type: 'line',
-              source: BOX_SOURCE_ID,
-              paint: { 'line-color': SELECTION_COLOR, 'line-width': 2 }
+            addBoxLayers(map, boxRef.current)
+            // A theme change swaps the style (below), which drops the box's
+            // source and layers; every style that loads after this gets them
+            // back once. One standing listener, so quick toggles that load
+            // more than one style neither add the box twice nor miss the
+            // last one.
+            map.on('style.load', () => {
+              if (cancelled || map.getSource(BOX_SOURCE_ID)) return
+              try {
+                addBoxLayers(map, boxRef.current)
+              } catch {
+                onUnavailableRef.current()
+              }
             })
 
             map.on('mousedown', onDown)
@@ -335,6 +357,19 @@ export const RegionMap: FC<RegionMapProps> = ({
       mapRef.current = null
     }
   }, [])
+
+  // A theme change swaps the basemap style in place rather than rebuilding
+  // the map, which would lose the view and re-seed the box from the
+  // reader's location over the one they drew. The swap drops the box's
+  // layers; the `style.load` listener set up on load adds them again.
+  const style = mapOptions.style
+  useEffect(() => {
+    const map = mapRef.current
+    if (!isReady || !map || appliedStyleRef.current === style) return
+    appliedStyleRef.current = style
+    // A full reload, so `style.load` fires; a diff would drop the box quietly.
+    map.setStyle(style, { diff: false })
+  }, [style, isReady])
 
   // Keep the drawn rectangle layer in sync with the box (drawn or typed).
   useEffect(() => {

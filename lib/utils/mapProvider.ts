@@ -1,5 +1,6 @@
 import { loadMapboxModule } from '@/lib/utils/mapbox'
 import {
+  OPENFREEMAP_DARK_STYLE_URL,
   OPENFREEMAP_HEATMAP_STYLE_URL,
   OPENFREEMAP_STYLE_URL,
   loadMaplibreModule
@@ -51,12 +52,15 @@ export interface GlProviderOptions {
  */
 export const buildGlProviderOptions = (
   provider: Exclude<PublicMapProvider, { type: 'apple' }>,
-  variant: GlStyleVariant
+  variant: GlStyleVariant,
+  // The page is dark: every variant draws the provider's dark basemap.
+  { dark = false }: { dark?: boolean } = {}
 ): GlProviderOptions => {
   if (provider.type === 'mapbox') {
     const mapOptions: Record<string, unknown> = {
-      style:
-        variant === 'light'
+      style: dark
+        ? 'mapbox://styles/mapbox/dark-v11'
+        : variant === 'light'
           ? 'mapbox://styles/mapbox/light-v11'
           : 'mapbox://styles/mapbox/outdoors-v12',
       // Mapbox GL consumes the public token as a Map constructor option; a
@@ -81,8 +85,9 @@ export const buildGlProviderOptions = (
     // MapLibre renders a flat mercator map by default; the light "positron"
     // style keeps the route overlay legible, while "bright" is used elsewhere.
     mapOptions: {
-      style:
-        variant === 'light'
+      style: dark
+        ? OPENFREEMAP_DARK_STYLE_URL
+        : variant === 'light'
           ? OPENFREEMAP_HEATMAP_STYLE_URL
           : OPENFREEMAP_STYLE_URL
     },

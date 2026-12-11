@@ -37,6 +37,7 @@ import {
   ROUTE_PENDING_COLOR,
   ROUTE_PENDING_WIDTH_PX
 } from '@/lib/components/fitness/routeLineStyle'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import { haversineMeters } from '@/lib/fitness/cumulativeDistance'
 import { cn } from '@/lib/utils'
@@ -184,6 +185,7 @@ export const PlannedRouteMapKit: FC<PlannedRouteMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const overlaysRef = useRef<MapKitOverlay[]>([])
   const annotationsRef = useRef<MapKitAnnotation[]>([])
@@ -290,6 +292,7 @@ export const PlannedRouteMapKit: FC<PlannedRouteMapProps> = ({
         try {
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false,
             // The component draws its own +/−, as `ActivityRouteMapKit` does.
             showsZoomControl: false

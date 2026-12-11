@@ -117,6 +117,38 @@ describe('ActivityRouteMapKit', () => {
     expect(screen.getByText('Apple Maps')).toHaveClass('bottom-3', 'right-3')
   })
 
+  it('draws the dark basemap on a dark page and follows a theme change', async () => {
+    document.documentElement.classList.add('dark')
+    const double = createMapKitTestDouble()
+    mockLoadMapKitModule.mockImplementation((() =>
+      Promise.resolve(double.mapkit)) as never)
+
+    try {
+      render(
+        <ActivityRouteMapKit
+          routeSegments={routeSegments}
+          routeSamples={routeSamples}
+          onUnavailable={vi.fn()}
+        />
+      )
+
+      await waitFor(() => expect(double.getMap()).not.toBeNull())
+      const map = double.getMap()!
+      expect(map.options.colorScheme).toBe('dark')
+
+      document.documentElement.classList.remove('dark')
+      // The same map, redrawn light: its view and overlays stay.
+      await waitFor(() =>
+        expect((map as unknown as { colorScheme?: string }).colorScheme).toBe(
+          'light'
+        )
+      )
+      expect(double.getMap()).toBe(map)
+    } finally {
+      document.documentElement.classList.remove('dark')
+    }
+  })
+
   it('reports the route drawn once it is framed, so a cover can fade', async () => {
     const double = createMapKitTestDouble()
     mockLoadMapKitModule.mockImplementation((() =>

@@ -44,6 +44,8 @@ const createFakeGl = ({
   const attributionEl = document.createElement('details')
   attributionEl.className = ATTRIBUTION_CLASSES[attribution]
   let mapContainer: HTMLElement | null = null
+  // Like the real map, a style swap drops the box's source.
+  let hasSource = false
   const map = {
     on: vi.fn((event: string, callback: (event?: unknown) => void) => {
       handlers[event] = callback
@@ -52,15 +54,19 @@ const createFakeGl = ({
     resize: vi.fn(),
     addSource: vi.fn(() => {
       if (addSourceThrows) throw new Error('addSource failed')
+      hasSource = true
     }),
     addLayer: vi.fn(),
     // The real control puts its element in the map's container as it is added.
     addControl: vi.fn(() => mapContainer?.appendChild(attributionEl)),
-    getSource: vi.fn(() => source),
+    getSource: vi.fn(() => (hasSource ? source : undefined)),
     getCanvas: vi.fn(() => ({ style: {} as CSSStyleDeclaration })),
     easeTo: vi.fn(),
     fitBounds: vi.fn(),
-    dragPan: { enable: vi.fn(), disable: vi.fn() }
+    dragPan: { enable: vi.fn(), disable: vi.fn() },
+    setStyle: vi.fn(() => {
+      hasSource = false
+    })
   }
   const Map = vi.fn(function MapCtor(options: { container: HTMLElement }) {
     mapContainer = options.container
@@ -110,6 +116,65 @@ describe('RegionMap', () => {
     const { gl } = createFakeGl()
     renderRegionMap(gl)
     expect(screen.getByText(/Loading map/i)).toBeInTheDocument()
+  })
+
+  it('swaps the basemap style in place on a theme change, keeping the box', async () => {
+    const { gl, map, Map, handlers } = createFakeGl()
+    const { rerender, onUnavailable } = renderRegionMap(gl)
+    expect(await screen.findByText('TestMaps')).toBeInTheDocument()
+    expect(map.addSource).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <RegionMap
+        box={DEFAULT_BOX}
+        onChange={vi.fn()}
+        loadModule={() => Promise.resolve(gl)}
+        mapOptions={{ style: 'test-style-dark' }}
+        providerLabel="TestMaps"
+        centerOnUser={false}
+        onUnavailable={onUnavailable}
+      />
+    )
+
+    // The same map, not a new one, so the view and the drawn box stay.
+    expect(map.setStyle).toHaveBeenCalledWith('test-style-dark', {
+      diff: false
+    })
+    expect(Map).toHaveBeenCalledTimes(1)
+    expect(map.remove).not.toHaveBeenCalled()
+    // The new style drops the box's layers: they come back once it loads.
+    act(() => handlers['style.load']?.())
+    expect(map.addSource).toHaveBeenCalledTimes(2)
+    expect(map.addLayer).toHaveBeenCalledTimes(4)
+    expect(onUnavailable).not.toHaveBeenCalled()
+  })
+
+  it('adds the box back once after two quick theme toggles', async () => {
+    const { gl, map, handlers } = createFakeGl()
+    const props = {
+      box: DEFAULT_BOX,
+      onChange: vi.fn(),
+      loadModule: () => Promise.resolve(gl),
+      providerLabel: 'TestMaps',
+      centerOnUser: false,
+      onUnavailable: vi.fn()
+    }
+    const { rerender } = render(
+      <RegionMap {...props} mapOptions={{ style: 'test-style' }} />
+    )
+    expect(await screen.findByText('TestMaps')).toBeInTheDocument()
+
+    rerender(<RegionMap {...props} mapOptions={{ style: 'test-style-dark' }} />)
+    rerender(<RegionMap {...props} mapOptions={{ style: 'test-style' }} />)
+    expect(map.setStyle).toHaveBeenCalledTimes(2)
+
+    // Only the last style finishes loading, or both do: either way the box
+    // is added back exactly once and nothing fails.
+    act(() => handlers['style.load']?.())
+    act(() => handlers['style.load']?.())
+    expect(map.addSource).toHaveBeenCalledTimes(2)
+    expect(map.addLayer).toHaveBeenCalledTimes(4)
+    expect(props.onUnavailable).not.toHaveBeenCalled()
   })
 
   it('renders the provider badge and draw control once the map loads', async () => {

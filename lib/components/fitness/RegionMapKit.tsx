@@ -15,6 +15,7 @@ import {
   mutedStandardMapType,
   pageToCoordinate
 } from '@/lib/components/fitness/mapkitSurface'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import { Button } from '@/lib/components/ui/button'
 import { LatLng } from '@/lib/fitness/regions'
@@ -51,6 +52,7 @@ export const RegionMapKit: FC<RegionMapKitProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const boxOverlayRef = useRef<MapKitOverlay | null>(null)
   const [isReady, setIsReady] = useState(false)
@@ -198,6 +200,7 @@ export const RegionMapKit: FC<RegionMapKitProps> = ({
         try {
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false
           })
           mapkitRef.current = mapkit

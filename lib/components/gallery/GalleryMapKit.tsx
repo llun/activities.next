@@ -13,6 +13,7 @@ import {
   loadMapKitSurface,
   mutedStandardMapType
 } from '@/lib/components/fitness/mapkitSurface'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { createGalleryMarkerElement } from '@/lib/components/gallery/galleryMapMarker'
 import { getPointBounds } from '@/lib/components/gallery/galleryPlaces'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
@@ -77,6 +78,8 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<ClusteringMap | null>(null)
+  // Dark with the page; read when the map is created below.
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const annotationsRef = useRef<MapKitAnnotation[]>([])
   const [isReady, setIsReady] = useState(false)
@@ -109,6 +112,7 @@ export const GalleryMapKit: FC<GalleryMapKitProps> = ({
         try {
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false
           }) as ClusteringMap
           mapRef.current = map

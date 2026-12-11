@@ -14,6 +14,7 @@ import {
   mutedStandardMapType,
   pageToCoordinate
 } from '@/lib/components/fitness/mapkitSurface'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 
 const DEFAULT_MAP_CENTER: { latitude: number; longitude: number } = {
@@ -64,6 +65,7 @@ export const PrivacyZoneMapKit: FC<PrivacyZoneMapKitProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const markerAnnotationRef = useRef<MapKitAnnotation | null>(null)
   const zoneOverlaysRef = useRef<MapKitOverlay[]>([])
@@ -115,6 +117,7 @@ export const PrivacyZoneMapKit: FC<PrivacyZoneMapKitProps> = ({
 
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false,
             region: new mapkit.CoordinateRegion(
               center,

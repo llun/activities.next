@@ -48,6 +48,7 @@ import {
   ROUTE_SELECTION_OPACITY,
   ROUTE_SELECTION_WIDTH_PX
 } from '@/lib/components/fitness/routeLineStyle'
+import { useMapKitColorScheme } from '@/lib/components/fitness/useMapKitColorScheme'
 import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 
 // Mirrors the GL activity route paint (both read `routeLineStyle`): orange for
@@ -244,6 +245,7 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
+  const colorSchemeRef = useMapKitColorScheme(mapRef)
   const mapkitRef = useRef<MapKitSurfaceModule | null>(null)
   const markerRef = useRef<MapKitAnnotation | null>(null)
   const overlaysRef = useRef<MapKitOverlay[]>([])
@@ -321,6 +323,7 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
         try {
           const map = new mapkit.Map(container, {
             mapType: mutedStandardMapType(mapkit),
+            colorScheme: colorSchemeRef.current,
             showsMapTypeControl: false,
             // The component draws its own +/− (see `zoomBy`). MapKit's native
             // zoom control would be a second pair, partly under the "Apple
