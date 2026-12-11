@@ -45,12 +45,12 @@ const isOffScaleRadius = (token: string) => {
 }
 
 // A stylesheet radius is 0, a full round, `inherit`, a radius token (or an
-// alias such as `--radius-sm`), or a ring drawn
+// alias such as `--radius-sm`, with a fallback of 2px at most), or a ring drawn
 // outside an element: its token plus the ring's offset, so the corners stay
 // concentric (`calc(var(--cell-radius) + 3px)` for a ring at `inset: -3px`).
 const CSS_RADIUS = /border(?:-[a-z]+)*-radius:\s*([^;}]+)[;}]/g
 const TOKEN =
-  'var\\(--(?:radius(?:-[a-z0-9]+)?|cell-radius)(?:,\\s*[\\d.]+px)?\\)'
+  'var\\(--(?:radius(?:-[a-z0-9]+)?|cell-radius)(?:,\\s*(?:0|[01](?:\\.\\d+)?px|2px))?\\)'
 const ALLOWED_CSS_RADIUS = new RegExp(
   `^(?:0|0px|9999px|inherit|${TOKEN}|calc\\(${TOKEN} \\+ \\d+px\\))(?: !important)?$`
 )
