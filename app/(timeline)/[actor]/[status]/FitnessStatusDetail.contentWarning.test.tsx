@@ -179,6 +179,29 @@ describe('FitnessStatusDetail content warnings', () => {
     expect(hiddenMapNote()).toBeInTheDocument()
   })
 
+  it('closes the warning again for another post on the same page', () => {
+    const { rerenderDetail } = renderDetail({
+      currentActor: notMe,
+      status: withMap({ summary: 'Crash, minor injury' })
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(screen.getByText('Sunset loop')).toBeInTheDocument()
+
+    rerenderDetail({
+      currentActor: notMe,
+      status: withMap({
+        id: 'https://remote.example/users/rider/statuses/ride-2',
+        summary: 'Another fall',
+        text: 'Second loop'
+      } as Partial<StatusNote>)
+    })
+    expect(
+      screen.getByText(/Sensitive content — Another fall/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Second loop')).not.toBeInTheDocument()
+    expect(hiddenMapNote()).toBeInTheDocument()
+  })
+
   it('shows everything at once for a post with no warning', () => {
     renderDetail({ currentActor: notMe, status: withMap() })
 
@@ -251,6 +274,48 @@ describe('FitnessStatusDetail content warnings', () => {
   })
 })
 
+describe('FitnessStatusDetail covered photos', () => {
+  beforeEach(() => {
+    resetFitnessStatusDetailMocks()
+    vi.mocked(getTranslationCapability).mockResolvedValue({
+      enabled: false
+    } as never)
+    vi.mocked(getTranslationLanguages).mockResolvedValue({} as never)
+  })
+
+  it('covers the map of a sensitive post until the reader shows it', () => {
+    renderDetail({
+      currentActor: notMe,
+      status: withMap({ sensitive: true } as Partial<StatusNote>)
+    })
+
+    // No warning: the caption shows, and the map waits behind its own cover.
+    expect(screen.getByText('Sunset loop')).toBeInTheDocument()
+    expect(routeMap()).not.toBeInTheDocument()
+    expect(screen.getByText('Sensitive media')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show map' }))
+    expect(routeMap()).toBeInTheDocument()
+  })
+
+  it('names the warning, not the cover, while a warning is closed', () => {
+    renderDetail({
+      currentActor: notMe,
+      status: withMap({
+        sensitive: true,
+        summary: 'Crash, minor injury'
+      } as Partial<StatusNote>)
+    })
+
+    expect(hiddenMapNote()).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show map' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }))
+    expect(screen.getByRole('button', { name: 'Show map' })).toBeInTheDocument()
+  })
+})
+
 describe('FitnessStatusDetail translation', () => {
   beforeEach(() => {
     resetFitnessStatusDetailMocks()
@@ -287,6 +352,21 @@ describe('FitnessStatusDetail translation', () => {
     expect(
       screen.queryByRole('button', { name: /Translate from Spanish/ })
     ).not.toBeInTheDocument()
+  })
+
+  it('gives the author "Translate…" in the post menu instead', async () => {
+    vi.mocked(getTranslationLanguages).mockResolvedValue({
+      en: ['es']
+    } as never)
+    renderDetail({
+      currentActor: actor,
+      status: buildStatus({ language: 'en', text: 'Sunset loop' })
+    })
+
+    const menu = screen.getByTestId('post-menu')
+    expect(
+      await within(menu).findByRole('menuitem', { name: 'Translate…' })
+    ).toBeInTheDocument()
   })
 
   it('offers no Translate to a signed-out reader', async () => {

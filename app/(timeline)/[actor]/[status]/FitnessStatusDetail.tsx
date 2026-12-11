@@ -972,8 +972,14 @@ export const FitnessStatusDetail: FC<Props> = ({
     (routeSegments?.length ?? 0) > 0 || (routeSamples?.length ?? 0) >= 2
   const shouldRenderMap =
     Boolean(mapAttachment) || Boolean(fitness?.hasMapData) || hasRouteGeometry
-  const map = !shouldRenderMap ? null : contentWarnings.contentHidden ? (
-    <HiddenRouteMap aspectClassName={MAP_ASPECT_CLASS} />
+  const isMapHidden =
+    contentWarnings.contentHidden || contentWarnings.mapCover !== null
+  const map = !shouldRenderMap ? null : isMapHidden ? (
+    <HiddenRouteMap
+      aspectClassName={MAP_ASPECT_CLASS}
+      cover={contentWarnings.contentHidden ? null : contentWarnings.mapCover}
+      onShow={contentWarnings.showMap}
+    />
   ) : (
     <ScrubbedMapPanel
       scrubStore={scrubStore}
@@ -1031,8 +1037,8 @@ export const FitnessStatusDetail: FC<Props> = ({
   const analysisMeta = `${graphCount} ${graphCount === 1 ? 'graph' : 'graphs'} from the ${fileLabel ? `${fileLabel} ` : ''}file`
   const graphHint =
     graphDisplayMode === 'combined'
-      ? `Pick the graphs to overlay in one chart.${map ? ' Hover it to follow that time point on the map.' : ''}`
-      : `Pick the graphs to show.${map ? ' Hover any graph to follow that time point on the map.' : ''}`
+      ? `Pick the graphs to overlay in one chart.${map && !isMapHidden ? ' Hover it to follow that time point on the map.' : ''}`
+      : `Pick the graphs to show.${map && !isMapHidden ? ' Hover any graph to follow that time point on the map.' : ''}`
 
   const overviewMeta =
     distanceMeters > 0 && durationSeconds > 0

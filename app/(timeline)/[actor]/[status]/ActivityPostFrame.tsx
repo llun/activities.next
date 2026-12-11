@@ -86,6 +86,9 @@ export const POST_MEDIA_BLEED = '1rem'
 
 const CAPTION_CLASS =
   'mt-3 text-sm leading-relaxed break-words markdown-content'
+// Inside a warning's card the caption sits as a post's does in the feed.
+const CAPTION_IN_WARNING_CLASS =
+  'mt-1 text-sm leading-relaxed break-words markdown-content'
 
 export interface ActivityTile {
   key: string
@@ -271,6 +274,10 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
       : undefined
 
   const hasReactions = reactionState.reactions.length > 0
+  const captionClass =
+    contentWarnings.label || contentWarnings.summary
+      ? CAPTION_IN_WARNING_CLASS
+      : CAPTION_CLASS
   // The same rule as a post: signed-in readers get the inline Translate under
   // the caption, the author gets "Translate…" in the post menu.
   const { isTranslatable, translationLanguage, inlineTranslation } =
@@ -498,9 +505,9 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
                 statusId={status.id}
                 language={translationLanguage}
                 inline={inlineTranslation}
-                contentClassName={CAPTION_CLASS}
+                contentClassName={captionClass}
               >
-                <div className={CAPTION_CLASS}>{caption}</div>
+                <div className={captionClass}>{caption}</div>
               </TranslateContent>
 
               <Attachments

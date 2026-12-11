@@ -1,10 +1,11 @@
 'use client'
 
-import { MapPinOff } from 'lucide-react'
+import { EyeOff, MapPinOff } from 'lucide-react'
 import { FC, ReactNode, useState } from 'react'
 
 import { ContentWarning } from '@/lib/components/posts/content-warning'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
+import { Button } from '@/lib/components/ui/button'
 import type { StatusNote } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 
@@ -24,27 +25,41 @@ export interface ActivityContentWarnings {
   setSummaryOpen: (open: boolean) => void
   /** Some warning is still closed: the route map waits too. */
   contentHidden: boolean
+  /**
+   * Why the route map waits behind a cover of its own once the warnings are
+   * open: the post's photos are covered (a sensitive post, a media label, or
+   * the reader's Media display), and in the feed the route image is one of
+   * them. Null once the reader shows it.
+   */
+  mapCover: { label: string; detail: string } | null
+  showMap: () => void
 }
 
-type OpenState = { statusId: string; label: boolean; summary: boolean }
+type OpenState = {
+  statusId: string
+  label: boolean
+  summary: boolean
+  map: boolean
+}
 
 export const useActivityContentWarnings = (
   status: StatusNote
 ): ActivityContentWarnings => {
-  const { warning: label } = usePostModeration(status)
+  const { warning: label, mediaCover } = usePostModeration(status)
   const summary = status.summary?.trim() || null
-  const [open, setOpen] = useState<OpenState>({
+  const closed: OpenState = {
     statusId: status.id,
     label: false,
-    summary: false
-  })
+    summary: false,
+    map: false
+  }
+  const [open, setOpen] = useState<OpenState>(closed)
   // Another post on the same mounted page starts closed again.
-  const current =
-    open.statusId === status.id
-      ? open
-      : { statusId: status.id, label: false, summary: false }
+  const current = open.statusId === status.id ? open : closed
   const labelOpen = Boolean(label) && current.label
   const summaryOpen = Boolean(summary) && current.summary
+  const contentHidden =
+    (Boolean(label) && !labelOpen) || (summary !== null && !summaryOpen)
   return {
     label,
     summary,
@@ -52,8 +67,9 @@ export const useActivityContentWarnings = (
     summaryOpen,
     setLabelOpen: (next) => setOpen({ ...current, label: next }),
     setSummaryOpen: (next) => setOpen({ ...current, summary: next }),
-    contentHidden:
-      (Boolean(label) && !labelOpen) || (summary !== null && !summaryOpen)
+    contentHidden,
+    mapCover: mediaCover && !current.map ? mediaCover : null,
+    showMap: () => setOpen({ ...current, map: true })
   }
 }
 
@@ -65,7 +81,8 @@ export const ActivityContentWarning: FC<{
 }> = ({ warnings, tags, children }) => {
   const content = warnings.summary ? (
     <ContentWarning
-      className="mt-3"
+      // Inside a label's card it sits as the feed nests it.
+      className={warnings.label ? 'mt-2' : 'mt-3'}
       summary={warnings.summary}
       tags={tags}
       open={warnings.summaryOpen}
@@ -92,12 +109,15 @@ export const ActivityContentWarning: FC<{
 }
 
 /**
- * Where the route map goes while the post's content is behind a warning: a
- * route can show where someone lives or where they were hurt.
+ * Where the route map goes while the post's content is behind a warning (a
+ * route can show where someone lives or where they were hurt), or while its
+ * photos are covered, with its own Show map then.
  */
-export const HiddenRouteMap: FC<{ aspectClassName: string }> = ({
-  aspectClassName
-}) => (
+export const HiddenRouteMap: FC<{
+  aspectClassName: string
+  cover?: { label: string; detail: string } | null
+  onShow?: () => void
+}> = ({ aspectClassName, cover, onShow }) => (
   <div
     data-testid="hidden-route-map"
     className={cn(
@@ -105,8 +125,23 @@ export const HiddenRouteMap: FC<{ aspectClassName: string }> = ({
       aspectClassName
     )}
   >
-    <MapPinOff className="size-5" aria-hidden="true" />
-    <p>The route map is hidden with the post&apos;s content.</p>
-    <p className="font-medium text-foreground">Show content above to see it.</p>
+    {cover ? (
+      <>
+        <EyeOff className="size-5" aria-hidden="true" />
+        <p className="font-medium text-foreground">{cover.label}</p>
+        <p>{cover.detail}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onShow}>
+          Show map
+        </Button>
+      </>
+    ) : (
+      <>
+        <MapPinOff className="size-5" aria-hidden="true" />
+        <p>The route map is hidden with the post&apos;s content.</p>
+        <p className="font-medium text-foreground">
+          Show content above to see it.
+        </p>
+      </>
+    )}
   </div>
 )
