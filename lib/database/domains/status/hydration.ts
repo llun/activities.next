@@ -1248,10 +1248,11 @@ export const hydrateStatusRow = async (
             bytes: Number(fitnessFile.bytes),
             url: `/api/v1/fitness-files/${fitnessFile.id}`,
             processingStatus: fitnessFile.processingStatus ?? 'pending',
-            // True when the file has sat in `processing` long enough that the
-            // worker must have died mid-job. Lets clients offer a retry
-            // instead of an endless spinner. Computed server-side so the
-            // client never does time math (avoids hydration drift).
+            // True when the file has sat in `processing` or `pending` long
+            // enough that its worker died or its job was lost. Lets clients
+            // offer a retry instead of an endless spinner. Computed
+            // server-side so the client never does time math (avoids
+            // hydration drift).
             processingStuck: isFitnessProcessingStuck(
               {
                 processingStatus:

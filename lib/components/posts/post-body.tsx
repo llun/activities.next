@@ -141,7 +141,8 @@ export const PostBody: FC<PostBodyProps> = ({
   const fitnessFile =
     actualStatus.type === StatusType.enum.Note ? actualStatus.fitness : null
   const fitnessProcessingStatus = fitnessFile?.processingStatus ?? 'completed'
-  // A file left in `processing` long after its worker died (server computes
+  // A file left in `processing` or `pending` long after its worker died or its
+  // job was lost (server computes
   // `processingStuck`) is surfaced as a retry instead of an endless spinner.
   const isFitnessStuck = Boolean(fitnessFile?.processingStuck)
   const isFitnessProcessing =

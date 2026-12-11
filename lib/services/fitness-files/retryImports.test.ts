@@ -685,7 +685,7 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
 
   // Both status writes set `importError`, and a reset to `pending` clears it,
   // so only the stored row shows which reason a file is left with.
-  it('leaves each file failed with its own reason or the queue error', async () => {
+  it('puts each file back failed with its reason, or a map retry completed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2030-03-01T00:00:00.000Z'))
     const create = async (name: string) =>
@@ -749,6 +749,37 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
     const queued = await create('queued')
     await database.updateFitnessFileImportStatus(queued.id, 'completed')
     await database.updateFitnessFileStatus(queued.id, await post('queued'))
+    // A map-only retry parked here (its activity is live), whose worker died.
+    const mapRetry = await create('map-retry')
+    await database.updateFitnessFileImportStatus(mapRetry.id, 'completed')
+    await database.updateFitnessFileStatus(mapRetry.id, await post('map-retry'))
+    await database.updateFitnessFileActivityData(mapRetry.id, {
+      mapError: 'Could not render the route map'
+    })
+    await database.updateFitnessFileProcessingStatus(mapRetry.id, 'processing')
+    // An earlier batch reset left this one queued, and its message was lost.
+    const mapQueued = await create('map-queued')
+    await database.updateFitnessFileImportStatus(mapQueued.id, 'completed')
+    await database.updateFitnessFileStatus(
+      mapQueued.id,
+      await post('map-queued')
+    )
+    await database.updateFitnessFileActivityData(mapQueued.id, {
+      mapError: 'Could not render the route map'
+    })
+    // A second recording of a post owns no map, so a map error left on it
+    // does not make it a map retry.
+    const secondary = await create('secondary')
+    await database.updateFitnessFileImportStatus(secondary.id, 'completed')
+    await database.updateFitnessFileStatus(
+      secondary.id,
+      await post('secondary')
+    )
+    await database.updateFitnessFilePrimary(secondary.id, false)
+    await database.updateFitnessFileActivityData(secondary.id, {
+      mapError: 'Could not render the route map'
+    })
+    await database.updateFitnessFileProcessingStatus(secondary.id, 'processing')
 
     vi.setSystemTime(
       new Date(Date.now() + STUCK_PROCESSING_THRESHOLD_MS + 60_000)
@@ -757,9 +788,17 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
       new Error('queue down')
     )
     const files = await Promise.all(
-      [failed, orphan, both, joining, processingFailed, queued].map(
-        async ({ id }) => (await database.getFitnessFile({ id }))!
-      )
+      [
+        failed,
+        orphan,
+        both,
+        joining,
+        processingFailed,
+        queued,
+        mapRetry,
+        mapQueued,
+        secondary
+      ].map(async ({ id }) => (await database.getFitnessFile({ id }))!)
     )
 
     await expect(
@@ -794,5 +833,20 @@ describe('retryFitnessImportBatch when the queue is down, on a real database', (
       'No track points'
     ])
     expect(await read(queued.id)).toEqual(['completed', 'failed', reason])
+    // Back to a live activity whose map still needs its own Retry.
+    expect(await read(mapRetry.id)).toEqual([
+      'completed',
+      'completed',
+      undefined
+    ])
+    expect((await database.getFitnessFile({ id: mapRetry.id }))!.mapError).toBe(
+      'Could not render the route map'
+    )
+    expect(await read(mapQueued.id)).toEqual([
+      'completed',
+      'completed',
+      undefined
+    ])
+    expect(await read(secondary.id)).toEqual(['completed', 'failed', reason])
   })
 })

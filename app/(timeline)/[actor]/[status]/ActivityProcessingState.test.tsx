@@ -237,10 +237,8 @@ describe('ActivityProcessingState', () => {
       fireEvent.click(retryButton)
     })
 
-    // The post's own Retry: it sends the post once the rerun finishes.
     expect(retryFitnessProcessing).toHaveBeenCalledWith(
-      'https://activities.local/users/llun/statuses/ride-1',
-      { publish: true }
+      'https://activities.local/users/llun/statuses/ride-1'
     )
     expect(
       screen.getByText('Processing your activity file')

@@ -1376,25 +1376,11 @@ export const getDefaultQuotePolicy = async (): Promise<QuoteApprovalPolicy> => {
 }
 
 export const retryFitnessProcessing = async (
-  statusId: string,
-  /**
-   * Send the post to followers when the rerun finishes. Only the post's own
-   * Retry asks: Retry on Files or the overview reaches bulk imports, which
-   * stay unsent.
-   */
-  { publish = false }: { publish?: boolean } = {}
+  statusId: string
 ): Promise<{ statusId: string; retried: number }> => {
   const response = await fetch(
     `/api/v1/statuses/${toIdPathSegment(statusId)}/retry-fitness`,
-    {
-      method: 'POST',
-      ...(publish
-        ? {
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ publish: true })
-          }
-        : {})
-    }
+    { method: 'POST' }
   )
 
   if (!response.ok) {

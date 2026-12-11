@@ -99,7 +99,7 @@ export const useFitnessRetry = (
     setError(null)
     moveFocus.current = true
     try {
-      await retryFitnessProcessing(statusId, { publish: true })
+      await retryFitnessProcessing(statusId)
       setRetryQueued(true)
       setIsRetrying(false)
     } catch {

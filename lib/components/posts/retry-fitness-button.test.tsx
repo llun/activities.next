@@ -116,10 +116,7 @@ describe('RetryFitnessButton', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     })
 
-    // The post's own Retry sends the post once the rerun finishes.
-    expect(retryFitnessProcessing).toHaveBeenCalledWith(statusId, {
-      publish: true
-    })
+    expect(retryFitnessProcessing).toHaveBeenCalledWith(statusId)
     expect(screen.getByTestId('fitness-progress')).toHaveAttribute(
       'data-initial-status',
       'pending'

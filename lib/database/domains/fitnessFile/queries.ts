@@ -459,23 +459,6 @@ export const getFitnessFilesByStatus = async (
   return rows.map(toFitnessFile)
 }
 
-// The file the post was made with: the earliest saved, deleted ones included,
-// since removing a recording later does not change which run made the post.
-export const getFirstFitnessFileOfStatus = async (
-  db: Db,
-  { statusId }: GetFitnessFileByStatusParams
-): Promise<FitnessFile | null> => {
-  const row = await db
-    .selectFrom('fitness_files')
-    .selectAll()
-    .where('statusId', '=', statusId)
-    .orderBy('createdAt', 'asc')
-    .orderBy('id', 'asc')
-    .limit(1)
-    .executeTakeFirst()
-  return row ? toFitnessFile(row) : null
-}
-
 export const getFitnessFilesByBatchId = async (
   db: Db,
   { batchId }: GetFitnessFilesByBatchIdParams
@@ -509,7 +492,6 @@ export const fitnessFileQueries = {
   getFitnessFileByStatus,
   getFitnessFilesByBatchId,
   getFitnessFilesByStatus,
-  getFirstFitnessFileOfStatus,
   getFitnessStorageUsageForAccount,
   ...fitnessFileWrites,
   ...fitnessFileOverviewQueries

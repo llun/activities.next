@@ -455,23 +455,6 @@ export const getAccountImportItemReferences = async (
   return result
 }
 
-// Whether an account import made this row (a status, a fitness file, ...).
-// Items stay until the actor is deleted, so this holds after the import ends.
-// The actor/kind prefix of the unique source-key index narrows the scan.
-export const isAccountImportTarget = async (
-  db: Db,
-  params: { actorId: string; kind: string; targetId: string }
-): Promise<boolean> => {
-  const row = await db
-    .selectFrom('account_import_items')
-    .select('id')
-    .where('actorId', '=', params.actorId)
-    .where('kind', '=', params.kind)
-    .where('targetId', '=', params.targetId)
-    .executeTakeFirst()
-  return Boolean(row)
-}
-
 // One grouped scan over the item catalog, filtered on the (importId, state,
 // position) index. Done items count by kind whatever reason a reclaimed row
 // still carries; skipped and failed items count by reason code, with
@@ -591,7 +574,6 @@ export const accountImportQueries = {
   upsertAccountImportItems,
   getAccountImportItems,
   getAccountImportItemReferences,
-  isAccountImportTarget,
   countAccountImportItemsByOutcome,
   markAccountImportItem,
   resetRetryableAccountImportItems,
