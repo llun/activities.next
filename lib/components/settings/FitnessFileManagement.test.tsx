@@ -2,12 +2,47 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import { DUPLICATE_RECORDING_IMPORT_ERROR } from '@/lib/jobs/fitnessImportOverlap'
+import {
+  getUnfinishedFileState,
+  getUnfinishedRetryTarget
+} from '@/lib/services/fitness-files/unfinishedState'
 import { createDeferred } from '@/lib/testing/deferred'
 
-import { FitnessFileManagement } from './FitnessFileManagement'
+import {
+  type FitnessFileItem,
+  FitnessFileManagement,
+  type UnfinishedFitnessFileItem
+} from './FitnessFileManagement'
+
+/** A file as the Files page hands it to "Not processed". */
+const asUnfinished = (
+  file: FitnessFileItem & {
+    processingStatus?: 'pending' | 'processing' | 'completed' | 'failed'
+    updatedAt?: number
+  }
+): UnfinishedFitnessFileItem => {
+  const since = file.updatedAt ?? file.createdAt
+  const state = getUnfinishedFileState(
+    { ...file, updatedAt: since },
+    Date.now()
+  )
+  if (!state) throw new Error(`${file.id} is finished`)
+  return {
+    ...file,
+    state,
+    retry: getUnfinishedRetryTarget(file, state),
+    since
+  }
+}
 
 vi.mock('next/navigation', () => ({
   useRouter: vi.fn(() => ({
@@ -146,7 +181,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
@@ -156,7 +192,7 @@ describe('FitnessFileManagement', () => {
       expect(screen.getByText('Import failed')).toBeInTheDocument()
       expect(screen.getByText(/collection_members/)).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: /Retry import/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(
@@ -197,14 +233,15 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /Retry import/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
       await waitFor(() => {
         expect(screen.getByText('Retry rejected')).toBeInTheDocument()
@@ -247,7 +284,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={2048}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={2}
@@ -255,7 +293,7 @@ describe('FitnessFileManagement', () => {
       )
 
       const retryButtons = screen.getAllByRole('button', {
-        name: 'Retry import'
+        name: 'Retry'
       })
       expect(retryButtons).toHaveLength(2)
 
@@ -265,9 +303,7 @@ describe('FitnessFileManagement', () => {
         expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled()
       })
       // The other batch's button is disabled too, so it cannot be dead-clicked.
-      expect(
-        screen.getByRole('button', { name: 'Retry import' })
-      ).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
 
       deferred.resolve({
         ok: true,
@@ -303,19 +339,20 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={[failedFile]}
+          fitnessFiles={[]}
+          unfinishedFiles={[asUnfinished(failedFile)]}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Retry import' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
       await waitFor(() => {
         expect(screen.getByText(/Retry queued/i)).toBeInTheDocument()
       })
       expect(
-        screen.queryByRole('button', { name: 'Retry import' })
+        screen.queryByRole('button', { name: 'Retry' })
       ).not.toBeInTheDocument()
 
       // A refresh delivers the same file still failed (the retry did not clear
@@ -324,7 +361,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={[{ ...failedFile }]}
+          fitnessFiles={[]}
+          unfinishedFiles={[asUnfinished({ ...failedFile })]}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
@@ -333,7 +371,7 @@ describe('FitnessFileManagement', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole('button', { name: 'Retry import' })
+          screen.getByRole('button', { name: 'Retry' })
         ).toBeInTheDocument()
       })
       expect(screen.queryByText(/Retry queued/i)).not.toBeInTheDocument()
@@ -360,7 +398,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
@@ -371,7 +410,7 @@ describe('FitnessFileManagement', () => {
         screen.getByText(DUPLICATE_RECORDING_IMPORT_ERROR)
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: /Retry import/i })
+        screen.queryByRole('button', { name: 'Retry' })
       ).not.toBeInTheDocument()
     })
 
@@ -395,7 +434,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
@@ -404,7 +444,7 @@ describe('FitnessFileManagement', () => {
 
       expect(screen.getByText('Import failed')).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: /Retry import/i })
+        screen.queryByRole('button', { name: 'Retry' })
       ).not.toBeInTheDocument()
     })
 
@@ -462,7 +502,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={[
+          fitnessFiles={[]}
+          unfinishedFiles={[
             {
               id: 'fitness-both',
               actorId: 'https://example.com/users/alice',
@@ -476,7 +517,7 @@ describe('FitnessFileManagement', () => {
               importError: 'Invalid TCX file structure',
               mapError: 'tile server down'
             }
-          ]}
+          ].map(asUnfinished)}
           currentPage={1}
           itemsPerPage={25}
           totalItems={1}
@@ -514,7 +555,8 @@ describe('FitnessFileManagement', () => {
         <FitnessFileManagement
           used={1024}
           limit={10485760}
-          fitnessFiles={files}
+          fitnessFiles={[]}
+          unfinishedFiles={files.map(asUnfinished)}
           hasRetriableImport={true}
           currentPage={1}
           itemsPerPage={25}
@@ -730,6 +772,196 @@ describe('FitnessFileManagement', () => {
       expect(bar.nextElementSibling).toHaveTextContent(
         '50.0% of your quota used'
       )
+    })
+  })
+
+  describe('not processed', () => {
+    const file = (
+      id: string,
+      extra: Partial<Parameters<typeof asUnfinished>[0]> = {}
+    ) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      fileName: `${id}.fit`,
+      fileType: 'fit' as const,
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 1024,
+      createdAt: Date.now(),
+      url: `/api/v1/fitness-files/${id}`,
+      ...extra
+    })
+
+    it('lists unfinished files above Storage, and only finished ones under Files', () => {
+      render(
+        <FitnessFileManagement
+          used={3072}
+          limit={10485760}
+          fitnessFiles={[file('done')]}
+          unfinishedFiles={[
+            asUnfinished(
+              file('broken', { processingStatus: 'failed', statusId: 's1' })
+            ),
+            asUnfinished(file('reading', { processingStatus: 'processing' }))
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={1}
+        />
+      )
+
+      const headings = screen
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent)
+      expect(headings.indexOf('Not processed')).toBeLessThan(
+        headings.indexOf('Storage')
+      )
+      expect(screen.getByText('2 files')).toBeInTheDocument()
+      expect(screen.getByText('1 file')).toBeInTheDocument()
+      expect(
+        screen
+          .getByText('Fitness files', { selector: 'dt' })
+          .parentElement?.querySelector('dd')?.textContent
+      ).toBe('3')
+
+      expect(screen.getByText('Processing failed')).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Couldn’t process this activity file. Your original file is safe.'
+        )
+      ).toBeInTheDocument()
+      expect(screen.getByText('Processing')).toBeInTheDocument()
+      expect(screen.getByText(/^Processing since/)).toHaveTextContent(
+        'It usually takes under a minute.'
+      )
+      // Only the failed file offers a Retry; the running one waits.
+      expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+    })
+
+    it("retries failed processing through the file's post", async () => {
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({ statusId: 's1', retried: 1 })
+      } as Response)
+
+      render(
+        <FitnessFileManagement
+          used={1024}
+          limit={10485760}
+          fitnessFiles={[]}
+          unfinishedFiles={[
+            asUnfinished(
+              file('broken', {
+                processingStatus: 'failed',
+                statusId: 'https://example.com/users/alice/statuses/s1'
+              })
+            )
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={0}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          expect.stringMatching(/\/api\/v1\/statuses\/.+\/retry-fitness$/),
+          expect.objectContaining({ method: 'POST' })
+        )
+      })
+      await waitFor(() => {
+        expect(screen.getByText(/Retry queued/i)).toBeInTheDocument()
+      })
+    })
+
+    it('names processing that stopped, and offers a Retry for it', () => {
+      render(
+        <FitnessFileManagement
+          used={1024}
+          limit={10485760}
+          fitnessFiles={[]}
+          unfinishedFiles={[
+            asUnfinished(
+              file('stalled', {
+                processingStatus: 'processing',
+                statusId: 's1',
+                updatedAt: Date.now() - 60 * 60 * 1000
+              })
+            )
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={0}
+        />
+      )
+
+      expect(screen.getByText('Processing stopped')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+      expect(screen.getByText('No processed files yet.')).toBeInTheDocument()
+    })
+
+    it('says when it lists only the newest of them', () => {
+      render(
+        <FitnessFileManagement
+          used={1024}
+          limit={10485760}
+          fitnessFiles={[]}
+          unfinishedFiles={[
+            asUnfinished(file('reading', { processingStatus: 'pending' }))
+          ]}
+          unfinishedTotal={140}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={0}
+        />
+      )
+
+      expect(
+        screen.getByText('Showing the newest 1 of 140.')
+      ).toBeInTheDocument()
+      expect(screen.getByText('140 files')).toBeInTheDocument()
+    })
+
+    it('counts a deleted unfinished file out of its own group', async () => {
+      vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({})
+      } as Response)
+
+      render(
+        <FitnessFileManagement
+          used={2048}
+          limit={10485760}
+          fitnessFiles={[file('done')]}
+          unfinishedFiles={[
+            asUnfinished(file('broken', { processingStatus: 'failed' }))
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={1}
+        />
+      )
+
+      const brokenRow = screen.getByText('broken.fit').closest('li')!
+      fireEvent.click(within(brokenRow).getByRole('button', { name: 'Delete' }))
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Delete'
+        })
+      )
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('heading', { name: 'Not processed' })
+        ).not.toBeInTheDocument()
+      })
+      expect(screen.getByText('done.fit')).toBeInTheDocument()
+      expect(
+        screen
+          .getByText('Fitness files', { selector: 'dt' })
+          .parentElement?.querySelector('dd')?.textContent
+      ).toBe('1')
     })
   })
 })

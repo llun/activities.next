@@ -148,6 +148,19 @@ export interface GetFitnessFilesForAccountParams {
   limit?: number
   page?: number
   maxCreatedAt?: number
+  /** Leave out files that are not finished (see `getUnfinishedFitnessFiles`). */
+  finishedOnly?: boolean
+}
+
+/**
+ * Whose unfinished files: an account's (Files lists every actor of it) or one
+ * actor's. `primaryOnly` keeps the files an activity is counted by.
+ */
+export interface GetUnfinishedFitnessFilesParams {
+  accountId?: string
+  actorId?: string
+  primaryOnly?: boolean
+  limit?: number
 }
 
 export interface PaginatedFitnessFiles {
@@ -263,6 +276,13 @@ export interface FitnessFileDatabase {
   }): Promise<string[]>
   getFitnessFilesWithStatusForAccount(
     params: GetFitnessFilesForAccountParams
+  ): Promise<PaginatedFitnessFiles>
+  /**
+   * The newest unfinished files (import running or failed, processing pending,
+   * running or failed), newest first, with how many there are in all.
+   */
+  getUnfinishedFitnessFiles(
+    params: GetUnfinishedFitnessFilesParams
   ): Promise<PaginatedFitnessFiles>
   getFitnessFileByStatus(
     params: GetFitnessFileByStatusParams

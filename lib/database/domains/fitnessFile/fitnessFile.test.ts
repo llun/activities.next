@@ -1416,6 +1416,129 @@ describe('FitnessFileDatabase', () => {
       })
     })
 
+    describe('getUnfinishedFitnessFiles and finishedOnly', () => {
+      it("splits an account's files into unfinished and finished", async () => {
+        const actorId = actors.pollAuthor.id
+        const actor = await database.getActorFromId({ id: actorId })
+        const accountId = actor!.account!.id
+        const file = (name: string, importBatchId?: string) =>
+          database.createFitnessFile({
+            actorId,
+            path: `fitness/unfinished-${name}.fit`,
+            fileName: `${name}.fit`,
+            fileType: 'fit',
+            mimeType: 'application/vnd.ant.fit',
+            bytes: 1024,
+            importBatchId
+          })
+
+        const pending = await file('pending')
+        const processing = await file('processing')
+        await database.updateFitnessFileProcessingStatus(
+          processing!.id,
+          'processing'
+        )
+        const failed = await file('failed')
+        await database.updateFitnessFileProcessingStatus(failed!.id, 'failed')
+        const importing = await file('importing', 'unfinished-batch-1')
+        const importFailed = await file('import-failed', 'unfinished-batch-2')
+        await database.updateFitnessFileImportStatus(
+          importFailed!.id,
+          'failed',
+          'Could not read the file'
+        )
+        const done = await file('done')
+        await database.updateFitnessFileProcessingStatus(done!.id, 'completed')
+        const importDone = await file('import-done', 'unfinished-batch-3')
+        await database.updateFitnessFileImportStatus(
+          importDone!.id,
+          'completed'
+        )
+        await database.updateFitnessFileProcessingStatus(
+          importDone!.id,
+          'completed'
+        )
+        const secondary = await file('secondary')
+        await database.updateFitnessFilePrimary(secondary!.id, false)
+        const otherAccount = await database.createFitnessFile({
+          actorId: actors.replyAuthor.id,
+          path: 'fitness/unfinished-other.fit',
+          fileName: 'other.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024
+        })
+
+        const unfinishedIds = [
+          pending!.id,
+          processing!.id,
+          failed!.id,
+          importing!.id,
+          importFailed!.id,
+          secondary!.id
+        ]
+        const finishedIds = [done!.id, importDone!.id]
+
+        const unfinished = await database.getUnfinishedFitnessFiles({
+          accountId,
+          limit: 100
+        })
+        const unfinishedSeen = unfinished.items.map((item) => item.id)
+        expect(unfinishedSeen).toEqual(expect.arrayContaining(unfinishedIds))
+        for (const id of [...finishedIds, otherAccount!.id]) {
+          expect(unfinishedSeen).not.toContain(id)
+        }
+        expect(unfinished.total).toBe(unfinished.items.length)
+
+        // Newest first, capped by limit, while the total counts them all.
+        const capped = await database.getUnfinishedFitnessFiles({
+          accountId,
+          limit: 2
+        })
+        expect(capped.items.map((item) => item.id)).toEqual(
+          unfinishedSeen.slice(0, 2)
+        )
+        expect(capped.total).toBe(unfinished.total)
+
+        // Scoped to one actor, and to the files an activity's figures use.
+        const primary = await database.getUnfinishedFitnessFiles({
+          actorId,
+          primaryOnly: true
+        })
+        const primarySeen = primary.items.map((item) => item.id)
+        expect(primarySeen).toEqual(
+          expect.arrayContaining(
+            unfinishedIds.filter((id) => id !== secondary!.id)
+          )
+        )
+        expect(primarySeen).not.toContain(secondary!.id)
+        expect(primarySeen).not.toContain(otherAccount!.id)
+
+        const finished = await database.getFitnessFilesWithStatusForAccount({
+          accountId,
+          limit: 100,
+          page: 1,
+          finishedOnly: true
+        })
+        const finishedSeen = finished.items.map((item) => item.id)
+        expect(finishedSeen).toEqual(expect.arrayContaining(finishedIds))
+        for (const id of unfinishedIds) {
+          expect(finishedSeen).not.toContain(id)
+        }
+        // A count of the finished rows, not the account's counter.
+        expect(finished.total).toBe(finished.items.length)
+
+        const all = await database.getFitnessFilesWithStatusForAccount({
+          accountId,
+          limit: 100,
+          page: 1
+        })
+        expect(all.items.map((item) => item.id)).toEqual(
+          expect.arrayContaining([...unfinishedIds, ...finishedIds])
+        )
+      })
+    })
+
     describe('deleteFitnessFile', () => {
       it('soft deletes a file and updates usage counters', async () => {
         const actor = await database.getActorFromId({ id: actors.extra.id })

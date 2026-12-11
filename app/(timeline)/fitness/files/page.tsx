@@ -7,7 +7,12 @@ import { FitnessImport } from '@/lib/components/settings/FitnessImport'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { STUCK_PROCESSING_THRESHOLD_MS } from '@/lib/services/fitness-files/processingState'
+import {
+  getUnfinishedFileState,
+  getUnfinishedRetryTarget
+} from '@/lib/services/fitness-files/unfinishedState'
 import { getQuotaLimit } from '@/lib/services/medias/quota'
+import type { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { getMention } from '@/lib/types/domain/actorHelpers'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -17,6 +22,28 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Fitness Files'
 }
+
+// "Not processed" lists this many of the newest; it says how many more there are.
+const UNFINISHED_LIMIT = 100
+
+const toFileItem = (fitnessFile: FitnessFile) => ({
+  id: fitnessFile.id,
+  actorId: fitnessFile.actorId,
+  fileName: fitnessFile.fileName,
+  fileType: fitnessFile.fileType,
+  mimeType: fitnessFile.mimeType,
+  bytes: fitnessFile.bytes,
+  description: fitnessFile.description,
+  createdAt: fitnessFile.createdAt,
+  url: `/api/v1/fitness-files/${fitnessFile.id}`,
+  statusId: fitnessFile.statusId ?? undefined,
+  importStatus: fitnessFile.importStatus ?? undefined,
+  importError: fitnessFile.importError ?? null,
+  mapError: fitnessFile.mapError ?? null,
+  hasMapData: fitnessFile.hasMapData ?? false,
+  isPrimary: fitnessFile.isPrimary ?? true,
+  importBatchId: fitnessFile.importBatchId ?? undefined
+})
 
 type PageSearchParams = {
   page?: string
@@ -58,18 +85,25 @@ const Page = async ({
   const parsedLimit = parseInt(params.limit || '25', 10)
   const itemsPerPage = [25, 50, 100].includes(parsedLimit) ? parsedLimit : 25
 
-  const [mediaUsed, fitnessUsed, result, retriableBatchIds] = await Promise.all(
-    [
+  const [mediaUsed, fitnessUsed, result, unfinished, retriableBatchIds] =
+    await Promise.all([
       database.getStorageUsageForAccount({
         accountId: actor.account.id
       }),
       database.getFitnessStorageUsageForAccount({
         accountId: actor.account.id
       }),
+      // The dated list holds only finished files; the rest are listed
+      // above Storage, under "Not processed".
       database.getFitnessFilesWithStatusForAccount({
         accountId: actor.account.id,
         limit: itemsPerPage,
-        page
+        page,
+        finishedOnly: true
+      }),
+      database.getUnfinishedFitnessFiles({
+        accountId: actor.account.id,
+        limit: UNFINISHED_LIMIT
       }),
       // Computed across ALL the actor's files (not just the current page) so the
       // "Retry all failed" button is visible whenever a retry would do work.
@@ -77,8 +111,21 @@ const Page = async ({
         actorId: actor.id,
         stuckBefore: new Date(Date.now() - STUCK_PROCESSING_THRESHOLD_MS)
       })
+    ])
+
+  const now = Date.now()
+  const unfinishedFiles = unfinished.items.flatMap((fitnessFile) => {
+    const state = getUnfinishedFileState(fitnessFile, now)
+    if (!state) return []
+    return [
+      {
+        ...toFileItem(fitnessFile),
+        state,
+        retry: getUnfinishedRetryTarget(fitnessFile, state),
+        since: fitnessFile.updatedAt
+      }
     ]
-  )
+  })
 
   const limit = getQuotaLimit()
   const used = mediaUsed + fitnessUsed
@@ -92,24 +139,9 @@ const Page = async ({
       <FitnessFileManagement
         used={used}
         limit={limit}
-        fitnessFiles={result.items.map((fitnessFile) => ({
-          id: fitnessFile.id,
-          actorId: fitnessFile.actorId,
-          fileName: fitnessFile.fileName,
-          fileType: fitnessFile.fileType,
-          mimeType: fitnessFile.mimeType,
-          bytes: fitnessFile.bytes,
-          description: fitnessFile.description,
-          createdAt: fitnessFile.createdAt,
-          url: `/api/v1/fitness-files/${fitnessFile.id}`,
-          statusId: fitnessFile.statusId ?? undefined,
-          importStatus: fitnessFile.importStatus ?? undefined,
-          importError: fitnessFile.importError ?? null,
-          mapError: fitnessFile.mapError ?? null,
-          hasMapData: fitnessFile.hasMapData ?? false,
-          isPrimary: fitnessFile.isPrimary ?? true,
-          importBatchId: fitnessFile.importBatchId ?? undefined
-        }))}
+        fitnessFiles={result.items.map(toFileItem)}
+        unfinishedFiles={unfinishedFiles}
+        unfinishedTotal={unfinished.total}
         hasRetriableImport={retriableBatchIds.length > 0}
         currentPage={page}
         itemsPerPage={itemsPerPage}

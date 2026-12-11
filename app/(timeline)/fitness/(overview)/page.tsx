@@ -8,6 +8,10 @@ import { ActorFitnessDashboard } from '@/app/(timeline)/fitness/ActorFitnessDash
 import { OverviewHeaderSlot } from '@/app/(timeline)/fitness/FitnessOverviewHeader'
 import { RecentFitnessActivities } from '@/app/(timeline)/fitness/RecentFitnessActivities'
 import {
+  UnfinishedActivitiesNotice,
+  type UnfinishedActivity
+} from '@/app/(timeline)/fitness/UnfinishedActivitiesNotice'
+import {
   readActivityTypeParam,
   resolveActivityTypeFilter
 } from '@/app/(timeline)/fitness/activityFilter'
@@ -17,6 +21,10 @@ import { Button } from '@/lib/components/ui/button'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import {
+  getUnfinishedFileState,
+  getUnfinishedRetryTarget
+} from '@/lib/services/fitness-files/unfinishedState'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
@@ -31,6 +39,9 @@ export const metadata: Metadata = {
 }
 
 const RECENT_LIMIT = 5
+// The notice names how many activities are not counted yet; past this many the
+// count is still a fair picture and Files lists them all.
+const UNFINISHED_LIMIT = 200
 
 // The range is the viewer's to choose (year to date by default), so the empty
 // state's description names what the page holds, not a fixed span.
@@ -52,9 +63,35 @@ const Page: FC<Props> = async ({ searchParams }) => {
     return redirect('/auth/signin')
   }
 
-  const hasFitnessData = await database.getActorHasFitnessData({
-    actorId: currentActor.id
-  })
+  const [hasFitnessData, unfinished] = await Promise.all([
+    database.getActorHasFitnessData({ actorId: currentActor.id }),
+    // The actor's own activities (primary files) that the totals below do not
+    // count yet: still importing or processing, failed, or stopped.
+    database.getUnfinishedFitnessFiles({
+      actorId: currentActor.id,
+      primaryOnly: true,
+      limit: UNFINISHED_LIMIT
+    })
+  ])
+  const now = Date.now()
+  const unfinishedActivities = unfinished.items.flatMap(
+    (file): UnfinishedActivity[] => {
+      // A Strava archive's ZIP holds many activities and is listed on Files
+      // while they import; each one gets its own row here.
+      if (file.fileType === 'zip') return []
+      const state = getUnfinishedFileState(file, now)
+      // A refused recording is one its post already has: nothing to count.
+      if (!state || state === 'refused') return []
+      return [
+        {
+          id: file.id,
+          fileName: file.fileName,
+          state,
+          retry: getUnfinishedRetryTarget(file, state)
+        }
+      ]
+    }
+  )
 
   // No activity yet: show a discoverable empty state (instead of a 404) so a
   // new user can reach the import / Strava setup pages from the section itself.
@@ -62,6 +99,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
     return (
       <div className="space-y-6">
         <PageHeader title="Overview" description={OVERVIEW_DESCRIPTION} />
+        <UnfinishedActivitiesNotice activities={unfinishedActivities} isFirst />
         <EmptyState
           icon={Activity}
           title="No activity yet"
@@ -154,7 +192,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       database.getFitnessActivityTimeBounds({ actorId: currentActor.id })
     ])
 
-  const currentTime = Date.now()
+  const currentTime = now
   const host = getConfig().host
 
   return (
@@ -173,6 +211,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
         description={<OverviewHeaderSlot slot="dates" />}
         actions={<OverviewHeaderSlot slot="range" />}
       />
+
+      <UnfinishedActivitiesNotice activities={unfinishedActivities} />
 
       <ActorFitnessDashboard
         actorId={currentActor.id}
