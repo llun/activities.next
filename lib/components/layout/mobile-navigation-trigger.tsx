@@ -55,16 +55,13 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
     const onPointerDown = () => {
       lastInputWasKey = false
     }
-    const update = (next: boolean) => {
-      isHidden = next
-      setHidden(next)
-      // Focus keeps it shown (see the trigger). Radix hands focus back to it
-      // when a tap closes the drawer, and a scroll does not move focus, so
-      // that focus is dropped as it hides; a keyboard reader's stays, so they
-      // keep seeing what they are on.
+    // Focus keeps it shown (see the trigger). Radix hands focus back to it
+    // when a tap closes the drawer, even while it is hidden, and a scroll does
+    // not move focus, so that focus is dropped on every scroll while it is
+    // hidden; a keyboard reader's stays, so they keep seeing what they are on.
+    const dropTapFocus = () => {
       const active = document.activeElement
       if (
-        next &&
         !lastInputWasKey &&
         active instanceof HTMLElement &&
         active.hasAttribute('data-floating-nav-trigger')
@@ -72,8 +69,11 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
         active.blur()
       }
     }
-    const onScroll = () => {
-      const y = window.scrollY
+    const update = (next: boolean) => {
+      isHidden = next
+      setHidden(next)
+    }
+    const step = (y: number) => {
       // The top first: a page no taller than the viewport has nothing past
       // its end, and must still bring the button back.
       if (y <= FLOATING_TRIGGER_TOP_PX) {
@@ -91,6 +91,10 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
         anchorY = y
         update(!isHidden)
       }
+    }
+    const onScroll = () => {
+      step(window.scrollY)
+      if (isHidden) dropTapFocus()
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('keydown', onKeyDown, true)
@@ -110,7 +114,7 @@ const useHiddenWhileScrollingDown = (enabled: boolean) => {
 const VARIANT_CLASS = {
   bar: 'relative flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
   floating:
-    'fixed top-[calc(env(safe-area-inset-top,0px)+16px)] left-[calc(env(safe-area-inset-left,0px)+16px)] z-30 flex size-11 items-center justify-center rounded-md border border-input bg-popover text-popover-foreground shadow-[inset_0_-2px_0_var(--control-edge)] transition-[opacity,translate] duration-200 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-foreground motion-reduce:transition-none'
+    'fixed top-[calc(env(safe-area-inset-top,0px)+16px)] left-[calc(env(safe-area-inset-left,0px)+16px)] z-30 flex size-11 items-center justify-center rounded-md border border-input bg-popover text-popover-foreground shadow-[inset_0_-2px_0_var(--control-edge)] transition-[opacity,translate] duration-200 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-foreground motion-reduce:transition-none'
 } as const
 
 /**

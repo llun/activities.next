@@ -181,6 +181,22 @@ describe('MobileNavigationTrigger', () => {
       expect(button()).toHaveFocus()
     })
 
+    it('drops focus a tap hands back while it is already hidden', () => {
+      renderFloating()
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      button().focus()
+      scrollTo(800)
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      // The keyboard reader opens the drawer, then taps outside to close it;
+      // Radix focuses the still-hidden trigger again.
+      fireEvent.pointerDown(document.body)
+      button().blur()
+      button().focus()
+      scrollTo(900)
+      expect(button()).toHaveAttribute('data-scroll-hidden')
+      expect(button()).not.toHaveFocus()
+    })
+
     it('ignores the bounce past the bottom of the page', () => {
       renderFloating()
       const maxY = 5000 - window.innerHeight
@@ -212,7 +228,7 @@ describe('MobileNavigationTrigger', () => {
       expect(button()).not.toHaveAttribute('data-scroll-hidden')
     })
 
-    it('listens passively and removes its listener on unmount', () => {
+    it('listens passively and removes its listeners on unmount', () => {
       const add = vi.spyOn(window, 'addEventListener')
       const remove = vi.spyOn(window, 'removeEventListener')
       const { unmount } = renderFloating()
@@ -220,9 +236,18 @@ describe('MobileNavigationTrigger', () => {
       const scrollCall = add.mock.calls.find(([type]) => type === 'scroll')
       expect(scrollCall?.[2]).toEqual({ passive: true })
 
+      const keyCall = add.mock.calls.find(([type]) => type === 'keydown')
+      const pointerCall = add.mock.calls.find(
+        ([type]) => type === 'pointerdown'
+      )
+      expect(keyCall?.[2]).toBe(true)
+      expect(pointerCall?.[2]).toBe(true)
+
       scroll()
       unmount()
       expect(remove).toHaveBeenCalledWith('scroll', scrollCall?.[1])
+      expect(remove).toHaveBeenCalledWith('keydown', keyCall?.[1], true)
+      expect(remove).toHaveBeenCalledWith('pointerdown', pointerCall?.[1], true)
     })
   })
 })
