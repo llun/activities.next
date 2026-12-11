@@ -44,7 +44,11 @@ describe('getUnfinishedFileState', () => {
     ).toBe('processing')
     expect(
       getUnfinishedFileState(
-        { processingStatus: 'processing', updatedAt: fresh },
+        {
+          processingStatus: 'processing',
+          statusId: 'status-1',
+          updatedAt: fresh
+        },
         now
       )
     ).toBe('processing')
@@ -59,10 +63,34 @@ describe('getUnfinishedFileState', () => {
     ).toBeNull()
   })
 
+  it('has no state once the post is deleted, imported or not', () => {
+    expect(
+      getUnfinishedFileState(
+        { processingStatus: 'failed', updatedAt: fresh },
+        now
+      )
+    ).toBeNull()
+    expect(
+      getUnfinishedFileState(
+        {
+          importStatus: 'completed',
+          importBatchId: 'batch-1',
+          processingStatus: 'pending',
+          updatedAt: old
+        },
+        now
+      )
+    ).toBeNull()
+  })
+
   it('calls processing stuck past the threshold', () => {
     expect(
       getUnfinishedFileState(
-        { processingStatus: 'processing', updatedAt: old },
+        {
+          processingStatus: 'processing',
+          statusId: 'status-1',
+          updatedAt: old
+        },
         now
       )
     ).toBe('stuck')
@@ -71,7 +99,7 @@ describe('getUnfinishedFileState', () => {
   it('calls failed processing failed', () => {
     expect(
       getUnfinishedFileState(
-        { processingStatus: 'failed', updatedAt: fresh },
+        { processingStatus: 'failed', statusId: 'status-1', updatedAt: fresh },
         now
       )
     ).toBe('failed')

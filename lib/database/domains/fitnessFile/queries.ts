@@ -274,19 +274,19 @@ export const getRetriableFitnessImportBatchIds = async (
 // lib/services/fitness-files/unfinishedState.ts names which). A NULL status is
 // a finished legacy row, so the finished side spells out its NULLs rather than
 // negating this (NOT of a NULL comparison is NULL, which drops the row).
-// Unfinished: an import still running or failed, processing running or
-// failed, or processing waiting with a post or an import to run it. A file
-// uploaded and never posted stays `pending` with neither; nothing will ever
-// process it, so it is not "processing" and stays in the dated list.
+// Unfinished: an import still running or failed, or processing pending,
+// running or failed for a post. A file with no post outside an import (never
+// posted, or its post deleted) has nothing to process it: it stays in the
+// dated list, and a Retry would only bring a deleted post back.
 const isUnfinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
   eb.or([
     eb('fitness_files.importStatus', 'in', ['pending', 'failed']),
-    eb('fitness_files.processingStatus', 'in', ['processing', 'failed']),
     eb.and([
-      eb('fitness_files.processingStatus', '=', 'pending'),
-      eb.or([
-        eb('fitness_files.statusId', 'is not', null),
-        eb('fitness_files.importBatchId', 'is not', null)
+      eb('fitness_files.statusId', 'is not', null),
+      eb('fitness_files.processingStatus', 'in', [
+        'pending',
+        'processing',
+        'failed'
       ])
     ])
   ])
@@ -300,17 +300,27 @@ const isFinished = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
       eb('fitness_files.importStatus', 'not in', ['pending', 'failed'])
     ]),
     eb.or([
+      eb('fitness_files.statusId', 'is', null),
       eb('fitness_files.processingStatus', 'is', null),
       eb('fitness_files.processingStatus', 'not in', [
         'pending',
         'processing',
         'failed'
-      ]),
-      eb.and([
-        eb('fitness_files.processingStatus', '=', 'pending'),
-        eb('fitness_files.statusId', 'is', null),
-        eb('fitness_files.importBatchId', 'is', null)
       ])
+    ])
+  ])
+
+// What the overview can count: not a Strava archive's ZIP (its activities
+// are rows of their own) and not a recording refused as one its post already
+// has (never retried, so those would pile up and crowd out real failures).
+const isCountable = (eb: ExpressionBuilder<DB, 'fitness_files' | 'actors'>) =>
+  eb.and([
+    eb('fitness_files.fileType', '!=', 'zip'),
+    eb.or([
+      eb('fitness_files.importStatus', 'is', null),
+      eb('fitness_files.importStatus', '!=', 'failed'),
+      eb('fitness_files.importError', 'is', null),
+      eb('fitness_files.importError', '!=', DUPLICATE_RECORDING_IMPORT_ERROR)
     ])
   ])
 
@@ -370,6 +380,7 @@ export const getUnfinishedFitnessFiles = async (
     accountId,
     actorId,
     primaryOnly = false,
+    countableOnly = false,
     limit = 100
   }: GetUnfinishedFitnessFilesParams
 ): Promise<PaginatedFitnessFiles> => {
@@ -386,6 +397,7 @@ export const getUnfinishedFitnessFiles = async (
       qb.where('fitness_files.actorId', '=', actorId!)
     )
     .$if(primaryOnly, (qb) => qb.where('fitness_files.isPrimary', '=', true))
+    .$if(countableOnly, (qb) => qb.where(isCountable))
     .where(isUnfinished)
 
   const [countRow, rows] = await Promise.all([

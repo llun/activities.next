@@ -45,6 +45,58 @@ describe('UnfinishedActivitiesNotice', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('counts them all past the limit, without per-state counts', () => {
+    render(
+      <UnfinishedActivitiesNotice
+        activities={[
+          activity('a', 'failed', { kind: 'batch', batchId: 'batch-1' }),
+          activity('b', 'processing')
+        ]}
+        total={250}
+      />
+    )
+
+    expect(
+      screen.getByText('250 activities aren’t on your overview yet')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Some couldn’t be processed or stopped while processing. They’re counted here once they finish.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('sends a large Retry a few at a time', async () => {
+    const pending: Array<() => void> = []
+    vi.mocked(retryFitnessImportBatch).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          pending.push(() => resolve({ batchId: 'b', retried: 1 }))
+        })
+    )
+    render(
+      <UnfinishedActivitiesNotice
+        activities={Array.from({ length: 6 }, (_, index) =>
+          activity(`f${index}`, 'failed', {
+            kind: 'batch',
+            batchId: `batch-${index}`
+          })
+        )}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(retryFitnessImportBatch).toHaveBeenCalledTimes(4)
+    )
+    pending.splice(0).forEach((resolve) => resolve())
+    await waitFor(() =>
+      expect(retryFitnessImportBatch).toHaveBeenCalledTimes(6)
+    )
+    pending.splice(0).forEach((resolve) => resolve())
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+  })
+
   it('names a first activity while it processes, with no Retry', () => {
     render(
       <UnfinishedActivitiesNotice

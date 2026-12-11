@@ -23,6 +23,9 @@ import {
   type UnfinishedFitnessFileItem
 } from './FitnessFileManagement'
 
+// A row's Retry, named with its file; not the group's "Retry all failed".
+const ROW_RETRY = /^Retry (?!all failed$)/
+
 /** A file as the Files page hands it to "Not processed". */
 const asUnfinished = (
   file: FitnessFileItem & {
@@ -192,7 +195,7 @@ describe('FitnessFileManagement', () => {
       expect(screen.getByText('Import failed')).toBeInTheDocument()
       expect(screen.getByText(/collection_members/)).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      fireEvent.click(screen.getByRole('button', { name: ROW_RETRY }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(
@@ -241,7 +244,7 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      fireEvent.click(screen.getByRole('button', { name: ROW_RETRY }))
 
       await waitFor(() => {
         expect(screen.getByText('Retry rejected')).toBeInTheDocument()
@@ -293,17 +296,19 @@ describe('FitnessFileManagement', () => {
       )
 
       const retryButtons = screen.getAllByRole('button', {
-        name: 'Retry'
+        name: ROW_RETRY
       })
       expect(retryButtons).toHaveLength(2)
 
       fireEvent.click(retryButtons[0])
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled()
+        expect(
+          screen.getByRole('button', { name: /^Retrying / })
+        ).toBeDisabled()
       })
       // The other batch's button is disabled too, so it cannot be dead-clicked.
-      expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: ROW_RETRY })).toBeDisabled()
 
       deferred.resolve({
         ok: true,
@@ -347,12 +352,12 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      fireEvent.click(screen.getByRole('button', { name: ROW_RETRY }))
       await waitFor(() => {
         expect(screen.getByText(/Retry queued/i)).toBeInTheDocument()
       })
       expect(
-        screen.queryByRole('button', { name: 'Retry' })
+        screen.queryByRole('button', { name: ROW_RETRY })
       ).not.toBeInTheDocument()
 
       // A refresh delivers the same file still failed (the retry did not clear
@@ -371,7 +376,7 @@ describe('FitnessFileManagement', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole('button', { name: 'Retry' })
+          screen.getByRole('button', { name: ROW_RETRY })
         ).toBeInTheDocument()
       })
       expect(screen.queryByText(/Retry queued/i)).not.toBeInTheDocument()
@@ -410,7 +415,7 @@ describe('FitnessFileManagement', () => {
         screen.getByText(DUPLICATE_RECORDING_IMPORT_ERROR)
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'Retry' })
+        screen.queryByRole('button', { name: ROW_RETRY })
       ).not.toBeInTheDocument()
     })
 
@@ -444,7 +449,7 @@ describe('FitnessFileManagement', () => {
 
       expect(screen.getByText('Import failed')).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'Retry' })
+        screen.queryByRole('button', { name: ROW_RETRY })
       ).not.toBeInTheDocument()
     })
 
@@ -801,7 +806,12 @@ describe('FitnessFileManagement', () => {
             asUnfinished(
               file('broken', { processingStatus: 'failed', statusId: 's1' })
             ),
-            asUnfinished(file('reading', { processingStatus: 'processing' }))
+            asUnfinished(
+              file('reading', {
+                processingStatus: 'processing',
+                statusId: 's2'
+              })
+            )
           ]}
           currentPage={1}
           itemsPerPage={25}
@@ -838,7 +848,11 @@ describe('FitnessFileManagement', () => {
         /Processing since [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}/
       )
       // Only the failed file offers a Retry; the running one waits.
-      expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: ROW_RETRY })).toHaveLength(1)
+      // Named with its file, so each row's Retry is told apart.
+      expect(
+        screen.getByRole('button', { name: ROW_RETRY })
+      ).toHaveAccessibleName(/^Retry \S+\.\w+$/)
     })
 
     it("retries failed processing through the file's post", async () => {
@@ -866,7 +880,7 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      fireEvent.click(screen.getByRole('button', { name: ROW_RETRY }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(
@@ -901,7 +915,9 @@ describe('FitnessFileManagement', () => {
       )
 
       expect(screen.getByText('Processing stopped')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: ROW_RETRY })
+      ).toBeInTheDocument()
       expect(screen.getByText('No processed files yet.')).toBeInTheDocument()
     })
 
@@ -944,7 +960,9 @@ describe('FitnessFileManagement', () => {
           limit={10485760}
           fitnessFiles={[file('done')]}
           unfinishedFiles={[
-            asUnfinished(file('broken', { processingStatus: 'failed' }))
+            asUnfinished(
+              file('broken', { processingStatus: 'failed', statusId: 's1' })
+            )
           ]}
           currentPage={1}
           itemsPerPage={25}

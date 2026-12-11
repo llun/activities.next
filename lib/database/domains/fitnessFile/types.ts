@@ -162,6 +162,8 @@ export type GetUnfinishedFitnessFilesParams = (
   | { actorId: string; accountId?: never }
 ) & {
   primaryOnly?: boolean
+  /** Leave out archive ZIPs and refused duplicate recordings. */
+  countableOnly?: boolean
   limit?: number
 }
 

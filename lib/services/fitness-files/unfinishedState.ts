@@ -11,9 +11,9 @@ import type {
 /**
  * Why a fitness file is not counted yet, for the fitness overview's notice and
  * the "Not processed" group on Files:
- * - `processing`: still being imported or processed (pending counts too, once
- *   the file has a post or an import batch: an upload that was never posted
- *   has nothing to run it, so it is not counted as unfinished);
+ * - `processing`: still being imported, or processed for its post (pending
+ *   counts too). A file with no post and no running import (never posted, or
+ *   its post deleted) has nothing to run it, so it has no state;
  * - `failed`: the import or the processing gave up;
  * - `stuck`: still marked as running long after its worker died
  *   (`STUCK_PROCESSING_THRESHOLD_MS`);
@@ -48,6 +48,9 @@ export const getUnfinishedFileState = (
       ? processing
       : 'processing'
   }
+  // Processing runs for a post. With none (never posted, or the post was
+  // deleted) nothing will run it, and a Retry would bring a deleted post back.
+  if (!file.statusId) return null
   return processing
 }
 
@@ -61,8 +64,7 @@ const getProcessingState = (
     case 'processing':
       return isFitnessProcessingStuck(file, now) ? 'stuck' : 'processing'
     case 'pending':
-      // Processing starts once a post (or an import) owns the file.
-      return file.statusId || file.importBatchId ? 'processing' : null
+      return 'processing'
     default:
       return null
   }

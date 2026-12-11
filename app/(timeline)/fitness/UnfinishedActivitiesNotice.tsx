@@ -22,7 +22,10 @@ export interface UnfinishedActivity {
 }
 
 interface Props {
+  /** The newest of them, up to the page's limit. */
   activities: UnfinishedActivity[]
+  /** How many there are in all, past the limit too. */
+  total?: number
   /** The viewer has no counted activity yet, so this is their first. */
   isFirst?: boolean
 }
@@ -63,6 +66,7 @@ const retryKey = (target: UnfinishedRetryTarget) =>
  */
 export const UnfinishedActivitiesNotice: FC<Props> = ({
   activities,
+  total: totalProp,
   isFirst = false
 }) => {
   const router = useRouter()
@@ -73,7 +77,10 @@ export const UnfinishedActivitiesNotice: FC<Props> = ({
 
   const counts = countByState(activities)
   const needsAttention = counts.failed + counts.stuck > 0
-  const single = activities.length === 1 ? activities[0] : null
+  const total = Math.max(totalProp ?? 0, activities.length)
+  // Past the limit, the listed ones are only some of them.
+  const partial = total > activities.length
+  const single = total === 1 ? activities[0] : null
 
   const targets = Array.from(
     new Map(
@@ -123,7 +130,7 @@ export const UnfinishedActivitiesNotice: FC<Props> = ({
       ? isFirst
         ? 'Your first activity is processing'
         : 'An activity is processing'
-      : `${activities.length} activities are processing`
+      : `${total} activities are processing`
     const body = single
       ? `${single.fileName} is being read. It shows up here when it finishes, usually within a minute.`
       : 'They show up here when they finish, usually within a minute.'
@@ -136,24 +143,26 @@ export const UnfinishedActivitiesNotice: FC<Props> = ({
 
   const title = single
     ? 'An activity isn’t on your overview yet'
-    : `${activities.length} activities aren’t on your overview yet`
+    : `${total} activities aren’t on your overview yet`
   const body = single
     ? `${single.fileName} ${SINGLE_SENTENCE[single.state]}. It’s counted here once it finishes.`
-    : `${capitalize(
-        joinParts(
-          [
-            counts.failed
-              ? `${countWord(counts.failed)} couldn’t be processed`
-              : null,
-            counts.stuck
-              ? `${countWord(counts.stuck)} stopped while processing`
-              : null,
-            counts.processing
-              ? `${countWord(counts.processing)} ${counts.processing === 1 ? 'is' : 'are'} still processing`
-              : null
-          ].filter((part): part is string => part !== null)
-        )
-      )}. They’re counted here once they finish.`
+    : partial
+      ? 'Some couldn’t be processed or stopped while processing. They’re counted here once they finish.'
+      : `${capitalize(
+          joinParts(
+            [
+              counts.failed
+                ? `${countWord(counts.failed)} couldn’t be processed`
+                : null,
+              counts.stuck
+                ? `${countWord(counts.stuck)} stopped while processing`
+                : null,
+              counts.processing
+                ? `${countWord(counts.processing)} ${counts.processing === 1 ? 'is' : 'are'} still processing`
+                : null
+            ].filter((part): part is string => part !== null)
+          )
+        )}. They’re counted here once they finish.`
 
   return (
     <Alert

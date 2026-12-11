@@ -1446,6 +1446,20 @@ describe('FitnessFileDatabase', () => {
           mimeType: 'application/vnd.ant.fit',
           bytes: 1024
         })
+        // Its post deleted after processing failed (deletion clears
+        // statusId): nothing will run it again.
+        const deletedPost = await database.createFitnessFile({
+          actorId,
+          path: 'fitness/unfinished-deleted-post.fit',
+          fileName: 'deleted-post.fit',
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 1024
+        })
+        await database.updateFitnessFileProcessingStatus(
+          deletedPost!.id,
+          'failed'
+        )
         const processing = await file('processing')
         await database.updateFitnessFileProcessingStatus(
           processing!.id,
@@ -1490,7 +1504,12 @@ describe('FitnessFileDatabase', () => {
           importFailed!.id,
           secondary!.id
         ]
-        const finishedIds = [done!.id, importDone!.id, unposted!.id]
+        const finishedIds = [
+          done!.id,
+          importDone!.id,
+          unposted!.id,
+          deletedPost!.id
+        ]
 
         const unfinished = await database.getUnfinishedFitnessFiles({
           accountId,
@@ -1548,6 +1567,50 @@ describe('FitnessFileDatabase', () => {
         })
         expect(all.items.map((item) => item.id)).toEqual(
           expect.arrayContaining([...unfinishedIds, ...finishedIds])
+        )
+      })
+
+      it('leaves archives and refused recordings out when asked', async () => {
+        const actorId = actors.pollAuthor.id
+        const create = (name: string, fileType: 'fit' | 'zip' = 'fit') =>
+          database.createFitnessFile({
+            actorId,
+            path: `fitness/countable-${name}.${fileType}`,
+            fileName: `${name}.${fileType}`,
+            fileType,
+            mimeType: 'application/octet-stream',
+            bytes: 1024,
+            importBatchId: `countable-${name}`
+          })
+        const real = await create('real')
+        await database.updateFitnessFileImportStatus(
+          real!.id,
+          'failed',
+          'Could not read the file'
+        )
+        const refused = await create('refused')
+        await database.updateFitnessFileImportStatus(
+          refused!.id,
+          'failed',
+          DUPLICATE_RECORDING_IMPORT_ERROR
+        )
+        const archive = await create('archive', 'zip')
+
+        const countable = await database.getUnfinishedFitnessFiles({
+          actorId,
+          countableOnly: true
+        })
+        const seen = countable.items.map((item) => item.id)
+        expect(seen).toContain(real!.id)
+        expect(seen).not.toContain(refused!.id)
+        expect(seen).not.toContain(archive!.id)
+        expect(countable.total).toBe(countable.items.length)
+
+        const everything = await database.getUnfinishedFitnessFiles({
+          actorId
+        })
+        expect(everything.items.map((item) => item.id)).toEqual(
+          expect.arrayContaining([real!.id, refused!.id, archive!.id])
         )
       })
 

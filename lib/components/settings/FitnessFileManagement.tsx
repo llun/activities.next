@@ -499,6 +499,8 @@ export function FitnessFileManagement({
                         size="sm"
                         onClick={() => handleRetry(target)}
                         disabled={retryingKey !== null}
+                        // Which file, for a screen reader moving between rows.
+                        aria-label={`${retryingKey === key ? 'Retrying' : 'Retry'} ${fitnessFile.fileName}`}
                       >
                         <RefreshCw aria-hidden="true" />
                         {retryingKey === key ? 'Retrying…' : 'Retry'}

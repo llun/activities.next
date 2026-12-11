@@ -70,6 +70,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
     database.getUnfinishedFitnessFiles({
       actorId: currentActor.id,
       primaryOnly: true,
+      // In SQL, so refused recordings never crowd real ones out of the limit.
+      countableOnly: true,
       limit: UNFINISHED_LIMIT
     })
   ])
@@ -99,7 +101,11 @@ const Page: FC<Props> = async ({ searchParams }) => {
     return (
       <div className="space-y-6">
         <PageHeader title="Overview" description={OVERVIEW_DESCRIPTION} />
-        <UnfinishedActivitiesNotice activities={unfinishedActivities} isFirst />
+        <UnfinishedActivitiesNotice
+          activities={unfinishedActivities}
+          total={unfinished.total}
+          isFirst
+        />
         <EmptyState
           icon={Activity}
           title="No activity yet"
@@ -212,7 +218,10 @@ const Page: FC<Props> = async ({ searchParams }) => {
         actions={<OverviewHeaderSlot slot="range" />}
       />
 
-      <UnfinishedActivitiesNotice activities={unfinishedActivities} />
+      <UnfinishedActivitiesNotice
+        activities={unfinishedActivities}
+        total={unfinished.total}
+      />
 
       <ActorFitnessDashboard
         actorId={currentActor.id}
