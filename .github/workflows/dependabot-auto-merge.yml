@@ -1,14 +1,20 @@
 name: Dependabot Auto-Merge
 
-# `pull_request_target` runs this file from the base branch with a write token,
-# so it must never execute the PR's code: it checks out the base commit, reads
-# both lockfiles as data with `git show`, and runs the base branch's
-# `lockfile-new-packages.mjs`. Auto-merge is disabled first and enabled again
-# only when every check passes: no new package name, no version published in
-# the last day, and at most 20 commits that are each Dependabot's and
-# GitHub-signed. Anything else is left for a human.
+# Runs on `pull_request`: GitHub blocks `pull_request_target` on public
+# repositories by default (every run ended in `startup_failure`). A run that
+# Dependabot triggers gets the write token `permissions` asks for; a fork PR's
+# run only ever gets a read-only token and no secrets, whatever it changes in
+# this file. The workflow file and its action pins come from the PR's merge
+# ref, but the PR's own data is never executed: the run checks out the base
+# commit, reads both lockfiles as data with `git show`, and runs the base
+# commit's `lockfile-new-packages.mjs`. Auto-merge is disabled first and
+# enabled again only when every check passes: no new package name, no version
+# published in the last day, and at most 20 commits that are each Dependabot's
+# and GitHub-signed. Anything else is left for a human. GitHub does not fire
+# `pull_request` while a PR has merge conflicts; such a PR cannot merge, and
+# the push that resolves the conflict runs this again.
 on:
-  pull_request_target:
+  pull_request:
 
 permissions:
   contents: write
@@ -21,9 +27,9 @@ jobs:
     concurrency:
       group: dependabot-auto-merge-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    # A PR can be retargeted to any branch, and the base branch's copy of this
-    # file is what runs with the write token, so only the default branch's
-    # checker may decide about auto-merge.
+    # A PR can be retargeted to any branch, so only a same-repository
+    # Dependabot PR into the default branch may be auto-merged. Other PRs skip
+    # the job; the safety against forks is their read-only token, not this.
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
