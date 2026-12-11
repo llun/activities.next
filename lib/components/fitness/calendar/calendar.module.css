@@ -278,7 +278,7 @@
 
 .scroller::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 3px;
+  border-radius: 9999px;
 }
 
 /* The sticky column paints the surface behind the calendar so cells scrolling
@@ -315,7 +315,7 @@
 .monthLabelText {
   display: inline-block;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--radius-ctl);
 }
 
 .monthLabel:hover .monthLabelText {
@@ -336,7 +336,7 @@
   width: 14px;
   height: 14px;
   flex: none;
-  border-radius: 3px;
+  border-radius: var(--radius-ctl);
   background-color: var(--cell-bg);
 }
 

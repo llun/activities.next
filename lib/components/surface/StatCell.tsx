@@ -80,7 +80,7 @@ export const StatCell: FC<Props> = ({
       <span className="sr-only">Loading</span>
       <span
         aria-hidden="true"
-        className="my-1 block h-5 w-20 rounded skeleton"
+        className="my-1 block h-5 w-20 rounded-sm skeleton"
       />
     </>
   ) : value === null ? (

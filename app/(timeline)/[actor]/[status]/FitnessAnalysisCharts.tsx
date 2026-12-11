@@ -239,7 +239,7 @@ export const HeartRateZonesPanel: FC<HeartRateZonesPanelProps> = ({
             className="grid grid-cols-[12px_22px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-xs tabular-nums"
           >
             <span
-              className="size-3 rounded-[3px]"
+              className="size-3 rounded-sm"
               style={{ background: zone.color }}
               aria-hidden="true"
             />
