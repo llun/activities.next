@@ -165,7 +165,7 @@ describe('CombinedPostListItem', () => {
         rowIds={[first.id, second.id]}
         host="activities.local"
         currentTime={currentTime}
-        currentActor={status.actor}
+        currentActor={status.actor ?? undefined}
         showActions
         canCompose={false}
         activeComposer={null}
