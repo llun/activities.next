@@ -96,7 +96,9 @@ describe('MuteAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Mute this account?'
+    })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
 
     await waitFor(() => {
@@ -121,9 +123,11 @@ describe('MuteAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Mute this account?'
+    })
     fireEvent.click(
-      within(dialog).getByLabelText('Also hide notifications from this actor')
+      within(dialog).getByLabelText('Also hide notifications from this account')
     )
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
 
@@ -145,26 +149,28 @@ describe('MuteAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    let dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    let dialog = await screen.findByRole('dialog', {
+      name: 'Mute this account?'
+    })
     // The input sits inside its label, so a click on the text reaches it.
     fireEvent.click(
-      within(dialog).getByText('Also hide notifications from this actor')
+      within(dialog).getByText('Also hide notifications from this account')
     )
     expect(
-      within(dialog).getByLabelText('Also hide notifications from this actor')
+      within(dialog).getByLabelText('Also hide notifications from this account')
     ).not.toBeChecked()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() =>
       expect(
-        screen.queryByRole('dialog', { name: 'Mute account' })
+        screen.queryByRole('dialog', { name: 'Mute this account?' })
       ).not.toBeInTheDocument()
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    dialog = await screen.findByRole('dialog', { name: 'Mute this account?' })
     expect(
-      within(dialog).getByLabelText('Also hide notifications from this actor')
+      within(dialog).getByLabelText('Also hide notifications from this account')
     ).toBeChecked()
   })
 
@@ -187,7 +193,7 @@ describe('MuteAction', () => {
       })
     })
     expect(
-      screen.queryByRole('dialog', { name: 'Mute account' })
+      screen.queryByRole('dialog', { name: 'Mute this account?' })
     ).not.toBeInTheDocument()
     await screen.findByRole('button', { name: 'Mute' })
   })
@@ -205,7 +211,9 @@ describe('MuteAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Mute this account?'
+    })
     const dialogMuteButton = within(dialog).getByRole('button', {
       name: 'Mute'
     })
@@ -218,7 +226,7 @@ describe('MuteAction', () => {
 
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
     expect(
-      screen.getByRole('dialog', { name: 'Mute account' })
+      screen.getByRole('dialog', { name: 'Mute this account?' })
     ).toBeInTheDocument()
 
     await act(async () => {
@@ -240,7 +248,9 @@ describe('MuteAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Mute account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Mute this account?'
+    })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

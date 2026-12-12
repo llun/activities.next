@@ -1,6 +1,7 @@
 'use client'
 
-import { FC, useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { FC, PointerEvent, useEffect, useRef, useState } from 'react'
 
 import {
   FollowStatusType,
@@ -15,11 +16,20 @@ import {
 } from '@/lib/components/posts/actions/actionButtonShared'
 import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
+import { cn } from '@/lib/utils'
 
 export interface FollowActionProps {
   targetActorId: string
   isLoggedIn: boolean
   initialRelationship?: MastodonRelationship | null
+  /** `sm` in a list row (search, notifications); the default on a profile. */
+  size?: 'default' | 'sm'
+  /**
+   * Where a refusal goes. Without it the reason is a small line under the
+   * button (a list row); a profile passes it to show one Alert under its
+   * whole action row, so the row itself never breaks.
+   */
+  onError?: (message: string | null) => void
 }
 
 const getStatusFromRelationship = (
@@ -32,10 +42,19 @@ const getStatusFromRelationship = (
   return 'not_following'
 }
 
+const FALLBACK_ERROR = 'Something went wrong. Please try again.'
+
+// Follow, and the followed state. Following (or a pending request) is a quiet
+// outline button that names the state; pointing at it or focusing it shows
+// what pressing it does, in red: Unfollow (or Cancel request). There is no
+// hover on touch, so there the first tap shows that and a second tap does it.
+// Red stays for that moment only: Block is the only red at rest.
 export const FollowAction: FC<FollowActionProps> = ({
   targetActorId,
   isLoggedIn,
-  initialRelationship
+  initialRelationship,
+  size = 'default',
+  onError
 }) => {
   const [followingStatus, setFollowingStatus] = useState<
     FollowStatusType | undefined
@@ -46,6 +65,15 @@ export const FollowAction: FC<FollowActionProps> = ({
   // Why the server refused the last change (a Bluesky follow without a
   // linked account, say).
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  // Showing what a press on Following / Requested does (Unfollow / Cancel
+  // request): while pointed at or focused, or after a first tap on touch.
+  const [revealed, setRevealed] = useState(false)
+  const armedRef = useRef(false)
+  const pressRef = useRef<{ touch: boolean; armed: boolean }>({
+    touch: false,
+    armed: false
+  })
 
   // Back online: drop the message so it can't reappear on the next outage.
   useEffect(() => {
@@ -58,63 +86,109 @@ export const FollowAction: FC<FollowActionProps> = ({
     }
   }, [targetActorId, initialRelationship])
 
+  const showError = (message: string | null) => {
+    if (onError) onError(message)
+    else setError(message)
+  }
+
+  const disarm = () => {
+    armedRef.current = false
+    setRevealed(false)
+  }
+
   // Offline: no request, just say why.
   const guard = (run: () => Promise<void>) => () => {
     if (offline) return setOfflineError(true)
+    if (pending) return
     setOfflineError(false)
-    setError(null)
-    run().catch((failure: unknown) =>
-      setError(
-        failure instanceof Error && failure.message
-          ? failure.message
-          : 'Something went wrong. Please try again.'
+    showError(null)
+    setPending(true)
+    run()
+      .catch((failure: unknown) =>
+        showError(
+          failure instanceof Error && failure.message
+            ? failure.message
+            : FALLBACK_ERROR
+        )
       )
-    )
+      .finally(() => {
+        setPending(false)
+        disarm()
+      })
   }
 
-  const onFollow = async (targetActorId: string) => {
+  const onFollow = async () => {
     await follow({ targetActorId })
     // After following, check actual status from API since it might be 'requested'
     const newStatus = await getFollowStatus({ targetActorId })
     setFollowingStatus(newStatus)
   }
 
-  const onUnfollow = async (targetActorId: string) => {
-    // Unfollowing or cancelling a pending request uses the same unfollow API
+  // Unfollowing or cancelling a pending request uses the same unfollow API.
+  const onUnfollow = async () => {
     await unfollow({ targetActorId })
     setFollowingStatus('not_following')
   }
 
-  const onCancelRequest = onUnfollow
-
   if (!isLoggedIn) return null
   if (followingStatus === undefined) return null
 
-  const [label, variant, run] =
-    followingStatus === 'not_following'
-      ? (['Follow', 'default', () => onFollow(targetActorId)] as const)
-      : followingStatus === 'requested'
-        ? ([
-            'Requested',
-            'outline',
-            () => onCancelRequest(targetActorId)
-          ] as const)
-        : ([
-            'Unfollow',
-            'destructive',
-            () => onUnfollow(targetActorId)
-          ] as const)
+  const followed = followingStatus !== 'not_following'
+  const label = !followed
+    ? 'Follow'
+    : followingStatus === 'requested'
+      ? revealed
+        ? 'Cancel request'
+        : 'Requested'
+      : revealed
+        ? 'Unfollow'
+        : 'Following'
+  const run = guard(followed ? onUnfollow : onFollow)
+
+  const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    pressRef.current = {
+      touch: event.pointerType === 'touch',
+      armed: armedRef.current
+    }
+  }
+
+  const onClick = () => {
+    const press = pressRef.current
+    pressRef.current = { touch: false, armed: false }
+    // A first tap on touch only shows what a second tap does.
+    if (followed && press.touch && !press.armed && !offline) {
+      armedRef.current = true
+      setRevealed(true)
+      return
+    }
+    run()
+  }
+
+  const errorText = onError ? null : error
 
   return (
     <div className="flex-shrink-0">
       <OfflineTooltip offline={offline}>
         <Button
-          variant={variant}
+          variant={followed ? 'outline' : 'default'}
+          size={size}
           type="button"
           aria-disabled={offline || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          onClick={guard(run)}
+          aria-busy={pending || undefined}
+          disabled={pending}
+          data-revealed={(followed && revealed) || undefined}
+          className={cn(
+            'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+            'data-[revealed]:border-destructive-text data-[revealed]:text-destructive-text'
+          )}
+          onPointerDown={onPointerDown}
+          onMouseEnter={() => followed && setRevealed(true)}
+          onMouseLeave={() => !armedRef.current && setRevealed(false)}
+          onFocus={() => followed && setRevealed(true)}
+          onBlur={disarm}
+          onClick={onClick}
         >
+          {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
           {label}
         </Button>
       </OfflineTooltip>
@@ -123,9 +197,9 @@ export const FollowAction: FC<FollowActionProps> = ({
           {OFFLINE_MESSAGE}
         </p>
       )}
-      {error && (
+      {errorText && (
         <p className="mt-1 text-xs text-destructive-text" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
     </div>

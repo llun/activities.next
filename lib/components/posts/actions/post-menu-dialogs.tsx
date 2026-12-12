@@ -222,15 +222,23 @@ interface ReportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   targetActorId: string
-  statusId: string
+  /** The post being reported; without it the report is about the account. */
+  statusId?: string
+  /** Names the account when no post is reported: "Report Maya?". */
+  actorName?: string
+  /** Called once the report is sent. */
+  onReported?: () => void
 }
 
 export const ReportDialog: FC<ReportDialogProps> = ({
   open,
   onOpenChange,
   targetActorId,
-  statusId
+  statusId,
+  actorName,
+  onReported
 }) => {
+  const subject = statusId ? 'post' : 'account'
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [category, setCategory] = useState<ReportCategory>('spam')
@@ -259,6 +267,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         return
       }
       onOpenChange(false)
+      onReported?.()
     } catch {
       setError('Failed to submit report. Please try again.')
     } finally {
@@ -276,9 +285,11 @@ export const ReportDialog: FC<ReportDialogProps> = ({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Report post</DialogTitle>
+          <DialogTitle>
+            {statusId ? 'Report post' : `Report ${actorName ?? 'account'}`}
+          </DialogTitle>
           <DialogDescription>
-            Let the moderators know what&apos;s wrong with this post. Your
+            Let the moderators know what&apos;s wrong with this {subject}. Your
             report is sent to the moderators of your server.
           </DialogDescription>
         </DialogHeader>
@@ -291,7 +302,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         >
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">
-              Why are you reporting this post?
+              Why are you reporting this {subject}?
             </legend>
             <RadioGroup
               value={category}

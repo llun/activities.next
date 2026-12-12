@@ -152,4 +152,49 @@ describe('notifications page', () => {
     expect(database.getFollowFromId).not.toHaveBeenCalled()
     expect(database.getAcceptedOrRequestedFollow).not.toHaveBeenCalled()
   })
+
+  it('reads whether the viewer already follows each new follower', async () => {
+    const followNotification = (id: string, source: string): Notification => ({
+      ...likeNotification,
+      id,
+      type: 'follow',
+      sourceActorId: source,
+      groupKey: `ungrouped-${id}`
+    })
+    const database = buildDatabase([
+      followNotification('n-following', 'https://remote.example/users/a'),
+      followNotification('n-requested', 'https://remote.example/users/b'),
+      followNotification('n-none', 'https://remote.example/users/c')
+    ])
+    database.getAcceptedOrRequestedFollow.mockImplementation(
+      async ({ targetActorId }: { targetActorId: string }) =>
+        targetActorId.endsWith('/a')
+          ? { ...acceptedFollow, status: FollowStatus.enum.Accepted }
+          : targetActorId.endsWith('/b')
+            ? { ...acceptedFollow, status: FollowStatus.enum.Requested }
+            : null
+    )
+    mockGetDatabase.mockReturnValue(database)
+
+    const element = await Page({ searchParams: Promise.resolve({}) })
+
+    expect(database.getAcceptedOrRequestedFollow).toHaveBeenCalledWith({
+      actorId: viewerActorId,
+      targetActorId: 'https://remote.example/users/a'
+    })
+    const list = findElementByType(element, NotificationsList)
+    const status = Object.fromEntries(
+      (
+        list?.props.notifications as Array<{
+          id: string
+          followBackStatus?: string
+        }>
+      ).map((notification) => [notification.id, notification.followBackStatus])
+    )
+    expect(status).toEqual({
+      'n-following': 'following',
+      'n-requested': 'requested',
+      'n-none': 'not_following'
+    })
+  })
 })

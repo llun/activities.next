@@ -53,6 +53,8 @@ import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
 import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
+import { getLocalSignIn } from './localSignIn'
+
 interface Props {
   params: Promise<{ actor: string }>
   searchParams?: Promise<Record<string, string | string[] | undefined>>
@@ -235,13 +237,16 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         })
       : null
   // Following on Bluesky goes through the viewer's own linked account.
-  const followDisabledReason =
+  const needsBlueskyLink =
     onBluesky &&
     currentActor &&
     !isCurrentUser &&
     !(await hasLinkedAccount(database, currentActor))
-      ? 'Link a Bluesky account in Settings to follow here'
-      : undefined
+      ? true
+      : false
+
+  // Signed out, the Follow dialog also offers signing in on this server.
+  const localSignIn = currentActor ? undefined : await getLocalSignIn(database)
 
   // A profile that moved points at its new account. The target is resolved
   // from the stored actor row only — never fetched — and the migration row
@@ -533,7 +538,27 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
                 isLoggedIn={isLoggedIn}
                 relationship={relationship}
                 targetMoved={!onBluesky && Boolean(person.movedTo)}
-                followDisabledReason={followDisabledReason}
+                targetName={
+                  (person.name || '')
+                    .replaceAll(/:[^\s:]{1,64}:/g, '')
+                    .trim() || person.preferredUsername
+                }
+                localSignIn={localSignIn}
+                followDisabledReason={
+                  needsBlueskyLink ? (
+                    <>
+                      Link a Bluesky account in{' '}
+                      <Link
+                        href="/settings/networks"
+                        prefetch={false}
+                        className="text-primary-text hover:underline"
+                      >
+                        Settings › Other networks
+                      </Link>{' '}
+                      to follow here
+                    </>
+                  ) : undefined
+                }
               />
             )
           }

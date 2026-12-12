@@ -1,0 +1,45 @@
+'use client'
+
+import { Flag } from 'lucide-react'
+import { FC, useState } from 'react'
+
+import { ReportDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
+import { Button } from '@/lib/components/ui/button'
+
+interface ReportActionProps {
+  targetActorId: string
+  isLoggedIn: boolean
+  /** Named in the dialog's title. */
+  actorName?: string
+  /** Called once the report is sent, for the row to confirm it. */
+  onReported?: () => void
+}
+
+// Report on a profile: the report dialog a post's menu uses, about the
+// account rather than one post.
+export const ReportAction: FC<ReportActionProps> = ({
+  targetActorId,
+  isLoggedIn,
+  actorName,
+  onReported
+}) => {
+  const [open, setOpen] = useState(false)
+
+  if (!isLoggedIn) return null
+
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        <Flag />
+        Report
+      </Button>
+      <ReportDialog
+        open={open}
+        onOpenChange={setOpen}
+        targetActorId={targetActorId}
+        actorName={actorName}
+        onReported={onReported}
+      />
+    </>
+  )
+}

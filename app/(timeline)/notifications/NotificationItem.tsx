@@ -7,6 +7,7 @@ import { ReactNode, useEffect, useRef } from 'react'
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
 import {
+  type FollowBackStatus,
   type FollowRequestInitialStatus,
   type NotificationWithAccount,
   hasStatusActor
@@ -37,6 +38,8 @@ interface Props {
     // For follow_request rows: the server-resolved state of the request, so an
     // already-handled request never renders stale Approve / Reject actions.
     followRequestStatus?: FollowRequestInitialStatus
+    // For follow rows: whether the viewer already follows them back.
+    followBackStatus?: FollowBackStatus
     // For bluesky_reply_failed rows: the reply's text and the reason.
     failedBlueskyReply?: FailedBlueskyReply
   }
@@ -159,7 +162,12 @@ export const NotificationItem = ({
         </span>
       )
       if (notification.type === 'follow') {
-        body = <FollowNotification account={acc} />
+        body = (
+          <FollowNotification
+            account={acc}
+            initialStatus={notification.followBackStatus}
+          />
+        )
       } else if (notification.type === 'follow_request') {
         body = (
           <FollowRequestNotification

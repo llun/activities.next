@@ -163,4 +163,35 @@ describe('FollowNotification offline', () => {
       screen.getByRole('button', { name: 'Follow back' })
     ).not.toHaveAttribute('aria-disabled')
   })
+
+  it.each([
+    ['following', 'Following'],
+    ['requested', 'Requested']
+  ] as const)(
+    'offers no Follow back to someone the viewer already follows (%s)',
+    (initialStatus, label) => {
+      render(
+        <FollowNotification
+          account={buildAccount(generatePublicId())}
+          initialStatus={initialStatus}
+        />
+      )
+      expect(screen.getByText(label)).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Follow back' })
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it('offers Follow back to someone the viewer does not follow', () => {
+    render(
+      <FollowNotification
+        account={buildAccount(generatePublicId())}
+        initialStatus="not_following"
+      />
+    )
+    expect(
+      screen.getByRole('button', { name: 'Follow back' })
+    ).toBeInTheDocument()
+  })
 })

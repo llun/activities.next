@@ -4,7 +4,10 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
-import type { FollowRequestInitialStatus } from '@/app/(timeline)/notifications/types'
+import type {
+  FollowBackStatus,
+  FollowRequestInitialStatus
+} from '@/app/(timeline)/notifications/types'
 import { markNotificationsRead } from '@/lib/client'
 import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -19,6 +22,7 @@ interface NotificationWithData extends GroupedNotification {
   account: Mastodon.Account | null
   status?: Status | null
   followRequestStatus?: FollowRequestInitialStatus
+  followBackStatus?: FollowBackStatus
   failedBlueskyReply?: FailedBlueskyReply
 }
 

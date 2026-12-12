@@ -1,8 +1,10 @@
 'use client'
 
+import Link from 'next/link'
 import { FC, FormEvent, useEffect, useRef, useState } from 'react'
 
 import { getRemoteFollowUrl } from '@/lib/client'
+import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
@@ -37,8 +39,17 @@ const rememberAccount = (account: string) => {
   }
 }
 
+/** This server, for a visitor who has (or could make) an account here. */
+export interface LocalSignIn {
+  /** The server's name as the sign-in page shows it. */
+  serviceName: string
+  /** Whether it takes sign-ups, so Create account is offered. */
+  signUpOpen: boolean
+}
+
 interface RemoteFollowDialogProps {
   targetHandle: string
+  localSignIn?: LocalSignIn
 }
 
 /**
@@ -47,7 +58,8 @@ interface RemoteFollowDialogProps {
  * server's remote-follow page with this account pre-filled.
  */
 export const RemoteFollowDialog: FC<RemoteFollowDialogProps> = ({
-  targetHandle
+  targetHandle,
+  localSignIn
 }) => {
   const [open, setOpen] = useState(false)
   const [account, setAccount] = useState(readRememberedAccount)
@@ -177,6 +189,28 @@ export const RemoteFollowDialog: FC<RemoteFollowDialogProps> = ({
                 ) : null}
               </FormRow>
               {error ? <Alert title={error} /> : null}
+              {localSignIn ? (
+                // A visitor with an account here signs in and follows from
+                // this page instead of going through another server.
+                <p className="text-sm text-muted-foreground">
+                  On {localSignIn.serviceName}?{' '}
+                  <SignInLink className="text-primary-text hover:underline">
+                    Sign in
+                  </SignInLink>
+                  {localSignIn.signUpOpen ? (
+                    <>
+                      {' · '}
+                      <Link
+                        href="/auth/signup"
+                        prefetch={false}
+                        className="text-primary-text hover:underline"
+                      >
+                        Create account
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
             </div>
             <DialogFooter separated>
               <Button

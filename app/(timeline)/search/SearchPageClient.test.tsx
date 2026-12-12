@@ -28,7 +28,16 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   search: vi.fn(),
-  getTrendingTags: vi.fn().mockResolvedValue([])
+  getTrendingTags: vi.fn().mockResolvedValue([]),
+  getRelationships: vi.fn(
+    async ({ targetActorIds }: { targetActorIds: string[] }) =>
+      new Map(
+        targetActorIds.map((id) => [
+          id,
+          { id, following: id.endsWith('/bob'), requested: false }
+        ])
+      )
+  )
 }))
 
 const mockSearch = search as jest.Mock
@@ -235,6 +244,55 @@ describe('SearchPageClient', () => {
         resolve: true
       })
     )
+  })
+
+  it('offers Follow on profile rows, in the state the viewer is in, but not on their own', async () => {
+    mockSearch.mockResolvedValueOnce({
+      accounts: [
+        account(
+          'https://remote.example/users/alice',
+          'Alice Runner',
+          'alice@remote.example'
+        ),
+        account(
+          'https://remote.example/users/bob',
+          'Bob',
+          'bob@remote.example'
+        ),
+        account(
+          'https://local.example/users/searcher',
+          'Me',
+          'searcher@local.example'
+        ),
+        account(
+          'https://bsky.app/profile/did:plc:lena',
+          'Lena',
+          'lena.bsky.social@bsky.app'
+        )
+      ],
+      statuses: [],
+      hashtags: []
+    })
+
+    renderSearchPage('q=run')
+
+    const rows = await screen.findAllByRole('listitem')
+    const alice = rows.find((row) => row.textContent?.includes('Alice Runner'))
+    const bob = rows.find((row) => row.textContent?.includes('Bob'))
+    const me = rows.find((row) => row.textContent?.includes('Me'))
+    expect(
+      await within(alice!).findByRole('button', { name: 'Follow' })
+    ).toBeInTheDocument()
+    expect(
+      within(bob!).getByRole('button', { name: 'Following' })
+    ).toBeInTheDocument()
+    expect(within(me!).queryByRole('button')).not.toBeInTheDocument()
+    // The Follow button is not inside the row's link.
+    expect(
+      within(alice!).getByRole('button', { name: 'Follow' }).closest('a')
+    ).toBeNull()
+    // A Bluesky handle is short, with the Bluesky mark.
+    expect(screen.getByText('@lena.bsky.social')).toBeInTheDocument()
   })
 
   it('renders hashtags without history counts', async () => {

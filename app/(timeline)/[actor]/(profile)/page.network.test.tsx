@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getRelationship } from '@/lib/services/accounts/relationship'
@@ -25,6 +26,10 @@ vi.mock('@/lib/config', () => ({
   getConfig: () => ({ host: 'example.com', mediaStorage: null }),
   getBaseURL: () => 'https://example.com'
 }))
+vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({
+  getLocalSignIn: async () => ({ serviceName: 'Llun', signUpOpen: true })
+}))
+
 vi.mock('@/lib/database', () => ({ getDatabase: () => mockDatabase }))
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
@@ -224,12 +229,17 @@ describe('[actor] page on a merged profile', () => {
     vi.mocked(hasLinkedAccount).mockResolvedValue(false)
     vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
     await renderPage({ network: 'bluesky' })
-    expect(mockRelationshipActions).toHaveBeenCalledWith(
-      expect.objectContaining({
-        followDisabledReason:
-          'Link a Bluesky account in Settings to follow here'
-      })
+    const { followDisabledReason } = mockRelationshipActions.mock.calls.at(
+      -1
+    )?.[0] as { followDisabledReason: ReactNode }
+    render(<>{followDisabledReason}</>)
+    expect(screen.getByText(/Link a Bluesky account in/).textContent).toMatch(
+      /Link a Bluesky account in Settings › Other networks to follow here/
     )
+    // The settings page that fixes it is one tap away.
+    expect(
+      screen.getByRole('link', { name: 'Settings › Other networks' })
+    ).toHaveAttribute('href', '/settings/networks')
   })
 
   it('opens ?tab= on a profile without a merge row too', async () => {

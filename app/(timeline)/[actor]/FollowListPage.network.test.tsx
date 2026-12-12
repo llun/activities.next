@@ -231,9 +231,7 @@ describe('FollowListPage on a merged profile', () => {
     )
     expect(screen.getByText('54 accounts')).toBeInTheDocument()
     // The live list loads as its own chunk.
-    expect(
-      await screen.findByText('@sam.bsky.social@bsky.app')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('@sam.bsky.social')).toBeInTheDocument()
     expect(
       await screen.findByRole('button', { name: 'Load more' })
     ).toBeInTheDocument()
@@ -295,14 +293,10 @@ describe('FollowListPage on a merged profile', () => {
       })
     const { rerender } = render(await page('bluesky'))
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
-    expect(
-      await screen.findByText('@lena.bsky.social@bsky.app')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('@lena.bsky.social')).toBeInTheDocument()
     mockDatabase.getActorsFromIds.mockResolvedValue([])
     rerender(await page('activitypub'))
-    expect(
-      screen.queryByText('@lena.bsky.social@bsky.app')
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('@lena.bsky.social')).not.toBeInTheDocument()
     expect(screen.getByText('No followers yet')).toBeInTheDocument()
   })
 

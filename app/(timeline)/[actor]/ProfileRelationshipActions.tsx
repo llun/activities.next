@@ -1,10 +1,17 @@
+'use client'
+
 import { Lock } from 'lucide-react'
-import { FC } from 'react'
+import { FC, ReactNode, useState } from 'react'
 
 import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { MuteAction } from '@/lib/components/mute-action/mute-action'
-import { RemoteFollowDialog } from '@/lib/components/remote-follow/remote-follow-dialog'
+import {
+  type LocalSignIn,
+  RemoteFollowDialog
+} from '@/lib/components/remote-follow/remote-follow-dialog'
+import { ReportAction } from '@/lib/components/report-action/report-action'
+import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
@@ -14,15 +21,24 @@ interface ProfileRelationshipActionsProps {
   className?: string
   targetActorId: string
   targetHandle: string
+  /** The profile's name, for the Mute, Block and Report dialog titles. */
+  targetName?: string
   isLoggedIn: boolean
+  /**
+   * Signed out: this server's name and whether it takes sign-ups, so the
+   * Follow dialog can offer signing in here as well as following from
+   * another server.
+   */
+  localSignIn?: LocalSignIn
   relationship: MastodonRelationship | null
   /** The profile has moved: it no longer takes new followers. */
   targetMoved?: boolean
   /**
    * Why this viewer cannot follow the target from here (a Bluesky account
-   * without a linked one): Follow is disabled with this line under it.
+   * without a linked one): Follow is disabled with this line under it. It
+   * may hold a link to the settings page that fixes it.
    */
-  followDisabledReason?: string
+  followDisabledReason?: ReactNode
 }
 
 export const isBlockedRelationship = (
@@ -46,11 +62,18 @@ export const ProfileRelationshipActions: FC<
   className,
   targetActorId,
   targetHandle,
+  targetName,
   isLoggedIn,
+  localSignIn,
   relationship,
   targetMoved,
   followDisabledReason
 }) => {
+  // A refused follow, and a sent report: one Alert under the whole row, so
+  // the row of buttons never breaks around a message.
+  const [followError, setFollowError] = useState<string | null>(null)
+  const [reported, setReported] = useState(false)
+
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
   // server the way Mastodon offers — unless the profile moved.
@@ -67,7 +90,10 @@ export const ProfileRelationshipActions: FC<
         {targetMoved ? (
           <FollowTurnedOff />
         ) : (
-          <RemoteFollowDialog targetHandle={targetHandle} />
+          <RemoteFollowDialog
+            targetHandle={targetHandle}
+            localSignIn={localSignIn}
+          />
         )}
       </div>
     )
@@ -87,7 +113,7 @@ export const ProfileRelationshipActions: FC<
     <div
       className={cn(
         'flex shrink-0 flex-wrap gap-2 sm:flex-nowrap',
-        !followUnavailable && className
+        !followUnavailable && !followError && !reported && className
       )}
     >
       {!isBlockedRelationship(relationship) ? (
@@ -109,6 +135,7 @@ export const ProfileRelationshipActions: FC<
               targetActorId={targetActorId}
               isLoggedIn={isLoggedIn}
               initialRelationship={relationship}
+              onError={setFollowError}
             />
           )}
           <MuteAction
@@ -116,6 +143,7 @@ export const ProfileRelationshipActions: FC<
             targetActorId={targetActorId}
             isLoggedIn={isLoggedIn}
             initialRelationship={relationship}
+            actorName={targetName}
           />
         </>
       ) : null}
@@ -124,25 +152,48 @@ export const ProfileRelationshipActions: FC<
         targetActorId={targetActorId}
         isLoggedIn={isLoggedIn}
         initialRelationship={relationship}
+        actorName={targetName}
       />
+      {/* A Bluesky account is reported on Bluesky, not to this server. */}
+      {!isBlueskyId(targetActorId) ? (
+        <ReportAction
+          key={`report-${targetActorId}`}
+          targetActorId={targetActorId}
+          isLoggedIn={isLoggedIn}
+          actorName={targetName}
+          onReported={() => setReported(true)}
+        />
+      ) : null}
     </div>
   )
-  if (!followUnavailable) return row
-  // The reason sits under the whole row, ending where the row ends.
+  const notice = followError ? (
+    <Alert title={followError} />
+  ) : reported ? (
+    <Alert
+      tone="success"
+      title="Report sent. The moderators of your server will review it."
+    />
+  ) : null
+  if (!followUnavailable && !notice) return row
+  // The reason or the message sits under the whole row, ending where the row
+  // ends.
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col items-start gap-1 sm:items-end',
+        'flex shrink-0 flex-col items-start gap-2 sm:items-end',
         className
       )}
     >
       {row}
-      <p
-        id={FOLLOW_UNAVAILABLE_REASON_ID}
-        className="text-xs text-muted-foreground sm:text-right"
-      >
-        {followDisabledReason}
-      </p>
+      {followUnavailable ? (
+        <p
+          id={FOLLOW_UNAVAILABLE_REASON_ID}
+          className="text-xs text-muted-foreground sm:text-right"
+        >
+          {followDisabledReason}
+        </p>
+      ) : null}
+      {notice}
     </div>
   )
 }

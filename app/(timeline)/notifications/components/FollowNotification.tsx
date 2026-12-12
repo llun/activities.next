@@ -2,7 +2,9 @@
 
 import { FC, useState } from 'react'
 
+import type { FollowBackStatus } from '@/app/(timeline)/notifications/types'
 import { follow } from '@/lib/client'
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import {
   OFFLINE_MESSAGE,
   OfflineTooltip,
@@ -13,15 +15,24 @@ import type { Mastodon } from '@/lib/types/activitypub'
 
 interface Props {
   account: Mastodon.Account
+  /** Whether the viewer already follows them, read when the page loaded. */
+  initialStatus?: FollowBackStatus
 }
 
 // The body of a follow (new follower) notification: the actor handle plus a
-// "Follow back" action. The "<name> followed you" headline lives in
-// NotificationItem.
-export const FollowNotification: FC<Props> = ({ account }) => {
+// "Follow back" action, offered only to someone the viewer does not already
+// follow (or has not already asked to); otherwise a quiet Following or
+// Requested. The "<name> followed you" headline lives in NotificationItem.
+export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
   const [state, setState] = useState<
-    'idle' | 'loading' | 'done' | 'error' | 'offline'
-  >('idle')
+    'idle' | 'loading' | 'done' | 'requested' | 'error' | 'offline'
+  >(
+    initialStatus === 'following'
+      ? 'done'
+      : initialStatus === 'requested'
+        ? 'requested'
+        : 'idle'
+  )
 
   const offline = useIsOffline()
 
@@ -42,12 +53,10 @@ export const FollowNotification: FC<Props> = ({ account }) => {
   return (
     <div className="mt-1.5">
       <div className="flex items-center justify-between gap-3">
-        <span className="truncate text-sm text-muted-foreground">
-          @{account.acct}
-        </span>
-        {state === 'done' ? (
+        <AccountHandle handle={account.acct} className="text-sm" />
+        {state === 'done' || state === 'requested' ? (
           <span className="shrink-0 text-sm font-medium text-muted-foreground">
-            Following
+            {state === 'done' ? 'Following' : 'Requested'}
           </span>
         ) : (
           <OfflineTooltip offline={offline}>

@@ -395,6 +395,45 @@ export const getRelationship = async ({
   return relationships[0] ?? null
 }
 
+/**
+ * The viewer's relationships with several accounts in one request per 40
+ * (Mastodon's cap), keyed by the id asked for. An account the server leaves
+ * out, or a failed request, maps to null.
+ * @see https://docs.joinmastodon.org/methods/accounts/#relationships
+ */
+export const getRelationships = async ({
+  targetActorIds
+}: {
+  targetActorIds: string[]
+}): Promise<Map<string, MastodonRelationship | null>> => {
+  const result = new Map<string, MastodonRelationship | null>()
+  const ids = Array.from(new Set(targetActorIds))
+  for (let start = 0; start < ids.length; start += 40) {
+    const chunk = ids.slice(start, start + 40)
+    const query = chunk.map((id) => `id[]=${encodeURIComponent(id)}`).join('&')
+    const response = await fetch(`/api/v1/accounts/relationships?${query}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    }).catch(() => null)
+    const relationships =
+      response?.status === 200
+        ? ((await response.json().catch(() => [])) as MastodonRelationship[])
+        : []
+    // The answer keeps the request's order and drops only ids it could not
+    // resolve: whole, it lines up by position; short, by id.
+    const byId = new Map(relationships.map((item) => [item.id, item]))
+    chunk.forEach((id, index) =>
+      result.set(
+        id,
+        relationships.length === chunk.length
+          ? relationships[index]
+          : (byId.get(id) ?? null)
+      )
+    )
+  }
+  return result
+}
+
 export const block = async ({
   targetActorId
 }: FollowParams): Promise<MastodonRelationship | null> => {

@@ -18,9 +18,12 @@ import {
   SearchResult,
   SearchSort,
   SearchType,
+  getRelationships,
   search as searchClient
 } from '@/lib/client'
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
@@ -40,6 +43,7 @@ import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
+import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
@@ -275,10 +279,16 @@ const ROW_LINK_CLASS =
 
 const AccountRow = ({
   account,
-  host
+  host,
+  relationship
 }: {
   account: MastodonAccount
   host: string
+  /**
+   * The viewer's relationship, once loaded: undefined while it loads (no
+   * button yet), null for the viewer's own row (never a button).
+   */
+  relationship?: MastodonRelationship | null | 'self'
 }) => {
   const handle = getAccountHandle(account, host)
   const label = getAccountLabel(account)
@@ -287,12 +297,14 @@ const AccountRow = ({
     [account.note]
   )
 
+  // The row's link and its Follow are siblings: a button is never inside a
+  // link.
   return (
-    <FramedListItem className="p-0">
+    <FramedListItem className="flex items-center gap-2 p-0 pr-4">
       <Link
         href={`/${handle}`}
         prefetch={false}
-        className={cn(ROW_LINK_CLASS, 'items-start')}
+        className={cn(ROW_LINK_CLASS, 'min-w-0 flex-1 items-start')}
       >
         <Avatar className="size-11 shrink-0">
           {account.avatar && <AvatarImage src={account.avatar} />}
@@ -303,7 +315,7 @@ const AccountRow = ({
             <p className="truncate text-sm font-medium">
               <CustomEmojiText text={label} emojis={account.emojis} />
             </p>
-            <p className="truncate text-xs text-muted-foreground">{handle}</p>
+            <AccountHandle handle={handle} className="text-xs" />
           </div>
           {note && (
             <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
@@ -312,6 +324,14 @@ const AccountRow = ({
           )}
         </div>
       </Link>
+      {relationship !== undefined && relationship !== 'self' ? (
+        <FollowAction
+          targetActorId={account.id}
+          isLoggedIn
+          initialRelationship={relationship}
+          size="sm"
+        />
+      ) : null}
     </FramedListItem>
   )
 }
@@ -393,6 +413,27 @@ export const SearchPageClient = ({
   const canRank = hasSearchWords(submittedQuery)
   const sort: SearchSort = canRank ? (sortParam ?? 'relevance') : 'latest'
   const [results, setResults] = useState<SearchResult>(emptySearchResult)
+  // The viewer's relationship with each listed profile, read in one request
+  // per batch of new rows, so each row's Follow starts in the right state.
+  const [relationships, setRelationships] = useState<
+    Map<string, MastodonRelationship | null>
+  >(() => new Map())
+  useEffect(() => {
+    const missing = results.accounts
+      .map((account) => account.id)
+      .filter((id) => !relationships.has(id))
+    if (missing.length === 0) return
+    let current = true
+    getRelationships({ targetActorIds: missing })
+      .then((loaded) => {
+        if (!current) return
+        setRelationships((previous) => new Map([...previous, ...loaded]))
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [results.accounts, relationships])
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState(false)
@@ -575,10 +616,21 @@ export const SearchPageClient = ({
     }
   }
 
+  const ownHandle = `@${currentActor.username}@${currentActor.domain}`
   const renderAccounts = (accounts: MastodonAccount[]) => (
     <FramedList aria-label="Profiles">
       {accounts.map((account) => (
-        <AccountRow key={account.id} account={account} host={host} />
+        <AccountRow
+          key={account.id}
+          account={account}
+          host={host}
+          relationship={
+            getAccountHandle(account, host).toLowerCase() ===
+            ownHandle.toLowerCase()
+              ? 'self'
+              : relationships.get(account.id)
+          }
+        />
       ))}
     </FramedList>
   )

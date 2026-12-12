@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
@@ -14,10 +14,12 @@ import {
 vi.mock('@/lib/components/follow-action/follow-action', () => ({
   FollowAction: ({
     targetActorId,
-    initialRelationship
+    initialRelationship,
+    onError
   }: {
     targetActorId: string
     initialRelationship?: MastodonRelationship | null
+    onError?: (message: string | null) => void
   }) => (
     <div
       data-testid="follow-action"
@@ -25,7 +27,24 @@ vi.mock('@/lib/components/follow-action/follow-action', () => ({
       data-requested={String(initialRelationship?.requested)}
     >
       {targetActorId}
+      <button type="button" onClick={() => onError?.('Follow refused.')}>
+        Fail follow
+      </button>
     </div>
+  )
+}))
+
+vi.mock('@/lib/components/report-action/report-action', () => ({
+  ReportAction: ({
+    actorName,
+    onReported
+  }: {
+    actorName?: string
+    onReported?: () => void
+  }) => (
+    <button type="button" onClick={() => onReported?.()}>
+      Report {actorName}
+    </button>
   )
 }))
 
@@ -268,5 +287,54 @@ describe('ProfileRelationshipActions', () => {
       screen.getByRole('button', { name: /Follow turned off/ })
     ).toBeDisabled()
     expect(screen.queryByTestId('remote-follow-dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProfileRelationshipActions messages and Report', () => {
+  it('shows a refused follow as one Alert under the whole row', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        isLoggedIn
+        relationship={relationship()}
+      />
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Fail follow' }))
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Follow refused.')
+    // Not inside the button row.
+    expect(
+      screen.getByTestId('follow-action').parentElement
+    ).not.toContainElement(alert)
+  })
+
+  it('offers Report, named, and confirms a sent report', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        targetName="Maya"
+        isLoggedIn
+        relationship={relationship()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Report Maya' }))
+    expect(screen.getByText(/Report sent/)).toBeInTheDocument()
+  })
+
+  it('offers no Report for a Bluesky account', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://bsky.app/profile/did:plc:maya"
+        targetHandle="maya.bsky.social@bsky.app"
+        isLoggedIn
+        relationship={relationship()}
+      />
+    )
+    expect(
+      screen.queryByRole('button', { name: /^Report/ })
+    ).not.toBeInTheDocument()
   })
 })

@@ -4,29 +4,27 @@ import { Ban, Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 
-import { block as blockAccount, unblock as unblockAccount } from '@/lib/client'
+import { unblock as unblockAccount } from '@/lib/client'
+import { BlockDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/lib/components/ui/dialog'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
 interface BlockActionProps {
   targetActorId: string
   isLoggedIn: boolean
   initialRelationship: MastodonRelationship | null
+  /** Named in the dialog's title, as a post's menu names it. */
+  actorName?: string
 }
 
+// Block on a profile: an outline button with red text (the only red in the
+// row at rest), asking with the same dialog a post's menu uses.
 export const BlockAction: FC<BlockActionProps> = ({
   targetActorId,
   isLoggedIn,
-  initialRelationship
+  initialRelationship,
+  actorName = 'this account'
 }) => {
   const router = useRouter()
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
@@ -37,26 +35,6 @@ export const BlockAction: FC<BlockActionProps> = ({
   const [error, setError] = useState('')
 
   if (!isLoggedIn || relationship === null) return null
-
-  const onBlock = async () => {
-    setError('')
-    setIsSubmitting(true)
-    try {
-      const nextRelationship = await blockAccount({ targetActorId })
-      if (!nextRelationship || !nextRelationship.blocking) {
-        setError('Failed to block account. Please try again.')
-        return
-      }
-
-      setRelationship(nextRelationship)
-      setIsBlockDialogOpen(false)
-      router.refresh()
-    } catch (_err) {
-      setError('Failed to block account. Please try again.')
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
 
   const onUnblock = async () => {
     setError('')
@@ -95,53 +73,23 @@ export const BlockAction: FC<BlockActionProps> = ({
   }
 
   return (
-    <Dialog
-      open={isBlockDialogOpen}
-      onOpenChange={(open) => {
-        setError('')
-        setIsBlockDialogOpen(open)
-      }}
-    >
+    <>
       <Button
         type="button"
-        variant="destructive"
-        onClick={() => {
-          setError('')
-          setIsBlockDialogOpen(true)
-        }}
-        disabled={isSubmitting}
+        variant="outline"
+        className="text-destructive-text hover:text-destructive-text"
+        onClick={() => setIsBlockDialogOpen(true)}
       >
-        {isSubmitting ? <Loader2 className="animate-spin" /> : <Ban />}
+        <Ban />
         Block
       </Button>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Block account</DialogTitle>
-          <DialogDescription>
-            This removes follow relationships in both directions and hides this
-            actor from your timelines.
-          </DialogDescription>
-        </DialogHeader>
-        {error ? <Alert title={error} /> : null}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setIsBlockDialogOpen(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={onBlock}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? <Loader2 className="animate-spin" /> : null}
-            Block
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <BlockDialog
+        open={isBlockDialogOpen}
+        onOpenChange={setIsBlockDialogOpen}
+        actorName={actorName}
+        targetActorId={targetActorId}
+        onBlocked={setRelationship}
+      />
+    </>
   )
 }

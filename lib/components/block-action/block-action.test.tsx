@@ -78,7 +78,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     const dialogBlockButton = within(dialog).getByRole('button', {
       name: 'Block'
     })
@@ -99,7 +101,7 @@ describe('BlockAction', () => {
       'Failed to block account. Please try again.'
     )
     expect(
-      screen.getByRole('dialog', { name: 'Block account' })
+      screen.getByRole('dialog', { name: 'Block this account?' })
     ).toBeInTheDocument()
     expect(refresh).not.toHaveBeenCalled()
   })
@@ -165,7 +167,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     expect(blockMock).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
@@ -187,7 +191,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -219,7 +225,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -228,7 +236,7 @@ describe('BlockAction', () => {
       'Failed to block account. Please try again.'
     )
     expect(
-      screen.getByRole('dialog', { name: 'Block account' })
+      screen.getByRole('dialog', { name: 'Block this account?' })
     ).toBeInTheDocument()
     expect(refresh).not.toHaveBeenCalled()
   })
@@ -243,7 +251,9 @@ describe('BlockAction', () => {
       />
     )
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -254,7 +264,7 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    await screen.findByRole('dialog', { name: 'Block account' })
+    await screen.findByRole('dialog', { name: 'Block this account?' })
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

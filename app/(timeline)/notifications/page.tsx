@@ -100,6 +100,23 @@ const Page = async ({ searchParams }: Props) => {
         notification.type === 'follow_request'
           ? await resolveFollowRequestStatus(database, notification, actor.id)
           : undefined
+      // For follow rows, whether this viewer already follows them, so
+      // "Follow back" is offered only when it would do something.
+      const followBackStatus =
+        notification.type === 'follow'
+          ? await database
+              .getAcceptedOrRequestedFollow({
+                actorId: actor.id,
+                targetActorId: notification.sourceActorId
+              })
+              .then((follow) =>
+                follow?.status === 'Accepted'
+                  ? ('following' as const)
+                  : follow?.status === 'Requested'
+                    ? ('requested' as const)
+                    : ('not_following' as const)
+              )
+          : undefined
       const failedBlueskyReply = await resolveFailedBlueskyReply(
         database,
         notification,
@@ -111,6 +128,7 @@ const Page = async ({ searchParams }: Props) => {
         account,
         status,
         followRequestStatus,
+        followBackStatus,
         failedBlueskyReply
       }
     })
