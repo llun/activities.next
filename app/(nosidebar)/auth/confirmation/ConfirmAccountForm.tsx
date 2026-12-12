@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { FC, useActionState } from 'react'
+import { FC, ReactNode, useActionState, useEffect, useRef } from 'react'
 
 import {
   AuthCardActions,
@@ -16,11 +16,14 @@ import { ConfirmAccountState, confirmAccount } from './actions'
 
 const INITIAL: ConfirmAccountState = { status: 'idle' }
 
-/** The card's body and actions when the link carried no usable code. */
-export const InvalidCode: FC = () => (
+/**
+ * The card's body and actions when the link carried no usable code. At page
+ * load it is content to read (`live` off); as the answer to a press it speaks.
+ */
+export const InvalidCode: FC<{ live?: boolean }> = ({ live = false }) => (
   <>
     <AuthCardBody>
-      <Alert live={false} title="This link doesn't work">
+      <Alert live={live} title="This link doesn't work">
         It may be incomplete, or already used. Open the whole link from your
         email, or ask for a new one.
       </Alert>
@@ -39,6 +42,20 @@ export const InvalidCode: FC = () => (
   </>
 )
 
+// The press's answer replaces the form that held the focused button, so focus
+// moves to the answer instead of falling back to the page.
+const PressResult: FC<{ children: ReactNode }> = ({ children }) => {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.focus()
+  }, [])
+  return (
+    <div ref={ref} tabIndex={-1} className="outline-none">
+      {children}
+    </div>
+  )
+}
+
 // One button that confirms the account. The code arrives in the link and goes
 // back in the form's POST, so only a person's press uses it up.
 export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
@@ -46,11 +63,17 @@ export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
 }) => {
   const [state, formAction, isPending] = useActionState(confirmAccount, INITIAL)
 
-  if (state.status === 'invalid') return <InvalidCode />
+  if (state.status === 'invalid') {
+    return (
+      <PressResult>
+        <InvalidCode live />
+      </PressResult>
+    )
+  }
 
   if (state.status === 'verified') {
     return (
-      <>
+      <PressResult>
         <AuthCardBody>
           <Alert tone="success" title="Your account is confirmed">
             You can sign in now.
@@ -61,7 +84,7 @@ export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
             <Link href="/auth/signin">Continue to sign in</Link>
           </Button>
         </AuthCardActions>
-      </>
+      </PressResult>
     )
   }
 

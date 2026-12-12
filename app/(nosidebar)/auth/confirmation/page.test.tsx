@@ -81,6 +81,11 @@ describe('/auth/confirmation page', () => {
     expect(
       screen.getByRole('link', { name: 'Continue to sign in' })
     ).toHaveAttribute('href', '/auth/signin')
+    // The form that held the pressed button is gone: focus moves to the answer.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your account is confirmed'
+    )
+    expect(document.activeElement).toContainElement(screen.getByRole('status'))
   })
 
   it('offers a new link when the pressed code is not valid', async () => {
@@ -97,6 +102,10 @@ describe('/auth/confirmation page', () => {
     expect(
       await screen.findByText("This link doesn't work")
     ).toBeInTheDocument()
+    // The answer to a press speaks, and focus moves to it.
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent("This link doesn't work")
+    expect(document.activeElement).toContainElement(alert)
     expect(
       screen.getByRole('link', { name: 'Send a new link' })
     ).toHaveAttribute('href', '/auth/confirmation/new')
@@ -153,6 +162,8 @@ describe('/auth/confirmation page', () => {
 
     expect(redirectMock).not.toHaveBeenCalled()
     expect(screen.getByText("This link doesn't work")).toBeInTheDocument()
+    // At load it is page content, not news: no alert role.
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
   })
 })

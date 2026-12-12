@@ -1,6 +1,8 @@
 import fetchMock from 'jest-fetch-mock'
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { CreateAccountRequest } from '@/app/api/v1/accounts/types'
+
 import {
   changeAccountPassword,
   getRemoteFollowUrl,
@@ -203,6 +205,41 @@ describe('accountSettings client module', () => {
           email: 'Enter a full email address, like name@example.com.',
           password: 'Use at least 8 characters.',
           agreement: 'Agree to the terms to sign up.'
+        }
+      })
+    })
+
+    it("maps the server's real schema wording, not a copy of it", async () => {
+      // The 422 carries Zod's own messages, so take them from the schema the
+      // route parses with: a Zod upgrade that rewords them fails here.
+      const parsed = CreateAccountRequest.safeParse({
+        username: 'a'.repeat(60),
+        email: 'person@example.com',
+        password: 'short'
+      })
+      expect(parsed.success).toBe(false)
+      const messageFor = (field: string) =>
+        parsed.error?.issues.find((issue) => issue.path[0] === field)?.message
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          error: 'Validation failed',
+          details: {
+            username: [
+              { error: 'ERR_INVALID', description: messageFor('username') }
+            ],
+            password: [
+              { error: 'ERR_INVALID', description: messageFor('password') }
+            ]
+          }
+        }),
+        { status: 422 }
+      )
+
+      await expect(signUp(form())).resolves.toEqual({
+        type: 'invalid',
+        fieldErrors: {
+          username: 'Use 50 characters or fewer.',
+          password: 'Use at least 8 characters.'
         }
       })
     })

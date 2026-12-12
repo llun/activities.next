@@ -198,8 +198,8 @@ interface SignUpErrorDetail {
 }
 
 // The server answers with Mastodon's codes and, for schema failures, Zod's own
-// wording ("String must contain at least 8 character(s)"); the form says what
-// to do instead. A message the server wrote for people (the username rules) is
+// wording ("Too big: expected string to have <=50 characters"); the form says
+// what to do instead. A message the server wrote for people (the username rules) is
 // kept.
 const signUpFieldMessage = (
   field: SignUpField,
@@ -219,7 +219,8 @@ const signUpFieldMessage = (
   if (field === 'name') return 'Use 255 characters or fewer.'
   if (code === 'ERR_TAKEN') return 'This username is taken. Try another one.'
   if (/^Username /.test(text)) return text
-  if (/at most|too_big/i.test(text)) return 'Use 50 characters or fewer.'
+  if (/too big|too_big|at most|<=/i.test(text))
+    return 'Use 50 characters or fewer.'
   return 'Choose a username.'
 }
 
