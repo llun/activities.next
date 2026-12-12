@@ -1022,6 +1022,17 @@ describe('Bluesky cross-post', () => {
         did: mergedDid,
         handle: 'merged.bsky.social'
       })
+      // A merge is only followed when both actors are on the same account.
+      const mergedRow = await testDb.db
+        .selectFrom('actors')
+        .select('accountId')
+        .where('id', '=', merged.id)
+        .executeTakeFirstOrThrow()
+      await testDb.db
+        .updateTable('actors')
+        .set({ accountId: mergedRow.accountId })
+        .where('id', '=', blueskyActorId)
+        .execute()
       await testDb.db
         .insertInto('bluesky_profile_merges')
         .values({
@@ -1057,6 +1068,105 @@ describe('Bluesky cross-post', () => {
           ]
         }
       ])
+    })
+
+    it('links a profile whose merge row names another account as fediverse-only', async () => {
+      const merged = await createAccount(`unfit${nextId('')}`)
+      const mergedDid = `did:plc:${'g'.repeat(24)}`
+      const blueskyActorId = `https://bsky.app/profile/${mergedDid}`
+      // The Bluesky actor stays on no account: the merge is not followed.
+      await database.upsertBlueskyActor({
+        did: mergedDid,
+        handle: 'unfit.bsky.social'
+      })
+      await testDb.db
+        .insertInto('bluesky_profile_merges')
+        .values({
+          apActorId: merged.id,
+          blueskyActorId,
+          generation: 'generation-unfit',
+          createdAt: new Date()
+        })
+        .execute()
+      const mention = `@${merged.username}@${TEST_DOMAIN}`
+      const status = await claim(await createNote({ text: `hi ${mention}` }))
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: merged.id
+      })
+      answerCreate('3kunfit')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.text).toBe(`hi ${mention}`)
+      expect(record.facets).toEqual([
+        {
+          index: {
+            byteStart: 'hi '.length,
+            byteEnd: Buffer.byteLength(`hi ${mention}`)
+          },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: `https://${TEST_DOMAIN}/@${merged.username}`
+            }
+          ]
+        }
+      ])
+    })
+
+    it('keeps a leading self-mention in a post that is not a reply', async () => {
+      const selfMention = `@${actor.username}@${TEST_DOMAIN}`
+      const status = await claim(
+        await createNote({ text: `${selfMention} note to self` })
+      )
+      await database.createTag({
+        statusId: status.id,
+        name: selfMention,
+        type: 'mention',
+        value: actor.id
+      })
+      answerCreate('3kselftop')
+
+      await crosspostStatus(database, status.id)
+
+      // Kept, and like any mention of a Bluesky account, written as its handle.
+      expect(createdRecord().text).toBe('@me.bsky.social note to self')
+    })
+
+    it('rewrites mentions before measuring the 300-character limit', async () => {
+      const friendDid = `did:plc:${'h'.repeat(24)}`
+      const bridgedActorId = `https://bsky.brid.gy/ap/${friendDid}`
+      await database.createActor({
+        actorId: bridgedActorId,
+        username: 'pal.bsky.social',
+        domain: 'bsky.brid.gy',
+        publicKey: 'publicKey-pal',
+        inboxUrl: `${bridgedActorId}/inbox`,
+        sharedInboxUrl: 'https://bsky.brid.gy/inbox',
+        followersUrl: `${bridgedActorId}/followers`,
+        createdAt: Date.now()
+      })
+      const mention = '@pal.bsky.social@bsky.brid.gy'
+      // 307 characters as typed, 294 once the mention becomes `@pal.bsky.social`.
+      const words = 'word '.repeat(55)
+      const status = await claim(
+        await createNote({ text: `${words}${mention}` })
+      )
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: bridgedActorId
+      })
+      answerCreate('3klimit')
+
+      await crosspostStatus(database, status.id)
+
+      expect(createdRecord().text).toBe(`${words}@pal.bsky.social`)
     })
 
     it('retries when replying to a cross-posted reply not yet indexed on AppView, and marks failed once stale or inline', async () => {

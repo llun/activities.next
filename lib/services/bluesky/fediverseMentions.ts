@@ -5,8 +5,8 @@
 import type { Database } from '@/lib/database/types'
 import type { Actor } from '@/lib/types/domain/actor'
 import {
-  BLUESKY_BRIDGE_DOMAIN,
   BLUESKY_DID_PATTERN,
+  bridgedBlueskyDidOf,
   parseBlueskyActorQuery
 } from '@/lib/utils/accountHandle'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
@@ -17,6 +17,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { blueskyDidOf } from './graph'
 import {
   type BlueskyFacetFeature,
+  type BlueskyFacetOptions,
   findLinks,
   findMentionSpans,
   isMentionBoundary
@@ -32,15 +33,16 @@ export interface FediverseMention {
   target: FediverseMentionTarget
 }
 
-export interface PreparedFediverseMentions {
+export interface PreparedFediverseMentions extends Required<BlueskyFacetOptions> {
   text: string
-  knownHandles: Map<string, string>
-  fediverseFacets: Map<string, BlueskyFacetFeature>
 }
 
-const BRIDGE_AP_PREFIX = `https://${BLUESKY_BRIDGE_DOMAIN}/ap/`
+// `@alice.example.social`: one `@` and a dot, the shape of a Bluesky handle.
+const BARE_HANDLE_NAME = /^@[^@\s]+\.[^@\s]+$/
 // A post mentions a handful of accounts; the rest stay plain text.
 const MAX_FEDIVERSE_MENTIONS = 20
+
+const INVALID_HANDLE = 'handle.invalid'
 
 // The atproto handle a stored actor row carries, or null when it holds a DID,
 // `handle.invalid` (the placeholder for a handle that no longer resolves) or
@@ -48,7 +50,7 @@ const MAX_FEDIVERSE_MENTIONS = 20
 const validHandle = (value: string | null | undefined): string | null => {
   if (!value) return null
   const parsed = parseBlueskyActorQuery(value)
-  if (!parsed || parsed.startsWith('did:') || parsed.endsWith('.invalid')) {
+  if (!parsed || parsed.startsWith('did:') || parsed === INVALID_HANDLE) {
     return null
   }
   return parsed
@@ -83,19 +85,17 @@ export const resolveFediverseMentionTarget = async (
     return { kind: 'bluesky', did: blueskyDid, handle: rowHandle }
   }
 
-  const bridgedDid = actorId.startsWith(BRIDGE_AP_PREFIX)
-    ? actorId.slice(BRIDGE_AP_PREFIX.length)
-    : null
-  if (bridgedDid && BLUESKY_DID_PATTERN.test(bridgedDid)) {
+  const bridgedDid = bridgedBlueskyDidOf(actorId)
+  if (bridgedDid) {
     return { kind: 'bluesky', did: bridgedDid, handle: rowHandle }
   }
 
-  const merge = await database.getBlueskyProfileMerge({ apActorId: actorId })
-  const mergedDid = merge ? blueskyDidOf(merge.blueskyActorId) : null
-  if (merge && mergedDid) {
-    const mergedRow = await database.getActorFromId({
-      id: merge.blueskyActorId
-    })
+  // Only a merge the rest of the app follows (same account, keyed profile,
+  // keyless Bluesky owner): getBlueskyOwnerActorId applies that rule.
+  const ownerId = await database.getBlueskyOwnerActorId({ actorId })
+  const mergedDid = ownerId !== actorId ? blueskyDidOf(ownerId) : null
+  if (mergedDid) {
+    const mergedRow = await database.getActorFromId({ id: ownerId })
     const handle =
       validHandle(mergedRow?.username) ??
       validHandle((await database.getPdsRepo({ did: mergedDid }))?.handle)
@@ -164,8 +164,9 @@ export const resolveFediverseMentions = async (
 }
 
 // Strips the run of the author's own mentions that opens a self-reply, plus the
-// whitespace after them: the fediverse copy needs them to address the author,
-// the Bluesky copy is already a reply to them.
+// punctuation and whitespace after them: the fediverse copy needs them to
+// address the author, the Bluesky copy is already a reply to them. A text that
+// is nothing but those mentions is kept, so the copy is never left empty.
 const dropLeadingSelfMentions = (
   text: string,
   mentions: FediverseMention[],
@@ -192,10 +193,12 @@ const dropLeadingSelfMentions = (
         isMentionBoundary(text, cursor, cursor + candidate.length)
     )
     if (name === undefined) break
-    cursor = skipSpaces(cursor + name.length)
+    cursor = cursor + name.length
+    if (/[,:;]/.test(text[cursor] ?? '')) cursor += 1
+    cursor = skipSpaces(cursor)
     dropped = true
   }
-  return dropped ? text.slice(cursor) : text
+  return dropped && cursor < text.length ? text.slice(cursor) : text
 }
 
 /**
@@ -208,7 +211,10 @@ const dropLeadingSelfMentions = (
 export const prepareFediverseMentions = (
   text: string,
   mentions: FediverseMention[],
-  { dropLeadingSelfIds }: { dropLeadingSelfIds?: Set<string> } = {}
+  {
+    dropLeadingSelfIds,
+    rewrite = true
+  }: { dropLeadingSelfIds?: Set<string>; rewrite?: boolean } = {}
 ): PreparedFediverseMentions => {
   const knownHandles = new Map<string, string>()
   const fediverseFacets = new Map<string, BlueskyFacetFeature>()
@@ -219,10 +225,13 @@ export const prepareFediverseMentions = (
   const rewrites: Array<{ start: number; end: number; text: string }> = []
 
   for (const mention of mentions) {
+    // A bare `@handle.tld` is a Bluesky handle as typed: buildBlueskyFacets
+    // resolves it on the AppView, so a stale stored handle never replaces it.
+    if (BARE_HANDLE_NAME.test(mention.name)) continue
     const spans = findMentionSpans(body, mention.name, links)
     if (spans.length === 0) continue
     const { target } = mention
-    if (target.kind === 'bluesky' && target.handle) {
+    if (rewrite && target.kind === 'bluesky' && target.handle) {
       knownHandles.set(target.handle.toLowerCase(), target.did)
       for (const span of spans) {
         rewrites.push({ ...span, text: `@${target.handle}` })

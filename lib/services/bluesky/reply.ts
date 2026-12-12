@@ -133,6 +133,13 @@ const requireAgent = async (
   return agent
 }
 
+const isTooLongForBluesky = (text: string) =>
+  countBlueskyGraphemes(text) > BLUESKY_MAX_GRAPHEMES ||
+  countBlueskyUtf8Bytes(text) > BLUESKY_MAX_UTF8_BYTES
+
+// At most this many distinct mentions are looked up for one reply.
+const MAX_REPLY_MENTION_LOOKUPS = 20
+
 const validateReplyInput = (
   input: ReplyToBlueskyPostInput,
   normalizedText: string
@@ -156,10 +163,7 @@ const validateReplyInput = (
   if (!normalizedText || normalizedText.trim().length === 0) {
     throw new BlueskyActionError(EMPTY_TEXT_REFUSED)
   }
-  if (
-    countBlueskyGraphemes(normalizedText) > BLUESKY_MAX_GRAPHEMES ||
-    countBlueskyUtf8Bytes(normalizedText) > BLUESKY_MAX_UTF8_BYTES
-  ) {
+  if (isTooLongForBluesky(normalizedText)) {
     throw new BlueskyActionError(BLUESKY_TOO_LONG_MESSAGE)
   }
 }
@@ -209,6 +213,7 @@ const replyMentions = async (
     const name = match[0].trim()
     const key = name.toLowerCase()
     if (candidates.has(key)) continue
+    if (candidates.size >= MAX_REPLY_MENTION_LOOKUPS) break
     candidates.set(key, {
       name,
       username,
@@ -280,12 +285,18 @@ const writeReply = async (
     throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
   }
   const normalizedText = normalizeBlueskyMentions(input.text)
-  const prepared = prepareFediverseMentions(
-    normalizedText,
-    await replyMentions(database, actor, normalizedText)
-  )
+  // Checked as typed first, so a refused reply costs no mention lookups.
+  validateReplyInput(input, normalizedText)
+  const mentions = await replyMentions(database, actor, normalizedText)
+  let prepared = prepareFediverseMentions(normalizedText, mentions)
+  // A handle longer than the fediverse name it replaces must not push a reply
+  // that fits over the limit: keep the typed names, linked by their facets.
+  if (isTooLongForBluesky(prepared.text)) {
+    prepared = prepareFediverseMentions(normalizedText, mentions, {
+      rewrite: false
+    })
+  }
   const text = prepared.text
-  validateReplyInput(input, text)
 
   const parentStatus = await database.getStatus({
     statusId: input.parentStatusId,

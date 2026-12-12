@@ -176,3 +176,14 @@ export const parseBlueskyBridgeQuery = (value: string): string | null => {
     ? `https://${BLUESKY_BRIDGE_DOMAIN}/ap/${actor}`
     : `${actor}@${BLUESKY_BRIDGE_DOMAIN}`
 }
+
+/**
+ * The DID a Bridgy Fed Bluesky actor id (`https://bsky.brid.gy/ap/<did>`, see
+ * parseBlueskyBridgeQuery) names, or null for any other id.
+ */
+export const bridgedBlueskyDidOf = (actorId: string): string | null => {
+  const prefix = `https://${BLUESKY_BRIDGE_DOMAIN}/ap/`
+  if (!actorId.startsWith(prefix)) return null
+  const did = actorId.slice(prefix.length)
+  return BLUESKY_DID_PATTERN.test(did) ? did : null
+}

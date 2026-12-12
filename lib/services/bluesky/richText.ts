@@ -24,7 +24,7 @@ export interface RawSpan {
   end: number
 }
 
-export interface LinkCandidate extends RawSpan {
+interface LinkCandidate extends RawSpan {
   kind: 'link'
   uri: string
 }
@@ -139,8 +139,9 @@ export const isMentionBoundary = (
 
 /**
  * The spans of `name` in `text`, case-insensitively, at mention boundaries and
- * outside `occupied`. Case is folded per candidate instead of on the whole text:
- * lowercasing can change its length.
+ * outside `occupied`. Case is folded per candidate, not on the whole text, so
+ * offsets stay those of `text`; a name whose lowercase form changes length
+ * (non-ASCII, which no handle is) simply never matches.
  */
 export const findMentionSpans = (
   text: string,

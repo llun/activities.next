@@ -1,9 +1,11 @@
 import type { Database } from '@/lib/database/types'
 import {
   prepareFediverseMentions,
-  resolveFediverseMentionTarget
+  resolveFediverseMentionTarget,
+  resolveFediverseMentions
 } from '@/lib/services/bluesky/fediverseMentions'
 import type { Actor } from '@/lib/types/domain/actor'
+import { logger } from '@/lib/utils/logger'
 
 const AUTHOR = {
   id: 'https://social.example/users/me',
@@ -18,7 +20,9 @@ const OTHER_DID = `did:plc:${'b'.repeat(24)}`
 const stubDatabase = (overrides: Record<string, unknown> = {}): Database =>
   ({
     getActorFromId: vi.fn(async () => null),
-    getBlueskyProfileMerge: vi.fn(async () => null),
+    getBlueskyOwnerActorId: vi.fn(
+      async ({ actorId }: { actorId: string }) => actorId
+    ),
     getBlueskyAccount: vi.fn(async () => null),
     getPdsRepo: vi.fn(async () => null),
     ...overrides
@@ -95,12 +99,7 @@ describe('resolveFediverseMentionTarget', () => {
     await expect(
       resolveFediverseMentionTarget(
         stubDatabase({
-          getBlueskyProfileMerge: vi.fn(async () => ({
-            apActorId: OTHER,
-            blueskyActorId,
-            generation: 'gen',
-            createdAt: 1
-          })),
+          getBlueskyOwnerActorId: vi.fn(async () => blueskyActorId),
           getActorFromId: vi.fn(async () => row(OTHER, 'alice')),
           getPdsRepo: vi.fn(async () => ({ did, handle: 'alice.example.com' }))
         }),
@@ -297,5 +296,102 @@ describe('prepareFediverseMentions', () => {
     )
 
     expect(prepared.text).toBe('@bob@m.test hello')
+  })
+
+  it('drops the punctuation after a leading self-mention', () => {
+    const prepared = prepareFediverseMentions(
+      '@me, hello',
+      [
+        {
+          name: '@me',
+          actorId: AUTHOR.id,
+          target: bluesky(OWN_DID, 'me.bsky.social')
+        }
+      ],
+      { dropLeadingSelfIds: new Set([AUTHOR.id]) }
+    )
+
+    expect(prepared.text).toBe('hello')
+  })
+
+  it('keeps a text that is nothing but the author own mention', () => {
+    const prepared = prepareFediverseMentions(
+      '@me ',
+      [
+        {
+          name: '@me',
+          actorId: AUTHOR.id,
+          target: bluesky(OWN_DID, 'me.bsky.social')
+        }
+      ],
+      { dropLeadingSelfIds: new Set([AUTHOR.id]) }
+    )
+
+    expect(prepared.text).toBe('@me.bsky.social ')
+  })
+
+  it('leaves a mention typed as a bare Bluesky handle to the AppView', () => {
+    const prepared = prepareFediverseMentions('hi @alice.bsky.social', [
+      {
+        name: '@alice.bsky.social',
+        actorId: `https://bsky.app/profile/${OTHER_DID}`,
+        target: bluesky(OTHER_DID, 'alice.old.social')
+      }
+    ])
+
+    expect(prepared.text).toBe('hi @alice.bsky.social')
+    expect(prepared.knownHandles.size).toBe(0)
+    expect(prepared.fediverseFacets.size).toBe(0)
+  })
+
+  it('keeps the typed name with a mention facet when rewriting is off', () => {
+    const prepared = prepareFediverseMentions(
+      'hi @alice@m.test',
+      [
+        {
+          name: '@alice@m.test',
+          actorId: OTHER,
+          target: bluesky(OTHER_DID, 'alice.bsky.social')
+        }
+      ],
+      { rewrite: false }
+    )
+
+    expect(prepared.text).toBe('hi @alice@m.test')
+    expect(prepared.knownHandles.size).toBe(0)
+    expect(prepared.fediverseFacets.get('@alice@m.test')).toEqual({
+      $type: 'app.bsky.richtext.facet#mention',
+      did: OTHER_DID
+    })
+  })
+})
+
+describe('resolveFediverseMentions', () => {
+  it('drops a mention whose lookup fails and logs it, keeping the rest', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+    const bob = 'https://m.test/users/bob'
+    const database = stubDatabase({
+      getActorFromId: vi.fn(async ({ id }: { id: string }) => {
+        if (id === OTHER) throw new Error('database down')
+        return null
+      })
+    })
+
+    const mentions = await resolveFediverseMentions(database, AUTHOR, [
+      { name: '@alice@other.example', actorId: OTHER },
+      { name: '@bob@m.test', actorId: bob }
+    ])
+
+    expect(mentions).toEqual([
+      {
+        name: '@bob@m.test',
+        actorId: bob,
+        target: { kind: 'link', uri: bob }
+      }
+    ])
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: OTHER, err: expect.anything() })
+    )
+    warn.mockRestore()
   })
 })
