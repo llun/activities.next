@@ -14,6 +14,7 @@ import { type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TimelineRequestError } from '@/lib/client/timelines'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import {
   OfflineAppShell,
   SHARE_SESSION_CONFIRM_TIMEOUT_MS
@@ -700,6 +701,7 @@ describe('OfflineAppShell', () => {
         screen.getByText(/No cached timeline found for this device/)
       ).toBeInTheDocument()
     })
+    expect(screen.getByRole('main')).toHaveAttribute('id', MAIN_CONTENT_ID)
   })
 
   it('renders empty-cache-unauthorized state when cache is empty and bootstrap returns 401', async () => {
@@ -714,6 +716,7 @@ describe('OfflineAppShell', () => {
       expect(screen.getByText('Not signed in')).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     })
+    expect(screen.getByRole('main')).toHaveAttribute('id', MAIN_CONTENT_ID)
   })
 
   it('keeps a staged share in the sign-in link when signed out', async () => {

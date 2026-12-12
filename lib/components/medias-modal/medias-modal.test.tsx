@@ -729,5 +729,30 @@ describe('MediasModal', () => {
       expect(item).toHaveFocus()
       popper.remove()
     })
+
+    it('leaves the arrow keys to a menu portalled to the body', () => {
+      const popper = document.createElement('div')
+      popper.setAttribute('data-radix-popper-content-wrapper', '')
+      const item = document.createElement('button')
+      popper.appendChild(item)
+      document.body.appendChild(popper)
+      render(
+        <MediasModal
+          medias={[
+            buildAttachment({ id: 'a', name: 'First' }),
+            buildAttachment({ id: 'b', name: 'Second' })
+          ]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      openDetails()
+      item.focus()
+      fireEvent.keyDown(item, { key: 'ArrowRight' })
+      expect(
+        screen.getByRole('region', { name: 'Photo details' })
+      ).toHaveTextContent('First')
+      popper.remove()
+    })
   })
 })

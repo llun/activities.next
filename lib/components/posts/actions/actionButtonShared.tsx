@@ -20,9 +20,11 @@ export const ACTION_BUTTON_CLASS = cn(
 // For a row built around 24px (a combined thread's part header): the button
 // draws 24px tall, and on a touch screen keeps its 44px target by reaching
 // 10px past the row above and below instead of growing it, so the row and the
-// thread rail's dot beside it stay where they are.
+// thread rail's dot beside it stay where they are. `relative z-[1]` lifts the
+// button (not its row, which would trap the row's edit history panel under
+// the next part) over the positioned post body its overhang reaches into.
 export const COMPACT_ACTION_BUTTON_CLASS =
-  'min-h-6 py-0.5 pointer-coarse:-my-2.5'
+  'relative z-[1] min-h-6 py-0.5 pointer-coarse:-my-2.5'
 
 export const OFFLINE_MESSAGE = "You're offline"
 

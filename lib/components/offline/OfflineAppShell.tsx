@@ -415,7 +415,7 @@ export function OfflineAppShell() {
     return (
       <main
         id={MAIN_CONTENT_ID}
-        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6"
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6 outline-none"
       >
         <div className="w-full max-w-md">
           <EmptyState icon={WifiOff} title="You are offline">
@@ -431,7 +431,7 @@ export function OfflineAppShell() {
     return (
       <main
         id={MAIN_CONTENT_ID}
-        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6"
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6 outline-none"
       >
         <div className="w-full max-w-md">
           <EmptyState

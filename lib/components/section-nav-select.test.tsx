@@ -89,7 +89,7 @@ describe('SectionNavSelect', () => {
 
   it('keeps a focus indicator on the active row, which pins its own colours', async () => {
     // The active row holds its wash on `focus:`, and the shared menu item sets
-    // `outline-hidden`, so without the ring the focused current row is
+    // `outline-none`, so without the ring the focused current row is
     // pixel-identical to its resting state — a keyboard user arrowing down the
     // list watches the highlight vanish on exactly one row (WCAG 2.4.7).
     // Asserted on the class string rather than a computed style because jsdom

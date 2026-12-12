@@ -343,13 +343,13 @@ export const MediasModal: FC<Props> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!medias) return
       // A menu or dialog opened over the viewer (the albums menu, "New
-      // album") owns Escape and the arrow keys: it has already used Escape to
+      // album", a menu portalled from such a dialog) owns Escape and the arrow keys: it has already used Escape to
       // close itself, and an arrow in its fields must not change the photo.
       if (e.defaultPrevented) return
       if (
         e.target instanceof Element &&
         e.target.closest(
-          `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"], input, textarea, select`
+          `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"], [data-radix-popper-content-wrapper], input, textarea, select`
         )
       ) {
         return

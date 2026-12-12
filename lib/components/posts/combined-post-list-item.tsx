@@ -553,10 +553,9 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
           >
             {/* `relative`: the edit history panel anchors to the
                 nearest positioned ancestor, which for the first
-                post is its action row; here it is this one. `z-[1]`
-                keeps the compact buttons' touch overhang above the
-                positioned body below, so all 44px of it takes taps. */}
-            <div className="relative z-[1] flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
+                post is its action row; here it is this one.
+                The compact buttons lift themselves over the body. */}
+            <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
               <CombinedPartLabelLink
                 status={displayStatus}
                 label={label}
@@ -591,7 +590,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                     status={actualStatus}
                     isOwner={isOwnPost}
                     canEdit={isOwnPost}
-                    triggerClassName="size-6 pointer-coarse:-my-2.5"
+                    triggerClassName="relative z-[1] size-6 pointer-coarse:-my-2.5"
                     targetLabel={`part ${label}`}
                     onReply={handleReply}
                     onEdit={handleEdit}
