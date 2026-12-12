@@ -204,9 +204,8 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
                 <span
                   className={cn(
                     'block truncate text-xs',
-                    isOwn
-                      ? 'text-primary-foreground/80'
-                      : 'text-muted-foreground'
+                    // Full white: 80 % white is 3.6:1 on the fill.
+                    isOwn ? 'text-primary-foreground' : 'text-muted-foreground'
                   )}
                 >
                   {fitnessLabel}

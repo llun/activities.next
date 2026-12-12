@@ -58,7 +58,7 @@ describe('Input', () => {
     // Colour and 3 px width both sit on aria-invalid, so the ring shows
     // without the focus-visible ring supplying its width.
     expect(input).toHaveClass(
-      'aria-invalid:border-destructive',
+      'aria-invalid:border-destructive-text',
       'aria-invalid:ring-destructive/20',
       'dark:aria-invalid:ring-destructive/40',
       'aria-invalid:ring-[3px]'

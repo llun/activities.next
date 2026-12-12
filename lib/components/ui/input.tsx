@@ -15,7 +15,7 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
         // --destructive-text (the readable red in both themes; the dark
         // --destructive fill is under 2:1 on the page), since a ring shadow
         // paints over the focus shadow.
-        'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:focus-visible:ring-0 aria-invalid:focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--destructive-text)]',
+        'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive-text aria-invalid:ring-[3px] aria-invalid:focus-visible:ring-0 aria-invalid:focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--destructive-text)]',
         className
       )}
       {...props}

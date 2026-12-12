@@ -527,6 +527,27 @@ describe('edged control tokens', () => {
     expect(hex(rgbOf(themes[theme], '--input'))).toBe(expected)
   })
 
+  it.each([
+    ['light', '#d4d4d4'],
+    ['dark', '#3d3d3d']
+  ] as const)('--overlay-border is %s %s', (theme, expected) => {
+    expect(hex(rgbOf(themes[theme], '--overlay-border'))).toBe(expected)
+  })
+
+  // An invalid field's border is the readable red, so it stays a 3:1 control
+  // edge in dark mode, where the --destructive fill is under 2:1.
+  it.each(['light', 'dark'] as const)(
+    '%s invalid field border reaches 3:1 on the background and the card',
+    (theme) => {
+      const edge = rgbOf(themes[theme], '--destructive-text')
+      for (const surface of ['--background', '--card']) {
+        expect(
+          contrastRatio(edge, rgbOf(themes[theme], surface))
+        ).toBeGreaterThanOrEqual(3)
+      }
+    }
+  )
+
   // The control border is one step darker than the panel hairline (lighter in
   // dark), and the Switch's off track one step past it.
   it.each(['light', 'dark'] as const)(
@@ -692,7 +713,8 @@ describe('@theme utility mappings', () => {
     'primary-fill-hover',
     'destructive-fill',
     'destructive-fill-hover',
-    'input-surface'
+    'input-surface',
+    'overlay-border'
   ])('maps --color-%s to its token', (name) => {
     expect(css).toMatch(new RegExp(`--color-${name}:\\s*var\\(--${name}\\)`))
   })
