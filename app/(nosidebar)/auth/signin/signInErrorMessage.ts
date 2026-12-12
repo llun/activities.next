@@ -9,6 +9,18 @@ export const isInvalidSignatureError = (error: unknown): boolean => {
   return Reflect.get(error, 'error') === 'invalid_signature'
 }
 
+/**
+ * better-auth's answer to a correct password on an account whose email is not
+ * confirmed yet. It comes only after the password matched, so naming it tells
+ * nothing about which accounts exist.
+ */
+export const isEmailNotVerifiedError = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') return false
+  return Reflect.get(error, 'code') === 'EMAIL_NOT_VERIFIED'
+}
+
+export const EMAIL_NOT_VERIFIED_TITLE = 'Confirm your email first'
+
 export const signInErrorMessage = (
   error: { message?: string } | null | undefined
 ): string => {

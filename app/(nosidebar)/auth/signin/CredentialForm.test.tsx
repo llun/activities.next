@@ -160,6 +160,25 @@ describe('CredentialForm', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled()
   })
 
+  it('offers to send the confirmation again when the email is not confirmed', async () => {
+    vi.mocked(authClient.signIn.email).mockResolvedValue({
+      data: null,
+      error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+    } as never)
+    render(<CredentialForm />)
+
+    await signIn('me@example.com', 'right')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Confirm your email first')
+    expect(screen.getByRole('link', { name: 'send it again' })).toHaveAttribute(
+      'href',
+      '/auth/confirmation/new'
+    )
+    expect(screen.queryByText('Email not verified')).not.toBeInTheDocument()
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('falls back to a generic message when the rejection has none', async () => {
     vi.mocked(authClient.signIn.email).mockResolvedValue({
       data: null,

@@ -291,6 +291,9 @@ export const requestConfirmationEmail = async ({
   if (response.status === 400) {
     throw new Error('Enter a full email address, like name@example.com.')
   }
+  if (response.status === 429) {
+    throw new Error('Too many requests. Try again in a few minutes.')
+  }
   if (!response.ok) {
     await throwApiError(response, "Couldn't send the email")
   }

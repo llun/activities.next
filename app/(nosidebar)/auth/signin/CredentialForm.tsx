@@ -17,6 +17,8 @@ import {
   resolveSignInRestartPath
 } from './resolveSignInRedirect'
 import {
+  EMAIL_NOT_VERIFIED_TITLE,
+  isEmailNotVerifiedError,
   isInvalidSignatureError,
   signInErrorMessage
 } from './signInErrorMessage'
@@ -44,6 +46,7 @@ const requiresTwoFactor = (
 
 export const CredentialForm: FC<Props> = ({ actions, notice }) => {
   const [error, setError] = useState<string>()
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [fieldError, setFieldError] = useState<{
     field: 'email' | 'password'
     message: string
@@ -60,6 +63,7 @@ export const CredentialForm: FC<Props> = ({ actions, notice }) => {
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError(undefined)
+    setUnconfirmed(false)
     setFieldError(undefined)
     setLoading(true)
 
@@ -100,7 +104,11 @@ export const CredentialForm: FC<Props> = ({ actions, notice }) => {
             return
           }
         }
-        setError(signInErrorMessage(result.error))
+        if (isEmailNotVerifiedError(result.error)) {
+          setUnconfirmed(true)
+        } else {
+          setError(signInErrorMessage(result.error))
+        }
         setLoading(false)
         return
       }
@@ -190,7 +198,22 @@ export const CredentialForm: FC<Props> = ({ actions, notice }) => {
           </Link>
         </div>
 
-        {error ? <Alert title={error} /> : notice}
+        {unconfirmed ? (
+          <Alert title={EMAIL_NOT_VERIFIED_TITLE}>
+            Open the link in the email we sent you, or{' '}
+            <Link
+              href="/auth/confirmation/new"
+              className="text-primary-text underline"
+            >
+              send it again
+            </Link>
+            .
+          </Alert>
+        ) : error ? (
+          <Alert title={error} />
+        ) : (
+          notice
+        )}
       </AuthCardBody>
 
       <AuthCardActions>

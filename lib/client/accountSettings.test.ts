@@ -305,14 +305,14 @@ describe('accountSettings client module', () => {
       )
     })
 
-    it('throws the server message on failure', async () => {
+    it('says when to try again after too many requests', async () => {
       fetchMock.mockResponseOnce(
         JSON.stringify({ error: 'Too many requests' }),
         { status: 429 }
       )
       await expect(
         requestConfirmationEmail({ email: 'ana@example.com' })
-      ).rejects.toThrow('Too many requests')
+      ).rejects.toThrow('Too many requests. Try again in a few minutes.')
     })
 
     it('says what to type for an address only the browser accepts', async () => {
