@@ -20,6 +20,8 @@ describe('LandingHero', () => {
     expect(watermark).not.toHaveAttribute('fetchpriority')
     expect(watermark).toHaveAttribute('alt', '')
     expect(watermark).toHaveAttribute('aria-hidden', 'true')
+    // Multiply keeps the near-white logo from lightening the fill under text.
+    expect(watermark).toHaveClass('mix-blend-multiply')
     // `preload` (and the deprecated `priority` it replaces) would emit a <link rel="preload"> as well.
     expect(container.querySelector('link[rel="preload"]')).toBeNull()
 

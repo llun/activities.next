@@ -10,8 +10,9 @@
 // fails when one drifts from its token.
 //
 // `BUTTON_BACKGROUND` is `#C25105`, the app's `--primary-fill`
-// `hsl(24 95% 39%)`: the orange behind the button label, which the brand `#E55F06` gives only 3.52:1 with white. The
-// literal is pinned here rather than derived.
+// `hsl(24 95% 39%)`: the orange behind the button label, which the brand
+// `#E55F06` gives only 3.52:1 with white. The literal is pinned here rather
+// than derived.
 
 export const FONT_STACK =
   "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
