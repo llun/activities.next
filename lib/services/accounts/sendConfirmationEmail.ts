@@ -20,8 +20,8 @@ export interface SendConfirmationEmailParams {
 }
 
 // Sends (or resends) the registration confirmation email. The link points at
-// /auth/confirmation, which verifyAccount consumes to clear verificationCode,
-// on the account's actor domain when this server answers on it (an account
+// /auth/confirmation, whose Confirm account button (not the link itself, which
+// a mail scanner may open) has verifyAccount clear verificationCode, on the account's actor domain when this server answers on it (an account
 // whose actor lives on a second domain confirms there), else on the primary
 // host. Registration passes the domain it created the first actor on (the
 // domain the visitor signed up on), so the first link goes back there.

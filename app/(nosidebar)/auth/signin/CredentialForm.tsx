@@ -200,7 +200,7 @@ export const CredentialForm: FC<Props> = ({ actions, notice }) => {
 
         {unconfirmed ? (
           <Alert title={EMAIL_NOT_VERIFIED_TITLE}>
-            Open the link in the email we sent you, or{' '}
+            Open the link in the confirmation email, or{' '}
             <Link
               href="/auth/confirmation/new"
               className="text-primary-text underline"

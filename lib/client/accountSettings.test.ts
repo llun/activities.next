@@ -244,6 +244,16 @@ describe('accountSettings client module', () => {
       })
     })
 
+    it('says when to try again after too many sign-ups', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ error: 'Too many requests' }),
+        { status: 429 }
+      )
+      await expect(signUp(form())).rejects.toThrow(
+        'Too many requests. Try again in a few minutes.'
+      )
+    })
+
     it('keeps the username rules the server wrote for people', async () => {
       const rule =
         'Username must not start or end with a dot or dash, as other servers would refuse it'

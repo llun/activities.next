@@ -179,6 +179,35 @@ describe('CredentialForm', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('drops the confirmation alert when a later try fails for another reason', async () => {
+    vi.mocked(authClient.signIn.email)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+      } as never)
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: 'INVALID_EMAIL_OR_PASSWORD',
+          message: 'Invalid email or password'
+        }
+      } as never)
+    render(<CredentialForm />)
+
+    await signIn('me@example.com', 'right')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Confirm your email first'
+    )
+
+    await signIn('other@example.com', 'wrong')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Invalid email or password'
+    )
+    expect(
+      screen.queryByRole('link', { name: 'send it again' })
+    ).not.toBeInTheDocument()
+  })
+
   it('falls back to a generic message when the rejection has none', async () => {
     vi.mocked(authClient.signIn.email).mockResolvedValue({
       data: null,

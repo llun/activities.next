@@ -26,8 +26,8 @@ export interface VerifyEmailParams {
 
 /**
  * Registration confirmation. Sent on sign-up and on every resend through the
- * confirmations endpoint; the link is what `verifyAccount` consumes to clear
- * the pending code.
+ * confirmations endpoint; the link opens the page whose Confirm account
+ * button has `verifyAccount` clear the pending code (opening it does not).
  */
 export const buildVerifyEmail = ({
   recipientEmail,
@@ -54,7 +54,7 @@ export const buildVerifyEmail = ({
       paragraph(
         `You're almost done. Confirm this email address to finish creating your account on ${host}.`
       ),
-      button({ label: 'Verify email', url }),
+      button({ label: 'Confirm account', url }),
       fallbackUrl(url),
       note(
         `If you didn't create an account on ${host}, you can safely ignore this email.`

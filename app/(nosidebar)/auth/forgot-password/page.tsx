@@ -9,7 +9,7 @@ import { RequestPasswordResetForm } from './RequestPasswordResetForm'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Forgot Password'
+  title: 'Forgot password'
 }
 
 const Page: FC = async () => {
