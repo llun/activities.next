@@ -9,9 +9,10 @@ import { signUp } from '@/lib/client'
 import { SignUpForm } from './SignUpForm'
 
 const push = vi.fn()
+const refresh = vi.fn()
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push })
+  useRouter: () => ({ push, refresh })
 }))
 
 vi.mock('@/lib/client', () => ({
@@ -35,6 +36,7 @@ const submit = () =>
 describe('SignUpForm', () => {
   beforeEach(() => {
     push.mockReset()
+    refresh.mockReset()
     vi.mocked(signUp).mockReset()
   })
 
@@ -149,6 +151,21 @@ describe('SignUpForm', () => {
     expect(checkbox).toHaveAccessibleDescription(
       'Agree to the terms to sign up.'
     )
+  })
+
+  it('says so and reloads when the server asks for terms the page did not show', async () => {
+    vi.mocked(signUp).mockResolvedValue({
+      type: 'invalid',
+      fieldErrors: { agreement: 'Agree to the terms to sign up.' }
+    })
+    renderForm(null)
+    submit()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This server now asks you to agree to its terms.'
+    )
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
   })
 
   it('shows a request failure as an alert and lets the person retry', async () => {

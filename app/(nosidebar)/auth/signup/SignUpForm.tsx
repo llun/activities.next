@@ -113,6 +113,16 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
         setFieldErrors(result.fieldErrors)
         setIsSubmitting(false)
       })
+      // The page had no terms to agree to, but the server now asks for them
+      // (added while the page was open): say so above the form and reload the
+      // page's data so the checkbox appears, rather than refuse in silence.
+      if (result.fieldErrors.agreement && !agreement) {
+        setError(
+          'This server now asks you to agree to its terms. Tick the box below, then press Create account again.'
+        )
+        router.refresh()
+        return
+      }
       const first = FIELD_ORDER.find((field) => result.fieldErrors[field])
       if (first) {
         formRef.current

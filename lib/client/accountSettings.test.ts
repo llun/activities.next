@@ -314,6 +314,15 @@ describe('accountSettings client module', () => {
         requestConfirmationEmail({ email: 'ana@example.com' })
       ).rejects.toThrow('Too many requests')
     })
+
+    it('says what to type for an address only the browser accepts', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ error: 'Bad Request' }), {
+        status: 400
+      })
+      await expect(
+        requestConfirmationEmail({ email: 'ana@example' })
+      ).rejects.toThrow('Enter a full email address, like name@example.com.')
+    })
   })
 
   describe('requestPasswordReset', () => {

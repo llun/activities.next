@@ -85,6 +85,9 @@ describe('/auth/confirmation page', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Your account is confirmed'
     )
+    // Focus is on the answer's wrapper itself, not left on the page body.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toHaveAttribute('tabindex', '-1')
     expect(document.activeElement).toContainElement(screen.getByRole('status'))
   })
 
@@ -105,6 +108,8 @@ describe('/auth/confirmation page', () => {
     // The answer to a press speaks, and focus moves to it.
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent("This link doesn't work")
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toHaveAttribute('tabindex', '-1')
     expect(document.activeElement).toContainElement(alert)
     expect(
       screen.getByRole('link', { name: 'Send a new link' })

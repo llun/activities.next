@@ -286,6 +286,11 @@ export const requestConfirmationEmail = async ({
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email })
   })
+  // The browser's email check lets `name@example` through; the server's
+  // does not, and its answer is only "Bad Request".
+  if (response.status === 400) {
+    throw new Error('Enter a full email address, like name@example.com.')
+  }
   if (!response.ok) {
     await throwApiError(response, "Couldn't send the email")
   }
