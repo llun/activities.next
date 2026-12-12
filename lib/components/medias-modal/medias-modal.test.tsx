@@ -611,4 +611,148 @@ describe('MediasModal', () => {
       window.matchMedia = originalMatchMedia
     }
   })
+
+  describe('focus containment', () => {
+    it('moves focus into the viewer when it opens and back to the opener when it closes', async () => {
+      const opener = document.createElement('button')
+      document.body.appendChild(opener)
+      opener.focus()
+      const { rerender } = render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      expect(
+        screen.getByRole('button', { name: 'Close media dialog' })
+      ).toHaveFocus()
+
+      rerender(
+        <MediasModal medias={null} initialSelection={0} onClosed={vi.fn()} />
+      )
+      await act(
+        () =>
+          new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      )
+      expect(opener).toHaveFocus()
+      opener.remove()
+    })
+
+    it('keeps Tab and Shift+Tab inside the viewer', () => {
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      const dialog = screen.getByRole('dialog', { name: 'Media viewer' })
+      const guards = dialog.querySelectorAll<HTMLElement>('[data-focus-guard]')
+      expect(guards).toHaveLength(2)
+      const tabbable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(
+        (element) =>
+          !element.hasAttribute('data-focus-guard') &&
+          !element.closest('[hidden], [aria-hidden="true"]')
+      )
+      const first = tabbable[0]
+      const last = tabbable[tabbable.length - 1]
+      expect(first).not.toBe(last)
+
+      // Tab past the last control reaches the end guard, which wraps.
+      guards[1].focus()
+      expect(first).toHaveFocus()
+
+      // Shift+Tab before the first control reaches the start guard.
+      guards[0].focus()
+      expect(last).toHaveFocus()
+    })
+
+    it('brings focus that lands on the page behind back into the viewer', () => {
+      const behind = document.createElement('button')
+      document.body.appendChild(behind)
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      behind.focus()
+      expect(behind).not.toHaveFocus()
+      expect(
+        screen.getByRole('dialog', { name: 'Media viewer' })
+      ).toContainElement(document.activeElement as HTMLElement)
+      behind.remove()
+    })
+
+    it('lets a dialog opened over the viewer keep its focus', () => {
+      // Edit details and New album are Radix dialogs portalled outside the
+      // viewer; pulling their focus back would fight their own focus trap.
+      const dialog = document.createElement('div')
+      dialog.setAttribute('data-slot', 'dialog-content')
+      const field = document.createElement('input')
+      dialog.appendChild(field)
+      document.body.appendChild(dialog)
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      field.focus()
+      expect(field).toHaveFocus()
+      dialog.remove()
+    })
+
+    it('lets a menu portalled to the body over the viewer keep its focus', () => {
+      // A Radix menu or popover opened from such a dialog (New album's Sort
+      // menu) is portalled to the body, outside both the viewer and the dialog.
+      const popper = document.createElement('div')
+      popper.setAttribute('data-radix-popper-content-wrapper', '')
+      const item = document.createElement('button')
+      popper.appendChild(item)
+      document.body.appendChild(popper)
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      item.focus()
+      expect(item).toHaveFocus()
+      popper.remove()
+    })
+
+    it('leaves the arrow keys to a menu portalled to the body', () => {
+      const popper = document.createElement('div')
+      popper.setAttribute('data-radix-popper-content-wrapper', '')
+      const item = document.createElement('button')
+      popper.appendChild(item)
+      document.body.appendChild(popper)
+      render(
+        <MediasModal
+          medias={[
+            buildAttachment({ id: 'a', name: 'First' }),
+            buildAttachment({ id: 'b', name: 'Second' })
+          ]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      openDetails()
+      item.focus()
+      fireEvent.keyDown(item, { key: 'ArrowRight' })
+      expect(
+        screen.getByRole('region', { name: 'Photo details' })
+      ).toHaveTextContent('First')
+      popper.remove()
+    })
+  })
 })

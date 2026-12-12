@@ -205,7 +205,7 @@ describe('SectionNavDropdown', () => {
   // the highlight disappear on exactly that row (WCAG 2.4.7). A focus ring is
   // what keeps the two apart. jsdom has no Tailwind, so assert on the utility
   // rather than on a computed style; without it the row has no focus
-  // affordance at all, since the shared item base sets `outline-hidden`.
+  // affordance at all, since the shared item base sets `outline-none`.
   it('keeps a focus indicator on the active row, which pins its own colours', async () => {
     setPath('/fitness/strava')
     renderFitness()

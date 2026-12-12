@@ -6,6 +6,7 @@ import { CopyLinkButton } from '@/app/u/heatmaps/[token]/CopyLinkButton'
 import { DownloadRouteGpxButton } from '@/lib/components/fitness/DownloadRouteGpxButton'
 import { PlannedRouteOverview } from '@/lib/components/fitness/PlannedRouteOverview'
 import { Logo } from '@/lib/components/layout/logo'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
 import { getSportLabel } from '@/lib/services/fitness-files/sportTypes'
@@ -69,7 +70,10 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[840px] px-4 py-6 sm:px-6 sm:py-8">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="mx-auto max-w-[840px] px-4 py-6 outline-none sm:px-6 sm:py-8"
+      >
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-sm border bg-background/70 px-2.5 py-1 text-xs font-medium text-muted-foreground">
           <Eye className="size-3" /> Public route · anyone with the link can
           view

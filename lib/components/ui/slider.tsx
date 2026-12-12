@@ -3,6 +3,7 @@
 import * as RadixSlider from '@radix-ui/react-slider'
 import * as React from 'react'
 
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import { cn } from '@/lib/utils'
 
 type SliderProps = Omit<
@@ -113,7 +114,8 @@ function Slider({
           }
         }}
         className={cn(
-          'block size-6 shrink-0 rounded-full border-2 border-primary shadow-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none md:size-4',
+          'block size-6 shrink-0 rounded-full border-2 border-primary shadow-sm disabled:pointer-events-none md:size-4',
+          FOCUS_RING_CLASS,
           bipolar ? 'bg-transparent' : 'bg-background'
         )}
       />

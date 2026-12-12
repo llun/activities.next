@@ -1,5 +1,6 @@
 import { FC } from 'react'
 
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import type { Status } from '@/lib/types/domain/status'
 
 import { LandingAuthPanel } from './LandingAuthPanel'
@@ -40,7 +41,10 @@ export const Landing: FC<LandingProps> = ({
 }) => {
   const hasPublicPosts = statuses.length > 0
   return (
-    <main className="grid min-h-dvh grid-cols-1 md:h-dvh md:grid-cols-[1.1fr_1fr]">
+    <main
+      id={MAIN_CONTENT_ID}
+      className="grid min-h-dvh grid-cols-1 outline-none md:h-dvh md:grid-cols-[1.1fr_1fr]"
+    >
       <div className="flex min-h-0 flex-col md:overflow-y-auto">
         {hasPublicPosts ? (
           <LandingPublicFeed

@@ -40,6 +40,7 @@ import {
 } from '@/lib/components/connection/ConnectionStatus'
 import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
@@ -392,9 +393,10 @@ export function OfflineAppShell() {
                 <Sidebar isLoading />
                 <MobileNav />
                 <main
+                  id={MAIN_CONTENT_ID}
                   data-app-shell=""
                   className={cn(
-                    'flex min-h-dvh flex-col overflow-x-clip pb-6',
+                    'flex min-h-dvh flex-col overflow-x-clip pb-6 outline-none',
                     'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                   )}
                 >
@@ -412,20 +414,26 @@ export function OfflineAppShell() {
 
   if (shellState.status === 'empty-cache-offline') {
     return (
-      <div className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6 outline-none"
+      >
         <div className="w-full max-w-md">
           <EmptyState icon={WifiOff} title="You are offline">
             No cached timeline found for this device. Please connect to the
             internet to load your timeline.
           </EmptyState>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (shellState.status === 'empty-cache-unauthorized') {
     return (
-      <div className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6 outline-none"
+      >
         <div className="w-full max-w-md">
           <EmptyState
             icon={UserX}
@@ -440,7 +448,7 @@ export function OfflineAppShell() {
             Please sign in to view your timeline.
           </EmptyState>
         </div>
-      </div>
+      </main>
     )
   }
 
@@ -544,9 +552,10 @@ export function OfflineAppShell() {
                           features={bootstrap.features}
                         />
                         <main
+                          id={MAIN_CONTENT_ID}
                           data-app-shell=""
                           className={cn(
-                            'flex min-h-dvh flex-col overflow-x-clip pb-[calc(1.5rem+var(--new-post-fab-clearance,0px))]',
+                            'flex min-h-dvh flex-col overflow-x-clip pb-[calc(1.5rem+var(--new-post-fab-clearance,0px))] outline-none',
                             'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                           )}
                         >

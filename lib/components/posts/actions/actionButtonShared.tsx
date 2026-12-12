@@ -1,5 +1,6 @@
 import { FC, ReactNode, useEffect, useState } from 'react'
 
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import {
   Tooltip,
   TooltipContent,
@@ -9,9 +10,22 @@ import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import { cn } from '@/lib/utils'
 
 // Base styling shared by every post action button (like/bookmark/repost).
-// Callers append a colour variant via cn(ACTION_BUTTON_CLASS, ...).
-export const ACTION_BUTTON_CLASS =
-  'flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+// Callers append a colour variant via cn(ACTION_BUTTON_CLASS, ...). On a touch
+// screen each button is at least 44px square, the touch target floor.
+export const ACTION_BUTTON_CLASS = cn(
+  'flex cursor-pointer items-center justify-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+  FOCUS_RING_CLASS
+)
+
+// For a row built around 24px (a combined thread's part header): the button
+// draws 24px tall, and on a touch screen keeps its 44px target by reaching
+// 10px past the row above and below instead of growing it, so the row and the
+// thread rail's dot beside it stay where they are. `relative z-[1]` lifts the
+// button (not its row, which would trap the row's edit history panel under
+// the next part) over the positioned post body its overhang reaches into.
+export const COMPACT_OVERHANG_CLASS = 'relative z-[1] pointer-coarse:-my-2.5'
+
+export const COMPACT_ACTION_BUTTON_CLASS = `min-h-6 py-0.5 ${COMPACT_OVERHANG_CLASS}`
 
 export const OFFLINE_MESSAGE = "You're offline"
 

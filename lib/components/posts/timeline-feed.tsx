@@ -660,7 +660,7 @@ export const TimelineFeed: FC<TimelineFeedProps> = ({
                 aria-label="Thread"
                 tabIndex={-1}
                 className={cn(
-                  'min-h-0 min-w-0 bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:bg-muted/15',
+                  'min-h-0 min-w-0 bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:bg-muted/15 forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]',
                   framed && 'first:rounded-t-lg last:rounded-b-lg'
                 )}
               >
@@ -733,7 +733,7 @@ export const TimelineFeed: FC<TimelineFeedProps> = ({
                 aria-label="Conversation"
                 tabIndex={-1}
                 className={cn(
-                  'min-h-0 min-w-0 bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:bg-muted/15',
+                  'min-h-0 min-w-0 bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:bg-muted/15 forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]',
                   framed && 'first:rounded-t-lg last:rounded-b-lg'
                 )}
               >

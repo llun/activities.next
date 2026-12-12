@@ -41,7 +41,8 @@ vi.mock('./actions/actions', () => ({
 }))
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn() })
+  useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => '/'
 }))
 
 vi.mock('@/lib/client', () => ({
@@ -137,5 +138,76 @@ describe('CombinedPostListItem', () => {
     expect(
       within(screen.getByTestId('collapsible-content')).getByText('Morning run')
     ).toBeInTheDocument()
+  })
+
+  it('lifts the compact part-header buttons over the body, not their row', () => {
+    // The 44px touch target of a compact button reaches 10px past its 24px
+    // row; the button lifts itself over the positioned body below. The row,
+    // or any wrapper between a button and its part, that became a stacking
+    // context would trap the row's edit history panel under the next part's
+    // header.
+    const first: StatusNote = {
+      ...status,
+      id: 'https://activities.local/users/llun/statuses/part-1',
+      text: 'First part'
+    }
+    const second: StatusNote = {
+      ...status,
+      id: 'https://activities.local/users/llun/statuses/part-2',
+      text: 'Second part',
+      edits: [{ text: 'Earlier', createdAt: currentTime - 1000 }]
+    }
+    render(
+      <CombinedPostListItem
+        parts={[
+          { status: first, insets: [] },
+          { status: second, insets: [] }
+        ]}
+        rowIds={[first.id, second.id]}
+        host="activities.local"
+        currentTime={currentTime}
+        currentActor={status.actor ?? undefined}
+        showActions
+        canCompose={false}
+        activeComposer={null}
+        openReply={vi.fn()}
+        openQuote={vi.fn()}
+        openEdit={vi.fn()}
+        close={vi.fn()}
+        onOpenStatus={vi.fn()}
+        onShowMedia={vi.fn()}
+        onShowSeparate={vi.fn()}
+      />
+    )
+
+    const buttons = [
+      screen.getByRole('button', { name: /^Show edit history of part 2 of 2/ }),
+      screen.getByRole('button', { name: /^Like part 2 of 2/ }),
+      screen.getByRole('button', { name: /^More actions for part 2 of 2/ })
+    ]
+    for (const button of buttons) {
+      expect(button).toHaveClass('relative', 'z-[1]', 'pointer-coarse:-my-2.5')
+    }
+    expect(buttons[2]).toHaveClass('pointer-coarse:size-11')
+
+    // The usual ways a class makes a stacking context (a z-index or isolation,
+    // plain, variant-prefixed, negative, important or arbitrary; opacity, a
+    // transform, will-change, containment, sticky or fixed) on the way from a
+    // button up to its part would trap the panel. Filters, blends, masks and
+    // inline styles are not checked.
+    const stacking =
+      /(^|[\s:])!?(-?z-|isolate(\s|$)|\[(z-index|isolation):|opacity-(?!100\b)|-?(translate|scale|rotate|skew)-|transform(\s|$)|will-change-|contain-|sticky(\s|$)|fixed(\s|$))/
+    const part = buttons[0].closest('[data-open-row]') as HTMLElement
+    expect(part).not.toBeNull()
+    for (const button of buttons) {
+      expect(part).toContainElement(button)
+      for (
+        let element: HTMLElement | null = button.parentElement;
+        element && element !== part.parentElement;
+        element = element.parentElement
+      ) {
+        expect(element.className).not.toMatch(stacking)
+      }
+    }
   })
 })

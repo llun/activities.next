@@ -2,10 +2,18 @@
 
 import { useRef } from 'react'
 
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import type { Actor, Status } from '@/lib/types/database'
 import type { ActorProfile } from '@/lib/types/domain/actor'
+import { cn } from '@/lib/utils'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 
 import { Post } from './post'
+
+const ARROW_CLASS = cn(
+  'inline-flex items-center justify-center rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:size-11',
+  FOCUS_RING_CLASS
+)
 
 export interface BoostCarouselProps {
   statuses: Status[]
@@ -31,7 +39,7 @@ export function BoostCarousel({
   if (!statuses || statuses.length === 0) return null
 
   const handleScroll = (offset: number) => {
-    scrollRef.current?.scrollBy({ left: offset, behavior: 'smooth' })
+    scrollRef.current?.scrollBy({ left: offset, behavior: scrollBehavior() })
   }
 
   return (
@@ -45,7 +53,7 @@ export function BoostCarousel({
             type="button"
             aria-label="Previous boosts"
             onClick={() => handleScroll(-300)}
-            className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none"
+            className={ARROW_CLASS}
           >
             ←
           </button>
@@ -53,7 +61,7 @@ export function BoostCarousel({
             type="button"
             aria-label="Next boosts"
             onClick={() => handleScroll(300)}
-            className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none"
+            className={ARROW_CLASS}
           >
             →
           </button>
@@ -64,7 +72,10 @@ export function BoostCarousel({
         role="region"
         aria-label="Boosts carousel"
         tabIndex={0}
-        className="flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1 focus:outline-none"
+        className={cn(
+          'flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1',
+          FOCUS_RING_CLASS
+        )}
       >
         {statuses.map((status) => (
           <div

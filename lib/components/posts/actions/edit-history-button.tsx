@@ -8,8 +8,14 @@ import type {
   StatusNote,
   StatusPoll
 } from '@/lib/types/domain/status'
+import { cn } from '@/lib/utils'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { getSafeSanitizedHtml } from '@/lib/utils/text/getSafeSanitizedHtml'
+
+import {
+  ACTION_BUTTON_CLASS,
+  COMPACT_ACTION_BUTTON_CLASS
+} from './actionButtonShared'
 
 const changeLabels: Record<StatusEditChange, string> = {
   'text-added': 'Text added',
@@ -33,6 +39,8 @@ interface Props {
   /** Names the post when several share a row ("part 2 of 4"). */
   targetLabel?: string
   onShowEdits?: (status: Status) => void
+  /** `compact` keeps the row 24px tall, as the like button's `compact` does. */
+  size?: 'default' | 'compact'
 }
 
 export const EditHistoryButton: FC<Props> = ({
@@ -40,7 +48,8 @@ export const EditHistoryButton: FC<Props> = ({
   currentTime,
   status,
   targetLabel,
-  onShowEdits
+  onShowEdits,
+  size = 'default'
 }) => {
   const [showHistory, setShowHistory] = useState<boolean>(false)
   const editHistoryId = useId()
@@ -65,7 +74,10 @@ export const EditHistoryButton: FC<Props> = ({
     <div className="inline-flex">
       <button
         ref={triggerRef}
-        className="flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted"
+        className={cn(
+          ACTION_BUTTON_CLASS,
+          size === 'compact' && COMPACT_ACTION_BUTTON_CLASS
+        )}
         onClick={(e) => {
           e.stopPropagation()
           onShowEdits?.(status)

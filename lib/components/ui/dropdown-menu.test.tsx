@@ -84,6 +84,32 @@ describe('DropdownMenu', () => {
     expect(row).not.toHaveClass('rounded-sm')
   })
 
+  // `outline-hidden` keeps a transparent 2px outline that forced colors paints
+  // on every row, so the focused row (outlined by globals.css) could not be
+  // told apart.
+  it.each([
+    ['item', 'Profile'],
+    ['checkbox item', 'Show preview'],
+    ['radio item', 'Radio Option'],
+    ['sub trigger', 'Translate to']
+  ])('leaves a %s unoutlined under forced colors', (_, label) => {
+    renderMenu()
+    const row = screen.getByText(label).closest('[role^="menuitem"]')
+    expect(row).toHaveClass('outline-none')
+    expect(row).not.toHaveClass('outline-hidden')
+  })
+
+  it.each([
+    ['item', 'Profile'],
+    ['checkbox item', 'Show preview'],
+    ['radio item', 'Radio Option'],
+    ['sub trigger', 'Translate to']
+  ])('grows a %s to 44px on a touch screen', (_, label) => {
+    renderMenu()
+    const row = screen.getByText(label).closest('[role^="menuitem"]')
+    expect(row).toHaveClass('pointer-coarse:min-h-11')
+  })
+
   it('draws shortcut with font-mono and tabular-nums', () => {
     render(
       <DropdownMenu open modal={false}>

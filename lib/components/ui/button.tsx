@@ -37,6 +37,38 @@ const buttonVariants = cva(
         'icon-lg': 'size-10'
       }
     },
+    // Under a coarse pointer the small sizes reach the 40px control height
+    // (--control-h), so no button is a 32px touch target. A minimum, not a
+    // height: a caller that makes the button bigger (`size-11`, `h-12`) or lets
+    // it wrap (`h-auto`) keeps its own size, which tailwind-merge could not
+    // drop a `pointer-coarse:` height for. The `link` variant is inline text
+    // in a sentence and keeps its line height.
+    compoundVariants: [
+      {
+        variant: [
+          'default',
+          'destructive',
+          'outline',
+          'secondary',
+          'ghost',
+          'pill'
+        ],
+        size: 'sm',
+        class: 'pointer-coarse:min-h-10'
+      },
+      {
+        variant: [
+          'default',
+          'destructive',
+          'outline',
+          'secondary',
+          'ghost',
+          'pill'
+        ],
+        size: ['icon', 'icon-sm'],
+        class: 'pointer-coarse:min-h-10 pointer-coarse:min-w-10'
+      }
+    ],
     defaultVariants: {
       variant: 'default',
       size: 'default'

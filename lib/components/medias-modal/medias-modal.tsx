@@ -46,6 +46,23 @@ const MediaAlbumsControl = dynamic(
   { ssr: false, loading: () => <MediaAlbumsPillSkeleton /> }
 )
 
+// What Tab can reach inside the viewer, for keeping focus within it.
+const TABBABLE_SELECTOR =
+  'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]), video[controls], audio[controls]'
+
+const viewerTabbables = (root: HTMLElement | null): HTMLElement[] =>
+  root
+    ? Array.from(root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
+        (element) =>
+          !element.hasAttribute('data-focus-guard') &&
+          !element.matches(':disabled') &&
+          !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+          // Skips hidden controls (the Details button turns invisible);
+          // where the check is missing (older browsers, tests) all count.
+          (element.checkVisibility?.({ visibilityProperty: true }) ?? true)
+      )
+    : []
+
 const MIN_SWIPE_DISTANCE = 50 // Minimum distance in pixels for a swipe to be recognized
 const INTERACTIVE_SWIPE_IGNORE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], video, audio, .select-text'
@@ -119,6 +136,7 @@ export const MediasModal: FC<Props> = ({
   const detailsButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   // True while focus sits inside the overlay, so it can be put back when the
   // element holding it is removed.
   const focusInOverlay = useRef(false)
@@ -228,6 +246,63 @@ export const MediasModal: FC<Props> = ({
     return () => setMounted(false)
   }, [])
 
+  // Opening the viewer moves focus into it (to Close), and closing it hands
+  // focus back to whatever opened it, unless something else (a dialog the
+  // viewer opened) has taken focus by then.
+  const isOpen = mounted && Boolean(medias)
+  useEffect(() => {
+    if (!isOpen) return
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    if (!rootRef.current?.contains(document.activeElement)) {
+      closeButtonRef.current?.focus()
+    }
+    return () => {
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        const focusLost = !active || active === document.body
+        if (focusLost && opener?.isConnected) opener.focus()
+      })
+    }
+  }, [isOpen])
+
+  // Tab stays inside the viewer: focus guards at its two ends send focus round
+  // to the other end, and focus that lands outside it anyway (Tab pressed while
+  // nothing was focused, so the browser starts from the page) is brought back.
+  // A guard, unlike a keydown check on the last control, lets Tab walk through
+  // a video's own controls before it wraps. A dialog opened over the viewer
+  // (New album, Edit details) and any menu or popover portalled to the body
+  // (the dialog's Sort menu) keep their focus; the albums menu is portalled
+  // into the viewer itself.
+  const focusEdge = useCallback((edge: 'first' | 'last') => {
+    const tabbable = viewerTabbables(rootRef.current)
+    const target = edge === 'first' ? tabbable[0] : tabbable.at(-1)
+    target?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target
+      const root = rootRef.current
+      if (!root || !(target instanceof Element) || root.contains(target)) {
+        return
+      }
+      if (
+        target.closest(
+          '[data-slot="dialog-content"], [data-radix-popper-content-wrapper]'
+        )
+      ) {
+        return
+      }
+      focusEdge('first')
+    }
+    document.addEventListener('focusin', handleFocusIn)
+    return () => document.removeEventListener('focusin', handleFocusIn)
+  }, [isOpen, focusEdge])
+
   useEffect(() => {
     setCurrentIndex(initialSelection)
     setDragOffsetX(0)
@@ -268,13 +343,14 @@ export const MediasModal: FC<Props> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!medias) return
       // A menu or dialog opened over the viewer (the albums menu, "New
-      // album") owns Escape and the arrow keys: it has already used Escape to
-      // close itself, and an arrow in its fields must not change the photo.
+      // album", a menu portalled from such a dialog) owns Escape and the
+      // arrow keys: it has already used Escape to close itself, and an arrow
+      // in its fields must not change the photo.
       if (e.defaultPrevented) return
       if (
         e.target instanceof Element &&
         e.target.closest(
-          `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"], input, textarea, select`
+          `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"], [data-radix-popper-content-wrapper], input, textarea, select`
         )
       ) {
         return
@@ -422,6 +498,7 @@ export const MediasModal: FC<Props> = ({
 
   return createPortal(
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
@@ -447,6 +524,12 @@ export const MediasModal: FC<Props> = ({
         handleClose()
       }}
     >
+      <span
+        data-focus-guard=""
+        tabIndex={0}
+        className="sr-only"
+        onFocus={() => focusEdge('last')}
+      />
       {/* Header */}
       <div
         className="flex items-center justify-between p-4"
@@ -721,6 +804,12 @@ export const MediasModal: FC<Props> = ({
           ))}
         </div>
       )}
+      <span
+        data-focus-guard=""
+        tabIndex={0}
+        className="sr-only"
+        onFocus={() => focusEdge('first')}
+      />
     </div>,
     document.body
   )

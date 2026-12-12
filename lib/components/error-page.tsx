@@ -150,9 +150,9 @@ export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
     // card stays centered without the mobile address-bar gap.
     <div className="flex min-h-dvh flex-col">
       {/* Neutral wrapper (not <main>): this component renders inside the server
-          tree (not-found) and the client error boundaries. Each entry point
-          provides its own <main> landmark, so the component must not add a
-          second one. */}
+          tree (not-found) and the client error boundaries. Each entry point,
+          or the layout around it, provides the <main> landmark, so the
+          component must not add a second one. */}
       <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
         <div
           className={cn(
