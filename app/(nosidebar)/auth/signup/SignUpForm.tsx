@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FC, FormEvent, ReactNode, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   AuthCardActions,
@@ -105,15 +106,19 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
         router.push(result.next)
         return
       }
-      setFieldErrors(result.fieldErrors)
-      // Focus the first refused field so its error is read with it.
+      // Render the errors (aria-invalid, the error line in aria-describedby)
+      // before focus moves, so the first refused field is read with its
+      // error rather than before it exists.
+      flushSync(() => {
+        setFieldErrors(result.fieldErrors)
+        setIsSubmitting(false)
+      })
       const first = FIELD_ORDER.find((field) => result.fieldErrors[field])
       if (first) {
         formRef.current
           ?.querySelector<HTMLElement>(`#${INPUT_IDS[first]}`)
           ?.focus()
       }
-      setIsSubmitting(false)
     } catch (caught) {
       setError(
         caught instanceof Error && caught.message
@@ -182,7 +187,9 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
           {
             type: 'text',
             required: true,
-            autoComplete: 'username',
+            // Sign-in takes the email, so the email is what a password
+            // manager saves as the login name; the handle is not it.
+            autoComplete: 'off',
             autoCapitalize: 'none',
             autoCorrect: 'off',
             spellCheck: false,
@@ -204,7 +211,7 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
         {textField('email', 'Email', undefined, {
           type: 'email',
           required: true,
-          autoComplete: 'email'
+          autoComplete: 'username'
         })}
         {textField('password', 'Password', 'At least 8 characters.', {
           type: 'password',

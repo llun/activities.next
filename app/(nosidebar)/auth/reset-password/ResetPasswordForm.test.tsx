@@ -53,14 +53,17 @@ describe('ResetPasswordForm', () => {
     })
   })
 
-  it('asks for the code when the link did not carry one', () => {
-    render(<ResetPasswordForm />)
+  it.each([undefined, ' '])(
+    'asks for the code when the link did not carry one (%j)',
+    (initialCode) => {
+      render(<ResetPasswordForm initialCode={initialCode} />)
 
-    expect(screen.getByLabelText(/reset code/i)).toHaveAttribute(
-      'autocomplete',
-      'one-time-code'
-    )
-  })
+      expect(screen.getByLabelText(/reset code/i)).toHaveAttribute(
+        'autocomplete',
+        'one-time-code'
+      )
+    }
+  )
 
   it('validates reset code is required', async () => {
     render(<ResetPasswordForm />)

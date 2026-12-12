@@ -10,7 +10,7 @@ import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 
 interface Props {
-  /** The "Back to sign in" line, in the card's action band. */
+  /** The muted line under the button ("Already confirmed? Sign in"). */
   footer?: ReactNode
 }
 
@@ -57,6 +57,13 @@ export const ResendConfirmationForm: FC<Props> = ({ footer }) => {
             required
           />
         </FormRow>
+        {/* Sending needs the page's script: the proxy refuses a bare POST to
+            a page. */}
+        <noscript>
+          <p className="text-muted-foreground text-sm">
+            Turn on JavaScript in your browser to send the email again.
+          </p>
+        </noscript>
         {error ? <Alert title={error} /> : null}
         {message ? (
           <Alert tone="success" title="Check your email">

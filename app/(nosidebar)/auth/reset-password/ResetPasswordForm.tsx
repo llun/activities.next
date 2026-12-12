@@ -18,7 +18,7 @@ type Props = {
 
 export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
   const [code, setCode] = useState(initialCode ?? '')
-  const codeFromLink = Boolean(initialCode)
+  const codeFromLink = Boolean(initialCode?.trim())
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')

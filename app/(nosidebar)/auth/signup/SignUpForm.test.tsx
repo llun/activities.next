@@ -54,8 +54,9 @@ describe('SignUpForm', () => {
 
   it('names each field for the browser and password managers', () => {
     renderForm()
+    // Sign-in takes the email: it is the login name a password manager saves.
     const username = screen.getByLabelText('Username')
-    expect(username).toHaveAttribute('autocomplete', 'username')
+    expect(username).toHaveAttribute('autocomplete', 'off')
     expect(username).toBeRequired()
     expect(screen.getByLabelText(/Display name/)).toHaveAttribute(
       'autocomplete',
@@ -64,7 +65,7 @@ describe('SignUpForm', () => {
     expect(screen.getByLabelText(/Display name/)).not.toBeRequired()
     expect(screen.getByLabelText('Email')).toHaveAttribute(
       'autocomplete',
-      'email'
+      'username'
     )
     const password = screen.getByLabelText('Password')
     expect(password).toHaveAttribute('autocomplete', 'new-password')
@@ -106,10 +107,16 @@ describe('SignUpForm', () => {
       }
     })
     renderForm()
+    const username = screen.getByLabelText('Username')
+    // What a screen reader reads at the moment focus lands.
+    let atFocus: string | null = null
+    username.addEventListener('focus', () => {
+      atFocus = `${username.getAttribute('aria-invalid')}|${username.getAttribute('aria-describedby')}`
+    })
     submit()
 
-    const username = screen.getByLabelText('Username')
     await waitFor(() => expect(username).toHaveFocus())
+    expect(atFocus).toMatch(/^true\|.*-error/)
     expect(username).toHaveAttribute('aria-invalid', 'true')
     expect(username).toHaveAccessibleDescription(
       expect.stringContaining('This username is taken. Try another one.')

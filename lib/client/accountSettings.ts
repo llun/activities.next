@@ -1,3 +1,5 @@
+import { isSafeInternalPath } from '@/lib/utils/isSafeInternalPath'
+
 import { throwApiError } from './http'
 
 export interface RemoteFollowParams {
@@ -241,8 +243,7 @@ export const signUp = async (form: FormData): Promise<SignUpResult> => {
     // Only a page of this site.
     return {
       type: 'created',
-      next:
-        next.startsWith('/') && !next.startsWith('//') ? next : '/auth/signin'
+      next: isSafeInternalPath(next) ? next : '/auth/signin'
     }
   }
   if (response.status === 422) {

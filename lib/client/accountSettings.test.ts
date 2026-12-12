@@ -157,13 +157,16 @@ describe('accountSettings client module', () => {
       expect((init?.body as FormData).get('username')).toBe('ana')
     })
 
-    it('goes only to a page of this site', async () => {
-      fetchMock.mockResponseOnce(JSON.stringify({ next: '//evil.example/' }))
-      await expect(signUp(form())).resolves.toEqual({
-        type: 'created',
-        next: '/auth/signin'
-      })
-    })
+    it.each(['//evil.example/', '/\\evil.example', 'https://evil.example/'])(
+      'goes only to a page of this site, not %s',
+      async (next) => {
+        fetchMock.mockResponseOnce(JSON.stringify({ next }))
+        await expect(signUp(form())).resolves.toEqual({
+          type: 'created',
+          next: '/auth/signin'
+        })
+      }
+    )
 
     it('turns field refusals into one readable line each', async () => {
       fetchMock.mockResponseOnce(
