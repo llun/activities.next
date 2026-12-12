@@ -225,13 +225,17 @@ export const prepareFediverseMentions = (
   const rewrites: Array<{ start: number; end: number; text: string }> = []
 
   for (const mention of mentions) {
-    // A bare `@handle.tld` is a Bluesky handle as typed: buildBlueskyFacets
-    // resolves it on the AppView, so a stale stored handle never replaces it.
-    if (BARE_HANDLE_NAME.test(mention.name)) continue
     const spans = findMentionSpans(body, mention.name, links)
     if (spans.length === 0) continue
     const { target } = mention
-    if (rewrite && target.kind === 'bluesky' && target.handle) {
+    // A name typed like a handle (`@alice.example.social`) keeps its text: the
+    // stored handle may be stale, and the facet's DID does not depend on it.
+    if (
+      rewrite &&
+      target.kind === 'bluesky' &&
+      target.handle &&
+      !BARE_HANDLE_NAME.test(mention.name)
+    ) {
       knownHandles.set(target.handle.toLowerCase(), target.did)
       for (const span of spans) {
         rewrites.push({ ...span, text: `@${target.handle}` })

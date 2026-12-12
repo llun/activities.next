@@ -330,18 +330,33 @@ describe('prepareFediverseMentions', () => {
     expect(prepared.text).toBe('@me.bsky.social ')
   })
 
-  it('leaves a mention typed as a bare Bluesky handle to the AppView', () => {
-    const prepared = prepareFediverseMentions('hi @alice.bsky.social', [
-      {
-        name: '@alice.bsky.social',
-        actorId: `https://bsky.app/profile/${OTHER_DID}`,
-        target: bluesky(OTHER_DID, 'alice.old.social')
-      }
-    ])
+  it('keeps a name typed like a handle, with its facet', () => {
+    const prepared = prepareFediverseMentions(
+      'hi @alice.bsky.social @john.doe',
+      [
+        {
+          name: '@alice.bsky.social',
+          actorId: `https://bsky.app/profile/${OTHER_DID}`,
+          target: bluesky(OTHER_DID, 'alice.old.social')
+        },
+        {
+          name: '@john.doe',
+          actorId: 'https://social.example/users/john.doe',
+          target: { kind: 'link', uri: 'https://social.example/@john.doe' }
+        }
+      ]
+    )
 
-    expect(prepared.text).toBe('hi @alice.bsky.social')
+    expect(prepared.text).toBe('hi @alice.bsky.social @john.doe')
     expect(prepared.knownHandles.size).toBe(0)
-    expect(prepared.fediverseFacets.size).toBe(0)
+    expect(prepared.fediverseFacets.get('@alice.bsky.social')).toEqual({
+      $type: 'app.bsky.richtext.facet#mention',
+      did: OTHER_DID
+    })
+    expect(prepared.fediverseFacets.get('@john.doe')).toEqual({
+      $type: 'app.bsky.richtext.facet#link',
+      uri: 'https://social.example/@john.doe'
+    })
   })
 
   it('keeps the typed name with a mention facet when rewriting is off', () => {
