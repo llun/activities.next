@@ -43,7 +43,7 @@ describe('Popover', () => {
     expect(screen.queryByText('Panel body')).not.toBeInTheDocument()
   })
 
-  it('draws the content as a flat overlay: rounded-none, border-input, and no shadow', () => {
+  it('draws the content as a flat overlay: rounded-none, border-overlay-border, and no shadow', () => {
     render(
       <Popover open>
         <PopoverTrigger>Open</PopoverTrigger>
@@ -52,7 +52,7 @@ describe('Popover', () => {
     )
     const content = screen.getByText('Panel body')
     expect(content).toHaveAttribute('data-slot', 'popover-content')
-    expect(content).toHaveClass('rounded-none', 'border-input')
+    expect(content).toHaveClass('rounded-none', 'border-overlay-border')
     expect(content).not.toHaveClass('rounded-md')
     expect(content).not.toHaveClass('shadow-md')
   })

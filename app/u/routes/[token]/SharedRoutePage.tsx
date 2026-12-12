@@ -7,7 +7,6 @@ import { DownloadRouteGpxButton } from '@/lib/components/fitness/DownloadRouteGp
 import { PlannedRouteOverview } from '@/lib/components/fitness/PlannedRouteOverview'
 import { Logo } from '@/lib/components/layout/logo'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
-import { PublicBackdrop } from '@/lib/components/layout/public-backdrop'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
 import { getSportLabel } from '@/lib/services/fitness-files/sportTypes'
@@ -44,8 +43,6 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
 
   return (
     <div className="relative min-h-dvh">
-      <PublicBackdrop />
-
       <header className="sticky top-0 z-30 border-b bg-surface-chrome backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[840px] items-center gap-3 px-4 sm:px-6">
           <Logo size="md" src={logoSrc} />

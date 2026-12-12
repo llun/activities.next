@@ -776,6 +776,56 @@ describe('control boundaries (WCAG 2.1 AA SC 1.4.11)', () => {
   )
 })
 
+describe('post action icons (WCAG 2.1 AA SC 1.4.11)', () => {
+  // The bookmark, repost and reply icons are oklch; convert through OKLab to
+  // sRGB (the CSS Color 4 matrices) to measure them as graphics on the page
+  // and the card, where they rest. On the --muted hover tint they come out a
+  // little under 3:1 in light mode, which the docs say.
+  const oklchToRgb = (value: string): Rgb => {
+    const match = value.match(/oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)\s*\)/)
+    if (!match) throw new Error(`Not an oklch() value: ${value}`)
+    const l = Number(match[1]) / 100
+    const c = Number(match[2])
+    const h = (Number(match[3]) * Math.PI) / 180
+    const a = c * Math.cos(h)
+    const b = c * Math.sin(h)
+    const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3
+    const linear = [
+      4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+      -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+      -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_
+    ]
+    return linear.map((channel) => {
+      const clamped = Math.min(1, Math.max(0, channel))
+      const gamma =
+        clamped <= 0.0031308
+          ? 12.92 * clamped
+          : 1.055 * clamped ** (1 / 2.4) - 0.055
+      return Math.round(gamma * 255)
+    }) as Rgb
+  }
+
+  it.each(
+    (['light', 'dark'] as const).flatMap((theme) =>
+      ['--bookmark-icon', '--repost-icon', '--reply-icon'].flatMap((token) =>
+        ['--background', '--card'].map((surface) => ({
+          theme,
+          token,
+          surface
+        }))
+      )
+    )
+  )('$theme $token on $surface meets 3:1', ({ theme, token, surface }) => {
+    const ratio = contrastRatio(
+      oklchToRgb(themes[theme][token]),
+      rgbOf(themes[theme], surface)
+    )
+    expect(ratio, `${ratio.toFixed(3)}:1`).toBeGreaterThanOrEqual(3)
+  })
+})
+
 describe('link colour (WCAG 2.1 AA SC 1.4.3)', () => {
   // Links in post bodies, bios and policies render on the page, the card and,
   // while their row is hovered, --muted. The dark values are oklch and checked

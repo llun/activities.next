@@ -24,14 +24,14 @@ const renderDialog = (className?: string) =>
   )
 
 describe('DialogContent', () => {
-  it('sits on the card surface in dark mode, square, flat with border-input and 440 px default width', () => {
+  it('sits on the card surface in dark mode, square, flat with border-overlay-border and 440 px default width', () => {
     renderDialog()
     const content = screen.getByRole('dialog')
     expect(content).toHaveClass(
       'bg-background',
       'dark:bg-card',
       'rounded-none',
-      'border-input',
+      'border-overlay-border',
       'sm:max-w-[440px]'
     )
     // One call per class: `.not.toHaveClass(a, b)` passes when EITHER is

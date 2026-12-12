@@ -9,9 +9,10 @@
 // only understands hex, so the values are pinned as hex; `theme.test.ts`
 // fails when one drifts from its token.
 //
-// `BUTTON_BACKGROUND` is the design's Brand/Primary `#E55F06`, the same orange
-// as the app's `--primary` `hsl(24 95% 46%)`. The design is the reviewed source
-// of truth for email, so the literal is pinned here rather than derived.
+// `BUTTON_BACKGROUND` is `#C25105`, the app's `--primary-fill`
+// `hsl(24 95% 39%)`: the orange behind text (the button label, the monogram's
+// initials), which the brand `#E55F06` gives only 3.52:1 with white. The
+// literal is pinned here rather than derived.
 
 export const FONT_STACK =
   "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
@@ -52,7 +53,7 @@ export const TEXT_MUTED = '#6e6e6e'
 /** Chrome outside the card: host, handles, footer. */
 export const TEXT_CHROME = '#8a8a8a'
 
-export const BUTTON_BACKGROUND = '#E55F06'
+export const BUTTON_BACKGROUND = '#C25105'
 export const BUTTON_TEXT = '#ffffff'
 /**
  * The keycap's darker edge, the app's `--primary-edge` (`hsl(24 95% 33%)`):

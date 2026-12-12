@@ -60,14 +60,14 @@ describe('DropdownMenu', () => {
     renderOpenSub()
     const sub = screen.getByText('English').closest('[role="menu"]')
     expect(sub).not.toBeNull()
-    expect(sub).toHaveClass('rounded-none', 'border-input')
+    expect(sub).toHaveClass('rounded-none', 'border-overlay-border')
     expect(sub?.className).not.toMatch(/shadow-(md|lg)|rounded-md/)
   })
 
-  it('draws content as flat overlay: rounded-none, border-input, and no shadow', () => {
+  it('draws content as flat overlay: rounded-none, border-overlay-border, and no shadow', () => {
     renderMenu()
     const content = screen.getByRole('menu')
-    expect(content).toHaveClass('rounded-none', 'border-input')
+    expect(content).toHaveClass('rounded-none', 'border-overlay-border')
     expect(content).not.toHaveClass('rounded-md')
     expect(content).not.toHaveClass('shadow-md')
   })

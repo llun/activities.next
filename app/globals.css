@@ -28,6 +28,7 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-input-surface: var(--input-surface);
+  --color-overlay-border: var(--overlay-border);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-destructive-text: var(--destructive-text);
@@ -184,8 +185,9 @@ html:has([data-gallery-wide]) {
      (3.76:1 as a foreground on white, under the AA floor for text), so the text
      token is the darker design colour Control/Destructive Text hsl(357.5 64.1%
      43.7%) (#B7282E, 6.26:1 on white and 5.99:1 on the card). In dark mode,
-     --destructive is hsl(0 62.8% 30.6%) (#7F1D1D) to maintain white-on-destructive
-     contrast (9:1) for button fills and badges, but fails WCAG AA on dark
+     --destructive is hsl(0 62.8% 30.6%) (#7F1D1D), which keeps 9:1 with white
+     for the badges that still use it (buttons use --destructive-fill), but
+     fails WCAG AA on dark
      surfaces (only ~1.8:1 on card/popover). Dark --destructive-text is lightened
      to hsl(0 91% 71%) (#F87171, Tailwind red-400) to clear 4.5:1 on every dark
      surface (6.44:1 on popover/card #171717, 7.3:1 on background #0A0A0A).
@@ -260,9 +262,15 @@ html:has([data-gallery-wide]) {
   --border: hsl(0 0% 89.8%);
   /* Control border (#8C8C8C): an input, select, checkbox or outline button's
      edge is what says "this is a control", so it clears WCAG 2.1 SC 1.4.11's
-     3:1 against the card and the background (3.20:1 on white), well above the
-     --border hairline that only separates surfaces. */
+     3:1 against the card and the background (3.36:1 on white, 3.22:1 on the
+     #FAFAFA card), well above the --border hairline that only separates
+     surfaces. */
   --input: hsl(0 0% 55%);
+  /* The frame of a flat overlay (dialog, menu, popover, sheet, tooltip, map
+     panel): the quieter grey controls had before they went to 3:1. A frame
+     only separates a surface, so it is not held to the control boundary.
+     Exposed as `border-overlay-border`. */
+  --overlay-border: hsl(0 0% 83.1%);
   /* The quiet grey that fills a field, a placeholder avatar or an active tab
      in dark mode (#3D3D3D there; #D4D4D4 here), kept apart from --input now
      that the control border is darker. Exposed as `bg-input-surface`. */
@@ -304,11 +312,9 @@ html:has([data-gallery-wide]) {
      to --primary-foreground so it stays in sync with the theme; that token is
      white in both light and dark, so it is declared once here. */
   --link-color-on-primary: var(--primary-foreground);
-  --link-color-on-primary-hover: color-mix(
-    in srgb,
-    var(--primary-foreground) 82%,
-    transparent
-  );
+  /* Hover stays white (an 82 % white fell to 3.68:1 on the fill); the hover
+     rule thickens the underline instead. */
+  --link-color-on-primary-hover: var(--primary-foreground);
 
   /* Preserve original charts/sidebar defaults to prevent breaking */
   --chart-1: oklch(0.646 0.222 41.116);
@@ -400,6 +406,7 @@ html:has([data-gallery-wide]) {
      and the background. */
   --input: hsl(0 0% 42%);
   --input-surface: hsl(0 0% 24%);
+  --overlay-border: hsl(0 0% 24%);
   --ring: hsl(24 95% 46%);
   --control-edge: hsl(0 0% 0% / 0.55);
   --primary-edge: hsl(24 95% 28%);
@@ -892,7 +899,7 @@ html:has([data-gallery-wide]) {
      way. Like a toast it floats with no scrim, hence the shadow
      (app/globals.dragReorder.test.ts). */
   [data-drag-id][data-drag='lifted'] {
-    @apply relative z-10 bg-popover shadow-lg ring-1 ring-input;
+    @apply relative z-10 bg-popover shadow-lg ring-1 ring-overlay-border;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -974,6 +981,7 @@ html:has([data-gallery-wide]) {
 
 .markdown-content.on-primary a:hover {
   color: var(--link-color-on-primary-hover);
+  text-decoration-thickness: 2px;
 }
 
 /* The global focus ring (--ring) is orange, so it is invisible against the

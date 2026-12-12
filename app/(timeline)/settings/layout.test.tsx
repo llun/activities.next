@@ -192,7 +192,7 @@ describe('Settings Layout', () => {
       'text-destructive-text'
     )
     expect(deleteRow.querySelector('svg')!.closest('span')!.className).toMatch(
-      /(^|\s)text-destructive/
+      /(^|\s)text-destructive-text(\s|$)/
     )
     // The Moving row in the same group keeps the regular colour.
     const movingRow = screen.getByRole('link', { name: /Moving/ })
@@ -201,7 +201,7 @@ describe('Settings Layout', () => {
     )
     expect(
       movingRow.querySelector('svg')!.closest('span')!.className
-    ).not.toMatch(/(^|\s)text-destructive/)
+    ).not.toMatch(/(^|\s)text-destructive-text(\s|$)/)
     // The index rows carry each section's description.
     expect(screen.getByRole('link', { name: /Moving/ })).toHaveAttribute(
       'href',

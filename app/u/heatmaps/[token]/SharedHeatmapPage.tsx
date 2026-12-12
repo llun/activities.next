@@ -5,7 +5,6 @@ import { FC } from 'react'
 import { PublicRouteHeatmapMap } from '@/lib/components/fitness/PublicRouteHeatmapMap'
 import { Logo } from '@/lib/components/layout/logo'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
-import { PublicBackdrop } from '@/lib/components/layout/public-backdrop'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
@@ -52,8 +51,6 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
 
   return (
     <div className="relative min-h-dvh">
-      <PublicBackdrop />
-
       {/* public top bar */}
       <header
         data-heatmap-top-bar=""

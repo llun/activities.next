@@ -143,7 +143,7 @@ const ReactionPicker: FC<ReactionPickerProps> = ({
       data-announcement-picker
       role="dialog"
       aria-label="Choose a reaction"
-      className="bg-popover absolute bottom-9 left-0 z-40 flex gap-1 rounded-none border border-input p-1.5"
+      className="bg-popover absolute bottom-9 left-0 z-40 flex gap-1 rounded-none border border-overlay-border p-1.5"
     >
       {QUICK_EMOJI.map((emoji) => (
         <button
@@ -249,7 +249,7 @@ const AnnouncementsPanel: FC<{
       aria-label="Announcements"
       data-announcements-panel
       onBlur={closeOnFocusOut(state.close)}
-      className="bg-popover text-popover-foreground pointer-events-auto absolute inset-x-0 top-full z-30 mx-auto mt-2 max-h-[60vh] w-[calc(100%-2rem)] max-w-[calc(var(--container-content)-2rem)] space-y-3 overflow-y-auto rounded-none border border-input p-4 text-left"
+      className="bg-popover text-popover-foreground pointer-events-auto absolute inset-x-0 top-full z-30 mx-auto mt-2 max-h-[60vh] w-[calc(100%-2rem)] max-w-[calc(var(--container-content)-2rem)] space-y-3 overflow-y-auto rounded-none border border-overlay-border p-4 text-left"
     >
       {hasMultiple && (
         <div className="text-muted-foreground text-xs font-mono tabular-nums">

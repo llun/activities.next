@@ -1350,7 +1350,7 @@ export const MediaDetailsDialog: FC<Props> = ({
       <DialogContent
         showCloseButton={false}
         className={cn(
-          'flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 rounded-none border-input',
+          'flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 rounded-none border-overlay-border',
           // Below md: a bottom sheet. From md: a centred two-column dialog.
           'top-auto bottom-0 left-0 max-w-full translate-x-0 translate-y-0 sm:max-w-full',
           'md:top-[50%] md:bottom-auto md:left-[50%] md:max-w-[1040px] md:translate-x-[-50%] md:translate-y-[-50%] md:max-h-[88dvh] md:sm:max-w-[1040px]'

@@ -10,10 +10,17 @@ import path from 'path'
 // reaches 3.52:1 / 3.76:1 on. A solid fill that carries text (the line also
 // sets `text-primary-foreground`) is `bg-primary-fill` / `bg-destructive-fill`.
 // Tints (`bg-primary/10`), fills without text (a dot, a switch track) and
-// `dark:bg-destructive` (#7F1D1D, 9:1 with white) are untouched. See "Text on a fill" in docs/architecture.md.
+// `dark:bg-destructive` (#7F1D1D, 9:1 with white) are untouched. The scan is
+// line based: a class string split across lines, an inline style or a hex
+// value is not seen. See "Text on a fill" in docs/architecture.md.
 const BARE_DESTRUCTIVE_TEXT = /(?<![\w-])text-destructive(?![\w-])/
-const SOLID_BRAND_FILL = /(?<![\w-]|dark:)bg-(primary|destructive)(?![\w/-])/
-const TEXT_ON_FILL = /text-(primary-foreground|white)(?![\w-])/
+// `dark:bg-destructive` is #7F1D1D (9:1 with white) and may carry text; the
+// dark `--primary` is the same brand orange as the light one, so
+// `dark:bg-primary` is held to the rule like the bare class.
+const SOLID_BRAND_FILL =
+  /(?<![\w-]|dark:(?=bg-destructive))bg-(primary|destructive)(?![\w/-])/
+const TEXT_ON_FILL =
+  /text-(primary-foreground|destructive-foreground|white)(?![\w-])/
 
 const SOURCE_ROOTS = ['app', 'lib']
 
