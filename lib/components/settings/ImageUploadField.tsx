@@ -169,7 +169,7 @@ export const ImageUploadField: FC<ImageUploadFieldProps> = ({
               // would drop it from the tab order.
               //
               // `dark:bg-muted` is required, not redundant. `Input`'s own base
-              // carries `dark:bg-input/30`, and this project compiles the dark
+              // carries `dark:bg-input-surface/30`, and this project compiles the dark
               // variant as `&:is(.dark *)` — `:is()` takes its most specific
               // argument's specificity, so that base rule outranks a bare
               // `bg-muted` and the field stayed indistinguishable in dark

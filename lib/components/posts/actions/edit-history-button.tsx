@@ -140,7 +140,7 @@ export const EditHistoryButton: FC<Props> = ({
                   key={`${edit.createdAt}-${index}`}
                   className="flex flex-col items-start p-3"
                 >
-                  <div className="self-end bg-primary text-primary-foreground px-3 py-1 rounded-sm font-mono text-xs tabular-nums">
+                  <div className="self-end bg-primary-fill text-primary-foreground px-3 py-1 rounded-sm font-mono text-xs tabular-nums">
                     {formatDistance(
                       edit.editedAt ?? edit.createdAt,
                       currentTime

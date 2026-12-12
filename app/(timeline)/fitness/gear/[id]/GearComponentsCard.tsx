@@ -636,7 +636,7 @@ export const GearComponentsCard: FC<Props> = ({
                               size="sm"
                               type="button"
                               variant="ghost"
-                              className="h-7 px-2 text-xs text-destructive"
+                              className="h-7 px-2 text-xs text-destructive-text"
                               aria-label={
                                 confirmingActionId === component.id
                                   ? `Confirm delete ${component.componentType}`

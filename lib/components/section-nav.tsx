@@ -56,7 +56,7 @@ const IndexGroup: FC<{
               className={cn(
                 SECTION_NAV_ICON_CLASS,
                 accent ? 'text-primary' : 'text-muted-foreground',
-                item.danger && 'text-destructive'
+                item.danger && 'text-destructive-text'
               )}
             >
               {item.icon}
@@ -65,7 +65,7 @@ const IndexGroup: FC<{
               <span
                 className={cn(
                   'block font-medium [overflow-wrap:anywhere] max-lg:font-normal lg:text-sm',
-                  item.danger && 'text-destructive'
+                  item.danger && 'text-destructive-text'
                 )}
               >
                 {item.name}

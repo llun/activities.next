@@ -104,7 +104,7 @@ const TASK_META: Record<TaskState, TaskMeta> = {
   failed: {
     icon: <AlertTriangle className="size-3.5" />,
     label: 'Failed',
-    className: 'text-destructive'
+    className: 'text-destructive-text'
   },
   cancelled: {
     icon: <Ban className="size-3.5" />,
@@ -188,7 +188,9 @@ const GenerationTaskRow: FC<GenerationTaskRowProps> = ({
           </span>
         )}
         {state === 'failed' && heatmap.error && (
-          <div className="text-[11px] text-destructive">{heatmap.error}</div>
+          <div className="text-[11px] text-destructive-text">
+            {heatmap.error}
+          </div>
         )}
         <div className="mt-0.5 text-[11px] text-muted-foreground">
           Started {startedLabel}
@@ -429,7 +431,7 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="flex size-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <span className="flex size-11 items-center justify-center rounded-lg bg-primary-fill text-primary-foreground">
             {isWorld ? (
               <Globe className="size-5" />
             ) : (

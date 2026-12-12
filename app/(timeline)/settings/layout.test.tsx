@@ -189,7 +189,7 @@ describe('Settings Layout', () => {
       name: /Delete this profile/
     })
     expect(within(deleteRow).getByText('Delete this profile')).toHaveClass(
-      'text-destructive'
+      'text-destructive-text'
     )
     expect(deleteRow.querySelector('svg')!.closest('span')!.className).toMatch(
       /(^|\s)text-destructive/
@@ -197,7 +197,7 @@ describe('Settings Layout', () => {
     // The Moving row in the same group keeps the regular colour.
     const movingRow = screen.getByRole('link', { name: /Moving/ })
     expect(within(movingRow).getByText('Moving')).not.toHaveClass(
-      'text-destructive'
+      'text-destructive-text'
     )
     expect(
       movingRow.querySelector('svg')!.closest('span')!.className

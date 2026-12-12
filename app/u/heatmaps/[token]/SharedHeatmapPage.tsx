@@ -5,6 +5,7 @@ import { FC } from 'react'
 import { PublicRouteHeatmapMap } from '@/lib/components/fitness/PublicRouteHeatmapMap'
 import { Logo } from '@/lib/components/layout/logo'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
+import { PublicBackdrop } from '@/lib/components/layout/public-backdrop'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
@@ -51,19 +52,7 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
 
   return (
     <div className="relative min-h-dvh">
-      {/* Branded backdrop. A fixed, behind-content layer rather than
-          `background-attachment: fixed` (which janks/mis-renders on iOS Safari);
-          dimmed in dark mode so the light gradient doesn't glare. Centred on
-          the top bar's bottom edge like the app backdrop (app/globals.css). */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-no-repeat dark:opacity-25"
-        style={{
-          backgroundImage:
-            'radial-gradient(1400px 800px at 10% var(--backdrop-top), hsl(24 95% 95% / 0.9), transparent 60%),' +
-            'radial-gradient(1100px 800px at 90% var(--backdrop-top), hsl(200 80% 94% / 0.8), transparent 55%)'
-        }}
-      />
+      <PublicBackdrop />
 
       {/* public top bar */}
       <header
@@ -98,7 +87,7 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
         {/* header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary-fill text-primary-foreground">
               {isWorld ? (
                 <Globe className="size-6" />
               ) : (

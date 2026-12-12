@@ -1,12 +1,14 @@
 // Fixed data colours for the fitness charts. These encode which series a line,
-// crosshair dot or legend chip belongs to, so they are the same in light and
+// crosshair dot or legend chip belongs to, so they keep their hue in light and
 // dark and deliberately do not come from the theme tokens (a theme token says
 // "error" or "success", never "this is the heart-rate line"). The surface-kit
 // guard (`lib/components/surface/surfaceKitUsage.test.ts`) skips exactly this
 // file; any other raw palette colour in the app is a failure.
 //
-// Every value is a mid-tone (the 400/500 step) so the same class reads on the
-// light and the dark page background alike.
+// Each series is a 500/600 step in light mode and a step lighter in dark mode,
+// so every line clears 3:1 against the chart background in both themes (WCAG
+// 2.1 SC 1.4.11); the hue, which is what says which series a line is, stays the
+// same.
 
 export type AnalysisSeriesKey =
   | 'elevation'
@@ -36,46 +38,46 @@ export const ANALYSIS_SERIES_COLOURS: Record<
   AnalysisSeriesColour
 > = {
   elevation: {
-    stroke: 'stroke-slate-400',
-    fill: 'fill-slate-400',
-    dot: 'bg-slate-400',
-    chipBorder: 'border-slate-400'
+    stroke: 'stroke-slate-500 dark:stroke-slate-400',
+    fill: 'fill-slate-500 dark:fill-slate-400',
+    dot: 'bg-slate-500 dark:bg-slate-400',
+    chipBorder: 'border-slate-500 dark:border-slate-400'
   },
   speed: {
-    stroke: 'stroke-sky-500',
-    fill: 'fill-sky-500',
-    dot: 'bg-sky-500',
-    chipBorder: 'border-sky-500'
+    stroke: 'stroke-sky-600 dark:stroke-sky-500',
+    fill: 'fill-sky-600 dark:fill-sky-500',
+    dot: 'bg-sky-600 dark:bg-sky-500',
+    chipBorder: 'border-sky-600 dark:border-sky-500'
   },
   power: {
-    stroke: 'stroke-violet-500',
-    fill: 'fill-violet-500',
-    dot: 'bg-violet-500',
-    chipBorder: 'border-violet-500'
+    stroke: 'stroke-violet-600 dark:stroke-violet-500',
+    fill: 'fill-violet-600 dark:fill-violet-500',
+    dot: 'bg-violet-600 dark:bg-violet-500',
+    chipBorder: 'border-violet-600 dark:border-violet-500'
   },
   'heart-rate': {
-    stroke: 'stroke-rose-500',
-    fill: 'fill-rose-500',
-    dot: 'bg-rose-500',
-    chipBorder: 'border-rose-500'
+    stroke: 'stroke-rose-600 dark:stroke-rose-500',
+    fill: 'fill-rose-600 dark:fill-rose-500',
+    dot: 'bg-rose-600 dark:bg-rose-500',
+    chipBorder: 'border-rose-600 dark:border-rose-500'
   },
   cadence: {
-    stroke: 'stroke-emerald-500',
-    fill: 'fill-emerald-500',
-    dot: 'bg-emerald-500',
-    chipBorder: 'border-emerald-500'
+    stroke: 'stroke-emerald-600 dark:stroke-emerald-500',
+    fill: 'fill-emerald-600 dark:fill-emerald-500',
+    dot: 'bg-emerald-600 dark:bg-emerald-500',
+    chipBorder: 'border-emerald-600 dark:border-emerald-500'
   },
   temperature: {
-    stroke: 'stroke-amber-500',
-    fill: 'fill-amber-500',
-    dot: 'bg-amber-500',
-    chipBorder: 'border-amber-500'
+    stroke: 'stroke-amber-600 dark:stroke-amber-500',
+    fill: 'fill-amber-600 dark:fill-amber-500',
+    dot: 'bg-amber-600 dark:bg-amber-500',
+    chipBorder: 'border-amber-600 dark:border-amber-500'
   },
   grade: {
-    stroke: 'stroke-indigo-400',
-    fill: 'fill-indigo-400',
-    dot: 'bg-indigo-400',
-    chipBorder: 'border-indigo-400'
+    stroke: 'stroke-indigo-600 dark:stroke-indigo-400',
+    fill: 'fill-indigo-600 dark:fill-indigo-400',
+    dot: 'bg-indigo-600 dark:bg-indigo-400',
+    chipBorder: 'border-indigo-600 dark:border-indigo-400'
   }
 }
 

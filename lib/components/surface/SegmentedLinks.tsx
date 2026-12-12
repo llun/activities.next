@@ -37,8 +37,8 @@ export const SIZE_CLASS = {
 
 export const stateClass = (active: boolean) =>
   active
-    ? 'bg-primary text-primary-foreground shadow-[inset_0_-2px_0_var(--primary-edge)]'
-    : 'text-foreground hover:bg-accent'
+    ? 'bg-primary-fill text-primary-foreground shadow-[inset_0_-2px_0_var(--primary-edge)]'
+    : 'text-foreground hover:bg-control-active'
 
 interface SegmentedLinksProps {
   items: ReadonlyArray<SegmentedControlItem>

@@ -12,7 +12,7 @@ describe('Switch', () => {
     const track = screen.getByRole('switch', { name: 'Email' })
     expect(track).toHaveClass('data-[state=unchecked]:bg-control-off')
     // The old fills: --input (#E5E5E5 light) and its 80 % dark variant.
-    expect(track.className).not.toContain('bg-input')
+    expect(track.className).not.toContain('bg-input-surface')
   })
 
   it('draws track with rounded-md, border-input, no shadow, and two-tone focus ring', () => {

@@ -75,7 +75,7 @@ export const GallerySortMenu: FC<GallerySortMenuProps> = ({
                 className={cn(
                   'rounded-lg pr-3 pl-8 py-2 text-sm',
                   option.id === activeOption.id &&
-                    'bg-primary/10 text-primary-text focus:bg-primary/10 focus:text-primary-text dark:focus:bg-primary/10 focus:ring-2 focus:ring-primary/50'
+                    'bg-primary/10 text-primary-text focus:bg-primary/20 focus:text-primary-text dark:focus:bg-primary/20 focus:ring-2 focus:ring-primary/50'
                 )}
               >
                 <span className="font-medium">{option.label}</span>

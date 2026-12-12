@@ -616,7 +616,7 @@ export const CompareView: FC<Props> = ({
                             aria-pressed={pressed}
                             className={cn(
                               'font-mono',
-                              !pressed && 'text-muted-foreground opacity-70'
+                              !pressed && 'text-muted-foreground'
                             )}
                             onClick={() => toggleMetric(metric)}
                           >
@@ -637,8 +637,7 @@ export const CompareView: FC<Props> = ({
                           aria-pressed={showDifference}
                           className={cn(
                             'font-mono',
-                            !showDifference &&
-                              'text-muted-foreground opacity-70'
+                            !showDifference && 'text-muted-foreground'
                           )}
                           onClick={() => setDifferenceChoice(!showDifference)}
                         >

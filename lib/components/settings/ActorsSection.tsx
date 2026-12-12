@@ -224,7 +224,7 @@ export function ActorsSection({
                     {selectedActor?.iconUrl && (
                       <AvatarImage src={selectedActor.iconUrl} />
                     )}
-                    <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input">
+                    <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
                       {getAvatarInitial(selectedActor?.username || '')}
                     </AvatarFallback>
                   </Avatar>
@@ -280,7 +280,7 @@ export function ActorsSection({
                         className={`h-8 w-8 ${reducedOpacity ? 'opacity-60' : ''}`}
                       >
                         {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-                        <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input">
+                        <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
                           {getAvatarInitial(actor.username)}
                         </AvatarFallback>
                       </Avatar>

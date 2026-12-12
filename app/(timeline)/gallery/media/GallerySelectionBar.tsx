@@ -232,7 +232,7 @@ export const GallerySelectionBar: FC<Props> = ({
             size="sm"
             variant="outline"
             className={cn(
-              'text-destructive hover:text-destructive pointer-coarse:h-10',
+              'text-destructive-text hover:text-destructive-text pointer-coarse:h-10',
               DISABLED_CLASS
             )}
             onClick={() => {

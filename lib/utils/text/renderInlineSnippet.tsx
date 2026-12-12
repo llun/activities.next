@@ -69,7 +69,7 @@ export const renderInlineSnippet = (
 
       if (replacingNode.name === 'a') {
         return (
-          <span className="text-primary">
+          <span className="text-primary-text">
             {domToReact(element.children as DOMNode[], options)}
           </span>
         )

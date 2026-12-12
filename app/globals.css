@@ -27,9 +27,12 @@
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  --color-input-surface: var(--input-surface);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-destructive-text: var(--destructive-text);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-destructive-fill-hover: var(--destructive-fill-hover);
   --color-destructive-surface: var(--destructive-surface);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
@@ -59,6 +62,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-text: var(--primary-text);
   --color-primary: var(--primary);
+  --color-primary-fill: var(--primary-fill);
+  --color-primary-fill-hover: var(--primary-fill-hover);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -149,6 +154,16 @@ html:has([data-gallery-wide]) {
      recomputes that from these values so it cannot silently regress. Exposed as
      the `text-primary-text` utility. */
   --primary-text: hsl(24 95% 37%);
+  /* Orange FILL behind text (#C25105): the default button, selected segments,
+     sent chat bubbles, count pills. Brand --primary (#E55F06) gives white text
+     only 3.52:1, under the AA floor, so anything that carries text sits on this
+     darker shade (4.69:1 with white) and hovers to the still darker
+     --primary-fill-hover; --primary stays the brand colour for icons, borders,
+     rings and text-free fills (switch track, progress bar, dots). The same in
+     both themes; app/globals.contrast.test.ts recomputes both pairs. Exposed
+     as `bg-primary-fill` and `bg-primary-fill-hover`. */
+  --primary-fill: hsl(24 95% 39%);
+  --primary-fill-hover: hsl(24 95% 35%);
   --secondary: hsl(0 0% 96.1%);
   --secondary-foreground: hsl(0 0% 9%);
   --muted: hsl(0 0% 96.1%);
@@ -176,6 +191,13 @@ html:has([data-gallery-wide]) {
      surface (6.44:1 on popover/card #171717, 7.3:1 on background #0A0A0A).
      Exposed as the `text-destructive-text` utility. */
   --destructive-text: hsl(357.5 64.1% 43.7%);
+  /* Red FILL behind text (#DC2626, red-600): the destructive button and any
+     red pill that carries a label. Light --destructive (#EF4444) gives white
+     text only 3.76:1, and the dark one was shown at 60 % alpha; this shade
+     gives 4.83:1 with white in both themes and hovers to the darker
+     --destructive-fill-hover (red-700). Exposed as `bg-destructive-fill`. */
+  --destructive-fill: hsl(0 72.2% 50.6%);
+  --destructive-fill-hover: hsl(0 73.7% 41.8%);
   /* Destructive Surface: the Alert's opaque tinted fill for the error tone (see
      Status tones below). Exposed as `bg-destructive-surface`. */
   --destructive-surface: hsl(0 86% 97%);
@@ -193,13 +215,14 @@ html:has([data-gallery-wide]) {
   /* The other post action colours, named for the action rather than borrowed
      from the status tones: a bookmark is not a warning and a repost is not a
      success, and the -text shades of those tones are dark enough to blur the
-     difference between "on" and "off" on the icon. Tailwind's amber-500
-     (bookmarked, and the hover on the unbookmarked one), green-500 (reposted
-     or hovering) and blue-500 (hovering reply), the same in both themes.
-     Exposed as `text-bookmark-icon`, `text-repost-icon` and
-     `text-reply-icon`. */
-  --bookmark-icon: oklch(76.9% 0.188 70.08);
-  --repost-icon: oklch(72.3% 0.219 149.579);
+     difference between "on" and "off" on the icon. Tailwind's amber-600
+     (bookmarked, and the hover on the unbookmarked one), green-600 (reposted
+     or hovering) and blue-500 (hovering reply); the bookmark and repost icons
+     go a step lighter (amber-500, green-500) in dark mode, so each icon clears
+     3:1 on its surface in both themes (SC 1.4.11). Exposed as
+     `text-bookmark-icon`, `text-repost-icon` and `text-reply-icon`. */
+  --bookmark-icon: oklch(66.6% 0.179 58.318);
+  --repost-icon: oklch(62.7% 0.194 149.214);
   --reply-icon: oklch(62.3% 0.214 259.815);
   /* Status tones for the surface kit's Alert (and anything else that must say
      success, warning or info), as distinct from --destructive for errors. As
@@ -235,9 +258,15 @@ html:has([data-gallery-wide]) {
      (#FCEFE6) on white. Exposed as the `bg-surface-accent` utility. */
   --surface-accent: hsl(24 100% 97.06%);
   --border: hsl(0 0% 89.8%);
-  /* Control border (#D4D4D4): one step darker than the --border hairline so
-     an input, select or outline button reads as a control on the card. */
-  --input: hsl(0 0% 83.1%);
+  /* Control border (#8C8C8C): an input, select, checkbox or outline button's
+     edge is what says "this is a control", so it clears WCAG 2.1 SC 1.4.11's
+     3:1 against the card and the background (3.20:1 on white), well above the
+     --border hairline that only separates surfaces. */
+  --input: hsl(0 0% 55%);
+  /* The quiet grey that fills a field, a placeholder avatar or an active tab
+     in dark mode (#3D3D3D there; #D4D4D4 here), kept apart from --input now
+     that the control border is darker. Exposed as `bg-input-surface`. */
+  --input-surface: hsl(0 0% 83.1%);
   --ring: hsl(24 95% 46%);
   /* Keycap bottom edges: a translucent dark rule under neutral controls, and a
      darker shade of the fill under primary and destructive buttons. */
@@ -249,8 +278,9 @@ html:has([data-gallery-wide]) {
      (--muted) track. */
   --control-active: hsl(0 0% 100%);
 
-  /* Switch track when off: #CCCCCC. */
-  --control-off: hsl(0 0% 80%);
+  /* Switch track when off (#858585): 3:1 or more on the card and the
+     background (SC 1.4.11), so an off switch reads as a control. */
+  --control-off: hsl(0 0% 52.2%);
 
   /* Loading skeleton placeholder, plus the band the `skeleton` utility sweeps
      across it. Deliberately NOT --muted: that is a hover/track surface tuned
@@ -263,9 +293,11 @@ html:has([data-gallery-wide]) {
   --skeleton: hsl(0 0% 90%);
   --skeleton-highlight: hsl(0 0% 100% / 0.75);
 
-  /* Link colors for markdown content */
-  --link-color: oklch(0.588 0.158 241.966);
-  --link-color-hover: oklch(0.518 0.158 241.966);
+  /* Link colors for markdown content: sky-700 (#0369A1) and sky-800 on hover,
+     so link text clears 4.5:1 on the card and the --muted row-hover (sky-600
+     reached only 3.69 to 4.02:1). */
+  --link-color: hsl(201 96% 32%);
+  --link-color-hover: hsl(201 90% 27%);
   /* Link color for use ON the orange/primary surface (sent chat bubbles). The
      default blue link fails contrast on orange, so links there render in the
      primary foreground color (white) like the rest of the bubble text. Aliased
@@ -312,11 +344,14 @@ html:has([data-gallery-wide]) {
      comes from going UP, and --primary itself only reaches 4.03:1 on the
      --muted row-hover. */
   --primary-text: hsl(24 95% 55%);
+  /* Orange and red fills behind text (see the light block): the same shades. */
+  --primary-fill: hsl(24 95% 39%);
+  --primary-fill-hover: hsl(24 95% 35%);
   --secondary: hsl(0 0% 14.9%);
   --secondary-foreground: hsl(0 0% 98%);
   /* Dark surface ramp expresses elevation with lightness, not shadow: muted
      insets/tracks sit above the card, hairline borders one step above their
-     surface (18%), and input borders one step above that (24%). */
+     surface (18%), and input borders at 42% so a control clears 3:1. */
   --muted: hsl(0 0% 17%);
   --muted-foreground: hsl(0 0% 63.9%);
   --accent: hsl(0 0% 14.9%);
@@ -327,13 +362,16 @@ html:has([data-gallery-wide]) {
      WCAG 2.1 AA (4.5:1) on dark surfaces: 6.44:1 on card/popover (#171717) and
      7.3:1 on dark background (#0A0A0A). Fills (bg-destructive) keep #7F1D1D. */
   --destructive-text: hsl(0 91% 71%);
+  --destructive-fill: hsl(0 72.2% 50.6%);
+  --destructive-fill-hover: hsl(0 73.7% 41.8%);
   /* Destructive Surface (see the light block): a deep red tint. */
   --destructive-surface: hsl(0 45% 11%);
   /* Like Text (see the light block): the same red-400 as --destructive-text. */
   --like-text: hsl(0 91% 71%);
   /* Like icon (see the light block): the same red-500 in both themes. */
   --like-icon: oklch(63.7% 0.237 25.331);
-  /* Bookmark, repost and reply icons (see the light block): unchanged in dark. */
+  /* Bookmark and repost icons a step lighter in dark (see the light block);
+     the reply icon is the same in both themes. */
   --bookmark-icon: oklch(76.9% 0.188 70.08);
   --repost-icon: oklch(72.3% 0.219 149.579);
   --reply-icon: oklch(62.3% 0.214 259.815);
@@ -358,7 +396,10 @@ html:has([data-gallery-wide]) {
   /* Surface Accent (see the light block): #271A11. */
   --surface-accent: hsl(24 39.3% 11%);
   --border: hsl(0 0% 18%);
-  --input: hsl(0 0% 24%);
+  /* Control border (#6B6B6B, see the light block): 3:1 or more on the card
+     and the background. */
+  --input: hsl(0 0% 42%);
+  --input-surface: hsl(0 0% 24%);
   --ring: hsl(24 95% 46%);
   --control-edge: hsl(0 0% 0% / 0.55);
   --primary-edge: hsl(24 95% 28%);
@@ -368,9 +409,9 @@ html:has([data-gallery-wide]) {
      lightness, not shadow). */
   --control-active: hsl(0 0% 30%);
 
-  /* Switch track when off: #545454, lighter than the card so the thumb and
-     track both stay visible. */
-  --control-off: hsl(0 0% 32.9%);
+  /* Switch track when off (#737373): 3:1 or more on the card, so the off
+     track reads as a control and the thumb stays visible. */
+  --control-off: hsl(0 0% 45.1%);
 
   /* Loading skeleton: on the dark ramp visibility comes from going UP — the
      base sits above the 9% card. The highlight is a faint white wash;
@@ -706,14 +747,6 @@ html:has([data-gallery-wide]) {
 }
 
 @layer utilities {
-  /* Destructive text and icons resolve to --destructive-text (#B7282E in light
-     mode, #F87171 in dark mode, clearing WCAG AA >= 4.5:1), while fills and
-     backgrounds keep --destructive (#EF4444 in light mode, #7F1D1D in dark
-     mode, preserving white-on-destructive contrast). */
-  .text-destructive {
-    color: var(--destructive-text);
-  }
-
   .safe-area-pt {
     padding-top: env(safe-area-inset-top, 0);
   }
@@ -1017,4 +1050,33 @@ html:has([data-gallery-wide]) {
   .feed-row:has([data-row-overlay]) {
     content-visibility: visible;
   }
+}
+
+/* Map attribution (MapLibre and Mapbox). Their stylesheets load from a CDN
+   after this file and are unlayered, so these rules stay unlayered and win by
+   specificity: in dark mode the credit pill, its links and the compact "i"
+   button follow the theme instead of staying a white pill on the dark map. */
+.dark
+  :is(.maplibregl-ctrl, .mapboxgl-ctrl):is(
+    .maplibregl-ctrl-attrib,
+    .mapboxgl-ctrl-attrib
+  ) {
+  background-color: color-mix(in srgb, var(--card) 85%, transparent);
+  color: var(--muted-foreground);
+}
+.dark :is(.maplibregl-ctrl-attrib, .mapboxgl-ctrl-attrib) a {
+  color: var(--muted-foreground);
+}
+.dark
+  :is(.maplibregl-ctrl-attrib, .mapboxgl-ctrl-attrib):is(
+    .maplibregl-compact,
+    .mapboxgl-compact
+  ) {
+  background-color: var(--card);
+}
+.dark :is(.maplibregl-ctrl-attrib-button, .mapboxgl-ctrl-attrib-button) {
+  /* The "i" is a black SVG background image: invert it to white, on a
+     transparent button so the pill's card colour shows through. */
+  background-color: transparent;
+  filter: invert(1);
 }

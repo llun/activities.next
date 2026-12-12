@@ -201,7 +201,7 @@ export const GalleryGearDetailView: FC<Props> = ({
           <Button
             variant="outline"
             size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive-text"
+            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
             onClick={() => setIsDeleteOpen(true)}
             disabled={isRetiring || isDeleting}
           >

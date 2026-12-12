@@ -474,11 +474,11 @@ describe('design palette tokens', () => {
   const hex = ([r, g, b]: Rgb) =>
     `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`
 
-  // Control Off is the Switch track when off. It sits above the --input
-  // border (#D4D4D4 light) so an off switch reads as a control.
+  // Control Off is the Switch track when off. It sits past the --input
+  // border so an off switch reads as a control.
   it.each([
-    ['light', '#cccccc'],
-    ['dark', '#545454']
+    ['light', '#858585'],
+    ['dark', '#737373']
   ] as const)('--control-off is %s %s', (theme, expected) => {
     expect(hex(rgbOf(themes[theme], '--control-off'))).toBe(expected)
   })
@@ -521,8 +521,8 @@ describe('edged control tokens', () => {
     `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`
 
   it.each([
-    ['light', '#d4d4d4'],
-    ['dark', '#3d3d3d']
+    ['light', '#8c8c8c'],
+    ['dark', '#6b6b6b']
   ] as const)('--input is %s %s', (theme, expected) => {
     expect(hex(rgbOf(themes[theme], '--input'))).toBe(expected)
   })
@@ -687,8 +687,108 @@ describe('@theme utility mappings', () => {
     'surface-accent',
     'control-edge',
     'primary-edge',
-    'destructive-edge'
+    'destructive-edge',
+    'primary-fill',
+    'primary-fill-hover',
+    'destructive-fill',
+    'destructive-fill-hover',
+    'input-surface'
   ])('maps --color-%s to its token', (name) => {
     expect(css).toMatch(new RegExp(`--color-${name}:\\s*var\\(--${name}\\)`))
+  })
+})
+
+describe('text on a fill (WCAG 2.1 AA SC 1.4.3)', () => {
+  // White text reaches only 3.52:1 on the brand orange and 3.76:1 on the light
+  // red, so a fill that carries a label is the darker -fill token, and its
+  // hover is darker still (an alpha of the fill over white would lighten it
+  // back under the floor).
+  const WHITE: Rgb = [255, 255, 255]
+  const fills = (['light', 'dark'] as const).flatMap((theme) =>
+    [
+      '--primary-fill',
+      '--primary-fill-hover',
+      '--destructive-fill',
+      '--destructive-fill-hover'
+    ].map((fill) => ({ theme, fill }))
+  )
+
+  it.each(fills)('$theme white on $fill meets 4.5:1', ({ theme, fill }) => {
+    const ratio = contrastRatio(WHITE, rgbOf(themes[theme], fill))
+    expect(ratio, `${fill} = ${ratio.toFixed(3)}:1`).toBeGreaterThanOrEqual(
+      AA_NORMAL
+    )
+  })
+
+  it.each(['light', 'dark'] as const)(
+    '%s --primary-foreground is white, the text the fills are tuned for',
+    (theme) => {
+      expect(rgbOf(themes[theme], '--primary-foreground')).toEqual(WHITE)
+    }
+  )
+
+  it.each(['light', 'dark'] as const)(
+    'keeps %s --primary-fill the brand hue',
+    (theme) => {
+      const [hue] = parseHsl(themes[theme]['--primary-fill'])
+      const [brandHue] = parseHsl(themes[theme]['--primary'])
+      expect(hue).toBe(brandHue)
+    }
+  )
+
+  it.each(
+    (['light', 'dark'] as const).flatMap((theme) =>
+      (['primary', 'destructive'] as const).map((tone) => ({ theme, tone }))
+    )
+  )(
+    '$theme --$tone-edge is darker than --$tone-fill, so the keycap edge still reads',
+    ({ theme, tone }) => {
+      const [fill, edge] = [`--${tone}-fill`, `--${tone}-edge`].map((name) =>
+        relativeLuminance(rgbOf(themes[theme], name))
+      )
+      expect(edge).toBeLessThan(fill)
+    }
+  )
+})
+
+describe('control boundaries (WCAG 2.1 AA SC 1.4.11)', () => {
+  // A field's border and an off switch's track are what say "this is a
+  // control", so each clears 3:1 against the surfaces a control sits on.
+  const controlCases = (['light', 'dark'] as const).flatMap((theme) =>
+    ['--input', '--control-off'].flatMap((token) =>
+      ['--background', '--card', '--popover'].map((surface) => ({
+        theme,
+        token,
+        surface
+      }))
+    )
+  )
+
+  it.each(controlCases)(
+    '$theme $token on $surface meets 3:1',
+    ({ theme, token, surface }) => {
+      const ratio = contrastRatio(
+        rgbOf(themes[theme], token),
+        rgbOf(themes[theme], surface)
+      )
+      expect(ratio, `${ratio.toFixed(3)}:1`).toBeGreaterThanOrEqual(3)
+    }
+  )
+})
+
+describe('link colour (WCAG 2.1 AA SC 1.4.3)', () => {
+  // Links in post bodies, bios and policies render on the page, the card and,
+  // while their row is hovered, --muted. The dark values are oklch and checked
+  // by eye against the design; the light ones are pinned here.
+  it.each(
+    ['--link-color', '--link-color-hover'].flatMap((token) =>
+      surfaceTokens.map((surface) => ({ token, surface }))
+    )
+  )('light $token on $surface meets 4.5:1', ({ token, surface }) => {
+    const ratio = contrastRatio(
+      rgbOf(themes.light, token),
+      rgbOf(themes.light, surface)
+    )
+    expect(ratio, `${ratio.toFixed(3)}:1`).toBeGreaterThanOrEqual(AA_NORMAL)
   })
 })

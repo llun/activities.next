@@ -140,7 +140,7 @@ describe('FitnessAnalysisCharts', () => {
       )
       // A selected chip takes its series colour.
       expect(screen.getByRole('button', { name: 'Power' })).toHaveClass(
-        'border-violet-500'
+        'border-violet-600'
       )
       fireEvent.click(screen.getByRole('button', { name: 'Cadence' }))
       expect(onToggle).toHaveBeenCalledWith('cadence')

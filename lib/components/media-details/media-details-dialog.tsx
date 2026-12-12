@@ -2045,7 +2045,7 @@ export const MediaDetailsDialog: FC<Props> = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      className="text-destructive hover:text-destructive"
+                      className="text-destructive-text hover:text-destructive-text"
                       disabled={saving}
                       onClick={() => onDeleteItem(item.id)}
                     >

@@ -430,7 +430,7 @@ export const GalleryAlbumDetailView: FC<Props> = ({
           size="sm"
           className={cn(
             TOUCH_SM_BUTTON,
-            'text-destructive hover:bg-destructive/10 hover:text-destructive-text'
+            'text-destructive-text hover:bg-destructive/10 hover:text-destructive-text'
           )}
           onClick={() => setIsDeleteOpen(true)}
         >

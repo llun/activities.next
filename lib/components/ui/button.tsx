@@ -16,9 +16,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-primary text-primary-foreground border border-primary-edge shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--primary-edge)] hover:bg-primary/90 active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]',
+          'bg-primary-fill text-primary-foreground border border-primary-edge shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--primary-edge)] hover:bg-primary-fill-hover active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]',
         destructive:
-          'bg-destructive text-white border border-destructive-edge shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--destructive-edge)] hover:bg-destructive/90 dark:bg-destructive/60 active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]',
+          'bg-destructive-fill text-white border border-destructive-edge shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--destructive-edge)] hover:bg-destructive-fill-hover active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]',
         outline:
           'bg-card border border-input shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--control-edge)] hover:bg-accent hover:text-accent-foreground active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]',
         secondary:
