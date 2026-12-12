@@ -111,9 +111,10 @@ describe('/auth/confirmation page', () => {
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement).toHaveAttribute('tabindex', '-1')
     expect(document.activeElement).toContainElement(alert)
-    expect(
-      screen.getByRole('link', { name: 'Send a new link' })
-    ).toHaveAttribute('href', '/auth/confirmation/new')
+    expect(screen.getByRole('link', { name: 'Send it again' })).toHaveAttribute(
+      'href',
+      '/auth/confirmation/new'
+    )
     expect(
       screen.getByRole('link', { name: 'Back to sign in' })
     ).toHaveAttribute('href', '/auth/signin')

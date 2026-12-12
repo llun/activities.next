@@ -24,8 +24,8 @@ export const InvalidCode: FC<{ live?: boolean }> = ({ live = false }) => (
   <>
     <AuthCardBody>
       <Alert live={live} title="This link doesn't work">
-        It may be incomplete, or already used. Open the whole link from your
-        email, or ask for a new one.
+        If you already confirmed your account, sign in. If the link was cut off,
+        open the whole link from your email, or send it again.
       </Alert>
     </AuthCardBody>
     <AuthCardActions>
@@ -35,7 +35,7 @@ export const InvalidCode: FC<{ live?: boolean }> = ({ live = false }) => (
           href="/auth/confirmation/new"
           className="text-primary-text hover:underline"
         >
-          Send a new link
+          Send it again
         </Link>
       </AuthCardFooter>
     </AuthCardActions>

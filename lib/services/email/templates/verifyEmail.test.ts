@@ -10,9 +10,9 @@ describe('buildVerifyEmail', () => {
   it('renders the subject, headline and account footer', () => {
     const { subject, html, text } = build()
     // The subject is the one the confirmations endpoint already used.
-    expect(subject).toBe('Email verification')
-    expect(html).toContain('Verify your email')
-    expect(text).toContain('Verify your email')
+    expect(subject).toBe('Confirm your account')
+    expect(html).toContain('Confirm your account')
+    expect(text).toContain('Confirm your account')
     expect(html).toContain('This email was sent to anna@example.com')
   })
 

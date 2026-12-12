@@ -47,10 +47,10 @@ export const buildVerifyEmail = ({
 
   return renderEmail({
     brand,
-    subject: 'Email verification',
+    subject: 'Confirm your account',
     preheader: `Confirm your email address to finish creating your account on ${host}.`,
     blocks: [
-      headline('Verify your email'),
+      headline('Confirm your account'),
       paragraph(
         `You're almost done. Confirm this email address to finish creating your account on ${host}.`
       ),

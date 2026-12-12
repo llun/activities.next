@@ -298,7 +298,7 @@ describe('registerAccount', () => {
       expect.objectContaining({
         from: 'noreply@llun.test',
         to: ['alice@example.com'],
-        subject: 'Email verification'
+        subject: 'Confirm your account'
       })
     )
   })

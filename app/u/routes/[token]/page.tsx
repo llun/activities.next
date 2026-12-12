@@ -4,6 +4,7 @@ import { FC } from 'react'
 
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
+import { signInHref } from '@/lib/utils/signInHref'
 
 import { SharedRoutePage } from './SharedRoutePage'
 import { loadSharedRoute } from './loadSharedRoute'
@@ -38,7 +39,8 @@ const Page: FC<PageProps> = async ({ params }) => {
       view={data.view}
       mapProvider={getPublicMapProvider()}
       signupOpen={data.signupOpen}
-      signinUrl="/auth/signin"
+      // Sign in comes back to this shared page.
+      signinUrl={signInHref(`/u/routes/${encodeURIComponent(token)}`)}
       signupUrl="/auth/signup"
       logoSrc={getBrandAssetSrc('/logo-nav.png')}
     />
