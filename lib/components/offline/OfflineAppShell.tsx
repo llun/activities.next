@@ -46,6 +46,7 @@ import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigat
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
 import { NETWORK_LABELS } from '@/lib/components/network-labels'
+import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'
 import { PageHeader } from '@/lib/components/page-header'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
@@ -517,142 +518,157 @@ export function OfflineAppShell() {
                     accountId={bootstrap.accountId}
                     actorId={bootstrap.actorId}
                   >
-                    <div className="min-h-dvh">
-                      <Sidebar
-                        user={user}
-                        currentActor={currentActor}
-                        actors={formattedActors}
-                        unreadCount={bootstrap.unreadCount}
-                        openReportCount={bootstrap.openReportCount ?? 0}
-                        fitnessUrl={bootstrap.fitnessUrl}
-                        galleryUrl={bootstrap.galleryUrl}
-                        isAdmin={bootstrap.isAdmin}
-                        lists={formattedLists}
-                        features={bootstrap.features}
-                      />
-                      <MobileNav
-                        user={user}
-                        currentActor={currentActor}
-                        actors={formattedActors}
-                        unreadCount={bootstrap.unreadCount}
-                        openReportCount={bootstrap.openReportCount ?? 0}
-                        fitnessUrl={bootstrap.fitnessUrl}
-                        galleryUrl={bootstrap.galleryUrl}
-                        isAdmin={bootstrap.isAdmin}
-                        lists={formattedLists}
-                        features={bootstrap.features}
-                      />
-                      <main
-                        id={MAIN_CONTENT_ID}
-                        data-app-shell=""
-                        className={cn(
-                          'flex min-h-dvh flex-col overflow-x-clip pb-6 outline-none',
-                          'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
-                        )}
-                      >
-                        <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
-                          <ConnectionStatusBar />
-                          {view === 'timeline' && (
-                            <MainPageTimeline
-                              // A new filter is a new feed, as on the server Home.
-                              key={`${bootstrap.actorId}:${network ?? 'all'}`}
-                              network={network}
-                              emptyState={
-                                network && connection.state !== 'online' ? (
-                                  <EmptyState
-                                    icon={CloudOff}
-                                    titleAs="h2"
-                                    title={`${NETWORK_LABELS[network]} posts not saved`}
-                                    action={
-                                      <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                      >
-                                        <Link href="/">Show all networks</Link>
-                                      </Button>
-                                    }
-                                  >
-                                    Your {NETWORK_LABELS[network]} feed
-                                    isn&apos;t saved on this device yet. Connect
-                                    to the internet to load it.
-                                  </EmptyState>
-                                ) : undefined
-                              }
-                              host={bootstrap.host}
-                              currentTime={
-                                bootstrap.currentTime || bootstrap.savedAt
-                              }
-                              statuses={timeline?.statuses || []}
-                              timelineContext={{
-                                ancestorsById: timeline?.ancestorsById || {}
-                              }}
-                              initialNextMaxStatusId={
-                                timeline?.nextMaxStatusId ?? null
-                              }
-                              profile={bootstrap.profile}
-                              isMediaUploadEnabled={
-                                bootstrap.isMediaUploadEnabled
-                              }
-                              initialFiles={shareSeed?.media}
-                              initialFitnessFile={shareSeed?.fitnessFile}
-                              initialText={shareSeed?.text}
-                              composerNotice={
-                                sessionConfirmed ? (
-                                  <ShareTargetIntake
-                                    isMediaUploadEnabled={
-                                      bootstrap.isMediaUploadEnabled
-                                    }
-                                    onSeed={setShareSeed}
-                                  />
-                                ) : null
-                              }
-                              initialSegments={timeline?.segments}
-                              initialScrollAnchor={timeline?.scrollAnchor}
-                              initialLastRefreshedAt={timeline?.lastRefreshedAt}
-                              refreshOnMount={true}
-                              readingGroupBoosts={bootstrap.readingGroupBoosts}
-                              postLineLimit={bootstrap.postLineLimit}
-                              // The worker serves this shell for `/`, so it must
-                              // draw what the server Home draws.
-                              hasNetworkMenu={bootstrap.hasBlueskyAccount}
-                              onUnauthorized={handleUnauthorized}
-                            />
+                    {/* The home-screen New post shortcut lands here
+                        (`/app?new-post`), so the shell offers New post as
+                        the signed-in layout does. */}
+                    <NewPostProvider
+                      host={bootstrap.host}
+                      profile={bootstrap.profile}
+                      isMediaUploadEnabled={bootstrap.isMediaUploadEnabled}
+                    >
+                      <div className="min-h-dvh">
+                        <Sidebar
+                          user={user}
+                          currentActor={currentActor}
+                          actors={formattedActors}
+                          unreadCount={bootstrap.unreadCount}
+                          openReportCount={bootstrap.openReportCount ?? 0}
+                          fitnessUrl={bootstrap.fitnessUrl}
+                          galleryUrl={bootstrap.galleryUrl}
+                          isAdmin={bootstrap.isAdmin}
+                          lists={formattedLists}
+                          features={bootstrap.features}
+                        />
+                        <MobileNav
+                          user={user}
+                          currentActor={currentActor}
+                          actors={formattedActors}
+                          unreadCount={bootstrap.unreadCount}
+                          openReportCount={bootstrap.openReportCount ?? 0}
+                          fitnessUrl={bootstrap.fitnessUrl}
+                          galleryUrl={bootstrap.galleryUrl}
+                          isAdmin={bootstrap.isAdmin}
+                          lists={formattedLists}
+                          features={bootstrap.features}
+                        />
+                        <main
+                          id={MAIN_CONTENT_ID}
+                          data-app-shell=""
+                          className={cn(
+                            'flex min-h-dvh flex-col overflow-x-clip pb-[calc(1.5rem+var(--new-post-fab-clearance,0px))] outline-none',
+                            'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                           )}
-                          {view === 'drafts' && (
-                            <DraftsPage
-                              host={bootstrap.host}
-                              profile={bootstrap.profile}
-                              currentTime={openedAt}
-                              isMediaUploadEnabled={
-                                bootstrap.isMediaUploadEnabled
-                              }
-                            />
-                          )}
-                          {view === 'unavailable' && (
-                            <div className="space-y-6">
-                              <PageHeader title="Offline" />
-                              <EmptyState
-                                icon={CloudOff}
-                                titleAs="h2"
-                                title="Not saved for offline"
-                                action={
-                                  <Button asChild size="sm">
-                                    <Link href="/drafts">Open drafts</Link>
-                                  </Button>
+                        >
+                          <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
+                            <ConnectionStatusBar />
+                            {view === 'timeline' && (
+                              <MainPageTimeline
+                                // A new filter is a new feed, as on the server Home.
+                                key={`${bootstrap.actorId}:${network ?? 'all'}`}
+                                network={network}
+                                emptyState={
+                                  network && connection.state !== 'online' ? (
+                                    <EmptyState
+                                      icon={CloudOff}
+                                      titleAs="h2"
+                                      title={`${NETWORK_LABELS[network]} posts not saved`}
+                                      action={
+                                        <Button
+                                          asChild
+                                          variant="outline"
+                                          size="sm"
+                                        >
+                                          <Link href="/">
+                                            Show all networks
+                                          </Link>
+                                        </Button>
+                                      }
+                                    >
+                                      Your {NETWORK_LABELS[network]} feed
+                                      isn&apos;t saved on this device yet.
+                                      Connect to the internet to load it.
+                                    </EmptyState>
+                                  ) : undefined
                                 }
-                              >
-                                This page wasn&apos;t saved on this device.
-                                Connect to the internet to open it.
-                              </EmptyState>
-                            </div>
-                          )}
-                        </div>
-                        <PendingProfileOverlay variant="signed-in" />
-                      </main>
-                      <SessionKeepAlive />
-                      <ConnectionAnnouncer />
-                    </div>
+                                host={bootstrap.host}
+                                currentTime={
+                                  bootstrap.currentTime || bootstrap.savedAt
+                                }
+                                statuses={timeline?.statuses || []}
+                                timelineContext={{
+                                  ancestorsById: timeline?.ancestorsById || {}
+                                }}
+                                initialNextMaxStatusId={
+                                  timeline?.nextMaxStatusId ?? null
+                                }
+                                profile={bootstrap.profile}
+                                isMediaUploadEnabled={
+                                  bootstrap.isMediaUploadEnabled
+                                }
+                                initialFiles={shareSeed?.media}
+                                initialFitnessFile={shareSeed?.fitnessFile}
+                                initialText={shareSeed?.text}
+                                composerNotice={
+                                  sessionConfirmed ? (
+                                    <ShareTargetIntake
+                                      isMediaUploadEnabled={
+                                        bootstrap.isMediaUploadEnabled
+                                      }
+                                      onSeed={setShareSeed}
+                                    />
+                                  ) : null
+                                }
+                                initialSegments={timeline?.segments}
+                                initialScrollAnchor={timeline?.scrollAnchor}
+                                initialLastRefreshedAt={
+                                  timeline?.lastRefreshedAt
+                                }
+                                refreshOnMount={true}
+                                readingGroupBoosts={
+                                  bootstrap.readingGroupBoosts
+                                }
+                                postLineLimit={bootstrap.postLineLimit}
+                                // The worker serves this shell for `/`, so it must
+                                // draw what the server Home draws.
+                                hasNetworkMenu={bootstrap.hasBlueskyAccount}
+                                onUnauthorized={handleUnauthorized}
+                              />
+                            )}
+                            {view === 'drafts' && (
+                              <DraftsPage
+                                host={bootstrap.host}
+                                profile={bootstrap.profile}
+                                currentTime={openedAt}
+                                isMediaUploadEnabled={
+                                  bootstrap.isMediaUploadEnabled
+                                }
+                              />
+                            )}
+                            {view === 'unavailable' && (
+                              <div className="space-y-6">
+                                <PageHeader title="Offline" />
+                                <EmptyState
+                                  icon={CloudOff}
+                                  titleAs="h2"
+                                  title="Not saved for offline"
+                                  action={
+                                    <Button asChild size="sm">
+                                      <Link href="/drafts">Open drafts</Link>
+                                    </Button>
+                                  }
+                                >
+                                  This page wasn&apos;t saved on this device.
+                                  Connect to the internet to open it.
+                                </EmptyState>
+                              </div>
+                            )}
+                          </div>
+                          <PendingProfileOverlay variant="signed-in" />
+                        </main>
+                        <SessionKeepAlive />
+                        <ConnectionAnnouncer />
+                      </div>
+                    </NewPostProvider>
                   </DraftsProvider>
                 </PendingProfileNavigationProvider>
               </MobileNavigationProvider>

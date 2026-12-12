@@ -39,6 +39,7 @@ import { useAnnouncements } from '@/lib/components/announcements/useAnnouncement
 import { setSavedFeedUpdatedAt } from '@/lib/components/connection/headerSlot'
 import { HeaderNetworkMenu } from '@/lib/components/header-network-menu'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
+import { useNewPost } from '@/lib/components/new-post/NewPostContext'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostBox } from '@/lib/components/post-box/post-box'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
@@ -259,6 +260,15 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
 }) => {
   const offlineTimeline = homeOfflineTimelineKey(network)
   const openStatusPath = useOpenStatusPath()
+  // New post (sidebar, rail, floating button, `n`) focuses this composer
+  // instead of opening a second one in a dialog.
+  const registerInlineComposer = useNewPost()?.registerInlineComposer
+  const inlineComposerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = inlineComposerRef.current
+    if (!element || !registerInlineComposer) return
+    return registerInlineComposer(element)
+  }, [registerInlineComposer])
   // One announcements state for every copy the header renders (desktop box and
   // mobile bar), so there is one fetch, one timer and one open state.
   const announcements = useAnnouncements()
@@ -1740,26 +1750,28 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
           (`frameClassName`) so its failure Alert lands after the card, never
           inside it. */}
       {composerNotice}
-      <PostBox
-        host={host}
-        profile={profile}
-        isMediaUploadEnabled={isMediaUploadEnabled}
-        initialMedia={initialMedia}
-        initialFiles={initialFiles}
-        initialFitnessFile={initialFitnessFile}
-        initialText={initialText}
-        frameClassName={cn(
-          POST_LIST_FRAME_CLASS,
-          'p-4',
-          MOBILE_FEED_SURFACE_CLASS
-        )}
-        showDraftsLink
-        onDiscardReply={() => {}}
-        onDiscardQuote={() => {}}
-        onDiscardEdit={() => {}}
-        onPostCreated={onStatusCreated}
-        onPostUpdated={onPostUpdated}
-      />
+      <div ref={inlineComposerRef}>
+        <PostBox
+          host={host}
+          profile={profile}
+          isMediaUploadEnabled={isMediaUploadEnabled}
+          initialMedia={initialMedia}
+          initialFiles={initialFiles}
+          initialFitnessFile={initialFitnessFile}
+          initialText={initialText}
+          frameClassName={cn(
+            POST_LIST_FRAME_CLASS,
+            'p-4',
+            MOBILE_FEED_SURFACE_CLASS
+          )}
+          showDraftsLink
+          onDiscardReply={() => {}}
+          onDiscardQuote={() => {}}
+          onDiscardEdit={() => {}}
+          onPostCreated={onStatusCreated}
+          onPostUpdated={onPostUpdated}
+        />
+      </div>
 
       <div
         aria-hidden="true"

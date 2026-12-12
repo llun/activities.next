@@ -16,9 +16,11 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
 import { SessionKeepAlive } from '@/lib/components/session-keep-alive'
+import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
@@ -149,6 +151,10 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
     deletionScheduledAt: a.deletionScheduledAt ?? null
   }))
 
+  // The New post composer opens from every page, so it needs what Timeline's
+  // top composer gets from the home page.
+  const { host, mediaStorage } = getConfig()
+
   const formattedLists = lists.map((list) => ({
     id: list.id,
     title: list.title
@@ -180,49 +186,55 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                   accountId={actor.account?.id ?? ''}
                   actorId={actor.id}
                 >
-                  <div className="min-h-dvh">
-                    <Sidebar
-                      user={user}
-                      currentActor={currentActor}
-                      actors={formattedActors}
-                      unreadCount={unreadCount}
-                      openReportCount={openReportCount}
-                      fitnessUrl={fitnessUrl}
-                      galleryUrl={galleryUrl}
-                      isAdmin={isAdmin}
-                      lists={formattedLists}
-                      features={features}
-                    />
-                    <MobileNav
-                      user={user}
-                      currentActor={currentActor}
-                      actors={formattedActors}
-                      unreadCount={unreadCount}
-                      openReportCount={openReportCount}
-                      fitnessUrl={fitnessUrl}
-                      galleryUrl={galleryUrl}
-                      isAdmin={isAdmin}
-                      lists={formattedLists}
-                      features={features}
-                    />
-                    <main
-                      id={MAIN_CONTENT_ID}
-                      data-app-shell=""
-                      className={cn(
-                        'flex min-h-dvh flex-col overflow-x-clip pb-6 outline-none',
-                        'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
-                      )}
-                    >
-                      <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
-                        <ConnectionStatusBar />
-                        {children}
-                      </div>
-                      <PendingProfileOverlay variant="signed-in" />
-                    </main>
-                    <Modal />
-                    <SessionKeepAlive />
-                    <ConnectionAnnouncer />
-                  </div>
+                  <NewPostProvider
+                    host={host}
+                    profile={getActorProfile(actor)}
+                    isMediaUploadEnabled={Boolean(mediaStorage)}
+                  >
+                    <div className="min-h-dvh">
+                      <Sidebar
+                        user={user}
+                        currentActor={currentActor}
+                        actors={formattedActors}
+                        unreadCount={unreadCount}
+                        openReportCount={openReportCount}
+                        fitnessUrl={fitnessUrl}
+                        galleryUrl={galleryUrl}
+                        isAdmin={isAdmin}
+                        lists={formattedLists}
+                        features={features}
+                      />
+                      <MobileNav
+                        user={user}
+                        currentActor={currentActor}
+                        actors={formattedActors}
+                        unreadCount={unreadCount}
+                        openReportCount={openReportCount}
+                        fitnessUrl={fitnessUrl}
+                        galleryUrl={galleryUrl}
+                        isAdmin={isAdmin}
+                        lists={formattedLists}
+                        features={features}
+                      />
+                      <main
+                        id={MAIN_CONTENT_ID}
+                        data-app-shell=""
+                        className={cn(
+                          'flex min-h-dvh flex-col overflow-x-clip pb-[calc(1.5rem+var(--new-post-fab-clearance,0px))] outline-none',
+                          'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
+                        )}
+                      >
+                        <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
+                          <ConnectionStatusBar />
+                          {children}
+                        </div>
+                        <PendingProfileOverlay variant="signed-in" />
+                      </main>
+                      <Modal />
+                      <SessionKeepAlive />
+                      <ConnectionAnnouncer />
+                    </div>
+                  </NewPostProvider>
                 </DraftsProvider>
               </PendingProfileNavigationProvider>
             </MobileNavigationProvider>

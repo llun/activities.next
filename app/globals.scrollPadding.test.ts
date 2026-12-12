@@ -157,3 +157,25 @@ describe('desktop connection status strip', () => {
     expect(body).toMatch(/scroll-padding-top\s*:\s*var\(--status-strip-h\)/)
   })
 })
+
+describe('floating New post button clearance', () => {
+  const body = bodyOf(
+    mobileQuery,
+    /html:has\(\[data-new-post-fab\]\):not\(:has\(\[data-sticky-footer\]\)\)\s*\{/
+  )
+
+  it('reaches above the 56px button at its 16px inset, safe area included', () => {
+    const match = body.match(
+      /--new-post-fab-clearance\s*:\s*calc\(\s*env\(safe-area-inset-bottom,\s*0px\)\s*\+\s*([\d.]+)rem\s*\)\s*;/
+    )
+    expect(match).not.toBeNull()
+    // 1rem inset plus the 3.5rem button.
+    expect(Number(match?.[1])).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('pads the scroll snapport by the same clearance', () => {
+    expect(body).toMatch(
+      /scroll-padding-bottom\s*:\s*var\(--new-post-fab-clearance\)\s*;/
+    )
+  })
+})

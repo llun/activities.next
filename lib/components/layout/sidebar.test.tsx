@@ -29,6 +29,7 @@ import {
 import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { NewPostContext } from '@/lib/components/new-post/NewPostContext'
 import {
   dragRows,
   layOutRows,
@@ -1360,5 +1361,43 @@ describe('Sidebar', () => {
       const link = screen.getByRole('link', { name: 'Drafts' })
       expect(within(link).queryByText('2')).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('Sidebar New post entry', () => {
+  const renderWithNewPost = (variant?: 'drawer') => {
+    mockPathname.mockReturnValue('/notifications')
+    const openNewPost = vi.fn()
+    renderSidebar(
+      <NewPostContext.Provider
+        value={{
+          openNewPost,
+          registerInlineComposer: () => () => {},
+          suppressFloatingButton: () => () => {}
+        }}
+      >
+        <Sidebar lists={[]} variant={variant} />
+      </NewPostContext.Provider>
+    )
+    return openNewPost
+  }
+
+  it('puts New post under the logo in the full sidebar and in the rail', () => {
+    const openNewPost = renderWithNewPost()
+    const buttons = screen.getAllByRole('button', { name: 'New post' })
+    // The xl sidebar's labelled keycap and the md rail's icon keycap.
+    expect(buttons).toHaveLength(2)
+    expect(
+      buttons.filter((button) => button.textContent === 'New post')
+    ).toHaveLength(1)
+    for (const button of buttons) fireEvent.click(button)
+    expect(openNewPost).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves New post out of the phone drawer', () => {
+    renderWithNewPost('drawer')
+    expect(
+      screen.queryByRole('button', { name: 'New post' })
+    ).not.toBeInTheDocument()
   })
 })

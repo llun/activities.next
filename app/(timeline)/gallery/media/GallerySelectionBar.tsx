@@ -3,6 +3,7 @@
 import { FolderPlus, Pencil, Send, Trash2, X } from 'lucide-react'
 import { FC } from 'react'
 
+import { useSuppressFloatingNewPostButton } from '@/lib/components/new-post/NewPostContext'
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -73,6 +74,9 @@ export const GallerySelectionBar: FC<Props> = ({
   onPost,
   onDelete
 }) => {
+  // The bar sits along the bottom on a phone, where the floating New post
+  // button would cover its actions.
+  useSuppressFloatingNewPostButton(true)
   const allSelected = loadedCount === 0 || loadedSelectedCount >= loadedCount
   const canEdit = actionCount <= MAX_EDIT_DETAILS_PHOTOS
   const editHint = canEdit

@@ -10,13 +10,19 @@ export interface ReplyToastProps {
   onDismiss: () => void
   onViewReply: (status: Status) => void
   duration?: number
+  /** What happened, e.g. "Posted" for a new post. */
+  label?: string
+  /** The link to the post, e.g. "View post". */
+  actionLabel?: string
 }
 
 export const ReplyToast: FC<ReplyToastProps> = ({
   status,
   onDismiss,
   onViewReply,
-  duration = 6000
+  duration = 6000,
+  label = 'Reply posted',
+  actionLabel = 'View reply'
 }) => {
   useEffect(() => {
     if (duration <= 0) return
@@ -30,15 +36,15 @@ export const ReplyToast: FC<ReplyToastProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg"
+      className="fixed right-5 bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))] z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg"
     >
-      <span className="font-medium">Reply posted</span>
+      <span className="font-medium">{label}</span>
       <button
         type="button"
         onClick={() => onViewReply(status)}
         className="font-semibold text-primary-text hover:underline focus:outline-none"
       >
-        View reply
+        {actionLabel}
       </button>
       <button
         type="button"

@@ -5,7 +5,7 @@ import { X } from 'lucide-react'
 import { useCopyToClipboard } from '@/lib/hooks/useCopyToClipboard'
 
 export const NOTE_CLASS =
-  'fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg'
+  'fixed right-5 bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))] z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg'
 export const ACTION_CLASS =
   'rounded-sm font-semibold text-primary-text hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring'
 

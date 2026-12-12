@@ -75,6 +75,22 @@ describe('Frame', () => {
     }
   )
 
+  it.each([false, true])(
+    'marks only a sticky footer for the page chrome (stickyFooter %s)',
+    (stickyFooter) => {
+      // The phone's floating New post button hides on a page with a sticky
+      // save bar (app/globals.css, NewPostFloatingButton).
+      const { container } = render(
+        <Frame stickyFooter={stickyFooter} footer={<span>Footer</span>}>
+          <p>Body</p>
+        </Frame>
+      )
+      expect(container.querySelector('[data-sticky-footer]') !== null).toBe(
+        stickyFooter
+      )
+    }
+  )
+
   it('renders no footer band without a footer', () => {
     const { container } = render(
       <Frame>
