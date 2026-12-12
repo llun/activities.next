@@ -56,6 +56,24 @@ describe('skip link targets', () => {
     expect(offenders).toEqual([])
   })
 
+  it('leaves the (nosidebar) main to its layout', () => {
+    // The group layout wraps every page, its not-found included, in the one
+    // <main>; a second one in a page would nest landmarks.
+    const group = path.join(process.cwd(), 'app/(nosidebar)')
+    const nested = files
+      .filter(
+        (file) =>
+          file.startsWith(`${group}${path.sep}`) &&
+          file !== path.join(group, 'layout.tsx')
+      )
+      .filter((file) => mainTags(fs.readFileSync(file, 'utf8')).length)
+      .map((file) => path.relative(process.cwd(), file))
+    expect(nested).toEqual([])
+    expect(
+      mainTags(fs.readFileSync(path.join(group, 'layout.tsx'), 'utf8'))
+    ).toHaveLength(1)
+  })
+
   it('renders the skip link first in the root layout body', () => {
     const layout = fs.readFileSync(
       path.join(process.cwd(), 'app/layout.tsx'),
