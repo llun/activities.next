@@ -33,6 +33,7 @@ import {
   reconcileCachedStatuses
 } from '@/lib/client/statuses'
 import { useSavedFeedUpdatedAt } from '@/lib/components/connection/headerSlot'
+import { NewPostContext } from '@/lib/components/new-post/NewPostContext'
 import { Timeline } from '@/lib/services/timelines/types'
 import { createDeferred } from '@/lib/testing/deferred'
 import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
@@ -233,6 +234,35 @@ describe('MainPageTimeline', () => {
   // The share confirmation belongs with the composer it fills: below the
   // page header (never above it, flush with the viewport top) and right above
   // the top composer, in the page's own stack and gutter.
+  it('registers its top composer with New post, and lets go on unmount', () => {
+    const unregister = vi.fn()
+    const registerInlineComposer = vi.fn(() => unregister)
+    const { unmount } = render(
+      <NewPostContext.Provider
+        value={{
+          openNewPost: vi.fn(),
+          registerInlineComposer,
+          suppressFloatingButton: () => () => {}
+        }}
+      >
+        <MainPageTimeline
+          host="activities.local"
+          currentTime={FIXED_CURRENT_TIME}
+          profile={profile}
+          isMediaUploadEnabled
+          statuses={[]}
+        />
+      </NewPostContext.Provider>
+    )
+
+    expect(registerInlineComposer).toHaveBeenCalledTimes(1)
+    expect(registerInlineComposer).toHaveBeenCalledWith(
+      screen.getByTestId('post-box').parentElement
+    )
+    unmount()
+    expect(unregister).toHaveBeenCalledTimes(1)
+  })
+
   it('draws the composer notice between the page header and the composer', () => {
     render(
       <MainPageTimeline

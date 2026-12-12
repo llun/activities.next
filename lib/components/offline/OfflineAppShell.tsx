@@ -546,7 +546,7 @@ export function OfflineAppShell() {
                         <main
                           data-app-shell=""
                           className={cn(
-                            'flex min-h-dvh flex-col overflow-x-clip pb-6',
+                            'flex min-h-dvh flex-col overflow-x-clip pb-[calc(1.5rem+var(--new-post-fab-clearance,0px))]',
                             'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                           )}
                         >

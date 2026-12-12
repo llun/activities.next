@@ -37,15 +37,31 @@ export const isNewPostShortcut = (
   )
 }
 
+// Inputs nothing is typed into: `n` still means New post on them.
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit'
+])
+
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (!target || typeof (target as Element).closest !== 'function') {
     return false
   }
   const element = target as HTMLElement
   if (element.isContentEditable) return true
+  if (element instanceof HTMLInputElement) {
+    return !NON_TEXT_INPUT_TYPES.has(element.type)
+  }
   return Boolean(
     element.closest(
-      'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+      'textarea, select, [contenteditable=""], [contenteditable="true"]'
     )
   )
 }

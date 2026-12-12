@@ -39,6 +39,21 @@ describe('isNewPostShortcut', () => {
     }
   })
 
+  it('fires on inputs nothing is typed into', () => {
+    document.body.innerHTML = `
+      <input id="check" type="checkbox" /><input id="radio" type="radio" />
+      <input id="range" type="range" /><input id="submit" type="submit" />
+      <input id="search" type="search" />`
+    for (const id of ['check', 'radio', 'range', 'submit']) {
+      expect(isNewPostShortcut(press({}, document.getElementById(id)!))).toBe(
+        true
+      )
+    }
+    expect(
+      isNewPostShortcut(press({}, document.getElementById('search')!))
+    ).toBe(false)
+  })
+
   it('stays out of the way of an open dialog or menu', () => {
     for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) {
       document.body.innerHTML = `<div role="${role}"></div>`

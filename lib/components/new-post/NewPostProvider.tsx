@@ -64,6 +64,9 @@ export const NewPostProvider: FC<Props> = ({
   const [inlineComposerInView, setInlineComposerInView] = useState(false)
   const [suppressions, setSuppressions] = useState(0)
   const inlineComposerRef = useRef<HTMLElement | null>(null)
+  // The dialog has no trigger of its own, so it hands focus back to whatever
+  // had it when New post was opened (a button, or the page for `n`).
+  const returnFocusRef = useRef<HTMLElement | null>(null)
 
   const openNewPost = useCallback(() => {
     const inline = inlineComposerRef.current
@@ -75,9 +78,41 @@ export const NewPostProvider: FC<Props> = ({
       return
     }
     setPostedStatus(null)
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null
     setDialogLoaded(true)
     setDialogOpen(true)
   }, [])
+
+  const restoreFocus = useCallback(() => {
+    const element = returnFocusRef.current
+    returnFocusRef.current = null
+    if (element?.isConnected) {
+      element.focus({ preventScroll: true })
+      return
+    }
+    // The floating button unmounts while the dialog is open: it is back by
+    // now (the dialog closed a render ago), as a new element.
+    if (element?.hasAttribute('data-new-post-fab')) {
+      document
+        .querySelector<HTMLElement>('[data-new-post-fab]')
+        ?.focus({ preventScroll: true })
+    }
+  }, [])
+
+  // A modal dialog does not stop Back or Forward: when the page changes under
+  // it, close it (the text is kept), so it never sits over a page that has a
+  // composer of its own.
+  const lastPathnameRef = useRef(pathname)
+  useEffect(() => {
+    if (lastPathnameRef.current === pathname) return
+    lastPathnameRef.current = pathname
+    returnFocusRef.current = null
+    setDialogOpen(false)
+  }, [pathname])
 
   const registerInlineComposer = useCallback((element: HTMLElement) => {
     inlineComposerRef.current = element
@@ -105,8 +140,9 @@ export const NewPostProvider: FC<Props> = ({
       setInlineComposerInView(false)
       return
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      setInlineComposerInView(Boolean(entry?.isIntersecting))
+    // Entries come oldest first: the last one is where the composer is now.
+    const observer = new IntersectionObserver((entries) => {
+      setInlineComposerInView(Boolean(entries.at(-1)?.isIntersecting))
     })
     observer.observe(inlineComposer)
     return () => observer.disconnect()
@@ -166,7 +202,7 @@ export const NewPostProvider: FC<Props> = ({
         <NewPostFloatingButton onClick={openNewPost} />
       ) : null}
       {dialogLoaded ? (
-        <LazyChunkBoundary>
+        <LazyChunkBoundary className="fixed inset-x-4 bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))] z-50 md:left-auto md:w-96">
           <NewPostDialog
             key={profile.id}
             open={dialogOpen}
@@ -175,6 +211,7 @@ export const NewPostProvider: FC<Props> = ({
             profile={profile}
             isMediaUploadEnabled={isMediaUploadEnabled}
             onPosted={onPosted}
+            onCloseAutoFocus={restoreFocus}
           />
         </LazyChunkBoundary>
       ) : null}

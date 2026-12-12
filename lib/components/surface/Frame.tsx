@@ -74,6 +74,7 @@ export const Frame: FC<Props> = ({
     {footer ? (
       <div
         data-slot="frame-footer"
+        data-sticky-footer={stickyFooter ? '' : undefined}
         className={cn(
           'border-t bg-card px-4 py-3',
           stickyFooter &&

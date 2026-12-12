@@ -100,6 +100,12 @@ const renderProvider = (children: React.ReactNode = <Opener />) =>
 
 const fab = () => screen.queryByRole('button', { name: 'New post' })
 
+// Radix calls the dialog's onCloseAutoFocus once it has closed.
+const closeAutoFocus = () =>
+  act(() => {
+    ;(mocks.dialogProps as unknown as NewPostDialogProps).onCloseAutoFocus()
+  })
+
 describe('NewPostProvider', () => {
   beforeEach(() => {
     mocks.pathname = '/notifications'
@@ -170,10 +176,65 @@ describe('NewPostProvider', () => {
         <input aria-label="Search" />
       </>
     )
-    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'n' })
+    // `fireEvent` returns false when the event was default-prevented.
+    expect(
+      fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'n' })
+    ).toBe(true)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    fireEvent.keyDown(document.body, { key: 'n' })
+    // Handled, so the key types nothing into the composer it opens.
+    expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(false)
     expect(screen.getByRole('dialog', { name: 'New post' })).toBeInTheDocument()
+  })
+
+  it('gives focus back to the button that opened it', () => {
+    renderProvider()
+    const opener = screen.getByRole('button', { name: 'Open new post' })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    closeAutoFocus()
+    expect(opener).toHaveFocus()
+  })
+
+  it('gives focus back to the floating button, which comes back as a new element', () => {
+    renderProvider()
+    fab()!.focus()
+    fireEvent.click(fab()!)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    closeAutoFocus()
+    expect(fab()).toHaveFocus()
+  })
+
+  it('closes, keeping the text, when the page changes under it', () => {
+    const { rerender } = renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Open new post' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    mocks.pathname = '/'
+    rerender(
+      <NewPostProvider
+        host="example.test"
+        profile={profile}
+        isMediaUploadEnabled
+      >
+        <Opener />
+      </NewPostProvider>
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // Still mounted, so what was written is kept.
+    expect(mocks.dialogProps).toMatchObject({ open: false })
+  })
+
+  it('drops the last Posted toast when New post opens again', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Open new post' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Posted')
+    fireEvent.click(screen.getByRole('button', { name: 'Open new post' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('opens once for the home-screen shortcut and drops the query', () => {
@@ -190,16 +251,27 @@ describe('NewPostProvider', () => {
       const button = fab()!
       expect(button).toHaveAttribute('data-new-post-fab')
       expect(button).toHaveClass('md:hidden', 'fixed')
+      // A sticky save bar is the page's own bottom bar: the button hides.
+      expect(button).toHaveClass('[html:has([data-sticky-footer])_&]:hidden')
       fireEvent.click(button)
       expect(screen.getByRole('dialog')).toBeInTheDocument()
       // Hidden behind the open composer.
       expect(fab()).not.toBeInTheDocument()
     })
 
-    it('stays off Messages, which has its own message box', () => {
-      mocks.pathname = '/messages'
+    it.each(['/messages', '/messages/conversation-1'])(
+      'stays off Messages (%s), which has its own message box',
+      (pathname) => {
+        mocks.pathname = pathname
+        renderProvider()
+        expect(fab()).not.toBeInTheDocument()
+      }
+    )
+
+    it('stays on pages whose path only starts like Messages', () => {
+      mocks.pathname = '/messages-archive'
       renderProvider()
-      expect(fab()).not.toBeInTheDocument()
+      expect(fab()).toBeInTheDocument()
     })
 
     it('hides while a page asks it to', () => {
@@ -241,9 +313,13 @@ describe('NewPostProvider', () => {
           )
         )
         expect(fab()).not.toBeInTheDocument()
+        // In then out within one delivery: the last entry is where it is now.
         act(() =>
           callback(
-            [{ isIntersecting: false } as IntersectionObserverEntry],
+            [
+              { isIntersecting: true } as IntersectionObserverEntry,
+              { isIntersecting: false } as IntersectionObserverEntry
+            ],
             {} as IntersectionObserver
           )
         )

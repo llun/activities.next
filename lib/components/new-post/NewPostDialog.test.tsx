@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 
 import {
@@ -71,6 +71,7 @@ const Host = (props: Partial<NewPostDialogProps>) => {
         profile={profile}
         isMediaUploadEnabled
         onPosted={() => setOpen(false)}
+        onCloseAutoFocus={() => {}}
         {...props}
       />
     </>
@@ -107,6 +108,13 @@ describe('NewPostDialog', () => {
     render(<Host />)
     fireEvent.click(screen.getByRole('button', { name: 'Keep as draft' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('hands focus back through onCloseAutoFocus when it closes', async () => {
+    const onCloseAutoFocus = vi.fn()
+    render(<Host onCloseAutoFocus={onCloseAutoFocus} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1))
   })
 
   it('reports a created post', () => {

@@ -23,6 +23,8 @@ export interface NewPostDialogProps {
   isMediaUploadEnabled: boolean
   /** The post was created: the dialog has nothing left to show. */
   onPosted: (status: Status) => void
+  /** Puts focus back where it was before New post opened. */
+  onCloseAutoFocus: () => void
 }
 
 const noop = () => {}
@@ -42,7 +44,8 @@ export const NewPostDialog: FC<NewPostDialogProps> = ({
   host,
   profile,
   isMediaUploadEnabled,
-  onPosted
+  onPosted,
+  onCloseAutoFocus
 }) => {
   const [node] = useState(() =>
     typeof document === 'undefined' ? null : document.createElement('div')
@@ -85,6 +88,11 @@ export const NewPostDialog: FC<NewPostDialogProps> = ({
             field.focus({ preventScroll: true })
             const end = field.value.length
             field.setSelectionRange(end, end)
+          }}
+          onCloseAutoFocus={(event) => {
+            // No DialogTrigger to return to: the provider knows the opener.
+            event.preventDefault()
+            onCloseAutoFocus()
           }}
         >
           {/* Phone: Close then the title, like the compact bar's menu button
