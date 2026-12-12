@@ -702,6 +702,8 @@ describe('OfflineAppShell', () => {
       ).toBeInTheDocument()
     })
     expect(screen.getByRole('main')).toHaveAttribute('id', MAIN_CONTENT_ID)
+    // No browser outline round the whole viewport after Skip to content.
+    expect(screen.getByRole('main')).toHaveClass('outline-none')
   })
 
   it('renders empty-cache-unauthorized state when cache is empty and bootstrap returns 401', async () => {
@@ -717,6 +719,8 @@ describe('OfflineAppShell', () => {
       expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     })
     expect(screen.getByRole('main')).toHaveAttribute('id', MAIN_CONTENT_ID)
+    // No browser outline round the whole viewport after Skip to content.
+    expect(screen.getByRole('main')).toHaveClass('outline-none')
   })
 
   it('keeps a staged share in the sign-in link when signed out', async () => {

@@ -23,8 +23,9 @@ export const ACTION_BUTTON_CLASS = cn(
 // thread rail's dot beside it stay where they are. `relative z-[1]` lifts the
 // button (not its row, which would trap the row's edit history panel under
 // the next part) over the positioned post body its overhang reaches into.
-export const COMPACT_ACTION_BUTTON_CLASS =
-  'relative z-[1] min-h-6 py-0.5 pointer-coarse:-my-2.5'
+export const COMPACT_OVERHANG_CLASS = 'relative z-[1] pointer-coarse:-my-2.5'
+
+export const COMPACT_ACTION_BUTTON_CLASS = `min-h-6 py-0.5 ${COMPACT_OVERHANG_CLASS}`
 
 export const OFFLINE_MESSAGE = "You're offline"
 

@@ -4,6 +4,7 @@ import { formatDistance } from 'date-fns/formatDistance'
 import { Rows3 } from 'lucide-react'
 import { FC, memo } from 'react'
 
+import { COMPACT_OVERHANG_CLASS } from '@/lib/components/posts/actions/actionButtonShared'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -590,7 +591,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                     status={actualStatus}
                     isOwner={isOwnPost}
                     canEdit={isOwnPost}
-                    triggerClassName="relative z-[1] size-6 pointer-coarse:-my-2.5"
+                    triggerClassName={cn('size-6', COMPACT_OVERHANG_CLASS)}
                     targetLabel={`part ${label}`}
                     onReply={handleReply}
                     onEdit={handleEdit}
