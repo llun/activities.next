@@ -18,6 +18,7 @@ type Props = {
 
 export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
   const [code, setCode] = useState(initialCode ?? '')
+  const codeFromLink = Boolean(initialCode)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -98,29 +99,34 @@ export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
     // password out of the URL if a `name` attribute is added later.
     <form onSubmit={handleSubmit} method="post">
       <AuthCardBody>
-        <FormRow stacked className="p-0" label="Reset code" htmlFor="code">
-          <Input
-            ref={codeInputRef}
-            id="code"
-            type="text"
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value)
-              clearFieldError('code')
-            }}
-            aria-invalid={fieldError?.field === 'code' ? true : undefined}
-            aria-describedby={
-              fieldError?.field === 'code' ? 'code-error' : undefined
-            }
-            required
-            disabled={isSuccess}
-          />
-          {fieldError?.field === 'code' && (
-            <p id="code-error" className="mt-2 text-xs text-destructive-text">
-              {fieldError.message}
-            </p>
-          )}
-        </FormRow>
+        {/* A code that came in the emailed link is long and means nothing to
+            read, so the field shows only when the code has to be typed. */}
+        {codeFromLink ? null : (
+          <FormRow stacked className="p-0" label="Reset code" htmlFor="code">
+            <Input
+              ref={codeInputRef}
+              id="code"
+              type="text"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value)
+                clearFieldError('code')
+              }}
+              aria-invalid={fieldError?.field === 'code' ? true : undefined}
+              aria-describedby={
+                fieldError?.field === 'code' ? 'code-error' : undefined
+              }
+              required
+              disabled={isSuccess}
+            />
+            {fieldError?.field === 'code' && (
+              <p id="code-error" className="mt-2 text-xs text-destructive-text">
+                {fieldError.message}
+              </p>
+            )}
+          </FormRow>
+        )}
         <FormRow
           stacked
           className="p-0"
@@ -131,6 +137,7 @@ export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
             ref={newPasswordInputRef}
             id="newPassword"
             type="password"
+            autoComplete="new-password"
             value={newPassword}
             onChange={(e) => {
               setNewPassword(e.target.value)
@@ -167,6 +174,7 @@ export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
             ref={confirmPasswordInputRef}
             id="confirmPassword"
             type="password"
+            autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => {
               setConfirmPassword(e.target.value)

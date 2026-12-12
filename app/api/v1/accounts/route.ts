@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
+import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { localizeAccounts } from '@/lib/services/accounts/localizeAccount'
 import { registerAccount } from '@/lib/services/accounts/registerAccount'
@@ -468,6 +469,17 @@ export const POST = traceApiRoute(
       })
     }
 
-    return Response.redirect(getRedirectUrl(request, '/auth/signin'), 303)
+    // With email delivery the account waits for its confirmation link
+    // (registerAccount just sent it), so the next page says to check email;
+    // without it the account is ready, and sign-in says so.
+    return Response.redirect(
+      getRedirectUrl(
+        request,
+        getConfig().email
+          ? '/auth/signup/check-email'
+          : '/auth/signin?signedUp=1'
+      ),
+      303
+    )
   }
 )

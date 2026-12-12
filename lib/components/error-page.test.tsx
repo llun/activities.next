@@ -4,9 +4,31 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
-import { ErrorPage, errorBoundaryMeta } from '@/lib/components/error-page'
+import {
+  BackToHomeButton,
+  ErrorPage,
+  errorBoundaryMeta
+} from '@/lib/components/error-page'
 
 describe('ErrorPage', () => {
+  it('fills the viewport by default and fits a parent column when asked', () => {
+    const { container, rerender } = render(<ErrorPage />)
+    expect(container.firstElementChild).toHaveClass('min-h-dvh')
+
+    rerender(<ErrorPage fillViewport={false} />)
+    expect(container.firstElementChild).not.toHaveClass('min-h-dvh')
+    expect(container.querySelector('.p-4')).toBeNull()
+  })
+
+  it('shows the actions under the body', () => {
+    render(<ErrorPage actions={<BackToHomeButton />} />)
+
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute(
+      'href',
+      '/'
+    )
+  })
+
   it('renders the 404 page by default with its hero code, reason and copy', () => {
     render(<ErrorPage />)
 

@@ -8,8 +8,10 @@ import {
   Settings,
   Trash2
 } from 'lucide-react'
-import { FC } from 'react'
+import Link from 'next/link'
+import { FC, ReactNode } from 'react'
 
+import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
 
 export type ErrorCode =
@@ -109,6 +111,17 @@ interface ErrorPageProps {
    * request digest from an error boundary). Falls back to the per-code default.
    */
   meta?: string
+  /**
+   * The ways on from the page (Try again, Back to home), shown under the body.
+   * Every error page offers at least one, so nobody is left at a dead end.
+   */
+  actions?: ReactNode
+  /**
+   * Fill the viewport and pad the card (the default). Off inside a layout that
+   * already centres and pads its column, such as the auth pages, so the card
+   * takes that column's width instead of a second full-height box.
+   */
+  fillViewport?: boolean
 }
 
 /**
@@ -140,7 +153,12 @@ export function errorBoundaryMeta(
  * this component intentionally stays backdrop-free and works in both the server
  * tree (`not-found`) and the client error boundaries (`error`/`global-error`).
  */
-export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
+export const ErrorPage: FC<ErrorPageProps> = ({
+  code = '404',
+  meta,
+  actions,
+  fillViewport = true
+}) => {
   const content = ERROR_PAGES[code] ?? ERROR_PAGES.generic
   const ReasonIcon = content.icon
   const technicalDetail = meta ?? content.meta
@@ -148,12 +166,17 @@ export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
   return (
     // min-h-dvh (dynamic viewport height) rather than min-h-screen/100vh so the
     // card stays centered without the mobile address-bar gap.
-    <div className="flex min-h-dvh flex-col">
+    <div className={cn('flex flex-col', fillViewport && 'min-h-dvh')}>
       {/* Neutral wrapper (not <main>): this component renders inside the server
           tree (not-found) and the client error boundaries. Each entry point,
           or the layout around it, provides the <main> landmark, so the
           component must not add a second one. */}
-      <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
+      <div
+        className={cn(
+          'flex flex-1 items-center justify-center',
+          fillViewport && 'p-4 sm:p-6'
+        )}
+      >
         <div
           className={cn(
             'bg-card flex w-full flex-col items-center rounded-xl border px-[22px] py-7 text-center',
@@ -190,6 +213,15 @@ export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
             {content.body}
           </p>
 
+          {actions ? (
+            <div
+              data-error-actions=""
+              className="mt-6 flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-center"
+            >
+              {actions}
+            </div>
+          ) : null}
+
           {/* Technical detail */}
           <div className="mt-[22px] w-full border-t pt-4 sm:mt-7">
             <code className="text-muted-foreground block font-mono text-xs leading-4">
@@ -201,5 +233,14 @@ export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
     </div>
   )
 }
+
+/** The way out of an error page: the home page, Timeline when signed in. */
+export const BackToHomeButton: FC<{ variant?: 'default' | 'outline' }> = ({
+  variant = 'default'
+}) => (
+  <Button asChild variant={variant}>
+    <Link href="/">Back to home</Link>
+  </Button>
+)
 
 export default ErrorPage

@@ -1,30 +1,19 @@
 import { Metadata } from 'next'
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { FC } from 'react'
 
-import {
-  AuthCard,
-  AuthCardActions,
-  AuthCardBody,
-  AuthCardFooter
-} from '@/app/(nosidebar)/AuthCard'
+import { AuthCard } from '@/app/(nosidebar)/AuthCard'
 import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
-import { FormRow } from '@/lib/components/surface/FormRow'
-import { Button } from '@/lib/components/ui/button'
-import { Checkbox } from '@/lib/components/ui/checkbox'
-import { Input } from '@/lib/components/ui/input'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 
-import { AgreementLabel } from './AgreementLabel'
-import { UsernameField } from './UsernameField'
+import { SignUpForm } from './SignUpForm'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Sign up'
+  title: 'Create account'
 }
 
 const Page: FC = async () => {
@@ -56,68 +45,18 @@ const Page: FC = async () => {
       title={`Join ${signUpDomain.displayName}`}
       description={`Create your profile on ${signUpDomain.domain}`}
     >
-      <form method="post" action="/api/v1/accounts">
-        <AuthCardBody>
-          <UsernameField domain={signUpDomain.domain} />
-          <FormRow
-            stacked
-            className="p-0"
-            label="Full name"
-            htmlFor="inputName"
-          >
-            <Input
-              name="name"
-              type="text"
-              id="inputName"
-              placeholder="Your display name"
-            />
-          </FormRow>
-          <FormRow stacked className="p-0" label="Email" htmlFor="inputEmail">
-            <Input name="email" type="email" id="inputEmail" />
-          </FormRow>
-          <FormRow
-            stacked
-            className="p-0"
-            label="Password"
-            htmlFor="inputPassword"
-          >
-            <Input name="password" type="password" id="inputPassword" />
-          </FormRow>
-          {hasAgreement ? (
-            <div className="flex items-start gap-2.5">
-              <Checkbox
-                id="inputAgreement"
-                name="agreement"
-                value="true"
-                required
-                className="mt-0.5"
-              />
-              <label htmlFor="inputAgreement" className="text-sm">
-                <AgreementLabel
-                  terms={Boolean(termsOfService)}
-                  privacy={Boolean(privacyPolicy)}
-                  name={signUpDomain.displayName}
-                />
-              </label>
-            </div>
-          ) : null}
-        </AuthCardBody>
-
-        <AuthCardActions>
-          <Button type="submit" className="w-full">
-            Sign up
-          </Button>
-          <AuthCardFooter>
-            Already have an account?{' '}
-            <Link
-              href="/auth/signin"
-              className="text-primary-text hover:underline"
-            >
-              Sign in
-            </Link>
-          </AuthCardFooter>
-        </AuthCardActions>
-      </form>
+      <SignUpForm
+        domain={signUpDomain.domain}
+        displayName={signUpDomain.displayName}
+        agreement={
+          hasAgreement
+            ? {
+                terms: Boolean(termsOfService),
+                privacy: Boolean(privacyPolicy)
+              }
+            : null
+        }
+      />
     </AuthCard>
   )
 }

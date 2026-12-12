@@ -40,6 +40,7 @@ import {
 import { Actor, ActorProfile } from '@/lib/types/domain/actor'
 import { Follow } from '@/lib/types/domain/follow'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
+import { signInHref } from '@/lib/utils/signInHref'
 
 export type FollowListDirection = 'followers' | 'following'
 
@@ -270,7 +271,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
       action={
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/auth/signin" prefetch={false}>
+            <Link href={signInHref(listHref)} prefetch={false}>
               Sign in
             </Link>
           </Button>

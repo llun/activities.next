@@ -172,6 +172,118 @@ export const requestPasswordReset = async ({
   return response.json()
 }
 
+/** The sign-up form's fields, as `POST /api/v1/accounts` names them. */
+export type SignUpField =
+  'username' | 'name' | 'email' | 'password' | 'agreement'
+
+export type SignUpResult =
+  /** Created: `next` is where the server sent the browser (path and query). */
+  | { type: 'created'; next: string }
+  /** Refused field by field (422): one readable message per field. */
+  | { type: 'invalid'; fieldErrors: Partial<Record<SignUpField, string>> }
+
+const SIGN_UP_FIELDS: SignUpField[] = [
+  'username',
+  'name',
+  'email',
+  'password',
+  'agreement'
+]
+
+interface SignUpErrorDetail {
+  error?: unknown
+  description?: unknown
+}
+
+// The server answers with Mastodon's codes and, for schema failures, Zod's own
+// wording ("String must contain at least 8 character(s)"); the form says what
+// to do instead. A message the server wrote for people (the username rules) is
+// kept.
+const signUpFieldMessage = (
+  field: SignUpField,
+  { error, description }: SignUpErrorDetail
+): string => {
+  const code = typeof error === 'string' ? error : ''
+  const text = typeof description === 'string' ? description : ''
+  if (field === 'email') {
+    if (code === 'ERR_TAKEN')
+      return 'An account already uses this email. Sign in, or reset your password.'
+    if (code === 'ERR_BLOCKED')
+      return "This server doesn't take sign-ups from this email address."
+    return 'Enter a full email address, like name@example.com.'
+  }
+  if (field === 'password') return 'Use at least 8 characters.'
+  if (field === 'agreement') return 'Agree to the terms to sign up.'
+  if (field === 'name') return 'Use 255 characters or fewer.'
+  if (code === 'ERR_TAKEN') return 'This username is taken. Try another one.'
+  if (/^Username /.test(text)) return text
+  if (/at most|too_big/i.test(text)) return 'Use 50 characters or fewer.'
+  return 'Choose a username.'
+}
+
+/**
+ * Creates an account from the sign-up form, as the form itself would post it,
+ * so the server answers as it does to the browser: a 303 to the next page on
+ * success (followed here; `response.url` is where it landed), or a 422 with
+ * Mastodon's `details` per field. Anything else throws.
+ */
+export const signUp = async (form: FormData): Promise<SignUpResult> => {
+  const response = await fetch('/api/v1/accounts', {
+    method: 'POST',
+    // The web form's answer (a redirect) rather than the API's, which needs
+    // an app token.
+    headers: { Accept: 'text/html' },
+    body: form
+  })
+  if (response.ok && response.redirected) {
+    const landed = new URL(response.url)
+    return { type: 'created', next: `${landed.pathname}${landed.search}` }
+  }
+  if (response.status === 422) {
+    const data = await response.json().catch(() => undefined)
+    const details: Record<string, unknown> =
+      data && typeof data.details === 'object' && data.details
+        ? data.details
+        : {}
+    const fieldErrors: Partial<Record<SignUpField, string>> = {}
+    for (const field of SIGN_UP_FIELDS) {
+      const entries = details[field]
+      if (!Array.isArray(entries) || entries.length === 0) continue
+      fieldErrors[field] = signUpFieldMessage(field, entries[0] ?? {})
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      return { type: 'invalid', fieldErrors }
+    }
+  }
+  await throwApiError(response, "Couldn't create your account")
+  // throwApiError always throws; this keeps the return type honest.
+  throw new Error("Couldn't create your account")
+}
+
+export interface RequestConfirmationEmailResponse {
+  message: string
+}
+
+/**
+ * Asks for the confirmation email again by address, signed out. The answer is
+ * the same whether or not an account is waiting on that address.
+ */
+export const requestConfirmationEmail = async ({
+  email
+}: {
+  email: string
+}): Promise<RequestConfirmationEmailResponse> => {
+  const response = await fetch('/api/v1/accounts/confirmation/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email })
+  })
+  if (!response.ok) {
+    await throwApiError(response, "Couldn't send the email")
+  }
+  return response.json()
+}
+
 export interface ResetPasswordParams {
   code: string
   newPassword: string

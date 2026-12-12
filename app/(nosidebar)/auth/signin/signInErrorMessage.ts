@@ -20,3 +20,6 @@ export const signInErrorMessage = (
   }
   return 'Sign in failed'
 }
+
+/** Shown when sign-up lands here because no confirmation email is sent. */
+export const SIGNED_UP_MESSAGE = 'Your account is ready. Sign in to continue.'

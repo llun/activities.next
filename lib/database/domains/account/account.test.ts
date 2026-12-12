@@ -224,6 +224,17 @@ describe('AccountDatabase', () => {
         ).toMatchObject({ id: accountId })
       })
 
+      it('does not confirm a disabled account', async () => {
+        const verificationCode = `pending-${crypto.randomUUID()}`
+        const { accountId } = await createTestAccount({ verificationCode })
+        await database.setAccountDisabled({ accountId, disabled: true })
+
+        expect(await database.verifyAccount({ verificationCode })).toBeNull()
+        const account = await database.getAccountFromId({ id: accountId })
+        expect(account?.verificationCode).toBe(verificationCode)
+        expect(account?.emailVerified).toBeFalsy()
+      })
+
       it('leaves an already-confirmed account untouched', async () => {
         // An account that is already confirmed (or has no outstanding code) is
         // not pending, so the UPDATE predicate in repointUnconfirmedAccountEmail

@@ -150,6 +150,17 @@ export const checkEmailConfirmationRateLimit = async (
   )
 }
 
+// The per-account half alone, for the signed-out resend by address: the
+// same bucket as the bearer resend, so the two paths share one budget of
+// emails to an address.
+export const checkEmailConfirmationAccountRateLimit = (accountId: string) =>
+  consumeValue(
+    'email-confirmation-account',
+    accountId,
+    EMAIL_CONFIRMATION_ACCOUNT_LIMIT,
+    THIRTY_MINUTES_MS
+  )
+
 // The per-IP half alone, for the code-based email-change confirmation: it has
 // no account to key on (the link may be opened signed out), so the code is the
 // credential and the address is the only bucket.

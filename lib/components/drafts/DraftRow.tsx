@@ -11,6 +11,7 @@ import {
   Reply,
   Trash2
 } from 'lucide-react'
+import { usePathname } from 'next/navigation'
 import { FC, useEffect, useState } from 'react'
 
 import {
@@ -33,6 +34,7 @@ import {
 } from '@/lib/types/domain/actorHelpers'
 import type { Status } from '@/lib/types/domain/status'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
+import { signInHref } from '@/lib/utils/signInHref'
 
 const MAX_THUMBNAILS = 4
 
@@ -181,6 +183,7 @@ export const DraftRow: FC<Props> = ({
   const drafts = useDrafts()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [resuming, setResuming] = useState(false)
+  const pathname = usePathname()
   const queue = draft.queue
   const chip = queue ? QUEUE_CHIPS[queue.state] : null
   const canReview = !queue || REVIEWABLE.has(queue.state)
@@ -299,7 +302,7 @@ export const DraftRow: FC<Props> = ({
         {queue?.state === 'paused' && queue.pausedBy === 'auth' ? (
           <Button asChild variant="outline" size="sm">
             {/* A full page load, so the session cookie is read again. */}
-            <a href="/auth/signin">Sign in</a>
+            <a href={signInHref(pathname)}>Sign in</a>
           </Button>
         ) : null}
         {queue?.state === 'paused' && queue.pausedBy === 'user' ? (

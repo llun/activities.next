@@ -24,6 +24,8 @@ import {
 import { DraftRow } from './DraftRow'
 import { NOW, draftRecord, targetStatus } from './draftFixtures.testUtils'
 
+vi.mock('next/navigation', () => ({ usePathname: () => '/drafts' }))
+
 vi.mock('@/lib/client/drafts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client/drafts')>()),
   deleteDraftAndOwnedMedia: vi.fn(),
@@ -454,7 +456,7 @@ describe('DraftRow', () => {
 
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
         'href',
-        '/auth/signin'
+        '/auth/signin?redirectBack=%2Fdrafts'
       )
     })
 

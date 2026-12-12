@@ -34,6 +34,8 @@ interface PasskeySigninButtonProps {
   credentialEnabled?: boolean
 }
 
+const PASSKEY_LABEL = 'Sign in with a passkey'
+
 export const PasskeySigninButton: FC<PasskeySigninButtonProps> = ({
   credentialEnabled = true
 }) => {
@@ -96,8 +98,25 @@ export const PasskeySigninButton: FC<PasskeySigninButtonProps> = ({
     }
   }
 
-  // Still feature-detecting — render nothing yet.
-  if (supported === null) return null
+  // Still feature-detecting. Most browsers support passkeys, so hold the
+  // button's space with an invisible copy rather than let the lines under it
+  // jump down when detection finishes. `invisible` keeps it out of the tab
+  // order and the accessibility tree.
+  if (supported === null) {
+    if (!credentialEnabled) return null
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        className="invisible w-full"
+        aria-hidden
+        tabIndex={-1}
+        data-passkey-placeholder=""
+      >
+        {PASSKEY_LABEL}
+      </Button>
+    )
+  }
 
   // Passkeys can't be used in this browser. If credential sign-in is available
   // the visitor still has a way in, so just hide the button; otherwise passkeys
@@ -124,7 +143,7 @@ export const PasskeySigninButton: FC<PasskeySigninButtonProps> = ({
         onClick={handlePasskeySignin}
         disabled={loading}
       >
-        {loading ? 'Signing in…' : 'Sign in with Passkey'}
+        {loading ? 'Signing in…' : PASSKEY_LABEL}
       </Button>
       {error && <Alert title={error} />}
     </div>

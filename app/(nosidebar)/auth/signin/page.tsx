@@ -26,7 +26,10 @@ import {
   resolveSignInRedirect,
   resolveSignInRestartPath
 } from './resolveSignInRedirect'
-import { REFRESHED_SIGN_IN_LINK_MESSAGE } from './signInErrorMessage'
+import {
+  REFRESHED_SIGN_IN_LINK_MESSAGE,
+  SIGNED_UP_MESSAGE
+} from './signInErrorMessage'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
@@ -96,8 +99,14 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   const linkRefreshedParam = Booleanish.safeParse(params.get('link_refreshed'))
   const refreshed = linkRefreshedParam.success && linkRefreshedParam.data
+  // The sign-up route lands here with signedUp=1 when the server sends no
+  // confirmation email, so the account can sign in at once.
+  const signedUpParam = Booleanish.safeParse(params.get('signedUp'))
+  const signedUp = signedUpParam.success && signedUpParam.data
   const notice = refreshed ? (
     <Alert tone="info" title={REFRESHED_SIGN_IN_LINK_MESSAGE} />
+  ) : signedUp ? (
+    <Alert tone="success" title={SIGNED_UP_MESSAGE} />
   ) : null
 
   const { auth } = getConfig()
@@ -114,7 +123,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
     <AuthCardFooter>
       Don&apos;t have an account?{' '}
       <Link href="/auth/signup" className="text-primary-text hover:underline">
-        Sign up
+        Create account
       </Link>
     </AuthCardFooter>
   ) : null
@@ -130,7 +139,6 @@ const Page: FC<Props> = async ({ searchParams }) => {
     >
       {credentialEnabled ? (
         <CredentialForm
-          providerName={serviceName}
           notice={notice}
           actions={
             <>

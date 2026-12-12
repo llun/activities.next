@@ -2,12 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 
+import { confirmAccount } from './actions'
 import Page from './page'
 
 vi.mock('@/lib/database', () => ({
@@ -27,6 +28,9 @@ const aSession = { user: { email: 'rider@example.com' } } as Awaited<
   ReturnType<typeof getServerAuthSession>
 >
 
+const confirmButton = () =>
+  screen.getByRole('button', { name: 'Confirm account' })
+
 describe('/auth/confirmation page', () => {
   const verifyAccountMock = vi.fn()
   const mockDatabase = {
@@ -38,141 +42,163 @@ describe('/auth/confirmation page', () => {
     vi.mocked(getDatabase).mockReturnValue(mockDatabase)
   })
 
-  it('consumes the verification code even when an active session exists (avoids stuck unconfirmed accounts on repoint/rotation)', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
-    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
-
-    const element = await Page({
-      searchParams: Promise.resolve({ verificationCode: 'valid-code' })
-    })
-
-    expect(verifyAccountMock).toHaveBeenCalledWith({
-      verificationCode: 'valid-code'
-    })
-    expect(redirectMock).not.toHaveBeenCalled()
-    render(element)
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Confirm your account' })
-    ).toBeInTheDocument()
-    expect(screen.getByText('Your account is verified')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Continue to sign in' })
-    ).toHaveAttribute('href', '/auth/signin')
-  })
-
-  it('shows invalid verification code when code fails verification even with an active session', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
-    verifyAccountMock.mockResolvedValue(null)
-
-    const element = await Page({
-      searchParams: Promise.resolve({ verificationCode: 'bad-code' })
-    })
-
-    expect(verifyAccountMock).toHaveBeenCalledWith({
-      verificationCode: 'bad-code'
-    })
-    expect(redirectMock).not.toHaveBeenCalled()
-    render(element)
-    expect(screen.getByText('Invalid verification code')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Back to sign in' })
-    ).toHaveAttribute('href', '/auth/signin')
-  })
-
-  it('redirects to home when an active session exists and no verification code is present', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
-
-    await Page({
-      searchParams: Promise.resolve({})
-    })
-
-    expect(redirectMock).toHaveBeenCalledTimes(1)
-    expect(redirectMock).toHaveBeenCalledWith('/')
-    expect(verifyAccountMock).not.toHaveBeenCalled()
-  })
-
-  it('redirects to home when an active session exists and verification code is empty', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
-
-    await Page({
-      searchParams: Promise.resolve({ verificationCode: '' })
-    })
-
-    expect(redirectMock).toHaveBeenCalledTimes(1)
-    expect(redirectMock).toHaveBeenCalledWith('/')
-    expect(verifyAccountMock).not.toHaveBeenCalled()
-  })
-
-  it('consumes the verification code for a logged-out visitor', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(null)
-    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
-
-    const element = await Page({
-      searchParams: Promise.resolve({ verificationCode: 'valid-code' })
-    })
-
-    expect(verifyAccountMock).toHaveBeenCalledWith({
-      verificationCode: 'valid-code'
-    })
-    expect(redirectMock).not.toHaveBeenCalled()
-    render(element)
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Confirm your account' })
-    ).toBeInTheDocument()
-    expect(screen.getByText('Your account is verified')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Continue to sign in' })
-    ).toHaveAttribute('href', '/auth/signin')
-  })
-
-  it('picks the first code when verificationCode is an array', async () => {
-    vi.mocked(getServerAuthSession).mockResolvedValue(null)
-    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
-
-    const element = await Page({
-      searchParams: Promise.resolve({
-        verificationCode: ['first-code', 'second-code']
-      })
-    })
-
-    expect(verifyAccountMock).toHaveBeenCalledWith({
-      verificationCode: 'first-code'
-    })
-    expect(redirectMock).not.toHaveBeenCalled()
-    render(element)
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Confirm your account' })
-    ).toBeInTheDocument()
-    expect(screen.getByText('Your account is verified')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Continue to sign in' })
-    ).toHaveAttribute('href', '/auth/signin')
-  })
-
-  it('shows invalid verification code when logged out with no verification code', async () => {
+  it('opening the link only shows the button: the code is not used', async () => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
 
-    const element = await Page({
-      searchParams: Promise.resolve({})
-    })
-
-    expect(redirectMock).not.toHaveBeenCalled()
-    expect(verifyAccountMock).not.toHaveBeenCalled()
-    render(element)
-    expect(screen.getByText('Invalid verification code')).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Back to sign in' })
-    ).toHaveAttribute('href', '/auth/signin')
-  })
-
-  it('throws an error when database is not available', async () => {
-    vi.mocked(getDatabase).mockReturnValue(null)
-    vi.mocked(getServerAuthSession).mockResolvedValue(null)
-
-    await expect(
-      Page({
+    render(
+      await Page({
         searchParams: Promise.resolve({ verificationCode: 'valid-code' })
       })
+    )
+
+    expect(verifyAccountMock).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Confirm your account' })
+    ).toBeInTheDocument()
+    expect(confirmButton()).toHaveAttribute('type', 'submit')
+    expect(
+      document.querySelector('input[type="hidden"][name="verificationCode"]')
+    ).toHaveValue('valid-code')
+  })
+
+  it('confirms the account when the button is pressed', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
+    render(
+      await Page({
+        searchParams: Promise.resolve({ verificationCode: 'valid-code' })
+      })
+    )
+
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByText('Your account is confirmed')
+    ).toBeInTheDocument()
+    expect(verifyAccountMock).toHaveBeenCalledWith({
+      verificationCode: 'valid-code'
+    })
+    expect(
+      screen.getByRole('link', { name: 'Continue to sign in' })
+    ).toHaveAttribute('href', '/auth/signin')
+  })
+
+  it('offers a new link when the pressed code is not valid', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue(null)
+    render(
+      await Page({
+        searchParams: Promise.resolve({ verificationCode: 'used-code' })
+      })
+    )
+
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByText("This link doesn't work")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Send a new link' })
+    ).toHaveAttribute('href', '/auth/confirmation/new')
+    expect(
+      screen.getByRole('link', { name: 'Back to sign in' })
+    ).toHaveAttribute('href', '/auth/signin')
+  })
+
+  it('still shows the button to a signed-in visitor with a code', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
+
+    render(
+      await Page({
+        searchParams: Promise.resolve({ verificationCode: 'valid-code' })
+      })
+    )
+
+    expect(redirectMock).not.toHaveBeenCalled()
+    expect(confirmButton()).toBeInTheDocument()
+  })
+
+  it('uses the first code when verificationCode is repeated', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+
+    render(
+      await Page({
+        searchParams: Promise.resolve({
+          verificationCode: ['first-code', 'second-code']
+        })
+      })
+    )
+
+    expect(
+      document.querySelector('input[type="hidden"][name="verificationCode"]')
+    ).toHaveValue('first-code')
+  })
+
+  it.each([[{}], [{ verificationCode: '' }]])(
+    'sends a signed-in visitor with no code (%j) home',
+    async (searchParams) => {
+      vi.mocked(getServerAuthSession).mockResolvedValue(aSession)
+
+      await Page({ searchParams: Promise.resolve(searchParams) })
+
+      expect(redirectMock).toHaveBeenCalledWith('/')
+      expect(verifyAccountMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('tells a signed-out visitor with no code the link does not work', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+
+    render(await Page({ searchParams: Promise.resolve({}) }))
+
+    expect(redirectMock).not.toHaveBeenCalled()
+    expect(screen.getByText("This link doesn't work")).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('confirmAccount', () => {
+  const verifyAccountMock = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getDatabase).mockReturnValue({
+      verifyAccount: verifyAccountMock
+    } as unknown as Database)
+  })
+
+  const form = (code?: string) => {
+    const data = new FormData()
+    if (code !== undefined) data.set('verificationCode', code)
+    return data
+  }
+
+  it('reports whether the code confirmed an account', async () => {
+    verifyAccountMock.mockResolvedValueOnce({ id: 'account-1' })
+    await expect(
+      confirmAccount({ status: 'idle' }, form('valid-code'))
+    ).resolves.toEqual({ status: 'verified' })
+
+    verifyAccountMock.mockResolvedValueOnce(null)
+    await expect(
+      confirmAccount({ status: 'idle' }, form('bad-code'))
+    ).resolves.toEqual({ status: 'invalid' })
+  })
+
+  it('never looks up an empty or missing code', async () => {
+    await expect(confirmAccount({ status: 'idle' }, form(''))).resolves.toEqual(
+      { status: 'invalid' }
+    )
+    await expect(confirmAccount({ status: 'idle' }, form())).resolves.toEqual({
+      status: 'invalid'
+    })
+    expect(verifyAccountMock).not.toHaveBeenCalled()
+  })
+
+  it('throws when the database is not available', async () => {
+    vi.mocked(getDatabase).mockReturnValue(null)
+    await expect(
+      confirmAccount({ status: 'idle' }, form('valid-code'))
     ).rejects.toThrow('Database is not available')
   })
 })

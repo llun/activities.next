@@ -1,13 +1,12 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FC, FormEvent, useRef, useState } from 'react'
 
 import {
   AuthCardActions,
   AuthCardBody,
-  AuthCardFooter
+  BackToSignInButton
 } from '@/app/(nosidebar)/AuthCard'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
@@ -104,7 +103,9 @@ export const TwoFactorForm: FC<Props> = ({ redirectBack }) => {
           <Input
             ref={codeInputRef}
             id="twoFactorCode"
-            autoComplete="one-time-code"
+            // A backup code is saved, not sent, so the browser should not
+            // offer the last code it received by SMS or email.
+            autoComplete={mode === 'totp' ? 'one-time-code' : 'off'}
             inputMode={mode === 'totp' ? 'numeric' : 'text'}
             value={code}
             onChange={(event) => {
@@ -141,14 +142,7 @@ export const TwoFactorForm: FC<Props> = ({ redirectBack }) => {
         <Button type="submit" className="w-full" disabled={loading}>
           {loading ? 'Verifying…' : 'Verify and sign in'}
         </Button>
-        <AuthCardFooter>
-          <Link
-            href="/auth/signin"
-            className="text-primary-text hover:underline"
-          >
-            Back to sign in
-          </Link>
-        </AuthCardFooter>
+        <BackToSignInButton />
       </AuthCardActions>
     </form>
   )

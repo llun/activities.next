@@ -1,0 +1,61 @@
+import { Metadata } from 'next'
+import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { FC } from 'react'
+
+import {
+  AuthCard,
+  AuthCardActions,
+  AuthCardBody,
+  AuthCardFooter,
+  BackToSignInButton
+} from '@/app/(nosidebar)/AuthCard'
+import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = {
+  title: 'Check your email'
+}
+
+// Where a new account lands when the server sends a confirmation email: the
+// account cannot sign in until its link is opened, so say so, and offer to
+// send the email again. The address is not repeated here, so it never sits in
+// a URL.
+const Page: FC = async () => {
+  const session = await getServerAuthSession()
+  if (session?.user) return redirect('/')
+
+  return (
+    <AuthCard
+      logoSrc={getAuthLogoSrc()}
+      title="Check your email"
+      description="Your account is almost ready"
+    >
+      <AuthCardBody>
+        <p className="text-sm">
+          We sent you an email with a link to confirm your account. Open it,
+          then sign in.
+        </p>
+        <p className="text-muted-foreground text-sm">
+          It can take a few minutes. Check your spam folder if it doesn&apos;t
+          arrive.
+        </p>
+      </AuthCardBody>
+      <AuthCardActions>
+        <BackToSignInButton />
+        <AuthCardFooter>
+          Didn&apos;t get it?{' '}
+          <Link
+            href="/auth/confirmation/new"
+            className="text-primary-text hover:underline"
+          >
+            Send it again
+          </Link>
+        </AuthCardFooter>
+      </AuthCardActions>
+    </AuthCard>
+  )
+}
+
+export default Page

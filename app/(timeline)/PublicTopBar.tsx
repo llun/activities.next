@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Logo } from '@/lib/components/layout/logo'
 import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
@@ -43,7 +44,7 @@ export const PublicTopBar = async () => {
         <Logo size="md" src={logoSrc} />
         <div className="ml-auto flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/auth/signin">Sign in</Link>
+            <SignInLink>Sign in</SignInLink>
           </Button>
           {registrationOpen && (
             <Button asChild size="sm">

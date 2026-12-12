@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   changeAccountPassword,
   getRemoteFollowUrl,
+  requestConfirmationEmail,
   requestEmailChange,
   requestPasswordReset,
   resetPassword,
+  signUp,
   submitOAuthConsent,
   updateAccountName
 } from './accountSettings'
@@ -127,6 +129,148 @@ describe('accountSettings client module', () => {
           })
         })
       )
+    })
+  })
+
+  describe('signUp', () => {
+    const form = () => {
+      const data = new FormData()
+      data.set('username', 'ana')
+      return data
+    }
+
+    it('posts the form as the browser would and follows the redirect', async () => {
+      fetchMock.mockImplementationOnce(
+        async () =>
+          ({
+            ok: true,
+            status: 200,
+            redirected: true,
+            url: 'https://run.example/auth/signup/check-email'
+          }) as Response
+      )
+
+      await expect(signUp(form())).resolves.toEqual({
+        type: 'created',
+        next: '/auth/signup/check-email'
+      })
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('/api/v1/accounts')
+      expect(init).toMatchObject({
+        method: 'POST',
+        headers: { Accept: 'text/html' }
+      })
+      expect((init?.body as FormData).get('username')).toBe('ana')
+    })
+
+    it('turns field refusals into one readable line each', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          error: 'Validation failed',
+          details: {
+            username: [
+              { error: 'ERR_TAKEN', description: 'Username is already taken' }
+            ],
+            email: [
+              { error: 'ERR_INVALID', description: 'Invalid email address' }
+            ],
+            password: [
+              {
+                error: 'ERR_INVALID',
+                description: 'String must contain at least 8 character(s)'
+              }
+            ],
+            agreement: [
+              {
+                error: 'ERR_ACCEPTED',
+                description: 'Agreement must be accepted'
+              }
+            ]
+          }
+        }),
+        { status: 422 }
+      )
+
+      await expect(signUp(form())).resolves.toEqual({
+        type: 'invalid',
+        fieldErrors: {
+          username: 'This username is taken. Try another one.',
+          email: 'Enter a full email address, like name@example.com.',
+          password: 'Use at least 8 characters.',
+          agreement: 'Agree to the terms to sign up.'
+        }
+      })
+    })
+
+    it('keeps the username rules the server wrote for people', async () => {
+      const rule =
+        'Username must not start or end with a dot or dash, as other servers would refuse it'
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          error: 'Validation failed',
+          details: {
+            username: [{ error: 'ERR_INVALID', description: rule }],
+            email: [
+              {
+                error: 'ERR_BLOCKED',
+                description: 'Email is not allowed to register on this server'
+              }
+            ]
+          }
+        }),
+        { status: 422 }
+      )
+
+      await expect(signUp(form())).resolves.toEqual({
+        type: 'invalid',
+        fieldErrors: {
+          username: rule,
+          email: "This server doesn't take sign-ups from this email address."
+        }
+      })
+    })
+
+    it('throws the server message for anything else', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ error: 'Registration is closed' }),
+        { status: 403 }
+      )
+      await expect(signUp(form())).rejects.toThrow('Registration is closed')
+
+      fetchMock.mockResponseOnce('Bad Gateway', { status: 502 })
+      await expect(signUp(form())).rejects.toThrow(
+        "Couldn't create your account"
+      )
+    })
+  })
+
+  describe('requestConfirmationEmail', () => {
+    it('posts the address as JSON', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ message: 'Sent' }), {
+        status: 200
+      })
+
+      await expect(
+        requestConfirmationEmail({ email: 'ana@example.com' })
+      ).resolves.toEqual({ message: 'Sent' })
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/accounts/confirmation/request',
+        expect.objectContaining({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'ana@example.com' })
+        })
+      )
+    })
+
+    it('throws the server message on failure', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ error: 'Too many requests' }),
+        { status: 429 }
+      )
+      await expect(
+        requestConfirmationEmail({ email: 'ana@example.com' })
+      ).rejects.toThrow('Too many requests')
     })
   })
 

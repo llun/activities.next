@@ -22,10 +22,9 @@ import {
 } from './signInErrorMessage'
 
 interface Props {
-  providerName: string
   /**
    * Rendered in the card's action band under the submit button: the passkey
-   * button and the "Don't have an account? Sign up" line.
+   * button and the "Don't have an account? Create account" line.
    */
   actions?: ReactNode
   /**
@@ -43,11 +42,7 @@ const requiresTwoFactor = (
   return Reflect.get(data, 'twoFactorRedirect') === true
 }
 
-export const CredentialForm: FC<Props> = ({
-  providerName,
-  actions,
-  notice
-}) => {
+export const CredentialForm: FC<Props> = ({ actions, notice }) => {
   const [error, setError] = useState<string>()
   const [fieldError, setFieldError] = useState<{
     field: 'email' | 'password'
@@ -139,6 +134,9 @@ export const CredentialForm: FC<Props> = ({
             name="email"
             type="email"
             id="inputEmail"
+            // "username" (not "email") is what password managers pair with
+            // current-password to fill a saved login.
+            autoComplete="username"
             aria-invalid={fieldError?.field === 'email' ? true : undefined}
             aria-describedby={
               fieldError?.field === 'email' ? 'inputEmail-error' : undefined
@@ -165,6 +163,7 @@ export const CredentialForm: FC<Props> = ({
             name="password"
             type="password"
             id="inputPassword"
+            autoComplete="current-password"
             aria-invalid={fieldError?.field === 'password' ? true : undefined}
             aria-describedby={
               fieldError?.field === 'password'
@@ -196,7 +195,7 @@ export const CredentialForm: FC<Props> = ({
 
       <AuthCardActions>
         <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Signing in…' : `Sign in with ${providerName}`}
+          {loading ? 'Signing in…' : 'Sign in'}
         </Button>
         {actions}
       </AuthCardActions>

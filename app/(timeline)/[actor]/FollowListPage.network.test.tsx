@@ -400,7 +400,7 @@ describe('FollowListPage on a merged profile', () => {
       ).toBeTruthy()
       expect(
         screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')
-      ).toBe('/auth/signin')
+      ).toBe('/auth/signin?redirectBack=%2F%40maya%40example.com%2Ffollowers')
       const open = screen.getByRole('link', {
         name: /^Open on Bluesky ?\(opens in a new tab\)$/
       })

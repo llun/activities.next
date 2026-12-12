@@ -105,3 +105,4 @@ AGENTS.override.md
 
 # Local Playwright CLI browser artifacts
 .playwright-cli/
+.vitest/
