@@ -39,20 +39,32 @@ describe('isNewPostShortcut', () => {
     }
   })
 
-  it('fires on inputs nothing is typed into', () => {
-    document.body.innerHTML = `
-      <input id="check" type="checkbox" /><input id="radio" type="radio" />
-      <input id="range" type="range" /><input id="submit" type="submit" />
-      <input id="search" type="search" />`
-    for (const id of ['check', 'radio', 'range', 'submit']) {
-      expect(isNewPostShortcut(press({}, document.getElementById(id)!))).toBe(
-        true
-      )
-    }
-    expect(
-      isNewPostShortcut(press({}, document.getElementById('search')!))
-    ).toBe(false)
+  it.each([
+    'button',
+    'checkbox',
+    'color',
+    'file',
+    'image',
+    'radio',
+    'range',
+    'reset',
+    'submit'
+  ])('fires on a %s input, which nothing is typed into', (type) => {
+    const input = document.createElement('input')
+    input.type = type
+    document.body.append(input)
+    expect(isNewPostShortcut(press({}, input))).toBe(true)
   })
+
+  it.each(['text', 'search', 'email', 'url', 'number', 'password'])(
+    'never fires in a %s input',
+    (type) => {
+      const input = document.createElement('input')
+      input.type = type
+      document.body.append(input)
+      expect(isNewPostShortcut(press({}, input))).toBe(false)
+    }
+  )
 
   it('stays out of the way of an open dialog or menu', () => {
     for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) {

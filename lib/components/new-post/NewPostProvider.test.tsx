@@ -191,9 +191,24 @@ describe('NewPostProvider', () => {
     const opener = screen.getByRole('button', { name: 'Open new post' })
     opener.focus()
     fireEvent.click(opener)
+    // Radix moves focus into the dialog.
+    screen.getByRole('button', { name: 'Close' }).focus()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     closeAutoFocus()
     expect(opener).toHaveFocus()
+  })
+
+  it('moves focus nowhere when nothing had it before New post', () => {
+    renderProvider()
+    fireEvent.keyDown(document.body, { key: 'n' })
+    const close = screen.getByRole('button', { name: 'Close' })
+    close.focus()
+    fireEvent.click(close)
+    closeAutoFocus()
+    expect(
+      screen.getByRole('button', { name: 'Open new post' })
+    ).not.toHaveFocus()
+    expect(fab()).not.toHaveFocus()
   })
 
   it('gives focus back to the floating button, which comes back as a new element', () => {
@@ -222,6 +237,26 @@ describe('NewPostProvider', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     // Still mounted, so what was written is kept.
     expect(mocks.dialogProps).toMatchObject({ open: false })
+  })
+
+  it('does not send focus back to the last page after a page change closes it', () => {
+    const { rerender } = renderProvider()
+    const opener = screen.getByRole('button', { name: 'Open new post' })
+    opener.focus()
+    fireEvent.click(opener)
+    screen.getByRole('button', { name: 'Close' }).focus()
+    mocks.pathname = '/'
+    rerender(
+      <NewPostProvider
+        host="example.test"
+        profile={profile}
+        isMediaUploadEnabled
+      >
+        <Opener />
+      </NewPostProvider>
+    )
+    closeAutoFocus()
+    expect(opener).not.toHaveFocus()
   })
 
   it('drops the last Posted toast when New post opens again', () => {
