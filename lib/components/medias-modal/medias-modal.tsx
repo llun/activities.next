@@ -292,7 +292,7 @@ export const MediasModal: FC<Props> = ({
       }
       if (
         target.closest(
-          '[data-slot="dialog-content"], [data-radix-popper-content-wrapper]'
+          '[data-slot="dialog-content"]'
         )
       ) {
         return
