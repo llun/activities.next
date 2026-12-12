@@ -305,7 +305,7 @@ export const HeatmapShareEmbed: FC<HeatmapShareEmbedProps> = ({
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                     active
-                      ? 'bg-primary text-primary-foreground shadow-[inset_0_-2px_0_var(--primary-edge)]'
+                      ? 'bg-primary-fill text-primary-foreground shadow-[inset_0_-2px_0_var(--primary-edge)]'
                       : 'text-muted-foreground hover:text-foreground'
                   )}
                 >

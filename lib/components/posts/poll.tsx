@@ -246,7 +246,7 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
           <button
             onClick={handleVote}
             disabled={isVoting || selectedChoices.length === 0}
-            className="h-8 shrink-0 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-8 shrink-0 rounded-md bg-primary-fill px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isVoting ? 'Voting…' : 'Vote'}
           </button>

@@ -207,10 +207,10 @@ describe('SectionIndex', () => {
     // destructive colour; the safe item's do not.
     const iconOf = (name: string) =>
       screen.getByRole('link', { name }).querySelector('svg')!.parentElement!
-    expect(iconOf('Delete')).toHaveClass('text-destructive')
-    expect(screen.getByText('Delete')).toHaveClass('text-destructive')
-    expect(iconOf('Moving')).not.toHaveClass('text-destructive')
-    expect(screen.getByText('Moving')).not.toHaveClass('text-destructive')
+    expect(iconOf('Delete')).toHaveClass('text-destructive-text')
+    expect(screen.getByText('Delete')).toHaveClass('text-destructive-text')
+    expect(iconOf('Moving')).not.toHaveClass('text-destructive-text')
+    expect(screen.getByText('Moving')).not.toHaveClass('text-destructive-text')
   })
 })
 

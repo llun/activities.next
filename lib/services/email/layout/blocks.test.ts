@@ -166,7 +166,7 @@ describe('button', () => {
   it('draws the web keycap: a 2px corner and a darker 3px bottom edge', () => {
     const { html } = button({ label: 'Go', url: 'https://example.com/' })
     expect(html).toContain(
-      'border:1px solid #a44404;border-bottom:3px solid #a44404;border-radius:2px;mso-padding-alt:9px 20px 7px;'
+      'border:1px solid #8b3a04;border-bottom:3px solid #8b3a04;border-radius:2px;mso-padding-alt:9px 20px 7px;'
     )
     // 1px top edge + 9 + the 20px line + 7 + the 3px bottom edge: 40px, the
     // web's touch control height, with the label centred in it.

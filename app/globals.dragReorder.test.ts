@@ -41,7 +41,7 @@ describe('drag-to-reorder rules in globals.css', () => {
       'bg-popover',
       'shadow-lg',
       'ring-1',
-      'ring-input'
+      'ring-overlay-border'
     ])
   })
 

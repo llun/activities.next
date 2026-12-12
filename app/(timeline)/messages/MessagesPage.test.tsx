@@ -581,7 +581,7 @@ describe('MessagesPage', () => {
     const theirs = await screen.findByText('Theirs')
 
     // Own messages: orange (primary) bubble, right-aligned.
-    expect(mine.closest('.bg-primary')).not.toBeNull()
+    expect(mine.closest('.bg-primary-fill')).not.toBeNull()
     expect(mine.closest('.justify-end')).not.toBeNull()
     // Received messages: muted bubble, left-aligned.
     expect(theirs.closest('.bg-muted')).not.toBeNull()

@@ -402,7 +402,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
             {gear.gearErrorMessage ? (
               <p
                 id="activity-gear-error"
-                className="mt-1 text-xs text-destructive"
+                className="mt-1 text-xs text-destructive-text"
                 role="alert"
               >
                 {gear.gearErrorMessage}

@@ -20,7 +20,7 @@ describe('Input', () => {
       'border-input',
       'shadow-[inset_0_1px_0_hsl(0_0%_0%/0.04)]'
     )
-    expect(input).toHaveClass('bg-background', 'dark:bg-input/30')
+    expect(input).toHaveClass('bg-background', 'dark:bg-input-surface/30')
     expect(input).not.toHaveClass('bg-transparent')
     expect(input).not.toHaveClass('shadow-xs')
     expect(input).not.toHaveClass('h-9')
@@ -58,7 +58,7 @@ describe('Input', () => {
     // Colour and 3 px width both sit on aria-invalid, so the ring shows
     // without the focus-visible ring supplying its width.
     expect(input).toHaveClass(
-      'aria-invalid:border-destructive',
+      'aria-invalid:border-destructive-text',
       'aria-invalid:ring-destructive/20',
       'dark:aria-invalid:ring-destructive/40',
       'aria-invalid:ring-[3px]'
@@ -79,7 +79,7 @@ describe('Input', () => {
     expect(input).toBeDisabled()
     expect(input).toHaveClass(
       'disabled:bg-muted',
-      'dark:disabled:bg-input/30',
+      'dark:disabled:bg-input-surface/30',
       'disabled:opacity-50'
     )
   })

@@ -43,17 +43,6 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
 
   return (
     <div className="relative min-h-dvh">
-      {/* Branded backdrop, as on the shared heatmap page. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-no-repeat dark:opacity-25"
-        style={{
-          backgroundImage:
-            'radial-gradient(1400px 800px at 10% var(--backdrop-top), hsl(24 95% 95% / 0.9), transparent 60%),' +
-            'radial-gradient(1100px 800px at 90% var(--backdrop-top), hsl(200 80% 94% / 0.8), transparent 55%)'
-        }}
-      />
-
       <header className="sticky top-0 z-30 border-b bg-surface-chrome backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[840px] items-center gap-3 px-4 sm:px-6">
           <Logo size="md" src={logoSrc} />
@@ -81,7 +70,7 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary-fill text-primary-foreground">
               <Route className="size-6" />
             </span>
             <div className="min-w-0">

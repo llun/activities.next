@@ -2712,7 +2712,7 @@ export const PostBox: FC<Props> = ({
                   ? 'text-warning-text'
                   : isInstanceLimitError ||
                       (!draftLocked && remainingCharacters < 0)
-                    ? 'text-destructive'
+                    ? 'text-destructive-text'
                     : 'text-muted-foreground'
               )}
             >

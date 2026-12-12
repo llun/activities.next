@@ -479,7 +479,8 @@ describe('PostBox character counter', () => {
       expect(counter).toBeInTheDocument()
       // The counter turns destructive only past the resolved limit — with a
       // hardcoded 500 both the raised and the lowered case would be wrong.
-      if (expectedOverLimit) expect(counter).toHaveClass('text-destructive')
+      if (expectedOverLimit)
+        expect(counter).toHaveClass('text-destructive-text')
       else expect(counter).toHaveClass('text-muted-foreground')
     }
   )
@@ -1088,7 +1089,7 @@ describe('PostBox idempotency key', () => {
     rerender(composer(5))
     expect(postButton).toBeEnabled()
     // The locked draft cannot be edited down, so the counter stays muted.
-    expect(screen.getByText('-5')).not.toHaveClass('text-destructive')
+    expect(screen.getByText('-5')).not.toHaveClass('text-destructive-text')
 
     fireEvent.click(postButton)
     await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(2))

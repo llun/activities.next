@@ -231,7 +231,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     expect(
       screen.getByText('Text character limit of 500 exceeded')
     ).toBeInTheDocument()
-    expect(screen.getByText('-50')).toHaveClass('text-destructive')
+    expect(screen.getByText('-50')).toHaveClass('text-destructive-text')
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
   })
 

@@ -235,6 +235,14 @@ describe('GalleryMap', () => {
         marker.element.querySelector('[data-gallery-marker-count]')
       )
       expect(cluster?.element.textContent).toBe('2')
+      // White count text needs the darker fill, not the brand orange.
+      expect(
+        (
+          cluster?.element.querySelector(
+            '[data-gallery-marker-count]'
+          ) as HTMLElement
+        ).style.backgroundColor
+      ).toBe('var(--primary-fill)')
       expect(cluster?.lngLat).toEqual([101.7, 14.7])
       // A cluster is covered by its representative (the newest member).
       expect(cluster?.element.querySelector('img')).toHaveAttribute(

@@ -58,7 +58,7 @@ describe('email theme', () => {
   const tokens = lightTokens()
 
   it.each([
-    ['BUTTON_BACKGROUND', BUTTON_BACKGROUND, '--primary'],
+    ['BUTTON_BACKGROUND', BUTTON_BACKGROUND, '--primary-fill'],
     ['BUTTON_EDGE', BUTTON_EDGE, '--primary-edge'],
     ['TEXT_LINK', TEXT_LINK, '--primary-text'],
     ['TEXT_MUTED', TEXT_MUTED, '--muted-foreground'],

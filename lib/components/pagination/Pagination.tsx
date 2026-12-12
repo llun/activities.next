@@ -90,7 +90,7 @@ export const Pagination: FC<Props> = ({
             className={cn(
               'px-3 py-2 text-sm rounded-md transition-colors',
               page === currentPage
-                ? 'bg-primary text-primary-foreground'
+                ? 'bg-primary-fill text-primary-foreground'
                 : 'hover:bg-accent border border-input bg-background'
             )}
           >

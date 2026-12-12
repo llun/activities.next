@@ -220,7 +220,7 @@ export const SectionNavDropdown: FC<SectionNavDropdownProps> = ({
   const row = (item: SectionNavItem) => {
     const isActive = item === activeItem
     // A danger page that is the current one must match the trigger (icon
-    // `text-primary`, name in the row's current colour); `text-destructive`
+    // `text-primary`, name in the row's current colour); `text-destructive-text`
     // marks only a danger row that is not current.
     return (
       <DropdownMenuItem
@@ -239,7 +239,7 @@ export const SectionNavDropdown: FC<SectionNavDropdownProps> = ({
               isActive
                 ? 'text-primary'
                 : item.danger
-                  ? 'text-destructive'
+                  ? 'text-destructive-text'
                   : 'text-popover-foreground'
             )}
           >
@@ -248,7 +248,7 @@ export const SectionNavDropdown: FC<SectionNavDropdownProps> = ({
           <span
             className={cn(
               'min-w-0 flex-1 truncate',
-              item.danger && !isActive && 'text-destructive'
+              item.danger && !isActive && 'text-destructive-text'
             )}
           >
             {item.name}

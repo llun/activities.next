@@ -80,7 +80,7 @@ describe('Button', () => {
       'border-input',
       'shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--control-edge)]'
     )
-    expect(button).not.toHaveClass('dark:bg-input/30')
+    expect(button).not.toHaveClass('dark:bg-input-surface/30')
     expect(button).not.toHaveClass('bg-background')
     expect(button).not.toHaveClass('shadow-xs')
   })

@@ -662,7 +662,7 @@ export const PostMenu: FC<Props> = ({
     >
       {actionError ? (
         <span
-          className="pointer-events-none absolute right-0 top-full z-10 mt-1 w-max max-w-[min(14rem,calc(100vw-2rem))] break-words rounded-md border border-input bg-background px-2 py-1 text-left text-xs text-destructive"
+          className="pointer-events-none absolute right-0 top-full z-10 mt-1 w-max max-w-[min(14rem,calc(100vw-2rem))] break-words rounded-md border border-overlay-border bg-background px-2 py-1 text-left text-xs text-destructive-text"
           data-row-overlay
           role="alert"
         >

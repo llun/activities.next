@@ -279,7 +279,7 @@ describe('PostBox replying to a Bluesky post', () => {
     expect(
       screen.getByText('Text character limit of 200 exceeded')
     ).toBeInTheDocument()
-    expect(screen.getByText('-1')).toHaveClass('text-destructive')
+    expect(screen.getByText('-1')).toHaveClass('text-destructive-text')
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
     first.unmount()
 
@@ -291,7 +291,7 @@ describe('PostBox replying to a Bluesky post', () => {
     expect(
       screen.getByText('Text character limit of 500 exceeded')
     ).toBeInTheDocument()
-    expect(screen.getByText('-50')).toHaveClass('text-destructive')
+    expect(screen.getByText('-50')).toHaveClass('text-destructive-text')
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
   })
 

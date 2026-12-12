@@ -440,7 +440,7 @@ const describePoint = (point: GalleryMapPoint) =>
 // `bottom-9` keeps the card above the map's attribution line (Mapbox, OSM,
 // MapLibre, Apple legal), which must stay visible.
 const CARD_CLASS =
-  'bg-background absolute right-3 bottom-9 left-3 rounded-lg border border-input sm:right-auto sm:max-w-sm'
+  'bg-background absolute right-3 bottom-9 left-3 rounded-lg border border-overlay-border sm:right-auto sm:max-w-sm'
 
 const CloseButton: FC<{ label: string; onClose: () => void }> = ({
   label,

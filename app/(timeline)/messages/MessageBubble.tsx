@@ -57,7 +57,7 @@ const FitnessBubbleCard: FC<{
   const className = cn(
     'flex max-w-full items-center gap-3 rounded-2xl border px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
     isOwn
-      ? 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90'
+      ? 'border-transparent bg-primary-fill text-primary-foreground hover:bg-primary-fill-hover'
       : 'bg-muted text-foreground'
   )
 
@@ -204,9 +204,8 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
                 <span
                   className={cn(
                     'block truncate text-xs',
-                    isOwn
-                      ? 'text-primary-foreground/80'
-                      : 'text-muted-foreground'
+                    // Full white: 80 % white is 3.6:1 on the fill.
+                    isOwn ? 'text-primary-foreground' : 'text-muted-foreground'
                   )}
                 >
                   {fitnessLabel}
@@ -235,7 +234,7 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
               className={cn(
                 'flex max-w-full items-center gap-2 rounded-2xl border px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                 isOwn
-                  ? 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90'
+                  ? 'border-transparent bg-primary-fill text-primary-foreground hover:bg-primary-fill-hover'
                   : 'bg-muted text-foreground hover:bg-muted/70'
               )}
             >
@@ -252,7 +251,7 @@ export const MessageBubble: FC<MessageBubbleProps> = ({
             className={cn(
               'markdown-content max-w-full overflow-hidden break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed',
               isOwn
-                ? 'on-primary rounded-br-md bg-primary text-primary-foreground'
+                ? 'on-primary rounded-br-md bg-primary-fill text-primary-foreground'
                 : 'rounded-bl-md bg-muted text-foreground'
             )}
           >

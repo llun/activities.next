@@ -320,7 +320,7 @@ export const MaskStageLayer = ({
             className={
               positive
                 ? 'pointer-events-none absolute grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-success text-xs leading-none font-bold text-success-foreground shadow'
-                : 'pointer-events-none absolute grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-destructive text-xs leading-none font-bold text-destructive-foreground shadow'
+                : 'pointer-events-none absolute grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-destructive-fill text-xs leading-none font-bold text-destructive-foreground shadow'
             }
             style={{ left: at.x, top: at.y }}
           >

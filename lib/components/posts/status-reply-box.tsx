@@ -920,7 +920,7 @@ export const StatusReplyBox: FC<Props> = ({
             className={cn(
               'rounded-sm px-2.5 py-0.5 text-xs transition-colors',
               mentionMode === 'all'
-                ? 'bg-primary text-primary-foreground font-medium'
+                ? 'bg-primary-fill text-primary-foreground font-medium'
                 : 'bg-muted hover:bg-muted/80 text-foreground'
             )}
           >
@@ -933,7 +933,7 @@ export const StatusReplyBox: FC<Props> = ({
             className={cn(
               'rounded-sm px-2.5 py-0.5 text-xs transition-colors',
               mentionMode === 'author-first'
-                ? 'bg-primary text-primary-foreground font-medium'
+                ? 'bg-primary-fill text-primary-foreground font-medium'
                 : 'bg-muted hover:bg-muted/80 text-foreground'
             )}
           >
@@ -946,7 +946,7 @@ export const StatusReplyBox: FC<Props> = ({
             className={cn(
               'rounded-sm px-2.5 py-0.5 text-xs transition-colors',
               mentionMode === 'author-only'
-                ? 'bg-primary text-primary-foreground font-medium'
+                ? 'bg-primary-fill text-primary-foreground font-medium'
                 : 'bg-muted hover:bg-muted/80 text-foreground'
             )}
           >
@@ -1178,7 +1178,7 @@ export const StatusReplyBox: FC<Props> = ({
                       ? 'text-warning-text'
                       : isInstanceLimitError ||
                           (!draftLocked && remainingCharacters < 0)
-                        ? 'text-destructive'
+                        ? 'text-destructive-text'
                         : 'text-muted-foreground'
                   )}
                 >

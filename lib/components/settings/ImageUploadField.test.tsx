@@ -75,6 +75,10 @@ describe('ImageUploadField', () => {
     const input = screen.getByLabelText('Icon image')
     expect(input).toHaveValue(MEDIA_URL)
     expect(input).toHaveAttribute('readonly')
+    // `dark:bg-muted` has to replace Input's own dark fill, which would
+    // otherwise win the cascade (see docs/maintenance.md).
+    expect(input).toHaveClass('bg-muted', 'dark:bg-muted')
+    expect(input).not.toHaveClass('dark:bg-input-surface/30')
   })
 
   it('submits the stored URL unchanged', () => {

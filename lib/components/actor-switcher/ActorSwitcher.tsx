@@ -224,7 +224,7 @@ export function ActorSwitcher({
   const avatar40 = (
     <Avatar className="h-10 w-10 shrink-0">
       {avatarUrl && <AvatarImage src={avatarUrl} />}
-      <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input">
+      <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
         {getAvatarInitial(username)}
       </AvatarFallback>
     </Avatar>
@@ -418,7 +418,7 @@ export function ActorSwitcher({
                     )}
                   >
                     {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-                    <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input text-xs">
+                    <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface text-xs">
                       {getAvatarInitial(actor.username)}
                     </AvatarFallback>
                   </Avatar>

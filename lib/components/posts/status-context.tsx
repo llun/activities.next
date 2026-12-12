@@ -72,7 +72,7 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
         <span className="shrink-0 font-medium text-foreground truncate max-w-[120px]">
           {displayName}
         </span>
-        <span className="shrink-0 text-muted-foreground/80 truncate max-w-[140px]">
+        <span className="shrink-0 text-muted-foreground truncate max-w-[140px]">
           {handle}
         </span>
         {cwLabel ? (
@@ -80,7 +80,7 @@ export const StatusContextIndicator: FC<StatusContextIndicatorProps> = ({
             CW: {cwLabel}
           </span>
         ) : snippet ? (
-          <span className="truncate text-muted-foreground/70">· {snippet}</span>
+          <span className="truncate text-muted-foreground">· {snippet}</span>
         ) : null}
       </div>
     )

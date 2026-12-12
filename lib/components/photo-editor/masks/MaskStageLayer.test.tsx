@@ -162,7 +162,7 @@ describe('MaskStageLayer', () => {
     expect(add).toHaveClass('bg-success')
     expect(add).toHaveStyle({ left: '100px', top: '150px' })
     expect(remove).toHaveTextContent('−')
-    expect(remove).toHaveClass('bg-destructive')
+    expect(remove).toHaveClass('bg-destructive-fill')
     expect(remove).toHaveStyle({ left: '300px', top: '150px' })
   })
 

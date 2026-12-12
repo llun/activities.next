@@ -296,7 +296,7 @@ export function MiniMonthCalendar({
                       !enabled && 'text-muted-foreground/50 cursor-default',
                       enabled && !filled && !washed && 'hover:bg-accent',
                       washed && !filled && 'text-primary-text',
-                      filled && 'bg-primary text-primary-foreground',
+                      filled && 'bg-primary-fill text-primary-foreground',
                       outlined && 'ring-primary text-foreground ring-2',
                       day.isToday &&
                         !filled &&

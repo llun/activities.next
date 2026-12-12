@@ -11,8 +11,8 @@ describe('Switch', () => {
     render(<Switch aria-label="Email" />)
     const track = screen.getByRole('switch', { name: 'Email' })
     expect(track).toHaveClass('data-[state=unchecked]:bg-control-off')
-    // The old fills: --input (#E5E5E5 light) and its 80 % dark variant.
-    expect(track.className).not.toContain('bg-input')
+    // Not the control border or the quiet field grey, which were its old fill.
+    expect(track.className).not.toMatch(/(^|[\s:])bg-input(-surface)?(?![\w-])/)
   })
 
   it('draws track with rounded-md, border-input, no shadow, and two-tone focus ring', () => {

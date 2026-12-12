@@ -765,10 +765,10 @@ describe('SectionNavDropdown', () => {
       // The name and the icon carry the destructive colour; the row itself
       // keeps its default variant.
       expect(within(row).getByText('Delete this profile')).toHaveClass(
-        'text-destructive'
+        'text-destructive-text'
       )
       expect(row.querySelector('svg')!.parentElement).toHaveClass(
-        'text-destructive'
+        'text-destructive-text'
       )
       expect(row).toHaveAttribute('data-variant', 'default')
       // The danger colour stays on its own row: the neighbour sharing the
@@ -793,10 +793,10 @@ describe('SectionNavDropdown', () => {
         'text-primary'
       )
       expect(row.querySelector('svg')!.parentElement).not.toHaveClass(
-        'text-destructive'
+        'text-destructive-text'
       )
       expect(within(row).getByText('Delete this profile')).not.toHaveClass(
-        'text-destructive'
+        'text-destructive-text'
       )
     })
   })
