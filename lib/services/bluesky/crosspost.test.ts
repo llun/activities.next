@@ -58,6 +58,11 @@ vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
 
 const queue = { publish: vi.fn(), runsInline: false }
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn(() => queue) }))
+// A merged profile's hosted account counts as public here; the hidden case is
+// in fediverseMentions.test.ts.
+vi.mock('@/lib/services/bluesky/hostedPublic', () => ({
+  isHostedBlueskyActorPublic: vi.fn(async () => true)
+}))
 
 vi.mock('@/lib/services/medias/readStoredMedia', () => ({
   readStoredImage: vi.fn()
@@ -917,6 +922,256 @@ describe('Bluesky cross-post', () => {
         root: { uri: postUri('3kroot'), cid: cid('r') },
         parent: { uri: postUri('3kparent'), cid: cid('p') }
       })
+    })
+
+    it('drops the leading self-mention and links a fediverse-only mention in a reply', async () => {
+      const parent = await claim(await createNote({ text: 'Thread start' }))
+      const parentAttemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: parent.id
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: parent.id,
+        attemptId: parentAttemptId!,
+        uri: postUri('3kmentionparent'),
+        cid: cid('p')
+      })
+      const mentioned = await createAccount(`mentioned${nextId('')}`)
+      const selfMention = `@${actor.username}@${TEST_DOMAIN}`
+      const otherMention = `@${mentioned.username}@${TEST_DOMAIN}`
+      const reply = await claim(
+        await createNote({
+          text: `${selfMention} ${otherMention} hello`,
+          reply: parent.id
+        })
+      )
+      await database.createTag({
+        statusId: reply.id,
+        name: selfMention,
+        type: 'mention',
+        value: actor.id
+      })
+      await database.createTag({
+        statusId: reply.id,
+        name: otherMention,
+        type: 'mention',
+        value: mentioned.id
+      })
+      answerCreate('3kmentions')
+
+      await crosspostStatus(database, reply.id)
+
+      const record = createdRecord()
+      expect(record.text).toBe(`${otherMention} hello`)
+      expect(record.facets).toEqual([
+        {
+          index: {
+            byteStart: 0,
+            byteEnd: Buffer.byteLength(otherMention)
+          },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: `https://${TEST_DOMAIN}/@${mentioned.username}`
+            }
+          ]
+        }
+      ])
+    })
+
+    it('rewrites a bridged fediverse mention to the Bluesky handle without asking the AppView', async () => {
+      const friendDid = `did:plc:${'f'.repeat(24)}`
+      const bridgedActorId = `https://bsky.brid.gy/ap/${friendDid}`
+      await database.createActor({
+        actorId: bridgedActorId,
+        username: 'friend.bsky.social',
+        domain: 'bsky.brid.gy',
+        publicKey: 'publicKey-bridged',
+        inboxUrl: `${bridgedActorId}/inbox`,
+        sharedInboxUrl: 'https://bsky.brid.gy/inbox',
+        followersUrl: `${bridgedActorId}/followers`,
+        createdAt: Date.now()
+      })
+      const mention = '@friend.bsky.social@bsky.brid.gy'
+      const status = await claim(await createNote({ text: `hello ${mention}` }))
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: bridgedActorId
+      })
+      answerCreate('3kbridged')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.text).toBe('hello @friend.bsky.social')
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+      expect(record.facets).toEqual([
+        {
+          index: {
+            byteStart: 'hello '.length,
+            byteEnd: 'hello @friend.bsky.social'.length
+          },
+          features: [
+            { $type: 'app.bsky.richtext.facet#mention', did: friendDid }
+          ]
+        }
+      ])
+    })
+
+    it('rewrites a mention of a merged fediverse profile to its Bluesky handle', async () => {
+      const merged = await createAccount(`merged${nextId('')}`)
+      const mergedDid = `did:plc:${'e'.repeat(24)}`
+      const blueskyActorId = `https://bsky.app/profile/${mergedDid}`
+      await database.upsertBlueskyActor({
+        did: mergedDid,
+        handle: 'merged.bsky.social'
+      })
+      // A merge is only followed when both actors are on the same account.
+      const mergedRow = await testDb.db
+        .selectFrom('actors')
+        .select('accountId')
+        .where('id', '=', merged.id)
+        .executeTakeFirstOrThrow()
+      await testDb.db
+        .updateTable('actors')
+        .set({ accountId: mergedRow.accountId })
+        .where('id', '=', blueskyActorId)
+        .execute()
+      await testDb.db
+        .insertInto('bluesky_profile_merges')
+        .values({
+          apActorId: merged.id,
+          blueskyActorId,
+          generation: 'generation-merge',
+          createdAt: new Date()
+        })
+        .execute()
+      const mention = `@${merged.username}@${TEST_DOMAIN}`
+      const status = await claim(await createNote({ text: `hi ${mention}` }))
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: merged.id
+      })
+      answerCreate('3kmerged')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.text).toBe('hi @merged.bsky.social')
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+      expect(record.facets).toEqual([
+        {
+          index: {
+            byteStart: 'hi '.length,
+            byteEnd: 'hi @merged.bsky.social'.length
+          },
+          features: [
+            { $type: 'app.bsky.richtext.facet#mention', did: mergedDid }
+          ]
+        }
+      ])
+    })
+
+    it('links a profile whose merge row names another account as fediverse-only', async () => {
+      const merged = await createAccount(`unfit${nextId('')}`)
+      const mergedDid = `did:plc:${'g'.repeat(24)}`
+      const blueskyActorId = `https://bsky.app/profile/${mergedDid}`
+      // The Bluesky actor stays on no account: the merge is not followed.
+      await database.upsertBlueskyActor({
+        did: mergedDid,
+        handle: 'unfit.bsky.social'
+      })
+      await testDb.db
+        .insertInto('bluesky_profile_merges')
+        .values({
+          apActorId: merged.id,
+          blueskyActorId,
+          generation: 'generation-unfit',
+          createdAt: new Date()
+        })
+        .execute()
+      const mention = `@${merged.username}@${TEST_DOMAIN}`
+      const status = await claim(await createNote({ text: `hi ${mention}` }))
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: merged.id
+      })
+      answerCreate('3kunfit')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.text).toBe(`hi ${mention}`)
+      expect(record.facets).toEqual([
+        {
+          index: {
+            byteStart: 'hi '.length,
+            byteEnd: Buffer.byteLength(`hi ${mention}`)
+          },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: `https://${TEST_DOMAIN}/@${merged.username}`
+            }
+          ]
+        }
+      ])
+    })
+
+    it('keeps a leading self-mention in a post that is not a reply', async () => {
+      const selfMention = `@${actor.username}@${TEST_DOMAIN}`
+      const status = await claim(
+        await createNote({ text: `${selfMention} note to self` })
+      )
+      await database.createTag({
+        statusId: status.id,
+        name: selfMention,
+        type: 'mention',
+        value: actor.id
+      })
+      answerCreate('3kselftop')
+
+      await crosspostStatus(database, status.id)
+
+      // Kept, and like any mention of a Bluesky account, written as its handle.
+      expect(createdRecord().text).toBe('@me.bsky.social note to self')
+    })
+
+    it('rewrites mentions before measuring the 300-character limit', async () => {
+      const friendDid = `did:plc:${'h'.repeat(24)}`
+      const bridgedActorId = `https://bsky.brid.gy/ap/${friendDid}`
+      await database.createActor({
+        actorId: bridgedActorId,
+        username: 'pal.bsky.social',
+        domain: 'bsky.brid.gy',
+        publicKey: 'publicKey-pal',
+        inboxUrl: `${bridgedActorId}/inbox`,
+        sharedInboxUrl: 'https://bsky.brid.gy/inbox',
+        followersUrl: `${bridgedActorId}/followers`,
+        createdAt: Date.now()
+      })
+      const mention = '@pal.bsky.social@bsky.brid.gy'
+      // 307 characters as typed, 294 once the mention becomes `@pal.bsky.social`.
+      const words = 'word '.repeat(55)
+      const status = await claim(
+        await createNote({ text: `${words}${mention}` })
+      )
+      await database.createTag({
+        statusId: status.id,
+        name: mention,
+        type: 'mention',
+        value: bridgedActorId
+      })
+      answerCreate('3klimit')
+
+      await crosspostStatus(database, status.id)
+
+      expect(createdRecord().text).toBe(`${words}@pal.bsky.social`)
     })
 
     it('retries when replying to a cross-posted reply not yet indexed on AppView, and marks failed once stale or inline', async () => {

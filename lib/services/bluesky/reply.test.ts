@@ -30,9 +30,15 @@ import {
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
+import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
+// A merged profile's hosted account counts as public here; the hidden case is
+// in fediverseMentions.test.ts.
+vi.mock('@/lib/services/bluesky/hostedPublic', () => ({
+  isHostedBlueskyActorPublic: vi.fn(async () => true)
+}))
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getBlueskyAgent: vi.fn()
@@ -250,19 +256,22 @@ describe('Bluesky reply & delete service', () => {
       expect(post).not.toHaveBeenCalled()
     })
 
-    it('refuses when actor has no linked Bluesky account', async () => {
+    it('refuses when actor has no linked Bluesky account, without looking up mentions', async () => {
       vi.mocked(getBlueskyAgent).mockResolvedValue(null)
+      const lookup = vi.spyOn(database, 'getActorFromUsername')
 
       await expect(
         replyToBlueskyPost(database, actor, {
           parentStatusId,
-          text: 'Hello'
+          text: 'Hello @alice@remote.test'
         })
       ).rejects.toMatchObject({
         status: 422,
         message:
           'Link a Bluesky account in Settings › Other networks to reply to Bluesky posts.'
       })
+      expect(lookup).not.toHaveBeenCalled()
+      lookup.mockRestore()
     })
 
     it.each(['private', 'direct'])(
@@ -385,6 +394,127 @@ describe('Bluesky reply & delete service', () => {
         ]
       })
       expect(post).not.toHaveBeenCalled()
+    })
+
+    it('links a stored fediverse mention to its profile and leaves an unknown one plain', async () => {
+      const friendId = 'https://friend.example/users/alice'
+      await database.createActor({
+        actorId: friendId,
+        username: 'alice',
+        domain: 'friend.example',
+        publicKey: 'publicKey-friend',
+        inboxUrl: `${friendId}/inbox`,
+        sharedInboxUrl: 'https://friend.example/inbox',
+        followersUrl: `${friendId}/followers`,
+        createdAt: Date.now()
+      })
+      mockParent()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text: 'hi @alice@friend.example and @bob@nowhere.example'
+      })
+
+      const { record } = await readWrite(result)
+      expect(record.text).toBe(
+        'hi @alice@friend.example and @bob@nowhere.example'
+      )
+      expect(record.facets).toEqual([
+        {
+          index: { byteStart: 3, byteEnd: 3 + '@alice@friend.example'.length },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: friendId
+            }
+          ]
+        }
+      ])
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+    })
+
+    it('reads a bare @user as an account on the author own domain', async () => {
+      const carolId = 'https://social.example/users/carol'
+      await database.createActor({
+        actorId: carolId,
+        username: 'carol',
+        domain: 'social.example',
+        publicKey: 'publicKey-carol',
+        inboxUrl: `${carolId}/inbox`,
+        sharedInboxUrl: 'https://social.example/inbox',
+        followersUrl: `${carolId}/followers`,
+        createdAt: Date.now()
+      })
+      mockParent()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text: 'hi @carol'
+      })
+
+      const { record } = await readWrite(result)
+      expect(record.text).toBe('hi @carol')
+      expect(record.facets).toEqual([
+        {
+          index: { byteStart: 3, byteEnd: 3 + '@carol'.length },
+          features: [{ $type: 'app.bsky.richtext.facet#link', uri: carolId }]
+        }
+      ])
+    })
+
+    it('keeps the typed name when its Bluesky handle would pass the limit', async () => {
+      await database.createAccount({
+        email: 'dana@social.example',
+        username: 'dana',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: 'social.example',
+        privateKey: 'privateKey-dana',
+        publicKey: 'publicKey-dana'
+      })
+      const danaId = 'https://social.example/users/dana'
+      const danaDid = `did:plc:${'d'.repeat(24)}`
+      const danaBlueskyId = blueskyActorId(danaDid)
+      await database.upsertBlueskyActor({
+        did: danaDid,
+        handle: 'dana-has-a-rather-long-handle.bsky.social'
+      })
+      const { accountId } = await testDb.db
+        .selectFrom('actors')
+        .select('accountId')
+        .where('id', '=', danaId)
+        .executeTakeFirstOrThrow()
+      await testDb.db
+        .updateTable('actors')
+        .set({ accountId })
+        .where('id', '=', danaBlueskyId)
+        .execute()
+      await testDb.db
+        .insertInto('bluesky_profile_merges')
+        .values({
+          apActorId: danaId,
+          blueskyActorId: danaBlueskyId,
+          generation: 'generation-dana',
+          createdAt: new Date()
+        })
+        .execute()
+      mockParent()
+      const mention = '@dana@social.example'
+      // Exactly 300 characters as typed; the handle would make it 321.
+      const text = `${'x'.repeat(300 - mention.length - 1)} ${mention}`
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text
+      })
+
+      const { record } = await readWrite(result)
+      expect(record.text).toBe(text)
+      expect(record.facets).toEqual([
+        {
+          index: { byteStart: 300 - mention.length, byteEnd: 300 },
+          features: [{ $type: 'app.bsky.richtext.facet#mention', did: danaDid }]
+        }
+      ])
     })
 
     it('enforces a per-actor reply rate limit before AppView reads and throws 429', async () => {

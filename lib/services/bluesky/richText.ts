@@ -19,7 +19,7 @@ export interface BlueskyFacet {
   features: [BlueskyFacetFeature]
 }
 
-interface RawSpan {
+export interface RawSpan {
   start: number
   end: number
 }
@@ -100,7 +100,7 @@ const isValidHttpUrl = (value: string): boolean => {
 
 const LINK_REGEX = /(^|[\s([<"'\u2018\u201c])(https?:\/\/[^\s<>]+)/g
 
-const findLinks = (text: string): LinkCandidate[] => {
+export const findLinks = (text: string): LinkCandidate[] => {
   const links: LinkCandidate[] = []
   for (const match of text.matchAll(LINK_REGEX)) {
     const prefix = match[1]
@@ -116,6 +116,49 @@ const findLinks = (text: string): LinkCandidate[] => {
     })
   }
   return links
+}
+
+// A mention name (`@user@domain`, `@user`) stands alone when nothing that could
+// be part of a handle precedes or follows it, so a truncated `@user@doma` or a
+// longer handle never matches it.
+const NAME_BEFORE_REGEX = /[\p{L}\p{N}_.@/-]/u
+const NAME_AFTER_REGEX = /[\p{L}\p{N}_@-]/u
+const ALPHANUMERIC_REGEX = /[\p{L}\p{N}]/u
+
+export const isMentionBoundary = (
+  text: string,
+  start: number,
+  end: number
+): boolean => {
+  const before = start > 0 ? text[start - 1] : ''
+  if (before && NAME_BEFORE_REGEX.test(before)) return false
+  const after = text[end] ?? ''
+  if (after && NAME_AFTER_REGEX.test(after)) return false
+  return !(after === '.' && ALPHANUMERIC_REGEX.test(text[end + 1] ?? ''))
+}
+
+/**
+ * The spans of `name` in `text`, case-insensitively, at mention boundaries and
+ * outside `occupied`. Case is folded per candidate, not on the whole text, so
+ * offsets stay those of `text`; a name whose lowercase form changes length
+ * (non-ASCII, which no handle is) simply never matches.
+ */
+export const findMentionSpans = (
+  text: string,
+  name: string,
+  occupied: RawSpan[]
+): RawSpan[] => {
+  const spans: RawSpan[] = []
+  if (!name) return spans
+  const needle = name.toLowerCase()
+  for (let start = 0; start <= text.length - needle.length; start += 1) {
+    const end = start + needle.length
+    if (text.slice(start, end).toLowerCase() !== needle) continue
+    if (!isMentionBoundary(text, start, end)) continue
+    if (occupied.some((item) => overlaps(item, { start, end }))) continue
+    spans.push({ start, end })
+  }
+  return spans
 }
 
 // ATProto handle syntax: dot-separated ASCII hostname labels, final TLD label
@@ -237,22 +280,55 @@ const resolveMentionDids = async (
   return resolved
 }
 
+// The fediverse mentions the caller already resolved (`@user@domain` -> its
+// facet), found with the same boundaries so a truncated or in-URL mention never
+// matches.
+const findFediverseMentions = (
+  text: string,
+  occupied: RawSpan[],
+  facets: Map<string, BlueskyFacetFeature> | undefined
+): Array<RawSpan & { feature: BlueskyFacetFeature }> => {
+  const found: Array<RawSpan & { feature: BlueskyFacetFeature }> = []
+  if (!facets) return found
+  for (const [name, feature] of facets) {
+    for (const span of findMentionSpans(text, name, [...occupied, ...found])) {
+      found.push({ ...span, feature })
+    }
+  }
+  return found
+}
+
+export interface BlueskyFacetOptions {
+  // Mention handling already known: a handle's DID (never asked of the AppView
+  // again) and the facet of a fediverse mention that stays as it is typed.
+  knownHandles?: Map<string, string>
+  fediverseFacets?: Map<string, BlueskyFacetFeature>
+}
+
 /**
  * Computes sorted, non-overlapping Bluesky facets for `text` using UTF-8 byte
- * offsets. Priority on overlap: links > mentions > tags.
+ * offsets. Priority on overlap: links > fediverse mentions > mentions > tags.
  */
 export const buildBlueskyFacets = async (
-  text: string
+  text: string,
+  { knownHandles, fediverseFacets }: BlueskyFacetOptions = {}
 ): Promise<BlueskyFacet[]> => {
   if (!text) return []
 
   const links = findLinks(text)
   const occupied: RawSpan[] = [...links]
+  const fediverse = findFediverseMentions(text, occupied, fediverseFacets)
+  occupied.push(...fediverse)
   const mentionCandidates = findMentions(text, occupied)
 
   const didByHandle = await resolveMentionDids(
-    mentionCandidates.map((item) => item.handle)
+    mentionCandidates
+      .filter((item) => !knownHandles?.has(item.handle))
+      .map((item) => item.handle)
   )
+  for (const [handle, did] of knownHandles ?? []) {
+    didByHandle.set(handle, did)
+  }
   const mentions: Array<MentionCandidate & { did: string }> = []
   for (const candidate of mentionCandidates) {
     const did = didByHandle.get(candidate.handle)
@@ -275,6 +351,11 @@ export const buildBlueskyFacets = async (
         $type: 'app.bsky.richtext.facet#link' as const,
         uri: item.uri
       }
+    })),
+    ...fediverse.map((item) => ({
+      start: item.start,
+      end: item.end,
+      feature: item.feature
     })),
     ...mentions.map((item) => ({
       start: item.start,

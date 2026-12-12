@@ -23,6 +23,10 @@ import {
   countBlueskyGraphemes,
   countBlueskyUtf8Bytes
 } from '@/lib/utils/blueskyText'
+import {
+  MENTION_GLOBAL_REGEX,
+  type MentionMatchGroup
+} from '@/lib/utils/text/convertMarkdownText'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import { BlueskyActionError } from './actionErrors'
@@ -32,6 +36,11 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicProfiles } from './appview'
+import {
+  type FediverseMention,
+  prepareFediverseMentions,
+  resolveFediverseMentions
+} from './fediverseMentions'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { POST_COLLECTION } from './postRecord'
 import {
@@ -124,6 +133,13 @@ const requireAgent = async (
   return agent
 }
 
+const isTooLongForBluesky = (text: string) =>
+  countBlueskyGraphemes(text) > BLUESKY_MAX_GRAPHEMES ||
+  countBlueskyUtf8Bytes(text) > BLUESKY_MAX_UTF8_BYTES
+
+// At most this many distinct mentions are looked up for one reply.
+const MAX_REPLY_MENTION_LOOKUPS = 20
+
 const validateReplyInput = (
   input: ReplyToBlueskyPostInput,
   normalizedText: string
@@ -147,10 +163,7 @@ const validateReplyInput = (
   if (!normalizedText || normalizedText.trim().length === 0) {
     throw new BlueskyActionError(EMPTY_TEXT_REFUSED)
   }
-  if (
-    countBlueskyGraphemes(normalizedText) > BLUESKY_MAX_GRAPHEMES ||
-    countBlueskyUtf8Bytes(normalizedText) > BLUESKY_MAX_UTF8_BYTES
-  ) {
+  if (isTooLongForBluesky(normalizedText)) {
     throw new BlueskyActionError(BLUESKY_TOO_LONG_MESSAGE)
   }
 }
@@ -181,6 +194,46 @@ export const isDeletedBlueskyReply = async (
   if (!isBlueskyId(statusId)) return true
   const uri = blueskyPostUriFromId(statusId)
   return uri ? database.isBlueskyRecordTombstoned({ uri }) : true
+}
+
+// The fediverse accounts the reply mentions, looked up in this database only:
+// a reply to a Bluesky post has no stored tags, and no network read is made for
+// one. A bare `@user` means an account on the author's own domain.
+const replyMentions = async (
+  database: Database,
+  actor: Actor,
+  text: string
+): Promise<FediverseMention[]> => {
+  const candidates = new Map<
+    string,
+    { name: string; username: string; domain: string }
+  >()
+  for (const match of text.matchAll(MENTION_GLOBAL_REGEX)) {
+    const { username, domain } = match.groups as MentionMatchGroup
+    const name = match[0].trim()
+    const key = name.toLowerCase()
+    if (candidates.has(key)) continue
+    if (candidates.size >= MAX_REPLY_MENTION_LOOKUPS) break
+    candidates.set(key, {
+      name,
+      username,
+      domain: domain ?? actor.domain
+    })
+  }
+  const found = await Promise.all(
+    [...candidates.values()].map(async ({ name, username, domain }) => {
+      const mentioned = await database.getActorFromUsername({
+        username,
+        domain
+      })
+      return mentioned ? { name, actorId: mentioned.id } : null
+    })
+  )
+  return resolveFediverseMentions(
+    database,
+    actor,
+    found.filter((mention): mention is FediverseMention => mention !== null)
+  )
 }
 
 const writeReply = async (
@@ -231,8 +284,10 @@ const writeReply = async (
   if (!(await isBlueskyAllowed(database))) {
     throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
   }
-  const text = normalizeBlueskyMentions(input.text)
-  validateReplyInput(input, text)
+  const normalizedText = normalizeBlueskyMentions(input.text)
+  // Checked as typed first; the mention lookups wait until every other check
+  // has passed, so a refused reply costs none.
+  validateReplyInput(input, normalizedText)
 
   const parentStatus = await database.getStatus({
     statusId: input.parentStatusId,
@@ -275,7 +330,18 @@ const writeReply = async (
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
   const root: StrongRef = extractReplyRoot(parentView.record) ?? parent
 
-  const facets = await buildBlueskyFacets(text)
+  const mentions = await replyMentions(database, actor, normalizedText)
+  let prepared = prepareFediverseMentions(normalizedText, mentions)
+  // A handle longer than the fediverse name it replaces must not push a reply
+  // that fits over the limit: keep the typed names, linked by their facets.
+  if (isTooLongForBluesky(prepared.text)) {
+    prepared = prepareFediverseMentions(normalizedText, mentions, {
+      rewrite: false
+    })
+  }
+  const text = prepared.text
+
+  const facets = await buildBlueskyFacets(text, prepared)
   const createdAt = new Date().toISOString()
   const language = input.language?.trim()
   const record: Record<string, unknown> = {
