@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 
+import { NewPostContext } from '@/lib/components/new-post/NewPostContext'
+
 import { GallerySelectionBar } from './GallerySelectionBar'
 
 const renderBar = (
@@ -223,5 +225,36 @@ describe('GallerySelectionBar', () => {
 
     expect(handlers.onEditDetails).toHaveBeenCalledTimes(1)
     expect(handlers.onAddToAlbum).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the floating New post button while it shows', () => {
+    const release = vi.fn()
+    const suppressFloatingButton = vi.fn(() => release)
+    const { unmount } = render(
+      <NewPostContext.Provider
+        value={{
+          openNewPost: vi.fn(),
+          registerInlineComposer: () => () => {},
+          suppressFloatingButton
+        }}
+      >
+        <GallerySelectionBar
+          count={2}
+          loadedCount={5}
+          loadedSelectedCount={2}
+          onSelectAllLoaded={vi.fn()}
+          onClear={vi.fn()}
+          onAddToAlbum={vi.fn()}
+          onEditDetails={vi.fn()}
+          onRetryLoading={vi.fn()}
+          onPost={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </NewPostContext.Provider>
+    )
+    expect(suppressFloatingButton).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+    unmount()
+    expect(release).toHaveBeenCalledTimes(1)
   })
 })

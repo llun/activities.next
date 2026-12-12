@@ -98,11 +98,20 @@ vi.mock('@/lib/components/layout/mobile-nav', () => ({
 }))
 
 vi.mock('@/app/(timeline)/MainPageTimeline', async () => {
-  const { useState } = await import('react')
+  const { useEffect, useRef, useState } = await import('react')
+  const { useNewPost } =
+    await import('@/lib/components/new-post/NewPostContext')
   let mounts = 0
   const MainPageTimeline = (props: any) => {
     // Counts mounts, so a remount (a new `key`) shows as a new instance.
     const [instance] = useState(() => ++mounts)
+    // Registers its top composer, as the real timeline does.
+    const register = useNewPost()?.registerInlineComposer
+    const composerRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+      if (!register || !composerRef.current) return
+      return register(composerRef.current)
+    }, [register])
     return (
       <div
         data-testid="main-timeline"
@@ -113,6 +122,9 @@ vi.mock('@/app/(timeline)/MainPageTimeline', async () => {
         data-segments={props.initialSegments?.length ?? 0}
         data-first-status={props.statuses[0]?.text ?? ''}
       >
+        <div ref={composerRef}>
+          <textarea aria-label="Top composer" />
+        </div>
         <span>Timeline for {props.profile?.username}</span>
         {props.composerNotice}
         {props.emptyState}
@@ -581,6 +593,24 @@ describe('OfflineAppShell', () => {
       timeline
     )
     expect(screen.getAllByTestId('connection-announcer')).toHaveLength(1)
+  })
+
+  it('acts on the home-screen New post shortcut by focusing the top composer', async () => {
+    window.history.replaceState(null, '', '/app?new-post')
+    mockGetActiveOfflineSession.mockResolvedValueOnce({
+      actorId: 'actor-1',
+      accountId: 'account-1'
+    })
+    mockGetClientBootstrapSnapshot.mockResolvedValueOnce(dummyBootstrap)
+    mockGetOfflineTimeline.mockResolvedValueOnce(dummyTimeline)
+    mockGetAccountBootstrap.mockResolvedValueOnce(null)
+
+    render(<OfflineAppShell />)
+
+    const composer = await screen.findByLabelText('Top composer')
+    await waitFor(() => expect(composer).toHaveFocus())
+    expect(window.location.pathname + window.location.search).toBe('/app')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('redirects to sign in on onUnauthorized callback', async () => {

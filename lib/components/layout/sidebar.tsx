@@ -25,6 +25,7 @@ import {
   createPreloadable,
   runWhenIdle
 } from '@/lib/components/lazy/createPreloadable'
+import { NewPostButton } from '@/lib/components/new-post/NewPostButton'
 import { NotificationBadge } from '@/lib/components/notification-badge/NotificationBadge'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
@@ -440,6 +441,10 @@ export function Sidebar({
           <Logo size="md" onNavigate={onNavigate} />
         </div>
 
+        {/* New post under the logo. The phone drawer leaves it out: phones
+            have the floating button instead. */}
+        {!isDrawer && <NewPostButton variant="sidebar" />}
+
         {/* min-h-0 + overflow lets the nav scroll when a long Lists group (or
             many nav items) would otherwise push the account switcher footer
             below the fixed, full-height sidebar. */}
@@ -767,6 +772,7 @@ export function Sidebar({
           <div className="flex px-4 pt-5 pb-3">
             <Logo showText={false} size="md" />
           </div>
+          <NewPostButton variant="rail" />
 
           <nav className="min-h-0 flex-1 overflow-y-auto pb-4">
             <ul className="space-y-2">

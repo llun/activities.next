@@ -533,6 +533,17 @@ html:has([data-gallery-wide]) {
       scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 4.75rem);
     }
 
+    /* The floating New post button (56px at 16px plus the safe area, see
+       NewPostFloatingButton). The clearance is how far above the viewport's
+       bottom edge it reaches: toasts in the bottom corner and the app shell's
+       bottom padding add it, so neither ends under the button. The button
+       hides on a page with a sticky save bar (its own bottom bar), so there
+       is nothing to clear. */
+    html:has([data-new-post-fab]):not(:has([data-sticky-footer])) {
+      --new-post-fab-clearance: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+      scroll-padding-bottom: var(--new-post-fab-clearance);
+    }
+
     /* Where the app backdrop starts (see below): signed in, the 56px compact
        bar under the top safe area, and the strip when it is showing. */
     html:has([data-mobile-compact-header]) {

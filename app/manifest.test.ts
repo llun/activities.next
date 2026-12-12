@@ -103,7 +103,7 @@ describe('manifest', () => {
     const v = encodeURIComponent(VERSION)
 
     expect(m.shortcuts?.map((shortcut) => shortcut.url)).toEqual([
-      '/app',
+      '/app?new-post',
       '/fitness/files',
       '/gallery'
     ])

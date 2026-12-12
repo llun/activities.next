@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next'
 
+import { NEW_POST_SHORTCUT_URL } from '@/lib/components/new-post/newPostShortcut'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { withVersion } from '@/lib/utils/version'
@@ -82,7 +83,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
       {
         name: 'New post',
         short_name: 'New post',
-        url: '/app',
+        url: NEW_POST_SHORTCUT_URL,
         icons: [
           {
             src: withVersion('/icon-192.png'),
