@@ -53,6 +53,11 @@ import {
   markdownToBlueskyPlainText,
   pollHtmlToBlueskyPlainText
 } from './crosspostText'
+import {
+  type FediverseMention,
+  prepareFediverseMentions,
+  resolveFediverseMentions
+} from './fediverseMentions'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
   createOrRecoverPostRecord,
@@ -290,6 +295,21 @@ const ensureCrosspostLinkPreview = async (
   }
 }
 
+// The accounts the post mentions, resolved to their Bluesky identity where one
+// is provable. A failure drops that mention's facet, never the cross-post.
+const resolveStatusMentions = async (
+  database: Database,
+  actor: Actor,
+  status: PostStatus
+): Promise<FediverseMention[]> =>
+  resolveFediverseMentions(
+    database,
+    actor,
+    status.tags
+      .filter((tag) => tag.type === 'mention' && tag.value)
+      .map((tag) => ({ name: tag.name, actorId: tag.value }))
+  )
+
 const buildRecord = async (
   database: Database,
   agent: BlueskyAgent,
@@ -353,14 +373,21 @@ const buildRecord = async (
   if (!hasContentWarning && fediverseQuoteUrl) {
     body = `${body}\n\n${fediverseQuoteUrl}`
   }
+  // The fediverse copy addresses the parent's author with leading mentions; the
+  // Bluesky copy is already a reply to them, so they are dropped from it.
+  const prepared = prepareFediverseMentions(
+    normalizeBlueskyMentions(body),
+    await resolveStatusMentions(database, actor, status),
+    replyRefs ? { dropLeadingSelfIds: new Set([actor.id]) } : {}
+  )
   const { text: cutText } = buildCrosspostText({
-    text: normalizeBlueskyMentions(body),
+    text: prepared.text,
     fullUrl: isPoll && !hasContentWarning ? `Vote here: ${fullUrl}` : fullUrl,
     forceLink: hasContentWarning || isPoll || hasDroppedMedia
   })
   // An empty body (an image-only post) leaves the link's blank lines in front.
   const finalText = cutText.trim()
-  const facets = await buildBlueskyFacets(finalText)
+  const facets = await buildBlueskyFacets(finalText, prepared)
 
   // A content warning is all the copy says; the text and media stay here, and
   // a content-warning post never carries an embed. A poll links to where it can

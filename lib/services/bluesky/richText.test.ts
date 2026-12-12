@@ -133,6 +133,91 @@ describe('buildBlueskyFacets', () => {
     expect(getPublicProfiles).not.toHaveBeenCalled()
     expect(facets).toEqual([])
   })
+
+  it('uses known handles instead of asking the AppView', async () => {
+    const text = 'hi @alice.bsky.social and @ghost.bsky.social'
+    const facets = await buildBlueskyFacets(text, {
+      knownHandles: new Map([['alice.bsky.social', 'did:plc:alice123']])
+    })
+
+    expect(getPublicProfiles).toHaveBeenCalledWith(['ghost.bsky.social'])
+    expect(facets).toEqual([
+      {
+        index: {
+          byteStart: 3,
+          byteEnd: 3 + '@alice.bsky.social'.length
+        },
+        features: [
+          { $type: 'app.bsky.richtext.facet#mention', did: 'did:plc:alice123' }
+        ]
+      }
+    ])
+  })
+
+  it('adds fediverse mention and link facets at UTF-8 byte offsets', async () => {
+    const text = '@a@b.example it’s ok 😅 @c@d.example'
+    const facets = await buildBlueskyFacets(text, {
+      fediverseFacets: new Map([
+        [
+          '@a@b.example',
+          {
+            $type: 'app.bsky.richtext.facet#mention' as const,
+            did: 'did:plc:a'
+          }
+        ],
+        [
+          '@c@d.example',
+          {
+            $type: 'app.bsky.richtext.facet#link' as const,
+            uri: 'https://d.example/@c'
+          }
+        ]
+      ])
+    })
+
+    expect(getPublicProfiles).not.toHaveBeenCalled()
+    expect(facets.map((facet) => sliceFacet(text, facet.index))).toEqual([
+      '@a@b.example',
+      '@c@d.example'
+    ])
+    expect(facets.map((facet) => facet.features)).toEqual([
+      [{ $type: 'app.bsky.richtext.facet#mention', did: 'did:plc:a' }],
+      [
+        {
+          $type: 'app.bsky.richtext.facet#link',
+          uri: 'https://d.example/@c'
+        }
+      ]
+    ])
+  })
+
+  it('skips a fediverse mention cut short or inside a URL', async () => {
+    const fediverseFacets = new Map([
+      [
+        '@a@b.example',
+        { $type: 'app.bsky.richtext.facet#mention' as const, did: 'did:plc:a' }
+      ]
+    ])
+
+    await expect(
+      buildBlueskyFacets('@a@b.exam 😅', { fediverseFacets })
+    ).resolves.toEqual([])
+    await expect(
+      buildBlueskyFacets('@a@b.example.com hi', { fediverseFacets })
+    ).resolves.toEqual([])
+    // The URL carries its own link facet; the mention inside it adds nothing.
+    const facets = await buildBlueskyFacets('https://x.test/?u=@a@b.example', {
+      fediverseFacets
+    })
+    expect(facets.map((facet) => facet.features)).toEqual([
+      [
+        {
+          $type: 'app.bsky.richtext.facet#link',
+          uri: 'https://x.test/?u=@a@b.example'
+        }
+      ]
+    ])
+  })
 })
 
 describe('normalizeBlueskyMentions', () => {

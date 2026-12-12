@@ -387,6 +387,43 @@ describe('Bluesky reply & delete service', () => {
       expect(post).not.toHaveBeenCalled()
     })
 
+    it('links a stored fediverse mention to its profile and leaves an unknown one plain', async () => {
+      const friendId = 'https://friend.example/users/alice'
+      await database.createActor({
+        actorId: friendId,
+        username: 'alice',
+        domain: 'friend.example',
+        publicKey: 'publicKey-friend',
+        inboxUrl: `${friendId}/inbox`,
+        sharedInboxUrl: 'https://friend.example/inbox',
+        followersUrl: `${friendId}/followers`,
+        createdAt: Date.now()
+      })
+      mockParent()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        text: 'hi @alice@friend.example and @bob@nowhere.example'
+      })
+
+      const { record } = await readWrite(result)
+      expect(record.text).toBe(
+        'hi @alice@friend.example and @bob@nowhere.example'
+      )
+      expect(record.facets).toEqual([
+        {
+          index: { byteStart: 3, byteEnd: 3 + '@alice@friend.example'.length },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: friendId
+            }
+          ]
+        }
+      ])
+      expect(getPublicProfiles).not.toHaveBeenCalled()
+    })
+
     it('enforces a per-actor reply rate limit before AppView reads and throws 429', async () => {
       vi.mocked(getPublicPosts).mockResolvedValue([])
       for (let i = 0; i < BLUESKY_REPLY_RATE_LIMIT.limit; i += 1) {

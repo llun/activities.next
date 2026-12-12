@@ -23,6 +23,10 @@ import {
   countBlueskyGraphemes,
   countBlueskyUtf8Bytes
 } from '@/lib/utils/blueskyText'
+import {
+  MENTION_GLOBAL_REGEX,
+  type MentionMatchGroup
+} from '@/lib/utils/text/convertMarkdownText'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import { BlueskyActionError } from './actionErrors'
@@ -32,6 +36,11 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicProfiles } from './appview'
+import {
+  type FediverseMention,
+  prepareFediverseMentions,
+  resolveFediverseMentions
+} from './fediverseMentions'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { POST_COLLECTION } from './postRecord'
 import {
@@ -183,6 +192,45 @@ export const isDeletedBlueskyReply = async (
   return uri ? database.isBlueskyRecordTombstoned({ uri }) : true
 }
 
+// The fediverse accounts the reply mentions, looked up in this database only:
+// a reply to a Bluesky post has no stored tags, and no network read is made for
+// one. A bare `@user` means an account on the author's own domain.
+const replyMentions = async (
+  database: Database,
+  actor: Actor,
+  text: string
+): Promise<FediverseMention[]> => {
+  const candidates = new Map<
+    string,
+    { name: string; username: string; domain: string }
+  >()
+  for (const match of text.matchAll(MENTION_GLOBAL_REGEX)) {
+    const { username, domain } = match.groups as MentionMatchGroup
+    const name = match[0].trim()
+    const key = name.toLowerCase()
+    if (candidates.has(key)) continue
+    candidates.set(key, {
+      name,
+      username,
+      domain: domain ?? actor.domain
+    })
+  }
+  const found = await Promise.all(
+    [...candidates.values()].map(async ({ name, username, domain }) => {
+      const mentioned = await database.getActorFromUsername({
+        username,
+        domain
+      })
+      return mentioned ? { name, actorId: mentioned.id } : null
+    })
+  )
+  return resolveFediverseMentions(
+    database,
+    actor,
+    found.filter((mention): mention is FediverseMention => mention !== null)
+  )
+}
+
 const writeReply = async (
   database: Database,
   actor: Actor,
@@ -231,7 +279,12 @@ const writeReply = async (
   if (!(await isBlueskyAllowed(database))) {
     throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
   }
-  const text = normalizeBlueskyMentions(input.text)
+  const normalizedText = normalizeBlueskyMentions(input.text)
+  const prepared = prepareFediverseMentions(
+    normalizedText,
+    await replyMentions(database, actor, normalizedText)
+  )
+  const text = prepared.text
   validateReplyInput(input, text)
 
   const parentStatus = await database.getStatus({
@@ -275,7 +328,7 @@ const writeReply = async (
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
   const root: StrongRef = extractReplyRoot(parentView.record) ?? parent
 
-  const facets = await buildBlueskyFacets(text)
+  const facets = await buildBlueskyFacets(text, prepared)
   const createdAt = new Date().toISOString()
   const language = input.language?.trim()
   const record: Record<string, unknown> = {
