@@ -15,6 +15,7 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { blueskyDidOf } from './graph'
+import { isHostedBlueskyActorPublic } from './hostedPublic'
 import {
   type BlueskyFacetFeature,
   type BlueskyFacetOptions,
@@ -91,9 +92,14 @@ export const resolveFediverseMentionTarget = async (
   }
 
   // Only a merge the rest of the app follows (same account, keyed profile,
-  // keyless Bluesky owner): getBlueskyOwnerActorId applies that rule.
+  // keyless Bluesky owner: getBlueskyOwnerActorId) and shows a signed-out
+  // visitor (the hosted account is active, not suspended, disabled or moved
+  // out), as getMergedBlueskyActor does: a Bluesky post is public.
   const ownerId = await database.getBlueskyOwnerActorId({ actorId })
-  const mergedDid = ownerId !== actorId ? blueskyDidOf(ownerId) : null
+  const mergedDid =
+    ownerId !== actorId && (await isHostedBlueskyActorPublic(database, ownerId))
+      ? blueskyDidOf(ownerId)
+      : null
   if (mergedDid) {
     const mergedRow = await database.getActorFromId({ id: ownerId })
     const handle =

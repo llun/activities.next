@@ -4,8 +4,13 @@ import {
   resolveFediverseMentionTarget,
   resolveFediverseMentions
 } from '@/lib/services/bluesky/fediverseMentions'
+import { isHostedBlueskyActorPublic } from '@/lib/services/bluesky/hostedPublic'
 import type { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
+
+vi.mock('@/lib/services/bluesky/hostedPublic', () => ({
+  isHostedBlueskyActorPublic: vi.fn(async () => true)
+}))
 
 const AUTHOR = {
   id: 'https://social.example/users/me',
@@ -111,6 +116,22 @@ describe('resolveFediverseMentionTarget', () => {
       did: OTHER_DID,
       handle: 'alice.example.com'
     })
+  })
+
+  it('links a merged profile whose hosted account is not public', async () => {
+    vi.mocked(isHostedBlueskyActorPublic).mockResolvedValueOnce(false)
+    const blueskyActorId = `https://bsky.app/profile/${OTHER_DID}`
+
+    await expect(
+      resolveFediverseMentionTarget(
+        stubDatabase({
+          getBlueskyOwnerActorId: vi.fn(async () => blueskyActorId),
+          getActorFromId: vi.fn(async () => row(OTHER, 'alice'))
+        }),
+        OTHER,
+        AUTHOR
+      )
+    ).resolves.toEqual({ kind: 'link', uri: OTHER })
   })
 
   it("resolves the author's own linked account", async () => {

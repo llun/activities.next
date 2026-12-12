@@ -34,6 +34,11 @@ import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 
+// A merged profile's hosted account counts as public here; its rules are
+// tested in hostedPublic and fediverseMentions.
+vi.mock('@/lib/services/bluesky/hostedPublic', () => ({
+  isHostedBlueskyActorPublic: vi.fn(async () => true)
+}))
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getBlueskyAgent: vi.fn()
