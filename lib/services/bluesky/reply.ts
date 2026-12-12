@@ -285,18 +285,9 @@ const writeReply = async (
     throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
   }
   const normalizedText = normalizeBlueskyMentions(input.text)
-  // Checked as typed first, so a refused reply costs no mention lookups.
+  // Checked as typed first; the mention lookups wait until every other check
+  // has passed, so a refused reply costs none.
   validateReplyInput(input, normalizedText)
-  const mentions = await replyMentions(database, actor, normalizedText)
-  let prepared = prepareFediverseMentions(normalizedText, mentions)
-  // A handle longer than the fediverse name it replaces must not push a reply
-  // that fits over the limit: keep the typed names, linked by their facets.
-  if (isTooLongForBluesky(prepared.text)) {
-    prepared = prepareFediverseMentions(normalizedText, mentions, {
-      rewrite: false
-    })
-  }
-  const text = prepared.text
 
   const parentStatus = await database.getStatus({
     statusId: input.parentStatusId,
@@ -338,6 +329,17 @@ const writeReply = async (
   }
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
   const root: StrongRef = extractReplyRoot(parentView.record) ?? parent
+
+  const mentions = await replyMentions(database, actor, normalizedText)
+  let prepared = prepareFediverseMentions(normalizedText, mentions)
+  // A handle longer than the fediverse name it replaces must not push a reply
+  // that fits over the limit: keep the typed names, linked by their facets.
+  if (isTooLongForBluesky(prepared.text)) {
+    prepared = prepareFediverseMentions(normalizedText, mentions, {
+      rewrite: false
+    })
+  }
+  const text = prepared.text
 
   const facets = await buildBlueskyFacets(text, prepared)
   const createdAt = new Date().toISOString()

@@ -256,19 +256,22 @@ describe('Bluesky reply & delete service', () => {
       expect(post).not.toHaveBeenCalled()
     })
 
-    it('refuses when actor has no linked Bluesky account', async () => {
+    it('refuses when actor has no linked Bluesky account, without looking up mentions', async () => {
       vi.mocked(getBlueskyAgent).mockResolvedValue(null)
+      const lookup = vi.spyOn(database, 'getActorFromUsername')
 
       await expect(
         replyToBlueskyPost(database, actor, {
           parentStatusId,
-          text: 'Hello'
+          text: 'Hello @alice@remote.test'
         })
       ).rejects.toMatchObject({
         status: 422,
         message:
           'Link a Bluesky account in Settings › Other networks to reply to Bluesky posts.'
       })
+      expect(lookup).not.toHaveBeenCalled()
+      lookup.mockRestore()
     })
 
     it.each(['private', 'direct'])(
