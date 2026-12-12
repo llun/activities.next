@@ -25,7 +25,9 @@ describe('touch targets of the shared controls', () => {
 
   it('gives a switch a 44px hit area around its drawn track', () => {
     render(<Switch aria-label="Toggle" />)
+    // `relative` anchors the hit area to the control, not the row around it.
     expect(screen.getByRole('switch', { name: 'Toggle' })).toHaveClass(
+      'relative',
       'pointer-coarse:after:absolute',
       'pointer-coarse:after:-inset-x-[7px]',
       'pointer-coarse:after:-inset-y-3.5'
@@ -39,6 +41,7 @@ describe('touch targets of the shared controls', () => {
       </RadioGroup>
     )
     expect(screen.getByRole('radio', { name: 'A' })).toHaveClass(
+      'relative',
       'pointer-coarse:after:absolute',
       'pointer-coarse:after:-inset-x-[15px]',
       'pointer-coarse:after:-top-2',
