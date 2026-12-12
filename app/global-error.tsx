@@ -17,14 +17,14 @@ import './globals.css'
 // viewport, and document title, since `app/layout.tsx`'s metadata no longer
 // applies here (without the viewport tag the page renders zoomed-out on mobile).
 // Importing `globals.css` keeps the design-system tokens, fonts, and backdrop.
-// `reset` re-renders the root, so Try again recovers from a passing failure;
+// `retry` fetches and re-renders the root, so Try again recovers from a passing failure;
 // Back to home is the way out when it keeps failing.
 export default function GlobalError({
   error,
-  reset
+  retry
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   useEffect(() => {
     handleBoundaryError(error, 'global-error')
@@ -47,7 +47,7 @@ export default function GlobalError({
             meta={errorBoundaryMeta('unexpected error', error)}
             actions={
               <>
-                <Button type="button" onClick={() => reset()}>
+                <Button type="button" onClick={() => retry()}>
                   Try again
                 </Button>
                 <BackToHomeButton variant="outline" />

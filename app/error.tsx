@@ -15,14 +15,14 @@ import { Button } from '@/lib/components/ui/button'
 // attaches a `digest` to the error we surface it on the technical-detail line so
 // it can be matched against server logs (and the raw message in development).
 //
-// `reset` re-renders the segment, so Try again recovers from a passing failure
+// `retry` fetches and re-renders the segment, so Try again recovers from a passing failure
 // without a reload; Back to home is the way out when it keeps failing.
 export default function Error({
   error,
-  reset
+  retry
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   useEffect(() => {
     handleBoundaryError(error, 'error')
@@ -37,7 +37,7 @@ export default function Error({
         meta={errorBoundaryMeta('500', error)}
         actions={
           <>
-            <Button type="button" onClick={() => reset()}>
+            <Button type="button" onClick={() => retry()}>
               Try again
             </Button>
             <BackToHomeButton variant="outline" />

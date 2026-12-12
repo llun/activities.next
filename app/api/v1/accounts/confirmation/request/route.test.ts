@@ -1,10 +1,13 @@
 import { NextRequest } from 'next/server'
+import { onTestFinished } from 'vitest'
 
 import { getConfig } from '@/lib/config'
+import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
 import { createInMemoryRateLimitDatabase } from '@/lib/database/testing/inMemoryRateLimit'
 import { sendConfirmationEmail } from '@/lib/services/accounts/sendConfirmationEmail'
 import {
   EMAIL_CONFIRMATION_ACCOUNT_LIMIT,
+  EMAIL_CONFIRMATION_IP_LIMIT,
   resetRouteRateLimitsForTests
 } from '@/lib/services/auth/routeRateLimits'
 
@@ -124,6 +127,42 @@ describe('POST /api/v1/accounts/confirmation/request', () => {
 
     await expectSameAnswer(await POST(request({ email: 'ana@example.com' })))
     expect(sendConfirmationEmail).not.toHaveBeenCalled()
+  })
+
+  it('answers 429 past the per-IP limit, before reading the address', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    onTestFinished(() => {
+      delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+      resetTrustProxyIpHeadersConfigCacheForTests()
+    })
+    mockDb.getAccountFromEmail.mockResolvedValue(null)
+    const call = (ip: string) =>
+      POST(
+        new NextRequest(
+          'http://llun.test/api/v1/accounts/confirmation/request',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-forwarded-for': ip
+            },
+            body: JSON.stringify({ email: 'ana@example.com' })
+          }
+        )
+      )
+
+    for (let i = 0; i < EMAIL_CONFIRMATION_IP_LIMIT; i++) {
+      expect((await call('198.51.100.40')).status).toBe(200)
+    }
+    const lookups = mockDb.getAccountFromEmail.mock.calls.length
+
+    const limited = await call('198.51.100.40')
+    expect(limited.status).toBe(429)
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0)
+    expect(mockDb.getAccountFromEmail).toHaveBeenCalledTimes(lookups)
+
+    expect((await call('198.51.100.41')).status).toBe(200)
   })
 
   it('stops sending once the account is over its limit, without saying so', async () => {

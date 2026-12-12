@@ -73,6 +73,13 @@ export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
           Confirm that this email address is yours to finish setting up your
           account.
         </p>
+        {/* The button posts a Server Action, which needs the page's script;
+            without it the proxy refuses a bare page POST. */}
+        <noscript>
+          <p className="text-muted-foreground mt-2 text-sm">
+            Turn on JavaScript in your browser to confirm your account.
+          </p>
+        </noscript>
       </AuthCardBody>
       <AuthCardActions>
         <Button type="submit" className="w-full" disabled={isPending}>

@@ -139,15 +139,9 @@ describe('accountSettings client module', () => {
       return data
     }
 
-    it('posts the form as the browser would and follows the redirect', async () => {
-      fetchMock.mockImplementationOnce(
-        async () =>
-          ({
-            ok: true,
-            status: 200,
-            redirected: true,
-            url: 'https://run.example/auth/signup/check-email'
-          }) as Response
+    it('posts the form as the browser would and reads the next page', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ next: '/auth/signup/check-email' })
       )
 
       await expect(signUp(form())).resolves.toEqual({
@@ -158,9 +152,17 @@ describe('accountSettings client module', () => {
       expect(url).toBe('/api/v1/accounts')
       expect(init).toMatchObject({
         method: 'POST',
-        headers: { Accept: 'text/html' }
+        headers: { Accept: 'text/html', 'X-Sign-Up-Form': '1' }
       })
       expect((init?.body as FormData).get('username')).toBe('ana')
+    })
+
+    it('goes only to a page of this site', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ next: '//evil.example/' }))
+      await expect(signUp(form())).resolves.toEqual({
+        type: 'created',
+        next: '/auth/signin'
+      })
     })
 
     it('turns field refusals into one readable line each', async () => {

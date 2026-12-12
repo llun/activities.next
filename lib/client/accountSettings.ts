@@ -223,21 +223,27 @@ const signUpFieldMessage = (
 
 /**
  * Creates an account from the sign-up form, as the form itself would post it,
- * so the server answers as it does to the browser: a 303 to the next page on
- * success (followed here; `response.url` is where it landed), or a 422 with
- * Mastodon's `details` per field. Anything else throws.
+ * so the server answers as it does to the browser, except that success names
+ * the next page (`{ next }`) instead of redirecting to it. A refusal is a 422
+ * with Mastodon's `details` per field. Anything else throws.
  */
 export const signUp = async (form: FormData): Promise<SignUpResult> => {
   const response = await fetch('/api/v1/accounts', {
     method: 'POST',
-    // The web form's answer (a redirect) rather than the API's, which needs
-    // an app token.
-    headers: { Accept: 'text/html' },
+    // The web form's answer rather than the API's, which needs an app token;
+    // the second header asks for the next page by name, not a redirect.
+    headers: { Accept: 'text/html', 'X-Sign-Up-Form': '1' },
     body: form
   })
-  if (response.ok && response.redirected) {
-    const landed = new URL(response.url)
-    return { type: 'created', next: `${landed.pathname}${landed.search}` }
+  if (response.ok) {
+    const data = await response.json().catch(() => undefined)
+    const next = data && typeof data.next === 'string' ? data.next : ''
+    // Only a page of this site.
+    return {
+      type: 'created',
+      next:
+        next.startsWith('/') && !next.startsWith('//') ? next : '/auth/signin'
+    }
   }
   if (response.status === 422) {
     const data = await response.json().catch(() => undefined)

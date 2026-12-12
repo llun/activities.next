@@ -467,6 +467,28 @@ describe('POST /api/v1/accounts (web form / non-bearer)', () => {
     )
   })
 
+  it("names the next page to the sign-up page's script instead of redirecting", async () => {
+    vi.mocked(registerAccount).mockResolvedValueOnce({
+      type: 'success',
+      accountId: 'new-account-id',
+      username: 'alice',
+      actorId: 'https://llun.test/users/alice'
+    })
+    const req = new NextRequest('http://localhost/api/v1/accounts', {
+      method: 'POST',
+      body: 'username=alice&email=alice@example.com&password=password123',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html',
+        'X-Sign-Up-Form': '1'
+      }
+    })
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('location')).toBeNull()
+    expect(await res.json()).toEqual({ next: '/auth/signin?signedUp=1' })
+  })
+
   const AGREEMENT_REQUIRED = {
     error: 'Validation failed: Agreement must be accepted',
     details: {

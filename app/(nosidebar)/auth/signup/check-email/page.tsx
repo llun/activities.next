@@ -34,8 +34,8 @@ const Page: FC = async () => {
     >
       <AuthCardBody>
         <p className="text-sm">
-          We sent you an email with a link to confirm your account. Open it,
-          then sign in.
+          We sent you an email with a link to confirm your account. Open it and
+          press Confirm account, then sign in.
         </p>
         <p className="text-muted-foreground text-sm">
           It can take a few minutes. Check your spam folder if it doesn&apos;t
