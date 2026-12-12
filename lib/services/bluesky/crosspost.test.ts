@@ -58,8 +58,8 @@ vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
 
 const queue = { publish: vi.fn(), runsInline: false }
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn(() => queue) }))
-// A merged profile's hosted account counts as public here; its rules are
-// tested in hostedPublic and fediverseMentions.
+// A merged profile's hosted account counts as public here; the hidden case is
+// in fediverseMentions.test.ts.
 vi.mock('@/lib/services/bluesky/hostedPublic', () => ({
   isHostedBlueskyActorPublic: vi.fn(async () => true)
 }))
