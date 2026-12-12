@@ -50,6 +50,19 @@ const MediaAlbumsControl = dynamic(
 const TABBABLE_SELECTOR =
   'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]), video[controls], audio[controls]'
 
+const viewerTabbables = (root: HTMLElement | null): HTMLElement[] =>
+  root
+    ? Array.from(root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
+        (element) =>
+          !element.hasAttribute('data-focus-guard') &&
+          !element.matches(':disabled') &&
+          !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+          // Skips hidden controls (the Details button turns invisible);
+          // where the check is missing (older browsers, tests) all count.
+          (element.checkVisibility?.({ visibilityProperty: true }) ?? true)
+      )
+    : []
+
 const MIN_SWIPE_DISTANCE = 50 // Minimum distance in pixels for a swipe to be recognized
 const INTERACTIVE_SWIPE_IGNORE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], video, audio, .select-text'
@@ -255,6 +268,38 @@ export const MediasModal: FC<Props> = ({
     }
   }, [isOpen])
 
+  // Tab stays inside the viewer: focus guards at its two ends send focus round
+  // to the other end, and focus that lands outside it anyway (Tab pressed while
+  // nothing was focused, so the browser starts from the page) is brought back.
+  // A guard, unlike a keydown check on the last control, lets Tab walk through
+  // a video's own controls before it wraps. A menu or dialog the viewer opens
+  // over itself (the albums menu, New album) is portalled outside and keeps
+  // its focus.
+  const focusEdge = useCallback((edge: 'first' | 'last') => {
+    const tabbable = viewerTabbables(rootRef.current)
+    const target = edge === 'first' ? tabbable[0] : tabbable.at(-1)
+    target?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target
+      const root = rootRef.current
+      if (!root || !(target instanceof Element) || root.contains(target)) {
+        return
+      }
+      if (
+        target.closest(`${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"]`)
+      ) {
+        return
+      }
+      focusEdge('first')
+    }
+    document.addEventListener('focusin', handleFocusIn)
+    return () => document.removeEventListener('focusin', handleFocusIn)
+  }, [isOpen, focusEdge])
+
   useEffect(() => {
     setCurrentIndex(initialSelection)
     setDragOffsetX(0)
@@ -453,45 +498,6 @@ export const MediasModal: FC<Props> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
-      onKeyDown={(event) => {
-        // Tab and Shift+Tab cycle inside the viewer instead of leaving it for
-        // the page behind. A menu or dialog opened over it keeps its own Tab.
-        if (event.key !== 'Tab' || event.defaultPrevented) return
-        const root = rootRef.current
-        if (!root) return
-        if (
-          event.target instanceof Element &&
-          event.target.closest(
-            `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"]`
-          )
-        ) {
-          return
-        }
-        const tabbable = Array.from(
-          root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)
-        ).filter(
-          (element) =>
-            !element.matches(':disabled') &&
-            !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
-            // Skips hidden controls (the Details button turns invisible);
-            // where the check is missing (older browsers, tests) all count.
-            (element.checkVisibility?.({ visibilityProperty: true }) ?? true)
-        )
-        if (tabbable.length === 0) return
-        const first = tabbable[0]
-        const last = tabbable[tabbable.length - 1]
-        const active = document.activeElement
-        if (event.shiftKey && (active === first || !root.contains(active))) {
-          event.preventDefault()
-          last.focus()
-        } else if (
-          !event.shiftKey &&
-          (active === last || !root.contains(active))
-        ) {
-          event.preventDefault()
-          first.focus()
-        }
-      }}
       className="fixed inset-0 z-50 flex flex-col bg-black safe-area-p"
       onPointerDownCapture={() => {
         // A press that starts while the albums menu is open never closes the
@@ -514,6 +520,12 @@ export const MediasModal: FC<Props> = ({
         handleClose()
       }}
     >
+      <span
+        data-focus-guard=""
+        tabIndex={0}
+        className="sr-only"
+        onFocus={() => focusEdge('last')}
+      />
       {/* Header */}
       <div
         className="flex items-center justify-between p-4"
@@ -788,6 +800,12 @@ export const MediasModal: FC<Props> = ({
           ))}
         </div>
       )}
+      <span
+        data-focus-guard=""
+        tabIndex={0}
+        className="sr-only"
+        onFocus={() => focusEdge('first')}
+      />
     </div>,
     document.body
   )

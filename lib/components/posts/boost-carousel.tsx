@@ -6,6 +6,7 @@ import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import type { Actor, Status } from '@/lib/types/database'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import { cn } from '@/lib/utils'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 
 import { Post } from './post'
 
@@ -38,13 +39,7 @@ export function BoostCarousel({
   if (!statuses || statuses.length === 0) return null
 
   const handleScroll = (offset: number) => {
-    const reduceMotion = window.matchMedia?.(
-      '(prefers-reduced-motion: reduce)'
-    ).matches
-    scrollRef.current?.scrollBy({
-      left: offset,
-      behavior: reduceMotion ? 'auto' : 'smooth'
-    })
+    scrollRef.current?.scrollBy({ left: offset, behavior: scrollBehavior() })
   }
 
   return (

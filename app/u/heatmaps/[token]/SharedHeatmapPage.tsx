@@ -4,6 +4,7 @@ import { FC } from 'react'
 
 import { PublicRouteHeatmapMap } from '@/lib/components/fitness/PublicRouteHeatmapMap'
 import { Logo } from '@/lib/components/layout/logo'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
@@ -84,7 +85,10 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[840px] px-4 py-6 sm:px-6 sm:py-8">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="mx-auto max-w-[840px] px-4 py-6 outline-none sm:px-6 sm:py-8"
+      >
         {/* public, read-only context pill */}
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-sm border bg-background/70 px-2.5 py-1 text-xs font-medium text-muted-foreground">
           <Eye className="size-3" /> Public heatmap · anyone with the link can

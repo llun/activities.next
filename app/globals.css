@@ -500,10 +500,13 @@ html:has([data-gallery-wide]) {
   }
 
   /* Forced colors (Windows High Contrast) paints no box shadows, so the kit's
-     shadow focus rings vanish there: every keyboard-focused element gets a
-     solid system-colour outline instead, whatever its own outline says. */
+     shadow focus rings vanish there: every keyboard-focused control gets a
+     solid system-colour outline instead, whatever its own outline says. An
+     element focused only to hand over the reading position (tabindex -1: the
+     main after Skip to content, a section heading after Retry) stays
+     unringed, as it does outside forced colors. */
   @media (forced-colors: active) {
-    :focus-visible {
+    :focus-visible:not([tabindex='-1']) {
       outline: 2px solid CanvasText !important;
       outline-offset: 2px !important;
     }

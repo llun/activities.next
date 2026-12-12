@@ -569,6 +569,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                     host={host}
                     currentTime={currentTime}
                     targetLabel={`part ${label}`}
+                    size="compact"
                   />
                 ) : null}
                 {showsActionRow && currentActor ? (
@@ -588,7 +589,7 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
                     status={actualStatus}
                     isOwner={isOwnPost}
                     canEdit={isOwnPost}
-                    triggerClassName="size-6"
+                    triggerClassName="size-6 pointer-coarse:-my-2.5"
                     targetLabel={`part ${label}`}
                     onReply={handleReply}
                     onEdit={handleEdit}

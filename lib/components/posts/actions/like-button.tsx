@@ -6,6 +6,7 @@ import { ApiRequestError } from '@/lib/client/http'
 import {
   ACTION_BUTTON_CLASS,
   ActionButtonError,
+  COMPACT_ACTION_BUTTON_CLASS,
   OFFLINE_MESSAGE,
   OfflineTooltip,
   useDismissingError,
@@ -23,7 +24,7 @@ interface LikeButtonProps {
   onLikeChanged?: (status: StatusNote | StatusPoll, isLiked: boolean) => void
   /** Which edge the failure message hangs from; `end` for a button at the right edge of its row. */
   errorAlign?: 'start' | 'end'
-  /** `compact` keeps the button 24px tall with or without a count, for rows built around 24px. */
+  /** `compact` keeps the button 24px tall with or without a count, for rows built around 24px (its touch target still reaches 44px; see `COMPACT_ACTION_BUTTON_CLASS`). */
   size?: 'default' | 'compact'
 }
 
@@ -73,7 +74,7 @@ export const LikeButton: FC<LikeButtonProps> = ({
           aria-disabled={offline || undefined}
           className={cn(
             ACTION_BUTTON_CLASS,
-            size === 'compact' && 'min-h-6 py-0.5',
+            size === 'compact' && COMPACT_ACTION_BUTTON_CLASS,
             isActorLiked ? 'text-like-text' : 'hover:text-like-icon'
           )}
           onClick={async (e) => {

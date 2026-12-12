@@ -55,6 +55,7 @@ import type { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 
 export interface StatusThreadProps {
   host: string
@@ -486,7 +487,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
         `[data-node-id="${newReply.id}"], [data-testid="status-${newReply.id}"]`
       )
       if (typeof el?.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        el.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' })
       }
     }, 50)
 

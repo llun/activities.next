@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 
 import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
 import { ErrorPage, errorBoundaryMeta } from '@/lib/components/error-page'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 
 // Route-segment error boundary. Renders the design-system 500 page; when Next
 // attaches a `digest` to the error we surface it on the technical-detail line so
@@ -25,7 +26,7 @@ export default function Error({
   // Wrap in <main> for the page landmark: this root boundary renders inside the
   // root layout (which has no <main>), so there is no nesting risk.
   return (
-    <main>
+    <main id={MAIN_CONTENT_ID} className="outline-none">
       <ErrorPage code="500" meta={errorBoundaryMeta('500', error)} />
     </main>
   )

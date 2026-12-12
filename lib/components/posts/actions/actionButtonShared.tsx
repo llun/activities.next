@@ -17,6 +17,13 @@ export const ACTION_BUTTON_CLASS = cn(
   FOCUS_RING_CLASS
 )
 
+// For a row built around 24px (a combined thread's part header): the button
+// draws 24px tall, and on a touch screen keeps its 44px target by reaching
+// 10px past the row above and below instead of growing it, so the row and the
+// thread rail's dot beside it stay where they are.
+export const COMPACT_ACTION_BUTTON_CLASS =
+  'min-h-6 py-0.5 pointer-coarse:-my-2.5'
+
 export const OFFLINE_MESSAGE = "You're offline"
 
 /** True only when the browser is offline; "can't reach" keeps each action's own error path. */

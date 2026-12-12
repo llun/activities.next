@@ -181,4 +181,50 @@ describe('Button', () => {
       )
     }
   )
+
+  describe('touch screens', () => {
+    it('gives the small sizes a 40px minimum, not a fixed height', () => {
+      render(<Button size="sm">Small</Button>)
+      const button = screen.getByRole('button', { name: 'Small' })
+      expect(button).toHaveClass('h-8', 'pointer-coarse:min-h-10')
+      expect(button.className).not.toContain('pointer-coarse:h-')
+    })
+
+    it.each(['icon', 'icon-sm'] as const)(
+      'gives the %s size a 40px minimum square',
+      (size) => {
+        render(
+          <Button size={size} aria-label="Icon">
+            x
+          </Button>
+        )
+        expect(screen.getByRole('button', { name: 'Icon' })).toHaveClass(
+          'pointer-coarse:min-h-10',
+          'pointer-coarse:min-w-10'
+        )
+      }
+    )
+
+    it('keeps a caller size that is bigger than the minimum', () => {
+      render(
+        <Button size="icon" className="size-11" aria-label="Step">
+          x
+        </Button>
+      )
+      const button = screen.getByRole('button', { name: 'Step' })
+      expect(button).toHaveClass('size-11')
+      expect(button.className).not.toContain('pointer-coarse:size-')
+    })
+
+    it('leaves the inline link variant at its line height', () => {
+      render(
+        <Button variant="link" size="sm">
+          Copy
+        </Button>
+      )
+      expect(
+        screen.getByRole('button', { name: 'Copy' }).className
+      ).not.toContain('pointer-coarse:min-h')
+    })
+  })
 })

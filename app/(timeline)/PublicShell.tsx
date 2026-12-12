@@ -1,7 +1,7 @@
 import { FC, ReactNode } from 'react'
 
 import { Modal } from '@/app/Modal'
-import { MAIN_CONTENT_ID } from '@/lib/components/layout/skip-link'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { cn } from '@/lib/utils'
 
 import { PendingProfileOverlay } from './PendingProfileNavigation'
@@ -38,7 +38,6 @@ export const PublicShell: FC<PublicShellProps> = ({
     <PublicTopBar />
     <main
       id={MAIN_CONTENT_ID}
-      tabIndex={-1}
       className="flex flex-1 flex-col overflow-x-clip outline-none"
     >
       {/* Below `md` the reading column widens to the viewport: feed frames

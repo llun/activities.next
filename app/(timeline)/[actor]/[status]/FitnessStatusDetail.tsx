@@ -48,6 +48,7 @@ import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { getFitnessPaceOrSpeed } from '@/lib/utils/fitness'
 import { type PublicMapProvider } from '@/lib/utils/mapProvider'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 
 import {
   ANALYSIS_LAP_BOX_WIDTH_CLASS,
@@ -571,7 +572,7 @@ export const FitnessStatusDetail: FC<Props> = ({
     toggleSplit(key)
     if (isSelecting) {
       chartRef.current?.scrollIntoView?.({
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
         block: 'center'
       })
     }
