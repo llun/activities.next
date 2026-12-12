@@ -847,17 +847,29 @@ describe('proxy', () => {
     expect(rootAuthResponse?.status).toBe(404)
   })
 
-  it('allows valid auth pages to pass through', async () => {
-    for (const validPage of [
-      '/auth/signin',
-      '/auth/signup',
-      '/auth/error',
-      '/auth/confirmation',
-      '/auth/forgot-password',
-      '/auth/reset-password',
-      '/auth/select-actor',
-      '/auth/two-factor'
-    ]) {
+  it('allows every auth page to pass through', async () => {
+    // Read the pages from the app tree, so a new auth page that the proxy's
+    // list misses fails here instead of answering 404 in the browser.
+    const authDir = path.join(
+      import.meta.dirname,
+      '..',
+      'app',
+      '(nosidebar)',
+      'auth'
+    )
+    const authPages = fs
+      .readdirSync(authDir, { recursive: true, encoding: 'utf8' })
+      .filter((file) => path.basename(file) === 'page.tsx')
+      .map((file) => `/auth/${path.dirname(file).split(path.sep).join('/')}`)
+    expect(authPages).toEqual(
+      expect.arrayContaining([
+        '/auth/signin',
+        '/auth/signup/check-email',
+        '/auth/confirmation/new'
+      ])
+    )
+
+    for (const validPage of authPages) {
       const request = new NextRequest(`https://llun.social${validPage}`, {
         method: 'GET'
       })
