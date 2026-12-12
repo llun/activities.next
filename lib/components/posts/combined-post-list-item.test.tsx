@@ -189,14 +189,20 @@ describe('CombinedPostListItem', () => {
     }
     expect(buttons[2]).toHaveClass('pointer-coarse:size-11')
 
+    // Any z-index or isolation, plain, variant-prefixed, negative or
+    // arbitrary, makes a stacking context.
+    const stacking = /(^|[\s:])(-?z-|isolate(\s|$)|\[(z-index|isolation):)/
     const row = buttons[0].closest('.min-h-6:not(button)') as HTMLElement
     expect(row).not.toBeNull()
-    for (
-      let element: HTMLElement | null = buttons[0].parentElement;
-      element && element !== row.parentElement;
-      element = element.parentElement
-    ) {
-      expect(element.className).not.toMatch(/(^|\s)(z-|isolate)/)
+    for (const button of buttons) {
+      expect(row).toContainElement(button)
+      for (
+        let element: HTMLElement | null = button.parentElement;
+        element && element !== row.parentElement;
+        element = element.parentElement
+      ) {
+        expect(element.className).not.toMatch(stacking)
+      }
     }
   })
 })
