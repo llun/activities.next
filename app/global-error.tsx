@@ -6,9 +6,9 @@ import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
 import {
   BackToHomeButton,
   ErrorPage,
+  TryAgainButton,
   errorBoundaryMeta
 } from '@/lib/components/error-page'
-import { Button } from '@/lib/components/ui/button'
 
 import './globals.css'
 
@@ -47,9 +47,7 @@ export default function GlobalError({
             meta={errorBoundaryMeta('unexpected error', error)}
             actions={
               <>
-                <Button type="button" onClick={() => retry()}>
-                  Try again
-                </Button>
+                <TryAgainButton onRetry={retry} />
                 <BackToHomeButton variant="outline" />
               </>
             }

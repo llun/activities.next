@@ -6,10 +6,10 @@ import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
 import {
   BackToHomeButton,
   ErrorPage,
+  TryAgainButton,
   errorBoundaryMeta
 } from '@/lib/components/error-page'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
-import { Button } from '@/lib/components/ui/button'
 
 // Route-segment error boundary. Renders the design-system 500 page; when Next
 // attaches a `digest` to the error we surface it on the technical-detail line so
@@ -37,9 +37,7 @@ export default function Error({
         meta={errorBoundaryMeta('500', error)}
         actions={
           <>
-            <Button type="button" onClick={() => retry()}>
-              Try again
-            </Button>
+            <TryAgainButton onRetry={retry} />
             <BackToHomeButton variant="outline" />
           </>
         }

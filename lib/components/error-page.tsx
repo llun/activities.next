@@ -11,8 +11,12 @@ import {
 import Link from 'next/link'
 import { FC, ReactNode } from 'react'
 
-import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
+
+import {
+  ERROR_ACTION_PRIMARY_CLASS,
+  ERROR_ACTION_SECONDARY_CLASS
+} from './errorActionClasses'
 
 export type ErrorCode =
   '404' | '403' | '401' | '410' | '429' | '500' | '503' | 'generic'
@@ -234,13 +238,33 @@ export const ErrorPage: FC<ErrorPageProps> = ({
   )
 }
 
+/** Retries the failed segment: the error boundaries' first action. */
+export const TryAgainButton: FC<{ onRetry: () => void }> = ({ onRetry }) => (
+  <button
+    type="button"
+    data-slot="button"
+    className={ERROR_ACTION_PRIMARY_CLASS}
+    onClick={() => onRetry()}
+  >
+    Try again
+  </button>
+)
+
 /** The way out of an error page: the home page, Timeline when signed in. */
 export const BackToHomeButton: FC<{ variant?: 'default' | 'outline' }> = ({
   variant = 'default'
 }) => (
-  <Button asChild variant={variant}>
-    <Link href="/">Back to home</Link>
-  </Button>
+  <Link
+    href="/"
+    data-slot="button"
+    className={
+      variant === 'outline'
+        ? ERROR_ACTION_SECONDARY_CLASS
+        : ERROR_ACTION_PRIMARY_CLASS
+    }
+  >
+    Back to home
+  </Link>
 )
 
 export default ErrorPage
