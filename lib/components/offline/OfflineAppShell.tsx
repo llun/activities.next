@@ -413,20 +413,26 @@ export function OfflineAppShell() {
 
   if (shellState.status === 'empty-cache-offline') {
     return (
-      <div className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6"
+      >
         <div className="w-full max-w-md">
           <EmptyState icon={WifiOff} title="You are offline">
             No cached timeline found for this device. Please connect to the
             internet to load your timeline.
           </EmptyState>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (shellState.status === 'empty-cache-unauthorized') {
     return (
-      <div className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto flex flex-col justify-center items-center p-6"
+      >
         <div className="w-full max-w-md">
           <EmptyState
             icon={UserX}
@@ -441,7 +447,7 @@ export function OfflineAppShell() {
             Please sign in to view your timeline.
           </EmptyState>
         </div>
-      </div>
+      </main>
     )
   }
 

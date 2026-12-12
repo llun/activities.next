@@ -110,7 +110,7 @@ export const GallerySelectionBar: FC<Props> = ({
       aria-label="Selection"
       tabIndex={-1}
       className={cn(
-        'bg-card focus-visible:ring-ring/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 shadow-lg outline-none focus-visible:ring-[3px] sm:px-4',
+        'bg-card focus-visible:ring-ring/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 shadow-lg outline-none focus-visible:ring-[3px] sm:px-4 forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]',
         sticky
           ? 'sticky bottom-3 z-20 max-sm:bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]'
           : 'relative'

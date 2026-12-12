@@ -272,9 +272,10 @@ export const MediasModal: FC<Props> = ({
   // to the other end, and focus that lands outside it anyway (Tab pressed while
   // nothing was focused, so the browser starts from the page) is brought back.
   // A guard, unlike a keydown check on the last control, lets Tab walk through
-  // a video's own controls before it wraps. A menu or dialog the viewer opens
-  // over itself (the albums menu, New album) is portalled outside and keeps
-  // its focus.
+  // a video's own controls before it wraps. A dialog opened over the viewer
+  // (New album, Edit details) and any menu or popover portalled to the body
+  // (the dialog's Sort menu) keep their focus; the albums menu is portalled
+  // into the viewer itself.
   const focusEdge = useCallback((edge: 'first' | 'last') => {
     const tabbable = viewerTabbables(rootRef.current)
     const target = edge === 'first' ? tabbable[0] : tabbable.at(-1)
@@ -290,7 +291,9 @@ export const MediasModal: FC<Props> = ({
         return
       }
       if (
-        target.closest(`${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"]`)
+        target.closest(
+          '[data-slot="dialog-content"], [data-radix-popper-content-wrapper]'
+        )
       ) {
         return
       }

@@ -25,8 +25,9 @@ const RadioGroupItem = React.forwardRef<
   React.ElementRef<typeof RadioGroupPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof RadioGroupPrimitive.Item>
 >(({ className, ...props }, ref) => {
-  // On touch screens the hit area is 44px wide and 38px tall, reaching 8px
-  // above the 16px circle and 14px below it. Radios stacked 28px apart (a
+  // On touch screens the hit area is 44px wide and 36px tall, reaching 7px
+  // above the 16px circle and 13px below it (the insets count from inside
+  // the 1px border). Radios stacked 28px apart (a
   // label row with gap-2) would otherwise let the next radio's area, painted
   // later, cover the bottom of the one above; this way a tap on a circle
   // always picks that circle.
@@ -34,7 +35,7 @@ const RadioGroupItem = React.forwardRef<
     <RadioGroupPrimitive.Item
       ref={ref}
       className={cn(
-        "relative aspect-square h-4 w-4 rounded-full border border-primary text-primary disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-3.5 pointer-coarse:after:-top-2 pointer-coarse:after:-bottom-3.5 pointer-coarse:after:content-['']",
+        "relative aspect-square h-4 w-4 rounded-full border border-primary text-primary disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-[15px] pointer-coarse:after:-top-2 pointer-coarse:after:-bottom-3.5 pointer-coarse:after:content-['']",
         FOCUS_RING_CLASS,
         className
       )}

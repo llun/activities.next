@@ -39,6 +39,25 @@ describe('SkipLink', () => {
     expect(main).not.toHaveAttribute('tabindex')
   })
 
+  it('makes the main unfocusable again when the pointer goes down inside it', () => {
+    render(
+      <>
+        <SkipLink />
+        <main id={MAIN_CONTENT_ID}>
+          <p>Body</p>
+        </main>
+      </>
+    )
+    const main = screen.getByRole('main')
+    fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }))
+    expect(main).toHaveAttribute('tabindex', '-1')
+
+    // A click on plain text does not blur a focused main, so without this the
+    // main would keep the focus and the keyboard would stop scrolling panes.
+    fireEvent.pointerDown(screen.getByText('Body'))
+    expect(main).not.toHaveAttribute('tabindex')
+  })
+
   it('falls back to the fragment when the page has no main', () => {
     render(<SkipLink />)
     expect(

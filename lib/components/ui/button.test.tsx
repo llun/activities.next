@@ -205,6 +205,33 @@ describe('Button', () => {
       }
     )
 
+    it.each([
+      'default',
+      'destructive',
+      'outline',
+      'secondary',
+      'ghost',
+      'pill'
+    ] as const)('gives the %s variant the touch minimums', (variant) => {
+      render(
+        <>
+          <Button variant={variant} size="sm">
+            Small
+          </Button>
+          <Button variant={variant} size="icon" aria-label="Icon">
+            x
+          </Button>
+        </>
+      )
+      expect(screen.getByRole('button', { name: 'Small' })).toHaveClass(
+        'pointer-coarse:min-h-10'
+      )
+      expect(screen.getByRole('button', { name: 'Icon' })).toHaveClass(
+        'pointer-coarse:min-h-10',
+        'pointer-coarse:min-w-10'
+      )
+    })
+
     it('keeps a caller size that is bigger than the minimum', () => {
       render(
         <Button size="icon" className="size-11" aria-label="Step">

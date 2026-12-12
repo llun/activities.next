@@ -553,8 +553,10 @@ const CombinedPartRow: FC<CombinedPartRowProps> = ({
           >
             {/* `relative`: the edit history panel anchors to the
                 nearest positioned ancestor, which for the first
-                post is its action row; here it is this one. */}
-            <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
+                post is its action row; here it is this one. `z-[1]`
+                keeps the compact buttons' touch overhang above the
+                positioned body below, so all 44px of it takes taps. */}
+            <div className="relative z-[1] flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
               <CombinedPartLabelLink
                 status={displayStatus}
                 label={label}

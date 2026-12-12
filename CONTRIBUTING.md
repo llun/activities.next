@@ -288,6 +288,7 @@ activities.next/
 ├── app/                       # Next.js App Router
 │   ├── (timeline)/            # Timeline routes (with sidebar)
 │   ├── (nosidebar)/           # Auth routes (no sidebar)
+│   ├── (offline)/             # /app launch shell (draws its own main)
 │   ├── embed/                 # Public embed widgets (heatmaps)
 │   ├── health/                # Health liveness probe
 │   ├── api/                   # API routes

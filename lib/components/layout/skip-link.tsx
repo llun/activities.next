@@ -7,19 +7,23 @@ import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import { cn } from '@/lib/utils'
 
 /**
- * Moves focus to the page's `<main>`. The main is made focusable only while it
- * holds that focus: a permanent `tabIndex={-1}` would let a click on any plain
- * text focus the main, after which the keyboard no longer scrolls a pane inside
- * it (the landing page's columns, a message thread).
+ * Moves focus to the page's `<main>`. The main is made focusable only until
+ * focus leaves it or the pointer goes down inside it: a focusable main keeps
+ * the focus a click on plain text gives it, after which the keyboard no longer
+ * scrolls a pane inside it (the landing page's columns, a message thread).
  */
 export const focusMainContent = (): boolean => {
   const main = document.getElementById(MAIN_CONTENT_ID)
   if (!main) return false
   if (!main.hasAttribute('tabindex')) {
     main.setAttribute('tabindex', '-1')
-    main.addEventListener('blur', () => main.removeAttribute('tabindex'), {
-      once: true
-    })
+    const release = () => {
+      main.removeAttribute('tabindex')
+      main.removeEventListener('blur', release)
+      main.removeEventListener('pointerdown', release, true)
+    }
+    main.addEventListener('blur', release)
+    main.addEventListener('pointerdown', release, true)
   }
   main.focus()
   return true
