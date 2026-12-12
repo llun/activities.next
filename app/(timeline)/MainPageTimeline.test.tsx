@@ -255,7 +255,8 @@ describe('MainPageTimeline', () => {
       notice.compareDocumentPosition(composer) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(notice.nextElementSibling).toBe(composer)
+    // The composer sits in the wrapper New post registers to focus it.
+    expect(notice.nextElementSibling).toBe(composer.parentElement)
     expect(notice.parentElement).toBe(header.parentElement)
   })
 

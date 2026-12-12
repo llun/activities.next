@@ -48,7 +48,7 @@ export const GalleryAddedToast: FC<Props> = ({
   }, [id, paused, durationMs, onDismiss])
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-40 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem+var(--new-post-fab-clearance,0px))] z-40 flex justify-center px-4">
       <div
         data-testid="gallery-added-toast"
         className="bg-popover text-popover-foreground pointer-events-auto flex max-w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm shadow-lg"

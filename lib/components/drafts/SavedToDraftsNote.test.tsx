@@ -61,7 +61,12 @@ describe('SavedToDraftsNote', () => {
     const note = screen.getByRole('status')
     expect(note).toHaveAttribute('aria-live', 'polite')
     expect(note).toHaveTextContent('Saved to Drafts')
-    expect(note).toHaveClass('fixed', 'right-5', 'bottom-5')
+    // 20px up, plus the phone's floating New post button when it shows.
+    expect(note).toHaveClass(
+      'fixed',
+      'right-5',
+      'bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))]'
+    )
   })
 
   it("titles a queued post 'Will send when you're back online' and Discard still deletes it", async () => {

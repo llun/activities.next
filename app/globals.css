@@ -533,6 +533,18 @@ html:has([data-gallery-wide]) {
       scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 4.75rem);
     }
 
+    /* The floating New post button (56px at a 16px inset, see
+       NewPostFloatingButton): toasts in the bottom corner add this to their
+       bottom offset so they sit above it, and the end of the page clears it. */
+    html:has([data-new-post-fab]) {
+      --new-post-fab-clearance: 4.5rem;
+      scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+    }
+
+    html:has([data-new-post-fab]) [data-app-shell] {
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+    }
+
     /* Where the app backdrop starts (see below): signed in, the 56px compact
        bar under the top safe area, and the strip when it is showing. */
     html:has([data-mobile-compact-header]) {
