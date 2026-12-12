@@ -190,10 +190,11 @@ describe('CombinedPostListItem', () => {
     }
     expect(buttons[2]).toHaveClass('pointer-coarse:size-11')
 
-    // Anything that makes a stacking context (a z-index or isolation, plain,
-    // variant-prefixed, negative, important or arbitrary; opacity, a
+    // The usual ways a class makes a stacking context (a z-index or isolation,
+    // plain, variant-prefixed, negative, important or arbitrary; opacity, a
     // transform, will-change, containment, sticky or fixed) on the way from a
-    // button up to its part would trap the panel.
+    // button up to its part would trap the panel. Filters, blends, masks and
+    // inline styles are not checked.
     const stacking =
       /(^|[\s:])!?(-?z-|isolate(\s|$)|\[(z-index|isolation):|opacity-(?!100\b)|-?(translate|scale|rotate|skew)-|transform(\s|$)|will-change-|contain-|sticky(\s|$)|fixed(\s|$))/
     const part = buttons[0].closest('[data-open-row]') as HTMLElement
