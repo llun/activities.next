@@ -7,7 +7,10 @@ import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import Page from './page'
-import { REFRESHED_SIGN_IN_LINK_MESSAGE } from './signInErrorMessage'
+import {
+  REFRESHED_SIGN_IN_LINK_MESSAGE,
+  SIGNED_UP_MESSAGE
+} from './signInErrorMessage'
 
 // The page reads the sign-ups of the domain it is visited on, which needs a
 // request; these tests render the page directly, so answer for the primary.
@@ -327,6 +330,22 @@ describe('/auth/signin already-authenticated resume', () => {
       REFRESHED_SIGN_IN_LINK_MESSAGE
     )
   })
+
+  it('welcomes a new account when signedUp is set', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+
+    const element = (await Page({
+      searchParams: Promise.resolve({ signedUp: '1' })
+    })) as {
+      props: { children: { props: { notice: ReactElement } } }
+    }
+
+    const notice = element.props.children.props.notice
+    expect(notice.props).toMatchObject({
+      tone: 'success',
+      title: SIGNED_UP_MESSAGE
+    })
+  })
 })
 
 describe('/auth/signin heading', () => {
@@ -343,7 +362,7 @@ describe('/auth/signin heading', () => {
 
   const render = async () =>
     (await Page({ searchParams: Promise.resolve({}) })) as {
-      props: { title: string; children: { props: { providerName: string } } }
+      props: { title: string }
     }
 
   // The visited domain's name (Admin › Served domains, else Admin › Server settings), not
@@ -375,6 +394,5 @@ describe('/auth/signin heading', () => {
     const element = await render()
 
     expect(element.props.title).toBe(`Sign in to ${expected}`)
-    expect(element.props.children.props.providerName).toBe(expected)
   })
 })

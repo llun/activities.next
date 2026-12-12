@@ -150,9 +150,23 @@ export const checkEmailConfirmationRateLimit = async (
   )
 }
 
-// The per-IP half alone, for the code-based email-change confirmation: it has
-// no account to key on (the link may be opened signed out), so the code is the
-// credential and the address is the only bucket.
+// The per-account half alone, for the signed-out resend by address: the
+// same bucket as the bearer resend, so the two paths share one budget of
+// emails to an address.
+export const checkEmailConfirmationAccountRateLimit = (accountId: string) =>
+  consumeValue(
+    'email-confirmation-account',
+    accountId,
+    EMAIL_CONFIRMATION_ACCOUNT_LIMIT,
+    THIRTY_MINUTES_MS
+  )
+
+// The per-IP half alone, for callers with no account to key on before the
+// check: the code-based email-change confirmation (the link may be opened
+// signed out, so the code is the credential) and the signed-out resend by
+// address (checked before the lookup). They share the `email-confirmation-ip`
+// bucket with the bearer resend. Only enforced when a trusted proxy supplies
+// the client IP (`ACTIVITIES_TRUST_PROXY_IP_HEADERS`).
 export const checkEmailConfirmationIpRateLimit = async (req: NextRequest) =>
   consumeByIp(
     'email-confirmation-ip',

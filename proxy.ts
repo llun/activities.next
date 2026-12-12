@@ -262,11 +262,15 @@ const withSecurityHeaders = (
   return response
 }
 
+// Every page under app/(nosidebar)/auth; test/proxy.test.ts fails when a page
+// there is missing from this list.
 const VALID_AUTH_PAGES = new Set([
   '/auth/signin',
   '/auth/signup',
+  '/auth/signup/check-email',
   '/auth/error',
   '/auth/confirmation',
+  '/auth/confirmation/new',
   '/auth/forgot-password',
   '/auth/reset-password',
   '/auth/select-actor',

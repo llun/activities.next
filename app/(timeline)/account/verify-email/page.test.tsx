@@ -125,4 +125,29 @@ describe('/account/verify-email', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeVisible()
   })
+
+  it('shows the auth card to a signed-out visitor', async () => {
+    const { container } = await renderPage({ code: 'good-code' })
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Verify email' })
+    ).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-slot="auth-card-body"]')
+    ).not.toBeNull()
+    expect(
+      screen.queryByRole('link', { name: 'Back to Email & name' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('gives a signed-in visitor a way back to Email & name', async () => {
+    getActorFromSession.mockResolvedValue(signedIn)
+
+    const { container } = await renderPage({ code: 'good-code' })
+
+    expect(container.querySelector('[data-slot="auth-card-body"]')).toBeNull()
+    expect(
+      screen.getByRole('link', { name: 'Back to Email & name' })
+    ).toHaveAttribute('href', '/account/email')
+  })
 })

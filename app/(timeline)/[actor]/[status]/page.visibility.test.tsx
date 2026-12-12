@@ -47,7 +47,9 @@ vi.mock('next/navigation', async () => ({
     replace: vi.fn(),
     refresh: vi.fn(),
     prefetch: vi.fn()
-  }))
+  })),
+  // SignInLink returns the visitor to the status page after sign-in.
+  usePathname: vi.fn(() => '/@alice@activities.local/1')
 }))
 
 vi.mock('@/lib/config', async () => ({

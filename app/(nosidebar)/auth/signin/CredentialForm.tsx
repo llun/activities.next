@@ -17,15 +17,16 @@ import {
   resolveSignInRestartPath
 } from './resolveSignInRedirect'
 import {
+  EMAIL_NOT_VERIFIED_TITLE,
+  isEmailNotVerifiedError,
   isInvalidSignatureError,
   signInErrorMessage
 } from './signInErrorMessage'
 
 interface Props {
-  providerName: string
   /**
    * Rendered in the card's action band under the submit button: the passkey
-   * button and the "Don't have an account? Sign up" line.
+   * button and the "Don't have an account? Create account" line.
    */
   actions?: ReactNode
   /**
@@ -43,12 +44,9 @@ const requiresTwoFactor = (
   return Reflect.get(data, 'twoFactorRedirect') === true
 }
 
-export const CredentialForm: FC<Props> = ({
-  providerName,
-  actions,
-  notice
-}) => {
+export const CredentialForm: FC<Props> = ({ actions, notice }) => {
   const [error, setError] = useState<string>()
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [fieldError, setFieldError] = useState<{
     field: 'email' | 'password'
     message: string
@@ -65,6 +63,7 @@ export const CredentialForm: FC<Props> = ({
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError(undefined)
+    setUnconfirmed(false)
     setFieldError(undefined)
     setLoading(true)
 
@@ -105,7 +104,11 @@ export const CredentialForm: FC<Props> = ({
             return
           }
         }
-        setError(signInErrorMessage(result.error))
+        if (isEmailNotVerifiedError(result.error)) {
+          setUnconfirmed(true)
+        } else {
+          setError(signInErrorMessage(result.error))
+        }
         setLoading(false)
         return
       }
@@ -139,6 +142,9 @@ export const CredentialForm: FC<Props> = ({
             name="email"
             type="email"
             id="inputEmail"
+            // "username" (not "email") is what password managers pair with
+            // current-password to fill a saved login.
+            autoComplete="username"
             aria-invalid={fieldError?.field === 'email' ? true : undefined}
             aria-describedby={
               fieldError?.field === 'email' ? 'inputEmail-error' : undefined
@@ -165,6 +171,7 @@ export const CredentialForm: FC<Props> = ({
             name="password"
             type="password"
             id="inputPassword"
+            autoComplete="current-password"
             aria-invalid={fieldError?.field === 'password' ? true : undefined}
             aria-describedby={
               fieldError?.field === 'password'
@@ -191,12 +198,27 @@ export const CredentialForm: FC<Props> = ({
           </Link>
         </div>
 
-        {error ? <Alert title={error} /> : notice}
+        {unconfirmed ? (
+          <Alert title={EMAIL_NOT_VERIFIED_TITLE}>
+            Open the link in the confirmation email, or{' '}
+            <Link
+              href="/auth/confirmation/new"
+              className="text-primary-text underline"
+            >
+              send it again
+            </Link>
+            .
+          </Alert>
+        ) : error ? (
+          <Alert title={error} />
+        ) : (
+          notice
+        )}
       </AuthCardBody>
 
       <AuthCardActions>
         <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? 'Signing in…' : `Sign in with ${providerName}`}
+          {loading ? 'Signing in…' : 'Sign in'}
         </Button>
         {actions}
       </AuthCardActions>

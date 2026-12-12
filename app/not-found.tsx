@@ -1,6 +1,6 @@
 import { Metadata } from 'next'
 
-import { ErrorPage } from '@/lib/components/error-page'
+import { BackToHomeButton, ErrorPage } from '@/lib/components/error-page'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 
 export const metadata: Metadata = {
@@ -16,7 +16,7 @@ export default function NotFound() {
   // known gap left for the navigation and shell work.
   return (
     <main id={MAIN_CONTENT_ID} className="outline-none">
-      <ErrorPage code="404" />
+      <ErrorPage code="404" actions={<BackToHomeButton />} />
     </main>
   )
 }

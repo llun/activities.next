@@ -26,7 +26,7 @@
  * it. The standing example makes that concrete: teach this function to strip a
  * trailing dot and `__instance__.` starts folding to `__instance__`, changing
  * which requests are treated as addressing the reserved slot. The second is
- * display only: the sign-up form's `UsernameField` shows the handle a profile
+ * display only: the sign-up form's username row (`SignUpForm`) shows the handle a profile
  * will get with it, so the preview cannot drift from what the mint stores.
  *
  * So the callers are FIVE: three on the mint side — `createAccount` and

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import * as chunkLoadRecovery from '@/lib/client/chunkLoadRecovery'
 import * as clientErrorsModule from '@/lib/client/clientErrors'
@@ -37,9 +37,9 @@ describe('app/global-error.tsx boundary', () => {
   it('renders the generic error page and fires handleBoundaryError with source "global-error"', () => {
     const handleBoundarySpy = vi.spyOn(chunkLoadRecovery, 'handleBoundaryError')
     const error = Object.assign(new Error('Root crashed'), { digest: 'd-root' })
-    const reset = vi.fn()
+    const retry = vi.fn()
 
-    render(<GlobalError error={error} reset={reset} />)
+    render(<GlobalError error={error} retry={retry} />)
 
     expect(handleBoundarySpy).toHaveBeenCalledTimes(1)
     expect(handleBoundarySpy).toHaveBeenCalledWith(error, 'global-error')
@@ -52,11 +52,23 @@ describe('app/global-error.tsx boundary', () => {
       .mockImplementation(() => {})
     const chunkError = new Error('Loading CSS chunk 123 failed')
 
-    render(<GlobalError error={chunkError} reset={vi.fn()} />)
+    render(<GlobalError error={chunkError} retry={vi.fn()} />)
 
     expect(reportSpy).toHaveBeenCalledWith(chunkError, 'chunk-load')
     await waitFor(() => {
       expect(reloadMock).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('offers Try again (which fetches again) and Back to home', () => {
+    const retry = vi.fn()
+    render(<GlobalError error={new Error('boom')} retry={retry} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute(
+      'href',
+      '/'
+    )
   })
 })

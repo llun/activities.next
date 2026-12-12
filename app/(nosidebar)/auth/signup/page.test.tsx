@@ -34,7 +34,8 @@ vi.mock('@/lib/services/domains/domainIdentity', () => ({
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`)
-  }
+  },
+  useRouter: () => ({ push: vi.fn() })
 }))
 
 const policy = { markdown: 'x', updatedAt: null, source: 'server' } as const

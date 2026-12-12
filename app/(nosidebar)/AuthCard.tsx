@@ -1,7 +1,9 @@
 import Image from 'next/image'
+import Link from 'next/link'
 import { FC, ReactNode } from 'react'
 
 import { Frame } from '@/lib/components/surface/Frame'
+import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -87,7 +89,7 @@ export const AuthCardBody: FC<{ children: ReactNode }> = ({ children }) => (
 /**
  * The action band at the bottom of an auth card, set off by the card's one top
  * border: the full-width submit button, any secondary action (the passkey
- * button) and the "Don't have an account? Sign up" style line (an
+ * button) and the "Don't have an account? Create account" style line (an
  * `AuthCardFooter`). The band keeps the normal text colour and alignment so an
  * `Alert` in it reads like everywhere else; only `AuthCardFooter` is centred and
  * muted. It hides itself while it has no content (the passkey button renders
@@ -117,4 +119,14 @@ export const AuthCardActions: FC<{
 /** The centred, muted line of links in an auth card's action band. */
 export const AuthCardFooter: FC<{ children: ReactNode }> = ({ children }) => (
   <p className="text-center text-sm text-muted-foreground">{children}</p>
+)
+
+/**
+ * The one way back to the sign-in page from an auth card: a full-width outline
+ * button in the card's action band, the same on every page that offers it.
+ */
+export const BackToSignInButton: FC = () => (
+  <Button asChild variant="outline" className="w-full">
+    <Link href="/auth/signin">Back to sign in</Link>
+  </Button>
 )

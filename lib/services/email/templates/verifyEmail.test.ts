@@ -10,9 +10,9 @@ describe('buildVerifyEmail', () => {
   it('renders the subject, headline and account footer', () => {
     const { subject, html, text } = build()
     // The subject is the one the confirmations endpoint already used.
-    expect(subject).toBe('Email verification')
-    expect(html).toContain('Verify your email')
-    expect(text).toContain('Verify your email')
+    expect(subject).toBe('Confirm your account')
+    expect(html).toContain('Confirm your account')
+    expect(text).toContain('Confirm your account')
     expect(html).toContain('This email was sent to anna@example.com')
   })
 
@@ -20,8 +20,8 @@ describe('buildVerifyEmail', () => {
     const url = `${BASE_URL}/auth/confirmation?verificationCode=code-123`
     const { html, text } = build()
     expect(html).toContain(`href="${url}"`)
-    expect(html).toContain('>Verify email</a>')
-    expect(text).toContain(`Verify email: ${url}`)
+    expect(html).toContain('>Confirm account</a>')
+    expect(text).toContain(`Confirm account: ${url}`)
   })
 
   it('repeats the url as copyable text for clients that strip links', () => {
@@ -47,7 +47,7 @@ describe('buildVerifyEmail', () => {
       domain: 'actors.example'
     })
     expect(html).toContain(`href="${url}"`)
-    expect(text).toContain(`Verify email: ${url}`)
+    expect(text).toContain(`Confirm account: ${url}`)
     expect(text).toContain('finish creating your account on actors.example.')
     expect(html).not.toContain(`href="${BASE_URL}/auth/confirmation`)
   })

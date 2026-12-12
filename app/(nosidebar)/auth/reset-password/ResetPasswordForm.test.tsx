@@ -29,13 +29,41 @@ describe('ResetPasswordForm', () => {
     expect(form).toHaveAttribute('method', 'post')
   })
 
-  it('initializes code from initialCode prop', () => {
+  it('keeps a code from the emailed link out of sight and sends it', async () => {
+    mockResetPassword.mockResolvedValueOnce({ success: true, message: 'ok' })
     render(<ResetPasswordForm initialCode="preset-reset-code" />)
 
-    expect(screen.getByLabelText(/reset code/i)).toHaveValue(
-      'preset-reset-code'
-    )
+    expect(screen.queryByLabelText(/reset code/i)).not.toBeInTheDocument()
+    for (const label of [/^new password/i, /confirm new password/i]) {
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: 'new-password-1' }
+      })
+      expect(screen.getByLabelText(label)).toHaveAttribute(
+        'autocomplete',
+        'new-password'
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: /reset password/i }))
+
+    await waitFor(() => {
+      expect(mockResetPassword).toHaveBeenCalledWith({
+        code: 'preset-reset-code',
+        newPassword: 'new-password-1'
+      })
+    })
   })
+
+  it.each([undefined, ' '])(
+    'asks for the code when the link did not carry one (%j)',
+    (initialCode) => {
+      render(<ResetPasswordForm initialCode={initialCode} />)
+
+      expect(screen.getByLabelText(/reset code/i)).toHaveAttribute(
+        'autocomplete',
+        'one-time-code'
+      )
+    }
+  )
 
   it('validates reset code is required', async () => {
     render(<ResetPasswordForm />)
@@ -171,7 +199,6 @@ describe('ResetPasswordForm', () => {
 
     render(<ResetPasswordForm initialCode="valid-code" />)
 
-    const codeInput = screen.getByLabelText(/reset code/i)
     const newPasswordInput = screen.getByLabelText(/^new password/i)
     const confirmPasswordInput = screen.getByLabelText(/confirm new password/i)
 
@@ -199,7 +226,6 @@ describe('ResetPasswordForm', () => {
 
     expect(newPasswordInput).toHaveValue('')
     expect(confirmPasswordInput).toHaveValue('')
-    expect(codeInput).toBeDisabled()
     expect(newPasswordInput).toBeDisabled()
     expect(confirmPasswordInput).toBeDisabled()
 

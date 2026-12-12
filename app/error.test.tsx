@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import * as chunkLoadRecovery from '@/lib/client/chunkLoadRecovery'
 import * as clientErrorsModule from '@/lib/client/clientErrors'
@@ -39,9 +39,9 @@ describe('app/error.tsx boundary', () => {
     const error = Object.assign(new Error('Server crashed'), {
       digest: 'd-123'
     })
-    const reset = vi.fn()
+    const retry = vi.fn()
 
-    render(<ErrorBoundary error={error} reset={reset} />)
+    render(<ErrorBoundary error={error} retry={retry} />)
 
     expect(handleBoundarySpy).toHaveBeenCalledTimes(1)
     expect(handleBoundarySpy).toHaveBeenCalledWith(error, 'error')
@@ -54,11 +54,23 @@ describe('app/error.tsx boundary', () => {
       .mockImplementation(() => {})
     const chunkError = new Error('Loading chunk 404 failed')
 
-    render(<ErrorBoundary error={chunkError} reset={vi.fn()} />)
+    render(<ErrorBoundary error={chunkError} retry={vi.fn()} />)
 
     expect(reportSpy).toHaveBeenCalledWith(chunkError, 'chunk-load')
     await waitFor(() => {
       expect(reloadMock).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('offers Try again (which fetches again) and Back to home', () => {
+    const retry = vi.fn()
+    render(<ErrorBoundary error={new Error('boom')} retry={retry} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute(
+      'href',
+      '/'
+    )
   })
 })

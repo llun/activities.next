@@ -9,7 +9,7 @@ import { ResetPasswordForm } from './ResetPasswordForm'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Reset Password'
+  title: 'Reset password'
 }
 
 interface Props {

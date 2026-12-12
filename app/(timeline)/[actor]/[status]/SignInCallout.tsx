@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -25,7 +26,7 @@ export const SignInCallout: FC<Props> = ({
       </div>
       <div className="flex shrink-0 gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link href="/auth/signin">Sign in</Link>
+          <SignInLink>Sign in</SignInLink>
         </Button>
         {registrationOpen && (
           <Button asChild size="sm">

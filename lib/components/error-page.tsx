@@ -1,34 +1,15 @@
-import {
-  AlertTriangle,
-  Clock,
-  Key,
-  Lock,
-  type LucideIcon,
-  Search,
-  Settings,
-  Trash2
-} from 'lucide-react'
-import { FC } from 'react'
+import { Clock, Key, Lock, Search, Settings, Trash2 } from 'lucide-react'
+import { FC, ReactNode } from 'react'
 
-import { cn } from '@/lib/utils'
+import {
+  ErrorPageCard,
+  type ErrorPageContent,
+  GENERIC_ERROR_CONTENT,
+  SERVER_ERROR_CONTENT
+} from './error-page-card'
 
 export type ErrorCode =
   '404' | '403' | '401' | '410' | '429' | '500' | '503' | 'generic'
-
-interface ErrorPageContent {
-  /** Short label shown in the eyebrow pill above the hero. */
-  reason: string
-  /** Lucide icon paired with the reason in the eyebrow pill. */
-  icon: LucideIcon
-  /** Giant status code rendered as the hero. `null` falls back to a glyph. */
-  num: string | null
-  /** Heading shown below the hero. */
-  title: string
-  /** Supporting copy under the heading. */
-  body: string
-  /** Default monospace technical-detail line. Overridable per render. */
-  meta: string
-}
 
 // Content for every 4xx / 5xx page plus the uncategorised fallback. Only 404,
 // the route-segment error boundary, and the global error boundary are wired to
@@ -75,14 +56,7 @@ const ERROR_PAGES: Record<ErrorCode, ErrorPageContent> = {
     body: "You've hit the rate limit for this instance. Wait a moment, then try again.",
     meta: '429 · rate limited'
   },
-  '500': {
-    reason: 'Server error',
-    icon: AlertTriangle,
-    num: '500',
-    title: 'Something went wrong on our end',
-    body: "The server ran into an unexpected error. It's not you — try again in a moment.",
-    meta: '500 · server error'
-  },
+  '500': SERVER_ERROR_CONTENT,
   '503': {
     reason: 'Unavailable',
     icon: Settings,
@@ -91,115 +65,32 @@ const ERROR_PAGES: Record<ErrorCode, ErrorPageContent> = {
     body: "This instance is temporarily offline for maintenance. It'll be back shortly.",
     meta: '503 · scheduled maintenance'
   },
-  generic: {
-    reason: 'Error',
-    icon: AlertTriangle,
-    num: null,
-    title: "Something isn't working",
-    body: 'An unexpected error occurred. Try again, or head back to your timeline.',
-    meta: 'unexpected error'
-  }
+  generic: GENERIC_ERROR_CONTENT
 }
 
 interface ErrorPageProps {
   /** Which error page to render. Defaults to the 404 page. */
   code?: ErrorCode
-  /**
-   * Overrides the default monospace technical-detail line (e.g. to surface a
-   * request digest from an error boundary). Falls back to the per-code default.
-   */
+  /** Overrides the code's technical-detail line. */
   meta?: string
+  /** The ways on from the page (see `ErrorPageCard`). */
+  actions?: ReactNode
+  /** Fill the viewport and pad the card (the default). */
+  fillViewport?: boolean
 }
 
-/**
- * Builds the monospace technical-detail line for a Next.js error boundary.
- * Prefers the production-safe `digest` (a hash that maps to a server log entry);
- * when there is no digest, surfaces the raw `error.message` only in development
- * so it never leaks internal details — or clutters the polished card — in
- * production. Returns `undefined` to fall back to the per-code default meta.
- */
-export function errorBoundaryMeta(
-  prefix: string,
-  error?: (Error & { digest?: string }) | null
-): string | undefined {
-  // Defensive: a thrown non-Error value (or a missing one) must not crash the
-  // boundary itself, so guard every property access and fall back to the
-  // per-code default meta.
-  if (error?.digest) return `${prefix} · ${error.digest}`
-  if (process.env.NODE_ENV === 'development' && error?.message) {
-    return `${prefix} · ${error.message}`
-  }
-  return undefined
-}
+/** The error card for a status code (`ErrorPageCard` with that code's content). */
+export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', ...props }) => (
+  <ErrorPageCard
+    content={ERROR_PAGES[code] ?? ERROR_PAGES.generic}
+    {...props}
+  />
+)
 
-/**
- * Centered hero error card from the design system's `web-errors` UI kit. The
- * hero is the giant status code in Activity orange (or an alert glyph for the
- * uncategorised fallback), wrapped in a reason pill → title → body → mono
- * technical line. The dual-tint backdrop comes from `body` in `globals.css`, so
- * this component intentionally stays backdrop-free and works in both the server
- * tree (`not-found`) and the client error boundaries (`error`/`global-error`).
- */
-export const ErrorPage: FC<ErrorPageProps> = ({ code = '404', meta }) => {
-  const content = ERROR_PAGES[code] ?? ERROR_PAGES.generic
-  const ReasonIcon = content.icon
-  const technicalDetail = meta ?? content.meta
-
-  return (
-    // min-h-dvh (dynamic viewport height) rather than min-h-screen/100vh so the
-    // card stays centered without the mobile address-bar gap.
-    <div className="flex min-h-dvh flex-col">
-      {/* Neutral wrapper (not <main>): this component renders inside the server
-          tree (not-found) and the client error boundaries. Each entry point,
-          or the layout around it, provides the <main> landmark, so the
-          component must not add a second one. */}
-      <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
-        <div
-          className={cn(
-            'bg-card flex w-full flex-col items-center rounded-xl border px-[22px] py-7 text-center',
-            'sm:max-w-[480px] sm:px-10 sm:py-11'
-          )}
-        >
-          {/* Reason eyebrow pill */}
-          <div className="bg-background text-muted-foreground inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-xs tabular-nums">
-            <ReasonIcon className="size-[13px]" aria-hidden="true" />
-            <span>{content.reason}</span>
-          </div>
-
-          {/* Hero: giant code, or a glyph for the uncategorised fallback */}
-          {content.num ? (
-            <div className="text-primary mt-3.5 text-[76px] font-semibold leading-none tracking-[-0.03em] sm:mt-[18px] sm:text-[112px]">
-              {content.num}
-            </div>
-          ) : (
-            <div className="text-primary mb-1 mt-4 sm:mt-[22px]">
-              <AlertTriangle
-                className="size-16 sm:size-[88px]"
-                aria-hidden="true"
-              />
-            </div>
-          )}
-
-          {/* Title */}
-          <h1 className="mt-3 text-xl font-semibold leading-[1.25] tracking-[-0.01em] text-pretty sm:mt-4 sm:text-2xl">
-            {content.title}
-          </h1>
-
-          {/* Body */}
-          <p className="text-muted-foreground mt-2.5 max-w-[380px] text-sm leading-[1.6] text-pretty sm:text-[15px]">
-            {content.body}
-          </p>
-
-          {/* Technical detail */}
-          <div className="mt-[22px] w-full border-t pt-4 sm:mt-7">
-            <code className="text-muted-foreground block font-mono text-xs leading-4">
-              {technicalDetail}
-            </code>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
+export {
+  BackToHomeButton,
+  TryAgainButton,
+  errorBoundaryMeta
+} from './error-page-card'
 
 export default ErrorPage

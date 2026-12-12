@@ -1,11 +1,10 @@
 import { Metadata } from 'next'
-import Link from 'next/link'
 import { FC } from 'react'
 
 import {
   AuthCard,
   AuthCardBody,
-  AuthCardFooter
+  BackToSignInButton
 } from '@/app/(nosidebar)/AuthCard'
 import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
 import {
@@ -80,16 +79,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       logoSrc={getAuthLogoSrc()}
       title={content.title}
       description={content.body}
-      footer={
-        <AuthCardFooter>
-          <Link
-            href="/auth/signin"
-            className="text-primary-text hover:underline"
-          >
-            Back to sign in
-          </Link>
-        </AuthCardFooter>
-      }
+      footer={<BackToSignInButton />}
     >
       {/* Only an allow-listed code, never merely a token-shaped one: see
           isKnownAuthErrorCode for the phishing case that distinction closes. */}

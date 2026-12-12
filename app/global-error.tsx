@@ -3,7 +3,13 @@
 import { useEffect } from 'react'
 
 import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
-import { ErrorPage, errorBoundaryMeta } from '@/lib/components/error-page'
+import {
+  BackToHomeButton,
+  ErrorPageCard,
+  GENERIC_ERROR_CONTENT,
+  TryAgainButton,
+  errorBoundaryMeta
+} from '@/lib/components/error-page-card'
 
 import './globals.css'
 
@@ -12,14 +18,14 @@ import './globals.css'
 // viewport, and document title, since `app/layout.tsx`'s metadata no longer
 // applies here (without the viewport tag the page renders zoomed-out on mobile).
 // Importing `globals.css` keeps the design-system tokens, fonts, and backdrop.
-// Next also passes `reset` (re-render the root). It is typed here to document
-// the full boundary contract, but intentionally not wired to a retry button to
-// match the design's card-only final state.
+// `retry` fetches and re-renders the root, so Try again recovers from a passing failure;
+// Back to home is the way out when it keeps failing.
 export default function GlobalError({
-  error
+  error,
+  retry
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   useEffect(() => {
     handleBoundaryError(error, 'global-error')
@@ -37,9 +43,15 @@ export default function GlobalError({
         {/* global-error replaces the root layout entirely, so it owns the only
             <main> landmark on the page. */}
         <main>
-          <ErrorPage
-            code="generic"
+          <ErrorPageCard
+            content={GENERIC_ERROR_CONTENT}
             meta={errorBoundaryMeta('unexpected error', error)}
+            actions={
+              <>
+                <TryAgainButton onRetry={retry} />
+                <BackToHomeButton variant="outline" />
+              </>
+            }
           />
         </main>
       </body>

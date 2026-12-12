@@ -281,6 +281,9 @@ export const verifyAccount = async (
     .selectFrom('accounts')
     .select('id')
     .where('verificationCode', '=', verificationCode)
+    // A disabled account stays as it was: confirming it grants nothing, and
+    // a moderator's freeze should not be changed by a link.
+    .where('disabledAt', 'is', null)
     .limit(1)
     .executeTakeFirst()
   if (!account) return null

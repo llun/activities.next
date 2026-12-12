@@ -46,7 +46,7 @@ const renderButton = async (
 }
 
 const passkeyButton = () =>
-  screen.queryByRole('button', { name: /sign in with passkey/i })
+  screen.queryByRole('button', { name: 'Sign in with a passkey' })
 
 const unavailableNotice = () =>
   screen.queryByText(/passkeys aren't available in this browser/i)
@@ -143,6 +143,17 @@ describe('PasskeySigninButton', () => {
       expect(Boolean(unavailableNotice())).toBe(notice)
     }
   )
+
+  it('holds the button space while detecting, hidden from tab order and screen readers', async () => {
+    setPlatformAuthenticator(() => new Promise<boolean>(() => {}))
+    await renderButton({ credentialEnabled: true })
+
+    expect(passkeyButton()).toBeNull()
+    const placeholder = document.querySelector('[data-passkey-placeholder]')
+    expect(placeholder).toHaveClass('invisible')
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true')
+    expect(placeholder).toHaveAttribute('tabindex', '-1')
+  })
 
   it('exposes the notice as a status live region so screen readers announce it when it appears', async () => {
     clearWebAuthn()

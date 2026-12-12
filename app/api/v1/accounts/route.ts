@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
+import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { localizeAccounts } from '@/lib/services/accounts/localizeAccount'
 import { registerAccount } from '@/lib/services/accounts/registerAccount'
@@ -35,6 +36,9 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 import { CreateAccountRequest } from './types'
 
 const MAIN_ERROR_MESSAGE = 'Validation failed'
+// Sent by the sign-up page's script (lib/client/accountSettings.ts signUp).
+const SIGN_UP_FORM_HEADER = 'x-sign-up-form'
+
 // Mastodon's answer when `agreement` was not accepted (User validates
 // `agreement` with `acceptance`), shared by both sign-up paths.
 const AGREEMENT_REQUIRED_ERROR = {
@@ -468,6 +472,24 @@ export const POST = traceApiRoute(
       })
     }
 
-    return Response.redirect(getRedirectUrl(request, '/auth/signin'), 303)
+    // With email delivery the account waits for its confirmation link
+    // (registerAccount just sent it), so the next page says to check email;
+    // without it the account is ready, and sign-in says so.
+    const next = getConfig().email
+      ? '/auth/signup/check-email'
+      : '/auth/signin?signedUp=1'
+    // The sign-up page's script asks for the page by name rather than
+    // following a redirect: the redirect's absolute https URL fails to load
+    // on an http origin (a dev server), which would report a created account
+    // as a failure.
+    if (request.headers.get(SIGN_UP_FORM_HEADER) === '1') {
+      return apiResponse({
+        req: request,
+        allowedMethods: CORS_HEADERS,
+        data: { next },
+        responseStatusCode: 200
+      })
+    }
+    return Response.redirect(getRedirectUrl(request, next), 303)
   }
 )

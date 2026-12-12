@@ -59,7 +59,7 @@ describe('CredentialForm', () => {
     // A method-less <form> defaults to GET, which serializes the email and
     // password into the URL if the form is submitted before hydration or with
     // JS disabled. Forcing POST keeps them in the request body in every case.
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     const form = screen
       .getByRole('button', { name: /sign in/i })
@@ -68,12 +68,18 @@ describe('CredentialForm', () => {
     expect(form).toHaveAttribute('method', 'post')
   })
 
-  it('names the provider on the submit button', () => {
-    render(<CredentialForm providerName="Activities" />)
+  it('labels the submit button "Sign in" and fills from saved logins', () => {
+    render(<CredentialForm />)
 
-    expect(
-      screen.getByRole('button', { name: 'Sign in with Activities' })
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+    expect(screen.getByLabelText('Email')).toHaveAttribute(
+      'autocomplete',
+      'username'
+    )
+    expect(screen.getByLabelText('Password')).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    )
   })
 
   it('signs in with the lower-cased email and goes home', async () => {
@@ -81,7 +87,7 @@ describe('CredentialForm', () => {
       data: {},
       error: null
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     // jsdom already strips surrounding whitespace from type="email" values,
     // so trimming cannot be observed here.
@@ -100,7 +106,7 @@ describe('CredentialForm', () => {
       data: {},
       error: null
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await signIn('me@example.com', 'hunter2')
 
@@ -113,7 +119,7 @@ describe('CredentialForm', () => {
       data: { twoFactorRedirect: true },
       error: null
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await signIn('me@example.com', 'hunter2')
 
@@ -129,7 +135,7 @@ describe('CredentialForm', () => {
   ])(
     'blocks a submit with email %j and password %j',
     async (email, password, message) => {
-      render(<CredentialForm providerName="credentials" />)
+      render(<CredentialForm />)
 
       await signIn(email, password)
 
@@ -145,7 +151,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { message: 'Invalid email or password' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await signIn('me@example.com', 'wrong')
 
@@ -154,12 +160,60 @@ describe('CredentialForm', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled()
   })
 
+  it('offers to send the confirmation again when the email is not confirmed', async () => {
+    vi.mocked(authClient.signIn.email).mockResolvedValue({
+      data: null,
+      error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+    } as never)
+    render(<CredentialForm />)
+
+    await signIn('me@example.com', 'right')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Confirm your email first')
+    expect(screen.getByRole('link', { name: 'send it again' })).toHaveAttribute(
+      'href',
+      '/auth/confirmation/new'
+    )
+    expect(screen.queryByText('Email not verified')).not.toBeInTheDocument()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('drops the confirmation alert when a later try fails for another reason', async () => {
+    vi.mocked(authClient.signIn.email)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+      } as never)
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: 'INVALID_EMAIL_OR_PASSWORD',
+          message: 'Invalid email or password'
+        }
+      } as never)
+    render(<CredentialForm />)
+
+    await signIn('me@example.com', 'right')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Confirm your email first'
+    )
+
+    await signIn('other@example.com', 'wrong')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Invalid email or password'
+    )
+    expect(
+      screen.queryByRole('link', { name: 'send it again' })
+    ).not.toBeInTheDocument()
+  })
+
   it('falls back to a generic message when the rejection has none', async () => {
     vi.mocked(authClient.signIn.email).mockResolvedValue({
       data: null,
       error: { message: '' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await signIn('me@example.com', 'wrong')
 
@@ -170,7 +224,7 @@ describe('CredentialForm', () => {
     vi.mocked(authClient.signIn.email).mockRejectedValue(
       new Error('network down')
     )
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await signIn('me@example.com', 'hunter2')
 
@@ -186,7 +240,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { message: 'Invalid email or password' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
     await signIn('me@example.com', 'wrong')
     expect(screen.getByText('Invalid email or password')).toBeInTheDocument()
 
@@ -212,7 +266,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { message: 'Invalid email or password' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
@@ -229,7 +283,7 @@ describe('CredentialForm', () => {
       data: {},
       error: null
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -256,7 +310,7 @@ describe('CredentialForm', () => {
   })
 
   it('marks a missing password on the password field and clears it when it is edited', async () => {
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
 
     fireEvent.change(screen.getByLabelText('Email'), {
       target: { value: 'me@example.com' }
@@ -284,7 +338,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { status: 400, error: 'invalid_signature' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
     await signIn('me@example.com', 'hunter2')
 
     expect(push).toHaveBeenCalledTimes(1)
@@ -302,7 +356,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { status: 400, error: 'invalid_signature' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
     await signIn('me@example.com', 'hunter2')
 
     expect(push).not.toHaveBeenCalled()
@@ -316,7 +370,7 @@ describe('CredentialForm', () => {
       data: null,
       error: { message: 'Account locked' }
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
     await signIn('me@example.com', 'hunter2')
 
     expect(screen.getByRole('alert')).toHaveTextContent('Account locked')
@@ -327,7 +381,7 @@ describe('CredentialForm', () => {
       data: null,
       error: {}
     } as never)
-    render(<CredentialForm providerName="credentials" />)
+    render(<CredentialForm />)
     await signIn('me@example.com', 'hunter2')
 
     expect(screen.getByRole('alert')).toHaveTextContent('Sign in failed')
@@ -339,10 +393,7 @@ describe('CredentialForm', () => {
       error: { message: 'Invalid password' }
     } as never)
     render(
-      <CredentialForm
-        providerName="credentials"
-        notice={<div data-testid="test-notice">A notice</div>}
-      />
+      <CredentialForm notice={<div data-testid="test-notice">A notice</div>} />
     )
     expect(screen.getByTestId('test-notice')).toBeInTheDocument()
 
