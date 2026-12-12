@@ -142,9 +142,10 @@ describe('CombinedPostListItem', () => {
 
   it('lifts the compact part-header buttons over the body, not their row', () => {
     // The 44px touch target of a compact button reaches 10px past its 24px
-    // row; the button lifts itself over the positioned body below. A row (or
-    // a wrapper inside it) that became a stacking context would trap the
-    // row's edit history panel under the next part's header.
+    // row; the button lifts itself over the positioned body below. The row,
+    // or any wrapper between a button and its part, that became a stacking
+    // context would trap the row's edit history panel under the next part's
+    // header.
     const first: StatusNote = {
       ...status,
       id: 'https://activities.local/users/llun/statuses/part-1',
@@ -189,16 +190,19 @@ describe('CombinedPostListItem', () => {
     }
     expect(buttons[2]).toHaveClass('pointer-coarse:size-11')
 
-    // Any z-index or isolation, plain, variant-prefixed, negative or
-    // arbitrary, makes a stacking context.
-    const stacking = /(^|[\s:])(-?z-|isolate(\s|$)|\[(z-index|isolation):)/
-    const row = buttons[0].closest('.min-h-6:not(button)') as HTMLElement
-    expect(row).not.toBeNull()
+    // Anything that makes a stacking context (a z-index or isolation, plain,
+    // variant-prefixed, negative, important or arbitrary; opacity, a
+    // transform, will-change, containment, sticky or fixed) on the way from a
+    // button up to its part would trap the panel.
+    const stacking =
+      /(^|[\s:])!?(-?z-|isolate(\s|$)|\[(z-index|isolation):|opacity-(?!100\b)|-?(translate|scale|rotate|skew)-|transform(\s|$)|will-change-|contain-|sticky(\s|$)|fixed(\s|$))/
+    const part = buttons[0].closest('[data-open-row]') as HTMLElement
+    expect(part).not.toBeNull()
     for (const button of buttons) {
-      expect(row).toContainElement(button)
+      expect(part).toContainElement(button)
       for (
         let element: HTMLElement | null = button.parentElement;
-        element && element !== row.parentElement;
+        element && element !== part.parentElement;
         element = element.parentElement
       ) {
         expect(element.className).not.toMatch(stacking)
