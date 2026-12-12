@@ -709,5 +709,25 @@ describe('MediasModal', () => {
       expect(field).toHaveFocus()
       dialog.remove()
     })
+
+    it('lets a menu portalled to the body over the viewer keep its focus', () => {
+      // A Radix menu or popover opened from such a dialog (New album's Sort
+      // menu) is portalled to the body, outside both the viewer and the dialog.
+      const popper = document.createElement('div')
+      popper.setAttribute('data-radix-popper-content-wrapper', '')
+      const item = document.createElement('button')
+      popper.appendChild(item)
+      document.body.appendChild(popper)
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      item.focus()
+      expect(item).toHaveFocus()
+      popper.remove()
+    })
   })
 })
