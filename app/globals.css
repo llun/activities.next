@@ -490,6 +490,40 @@ html:has([data-gallery-wide]) {
     @apply border-border outline-ring/50;
   }
 
+  /* A text link that takes keyboard focus shows a full-strength 2px ring: the
+     half-strength outline above is too faint to find on a link. A control that
+     draws its own ring (a Button rendered as a link) removes the outline in its
+     utilities, which win over this layer. */
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Forced colors (Windows High Contrast) paints no box shadows, so the kit's
+     shadow focus rings vanish there: every keyboard-focused element gets a
+     solid system-colour outline instead, whatever its own outline says. */
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid CanvasText !important;
+      outline-offset: 2px !important;
+    }
+  }
+
+  /* Under reduced motion the opening and closing animations of dialogs,
+     menus, sheets and tooltips, transitions and smooth scrolling all stop.
+     Components that replace a motion with a still state (the skeleton band,
+     the progress bar) keep their own rules below. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   html {
     @apply h-full;
   }

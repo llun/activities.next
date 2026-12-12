@@ -44,6 +44,7 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/skip-link'
 import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { PageHeader } from '@/lib/components/page-header'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
@@ -391,9 +392,11 @@ export function OfflineAppShell() {
                 <Sidebar isLoading />
                 <MobileNav />
                 <main
+                  id={MAIN_CONTENT_ID}
+                  tabIndex={-1}
                   data-app-shell=""
                   className={cn(
-                    'flex min-h-dvh flex-col overflow-x-clip pb-6',
+                    'flex min-h-dvh flex-col overflow-x-clip pb-6 outline-none',
                     'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                   )}
                 >
@@ -535,9 +538,11 @@ export function OfflineAppShell() {
                         features={bootstrap.features}
                       />
                       <main
+                        id={MAIN_CONTENT_ID}
+                        tabIndex={-1}
                         data-app-shell=""
                         className={cn(
-                          'flex min-h-dvh flex-col overflow-x-clip pb-6',
+                          'flex min-h-dvh flex-col overflow-x-clip pb-6 outline-none',
                           'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                         )}
                       >

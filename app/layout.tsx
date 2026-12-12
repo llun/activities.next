@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import { Suspense } from 'react'
 
+import { SkipLink } from '@/lib/components/layout/skip-link'
 import { InAppHistoryTracker } from '@/lib/components/navigation-history/InAppHistoryTracker'
 import { ChunkLoadErrorListener } from '@/lib/components/offline/ChunkLoadErrorListener'
 import { ServiceWorkerRegistration } from '@/lib/components/offline/ServiceWorkerRegistration'
@@ -112,6 +113,7 @@ export default async function RootLayout({
         />
       </head>
       <body>
+        <SkipLink />
         <ThemeProvider>
           {/* Lets a history-based Back tell an in-app return from a direct
               entry; spans every route group, renders nothing. */}

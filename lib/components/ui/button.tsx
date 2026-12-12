@@ -28,12 +28,14 @@ const buttonVariants = cva(
         link: 'text-primary-text underline-offset-4 hover:underline',
         pill: 'bg-card border border-input shadow-[shadow:inset_0_calc(var(--edge-w,2px)*-1)_0_var(--control-edge)] hover:bg-accent hover:text-accent-foreground active:not-disabled:not-aria-disabled:translate-y-px active:not-disabled:not-aria-disabled:[--edge-w:1px]'
       },
+      // Under a coarse pointer the small sizes grow to the 40px control height
+      // (--control-h), so no button is a 32px touch target.
       size: {
         default: 'h-(--control-h) px-4 py-2 has-[>svg]:px-3',
-        sm: 'h-8 gap-1.5 px-3 has-[>svg]:px-2.5',
+        sm: 'h-8 gap-1.5 px-3 has-[>svg]:px-2.5 pointer-coarse:h-10',
         lg: 'h-10 px-6 has-[>svg]:px-4',
-        icon: 'size-9',
-        'icon-sm': 'size-8',
+        icon: 'size-9 pointer-coarse:size-10',
+        'icon-sm': 'size-8 pointer-coarse:size-10',
         'icon-lg': 'size-10'
       }
     },

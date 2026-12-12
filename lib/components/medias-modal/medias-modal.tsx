@@ -46,6 +46,10 @@ const MediaAlbumsControl = dynamic(
   { ssr: false, loading: () => <MediaAlbumsPillSkeleton /> }
 )
 
+// What Tab can reach inside the viewer, for keeping focus within it.
+const TABBABLE_SELECTOR =
+  'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]), video[controls], audio[controls]'
+
 const MIN_SWIPE_DISTANCE = 50 // Minimum distance in pixels for a swipe to be recognized
 const INTERACTIVE_SWIPE_IGNORE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], video, audio, .select-text'
@@ -119,6 +123,7 @@ export const MediasModal: FC<Props> = ({
   const detailsButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   // True while focus sits inside the overlay, so it can be put back when the
   // element holding it is removed.
   const focusInOverlay = useRef(false)
@@ -227,6 +232,28 @@ export const MediasModal: FC<Props> = ({
     setMounted(true)
     return () => setMounted(false)
   }, [])
+
+  // Opening the viewer moves focus into it (to Close), and closing it hands
+  // focus back to whatever opened it, unless something else (a dialog the
+  // viewer opened) has taken focus by then.
+  const isOpen = mounted && Boolean(medias)
+  useEffect(() => {
+    if (!isOpen) return
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    if (!rootRef.current?.contains(document.activeElement)) {
+      closeButtonRef.current?.focus()
+    }
+    return () => {
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        const focusLost = !active || active === document.body
+        if (focusLost && opener?.isConnected) opener.focus()
+      })
+    }
+  }, [isOpen])
 
   useEffect(() => {
     setCurrentIndex(initialSelection)
@@ -422,9 +449,49 @@ export const MediasModal: FC<Props> = ({
 
   return createPortal(
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
+      onKeyDown={(event) => {
+        // Tab and Shift+Tab cycle inside the viewer instead of leaving it for
+        // the page behind. A menu or dialog opened over it keeps its own Tab.
+        if (event.key !== 'Tab' || event.defaultPrevented) return
+        const root = rootRef.current
+        if (!root) return
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            `${ALBUMS_MENU_SELECTOR}, [data-slot="dialog-content"]`
+          )
+        ) {
+          return
+        }
+        const tabbable = Array.from(
+          root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)
+        ).filter(
+          (element) =>
+            !element.matches(':disabled') &&
+            !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            // Skips hidden controls (the Details button turns invisible);
+            // where the check is missing (older browsers, tests) all count.
+            (element.checkVisibility?.({ visibilityProperty: true }) ?? true)
+        )
+        if (tabbable.length === 0) return
+        const first = tabbable[0]
+        const last = tabbable[tabbable.length - 1]
+        const active = document.activeElement
+        if (event.shiftKey && (active === first || !root.contains(active))) {
+          event.preventDefault()
+          last.focus()
+        } else if (
+          !event.shiftKey &&
+          (active === last || !root.contains(active))
+        ) {
+          event.preventDefault()
+          first.focus()
+        }
+      }}
       className="fixed inset-0 z-50 flex flex-col bg-black safe-area-p"
       onPointerDownCapture={() => {
         // A press that starts while the albums menu is open never closes the

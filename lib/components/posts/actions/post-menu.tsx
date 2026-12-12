@@ -72,6 +72,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { getEffectiveQuoteApprovalPolicy } from '@/lib/services/quotes/quotePolicy'
 import type {
@@ -688,7 +689,8 @@ export const PostMenu: FC<Props> = ({
             ref={triggerRef}
             type="button"
             className={cn(
-              'flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground',
+              'flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground pointer-coarse:size-11',
+              FOCUS_RING_CLASS,
               triggerClassName
             )}
             aria-label={

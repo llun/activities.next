@@ -4,6 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 import * as React from 'react'
 
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import { cn } from '@/lib/utils'
 
 function Dialog({
@@ -69,7 +70,12 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className={cn(
+              // A 32px target (44px on touch screens) around the 16px icon,
+              // centred where the bare icon used to sit.
+              "text-muted-foreground hover:text-foreground hover:bg-accent absolute top-2 right-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-sm transition-colors pointer-coarse:top-1 pointer-coarse:right-1 pointer-coarse:size-11 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+              FOCUS_RING_CLASS
+            )}
           >
             <XIcon />
             <span className="sr-only">Close</span>
@@ -84,7 +90,12 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex flex-col gap-2 text-center sm:text-left', className)}
+      // Inset clear of the close button in the top-right corner: on both
+      // sides while the header is centred, then only on the right.
+      className={cn(
+        'flex flex-col gap-2 px-6 text-center sm:pr-6 sm:pl-0 sm:text-left',
+        className
+      )}
       {...props}
     />
   )

@@ -1,5 +1,6 @@
 import { FC, ReactNode, useEffect, useState } from 'react'
 
+import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
 import {
   Tooltip,
   TooltipContent,
@@ -9,9 +10,12 @@ import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import { cn } from '@/lib/utils'
 
 // Base styling shared by every post action button (like/bookmark/repost).
-// Callers append a colour variant via cn(ACTION_BUTTON_CLASS, ...).
-export const ACTION_BUTTON_CLASS =
-  'flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+// Callers append a colour variant via cn(ACTION_BUTTON_CLASS, ...). On a touch
+// screen each button is at least 44px square, the touch target floor.
+export const ACTION_BUTTON_CLASS = cn(
+  'flex cursor-pointer items-center justify-center gap-1.5 rounded-sm px-2 py-1 font-mono text-sm tabular-nums transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+  FOCUS_RING_CLASS
+)
 
 export const OFFLINE_MESSAGE = "You're offline"
 

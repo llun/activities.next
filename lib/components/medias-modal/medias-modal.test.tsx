@@ -611,4 +611,57 @@ describe('MediasModal', () => {
       window.matchMedia = originalMatchMedia
     }
   })
+
+  describe('focus containment', () => {
+    it('moves focus into the viewer when it opens and back to the opener when it closes', async () => {
+      const opener = document.createElement('button')
+      document.body.appendChild(opener)
+      opener.focus()
+      const { rerender } = render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      expect(
+        screen.getByRole('button', { name: 'Close media dialog' })
+      ).toHaveFocus()
+
+      rerender(
+        <MediasModal medias={null} initialSelection={0} onClosed={vi.fn()} />
+      )
+      await act(
+        () =>
+          new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      )
+      expect(opener).toHaveFocus()
+      opener.remove()
+    })
+
+    it('keeps Tab and Shift+Tab inside the viewer', () => {
+      render(
+        <MediasModal
+          medias={[buildAttachment({ name: 'Ridge' })]}
+          initialSelection={0}
+          onClosed={vi.fn()}
+        />
+      )
+      const dialog = screen.getByRole('dialog', { name: 'Media viewer' })
+      const tabbable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => !element.closest('[hidden], [aria-hidden="true"]'))
+      const first = tabbable[0]
+      const last = tabbable[tabbable.length - 1]
+
+      last.focus()
+      fireEvent.keyDown(last, { key: 'Tab' })
+      expect(first).toHaveFocus()
+
+      fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
+      expect(last).toHaveFocus()
+    })
+  })
 })

@@ -1,6 +1,7 @@
 import { FC, ReactNode } from 'react'
 
 import { Modal } from '@/app/Modal'
+import { MAIN_CONTENT_ID } from '@/lib/components/layout/skip-link'
 import { cn } from '@/lib/utils'
 
 import { PendingProfileOverlay } from './PendingProfileNavigation'
@@ -35,7 +36,11 @@ export const PublicShell: FC<PublicShellProps> = ({
   // rationale as the public error pages (lib/components/error-page.tsx).
   <div data-shell="public" className="group/shell flex min-h-dvh flex-col">
     <PublicTopBar />
-    <main className="flex flex-1 flex-col overflow-x-clip">
+    <main
+      id={MAIN_CONTENT_ID}
+      tabIndex={-1}
+      className="flex flex-1 flex-col overflow-x-clip outline-none"
+    >
       {/* Below `md` the reading column widens to the viewport: feed frames
           span the viewport themselves, and dropping the cap keeps the page's
           other content and chrome aligned with them between 680 and 767px.
