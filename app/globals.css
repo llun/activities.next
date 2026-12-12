@@ -279,8 +279,8 @@ html:has([data-gallery-wide]) {
   /* Keycap bottom edges: a translucent dark rule under neutral controls, and a
      darker shade of the fill under primary and destructive buttons. */
   --control-edge: hsl(240 6% 10% / 0.14);
-  --primary-edge: hsl(24 95% 33%);
-  --destructive-edge: hsl(0 72% 40%);
+  --primary-edge: hsl(24 95% 28%);
+  --destructive-edge: hsl(0 72% 33%);
 
   /* Raised active segment for the theme switcher: white on the light-grey
      (--muted) track. */

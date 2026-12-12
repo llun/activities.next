@@ -21,13 +21,14 @@ export const LandingHero: FC<LandingHeroProps> = ({ serviceName }) => {
   return (
     <div
       className="relative flex h-full min-h-[60vh] flex-col justify-between overflow-hidden px-7 py-10 text-white sm:px-14 sm:py-14"
-      // The darker orange behind text (--primary-fill, 4.69:1 with white), with
-      // a glow that stays dark enough for the large name in its corner (3.98:1)
-      // and full-white small text, so every line clears its AA ratio.
+      // The darker orange behind text (--primary-fill, 4.69:1 with white). The
+      // top-left glow sits under the 20px service name, which is not large
+      // text, so it stays at 39.5 % lightness (4.61:1) and every line of
+      // full-white text clears 4.5:1.
       style={{
         backgroundColor: 'var(--primary-fill)',
         backgroundImage:
-          'radial-gradient(700px 420px at 18% 8%, hsl(24 95% 43%), transparent 60%),' +
+          'radial-gradient(700px 420px at 18% 8%, hsl(24 95% 39.5%), transparent 60%),' +
           'radial-gradient(680px 520px at 100% 100%, hsl(24 95% 38%), transparent 55%)'
       }}
     >

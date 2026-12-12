@@ -15,7 +15,8 @@ const SINGLE_SIZE_PX = 40
 const CLUSTER_SIZE_PX = 48
 // --primary-fill: the count is white text, which the brand #e55f06 gives only
 // 3.52:1.
-const BADGE_COLOR = '#c25105'
+// The marker lives in the page, so it reads the token itself and cannot drift.
+const BADGE_COLOR = 'var(--primary-fill)'
 const PLACEHOLDER_COLOR = '#d4d4d8'
 
 export interface GalleryMarkerOptions {

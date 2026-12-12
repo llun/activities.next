@@ -763,12 +763,14 @@ describe('text on a fill (WCAG 2.1 AA SC 1.4.3)', () => {
       (['primary', 'destructive'] as const).map((tone) => ({ theme, tone }))
     )
   )(
-    '$theme --$tone-edge is darker than --$tone-fill, so the keycap edge still reads',
+    '$theme --$tone-edge is darker than --$tone-fill and its hover, so the keycap edge still reads',
     ({ theme, tone }) => {
-      const [fill, edge] = [`--${tone}-fill`, `--${tone}-edge`].map((name) =>
-        relativeLuminance(rgbOf(themes[theme], name))
-      )
-      expect(edge).toBeLessThan(fill)
+      const edge = rgbOf(themes[theme], `--${tone}-edge`)
+      for (const name of [`--${tone}-fill`, `--${tone}-fill-hover`]) {
+        const fill = rgbOf(themes[theme], name)
+        expect(relativeLuminance(edge)).toBeLessThan(relativeLuminance(fill))
+        expect(contrastRatio(fill, edge)).toBeGreaterThanOrEqual(1.3)
+      }
     }
   )
 })

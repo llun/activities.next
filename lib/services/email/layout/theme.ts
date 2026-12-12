@@ -10,8 +10,7 @@
 // fails when one drifts from its token.
 //
 // `BUTTON_BACKGROUND` is `#C25105`, the app's `--primary-fill`
-// `hsl(24 95% 39%)`: the orange behind text (the button label, the monogram's
-// initials), which the brand `#E55F06` gives only 3.52:1 with white. The
+// `hsl(24 95% 39%)`: the orange behind the button label, which the brand `#E55F06` gives only 3.52:1 with white. The
 // literal is pinned here rather than derived.
 
 export const FONT_STACK =
@@ -56,11 +55,11 @@ export const TEXT_CHROME = '#8a8a8a'
 export const BUTTON_BACKGROUND = '#C25105'
 export const BUTTON_TEXT = '#ffffff'
 /**
- * The keycap's darker edge, the app's `--primary-edge` (`hsl(24 95% 33%)`):
+ * The keycap's darker edge, the app's `--primary-edge` (`hsl(24 95% 28%)`):
  * a 1px outline with a 3px bottom, as the web Button draws its 1px
  * `border-primary-edge` plus the 2px inset bottom edge.
  */
-export const BUTTON_EDGE = '#a44404'
+export const BUTTON_EDGE = '#8b3a04'
 
 /**
  * A link in card copy, the app's `--primary-text` (`hsl(24 95% 37%)`), the
