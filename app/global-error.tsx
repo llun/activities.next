@@ -5,10 +5,11 @@ import { useEffect } from 'react'
 import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
 import {
   BackToHomeButton,
-  ErrorPage,
+  ErrorPageCard,
+  GENERIC_ERROR_CONTENT,
   TryAgainButton,
   errorBoundaryMeta
-} from '@/lib/components/error-page'
+} from '@/lib/components/error-page-card'
 
 import './globals.css'
 
@@ -42,8 +43,8 @@ export default function GlobalError({
         {/* global-error replaces the root layout entirely, so it owns the only
             <main> landmark on the page. */}
         <main>
-          <ErrorPage
-            code="generic"
+          <ErrorPageCard
+            content={GENERIC_ERROR_CONTENT}
             meta={errorBoundaryMeta('unexpected error', error)}
             actions={
               <>

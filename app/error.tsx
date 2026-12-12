@@ -5,10 +5,11 @@ import { useEffect } from 'react'
 import { handleBoundaryError } from '@/lib/client/chunkLoadRecovery'
 import {
   BackToHomeButton,
-  ErrorPage,
+  ErrorPageCard,
+  SERVER_ERROR_CONTENT,
   TryAgainButton,
   errorBoundaryMeta
-} from '@/lib/components/error-page'
+} from '@/lib/components/error-page-card'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 
 // Route-segment error boundary. Renders the design-system 500 page; when Next
@@ -32,8 +33,8 @@ export default function Error({
   // root layout (which has no <main>), so there is no nesting risk.
   return (
     <main id={MAIN_CONTENT_ID} className="outline-none">
-      <ErrorPage
-        code="500"
+      <ErrorPageCard
+        content={SERVER_ERROR_CONTENT}
         meta={errorBoundaryMeta('500', error)}
         actions={
           <>
