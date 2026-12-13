@@ -123,9 +123,8 @@ const closeMenu = () =>
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
 
 const chooseVisibility = async (name: RegExp) => {
-  await openPostOptions()
-  fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-    key: 'ArrowRight'
+  fireEvent.keyDown(screen.getByRole('button', { name: /^Set visibility/ }), {
+    key: 'ArrowDown'
   })
   fireEvent.click(await screen.findByRole('menuitemradio', { name }))
   await waitFor(() =>

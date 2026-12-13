@@ -2,8 +2,9 @@
 
 import { Heart } from 'lucide-react'
 import Link from 'next/link'
-import { FC, useEffect, useMemo, useState } from 'react'
+import { FC, useEffect, useState } from 'react'
 
+import { onLikeChanged } from '@/lib/client/likeEvents'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
@@ -48,47 +49,59 @@ const getPageOffset = (page: number) => (page - 1) * DIALOG_PAGE_SIZE
 export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  // The viewer's own like or unlike since the page loaded: the count and the
+  // list follow it without a reload.
+  const [likeChange, setLikeChange] = useState({ base: totalLikes, delta: 0 })
+  const [refreshKey, setRefreshKey] = useState(0)
+  const delta = likeChange.base === totalLikes ? likeChange.delta : 0
 
-  // Fetch recent likes for preview (always enabled)
-  const {
-    accounts: recentLikes,
-    isLoading: isRecentLoading,
-    totalCount: recentTotalCount
-  } = useFavouritedBy({
-    statusId,
-    limit: PREVIEW_LIMIT,
-    enabled: true
-  })
+  useEffect(
+    () =>
+      onLikeChanged((detail) => {
+        if (detail.statusId !== statusId) return
+        setLikeChange((previous) => ({
+          base: totalLikes,
+          delta:
+            (previous.base === totalLikes ? previous.delta : 0) +
+            (detail.isLiked ? 1 : -1)
+        }))
+        setRefreshKey((key) => key + 1)
+      }),
+    [statusId, totalLikes]
+  )
 
-  // Fetch paginated likes for dialog (only when dialog is open)
-  const {
-    accounts: dialogLikes,
-    isLoading: isDialogLoading,
-    totalCount: dialogTotalCount
-  } = useFavouritedBy({
-    statusId,
-    limit: DIALOG_PAGE_SIZE,
-    offset: getPageOffset(currentPage),
-    enabled: isDialogOpen
-  })
+  // One more than is shown, to learn whether more can be listed: the count
+  // includes likes from servers this one only heard a number from, which
+  // cannot be listed.
+  const { accounts: recentFetched, isLoading: isRecentLoading } =
+    useFavouritedBy({
+      statusId,
+      limit: PREVIEW_LIMIT + 1,
+      enabled: true,
+      refreshKey
+    })
+  const recentLikes = recentFetched.slice(0, PREVIEW_LIMIT)
+  const hasMoreToList = recentFetched.length > PREVIEW_LIMIT
 
-  // Prefer the status's known totalLikes, falling back to fetched counts
-  const fetchedCount = isDialogOpen ? dialogTotalCount : recentTotalCount
-  const likesCount = Math.max(totalLikes, fetchedCount)
+  const { accounts: dialogFetched, isLoading: isDialogLoading } =
+    useFavouritedBy({
+      statusId,
+      limit: DIALOG_PAGE_SIZE + 1,
+      offset: getPageOffset(currentPage),
+      enabled: isDialogOpen,
+      refreshKey
+    })
+  const dialogLikes = dialogFetched.slice(0, DIALOG_PAGE_SIZE)
+  const hasNextPage = dialogFetched.length > DIALOG_PAGE_SIZE
 
-  const totalPages = useMemo(() => {
-    if (likesCount <= 0) return 1
-    return Math.max(1, Math.ceil(likesCount / DIALOG_PAGE_SIZE))
-  }, [likesCount])
-
-  useEffect(() => {
-    if (currentPage <= totalPages) return
-    setCurrentPage(totalPages)
-  }, [currentPage, totalPages])
+  const likesCount = Math.max(totalLikes + delta, recentLikes.length)
+  // Likes counted here but not listable, said once the list has loaded.
+  const unlisted =
+    !isRecentLoading && !hasMoreToList
+      ? Math.max(0, likesCount - recentLikes.length)
+      : 0
 
   if (likesCount === 0) return null
-
-  const hasMoreThanPreview = likesCount > PREVIEW_LIMIT
 
   return (
     <>
@@ -133,7 +146,7 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
                 </span>
               </Link>
             ))}
-            {hasMoreThanPreview && (
+            {hasMoreToList && (
               <Button
                 type="button"
                 variant="link"
@@ -148,6 +161,13 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
             )}
           </div>
         )}
+        {unlisted > 0 ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {recentLikes.length > 0
+              ? `The other ${unlisted} ${unlisted === 1 ? 'like is' : 'likes are'} from other servers, so ${unlisted === 1 ? "it's" : "they're"} counted here but not listed.`
+              : `${unlisted === 1 ? 'This like is' : 'These likes are'} from other servers, so ${unlisted === 1 ? "it's" : "they're"} counted here but not listed.`}
+          </p>
+        ) : null}
       </div>
 
       <Dialog
@@ -163,7 +183,8 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
           <DialogHeader>
             <DialogTitle>People who liked this post</DialogTitle>
             <DialogDescription>
-              Showing {likesCount} {likesCount === 1 ? 'like' : 'likes'}.
+              {likesCount} {likesCount === 1 ? 'like' : 'likes'}. Likes from
+              other servers are counted but not listed.
             </DialogDescription>
           </DialogHeader>
 
@@ -213,7 +234,7 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
             )}
           </div>
 
-          {likesCount > DIALOG_PAGE_SIZE && (
+          {currentPage > 1 || hasNextPage ? (
             <div className="flex items-center justify-between">
               <Button
                 type="button"
@@ -225,21 +246,19 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
                 Previous
               </Button>
               <p className="text-sm text-muted-foreground">
-                Page {currentPage} of {totalPages}
+                Page {currentPage}
               </p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={currentPage >= totalPages || isDialogLoading}
-                onClick={() =>
-                  setCurrentPage((page) => Math.min(totalPages, page + 1))
-                }
+                disabled={!hasNextPage || isDialogLoading}
+                onClick={() => setCurrentPage((page) => page + 1)}
               >
                 Next
               </Button>
             </div>
-          )}
+          ) : null}
         </DialogContent>
       </Dialog>
     </>

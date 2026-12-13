@@ -1,4 +1,3 @@
-import { pollHtmlToBlueskyPlainText } from '@/lib/services/bluesky/crosspostText'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getReadableStatus } from '@/lib/services/statusRouteAccess'
@@ -12,6 +11,10 @@ import {
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
+import {
+  getEditableText,
+  pollHtmlToBlueskyPlainText
+} from '@/lib/utils/text/storedHtmlToPlainText'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
@@ -55,9 +58,10 @@ export const GET = traceApiRoute(
         allowedMethods: CORS_HEADERS,
         data: {
           id: getClientStatusId(status),
+          // Mastodon's source is what the author edits: never stored HTML.
           text: isBlueskyStatus(status)
             ? pollHtmlToBlueskyPlainText(status.text ?? '')
-            : (status.text ?? ''),
+            : getEditableText(status),
           spoiler_text: status.summary ?? ''
         }
       })

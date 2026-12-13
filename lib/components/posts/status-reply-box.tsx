@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react'
 import {
   FC,
   FormEvent,
@@ -110,6 +110,12 @@ interface Props {
   draft?: DraftRecord
   /** Drafts page only: an emptied draft stays saved until the editor closes. */
   keepWhenEmpty?: boolean
+  /**
+   * Leave out the "Replying to" card: the box sits right under the post it
+   * answers (a post's own page), so the card would quote the post under
+   * itself. The placeholder still names who the reply is to.
+   */
+  hideTarget?: boolean
 }
 
 export const StatusReplyBox: FC<Props> = ({
@@ -119,7 +125,8 @@ export const StatusReplyBox: FC<Props> = ({
   onCancel,
   onPostCreated,
   draft,
-  keepWhenEmpty
+  keepWhenEmpty,
+  hideTarget = false
 }) => {
   // The instance's configured status length (admin setting posts.maxCharacters).
   // The reply endpoint enforces it too, so without this the reply box would let
@@ -878,7 +885,7 @@ export const StatusReplyBox: FC<Props> = ({
 
   return (
     <div className="mt-4 pt-4 border-t border-border/40">
-      {targetPreview ? (
+      {targetPreview && !hideTarget ? (
         <div
           data-testid="reply-target-preview"
           className="mb-3 rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs"
@@ -975,6 +982,7 @@ export const StatusReplyBox: FC<Props> = ({
               onKeyDown={onQuickPost}
               onChange={(e) => onTextChange(e.target.value)}
               name="message"
+              aria-label="Your reply"
               placeholder={getPlaceholder()}
               value={text}
               readOnly={draftLocked}
@@ -996,14 +1004,19 @@ export const StatusReplyBox: FC<Props> = ({
             ) : null}
 
             {postExtension.attachments.length > 0 && (
-              <div className="grid gap-2 grid-cols-8 mt-2">
+              <div className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8">
                 {postExtension.attachments.map((item, index) => (
-                  <div
+                  // A button, so a photo can be removed from the keyboard too;
+                  // the X says what pressing it does.
+                  <button
+                    type="button"
                     className={cn(
-                      'w-full aspect-square bg-border bg-center bg-cover relative rounded-none',
+                      'group/tile relative aspect-square w-full rounded-none bg-border bg-cover bg-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       draftLocked ? 'cursor-default' : 'cursor-pointer'
                     )}
-                    inert={draftLocked}
+                    disabled={draftLocked}
+                    aria-label={`Remove ${item.name || `photo ${index + 1}`}`}
+                    title="Remove"
                     key={item.id}
                     style={{
                       backgroundImage: `url("${item.posterUrl || item.url}")`
@@ -1011,14 +1024,22 @@ export const StatusReplyBox: FC<Props> = ({
                     onClick={() => onRemoveAttachment(index)}
                   >
                     {item.isLoading ? (
-                      <div
+                      <span
                         aria-hidden="true"
                         className="absolute inset-0 overflow-hidden rounded-none opacity-70"
                       >
                         <SkeletonBar className="h-full rounded-none" />
-                      </div>
+                      </span>
                     ) : null}
-                  </div>
+                    {draftLocked ? null : (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center bg-background/90 text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </span>
+                    )}
+                  </button>
                 ))}
               </div>
             )}
@@ -1053,12 +1074,19 @@ export const StatusReplyBox: FC<Props> = ({
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <Button
                 type="button"
-                variant={
-                  !isBlueskyReply && postExtension.contentWarningVisible
-                    ? 'secondary'
-                    : 'link'
-                }
+                variant="ghost"
                 size="icon-sm"
+                // Quiet at rest like the other composer tools; tinted only
+                // while the warning is on.
+                aria-pressed={
+                  !isBlueskyReply && postExtension.contentWarningVisible
+                }
+                className={cn(
+                  'size-10 md:size-8',
+                  !isBlueskyReply && postExtension.contentWarningVisible
+                    ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
                 aria-label={
                   isBlueskyReply
                     ? 'Content warnings are not supported on Bluesky replies'

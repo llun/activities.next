@@ -25,6 +25,8 @@ interface Props {
   onCreated?: (status: Status) => void
   /** An edit updated the target status in place. */
   onUpdated?: (status: Status) => void
+  /** The composer sits right under its target: no "Replying to" card. */
+  hideReplyTarget?: boolean
 }
 
 /**
@@ -47,7 +49,8 @@ export const InlineStatusComposer: FC<Props> = ({
   onCancel,
   onCreated,
   onReplyCreated,
-  onUpdated
+  onUpdated,
+  hideReplyTarget
 }) => {
   if (mode === 'reply') {
     if (status.blueskyReplyDisabled)
@@ -60,6 +63,7 @@ export const InlineStatusComposer: FC<Props> = ({
           profile={profile}
           replyStatus={status}
           isMediaUploadEnabled={isMediaUploadEnabled}
+          hideTarget={hideReplyTarget}
           onCancel={onCancel}
           onPostCreated={(created) => {
             if (onReplyCreated) {

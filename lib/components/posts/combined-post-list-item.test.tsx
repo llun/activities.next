@@ -182,7 +182,7 @@ describe('CombinedPostListItem', () => {
 
     const buttons = [
       screen.getByRole('button', { name: /^Show edit history of part 2 of 2/ }),
-      screen.getByRole('button', { name: /^Like part 2 of 2/ }),
+      screen.getByRole('button', { name: / on part 2 of 2$/ }),
       screen.getByRole('button', { name: /^More actions for part 2 of 2/ })
     ]
     for (const button of buttons) {

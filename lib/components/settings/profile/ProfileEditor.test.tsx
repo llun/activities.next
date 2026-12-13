@@ -47,7 +47,10 @@ vi.mock('@/lib/client', async () => {
     getFeaturedTags: vi.fn(),
     getFeaturedTagSuggestions: vi.fn(),
     addFeaturedTag: vi.fn(),
-    removeFeaturedTag: vi.fn()
+    removeFeaturedTag: vi.fn(),
+    // The live preview asks after a short delay; under load that timer can
+    // fire after a test ends, so it answers nothing rather than throwing.
+    previewProfileHtml: vi.fn(() => new Promise(() => {}))
   }
 })
 

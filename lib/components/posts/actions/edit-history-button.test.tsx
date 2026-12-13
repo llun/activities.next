@@ -78,6 +78,19 @@ const openHistory = (statusValue: StatusNote) => {
 }
 
 describe('EditHistoryButton', () => {
+  it('says Edited in words beside the clock icon', () => {
+    render(
+      <EditHistoryButton
+        host="llun.test"
+        currentTime={currentTime}
+        status={status({}, 'the previous text')}
+      />
+    )
+    expect(
+      screen.getByRole('button', { name: /^Show edit history, 1 edit$/ })
+    ).toHaveTextContent('Edited')
+  })
+
   it('shows a previous revision', () => {
     openHistory(status({}, 'the previous text'))
 

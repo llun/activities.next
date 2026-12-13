@@ -1,5 +1,6 @@
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import type { EditableStatus } from '@/lib/types/domain/status'
+import { getEditableText } from '@/lib/utils/text/storedHtmlToPlainText'
 
 import {
   areAttachmentIdsEqualInOrder,
@@ -8,8 +9,9 @@ import {
   getPreservedStatusAttachments
 } from './composerAttachments'
 
+// A poll or an HTML-stored post opens as plain text, not as its markup.
 export const getEditableStatusText = (status: EditableStatus): string =>
-  status.text
+  getEditableText(status)
 
 export const isWithinLengthLimit = (
   value: string,

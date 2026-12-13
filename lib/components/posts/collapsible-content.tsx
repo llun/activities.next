@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import {
   FC,
   ReactNode,
@@ -43,6 +43,9 @@ export const CollapsibleContent: FC<CollapsibleContentProps> = ({
   const [hasCheckedOverflow, setHasCheckedOverflow] = useState(false)
   const [isOverflowing, setIsOverflowing] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+  // Set by Show less, so focus returns to Show more rather than the body.
+  const collapsedByUser = useRef(false)
+  const showMoreRef = useRef<HTMLButtonElement>(null)
   const contentId = useId()
 
   const maxHeightRem = maxLines * LINE_HEIGHT_REM
@@ -80,6 +83,9 @@ export const CollapsibleContent: FC<CollapsibleContentProps> = ({
   useEffect(() => {
     if (isExpanded) {
       contentRef.current?.focus()
+    } else if (collapsedByUser.current) {
+      collapsedByUser.current = false
+      showMoreRef.current?.focus()
     }
   }, [isExpanded])
 
@@ -113,12 +119,14 @@ export const CollapsibleContent: FC<CollapsibleContentProps> = ({
       {needsCollapse && (
         <div className="absolute bottom-0 left-0 right-0 flex items-end justify-center pt-8 pb-0">
           <Button
+            ref={showMoreRef}
             type="button"
             variant="pill"
             aria-expanded={isExpanded}
             aria-controls={contentId}
             aria-label="Show more content"
-            className="bg-background/80 backdrop-blur-sm"
+            // Opaque, so the faded text never shows through the pill.
+            className="bg-background"
             onClick={(e) => {
               e.stopPropagation()
               setIsExpanded(true)
@@ -129,6 +137,26 @@ export const CollapsibleContent: FC<CollapsibleContentProps> = ({
           </Button>
         </div>
       )}
+      {isExpanded && isOverflowing ? (
+        <div className="mt-2 flex justify-center">
+          <Button
+            type="button"
+            variant="pill"
+            aria-expanded={isExpanded}
+            aria-controls={contentId}
+            aria-label="Show less content"
+            className="bg-background"
+            onClick={(e) => {
+              e.stopPropagation()
+              collapsedByUser.current = true
+              setIsExpanded(false)
+            }}
+          >
+            <span>Show less</span>
+            <ChevronUp className="size-4" />
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

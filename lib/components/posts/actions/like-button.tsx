@@ -3,6 +3,7 @@ import { FC, useEffect, useState } from 'react'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
+import { announceLikeChanged } from '@/lib/client/likeEvents'
 import {
   ACTION_BUTTON_CLASS,
   ActionButtonError,
@@ -56,9 +57,18 @@ export const LikeButton: FC<LikeButtonProps> = ({
   const likeVerb = `${isActorLiked ? 'Unlike' : 'Like'}${
     targetLabel ? ` ${targetLabel}` : ''
   }`
-  const likeLabel =
-    totalLikes > 0
-      ? `${likeVerb}, ${totalLikes} ${totalLikes === 1 ? 'like' : 'likes'}`
+  const countText = `${totalLikes} ${totalLikes === 1 ? 'like' : 'likes'}`
+  // You cannot like your own post: say so and show the count at full
+  // strength, rather than a greyed-out button that looks broken.
+  const ownLabel = targetLabel
+    ? `${totalLikes > 0 ? countText : 'No likes yet'} on ${targetLabel}`
+    : totalLikes > 0
+      ? `${countText} on your post`
+      : 'No likes on your post yet'
+  const likeLabel = isOwnPost
+    ? ownLabel
+    : totalLikes > 0
+      ? `${likeVerb}, ${countText}`
       : likeVerb
   const failureMessage = isActorLiked
     ? 'Failed to unlike post. Please try again.'
@@ -70,11 +80,13 @@ export const LikeButton: FC<LikeButtonProps> = ({
         <button
           title={offline ? undefined : likeLabel}
           aria-label={likeLabel}
-          disabled={isOwnPost || isLoading}
-          aria-disabled={offline || undefined}
+          disabled={isLoading}
+          aria-disabled={offline || isOwnPost || undefined}
           className={cn(
             ACTION_BUTTON_CLASS,
             size === 'compact' && COMPACT_ACTION_BUTTON_CLASS,
+            isOwnPost &&
+              'aria-disabled:cursor-default aria-disabled:opacity-100 hover:bg-transparent',
             isActorLiked ? 'text-like-text' : 'hover:text-like-icon'
           )}
           onClick={async (e) => {
@@ -109,6 +121,10 @@ export const LikeButton: FC<LikeButtonProps> = ({
                 }
               })
               onLikeChanged?.(status, nextIsActorLiked)
+              announceLikeChanged({
+                statusId: status.id,
+                isLiked: nextIsActorLiked
+              })
             } catch (caught) {
               setError(
                 caught instanceof ApiRequestError && caught.message

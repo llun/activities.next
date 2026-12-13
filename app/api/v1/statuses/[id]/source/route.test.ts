@@ -119,6 +119,33 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     })
   })
 
+  it('returns plain text rather than stored HTML for an HTML-stored post', async () => {
+    const statusId = `${ACTOR1_ID}/statuses/api-source-html-note`
+    const status = await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR1_ID,
+      text: '<p>Imported line<br />second &amp; more</p><p>Next</p>',
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: []
+    })
+
+    const response = await getStatusSource(
+      new NextRequest(
+        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+      ),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      id: status.publicId,
+      text: 'Imported line\nsecond & more\n\nNext',
+      spoiler_text: ''
+    })
+  })
+
   it('returns plain text rather than stored HTML for a Bluesky post', async () => {
     const did = `did:plc:${'s'.repeat(24)}`
     const blueskyActorId = (await database.upsertBlueskyActor({

@@ -349,21 +349,27 @@ describe('StatusReplyBox', () => {
         screen.getByRole('button', { name: /Add media \(1\// })
       ).toBeInTheDocument()
     )
-    const tile = document.querySelector<HTMLElement>('div.aspect-square')!
-    expect(tile).not.toHaveAttribute('inert')
+    // Each tile is a button that removes its photo, so it works from the
+    // keyboard too.
+    const tile = screen.getByRole('button', {
+      name: /^Remove (test\.png|photo 1)$/
+    })
+    expect(tile).toBeEnabled()
     expect(tile).toHaveClass('cursor-pointer')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
 
     // The tile is re-keyed once its upload resolves, so look it up again.
-    const lockedTile = document.querySelector<HTMLElement>('div.aspect-square')!
-    expect(lockedTile).toHaveAttribute('inert')
+    const lockedTile = document.querySelector<HTMLElement>(
+      'button.aspect-square'
+    )!
+    expect(lockedTile).toBeDisabled()
     expect(lockedTile).toHaveClass('cursor-default')
     expect(lockedTile).not.toHaveClass('cursor-pointer')
     // Removing a tile would change the payload, so a click does nothing.
     fireEvent.click(lockedTile)
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     for (const name of ['All (2)', 'Author first', 'Author only']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -465,7 +471,7 @@ describe('StatusReplyBox', () => {
       await resized.promise
     })
 
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     await act(async () => {
       pending.reject(new ApiRequestError('no', 400))
       await pending.promise.catch(() => undefined)
@@ -495,7 +501,7 @@ describe('StatusReplyBox', () => {
       return { textarea, postButton }
     })()
 
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     expect(textarea).toHaveAttribute('readonly')
     fireEvent.click(postButton)
     await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(2))
@@ -698,6 +704,24 @@ describe('StatusReplyBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All (2)' }))
     expect(textarea).toHaveValue(
       '@alice@activities.local @bob@activities.local '
+    )
+  })
+
+  it('leaves out the Replying to card under its own post, keeping the placeholder', () => {
+    render(
+      <StatusReplyBox
+        profile={profile}
+        replyStatus={replyStatus}
+        hideTarget
+        onCancel={vi.fn()}
+        onPostCreated={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId('reply-target-preview')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Your reply')).toHaveAttribute(
+      'placeholder',
+      expect.stringMatching(/^Reply to /)
     )
   })
 

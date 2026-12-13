@@ -10,6 +10,8 @@ interface UseFavouritedByParams {
   limit?: number
   offset?: number
   enabled: boolean
+  /** A change asks for the list again (the viewer liked or unliked). */
+  refreshKey?: number
 }
 
 interface UseFavouritedByResult {
@@ -22,7 +24,8 @@ export function useFavouritedBy({
   statusId,
   limit,
   offset,
-  enabled
+  enabled,
+  refreshKey = 0
 }: UseFavouritedByParams): UseFavouritedByResult {
   const [accounts, setAccounts] = useState<MastodonAccount[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -60,7 +63,7 @@ export function useFavouritedBy({
     return () => {
       isStale = true
     }
-  }, [statusId, limit, offset, enabled])
+  }, [statusId, limit, offset, enabled, refreshKey])
 
   return { accounts, isLoading, totalCount }
 }

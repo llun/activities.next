@@ -254,10 +254,14 @@ describe('Actions', () => {
       expect(button).toHaveAttribute('aria-disabled', 'true')
       button.focus()
       expect(button).toHaveFocus()
+      expect(button).toHaveClass('opacity-50')
       fireEvent.click(button)
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        BLUESKY_REPLY_DISABLED_MESSAGE
-      )
+      // A neutral note, not a red error: nothing failed.
+      const note = screen.getByTestId('reply-error')
+      expect(note).toHaveAttribute('role', 'status')
+      expect(note).toHaveClass('text-muted-foreground')
+      expect(note).toHaveTextContent(BLUESKY_REPLY_DISABLED_MESSAGE)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       const menu = await openMenu()
       expect(
         within(menu).queryByRole('menuitem', { name: /reply|mention/i })
@@ -285,7 +289,7 @@ describe('Actions', () => {
       expect(rowButtons()).toEqual([
         'Reply to post',
         'Repost',
-        'Like',
+        'No likes on your post yet',
         'Save post',
         'Add reaction',
         'More actions'

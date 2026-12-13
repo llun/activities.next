@@ -201,6 +201,22 @@ describe('composerValidation', () => {
         'Original post message'
       )
     })
+
+    it('opens a post stored as HTML as plain text, not its markup', () => {
+      expect(
+        getEditableStatusText({
+          ...baseEditableStatus,
+          text: '<p>First line<br />second &amp; more</p><p>Next paragraph</p>'
+        } as EditableStatus)
+      ).toBe('First line\nsecond & more\n\nNext paragraph')
+    })
+
+    it('keeps Markdown a person typed, angle brackets included', () => {
+      const text = 'Use **bold** and 1 < 2 > 0\n\n<not a tag'
+      expect(
+        getEditableStatusText({ ...baseEditableStatus, text } as EditableStatus)
+      ).toBe(text)
+    })
   })
 
   describe('isEditDirty', () => {

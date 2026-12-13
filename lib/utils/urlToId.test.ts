@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
 import { generatePublicId, isPublicId } from '@/lib/utils/publicId'
 import {
   idToUrl,
@@ -61,35 +64,11 @@ describe('urlToId', () => {
     expect(idToUrl(urlToId(statusId))).toEqual(statusId)
   })
 
-  it('round trips port-bearing IDs when Buffer lacks base64url support', () => {
-    // Reproduces the browser bundle (Turbopack injects the `buffer` polyfill,
-    // which supports `base64` but NOT `base64url`). Without the fix, urlToId's
-    // bare catch swallows the throw and returns the raw URL with slashes.
+  it('round trips port-bearing IDs with no Buffer at all, as in the browser', () => {
     const actorId = 'https://localhost:3100/users/testuser'
     const RealBuffer = globalThis.Buffer
-
-    const PolyfillBuffer = {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      from(value: string, encoding?: any) {
-        if (encoding === 'base64url') {
-          throw new TypeError('Unknown encoding: base64url')
-        }
-        const buffer = RealBuffer.from(value, encoding)
-        return {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          toString(outEncoding?: any) {
-            if (outEncoding === 'base64url') {
-              throw new TypeError('Unknown encoding: base64url')
-            }
-            return buffer.toString(outEncoding)
-          }
-        }
-      }
-    }
-
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(globalThis as any).Buffer = PolyfillBuffer
-
+    ;(globalThis as any).Buffer = undefined
     try {
       const encoded = urlToId(actorId)
       expect(encoded.startsWith('apurl_')).toBe(true)
@@ -98,6 +77,14 @@ describe('urlToId', () => {
     } finally {
       globalThis.Buffer = RealBuffer
     }
+  })
+
+  it('never uses the global Buffer, which would ship its polyfill to every page', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./urlToId.ts', import.meta.url)),
+      'utf8'
+    )
+    expect(source).not.toMatch(/\bBuffer\s*\.|typeof\s+Buffer/)
   })
 })
 

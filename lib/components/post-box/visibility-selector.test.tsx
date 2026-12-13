@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { VisibilitySelector } from './visibility-selector'
 
@@ -66,5 +66,85 @@ describe('VisibilitySelector', () => {
     expect(
       screen.getByRole('menuitemradio', { name: /^public/i })
     ).toHaveAttribute('aria-checked', 'false')
+  })
+
+  describe('with a quote policy (the composer chip)', () => {
+    const open = async () => {
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: /set visibility/i }),
+        { key: 'ArrowDown' }
+      )
+      return screen.findByRole('group', { name: /who can quote/i })
+    }
+
+    it.each([
+      { quotePolicy: 'public', words: null, icon: null },
+      { quotePolicy: 'followers', words: 'Followers can quote', icon: 'users' },
+      { quotePolicy: 'nobody', words: 'No one can quote', icon: 'ban' }
+    ] as const)(
+      'names a restricted quote policy on the chip ($quotePolicy)',
+      ({ quotePolicy, words, icon }) => {
+        render(
+          <VisibilitySelector
+            visibility="public"
+            onVisibilityChange={vi.fn()}
+            quotePolicy={quotePolicy}
+            onQuotePolicyChange={vi.fn()}
+          />
+        )
+        const chip = screen.getByRole('button', { name: /set visibility/i })
+        expect(chip).toHaveTextContent('Public')
+        if (!words || !icon) {
+          expect(chip).not.toHaveAccessibleName(/can quote/)
+          expect(
+            chip.querySelector('svg.lucide-users, svg.lucide-ban')
+          ).toBeNull()
+          return
+        }
+        expect(chip).toHaveAccessibleName(
+          `Set visibility, current: Public, ${words}`
+        )
+        expect(chip.querySelector(`svg.lucide-${icon}`)).not.toBeNull()
+      }
+    )
+
+    it('marks the current quote policy as checked', async () => {
+      render(
+        <VisibilitySelector
+          visibility="public"
+          onVisibilityChange={vi.fn()}
+          quotePolicy="followers"
+          onQuotePolicyChange={vi.fn()}
+        />
+      )
+      const quoteGroup = await open()
+      expect(
+        within(quoteGroup).getByRole('menuitemradio', { name: /^Followers$/i })
+      ).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it.each([
+      { label: /^anyone$/i, policy: 'public' },
+      { label: /^followers$/i, policy: 'followers' },
+      { label: /^no one$/i, policy: 'nobody' }
+    ] as const)(
+      'changes who can quote to $policy',
+      async ({ label, policy }) => {
+        const onQuotePolicyChange = vi.fn()
+        render(
+          <VisibilitySelector
+            visibility="public"
+            onVisibilityChange={vi.fn()}
+            quotePolicy={policy === 'followers' ? 'nobody' : 'followers'}
+            onQuotePolicyChange={onQuotePolicyChange}
+          />
+        )
+        const quoteGroup = await open()
+        fireEvent.click(
+          within(quoteGroup).getByRole('menuitemradio', { name: label })
+        )
+        expect(onQuotePolicyChange).toHaveBeenCalledWith(policy)
+      }
+    )
   })
 })

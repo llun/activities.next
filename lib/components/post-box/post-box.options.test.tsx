@@ -113,8 +113,7 @@ describe('PostBox options menu', () => {
       'Add poll',
       'Add content warning',
       'Toggle preview',
-      'Upload fitness activity file',
-      /^Set visibility/
+      'Upload fitness activity file'
     ]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
@@ -230,7 +229,25 @@ describe('PostBox options menu', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the edit-mode cancel button "Cancel Edit" and discards the edit', () => {
+  it('focuses the text with the cursor at its end when Edit opens', async () => {
+    render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        editStatus={editStatus}
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement
+    await waitFor(() => expect(box).toHaveFocus())
+    expect(box.selectionStart).toBe(box.value.length)
+    expect(box.selectionEnd).toBe(box.value.length)
+  })
+
+  it('names the edit-mode cancel button "Cancel" (an outline, not red) and discards the edit', () => {
     const onDiscardEdit = vi.fn()
     render(
       <PostBox
@@ -244,12 +261,15 @@ describe('PostBox options menu', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Edit' }))
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    expect(cancel).toHaveAttribute('title', 'Cancel edit')
+    expect(cancel).not.toHaveClass('bg-destructive')
+    fireEvent.click(cancel)
 
     expect(onDiscardEdit).toHaveBeenCalledTimes(1)
   })
 
-  it('posts with the visibility and quote policy chosen in the submenu', async () => {
+  it('posts with the visibility and quote policy chosen on the chip', async () => {
     createNoteMock.mockResolvedValue({
       status: { id: 'new' }
     } as unknown as Awaited<ReturnType<typeof createNoteMock>>)
@@ -258,21 +278,20 @@ describe('PostBox options menu', () => {
     fireEvent.change(screen.getByPlaceholderText('What is on your mind?'), {
       target: { value: 'hello' }
     })
-    await openPostOptions()
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-      key: 'ArrowRight'
-    })
+    // Who will see it is always in view beside Post.
+    const chip = () =>
+      screen.getByRole('button', { name: /^Set visibility, current:/ })
+    expect(chip()).toHaveTextContent('Public')
+    fireEvent.keyDown(chip(), { key: 'ArrowDown' })
     fireEvent.click(
       await screen.findByRole('menuitemradio', { name: /unlisted/i })
     )
     await waitFor(() =>
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     )
+    expect(chip()).toHaveTextContent('Unlisted')
 
-    await openPostOptions()
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-      key: 'ArrowRight'
-    })
+    fireEvent.keyDown(chip(), { key: 'ArrowDown' })
     const quoteGroup = await screen.findByRole('group', {
       name: /who can quote/i
     })
@@ -281,6 +300,9 @@ describe('PostBox options menu', () => {
     )
     await waitFor(() =>
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    )
+    expect(chip()).toHaveAccessibleName(
+      'Set visibility, current: Unlisted, No one can quote'
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))

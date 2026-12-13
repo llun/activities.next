@@ -206,6 +206,15 @@ describe('CollapsibleContent', () => {
     expect(content?.className).not.toContain('[mask-image')
     // Expanding unmounts the button that had focus; the content receives it.
     expect(content).toHaveFocus()
+
+    // Show less folds it back and returns focus to Show more.
+    fireEvent.click(screen.getByRole('button', { name: 'Show less content' }))
+    const showMore = await screen.findByRole('button', {
+      name: 'Show more content'
+    })
+    expect(content?.style.height).toBe(COLLAPSED_HEIGHT_REM)
+    expect(showMore).toHaveFocus()
+    expect(showMore).not.toHaveClass('bg-background/80')
   })
 
   it('does not collapse or show a button for content that fits within the line limit', async () => {

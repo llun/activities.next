@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
@@ -85,8 +85,9 @@ describe('/auth/confirmation page', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Your account is confirmed'
     )
-    // Focus is on the answer's wrapper itself, not left on the page body.
-    expect(document.activeElement).not.toBe(document.body)
+    // Focus is on the answer's wrapper itself, not left on the page body
+    // (moved in an effect after the answer renders).
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
     expect(document.activeElement).toHaveAttribute('tabindex', '-1')
     expect(document.activeElement).toContainElement(screen.getByRole('status'))
   })
@@ -108,7 +109,7 @@ describe('/auth/confirmation page', () => {
     // The answer to a press speaks, and focus moves to it.
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent("This link doesn't work")
-    expect(document.activeElement).not.toBe(document.body)
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
     expect(document.activeElement).toHaveAttribute('tabindex', '-1')
     expect(document.activeElement).toContainElement(alert)
     expect(screen.getByRole('link', { name: 'Send it again' })).toHaveAttribute(

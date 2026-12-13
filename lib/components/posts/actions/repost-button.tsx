@@ -45,11 +45,22 @@ export const RepostButton: FC<RepostButtonProps> = ({
   }, [mainStatus.actorAnnounceStatusId, setError])
 
   if (!currentActor) return null
-  const repostLabel = targetLabel
+  // The stored count, moved by the viewer's own repost or undo since load.
+  const repostCount = Math.max(
+    0,
+    (mainStatus.totalShares ?? 0) +
+      (repostedStatusId !== null ? 1 : 0) -
+      (mainStatus.actorAnnounceStatusId !== null ? 1 : 0)
+  )
+  const baseLabel = targetLabel
     ? `${repostedStatusId ? 'Undo repost of' : 'Repost'} ${targetLabel}`
     : repostedStatusId
       ? 'Undo repost'
       : 'Repost'
+  const repostLabel =
+    repostCount > 0
+      ? `${baseLabel}, ${repostCount} ${repostCount === 1 ? 'repost' : 'reposts'}`
+      : baseLabel
   const failureMessage = 'Failed to repost. Please try again.'
   const undoFailureMessage = 'Failed to undo repost. Please try again.'
 
@@ -117,6 +128,7 @@ export const RepostButton: FC<RepostButtonProps> = ({
           }}
         >
           <Repeat2 className="h-4 w-4" />
+          {repostCount > 0 && <span>{repostCount}</span>}
         </button>
       </OfflineTooltip>
       {error ? (

@@ -6,6 +6,8 @@ import Link from 'next/link'
 import { FC, useEffect, useState } from 'react'
 
 import { getStatusById } from '@/lib/client'
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
+import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import type { QuoteState, StatusQuote } from '@/lib/types/domain/status'
@@ -13,6 +15,8 @@ import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
 import { cn } from '@/lib/utils'
 import { getMastodonStatusDetailPath } from '@/lib/utils/getMastodonStatusDetailPath'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
+
+import { formatCompactRelativeTime } from './compactRelativeTime'
 
 interface Props {
   quote: StatusQuote
@@ -106,10 +110,11 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
 
   const account = quotedStatus.account
   const preview = htmlToPlainText(quotedStatus.content)
-  const relativeTime = formatDistance(
-    new Date(quotedStatus.created_at),
-    currentTime
-  )
+  // Compact in sight ("2h"), spelled out for a screen reader, as in the
+  // post header; both come from `currentTime`, so server and browser agree.
+  const createdAt = new Date(quotedStatus.created_at)
+  const compactTime = formatCompactRelativeTime(createdAt, currentTime)
+  const spokenTime = `${formatDistance(createdAt, currentTime)} ago`
 
   const serviceUrl = getMastodonStatusDetailPath(
     quotedStatus,
@@ -122,7 +127,7 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
       prefetch={false}
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        'mt-2 block overflow-hidden rounded-xl border border-border/60 border-l-4 border-l-primary/40 bg-muted/20 px-3 py-2 transition-colors hover:bg-muted/40',
+        'mt-2 block overflow-hidden rounded-xl border border-border/60 border-l-4 border-l-primary/40 bg-muted/20 px-3 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
         className
       )}
     >
@@ -136,13 +141,22 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
           </AvatarFallback>
         </Avatar>
         <span className="shrink-0 max-w-full truncate font-medium text-foreground">
-          {account.display_name || account.username}
+          <CustomEmojiText
+            text={account.display_name || account.username}
+            emojis={account.emojis}
+          />
         </span>
-        <span className="min-w-0 flex-1 truncate">@{account.acct}</span>
+        <AccountHandle handle={account.acct} className="min-w-0 flex-1" />
         <span aria-hidden className="shrink-0">
           ·
         </span>
-        <span className="shrink-0">{relativeTime}</span>
+        <time
+          dateTime={quotedStatus.created_at}
+          className="shrink-0 font-mono tabular-nums"
+        >
+          <span aria-hidden="true">{compactTime}</span>
+          <span className="sr-only">{spokenTime}</span>
+        </time>
       </div>
       <div className="mt-1 line-clamp-3 text-sm text-foreground/90 break-words">
         {preview || (

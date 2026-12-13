@@ -132,7 +132,11 @@ describe('PostBox media details', () => {
     )
     expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled()
 
-    fireEvent.click(await screen.findByRole('button', { name: /details of/ }))
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /(details of|Add alt text for) /
+      })
+    )
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByLabelText('Description (alt text)'), {
       target: { value: 'new alt' }
@@ -279,7 +283,11 @@ describe('PostBox media details', () => {
         target: { value: 'hello there' }
       })
 
-      fireEvent.click(await screen.findByRole('button', { name: /details of/ }))
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: /(details of|Add alt text for) /
+        })
+      )
       await screen.findByRole('dialog')
       await waitFor(() => expect(getMediaMock).toHaveBeenCalled())
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
@@ -309,7 +317,9 @@ describe('PostBox media details', () => {
         expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled()
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /details of/ }))
+      fireEvent.click(
+        screen.getByRole('button', { name: /(details of|Add alt text for) / })
+      )
       await screen.findByRole('dialog')
       fireEvent.change(screen.getByLabelText('Description (alt text)'), {
         target: { value: 'new alt' }
@@ -326,8 +336,9 @@ describe('PostBox media details', () => {
       await waitFor(() =>
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       )
+      // Still sending: the button says so and stays disabled.
       expect(
-        screen.getByRole('button', { name: 'Update', hidden: true })
+        screen.getByRole('button', { name: 'Updating…', hidden: true })
       ).toBeDisabled()
 
       update.resolve({

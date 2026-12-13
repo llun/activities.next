@@ -109,7 +109,17 @@ const TileStatus: FC<{
   error?: string
   reading: boolean
   needsReview: boolean
-}> = ({ attachment, details, decorative, error, reading, needsReview }) => {
+  /** The missing description is what needs review: say so, not "Review". */
+  needsAlt: boolean
+}> = ({
+  attachment,
+  details,
+  decorative,
+  error,
+  reading,
+  needsReview,
+  needsAlt
+}) => {
   // The failure text lives outside the (disabled) tile button; see below.
   if (error) return null
   if (attachment.isLoading || reading) {
@@ -132,7 +142,9 @@ const TileStatus: FC<{
       {hasGear ? <Camera className="size-3" aria-label="Has gear" /> : null}
       {hasPlace ? <MapPin className="size-3" aria-label="Has place" /> : null}
       {needsReview ? (
-        <span className="ml-auto font-medium text-primary-text">Review</span>
+        <span className="ml-auto font-medium text-primary-text">
+          {needsAlt ? 'Add alt text' : 'Review'}
+        </span>
       ) : (
         <span className="ml-auto text-foreground">Edit</span>
       )}
@@ -289,12 +301,18 @@ export const ComposerAttachmentTiles: FC<Props> = ({
               confidenceThreshold,
               suggestionsEnabled
             )
-            const needsReview =
+            const needsAlt =
               !error &&
               !busy &&
-              ((!decorative && (item.name ?? '').trim().length === 0) ||
+              !decorative &&
+              (item.name ?? '').trim().length === 0
+            const needsReview =
+              needsAlt ||
+              (!error &&
+                !busy &&
                 // A suggestion waits for the author's say.
-                (subjectLine !== null && !subjectLine.confirmed))
+                subjectLine !== null &&
+                !subjectLine.confirmed)
             return (
               <li
                 key={clientKeys[item.id] ?? item.id}
@@ -335,12 +353,17 @@ export const ComposerAttachmentTiles: FC<Props> = ({
                     error={error}
                     reading={readingDetails || (suggesting && !subjectLine)}
                     needsReview={needsReview}
+                    needsAlt={needsAlt}
                   />
                   {/* The accessible name is the visible status text followed by
                     this (WCAG 2.5.3 Label in Name), e.g. "Edit details of a.png". */}
                   {error ? null : ' '}
                   <span className="sr-only">
-                    {error ? label : `details of ${label}`}
+                    {error
+                      ? label
+                      : needsAlt
+                        ? `for ${label}`
+                        : `details of ${label}`}
                   </span>
                 </button>
                 {error ? (

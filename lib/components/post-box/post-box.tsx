@@ -179,6 +179,7 @@ import {
   toDraftAttachment,
   useComposerDraft
 } from './useComposerDraft'
+import { VisibilitySelector } from './visibility-selector'
 
 // Only shown once a media's details are opened, so keep it (and its gallery
 // dependencies) out of the initial bundle.
@@ -2295,6 +2296,15 @@ export const PostBox: FC<Props> = ({
       dispatch(setContentWarning(editStatus.summary ?? ''))
       dispatch(setContentWarningVisibility(Boolean(editStatus.summary)))
       setAllowPost(false)
+      // Edit opens where the post was, which may be off-screen: bring the
+      // composer into view and put the cursor at the end of the text.
+      setTimeout(() => {
+        const box = postBoxRef.current
+        if (!box) return
+        box.focus({ preventScroll: true })
+        box.setSelectionRange(editText.length, editText.length)
+        box.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      }, 0)
       return
     } else {
       originalMediaIdsRef.current = new Set()
@@ -2641,15 +2651,6 @@ export const PostBox: FC<Props> = ({
               quoting={Boolean(quotedStatus)}
               blueskyReply={isBlueskyReply}
               onTogglePoll={onTogglePoll}
-              visibility={isBlueskyReply ? 'public' : postExtension.visibility}
-              onVisibilityChange={(visibility) => {
-                if (isBlueskyReply) return
-                dispatch(setVisibility(visibility))
-              }}
-              quotePolicy={postExtension.quoteApprovalPolicy}
-              onQuotePolicyChange={(policy) =>
-                dispatch(setQuoteApprovalPolicy(policy))
-              }
               contentWarningVisible={postExtension.contentWarningVisible}
               onToggleContentWarning={onToggleContentWarning}
               previewShowing={showPreview}
@@ -2718,19 +2719,36 @@ export const PostBox: FC<Props> = ({
             >
               {remainingCharacters}
             </span>
+            {isBlueskyReply ? null : (
+              // Who will see the post, always in view beside Post (a Bluesky
+              // reply is always public, said in the line above instead).
+              <VisibilitySelector
+                align="end"
+                disabled={isPosting || draftLocked}
+                visibility={postExtension.visibility}
+                onVisibilityChange={(visibility) =>
+                  dispatch(setVisibility(visibility))
+                }
+                quotePolicy={postExtension.quoteApprovalPolicy}
+                onQuotePolicyChange={(policy) =>
+                  dispatch(setQuoteApprovalPolicy(policy))
+                }
+                className="max-md:h-10"
+              />
+            )}
             {editStatus ? (
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 size="sm"
                 onClick={onDiscardEdit}
                 // Below md only an icon: with the three 40px buttons on the
                 // left the toolbar must stay on one line at 320px.
-                title="Cancel Edit"
+                title="Cancel edit"
                 className="max-md:size-8 max-md:has-[>svg]:px-0 md:has-[>svg]:px-3"
               >
                 <X className="size-4 md:hidden" aria-hidden="true" />
-                <span className="max-md:sr-only">Cancel Edit</span>
+                <span className="max-md:sr-only">Cancel</span>
               </Button>
             ) : null}
             {offlineSplit ? (
@@ -2756,7 +2774,13 @@ export const PostBox: FC<Props> = ({
                 type="submit"
                 size="sm"
               >
-                {editStatus ? 'Update' : isPosting ? 'Posting…' : 'Post'}
+                {editStatus
+                  ? isPosting
+                    ? 'Updating…'
+                    : 'Update'
+                  : isPosting
+                    ? 'Posting…'
+                    : 'Post'}
               </Button>
             )}
           </div>

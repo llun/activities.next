@@ -87,7 +87,7 @@ describe('Post', () => {
 
     // Ordering is the point of the name: chips belong to the post, so they sit
     // between the content and the action row, not below it.
-    const likeButton = screen.getByLabelText(/^Like/)
+    const likeButton = screen.getByLabelText('No likes on your post yet')
     expect(
       chip.compareDocumentPosition(likeButton) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -151,7 +151,7 @@ describe('Post', () => {
     ).toEqual([
       'Reply to post',
       'Repost',
-      'Like',
+      'No likes on your post yet',
       'Save post',
       'Add reaction',
       'Show edit history, 1 edit',
@@ -338,7 +338,7 @@ describe('Post', () => {
     ).toEqual([
       'Reply to post',
       'Repost',
-      'Like',
+      'No likes on your post yet',
       'Save post',
       'Add reaction',
       'More actions'

@@ -361,4 +361,22 @@ describe('LikeButton offline', () => {
       'aria-disabled'
     )
   })
+
+  it('shows the count on your own post at full strength and makes no request', () => {
+    connection.state = 'online'
+    render(
+      <LikeButton
+        currentActor={currentActor}
+        status={{ ...status, actorId: currentActor.id, totalLikes: 3 }}
+      />
+    )
+
+    const button = screen.getByRole('button', { name: '3 likes on your post' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveAttribute('title', '3 likes on your post')
+    expect(button.className).toContain('aria-disabled:opacity-100')
+    fireEvent.click(button)
+    expect(likeStatus).not.toHaveBeenCalled()
+  })
 })

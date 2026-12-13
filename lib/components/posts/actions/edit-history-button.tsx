@@ -92,7 +92,9 @@ export const EditHistoryButton: FC<Props> = ({
         aria-expanded={showHistory}
         aria-controls={showHistory ? editHistoryId : undefined}
       >
-        <History className="h-4 w-4" />
+        <History className="h-4 w-4" aria-hidden="true" />
+        {/* Said in words, not only by the clock icon. */}
+        <span className="font-mono text-xs">Edited</span>
       </button>
       {showHistory && (
         <div
