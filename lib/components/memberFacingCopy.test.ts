@@ -68,8 +68,9 @@ const modeOf = (file: string): ScanMode => {
 const STRING_LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
 // A lowercase one-word literal that is still copy: the noun of
 // `pluralNoun(n, 'repost')`, the value of a copy key (`noun:`, `label:`,
-// `title:`, `…Label:`, `…Title:`, a ternary there included), and the branches
-// of a ternary that picks between a word and its plural (`n === 1 ? 'repost' :
+// `title:`, `…Label:`, `…Title:`, a ternary there included), the branches of
+// a ternary on a count (`n === 1 ? …`), and the branches of a ternary that
+// picks between a word and its plural (`n === 1 ? 'repost' :
 // 'reposts'`, `single ? 'repost' : 'reposts'`, on one line or wrapped onto
 // two). Prettier spaces a ternary's `?` and `:`, never a type's `x?: 'a'`. A
 // ternary between two identifiers (`reblogged ? 'unreblog' : 'reblog'`) is
@@ -79,6 +80,10 @@ const NOUN_LITERAL =
   /(?:\bpluralNoun\([^()]*,\s*|\b(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s*)(['"])([a-z]+)\1/g
 const TERNARY_NOUN = /(?:^|\s)[?:]\s*(['"])([a-z]+)\1/g
 const TERNARY_PAIR = /\s\?\s*(['"])([a-z]+)\1\s*:\s*(['"])([a-z]+)\3/g
+// A condition that compares a count (`n === 1`, `total > 0 && …`): its
+// branches are copy even when only one was renamed (`'repost' : 'boosts'`).
+const COUNT_CONDITION = /(?:[!=]==?|[<>]=?)\s*\d+\b/
+const COUNT_TERNARY = /(?:[!=]==?|[<>]=?)\s*\d+\b[^?]*\s\?\s/
 const WRAPPED_BRANCH = /^\s*([?:])\s*(['"])([a-z]+)\2/
 const isPluralPair = (a: string, b: string) =>
   [`${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a)
@@ -148,7 +153,9 @@ const isCodeShaped = (text: string) =>
 // or type member, not a label before an expression (`Reposts: {count}`,
 // `Reposts: {n > 0 ? n : 'none'}`).
 const isObjectEntry = (raw: string) =>
-  /^[A-Z]\w*\??:\s+\{\s*[\w$]+\??:\s[^{}]*\}[,;]?$/.test(raw.trim())
+  /^[A-Z]\w*\??:\s+\{\s*(?:[\w$]+\??:\s|[\w$]+,|\[)[^{}]*\}[,;]?$/.test(
+    raw.trim()
+  )
 
 const codeBlockLines = (lines: string[]) => {
   const skipped = new Set<number>()
@@ -197,7 +204,7 @@ const literalsOf = (source: string) =>
 const nounsOf = (lines: string[], index: number) => {
   const line = lines[index]
   const nouns = [...line.matchAll(NOUN_LITERAL)].map((match) => match[2])
-  if (COPY_KEY.test(line)) {
+  if (COPY_KEY.test(line) || COUNT_TERNARY.test(line)) {
     nouns.push(...[...line.matchAll(TERNARY_NOUN)].map((match) => match[2]))
   }
   for (const match of line.matchAll(TERNARY_PAIR)) {
@@ -209,7 +216,11 @@ const nounsOf = (lines: string[], index: number) => {
     (branch?.[1] === '?' ? lines[index + 1] : lines[index - 1]) ?? ''
   )
   if (branch && other && branch[1] !== other[1]) {
-    if (isPluralPair(branch[3], other[3])) nouns.push(branch[3])
+    // The condition sits on the line above the `?` branch.
+    const condition = lines[index - (branch[1] === '?' ? 1 : 2)] ?? ''
+    if (isPluralPair(branch[3], other[3]) || COUNT_CONDITION.test(condition)) {
+      nouns.push(branch[3])
+    }
   }
   return [...new Set(nouns)]
 }
@@ -335,11 +346,14 @@ const ALLOWED: RegExp[] = [
   /^Actor changed$/
 ]
 
+// Letters bound each word, not `\b`: an expression stands in as `_`, a word
+// character, so `boost${n === 1 ? '' : 's'}` reads `boost_`.
 const BANNED = {
-  repost: /\b(un)?(boost(s|ed|ing)?|reblog(s|ged|bed|bing)?)\b/i,
-  server: /\binstances?\b/i,
-  posts: /\bstatuses\b/i,
-  profile: /\bactors?\b/i
+  repost:
+    /(?<![A-Za-z])(un)?(boost(s|ed|ing)?|reblog(s|ged|bed|bing)?)(?![A-Za-z])/i,
+  server: /(?<![A-Za-z])instances?(?![A-Za-z])/i,
+  posts: /(?<![A-Za-z])statuses(?![A-Za-z])/i,
+  profile: /(?<![A-Za-z])actors?(?![A-Za-z])/i
 }
 
 const files = [
@@ -496,9 +510,11 @@ describe('the copy extractor', () => {
         [
           'const map = {',
           "  Actor: { label: 'Profile' }",
+          "  Reblog: { label, href: '/a' },",
           '}',
           'type Shape = {',
           '  Instance: { name: string }',
+          '  Actor: { [key: string]: string }',
           '}'
         ].join('\n')
       )
@@ -540,7 +556,26 @@ describe('the copy extractor', () => {
           '<span>Reblogs: {n ? n : 0}</span>'
         ].join('\n')
       )
-    ).toEqual(['Boosts: _', 'Reblogs: _'])
+    ).toEqual(['Boosts: _', 'none', 'Reblogs: _'])
+  })
+
+  it('reads a half-renamed count ternary and a suffix plural', () => {
+    const texts = textsOf(
+      [
+        "const a = n === 1 ? 'repost' : 'boosts'",
+        'const b =',
+        '  total === 1',
+        "    ? 'repost'",
+        "    : 'reblogs'",
+        'const c = `${n} boost${n === 1 ? "" : "s"} today`'
+      ].join('\n'),
+      'lib/components/x.ts'
+    )
+    expect(texts).toEqual(
+      expect.arrayContaining(['repost', 'boosts', 'reblogs', '_ boost_ today'])
+    )
+    expect(texts.some((text) => BANNED.repost.test(text))).toBe(true)
+    expect(BANNED.repost.test('_ boost_ today')).toBe(true)
   })
 
   it('leaves a ternary between identifiers alone', () => {
