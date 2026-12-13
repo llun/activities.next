@@ -2,6 +2,18 @@ import { FC } from 'react'
 
 import { cn } from '@/lib/utils'
 
+/**
+ * A loading list that stands in for a feed, which fills the screen once it
+ * loads, must reach the bottom of the screen too: a few rows that stop halfway
+ * down read as a broken page. Draw `SKELETON_FILL_ROWS` rows (enough for a tall
+ * desktop window) inside `SKELETON_FILL_CLASS` (app/globals.css), which caps
+ * the list at one screen's height from its own top and fades its end out below
+ * the fold, so it runs off the bottom edge like a feed instead of ending in a
+ * closed box.
+ */
+export const SKELETON_FILL_ROWS = 16
+export const SKELETON_FILL_CLASS = 'skeleton-fill'
+
 interface BarProps {
   className?: string
 }

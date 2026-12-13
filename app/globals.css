@@ -840,6 +840,20 @@ html:has([data-gallery-wide]) {
     }
   }
 
+  /* A feed's loading list (`SKELETON_FILL_CLASS`): drawn with enough rows for
+     a tall window and capped at one screen measured from the list's own top,
+     so wherever the list starts it runs past the bottom edge like the loaded
+     feed, and the page grows by less than a screen while it loads. The fade
+     sits below the fold: it softens the list's end for someone who scrolls
+     instead of showing a closed box. A class here rather than utilities keeps
+     the string out of the home route's JS budget. Unprefixed mask-image is
+     fine: Tailwind v4 already needs Safari 16.4. */
+  .skeleton-fill {
+    max-height: 100dvh;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  }
+
   /* A section heading or alert that takes focus only to hand over the
      reading position (the activity page after a route Retry) draws no ring:
      it is not a control. */

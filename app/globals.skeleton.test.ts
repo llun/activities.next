@@ -110,3 +110,12 @@ describe('skeleton loading utility', () => {
     )
   })
 })
+
+describe('skeleton-fill', () => {
+  it('caps a feed skeleton at one screen and fades it out at the bottom', () => {
+    const block = blockOf('.skeleton-fill')
+    expect(block).toMatch(/max-height:\s*100dvh/)
+    expect(block).toMatch(/overflow:\s*hidden/)
+    expect(block).toMatch(/mask-image:\s*linear-gradient\(to bottom/)
+  })
+})

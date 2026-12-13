@@ -19,7 +19,7 @@ export const ListTimelineLoading: FC = () => (
       description={<SkeletonBar className="h-4 w-32 max-w-full" />}
       actions={<SkeletonBar className="h-8 w-16" />}
     />
-    <PostListSkeleton rows={4} />
+    <PostListSkeleton />
   </div>
 )
 
