@@ -120,7 +120,7 @@ describe('sendPushNotification', () => {
       // `like` maps to the Mastodon `favourite` notification type.
       notification_type: 'favourite',
       icon: 'https://llun.test/avatars/source.png',
-      title: 'New Like',
+      title: 'New like',
       body: 'Source User liked your post'
     })
   })

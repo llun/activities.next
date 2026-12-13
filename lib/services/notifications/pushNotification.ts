@@ -91,17 +91,17 @@ const getNotificationContent = (
   switch (type) {
     case 'follow':
       return {
-        title: 'New Follower',
+        title: 'New follower',
         body: `${displayName} followed you`
       }
     case 'follow_request':
       return {
-        title: 'Follow Request',
+        title: 'Follow request',
         body: `${displayName} wants to follow you`
       }
     case 'like':
       return {
-        title: 'New Like',
+        title: 'New like',
         body: `${displayName} liked your post`
       }
     case 'mention':
@@ -111,7 +111,7 @@ const getNotificationContent = (
       }
     case 'reply':
       return {
-        title: 'New Reply',
+        title: 'New reply',
         body: `${displayName} replied to your post`
       }
     case 'reblog':
@@ -148,7 +148,7 @@ const getNotificationContent = (
       }
     default:
       return {
-        title: 'New Notification',
+        title: 'New notification',
         body: 'You have a new notification'
       }
   }

@@ -66,12 +66,16 @@ const modeOf = (file: string): ScanMode => {
 }
 
 const STRING_LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
-// A lowercase one-word literal that is still copy: a branch of a ternary
-// (`n === 1 ? 'repost' : 'reposts'`, Prettier spaces a ternary's `?` and `:`,
-// never a type's `x?: 'a'` or a key's `x: 'a'`), the noun of `pluralNoun(n,
-// 'repost')`, or a `noun:` or `label:` value.
+// A lowercase one-word literal that is still copy: the noun of
+// `pluralNoun(n, 'repost')`, or the value of a copy key (`noun:`, `label:`,
+// `title:`, `…Label:`), the branches of a ternary there included
+// (`noun: n === 1 ? 'repost' : 'reposts'`; Prettier spaces a ternary's `?` and
+// `:`, never a type's `x?: 'a'`). A ternary elsewhere picks between
+// identifiers (`reblogged ? 'unreblog' : 'reblog'`), so it is not read.
+const COPY_KEY = /^\s*(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s/
 const NOUN_LITERAL =
-  /(?:(?:^|\s)[?:]\s*|\bpluralNoun\([^()]*,\s*|\b(?:noun|label):\s*)(['"])([a-z]+)\1/g
+  /(?:\bpluralNoun\([^()]*,\s*|\b(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s*)(['"])([a-z]+)\1/g
+const TERNARY_NOUN = /(?:^|\s)[?:]\s*(['"])([a-z]+)\1/g
 // A line that is nothing but words: JSX text between tags. It may open with
 // an expression (`{count} reposts`), which stands in as `_`.
 const JSX_TEXT_LINE = /^(_\s+)*[A-Za-z][^=;{}<>[\]`"]*$/
@@ -113,8 +117,8 @@ const isCopy = (text: string) => {
 // `else` or `for`; that is code only before `(`, `{` or `=`, or as a
 // `case …:`. A dotted word (`e.g.`, `bsky.social`) is dropped by
 // `isCodeToken`, not the whole line. A key is a lowercase one or one holding a
-// single value (`Reblog: 'reblog',`); a capitalised word before more words is
-// a prose label (`Note: …`).
+// single value (`Reblog: 'reblog',`); a capitalised word before more words or
+// before one expression is a prose label (`Note: …`, `Reposts: {count}`).
 const isCodeShaped = (text: string) =>
   /[=;]|&&|\|\||\?\?|\w\(|\w\?\.|(^|(?<!_)\s)[?:](\s|$)/.test(text) ||
   /\b(instanceof|typeof|keyof)\b|^[a-z_$][\w$]*\s+as\s+[\w$]+,?$/.test(text) ||
@@ -126,7 +130,8 @@ const isCodeShaped = (text: string) =>
     text
   ) ||
   /^[a-z_$][\w$]*\??:\s/.test(text) ||
-  /^[\w$]+\??:\s+(\S+|(['"]).*\2,?|new\b.*)$/.test(text) ||
+  (/^[\w$]+\??:\s+(\S+|(['"]).*\2,?|new\b.*)$/.test(text) &&
+    !/^[A-Z][a-z]+:\s+_$/.test(text)) ||
   /^[a-z_$][\w$]*(,\s*[a-z_$][\w$]*)*,?$/.test(text)
 
 // Lines that are code whatever words they hold: the names of a multi-line
@@ -176,8 +181,14 @@ const literalsOf = (source: string) =>
     (match) => match[1] ?? match[2] ?? match[3] ?? ''
   )
 
-const nounsOf = (line: string) =>
-  [...line.matchAll(NOUN_LITERAL)].map((match) => match[2])
+const nounsOf = (line: string) => [
+  ...new Set(
+    [
+      ...line.matchAll(NOUN_LITERAL),
+      ...(COPY_KEY.test(line) ? line.matchAll(TERNARY_NOUN) : [])
+    ].map((match) => match[2])
+  )
+]
 
 // JSX text that reads as words, not code.
 const isTextLine = (text: string) =>
@@ -217,7 +228,7 @@ const extractCopy = (
           .map((match) => match[1])
           // `{' '}` is a space, not a literal to keep.
           .map((text) => text.replace(/\{\s*(['"])\s*\1\s*\}/g, ' '))
-          .filter((text) => !isCodeShaped(text.trim()))
+          .filter((text) => !isCodeShaped(text.replace(EXPRESSION, '_').trim()))
       : []
     // `Reposted by{' '}`: the words, with the expressions beside them as `_`.
     const words = trimmed.replace(EXPRESSION, ' _ ').trim()
@@ -417,13 +428,11 @@ describe('the copy extractor', () => {
     expect(
       textsOf(
         [
-          "const noun = boosts === 1 ? 'boost' : 'boosts'",
-          'const word =',
-          '  count === 1',
-          "    ? 'reblog'",
-          "    : 'reblogs'",
+          "  noun: boosts === 1 ? 'boost' : 'boosts',",
+          "  title: count === 1 ? 'reblog' : 'reblogs',",
           "const sharesNoun = pluralNoun(totalShares, 'boost')",
-          "const stat = { noun: 'status', label: 'actor' }"
+          "const stat = { noun: 'status', label: 'actor' }",
+          "  eventLabel: 'boosts',"
         ].join('\n'),
         'lib/components/x.ts'
       )
@@ -434,8 +443,32 @@ describe('the copy extractor', () => {
       'reblogs',
       'boost',
       'status',
-      'actor'
+      'actor',
+      'boosts'
     ])
+  })
+
+  it('leaves a ternary between identifiers alone', () => {
+    expect(
+      textsOf(
+        [
+          "const action = reblogged ? 'unreblog' : 'reblog'",
+          "  counterType: isPosts ? 'statuses' : 'actors',"
+        ].join('\n'),
+        'lib/client/x.ts',
+        'client'
+      )
+    ).toEqual([])
+  })
+
+  it('reads a label before one expression', () => {
+    expect(
+      textsOf(
+        ['<p>', '  Boosts: {count}', '</p>', '<span>Reblogs: {n}</span>'].join(
+          '\n'
+        )
+      )
+    ).toEqual(['Boosts: _', 'Reblogs: _'])
   })
 
   it('leaves lowercase keys, optional members and comparisons alone', () => {
