@@ -840,6 +840,17 @@ html:has([data-gallery-wide]) {
     }
   }
 
+  /* A feed's loading list (`SKELETON_FILL_CLASS`): drawn with enough rows for
+     a tall window, capped at one screen and faded out at the bottom, so it runs
+     off the bottom edge like the loaded feed instead of stopping partway down.
+     A class here rather than utilities keeps the string out of the home
+     route's JS budget. */
+  .skeleton-fill {
+    max-height: 100dvh;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  }
+
   /* A section heading or alert that takes focus only to hand over the
      reading position (the activity page after a route Retry) draws no ring:
      it is not a control. */

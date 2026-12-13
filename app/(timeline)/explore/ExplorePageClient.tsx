@@ -175,7 +175,7 @@ export const ExplorePageClient = ({
             {tab === 'posts' ? 'Loading posts' : 'Loading trends'}
           </span>
           {tab === 'posts' ? (
-            <PostListSkeleton rows={4} />
+            <PostListSkeleton />
           ) : (
             <TrendRowsSkeleton count={4} />
           )}

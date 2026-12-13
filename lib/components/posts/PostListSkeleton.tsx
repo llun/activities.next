@@ -1,12 +1,20 @@
 import { FC } from 'react'
 
-import { SkeletonBar } from '@/lib/components/surface/Skeleton'
+import {
+  SKELETON_FILL_CLASS,
+  SKELETON_FILL_ROWS,
+  SkeletonBar
+} from '@/lib/components/surface/Skeleton'
 import { cn } from '@/lib/utils'
 
 import { MOBILE_FEED_SURFACE_CLASS, POST_LIST_FRAME_CLASS } from './feedLayout'
 
 interface Props {
-  /** How many placeholder posts (default 3). */
+  /**
+   * How many placeholder posts. Leave it out for a page's feed: the list then
+   * fills the screen (see `SKELETON_FILL_CLASS`). Give a count only for a short
+   * list inside a page, such as the replies under a post.
+   */
   rows?: number
   /**
    * Keep the phone-width bleed of the loaded feed (default). Turn it off for a
@@ -23,7 +31,7 @@ interface Props {
  * region names what is loading for assistive tech.
  */
 export const PostListSkeleton: FC<Props> = ({
-  rows = 3,
+  rows,
   bleed = true,
   className
 }) => (
@@ -33,10 +41,11 @@ export const PostListSkeleton: FC<Props> = ({
       POST_LIST_FRAME_CLASS,
       'divide-y divide-border overflow-hidden',
       bleed && MOBILE_FEED_SURFACE_CLASS,
+      rows === undefined && SKELETON_FILL_CLASS,
       className
     )}
   >
-    {Array.from({ length: rows }, (_, index) => (
+    {Array.from({ length: rows ?? SKELETON_FILL_ROWS }, (_, index) => (
       <div key={index} className="flex gap-3 px-4 py-3">
         <SkeletonBar className="size-10 shrink-0 rounded-full" />
         <div className="min-w-0 flex-1 space-y-2">
