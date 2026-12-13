@@ -145,6 +145,27 @@ const overlayLink = (container: HTMLElement) =>
   container.querySelector('a.absolute')
 
 describe('NotificationItem', () => {
+  it('shows the compact time a post header shows, spelled out for a screen reader', () => {
+    const { container } = renderNotificationItem({
+      id: 'notification-time',
+      type: 'like',
+      statusId: status.id,
+      createdAt: currentTime - 2 * 60 * 60 * 1000,
+      status
+    })
+
+    const time = container.querySelector('time')
+    expect(time).toHaveAttribute('datetime', '2026-05-10T07:19:26.175Z')
+    expect(time).toHaveAttribute('title', '10 May 2026, 07:19')
+    expect(time).toHaveClass('font-mono', 'tabular-nums')
+    expect(time?.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+      /^2h$/
+    )
+    expect(time?.querySelector('.sr-only')).toHaveTextContent(
+      'about 2 hours ago'
+    )
+  })
+
   it.each([
     ['like', 'liked your post'],
     ['reblog', 'reposted your post'],

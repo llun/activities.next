@@ -25,6 +25,7 @@ import {
 import { Input } from '@/lib/components/ui/input'
 import { authClient } from '@/lib/services/auth/auth-client'
 import type { ServedDomain } from '@/lib/services/auth/servedDomains'
+import { formatDate } from '@/lib/utils/formatDate'
 
 const RESUME_PARAM = 'add-passkey'
 const CANCEL_CODES = new Set(['AUTH_CANCELLED', 'ERROR_CEREMONY_ABORTED'])
@@ -42,18 +43,14 @@ const formatAddedDate = (value: string | null): string => {
   if (!value) return ''
   // The API returns ISO-8601, but normalize defensively: a zone-less
   // `YYYY-MM-DD HH:MM:SS` string parses as local time (and Safari may reject it),
-  // so coerce it to UTC before parsing. Use the browser locale, not a pinned one.
+  // so coerce it to UTC before parsing.
   const normalized =
     value.includes('T') || value.endsWith('Z')
       ? value
       : `${value.replace(' ', 'T')}Z`
   const date = new Date(normalized)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric'
-  })
+  return formatDate(date)
 }
 
 interface PasskeyManagerProps {

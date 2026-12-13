@@ -95,7 +95,7 @@ describe('DeviceDetailView', () => {
       screen.getByRole('heading', { name: 'Garmin Edge 840' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Garmin Edge 840 · recording since May 2, 2023')
+      screen.getByText('Garmin Edge 840 · recording since 2 May 2023')
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
     // A device cannot be retired, and deleting one would just be recreated by

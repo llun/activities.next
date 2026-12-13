@@ -83,6 +83,7 @@ import {
   MediaSubjectCategory
 } from '@/lib/types/database/gallery'
 import { cn } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils/formatDate'
 
 import {
   MediaDetailsDraft,
@@ -240,11 +241,7 @@ const formatTakenAt = (value: string): string => {
   if (Number.isNaN(date.getTime())) return value
   // EXIF stores the camera's wall-clock time without a zone, so show it as
   // stored rather than shifting it into the viewer's zone.
-  return new Intl.DateTimeFormat('en', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC'
-  }).format(date)
+  return formatDateTime(date, { timeZone: 'UTC' })
 }
 
 const EMPTY_DETAILS: MediaDetailsEntity = {

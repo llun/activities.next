@@ -14,10 +14,12 @@ import {
 } from '@/app/(timeline)/notifications/types'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { BlueskyMark } from '@/lib/components/bluesky-mark'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
+import { formatCompactRelativeTime } from '@/lib/utils/formatDate'
 
 import { ActivityImportNotification } from './components/ActivityImportNotification'
 import { FailedBlueskyReplyNotification } from './components/FailedBlueskyReplyNotification'
@@ -71,6 +73,12 @@ export const NotificationItem = ({
     ? { ...notification, account, status: notification.status ?? null }
     : null
 
+  // The compact time a post header shows ("2h"), spelled out for a screen
+  // reader; both come from `currentTime`, so server and browser agree.
+  const compactCreatedAt = formatCompactRelativeTime(
+    notification.createdAt,
+    currentTime
+  )
   const relativeCreatedAt = formatDistance(
     new Date(notification.createdAt),
     currentTime,
@@ -288,12 +296,14 @@ export const NotificationItem = ({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 text-sm leading-snug">{line1}</div>
-            <time
-              dateTime={new Date(notification.createdAt).toISOString()}
-              className="shrink-0 whitespace-nowrap text-xs font-mono tabular-nums text-muted-foreground"
+            <FormattedTime
+              value={notification.createdAt}
+              format="dateTime"
+              className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
             >
-              {relativeCreatedAt}
-            </time>
+              <span aria-hidden="true">{compactCreatedAt}</span>
+              <span className="sr-only">{relativeCreatedAt}</span>
+            </FormattedTime>
           </div>
           {body}
         </div>

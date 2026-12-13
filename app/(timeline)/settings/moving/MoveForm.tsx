@@ -1,6 +1,5 @@
 'use client'
 
-import { format } from 'date-fns/format'
 import { ArrowRightLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -30,6 +29,7 @@ import {
 import { Input } from '@/lib/components/ui/input'
 import { RadioGroup } from '@/lib/components/ui/radio-group'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
+import { formatDate } from '@/lib/utils/formatDate'
 
 import { MovingDate } from './MovingDate'
 import { requestMovingFocus, takeMovingFocus } from './movingFocus'
@@ -254,10 +254,7 @@ export const MoveForm: FC<Props> = ({
                   // while dirty, and dirty needs typing, which happens
                   // after hydration: a local date is safe here.
                   moveCooldown && cooldownUntil !== null
-                  ? `You can move again on ${format(
-                      new Date(cooldownUntil),
-                      'd MMM yyyy'
-                    )}.`
+                  ? `You can move again on ${formatDate(cooldownUntil)}.`
                   : undefined
             }
           />

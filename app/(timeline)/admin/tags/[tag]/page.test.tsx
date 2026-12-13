@@ -104,7 +104,7 @@ describe('/admin/tags/[tag]', () => {
 
     expect(factOf('Public posts')).toHaveTextContent('1,234')
     expect(factOf('Showing')).toHaveTextContent('1–2')
-    expect(factOf('Latest post')).toHaveTextContent('2026-09-20')
+    expect(factOf('Latest post')).toHaveTextContent('20 Sep 2026')
   })
 
   it('calls the date the newest of the page once it is not the first page', async () => {
@@ -116,7 +116,7 @@ describe('/admin/tags/[tag]', () => {
     await renderPage({ page: '2' })
 
     expect(screen.queryByText('Latest post')).not.toBeInTheDocument()
-    expect(factOf('Newest on this page')).toHaveTextContent('2026-08-01')
+    expect(factOf('Newest on this page')).toHaveTextContent('1 Aug 2026')
     expect(factOf('Showing')).toHaveTextContent('21–21')
   })
 

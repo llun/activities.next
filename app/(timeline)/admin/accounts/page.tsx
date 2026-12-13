@@ -8,10 +8,12 @@ import {
   PHONE_DETAIL_CLASS,
   SECONDARY_COLUMN_CLASS
 } from '@/lib/components/admin/adminTable'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import {
   TABLE_CELL_CLASS,
+  TABLE_FIGURE_CELL_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TableFrame
 } from '@/lib/components/surface/TableFrame'
@@ -109,7 +111,7 @@ const Page = async ({ searchParams }: Props) => {
                       <span>Member</span>
                     )}
                     <span>
-                      Joined {new Date(account.createdAt).toLocaleDateString()}
+                      Joined <FormattedTime value={account.createdAt} />
                     </span>
                   </div>
                 </td>
@@ -126,9 +128,9 @@ const Page = async ({ searchParams }: Props) => {
                   )}
                 </td>
                 <td
-                  className={`${TABLE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS} text-muted-foreground whitespace-nowrap`}
+                  className={`${TABLE_FIGURE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS} text-muted-foreground`}
                 >
-                  {new Date(account.createdAt).toLocaleDateString()}
+                  <FormattedTime value={account.createdAt} />
                 </td>
               </tr>
             ))}

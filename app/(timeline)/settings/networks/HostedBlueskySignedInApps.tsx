@@ -10,13 +10,12 @@ import { FormRow } from '@/lib/components/surface/FormRow'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
 import type { HostedBlueskyOAuthApp } from '@/lib/utils/blueskyHosted'
+import { formatDate } from '@/lib/utils/formatDate'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
     ? error.message
     : 'Something went wrong. Please try again.'
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 interface Props {
   /** A failed load or Sign out; the card draws it as an Alert above its box. */
@@ -96,7 +95,7 @@ export const HostedBlueskySignedInApps = ({ onError, onSignedOut }: Props) => {
                 <div className="min-w-0 space-y-0.5 text-sm">
                   <p className="min-w-0 break-all font-medium">{app.name}</p>
                   <p className="text-muted-foreground break-all text-xs">
-                    {app.host} · allowed {dateFormat.format(app.allowedAt)}
+                    {app.host} · allowed {formatDate(app.allowedAt)}
                   </p>
                 </div>
                 <Button

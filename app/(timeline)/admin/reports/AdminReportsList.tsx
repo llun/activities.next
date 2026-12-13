@@ -10,6 +10,7 @@ import {
   PHONE_DETAIL_CLASS,
   SECONDARY_COLUMN_CLASS
 } from '@/lib/components/admin/adminTable'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { RefreshButton } from '@/lib/components/refresh-button'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -18,6 +19,7 @@ import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import {
   TABLE_CELL_CLASS,
+  TABLE_FIGURE_CELL_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TableFrame
 } from '@/lib/components/surface/TableFrame'
@@ -70,7 +72,7 @@ const statusCount = (report: AdminReport) =>
 
 const formatCreated = (value: string | undefined) => {
   const time = value ? Date.parse(value) : NaN
-  return Number.isNaN(time) ? '—' : new Date(time).toLocaleDateString()
+  return Number.isNaN(time) ? '—' : <FormattedTime value={time} />
 }
 
 interface Props {
@@ -276,7 +278,7 @@ export const AdminReportsList = ({
                   </Badge>
                 </td>
                 <td
-                  className={`${TABLE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS} text-muted-foreground whitespace-nowrap`}
+                  className={`${TABLE_FIGURE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS} text-muted-foreground`}
                 >
                   {formatCreated(report.created_at)}
                 </td>

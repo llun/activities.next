@@ -15,6 +15,13 @@ export const TABLE_HEAD_ROW_CLASS =
 /** Padding for body cells, so rows line up with the header band. */
 export const TABLE_CELL_CLASS = 'px-3 py-2.5'
 
+/**
+ * A body cell of figures (a date, a count): the mono face the design gives
+ * dates and counts, `tabular-nums` so a column of them lines up, on one line.
+ * A date in it is a `FormattedTime` (`lib/components/formatted-time.tsx`).
+ */
+export const TABLE_FIGURE_CELL_CLASS = `${TABLE_CELL_CLASS} font-mono tabular-nums whitespace-nowrap`
+
 interface Props {
   className?: string
   /** The table's own classes, such as a `min-w-[560px]` to force the scroll. */

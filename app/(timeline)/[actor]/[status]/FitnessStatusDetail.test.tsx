@@ -183,11 +183,11 @@ describe('FitnessStatusDetail', () => {
       } as Partial<StatusNote>)
     })
 
-    const activityDate = screen.getByText('10:42 AM, May 27, 2026', {
+    const activityDate = screen.getByText('27 May 2026, 10:42', {
       exact: false
     })
     expect(activityDate).toBeInTheDocument()
-    expect(screen.queryByText('2:05 PM, May 27, 2026')).not.toBeInTheDocument()
+    expect(screen.queryByText('27 May 2026, 14:05')).not.toBeInTheDocument()
     // Rendered through `ActivityStartTime`, which switches to the viewer's own
     // zone after hydration (proved in its own test, which moves the zone).
     expect(activityDate.closest('time')).toHaveAttribute(

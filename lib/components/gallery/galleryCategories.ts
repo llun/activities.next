@@ -14,6 +14,7 @@ import {
 
 import type { GallerySubjectGroupCategory } from '@/lib/services/gallery/galleryEntities'
 import type { MediaSubjectCategory } from '@/lib/types/database/gallery'
+import { formatDate } from '@/lib/utils/formatDate'
 
 export const GALLERY_CATEGORY_LABELS: Record<
   GallerySubjectGroupCategory,
@@ -63,25 +64,15 @@ export const GALLERY_CATEGORY_ICONS: Record<
   unidentified: Shapes
 }
 
-const DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC'
-})
-
 /**
- * "14 Mar 2025" style date for an ISO timestamp. Formatted in UTC with a fixed
- * locale so the server render and the hydrating client agree.
+ * "14 Mar 2025" style date for an ISO timestamp, read in UTC so the server
+ * render and the hydrating client agree.
  */
 export const formatGalleryDate = (iso: string | null | undefined): string => {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  const parts = DATE_FORMAT.formatToParts(date)
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? ''
-  return `${get('day')} ${get('month')} ${get('year')}`
+  return formatDate(date, { timeZone: 'UTC' })
 }
 
 export const pluralize = (count: number, one: string, many = `${one}s`) =>

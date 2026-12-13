@@ -472,7 +472,7 @@ describe('GearComponentsCard', () => {
       screen.getByRole('link', { name: 'Product page: bike.shimano.com' })
     ).toHaveAttribute('href', 'https://bike.shimano.com/chain')
     expect(screen.getByText('2,450.0 km')).toBeInTheDocument()
-    expect(screen.getByText('Jan 15, 2024')).toBeInTheDocument()
+    expect(screen.getByText('15 Jan 2024')).toBeInTheDocument()
     // No removal date on an installed component.
     expect(screen.getByText('—')).toBeInTheDocument()
   })
@@ -506,9 +506,9 @@ describe('GearComponentsCard', () => {
       })
     ])
 
-    expect(screen.getByText('Jan 15, 2024')).toBeInTheDocument()
-    expect(screen.getByText('Jun 1, 2024')).toBeInTheDocument()
-    expect(screen.getByText('Nov 20, 2024')).toBeInTheDocument()
+    expect(screen.getByText('15 Jan 2024')).toBeInTheDocument()
+    expect(screen.getByText('1 Jun 2024')).toBeInTheDocument()
+    expect(screen.getByText('20 Nov 2024')).toBeInTheDocument()
     // Still fitted, so the second period has no end.
     expect(screen.getByText('—')).toBeInTheDocument()
   })
@@ -518,7 +518,7 @@ describe('GearComponentsCard', () => {
   it('renders one line per column for a component that has never been refitted', () => {
     renderCard([createComponent({ addedAt: Date.UTC(2024, 0, 15) })])
 
-    expect(screen.getAllByText('Jan 15, 2024')).toHaveLength(1)
+    expect(screen.getAllByText('15 Jan 2024')).toHaveLength(1)
     expect(screen.getAllByText('—')).toHaveLength(1)
   })
 

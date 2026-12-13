@@ -200,10 +200,7 @@ describe('MediasModal media details', () => {
       screen.getByText('600 mm · f/6.3 · 1/1000 s · ISO 800')
     ).toBeInTheDocument()
     expect(screen.getByText('Lake Kinneret · within 5 km')).toBeInTheDocument()
-    const takenLabel = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium'
-    }).format(new Date(takenAt))
-    expect(screen.getByText(takenLabel)).toBeInTheDocument()
+    expect(screen.getByText('20 Apr 2026')).toBeInTheDocument()
     expect(mockGetMediaPublicDetails).toHaveBeenCalledWith('media-1')
   })
 

@@ -20,14 +20,12 @@ import type {
   HostedBlueskyAppPassword,
   HostedBlueskyCreatedAppPassword
 } from '@/lib/utils/blueskyHosted'
+import { formatDate } from '@/lib/utils/formatDate'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
     ? error.message
     : 'Something went wrong. Please try again.'
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-const formatDate = (epochMs: number) => dateFormat.format(new Date(epochMs))
 
 // A read-only value with the usual Copy button. Where no clipboard works, the
 // text is shown and selected for the owner to copy with the keyboard. `secret`

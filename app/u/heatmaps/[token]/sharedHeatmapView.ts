@@ -3,6 +3,7 @@ import { deserializeRegions, formatRectRegion } from '@/lib/fitness/regions'
 import { HeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import { FitnessRouteHeatmap } from '@/lib/types/database/fitnessRouteHeatmap'
 import { getMentionFromActorID } from '@/lib/types/domain/actor'
+import { formatDate } from '@/lib/utils/formatDate'
 
 /** Up to two uppercase initials from a display name (falls back to "?"). */
 export const computeInitials = (name: string): string => {
@@ -20,17 +21,12 @@ export const computeInitials = (name: string): string => {
 }
 
 /**
- * Absolute "June 24, 2026"-style date for the public "Generated …" line. Pinned
- * to UTC so the rendered date is deterministic regardless of the server's
- * timezone (consistent with the rest of the fitness dashboard).
+ * Absolute "24 Jun 2026" date for the public "Generated …" line. Pinned to UTC
+ * so the rendered date is deterministic regardless of the server's timezone
+ * (consistent with the rest of the fitness dashboard).
  */
 export const formatGeneratedDate = (ms: number): string =>
-  new Date(ms).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC'
-  })
+  formatDate(ms, { timeZone: 'UTC' })
 
 export interface SharedHeatmapOwner {
   name: string

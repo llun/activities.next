@@ -1,7 +1,7 @@
-import { format } from 'date-fns/format'
 import { formatDistance } from 'date-fns/formatDistance'
 
 import type { FilterAction, FilterContext } from '@/lib/types/domain/filter'
+import { formatDate } from '@/lib/utils/formatDate'
 
 export const FILTER_ACTION_LABELS: Record<FilterAction, string> = {
   warn: 'Hide with a warning',
@@ -91,12 +91,12 @@ export const isFilterExpired = (
 ): boolean => expiresAt !== null && Date.parse(expiresAt) < now
 
 // The meta-line expiry text: "Never expires" / "Expires in 6 days" /
-// "Expired Apr 2, 2026".
+// "Expired 2 Apr 2026".
 export const formatExpiry = (expiresAt: string | null, now: number): string => {
   if (expiresAt === null) return 'Never expires'
   const expiresDate = new Date(expiresAt)
   if (Date.parse(expiresAt) < now) {
-    return `Expired ${format(expiresDate, 'MMM d, yyyy')}`
+    return `Expired ${formatDate(expiresDate)}`
   }
   return `Expires ${formatDistance(expiresDate, new Date(now), {
     addSuffix: true

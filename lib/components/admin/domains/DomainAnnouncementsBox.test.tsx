@@ -50,10 +50,10 @@ describe('DomainAnnouncementsBox', () => {
     const [first, second] = within(list).getAllByRole('listitem')
     expect(first).toHaveTextContent('Published')
     expect(first).toHaveTextContent('run.example')
-    expect(first).toHaveTextContent(/Ends Oct 24, 2026/)
+    expect(first).toHaveTextContent(/Ends 24 Oct 2026/)
     expect(first).toHaveTextContent('Saturday long run at 7:00')
     expect(second).toHaveTextContent('Scheduled')
-    expect(second).toHaveTextContent(/Starts Nov 1, 2026/)
+    expect(second).toHaveTextContent(/Starts 1 Nov 2026/)
     expect(within(first).getByRole('link', { name: /Edit/ })).toHaveAttribute(
       'href',
       '/admin/announcements#announcement-a1'

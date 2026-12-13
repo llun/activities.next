@@ -10,6 +10,7 @@ import {
 import { chooseProfileFieldIcon } from '@/lib/components/profile/profileFieldIcon'
 import { PROFILE_FIELD_ICONS } from '@/lib/components/profile/profileFieldIcons'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/lib/utils/formatDate'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
@@ -30,11 +31,8 @@ interface Props {
 const formatVerifiedDate = (verifiedAt: string) => {
   const time = Date.parse(verifiedAt)
   if (Number.isNaN(time)) return null
-  // A fixed locale and zone, so the server and the browser print the same text.
-  return new Date(time).toLocaleDateString('en-US', {
-    dateStyle: 'medium',
-    timeZone: 'UTC'
-  })
+  // A fixed zone, so the server and the browser print the same text.
+  return formatDate(time, { timeZone: 'UTC' })
 }
 
 const LINK_CLASS =

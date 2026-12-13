@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { DetailList } from '@/lib/components/admin/DetailList'
 import { ADMIN_ICONS } from '@/lib/components/admin/adminIcons'
 import { BackLink } from '@/lib/components/back-link'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Section } from '@/lib/components/surface/Section'
@@ -14,7 +15,7 @@ import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import { getClientActorId } from '@/lib/utils/publicId'
 
 import { ActorModerationPanel } from './ActorModerationPanel'
-import { formatAccountCreatedAt, formatAccountRole } from './accountDetails'
+import { formatAccountRole } from './accountDetails'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,7 +69,9 @@ const Page = async ({ params }: Props) => {
             { label: 'Name', value: account.name || '—' },
             {
               label: 'Created',
-              value: formatAccountCreatedAt(account.createdAt)
+              value: (
+                <FormattedTime value={account.createdAt} format="dateTime" />
+              )
             },
             { label: 'Role', value: formatAccountRole(account.role) }
           ]}
@@ -105,7 +108,7 @@ const Page = async ({ params }: Props) => {
                           {actor.deletionStatus}
                         </span>
                       ) : (
-                        new Date(actor.createdAt).toLocaleDateString()
+                        <FormattedTime value={actor.createdAt} />
                       )}
                     </div>
                   </div>

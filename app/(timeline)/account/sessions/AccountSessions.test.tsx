@@ -398,7 +398,7 @@ describe('AccountSessions', () => {
 
   it("hydrates the server's UTC sign-in time without a mismatch, then shows the reader's own", async () => {
     // 02:30 UTC on 28 Jun is 22:30 on 27 Jun in New York (EDT, UTC-4), so the
-    // zone moves both the clock and the day formatRelative names.
+    // zone moves both the clock and the day.
     const element = (
       <AccountSessions
         currentTime={NOW}
@@ -420,9 +420,9 @@ describe('AccountSessions', () => {
         await hydrateServerHtml(element)
 
       try {
-        expect(serverHtml).toContain('today at 2:30 AM')
+        expect(serverHtml).toContain('28 Jun 2026, 02:30')
         expect(onRecoverableError).not.toHaveBeenCalled()
-        expect(container).toHaveTextContent('Signed in yesterday at 10:30 PM')
+        expect(container).toHaveTextContent('Signed in 27 Jun 2026, 22:30')
       } finally {
         unmount()
       }

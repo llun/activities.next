@@ -6,11 +6,13 @@ import { FC, useState } from 'react'
 
 import { Pagination } from '@/lib/components/admin/Pagination'
 import { ADMIN_ICONS } from '@/lib/components/admin/adminIcons'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import {
   TABLE_CELL_CLASS,
+  TABLE_FIGURE_CELL_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TableFrame
 } from '@/lib/components/surface/TableFrame'
@@ -18,7 +20,6 @@ import type {
   AdminHashtag,
   HashtagSortOrder
 } from '@/lib/types/database/operations'
-import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 
 const HEAD_CELL_CLASS = 'px-3 py-2.5 font-medium'
 
@@ -145,11 +146,13 @@ export const AdminHashtagsContent: FC<Props> = ({
                   </span>
                 </td>
                 <td
-                  className={`${TABLE_CELL_CLASS} text-muted-foreground whitespace-nowrap`}
+                  className={`${TABLE_FIGURE_CELL_CLASS} text-muted-foreground`}
                 >
-                  {hashtag.latestPostAt != null
-                    ? getISOTimeUTC(hashtag.latestPostAt, true)
-                    : '—'}
+                  {hashtag.latestPostAt != null ? (
+                    <FormattedTime value={hashtag.latestPostAt} />
+                  ) : (
+                    '—'
+                  )}
                 </td>
               </tr>
             ))}

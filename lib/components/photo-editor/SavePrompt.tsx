@@ -1,6 +1,5 @@
 'use client'
 
-import { format } from 'date-fns/format'
 import { useState } from 'react'
 
 import type { ApplyToPosts } from '@/lib/client/mediaEdit'
@@ -15,6 +14,7 @@ import {
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { RadioGroup } from '@/lib/components/ui/radio-group'
+import { formatDate } from '@/lib/utils/formatDate'
 
 interface Props {
   open: boolean
@@ -38,7 +38,7 @@ const describePosts = (
   const dated = latest && !Number.isNaN(latest.getTime())
   const where =
     count === 1
-      ? `This photo is in 1 post${dated ? ` from ${format(latest, 'd MMM')}` : ''}.`
+      ? `This photo is in 1 post${dated ? ` from ${formatDate(latest, { year: false })}` : ''}.`
       : `This photo is in ${count} posts.`
   return mode === 'revert'
     ? `${where} Reverting puts the original photo back.`

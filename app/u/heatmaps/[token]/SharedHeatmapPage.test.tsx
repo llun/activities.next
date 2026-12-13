@@ -17,7 +17,7 @@ const baseView: SharedHeatmapView = {
   isWorld: false,
   bboxLabel: 'TL 52.60°N 5.60°E → BR 52.00°N 6.20°E',
   owner: { name: 'Alice Rider', handle: '@alice@llun.test', initials: 'AR' },
-  generatedLabel: 'June 24, 2026',
+  generatedLabel: '24 Jun 2026',
   publicUrl: 'https://llun.test/u/heatmaps/tok123',
   heatmap: {
     id: 'hm-1',
@@ -55,7 +55,7 @@ describe('SharedHeatmapPage', () => {
       screen.getByRole('heading', { level: 1, name: 'Veluwe' })
     ).toBeInTheDocument()
     expect(screen.getByText('@alice@llun.test')).toBeInTheDocument()
-    expect(screen.getByText('Generated June 24, 2026')).toBeInTheDocument()
+    expect(screen.getByText('Generated 24 Jun 2026')).toBeInTheDocument()
     expect(
       screen.getByText('TL 52.60°N 5.60°E → BR 52.00°N 6.20°E')
     ).toBeInTheDocument()

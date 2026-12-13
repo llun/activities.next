@@ -67,19 +67,19 @@ describe('formatWeightKg', () => {
 })
 
 describe('formatGearDate', () => {
-  it('renders a medium US date', () => {
-    expect(formatGearDate(Date.UTC(2018, 10, 27, 12))).toEqual('Nov 27, 2018')
+  it('renders the day first', () => {
+    expect(formatGearDate(Date.UTC(2018, 10, 27, 12))).toEqual('27 Nov 2018')
   })
 
   it('renders every instant of a UTC day as that day, whatever the runner zone', () => {
     // `<input type="date">` yields "2024-03-01", which the spec parses as UTC
-    // midnight: formatted in local time that is "Feb 29, 2024" in Los Angeles.
+    // midnight: formatted in local time that is "29 Feb 2024" in Los Angeles.
     // The end of the same UTC day is the mirror failure in Tokyo.
     const startOfDay = Date.parse('2024-03-01T00:00:00Z')
     const endOfDay = startOfDay + 24 * 60 * 60 * 1000 - 1
 
-    expect(formatGearDate(startOfDay)).toEqual('Mar 1, 2024')
-    expect(formatGearDate(endOfDay)).toEqual('Mar 1, 2024')
+    expect(formatGearDate(startOfDay)).toEqual('1 Mar 2024')
+    expect(formatGearDate(endOfDay)).toEqual('1 Mar 2024')
   })
 })
 

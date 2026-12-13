@@ -20,7 +20,7 @@ describe('ActivityStartTime', () => {
       render(<ActivityStartTime timestamp={NEW_YORK_LATE_RUN} />)
     })
 
-    expect(screen.getByText('11:30 PM, September 24, 2026')).toBeInTheDocument()
+    expect(screen.getByText('24 Sep 2026, 23:30')).toBeInTheDocument()
   })
 
   it('moves the date forward for a viewer east of UTC', async () => {
@@ -31,7 +31,7 @@ describe('ActivityStartTime', () => {
       )
     })
 
-    expect(screen.getByText('5:00 AM, September 25, 2026')).toBeInTheDocument()
+    expect(screen.getByText('25 Sep 2026, 05:00')).toBeInTheDocument()
   })
 
   it('carries the exact instant on the time element', () => {
@@ -58,12 +58,10 @@ describe('ActivityStartTime', () => {
         consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         hydrated = await hydrateServerHtml(element)
 
-        expect(hydrated.serverHtml).toContain('3:30 AM, September 25, 2026')
+        expect(hydrated.serverHtml).toContain('25 Sep 2026, 03:30')
         expect(hydrated.onRecoverableError).not.toHaveBeenCalled()
         expect(consoleError).not.toHaveBeenCalled()
-        expect(hydrated.container).toHaveTextContent(
-          '11:30 PM, September 24, 2026'
-        )
+        expect(hydrated.container).toHaveTextContent('24 Sep 2026, 23:30')
       } finally {
         consoleError?.mockRestore()
         hydrated?.unmount()
