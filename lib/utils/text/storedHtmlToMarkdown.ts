@@ -3,12 +3,14 @@ import type { Element as HtmlElement } from 'html-react-parser'
 
 import {
   type HtmlDomNode,
+  TextBuffer,
   hasClass,
   isAbsoluteHttpUrl,
   isBlueskyProfileOrHashtagUrl,
   isDisplayTextForHref,
   isHtmlElement,
   isHtmlText,
+  lastCharOf,
   mentionFromHref,
   walkPollHtmlNodes
 } from './storedHtmlToPlainText'
@@ -29,6 +31,11 @@ type MarkdownContext = {
 // Bound recursion so deeply nested HTML cannot overflow the call stack; past
 // it a subtree falls back to the plain-text walker, which is iterative there.
 const MAX_MARKDOWN_HTML_DEPTH = 64
+
+// Past this much HTML the whole post goes through the plain-text walker
+// (its text escaped, its formatting dropped), bounding the work on any post.
+// A local post's rendered HTML stays well under it.
+export const MAX_MARKDOWN_HTML_LENGTH = 256 * 1024
 
 const BLOCK_TAGS = new Set([
   'article',
@@ -119,44 +126,151 @@ const linkDestination = (href: string): string =>
     ? `<${href.replace(/</g, '%3C').replace(/>/g, '%3E')}>`
     : href
 
-class InlineWriter {
-  out = ''
+// A link's label as its visible text. The renderer (`SHARED_RENDERER.link` in
+// `convertMarkdownText.ts`) writes a label's source into the HTML as is, only
+// unescaping `\[` and `\]`, so a Markdown escape or marker there would show.
+// Brackets are escaped; a backslash that would escape one (or the closing
+// bracket) and the `<`/`&` HTML would read as a tag or entity are written as
+// entities, which the renderer passes through as the same visible text.
+const escapeLinkLabel = (label: string): string =>
+  label
+    .replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;')
+    .replace(/\\(?=[[\]]|$)/g, '&#92;')
+    .replace(/[[\]]/g, '\\$&')
+    .replace(/<(?=[A-Za-z/!?])/g, '&lt;')
 
+type Wrapper = { marker: string; tag: string }
+const STRONG: Wrapper = { marker: '**', tag: 'strong' }
+const EMPHASIS: Wrapper = { marker: '*', tag: 'em' }
+const STRIKE: Wrapper = { marker: '~~', tag: 'del' }
+
+// '' is a line's start or end, which Markdown reads as whitespace.
+const isSpace = (char: string) => char === '' || /^\s$/u.test(char)
+const isPunctuation = (char: string) => /^[\p{P}\p{S}]$/u.test(char)
+
+/**
+ * Whether `**core**` (or `*`/`~~`) between `before` and `after` reads as
+ * markup: CommonMark's flanking rules want a run before punctuation to follow
+ * whitespace or punctuation, and one after punctuation to precede them, so
+ * `<strong>foo.</strong>bar` cannot be `**foo.**bar`.
+ */
+const markersFlank = (before: string, core: string, after: string): boolean => {
+  const first = String.fromCodePoint(core.codePointAt(0) ?? 0)
+  const last = lastCharOf(core)
+  const opens =
+    !isPunctuation(first) || isSpace(before) || isPunctuation(before)
+  const closes = !isPunctuation(last) || isSpace(after) || isPunctuation(after)
+  return opens && closes
+}
+
+/** The first character written after the current node, as flanking reads it. */
+type Following = () => string
+
+// A stand-in for what a marker, link, mention, code span or task box starts
+// with: punctuation, or the space a bare URL is written after.
+const PUNCTUATION_STAND_IN = '*'
+
+const charAfter = (
+  nodes: HtmlDomNode[],
+  index: number,
+  after: Following
+): string => {
+  // Iterative, and stops at the first node that writes something.
+  const stack: { list: HtmlDomNode[]; next: number }[] = [
+    { list: nodes, next: index + 1 }
+  ]
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1]
+    if (top.next >= top.list.length) {
+      stack.pop()
+      continue
+    }
+    const node = top.list[top.next]
+    top.next += 1
+    if (isHtmlText(node)) {
+      if (node.data) return String.fromCodePoint(node.data.codePointAt(0) ?? 0)
+      continue
+    }
+    if (!isHtmlElement(node)) continue
+    const tag = node.name.toLowerCase()
+    if (tag === 'br') return '\n'
+    if (tag === 'img') {
+      const alt = (node.attribs?.alt ?? '').trim()
+      if (alt) return String.fromCodePoint(alt.codePointAt(0) ?? 0)
+      if (isAbsoluteHttpUrl((node.attribs?.src ?? '').trim())) return ' '
+      continue
+    }
+    if (
+      STRONG_TAGS.has(tag) ||
+      EMPHASIS_TAGS.has(tag) ||
+      STRIKE_TAGS.has(tag) ||
+      tag === 'code' ||
+      (tag === 'input' && node.attribs?.type === 'checkbox') ||
+      (tag === 'a' &&
+        (hasClass(node, 'mention') ||
+          hasClass(node, 'hashtag') ||
+          isAbsoluteHttpUrl(node.attribs?.href?.trim() ?? '')))
+    ) {
+      return PUNCTUATION_STAND_IN
+    }
+    stack.push({ list: node.children, next: 0 })
+  }
+  return after()
+}
+
+const END_OF_LINE: Following = () => ''
+
+class InlineWriter {
   // `startsLine`: whether this writer's first text begins a line, where
   // leading spaces go and line-start markers are escaped. A nested writer
-  // (a bold span's content) inherits it from where it is written.
+  // (a bold span's content) inherits it from where it is written. `before`:
+  // the character written just before this writer's first text ('' at a
+  // line start). `out` is shared with a transparent element's writer.
   constructor(
     private readonly context: MarkdownContext,
-    private readonly startsLine = true
+    private readonly startsLine = true,
+    readonly out = new TextBuffer(),
+    private readonly before = ''
   ) {}
 
   private get atLineStart() {
-    return this.out === '' ? this.startsLine : this.out.endsWith('\n')
+    return this.out.length === 0 ? this.startsLine : this.out.lastChar === '\n'
+  }
+
+  private get charBefore() {
+    return this.out.length === 0 ? this.before : this.out.lastChar
   }
 
   text(raw: string) {
     let text = raw.replace(/\s+/g, ' ')
     if (this.atLineStart) text = text.replace(/^ +/, '')
-    if (this.out.endsWith(' ') && text.startsWith(' ')) text = text.slice(1)
+    if (this.out.lastChar === ' ' && text.startsWith(' ')) text = text.slice(1)
     if (!text) return
     const escaped = escapeInline(text)
-    this.out += this.atLineStart ? escapeLineStart(escaped) : escaped
+    this.out.append(this.atLineStart ? escapeLineStart(escaped) : escaped)
   }
 
   raw(markdown: string) {
-    if (this.out.endsWith(' ') && markdown.startsWith(' ')) {
+    if (this.out.lastChar === ' ' && markdown.startsWith(' ')) {
       markdown = markdown.slice(1)
     }
-    this.out += markdown
+    this.out.append(markdown)
   }
 
   lineBreak() {
-    this.out = `${this.out.replace(/[ \t]+$/, '')}\n`
+    this.out.trimEnd(' \t')
+    this.out.append('\n')
   }
 
   // Wrap a span in `**`/`*`/`~~`, keeping its edge spaces outside the
-  // markers, where Markdown needs them.
-  private wrapped(marker: string, nodes: HtmlDomNode[]) {
+  // markers, where Markdown needs them; where the markers would not flank
+  // (next to punctuation), the span keeps its HTML tag, which the renderer
+  // and the sanitizer pass through.
+  private wrapped(
+    { marker, tag }: Wrapper,
+    nodes: HtmlDomNode[],
+    after: Following
+  ) {
     const content = this.nested(nodes)
     const core = content.trim()
     if (!core) {
@@ -164,17 +278,24 @@ class InlineWriter {
       return
     }
     if (/^\s/.test(content)) this.text(' ')
-    this.raw(`${marker}${core}${marker}`)
-    if (/\s$/.test(content)) this.text(' ')
+    const trailingSpace = /\s$/.test(content)
+    this.raw(
+      markersFlank(this.charBefore, core, trailingSpace ? ' ' : after())
+        ? `${marker}${core}${marker}`
+        : `<${tag}>${core}</${tag}>`
+    )
+    if (trailingSpace) this.text(' ')
   }
 
   private nested(nodes: HtmlDomNode[]): string {
     const writer = new InlineWriter(
       { ...this.context, depth: this.context.depth + 1 },
-      this.atLineStart
+      this.atLineStart,
+      new TextBuffer(),
+      PUNCTUATION_STAND_IN
     )
-    writer.nodes(nodes)
-    return writer.out
+    writer.nodes(nodes, () => PUNCTUATION_STAND_IN)
+    return writer.out.toString()
   }
 
   private code(node: HtmlElement) {
@@ -185,30 +306,35 @@ class InlineWriter {
     this.raw(`${fence}${pad}${content}${pad}${fence}`)
   }
 
+  // A bare URL, set apart from text before it so it is read as a link.
   private url(href: string) {
-    if (/[A-Za-z0-9]$/.test(this.out)) this.out += ' '
+    if (this.out.length > 0 && !/[\s(]/.test(this.out.lastChar)) {
+      this.out.append(' ')
+    }
     this.raw(href)
   }
 
   private anchor(node: HtmlElement) {
     const href = node.attribs?.href?.trim() ?? ''
-    const visible = rawTextOf(node.children).replace(/\s+/g, ' ').trim()
+    const spaced = rawTextOf(node.children).replace(/\s+/g, ' ')
+    const visible = spaced.trim()
 
-    if (hasClass(node, 'mention')) {
-      const handle =
-        mentionFromHref(href) ?? this.context.qualifyMention(href) ?? null
-      if (handle) this.raw(handle)
-      else this.text(visible)
-      return
-    }
-    // A hashtag or a Bluesky profile/hashtag link is its visible `#tag` or
-    // `@handle`, which Markdown links again when it is saved.
+    // A hashtag (Mastodon's is `class="mention hashtag"`) or a Bluesky
+    // profile/hashtag link is its visible `#tag` or `@handle`, which Markdown
+    // links again when it is saved.
     if (
       hasClass(node, 'hashtag') ||
       ((visible.startsWith('@') || visible.startsWith('#')) &&
         isBlueskyProfileOrHashtagUrl(href))
     ) {
       this.raw(visible)
+      return
+    }
+    if (hasClass(node, 'mention')) {
+      const handle =
+        mentionFromHref(href) ?? this.context.qualifyMention(href) ?? null
+      if (handle) this.raw(handle)
+      else this.text(visible)
       return
     }
     if (!href || !isAbsoluteHttpUrl(href)) {
@@ -219,13 +345,14 @@ class InlineWriter {
       this.url(href)
       return
     }
-    const label = this.nested(node.children)
-    if (/^\s/.test(label)) this.text(' ')
-    this.raw(`[${label.trim()}](${linkDestination(href)})`)
-    if (/\s$/.test(label)) this.text(' ')
+    // The label is plain visible text: the renderer shows a label's source
+    // as written, so bold or code inside it would show its markers.
+    if (spaced.startsWith(' ')) this.text(' ')
+    this.raw(`[${escapeLinkLabel(visible)}](${linkDestination(href)})`)
+    if (spaced.endsWith(' ')) this.text(' ')
   }
 
-  nodes(nodes: HtmlDomNode[]) {
+  nodes(nodes: HtmlDomNode[], after: Following = END_OF_LINE) {
     if (this.context.depth >= MAX_MARKDOWN_HTML_DEPTH) {
       walkPollHtmlNodes(nodes)
         .split('\n')
@@ -235,17 +362,21 @@ class InlineWriter {
         })
       return
     }
-    for (const node of nodes) {
+    nodes.forEach((node, index) => {
+      const following = () => charAfter(nodes, index, after)
       if (isHtmlText(node)) {
         this.text(node.data)
-        continue
+        return
       }
-      if (!isHtmlElement(node)) continue
+      if (!isHtmlElement(node)) return
       const tag = node.name.toLowerCase()
       if (tag === 'br') this.lineBreak()
-      else if (STRONG_TAGS.has(tag)) this.wrapped('**', node.children)
-      else if (EMPHASIS_TAGS.has(tag)) this.wrapped('*', node.children)
-      else if (STRIKE_TAGS.has(tag)) this.wrapped('~~', node.children)
+      else if (STRONG_TAGS.has(tag))
+        this.wrapped(STRONG, node.children, following)
+      else if (EMPHASIS_TAGS.has(tag))
+        this.wrapped(EMPHASIS, node.children, following)
+      else if (STRIKE_TAGS.has(tag))
+        this.wrapped(STRIKE, node.children, following)
       else if (tag === 'code') this.code(node)
       else if (tag === 'a') this.anchor(node)
       else if (tag === 'input') {
@@ -255,6 +386,11 @@ class InlineWriter {
         }
       } else if (tag === 'img') {
         const alt = (node.attribs?.alt ?? '').trim()
+        // A custom emoji is its `:shortcode:`, which is saved as the emoji.
+        if (hasClass(node, 'emoji')) {
+          if (alt) this.text(alt)
+          return
+        }
         const src = (node.attribs?.src ?? '').trim()
         const hasHttpSrc = isAbsoluteHttpUrl(src)
         if (alt && !(hasHttpSrc && alt === src)) this.text(alt)
@@ -262,15 +398,14 @@ class InlineWriter {
       } else {
         // A transparent element (`span`, `u`, …): its children continue the
         // same line, one level deeper.
-        const writer = new InlineWriter(
+        new InlineWriter(
           { ...this.context, depth: this.context.depth + 1 },
-          this.startsLine
-        )
-        writer.out = this.out
-        writer.nodes(node.children)
-        this.out = writer.out
+          this.startsLine,
+          this.out,
+          this.before
+        ).nodes(node.children, following)
       }
-    }
+    })
   }
 }
 
@@ -282,6 +417,7 @@ const inlineMarkdown = (
   const writer = new InlineWriter(context)
   writer.nodes(nodes)
   return writer.out
+    .toString()
     .split('\n')
     .map((line) => line.trim())
     .join('\n')
@@ -451,7 +587,7 @@ export const storedHtmlToMarkdown = (
 ): string => {
   if (!html) return ''
   return blocksMarkdown(htmlToDOM(html), {
-    depth: 0,
+    depth: html.length > MAX_MARKDOWN_HTML_LENGTH ? MAX_MARKDOWN_HTML_DEPTH : 0,
     qualifyMention: qualifyMentionFromHref(
       options.tags ?? [],
       options.localHost
@@ -463,13 +599,16 @@ export const storedHtmlToMarkdown = (
 // HTML (an older edit stored a poll's Markdown as typed), and so does a post
 // that arrived as HTML (an import, an older post). Nothing in the status says
 // which, so it is read from the text: stored HTML is wholly wrapped in block
-// elements (`<p>…</p>`) and breaks lines only between tags (`</p>\n<p>`, a
+// elements (`<p>…</p>`, a `<hr>` at either end) and breaks lines only between tags (`</p>\n<p>`, a
 // `<pre>` aside). Markdown that merely starts with a tag (`<br>\n- item`)
 // breaks lines inside its text and stays Markdown.
-const STORED_HTML_BLOCK = '(?:p|div|blockquote|ul|ol|pre|h[1-6])'
-const STORED_HTML_OPEN_PATTERN = new RegExp(`^<${STORED_HTML_BLOCK}[\\s>]`, 'i')
+const STORED_HTML_BLOCK = '(?:p|div|blockquote|ul|ol|pre|table|h[1-6])'
+const STORED_HTML_OPEN_PATTERN = new RegExp(
+  `^<(?:${STORED_HTML_BLOCK}[\\s>]|hr[\\s/>])`,
+  'i'
+)
 const STORED_HTML_CLOSE_PATTERN = new RegExp(
-  `</${STORED_HTML_BLOCK}\\s*>$`,
+  `(?:</${STORED_HTML_BLOCK}\\s*|<hr(?:\\s[^<>]*)?/?)>$`,
   'i'
 )
 const PRE_BLOCK_PATTERN = /<pre[\s>][\s\S]*?<\/pre\s*>/gi

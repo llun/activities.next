@@ -127,6 +127,75 @@ export const isDisplayTextForHref = (label: string, href: string): boolean => {
   return false
 }
 
+/** A string's last character, keeping a surrogate pair (an emoji) whole. */
+export const lastCharOf = (text: string): string => {
+  const code = text.charCodeAt(text.length - 1)
+  return code >= 0xdc00 && code <= 0xdfff && text.length > 1
+    ? text.slice(-2)
+    : text.slice(-1)
+}
+
+/**
+ * Text built from many small appends whose tail can be read and trimmed
+ * without scanning or copying what came before it, so a writer stays linear on
+ * a large post (a whole-string `replace(/[ \t]+$/, '')` or `endsWith` per
+ * element made a 1 MB remote post take tens of seconds).
+ */
+export class TextBuffer {
+  private parts: string[] = []
+  length = 0
+
+  /** The last character (a whole surrogate pair), or '' when empty. */
+  get lastChar(): string {
+    const last = this.parts[this.parts.length - 1]
+    return last ? lastCharOf(last) : ''
+  }
+
+  append(text: string) {
+    if (!text) return
+    this.parts.push(text)
+    this.length += text.length
+  }
+
+  /** Remove up to `max` trailing characters that are in `chars`. */
+  trimEnd(chars: string, max = Number.POSITIVE_INFINITY) {
+    let removed = 0
+    while (removed < max && this.parts.length > 0) {
+      const last = this.parts[this.parts.length - 1]
+      let end = last.length
+      while (end > 0 && removed < max && chars.includes(last[end - 1])) {
+        end -= 1
+        removed += 1
+      }
+      if (end === last.length) return
+      this.length -= last.length - end
+      if (end > 0) {
+        this.parts[this.parts.length - 1] = last.slice(0, end)
+        return
+      }
+      this.parts.pop()
+    }
+  }
+
+  /** How many times `char` ends the text, counting at most `max`. */
+  countTrailing(char: string, max: number): number {
+    let count = 0
+    for (let part = this.parts.length - 1; part >= 0; part -= 1) {
+      const text = this.parts[part]
+      for (let index = text.length - 1; index >= 0; index -= 1) {
+        if (count >= max || text[index] !== char) return count
+        count += 1
+      }
+    }
+    return count
+  }
+
+  toString(): string {
+    if (this.parts.length > 1) this.parts = [this.parts.join('')]
+    return this.parts[0] ?? ''
+  }
+}
+
 const blockNewlines = (tag: string, insideList: boolean): number => {
   if (tag === 'li') return 1
   if (tag === 'ul' || tag === 'ol') return insideList ? 1 : 2
@@ -147,52 +216,52 @@ export const walkPollHtmlNodes = (
   options: WalkPollHtmlOptions = {}
 ): string => {
   const { depth = 0, preserveLeadingSpace = false } = options
-  let out = ''
+  const out = new TextBuffer()
   let pendingSpace = false
+  const endsWithSpace = () => /\s/.test(out.lastChar)
 
-  const trimTrailingHorizontalSpace = () => {
-    out = out.replace(/[ \t]+$/, '')
-  }
+  const trimTrailingHorizontalSpace = () => out.trimEnd(' \t')
 
   const appendText = (raw: string, pre = false) => {
     const text = pre ? raw : raw.replace(/\s+/g, ' ')
     if (!text) return
     const emitPending = pendingSpace && !DROP_PENDING_SPACE_PATTERN.test(text)
     pendingSpace = false
-    if (emitPending && out && !/\s$/.test(out)) out += ' '
+    if (emitPending && out.length > 0 && !endsWithSpace()) out.append(' ')
     if (pre) {
-      out += text
+      out.append(text)
       return
     }
     const atBoundary =
-      out.endsWith('\n') || out.endsWith(' ') || (!out && !preserveLeadingSpace)
-    out += atBoundary && text.startsWith(' ') ? text.slice(1) : text
+      out.lastChar === '\n' ||
+      out.lastChar === ' ' ||
+      (out.length === 0 && !preserveLeadingSpace)
+    out.append(atBoundary && text.startsWith(' ') ? text.slice(1) : text)
   }
 
   const appendUrl = (url: string, afterLabel = false) => {
     const needsSpace =
-      afterLabel || pendingSpace || (out.length > 0 && !/[\s([]$/.test(out))
+      afterLabel ||
+      pendingSpace ||
+      (out.length > 0 && !/[\s([]/.test(out.lastChar))
     pendingSpace = false
-    if (needsSpace && out.length > 0 && !/\s$/.test(out)) out += ' '
-    out += url
+    if (needsSpace && out.length > 0 && !endsWithSpace()) out.append(' ')
+    out.append(url)
   }
 
   const appendLineBreak = (pre: boolean) => {
     pendingSpace = false
     if (!pre) trimTrailingHorizontalSpace()
-    out += '\n'
+    out.append('\n')
   }
 
   const ensureNewlines = (count: number, trimTrailing = true) => {
     pendingSpace = false
-    if (!out) return
+    if (out.length === 0) return
     if (trimTrailing) trimTrailingHorizontalSpace()
-    if (!out) return
-    let trailing = 0
-    while (trailing < out.length && out[out.length - 1 - trailing] === '\n') {
-      trailing += 1
-    }
-    if (trailing < count) out += '\n'.repeat(count - trailing)
+    if (out.length === 0) return
+    const trailing = out.countTrailing('\n', count)
+    if (trailing < count) out.append('\n'.repeat(count - trailing))
   }
 
   const emitAnchor = (
@@ -233,7 +302,9 @@ export const walkPollHtmlNodes = (
     if (hasLeadingSpace) appendText(' ', pre)
     if (text) appendText(text, pre)
     if (url) appendUrl(url, Boolean(text))
-    if (hasTrailingSpace && out && !/\s$/.test(out)) pendingSpace = true
+    if (hasTrailingSpace && out.length > 0 && !endsWithSpace()) {
+      pendingSpace = true
+    }
   }
 
   const visitIteratively = (
@@ -329,7 +400,7 @@ export const walkPollHtmlNodes = (
         ensureNewlines(2)
         const start = out.length
         visit(node.children, true, false, currentDepth + 1)
-        if (out.length > start && out.endsWith('\n')) out = out.slice(0, -1)
+        if (out.length > start && out.lastChar === '\n') out.trimEnd('\n', 1)
         if (out.length > start) ensureNewlines(2, false)
         continue
       }
@@ -344,7 +415,7 @@ export const walkPollHtmlNodes = (
   }
 
   visit(nodes, false, false, depth)
-  return out
+  return out.toString()
 }
 
 // A poll stores rendered HTML (convertMarkdownText): walk the parsed DOM to

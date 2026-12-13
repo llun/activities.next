@@ -82,7 +82,8 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
     accounts: recentFetched,
     isLoading: isRecentLoading,
     isLoaded: isRecentLoaded,
-    isError: isRecentError
+    isError: isRecentError,
+    nextMaxId: recentNextMaxId
   } = useFavouritedBy({
     statusId,
     limit: PREVIEW_LIMIT + 1,
@@ -90,7 +91,10 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
     refreshKey
   })
   const recentLikes = recentFetched.slice(0, PREVIEW_LIMIT)
-  const hasMoreToList = recentFetched.length > PREVIEW_LIMIT
+  // More than shown, or a next page: the route can list fewer than it asked
+  // for (it drops likers it cannot resolve) and still link the next page.
+  const hasMoreToList =
+    recentFetched.length > PREVIEW_LIMIT || recentNextMaxId !== null
 
   const {
     accounts: dialogLikes,

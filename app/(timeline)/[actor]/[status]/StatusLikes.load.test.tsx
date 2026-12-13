@@ -76,6 +76,22 @@ describe('StatusLikes remote-likes note', () => {
     ).toBeInTheDocument()
   })
 
+  it('offers every like when the preview lists fewer but links a next page', async () => {
+    // The route dropped likers it could not resolve, yet more remain.
+    vi.mocked(getStatusFavouritedBy).mockResolvedValue({
+      ok: true,
+      accounts: [account('alice'), account('bob')],
+      total: 0,
+      limit: 6,
+      nextMaxId: 'cursor-6'
+    })
+
+    render(<StatusLikes statusId={statusId} totalLikes={9} />)
+
+    expect(await screen.findByText('See all likes')).toBeInTheDocument()
+    expect(screen.queryByText(REMOTE_NOTE)).not.toBeInTheDocument()
+  })
+
   it('says nothing about remote likes when the list fails to load', async () => {
     vi.mocked(getStatusFavouritedBy).mockResolvedValue({
       ok: false,

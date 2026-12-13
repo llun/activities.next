@@ -2615,10 +2615,13 @@ delivery also includes the community `audience` when applicable and forces
 A local poll stores its text rendered to HTML (`convertMarkdownText`), on
 create and on edit alike, because its Bluesky copy reads it as HTML; a note
 stores the Markdown its author typed. `GET /api/v1/statuses/:id/source` (and
-the web composer's edit) returns editable Markdown for both: a note or poll
-stored as HTML (a poll, an imported or older post, an older poll edit kept
-as typed) is turned back into Markdown by `getEditableText`
-(`lib/utils/text/storedHtmlToMarkdown.ts`), never returned as markup.
+the web composer's edit) returns editable Markdown for the caller's own posts:
+a note or poll stored as HTML (a poll, an imported or older post) is turned
+back into Markdown by `getEditableText`
+(`lib/utils/text/storedHtmlToMarkdown.ts`), never returned as markup, while
+text stored as Markdown (a note, a poll an older edit kept as typed) is
+returned unchanged. Anyone else's status is returned as stored, unconverted;
+a Bluesky post is returned as plain text.
 
 Creation and changes to `endAt` schedule an expiration Update one second after
 the deadline, deduplicated by status id and deadline. The job reads the current

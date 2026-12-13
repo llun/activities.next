@@ -9,4 +9,12 @@ describe('pollHtmlToBlueskyPlainText (the Bluesky copy)', () => {
       'Hi @bob there'
     )
   })
+
+  it('walks a large post in linear time', () => {
+    const html = `<p>${'a b <br>'.repeat(50_000)}</p>`
+    const started = performance.now()
+    const text = pollHtmlToBlueskyPlainText(html)
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(text.split('\n')).toHaveLength(50_000)
+  })
 })

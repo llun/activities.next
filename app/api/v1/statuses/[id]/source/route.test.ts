@@ -4,6 +4,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
+import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 import { urlToId } from '@/lib/utils/urlToId'
@@ -143,6 +144,34 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     expect(await response.json()).toEqual({
       id: status.publicId,
       text: 'Imported line\nsecond & more\n\nNext',
+      spoiler_text: ''
+    })
+  })
+
+  it("returns another actor's stored HTML as stored, not converted", async () => {
+    const statusId = `${ACTOR2_ID}/statuses/api-source-other-actor`
+    const text = '<p>Someone <strong>else</strong><br />wrote this</p>'
+    const status = await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR2_ID,
+      text,
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: []
+    })
+
+    const response = await getStatusSource(
+      new NextRequest(
+        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+      ),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      id: status.publicId,
+      text,
       spoiler_text: ''
     })
   })

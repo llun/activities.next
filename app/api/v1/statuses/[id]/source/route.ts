@@ -58,10 +58,14 @@ export const GET = traceApiRoute(
         data: {
           id: getClientStatusId(status),
           // Mastodon's source is what the author edits: Markdown, never
-          // stored HTML.
+          // stored HTML. Only the caller's own post is turned back into
+          // Markdown; anyone else's text (a remote post can be large) is
+          // returned as stored.
           text: isBlueskyStatus(status)
             ? pollHtmlToBlueskyPlainText(status.text ?? '')
-            : getEditableText(status, { localHost: getConfig().host }),
+            : status.actorId === currentActor.id
+              ? getEditableText(status, { localHost: getConfig().host })
+              : (status.text ?? ''),
           spoiler_text: status.summary ?? ''
         }
       })

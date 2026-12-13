@@ -1,6 +1,7 @@
 import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 
 import {
+  MAX_MARKDOWN_HTML_LENGTH,
   getEditableText,
   looksLikeStoredHtml,
   storedHtmlToMarkdown
@@ -33,6 +34,26 @@ describe('looksLikeStoredHtml', () => {
     {
       description: 'rendered Markdown with line breaks',
       text: renderMarkdown('Line one\nLine two')
+    },
+    {
+      description: 'rendered Markdown ending with a rule',
+      text: renderMarkdown('Before\n\n---')
+    },
+    {
+      description: 'rendered Markdown starting with a rule',
+      text: renderMarkdown('---\n\nAfter')
+    },
+    {
+      description: 'a self-closed rule at the end',
+      text: '<p>Before</p><hr />'
+    },
+    {
+      description: 'a rendered table',
+      text: renderMarkdown('| a | b |\n| - | - |\n| 1 | 2 |')
+    },
+    {
+      description: 'rendered Markdown ending with a table',
+      text: renderMarkdown('Intro\n\n| a | b |\n| - | - |\n| 1 | 2 |')
     }
   ])('reads $description as stored HTML', ({ text }) => {
     expect(looksLikeStoredHtml(text)).toBe(true)
@@ -297,6 +318,114 @@ describe('storedHtmlToMarkdown', () => {
       { localHost: HOST }
     )
     expect(renderMarkdown(editable)).toBe(html)
+  })
+
+  it('writes a Mastodon hashtag that starts a line as a hashtag', () => {
+    const html =
+      '<p><a href="https://mastodon.social/tags/foo" class="mention hashtag" rel="tag">#<span>foo</span></a> rocks</p>'
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe('#foo rocks')
+    expect(renderMarkdown(result)).toBe(
+      '<p><a href="/tags/foo" class="hashtag" rel="tag">#<span>foo</span></a> rocks</p>'
+    )
+  })
+
+  it.each([
+    '[a *b* _c_ [1] x](https://example.com/x)',
+    '[snake_case **not bold** `code`](https://example.com/x)',
+    '[a \\[ b](https://example.com/x)'
+  ])('keeps the link label of %j as it shows', (markdown) => {
+    const html = renderMarkdown(markdown)
+    const editable = storedHtmlToMarkdown(html)
+    expect(renderMarkdown(editable)).toBe(html)
+    // …and again, so a poll edited twice does not gain escapes.
+    expect(storedHtmlToMarkdown(renderMarkdown(editable))).toBe(editable)
+  })
+
+  it('writes a link label as its visible text', () => {
+    const html =
+      '<p><a href="https://example.com/x">see &lt;b&gt; <b>bold</b> [1] back\\</a></p>'
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe(
+      '[see &lt;b> bold \\[1\\] back&#92;](https://example.com/x)'
+    )
+    expect(renderMarkdown(result)).toBe(
+      '<p><a href="https://example.com/x" target="_blank" rel="noopener noreferrer">see &lt;b> bold [1] back&#92;</a></p>'
+    )
+    expect(storedHtmlToMarkdown(renderMarkdown(result))).toBe(result)
+  })
+
+  it.each([
+    {
+      construct: 'bold before a letter after punctuation',
+      html: '<p><strong>foo.</strong>bar</p>',
+      markdown: '<strong>foo.</strong>bar'
+    },
+    {
+      construct: 'CJK bold ending with a full stop',
+      html: '<p><strong>重要。</strong>次</p>',
+      markdown: '<strong>重要。</strong>次'
+    },
+    {
+      construct: 'emphasis and strike next to punctuation',
+      html: '<p>a<em>(x)</em>y and <del>gone.</del>ok</p>',
+      markdown: 'a<em>(x)</em>y and <del>gone.</del>ok'
+    },
+    {
+      construct: 'emphasis inside a span before a letter',
+      html: '<p>see <span><em>x.</em></span>y</p>',
+      markdown: 'see <em>x.</em>y'
+    },
+    {
+      construct: 'bold punctuation before a space',
+      html: '<p><strong>Note:</strong> text</p>',
+      markdown: '**Note:** text'
+    },
+    {
+      construct: 'bold inside a word',
+      html: '<p>un<strong>believ</strong>able</p>',
+      markdown: 'un**believ**able'
+    }
+  ])('keeps $construct', ({ html, markdown }) => {
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe(markdown)
+    expect(renderMarkdown(result)).toBe(
+      html.replace('<span><em>x.</em></span>', '<em>x.</em>')
+    )
+  })
+
+  it('writes a custom emoji as its shortcode', () => {
+    expect(
+      storedHtmlToMarkdown(
+        '<p>Hi <img class="emoji" alt=":blob:" src="https://x.test/blob.png" draggable="false"> there<img class="emoji" alt=":cat:" src="https://x.test/cat.png"></p>'
+      )
+    ).toBe('Hi :blob: there:cat:')
+  })
+
+  it('sets a bare URL apart from the text before it', () => {
+    expect(
+      storedHtmlToMarkdown(
+        '<p>see:<a href="https://x.test/a">https://x.test/a</a> (<a href="https://x.test/b">x.test/b</a>)</p>'
+      )
+    ).toBe('see: https://x.test/a (https://x.test/b)')
+  })
+
+  it('converts a large post in linear time', () => {
+    const html = `<p>${'a b <br>'.repeat(25_000)}</p>`
+    expect(html.length).toBeLessThan(MAX_MARKDOWN_HTML_LENGTH)
+    const started = performance.now()
+    const result = storedHtmlToMarkdown(html)
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(result.split('\n')).toHaveLength(25_000)
+  })
+
+  it('falls back to escaped plain text past the size limit, quickly', () => {
+    const html = `<p><strong>bold</strong> *star*<br>${'a b <br>'.repeat(40_000)}</p>`
+    expect(html.length).toBeGreaterThan(MAX_MARKDOWN_HTML_LENGTH)
+    const started = performance.now()
+    const result = storedHtmlToMarkdown(html)
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(result.startsWith('bold \\*star\\*\na b\n')).toBe(true)
   })
 
   it('falls back to plain text past the nesting limit', () => {
