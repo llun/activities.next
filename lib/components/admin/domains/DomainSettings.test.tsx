@@ -697,11 +697,11 @@ describe('DomainSettings', () => {
           />
         )
 
-        expect(hydrated.serverHtml).toContain('Oct 18, 2026, 12:00 AM')
+        expect(hydrated.serverHtml).toContain('18 Oct 2026, 00:00')
         expect(hydrated.onRecoverableError).not.toHaveBeenCalled()
         expect(consoleError).not.toHaveBeenCalled()
         expect(hydrated.container).toHaveTextContent(
-          'Last checked Oct 17, 2026, 8:00 PM.'
+          'Last checked 17 Oct 2026, 20:00.'
         )
         expect(hydrated.container.querySelector('time')).toHaveAttribute(
           'datetime',

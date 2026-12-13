@@ -99,15 +99,9 @@ describe('AnnouncementsPanel', () => {
       try {
         expect(serverHtml).not.toContain('Starts')
 
-        // In the reader's own locale, which the suite does not pin.
-        const readerTime = new Date(startsAt).toLocaleString(undefined, {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          timeZone: 'America/New_York'
-        })
         await waitFor(() => {
           expect(within(container).getByText(/^Starts /).textContent).toBe(
-            `Starts ${readerTime}`
+            'Starts 12 Jun 2026, 22:00'
           )
         })
         expect(onRecoverableError).not.toHaveBeenCalled()

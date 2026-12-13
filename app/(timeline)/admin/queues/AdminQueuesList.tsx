@@ -22,6 +22,7 @@ import {
   PHONE_DETAIL_CLASS,
   SECONDARY_COLUMN_CLASS
 } from '@/lib/components/admin/adminTable'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import {
   TABLE_HEAD_ROW_CLASS,
@@ -223,7 +224,9 @@ export const AdminQueuesList: FC<Props> = ({ jobs }) => {
           {jobs.map((job) => {
             const isExpanded = !!expandedJobIds[job.id]
             const formattedPayload = JSON.stringify(job.payload, null, 2)
-            const dateString = new Date(job.updatedAt).toLocaleString()
+            const dateString = (
+              <FormattedTime value={job.updatedAt} format="dateTime" />
+            )
             const statusBadge = (
               <Badge
                 tone={
@@ -277,7 +280,7 @@ export const AdminQueuesList: FC<Props> = ({ jobs }) => {
                     {job.attempts}
                   </td>
                   <td
-                    className={`text-muted-foreground px-3 py-3 whitespace-nowrap ${SECONDARY_COLUMN_CLASS}`}
+                    className={`text-muted-foreground px-3 py-3 font-mono tabular-nums whitespace-nowrap ${SECONDARY_COLUMN_CLASS}`}
                   >
                     {dateString}
                   </td>

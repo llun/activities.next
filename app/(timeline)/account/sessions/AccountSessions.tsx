@@ -1,8 +1,6 @@
 'use client'
 
-import { UTCDate } from '@date-fns/utc'
 import { formatDistance } from 'date-fns/formatDistance'
-import { formatRelative } from 'date-fns/formatRelative'
 import { Clock, Monitor, Trash2 } from 'lucide-react'
 import { FC, useMemo, useRef, useState } from 'react'
 
@@ -13,6 +11,7 @@ import {
   revokeConnectedApp,
   revokeOtherSessions
 } from '@/lib/client'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -23,7 +22,6 @@ import { Section } from '@/lib/components/surface/Section'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
-import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 import { cn } from '@/lib/utils'
 
 export interface SessionActor {
@@ -142,7 +140,6 @@ const groupSummary = (group: Group) => {
 }
 
 export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
-  const hasHydrated = useHasHydrated()
   const [sessionList, setSessionList] = useState(sessions)
   const [appList, setAppList] = useState(apps)
   const [error, setError] = useState<string>()
@@ -345,18 +342,14 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
                       )}
                       {soon && <Badge tone="destructive">Expiring soon</Badge>}
                     </div>
-                    {/* formatRelative prints a clock time and picks "today"
-                        or "yesterday" by calendar day, both in a time zone the
-                        server does not know: UTC until hydrated, then the
-                        reader's own. */}
+                    {/* A clock time in a zone the server does not know: UTC
+                        until hydrated, then the reader's own. */}
                     <div className="mt-0.5 text-xs text-muted-foreground">
                       Signed in{' '}
-                      {hasHydrated
-                        ? formatRelative(session.createdAt, currentTime)
-                        : formatRelative(
-                            new UTCDate(session.createdAt),
-                            new UTCDate(currentTime)
-                          )}
+                      <FormattedTime
+                        value={session.createdAt}
+                        format="dateTime"
+                      />
                     </div>
                     <div
                       className={cn(

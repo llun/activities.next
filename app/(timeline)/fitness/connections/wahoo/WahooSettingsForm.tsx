@@ -28,6 +28,7 @@ import {
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import type { Visibility } from '@/lib/types/mastodon/visibility'
+import { formatDateTime } from '@/lib/utils/formatDate'
 
 import { WahooFailedImportsSection } from './WahooFailedImportsSection'
 import { WahooHistorySection } from './WahooHistorySection'
@@ -49,10 +50,7 @@ const formatConnectionTimestamp = (value?: string) => {
 
   return {
     dateTime: date.toISOString(),
-    label: new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short'
-    }).format(date)
+    label: formatDateTime(date)
   }
 }
 

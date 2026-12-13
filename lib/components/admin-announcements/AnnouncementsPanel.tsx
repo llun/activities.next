@@ -29,6 +29,7 @@ import { Label } from '@/lib/components/ui/label'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
 import { Textarea } from '@/lib/components/ui/textarea'
+import { formatDateTime } from '@/lib/utils/formatDate'
 
 import {
   type AnnouncementStatusDescriptor,
@@ -62,14 +63,8 @@ const fromLocalInputValue = (value: string): string | null => {
   return new Date(parsed).toISOString()
 }
 
-// Formats epoch-ms as a localized, human-readable date-time for the list
-// display. Passing `undefined` as the locale defaults to the viewer's browser
-// locale.
-const formatDateTime = (time: number): string =>
-  new Date(time).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  })
+// The list only renders after a client-side fetch, so the viewer's own zone
+// is safe here.
 
 interface AnnouncementsPanelProps {
   // Wall clock as a number (never a Date) from the server component, used to

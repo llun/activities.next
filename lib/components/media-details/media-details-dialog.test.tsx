@@ -504,7 +504,7 @@ describe('MediaDetailsDialog', () => {
     expect(screen.getByText('1/2000 s')).toBeInTheDocument()
     expect(screen.getByText('ISO 800')).toBeInTheDocument()
     expect(screen.getByText('From file')).toBeInTheDocument()
-    expect(screen.getByText(/May 1, 2026/)).toBeInTheDocument()
+    expect(screen.getByText(/1 May 2026/)).toBeInTheDocument()
   })
 
   it('hides the all-items controls for a single item', () => {

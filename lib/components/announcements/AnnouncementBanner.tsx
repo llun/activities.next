@@ -12,6 +12,7 @@ import { FC, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/lib/components/ui/button'
 import type { AnnouncementReaction } from '@/lib/types/mastodon/announcement'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/lib/utils/formatDate'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 
 import { formatEventTime } from './formatEventTime'
@@ -28,15 +29,11 @@ const QUICK_EMOJI = ['👍', '❤️', '🎉', '🔥', '👋', '🙏', '😂', '
 // Counts of 100+ collapse to "99+" per the design voice rules.
 const formatCount = (count: number): string => (count > 99 ? '99+' : `${count}`)
 
-// "Jun 8, 2026" — the published date in the meta row.
+// "8 Jun 2026" — the published date in the meta row.
 const formatPublishedDate = (iso: string): string => {
   const time = Date.parse(iso)
   if (Number.isNaN(time)) return ''
-  return new Date(time).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  })
+  return formatDate(time)
 }
 
 interface BadgeProps {

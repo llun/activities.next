@@ -67,7 +67,7 @@ describe('buildSharedHeatmapMetadata', () => {
 
     expect(metadata.title).toBe('Route heatmap — Whole world')
     expect(metadata.description).toBe(
-      'Alice Rider (@alice@llun.test) · Generated June 24, 2026'
+      'Alice Rider (@alice@llun.test) · Generated 24 Jun 2026'
     )
   })
 
@@ -92,7 +92,7 @@ describe('buildSharedHeatmapMetadata', () => {
     })
 
     expect(metadata.description).toBe(
-      'Alice Rider (@alice@llun.test) · Generated June 24, 2026'
+      'Alice Rider (@alice@llun.test) · Generated 24 Jun 2026'
     )
     expect(metadata.description).not.toContain(view.bboxLabel)
   })

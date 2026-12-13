@@ -69,7 +69,7 @@ describe('PolicyDocumentPage', () => {
       screen.getByRole('heading', { level: 1, name: 'Terms of service' })
     ).toBeInTheDocument()
     expect(screen.getByText(/Last updated/)).toHaveTextContent(
-      'Last updated 20 October 2026'
+      'Last updated 20 Oct 2026'
     )
     expect(screen.getByText('Welcome to run.example.')).toBeInTheDocument()
     expect(
@@ -173,7 +173,7 @@ describe('PolicyDocumentPage', () => {
     expect(screen.getByText('Run Club terms.')).toBeInTheDocument()
     expect(screen.queryByText('Welcome to run.example.')).toBeNull()
     expect(screen.getByText(/Last updated/)).toHaveTextContent(
-      'Last updated 8 July 2026'
+      'Last updated 8 Jul 2026'
     )
     terms.unmount()
 

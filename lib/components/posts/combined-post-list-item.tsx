@@ -19,6 +19,10 @@ import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import type { TimelineParentPreview } from '@/lib/types/domain/timeline'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
+import {
+  formatCompactRelativeTime,
+  toDateTimeAttribute
+} from '@/lib/utils/formatDate'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { Actions } from './actions/actions'
@@ -28,7 +32,6 @@ import { PostMenu, PostMenuExtraItem } from './actions/post-menu'
 import { ReplyButton } from './actions/reply-button'
 import { ActorAvatar, getActorDisplayName } from './actor'
 import { CombinedPart } from './combinedThreadModel'
-import { formatCompactRelativeTime } from './compactRelativeTime'
 import { HiddenPostRow } from './hidden-post-row'
 import { InlineStatusComposer } from './lazy-inline-status-composer'
 import { PostBody, getPostTranslation } from './post-body'
@@ -217,7 +220,13 @@ export const CombinedPartLabelLink: FC<CombinedPartLabelLinkProps> = ({
         : `Open post, posted ${spokenTime} ago`
     }
   >
-    {label ? `${label} · ${compactTime}` : compactTime}
+    {label ? `${label} · ` : null}
+    <time
+      dateTime={toDateTimeAttribute(getActualStatus(status).createdAt)}
+      className="font-mono tabular-nums"
+    >
+      {compactTime}
+    </time>
   </StatusDetailLink>
 )
 

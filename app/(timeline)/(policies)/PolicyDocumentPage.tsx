@@ -1,10 +1,9 @@
-import { UTCDate } from '@date-fns/utc'
-import { format } from 'date-fns/format'
 import parse from 'html-react-parser'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { FC } from 'react'
 
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { renderPolicyPage } from '@/lib/utils/text/renderPolicyMarkdown'
@@ -72,10 +71,9 @@ export const PolicyDocumentPage: FC<PolicyDocumentPageProps> = async ({
     domain: identity.domain,
     title
   })
-  // Formatted here in UTC and passed as text: the server cannot know the
-  // reader's zone, and this page has no client part to adjust it.
-  const updatedAt =
-    policy.updatedAt === null ? null : new UTCDate(policy.updatedAt)
+  // Read in UTC, as the date the policy was published under, so the page says
+  // the same thing to every reader.
+  const updatedAt = policy.updatedAt
 
   return (
     <>
@@ -87,15 +85,9 @@ export const PolicyDocumentPage: FC<PolicyDocumentPageProps> = async ({
         <h1 className="text-[28px] leading-9 font-bold tracking-tight md:text-4xl md:leading-[44px]">
           {title}
         </h1>
-        {updatedAt ? (
+        {updatedAt !== null ? (
           <p className="text-muted-foreground mt-1.5 text-sm md:mt-2">
-            Last updated{' '}
-            <time
-              dateTime={updatedAt.toISOString()}
-              className="font-mono tabular-nums"
-            >
-              {format(updatedAt, 'd MMMM yyyy')}
-            </time>
+            Last updated <FormattedTime value={updatedAt} timeZone="UTC" />
           </p>
         ) : null}
         <PolicyContents headings={headings} />

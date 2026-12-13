@@ -13,6 +13,7 @@ import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 import type { AdminAnnouncement } from '@/lib/services/announcements/adminAnnouncement'
+import { formatDateTime } from '@/lib/utils/formatDate'
 
 const STATUS_TONES: Record<
   AnnouncementStatusDescriptor['tone'],
@@ -23,12 +24,8 @@ const STATUS_TONES: Record<
   gray: 'gray'
 }
 
-const formatDateTime = (time: number, utc: boolean): string =>
-  new Date(time).toLocaleString(utc ? 'en-US' : undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(utc ? { timeZone: 'UTC' } : null)
-  })
+const formatAt = (time: number, utc: boolean): string =>
+  formatDateTime(time, { timeZone: utc ? 'UTC' : undefined })
 
 const truncate = (text: string, max = 80): string =>
   text.length > max ? `${text.slice(0, max).trimEnd()}…` : text
@@ -106,14 +103,14 @@ export const DomainAnnouncementsBox: FC<Props> = ({
                       </Badge>
                       <span className="text-muted-foreground text-xs">
                         {announcement.starts_at !== null
-                          ? `Starts ${formatDateTime(announcement.starts_at, !hydrated)}`
+                          ? `Starts ${formatAt(announcement.starts_at, !hydrated)}`
                           : null}
                         {announcement.starts_at !== null &&
                         announcement.ends_at !== null
                           ? ' · '
                           : null}
                         {announcement.ends_at !== null
-                          ? `Ends ${formatDateTime(announcement.ends_at, !hydrated)}`
+                          ? `Ends ${formatAt(announcement.ends_at, !hydrated)}`
                           : null}
                         {announcement.all_day ? ' · All day' : null}
                       </span>

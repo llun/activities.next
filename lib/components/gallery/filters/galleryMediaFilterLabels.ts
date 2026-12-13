@@ -5,6 +5,11 @@ import type {
   GallerySpeciesFacet
 } from '@/lib/services/gallery/galleryEntities'
 import { GALLERY_FILTER_NONE } from '@/lib/types/database/gallery'
+import {
+  formatDate,
+  formatDateWithWeekday,
+  formatMonthYear
+} from '@/lib/utils/formatDate'
 
 import type {
   GalleryDateFilter,
@@ -16,27 +21,8 @@ export { formatActivityTitle }
 
 const EN_DASH = ' \u2013 '
 
-const SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  timeZone: 'UTC'
-})
-
-const SHORT_MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC'
-})
-
 const FULL_MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
   month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC'
-})
-
-const ACTIVITY_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
   year: 'numeric',
   timeZone: 'UTC'
 })
@@ -52,10 +38,10 @@ const parseUtcDay = (dateStr: string): Date | null => {
 }
 
 const formatDayMonth = (date: Date): string =>
-  `${date.getUTCDate()} ${SHORT_MONTH_FORMATTER.format(date)}`
+  formatDate(date, { timeZone: 'UTC', year: false })
 
 const formatDayMonthYear = (date: Date): string =>
-  `${date.getUTCDate()} ${SHORT_MONTH_FORMATTER.format(date)} ${date.getUTCFullYear()}`
+  formatDate(date, { timeZone: 'UTC' })
 
 const stripSpeciesKey = (key: string): string => {
   const stripped = key.replace(/^(name|sci):/, '')
@@ -119,7 +105,7 @@ export const formatDateFilterChipLabel = (
         return date.month
       }
       const d = new Date(Date.UTC(year, month - 1, 1))
-      return SHORT_MONTH_YEAR_FORMATTER.format(d)
+      return formatMonthYear(d, { timeZone: 'UTC' })
     }
     case 'custom': {
       if (date.label) {
@@ -159,10 +145,7 @@ export const formatActivitySubtitle = (
   if (facet.startTime) {
     const date = new Date(facet.startTime)
     if (!Number.isNaN(date.getTime())) {
-      const parts = ACTIVITY_DATE_FORMATTER.formatToParts(date)
-      const get = (type: Intl.DateTimeFormatPartTypes) =>
-        parts.find((part) => part.type === type)?.value ?? ''
-      datePart = `${get('weekday')} ${get('day')} ${get('month')} ${get('year')}`
+      datePart = formatDateWithWeekday(date, { timeZone: 'UTC' })
     }
   }
 

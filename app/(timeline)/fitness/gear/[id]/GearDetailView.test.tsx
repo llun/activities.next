@@ -179,7 +179,7 @@ describe('GearDetailView', () => {
 
     expect(
       await screen.findByText(
-        'Canyon Endurace · Road bike · 8.1 kg · added Nov 27, 2018'
+        'Canyon Endurace · Road bike · 8.1 kg · added 27 Nov 2018'
       )
     ).toBeInTheDocument()
     expect(
@@ -197,7 +197,7 @@ describe('GearDetailView', () => {
       await screen.findByRole('heading', { name: 'Canyon Endurace' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Road bike · 8.1 kg · added Nov 27, 2018')
+      screen.getByText('Road bike · 8.1 kg · added 27 Nov 2018')
     ).toBeInTheDocument()
   })
 
@@ -210,7 +210,7 @@ describe('GearDetailView', () => {
     const link = await screen.findByRole('link', { name: /moots\.com/ })
     const line = link.parentElement
     expect(line).toHaveTextContent(
-      'Canyon Endurace · Road bike · 8.1 kg · added Nov 27, 2018 · Default for Ride, Gravel ride · moots.com'
+      'Canyon Endurace · Road bike · 8.1 kg · added 27 Nov 2018 · Default for Ride, Gravel ride · moots.com'
     )
     expect(line).toContainElement(
       screen.getByText('Default for Ride, Gravel ride')
@@ -232,7 +232,7 @@ describe('GearDetailView', () => {
     const readAloud = clone.textContent!.replace(/\s+/g, ' ').trim()
 
     expect(readAloud).toBe(
-      'Canyon Endurace · Road bike · 8.1 kg · added Nov 27, 2018 Default for Ride, Gravel ride moots.com'
+      'Canyon Endurace · Road bike · 8.1 kg · added 27 Nov 2018 Default for Ride, Gravel ride moots.com'
     )
   })
 
@@ -263,7 +263,7 @@ describe('GearDetailView', () => {
     ])
     render(<GearDetailView gearId="gear-1" feed={feed} />)
 
-    expect(await screen.findByText('added Nov 27, 2018')).toBeInTheDocument()
+    expect(await screen.findByText('added 27 Nov 2018')).toBeInTheDocument()
     expect(screen.getByText('No default sports')).toBeInTheDocument()
   })
 
@@ -459,7 +459,7 @@ describe('GearDetailView', () => {
     expect(await screen.findByText('retired')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Retired Mar 9, 2025 — total frozen, excluded from auto-assign and pickers.'
+        'Retired 9 Mar 2025 — total frozen, excluded from auto-assign and pickers.'
       )
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Unretire' })).toBeInTheDocument()

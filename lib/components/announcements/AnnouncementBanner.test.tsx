@@ -388,15 +388,8 @@ describe('Announcements', () => {
             )
           ).length
         ).toBeGreaterThan(0)
-        // In the reader's own locale, which the suite does not pin.
-        expect(container.textContent).toContain(
-          new Date(published).toLocaleDateString(undefined, {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            timeZone: 'America/New_York'
-          })
-        )
+        // In the reader's own zone: 02:00 UTC on 13 Jun is 12 Jun in New York.
+        expect(container.textContent).toContain('12 Jun 2026')
         expect(onRecoverableError).not.toHaveBeenCalled()
         // Both header copies hydrate over one state: a single fetch.
         expect(mockGetAnnouncements).toHaveBeenCalledTimes(1)

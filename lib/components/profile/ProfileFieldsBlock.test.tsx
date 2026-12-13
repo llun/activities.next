@@ -195,7 +195,7 @@ describe('ProfileFieldsBlock', () => {
       const item = screen.getByRole('listitem')
       expect(item).toHaveAttribute(
         'title',
-        'Web: example.com · Ownership of this link was checked on Mar 4, 2026'
+        'Web: example.com · Ownership of this link was checked on 4 Mar 2026'
       )
       expect(screen.getByRole('link').parentElement).toHaveClass(
         '[&_a]:text-success-text'

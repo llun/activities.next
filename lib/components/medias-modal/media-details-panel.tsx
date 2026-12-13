@@ -10,18 +10,15 @@ import {
 import { EditedTime } from '@/lib/components/photo-editor/EditedTime'
 import type { MediaPublicDetails } from '@/lib/services/gallery/galleryEntities'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/lib/utils/formatDate'
 
 type Exposure = NonNullable<MediaPublicDetails['exposure']>
-
-const takenAtFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium'
-})
 
 const formatTakenAt = (takenAt: string | null): string | null => {
   if (!takenAt) return null
   const date = new Date(takenAt)
   if (Number.isNaN(date.getTime())) return null
-  return takenAtFormatter.format(date)
+  return formatDate(date)
 }
 
 const formatExposure = (exposure: Exposure): string | null => {

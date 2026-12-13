@@ -47,6 +47,7 @@ import type {
   UnfinishedRetryTarget
 } from '@/lib/services/fitness-files/unfinishedState'
 import { cn } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils/formatDate'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 export interface FitnessFileItem {
@@ -125,11 +126,7 @@ const FileUploadedAt: FC<{ createdAt: number; timeZone: string }> = ({
       dateTime={new Date(createdAt).toISOString()}
       className="font-mono tabular-nums"
     >
-      {new Intl.DateTimeFormat('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone
-      }).format(createdAt)}
+      {formatDateTime(createdAt, { timeZone })}
     </time>
   )
 }
@@ -143,13 +140,7 @@ const retryKey = (target: UnfinishedRetryTarget) =>
 
 // With the day: a file stranded since last week must not read like today.
 const formatSince = (time: number, timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone
-  }).format(time)
+  formatDateTime(time, { timeZone })
 
 /** The badge and the line under the facts that say why a file is not counted. */
 const describeUnfinished = (

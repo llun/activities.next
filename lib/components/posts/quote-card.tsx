@@ -13,10 +13,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import type { QuoteState, StatusQuote } from '@/lib/types/domain/status'
 import type { Status as MastodonStatus } from '@/lib/types/mastodon/status'
 import { cn } from '@/lib/utils'
+import { formatCompactRelativeTime } from '@/lib/utils/formatDate'
 import { getMastodonStatusDetailPath } from '@/lib/utils/getMastodonStatusDetailPath'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
-
-import { formatCompactRelativeTime } from './compactRelativeTime'
 
 interface Props {
   quote: StatusQuote

@@ -1,7 +1,5 @@
 'use client'
 
-import { UTCDate } from '@date-fns/utc'
-import { format } from 'date-fns/format'
 import { formatDistance } from 'date-fns/formatDistance'
 import { Archive, Download } from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
@@ -26,6 +24,10 @@ import { Switch } from '@/lib/components/ui/switch'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 import { formatBytes } from '@/lib/utils/formatBytes'
+import {
+  formatDate as formatDay,
+  formatDateTime as formatDayTime
+} from '@/lib/utils/formatDate'
 
 import { archiveErrorBody } from './exportCopy'
 
@@ -46,14 +48,12 @@ const parseTimestamp = (value: string | null | undefined) => {
 }
 
 // The MovingDate pattern: the server cannot know the viewer's zone, so the
-// dates render in UTC until hydration and in the viewer's zone after it. The
-// value comes from date-fns on a UTCDate, never from Intl with a fixed
-// locale, so the server and the browser format it identically.
+// dates render in UTC until hydration and in the viewer's zone after it.
 const formatDate = (value: string | number, utc: boolean) =>
-  format(utc ? new UTCDate(value) : new Date(value), 'd MMM yyyy')
+  formatDay(value, { timeZone: utc ? 'UTC' : undefined })
 
 const formatDateTime = (value: string | number, utc: boolean) =>
-  format(utc ? new UTCDate(value) : new Date(value), 'd MMM yyyy, HH:mm')
+  formatDayTime(value, { timeZone: utc ? 'UTC' : undefined })
 
 const isActive = (archive: AccountArchiveResponse | undefined) =>
   archive?.status === 'queued' || archive?.status === 'running'

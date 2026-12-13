@@ -1,7 +1,5 @@
 'use client'
 
-import { UTCDate } from '@date-fns/utc'
-import { format } from 'date-fns/format'
 import { Loader2, RefreshCw } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -23,6 +21,7 @@ import {
   SettingsField
 } from '@/lib/components/admin/settings/SettingsField'
 import { BackLink } from '@/lib/components/back-link'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -33,7 +32,6 @@ import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { Switch } from '@/lib/components/ui/switch'
 import { Textarea } from '@/lib/components/ui/textarea'
-import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 import type { AdminAnnouncement } from '@/lib/services/announcements/adminAnnouncement'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
@@ -359,15 +357,12 @@ const StatusBox: FC<{
   )
 }
 
-const CHECKED_AT_PATTERN = 'MMM d, yyyy, p'
-
 const CheckBox: FC<{
   domain: AdminDomain
   onChange: (domain: AdminDomainDetail) => void
 }> = ({ domain, onChange }) => {
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const hasHydrated = useHasHydrated()
   const check = domain.lastCheck
 
   const recheck = async () => {
@@ -382,29 +377,14 @@ const CheckBox: FC<{
     }
   }
 
-  // The server cannot know the viewer's zone: UTC until hydration, then local.
   const checkedAt = domain.lastCheckedAt
-  const checkedAtText =
-    checkedAt === null
-      ? null
-      : format(
-          hasHydrated ? new Date(checkedAt) : new UTCDate(checkedAt),
-          CHECKED_AT_PATTERN
-        )
 
   const bar = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-muted-foreground min-w-0 text-sm">
         {checkedAt !== null ? (
           <>
-            Last checked{' '}
-            <time
-              dateTime={new Date(checkedAt).toISOString()}
-              className="font-mono tabular-nums"
-            >
-              {checkedAtText}
-            </time>
-            .
+            Last checked <FormattedTime value={checkedAt} format="dateTime" />.
           </>
         ) : (
           'Not checked yet.'

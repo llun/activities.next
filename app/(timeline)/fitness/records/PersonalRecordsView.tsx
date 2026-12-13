@@ -20,6 +20,7 @@ import type {
 } from '@/lib/fitness/bestEfforts'
 import { cn } from '@/lib/utils'
 import { formatFitnessDuration } from '@/lib/utils/fitness'
+import { formatDate, toDateTimeAttribute } from '@/lib/utils/formatDate'
 
 const RANGE_ITEMS: Array<{ value: FitnessRecordsRange; label: string }> = [
   { value: 'all', label: 'All time' },
@@ -34,13 +35,6 @@ const DISTANCE_LABELS: Record<number, string> = {
   21097.5: 'Half marathon',
   42195: 'Marathon'
 }
-
-// Rendered only after the client fetch, so the viewer's own zone is safe here.
-const dateFormatter = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric'
-})
 
 const RecordRow: FC<{
   label: string
@@ -67,9 +61,14 @@ const RecordRow: FC<{
           >
             {entry.activity.title}
           </Link>
-          <span className="shrink-0 text-xs text-muted-foreground font-mono tabular-nums">
-            {dateFormatter.format(entry.activity.activityDate)}
-          </span>
+          {/* Rendered only after the client fetch, so the viewer's own zone
+              is safe here. */}
+          <time
+            dateTime={toDateTimeAttribute(entry.activity.activityDate)}
+            className="shrink-0 text-xs text-muted-foreground font-mono tabular-nums"
+          >
+            {formatDate(entry.activity.activityDate)}
+          </time>
         </span>
       </>
     ) : (

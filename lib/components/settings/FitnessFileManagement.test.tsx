@@ -845,7 +845,7 @@ describe('FitnessFileManagement', () => {
       )
       // The day too, so a file stranded for days does not read like today.
       expect(screen.getByText(/^Processing since/)).toHaveTextContent(
-        /Processing since [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}/
+        /Processing since \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}/
       )
       // Only the failed file offers a Retry; the running one waits.
       expect(screen.getAllByRole('button', { name: ROW_RETRY })).toHaveLength(1)

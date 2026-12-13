@@ -9,6 +9,7 @@ import {
   toUtcDay
 } from '@/lib/services/gallery/galleryEntities'
 import type { GalleryMediaSort } from '@/lib/types/database/gallery'
+import { formatDateWithWeekday } from '@/lib/utils/formatDate'
 
 import { pluralize } from './galleryCategories'
 
@@ -72,32 +73,11 @@ export const groupGalleryItemsByDay = (
   return undated ? [...groups, undated] : groups
 }
 
-const DAY_HEADING_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC'
-})
-
-const SHORT_DAY_HEADING_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC'
-})
-
-const formatHeadingParts = (day: string, short: boolean): string => {
-  const date = new Date(`${day}T00:00:00.000Z`)
-  const parts = (
-    short ? SHORT_DAY_HEADING_FORMATTER : DAY_HEADING_FORMATTER
-  ).formatToParts(date)
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? ''
-  return short
-    ? `${get('weekday')} ${get('day')} ${get('month')}`
-    : `${get('weekday')} ${get('day')} ${get('month')} ${get('year')}`
-}
+const formatHeadingParts = (day: string, short: boolean): string =>
+  formatDateWithWeekday(`${day}T00:00:00.000Z`, {
+    timeZone: 'UTC',
+    year: !short
+  })
 
 export interface DayHeadingParts {
   /** The date phrase, e.g. "Wed 28 Oct 2026" (short: "Wed 28 Oct"). */
@@ -109,7 +89,8 @@ export interface DayHeadingParts {
 /**
  * The heading split into its date phrase and whether it groups uploads, for
  * hosts that style "Uploaded" separately from the date. "No date" for
- * `UNDATED_DAY_KEY`. UTC, en-US, Intl weekday short — never the viewer's zone.
+ * `UNDATED_DAY_KEY`. Read in UTC (`formatDateWithWeekday`), never the viewer's
+ * zone.
  */
 export const formatDayHeadingParts = (
   key: GalleryDayKey,
@@ -126,8 +107,8 @@ export const formatDayHeadingParts = (
 
 /**
  * "Sun 12 Oct 2025" / short "Sun 12 Oct"; "Uploaded Fri 3 Oct 2025" / short
- * "Uploaded Fri 3 Oct"; "No date" for `UNDATED_DAY_KEY`. UTC, en-US, Intl
- * weekday short — never the viewer's zone.
+ * "Uploaded Fri 3 Oct"; "No date" for `UNDATED_DAY_KEY`. Read in UTC, never
+ * the viewer's zone.
  */
 export const formatDayHeading = (
   key: GalleryDayKey,

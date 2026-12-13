@@ -1,4 +1,5 @@
 import type { GearEntity } from '@/lib/services/fitness-gears/gearEntities'
+import { formatDate } from '@/lib/utils/formatDate'
 
 /**
  * Presentation helpers shared by the gear list, the gear detail page and the
@@ -21,18 +22,6 @@ const integerFormatter = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 0
 })
 
-// Rendered in UTC. A gear or component date is a calendar day, not a moment
-// (unlike `ActivityStartTime`, which shows a moment in the viewer's zone after
-// hydration): `<input type="date">` hands over "2024-03-01", which the spec
-// parses as UTC midnight, so formatting it in the reader's local zone renders
-// "Feb 29, 2024" for everyone west of UTC.
-const dateFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric'
-})
-
 export const formatGearDistanceKm = (meters: number): string =>
   `${oneDecimalFormatter.format(meters / 1000)} km`
 
@@ -42,8 +31,15 @@ export const formatKmInt = (meters: number): string =>
 export const formatWeightKg = (kilograms: number): string =>
   `${oneDecimalFormatter.format(kilograms)} kg`
 
+/**
+ * "1 Mar 2024", read in UTC. A gear or component date is a calendar day, not a
+ * moment (unlike `ActivityStartTime`, which shows a moment in the viewer's
+ * zone after hydration): `<input type="date">` hands over "2024-03-01", which
+ * the spec parses as UTC midnight, so formatting it in the reader's local zone
+ * renders "29 Feb 2024" for everyone west of UTC.
+ */
 export const formatGearDate = (milliseconds: number): string =>
-  dateFormatter.format(new Date(milliseconds))
+  formatDate(milliseconds, { timeZone: 'UTC' })
 
 /**
  * The gear's stored `name` is always the label to show — the dialog derives it

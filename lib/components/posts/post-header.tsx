@@ -5,13 +5,18 @@ import { ArrowUpRight, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { useDisplayTimeZone } from '@/lib/components/formatted-time'
 import { badgeVariants } from '@/lib/components/ui/badge'
 import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
+import {
+  formatCompactRelativeTime,
+  formatDateTime,
+  toDateTimeAttribute
+} from '@/lib/utils/formatDate'
 import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActorInfo } from './actor'
-import { formatCompactRelativeTime } from './compactRelativeTime'
 import { CrosspostFailedChip } from './crosspost-failed-chip'
 import { StatusDetailLink } from './status-detail-link'
 
@@ -29,12 +34,14 @@ interface PostHeaderProps {
    * The post a page is about (the status detail), rather than a row in a feed
    * or a thread. Its header row is centred on the avatar, as the design
    * system's Status detail board draws it, where a feed row aligns the header
-   * to the avatar's top edge.
+   * to the avatar's top edge. It also shows the full date and time
+   * ("12 Dec 2026, 09:22") where a feed row shows "2h".
    */
   focused?: boolean
 }
 
-const timestampClassName = 'text-muted-foreground text-xs whitespace-nowrap'
+const timestampClassName =
+  'text-muted-foreground text-xs whitespace-nowrap font-mono tabular-nums'
 
 /**
  * The grey chip that opens the other half of a post and its Bluesky copy: the
@@ -88,6 +95,10 @@ export const PostHeader: FC<PostHeaderProps> = ({
   focused
 }) => {
   const actualStatus = getActualStatus(status)
+  // The full date, in the viewer's zone once hydrated (UTC until then, so the
+  // server and the hydrating render agree).
+  const timeZone = useDisplayTimeZone()
+  const fullCreatedAt = formatDateTime(actualStatus.createdAt, { timeZone })
   const externalStatusUrl = actualStatus.url || actualStatus.id
   const showExternalLink =
     !actualStatus.isLocalActor && Boolean(externalStatusUrl)
@@ -108,6 +119,14 @@ export const PostHeader: FC<PostHeaderProps> = ({
     compactLastCreatedAt && compactLastCreatedAt !== compactCreatedAt
       ? `${compactCreatedAt} – ${compactLastCreatedAt}`
       : compactCreatedAt
+  // The opened post reads its date in full; a feed row and a run keep "2h",
+  // with the full date as the time's tooltip.
+  const showFullDate = Boolean(focused && !lastActual)
+  const timeProps = {
+    dateTime: toDateTimeAttribute(actualStatus.createdAt),
+    title: showFullDate ? undefined : fullCreatedAt
+  }
+  const visibleTime = showFullDate ? fullCreatedAt : compactLabel
   const spokenSpan = lastActual
     ? `, last post ${formatDistance(lastActual.createdAt, currentTime)} ago`
     : ''
@@ -154,7 +173,7 @@ export const PostHeader: FC<PostHeaderProps> = ({
             className={`${timestampClassName} -mx-1 -my-2 inline-flex min-h-8 items-center rounded-sm px-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
             aria-label={openStatusLabel}
           >
-            {compactLabel}
+            <time {...timeProps}>{visibleTime}</time>
           </StatusDetailLink>
         ) : (
           // No button name to carry the long form here, so it rides along
@@ -162,10 +181,10 @@ export const PostHeader: FC<PostHeaderProps> = ({
           // assistive tech: a reader says "35 minutes ago", not "35m".
           // Both come from the same `currentTime`, so the server and the
           // browser render the same text.
-          <span className={timestampClassName}>
-            <span aria-hidden="true">{compactLabel}</span>
+          <time {...timeProps} className={timestampClassName}>
+            <span aria-hidden="true">{visibleTime}</span>
             <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
-          </span>
+          </time>
         )}
         {/* Before the chips, so a wide chip wraps alone and the icon stays
           beside the time. A 32px hit box that does not grow the row. */}

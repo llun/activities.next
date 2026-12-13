@@ -2,6 +2,7 @@ import type {
   GalleryGearEntity,
   GalleryGearWithUsageEntity
 } from '@/lib/services/gallery/galleryEntities'
+import { formatDate, formatMonthYear } from '@/lib/utils/formatDate'
 
 // Presentation helpers for the Gallery gear pages. Pure, so the date wording
 // can be tested without rendering.
@@ -10,25 +11,13 @@ import type {
 // as UTC, so converting it to the reader's zone would move a photo taken late
 // in the evening onto another day.
 
-const monthYearFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC',
-  month: 'short',
-  year: 'numeric'
-})
-
-const dayFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'UTC',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric'
-})
-
+/** "Mar 2024". */
 export const formatGearMonth = (milliseconds: number): string =>
-  monthYearFormatter.format(new Date(milliseconds))
+  formatMonthYear(milliseconds, { timeZone: 'UTC' })
 
 /** "14 Mar 2024". */
 export const formatGearDay = (milliseconds: number): string =>
-  dayFormatter.format(new Date(milliseconds))
+  formatDate(milliseconds, { timeZone: 'UTC' })
 
 type UsageDates = Pick<GalleryGearWithUsageEntity, 'firstUsedAt' | 'retiredAt'>
 

@@ -135,6 +135,11 @@ describe('/admin/accounts/[id]', () => {
     // No name on file shows a dash, not an empty value.
     expect(within(details).getByText('—')).toBeInTheDocument()
     expect(within(details).getByText('user@llun.test')).toBeInTheDocument()
+    // The shared day-first date and 24-hour time, as a mono <time>.
+    const created = within(details).getByText('14 Nov 2023, 22:13')
+    expect(created.tagName).toBe('TIME')
+    expect(created).toHaveAttribute('datetime', '2023-11-14T22:13:20.000Z')
+    expect(created).toHaveClass('font-mono', 'tabular-nums')
   })
 
   it('gives each actor a row with its own moderation panel', async () => {
