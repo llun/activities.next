@@ -119,17 +119,19 @@ export const PostHeader: FC<PostHeaderProps> = ({
     compactLastCreatedAt && compactLastCreatedAt !== compactCreatedAt
       ? `${compactCreatedAt} – ${compactLastCreatedAt}`
       : compactCreatedAt
-  // The opened post reads its date in full; a feed row and a run keep "2h",
+  // The opened post reads its date in full, even at the head of a run (each
+  // later part shows its own time); a feed row and a run in a feed keep "2h",
   // with the full date as the time's tooltip.
-  const showFullDate = Boolean(focused && !lastActual)
+  const showFullDate = Boolean(focused)
   const timeProps = {
     dateTime: toDateTimeAttribute(actualStatus.createdAt),
     title: showFullDate ? undefined : fullCreatedAt
   }
   const visibleTime = showFullDate ? fullCreatedAt : compactLabel
-  const spokenSpan = lastActual
-    ? `, last post ${formatDistance(lastActual.createdAt, currentTime)} ago`
-    : ''
+  const spokenSpan =
+    lastActual && !showFullDate
+      ? `, last post ${formatDistance(lastActual.createdAt, currentTime)} ago`
+      : ''
   const actorName = actualStatus.actor
     ? actualStatus.actor.name || actualStatus.actor.username
     : null

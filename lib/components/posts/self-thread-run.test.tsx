@@ -134,4 +134,41 @@ describe('SelfThreadRun', () => {
     expect(screen.getByTestId('actions')).toHaveTextContent('Morning run')
     expect(screen.getAllByText('Morning run')).toHaveLength(3)
   })
+
+  it('shows the full date on an opened later part', () => {
+    const second: StatusNote = {
+      ...refreshedStatus,
+      id: 'https://activities.local/users/llun/statuses/second',
+      text: 'Second part',
+      sanitizedHtml: '<p>Second part</p>',
+      createdAt: currentTime - 2 * 60 * 60 * 1000
+    }
+    const { container } = render(
+      <SelfThreadRun
+        parts={[
+          { status: refreshedStatus, insets: [] },
+          { status: second, insets: [] }
+        ]}
+        openedPartIndex={1}
+        host="activities.local"
+        currentTime={currentTime}
+        canCompose={false}
+        activeComposer={null}
+        openReply={vi.fn()}
+        openQuote={vi.fn()}
+        openEdit={vi.fn()}
+        close={vi.fn()}
+        onOpenStatus={vi.fn()}
+        onShowMedia={vi.fn()}
+      />
+    )
+
+    // UTC until hydration, then the runtime's zone (UTC under Vitest).
+    const time = container.querySelector(
+      '[aria-current="location"] time'
+    ) as HTMLTimeElement
+    expect(time).toHaveTextContent('26 Apr 2026, 08:00')
+    expect(time).toHaveAttribute('dateTime', '2026-04-26T08:00:00.000Z')
+    expect(time.parentElement).toHaveTextContent(/2 of 2 · 26 Apr 2026, 08:00$/)
+  })
 })

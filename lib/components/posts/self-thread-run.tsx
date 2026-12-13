@@ -11,6 +11,7 @@ import {
   useState
 } from 'react'
 
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
@@ -341,8 +342,14 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
           ) : (
             <div className="relative flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
               {isOpened ? (
+                // The opened part shows its full date, as an opened post does.
                 <span>
-                  {[authorName, label, compactTime].filter(Boolean).join(' · ')}
+                  {[authorName, label].filter(Boolean).join(' · ')}
+                  {authorName || label ? ' · ' : null}
+                  <FormattedTime
+                    value={actualStatus.createdAt}
+                    format="dateTime"
+                  />
                 </span>
               ) : (
                 <CombinedPartLabelLink

@@ -75,7 +75,7 @@ export const FormattedTime: FC<Props> = ({
     <time
       // An unreadable value prints "—" and carries no `dateTime`, which would
       // not be a valid one.
-      dateTime={toDateTimeAttribute(value) || undefined}
+      dateTime={toDateTimeAttribute(value)}
       title={children === undefined ? undefined : text}
       className={cn('font-mono tabular-nums', className)}
     >

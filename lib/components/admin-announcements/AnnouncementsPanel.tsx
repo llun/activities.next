@@ -63,9 +63,6 @@ const fromLocalInputValue = (value: string): string | null => {
   return new Date(parsed).toISOString()
 }
 
-// The list only renders after a client-side fetch, so the viewer's own zone
-// is safe here.
-
 interface AnnouncementsPanelProps {
   // Wall clock as a number (never a Date) from the server component, used to
   // compute lifecycle status badges without a hydration mismatch.
@@ -482,6 +479,8 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
                     <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                       {announcement.starts_at !== null && (
                         <span>
+                          {/* The list renders only after a client-side fetch, so the viewer's
+                              own zone is safe here. */}
                           Starts {formatDateTime(announcement.starts_at)}
                         </span>
                       )}

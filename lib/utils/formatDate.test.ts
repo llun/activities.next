@@ -197,7 +197,7 @@ describe('toDateTimeAttribute', () => {
     expect(toDateTimeAttribute(LATE_FRIDAY)).toBe('2026-12-11T23:22:05.000Z')
   })
 
-  it('is empty for an invalid date', () => {
-    expect(toDateTimeAttribute('nope')).toBe('')
+  it('is left off for an invalid date', () => {
+    expect(toDateTimeAttribute('nope')).toBeUndefined()
   })
 })

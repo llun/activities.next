@@ -1395,8 +1395,10 @@ describe('StatusThread', () => {
       expect(
         screen.getByRole('link', { name: /Open part 2 of 3/i })
       ).toBeInTheDocument()
-      // Opened part 3 has author name in a static span ("Alice Smith · 3 of 3 · 12m")
-      expect(screen.getByText('Alice Smith · 3 of 3 · 12m')).toBeInTheDocument()
+      // Opened part 3 has author name in a static span with its full date
+      expect(
+        screen.getByText('15 Sep 2026, 10:04').closest('span')
+      ).toHaveTextContent(/^Alice Smith · 3 of 3 · 15 Sep 2026, 10:04$/)
 
       // Each of the 3 parts has its own action bar
       expect(
@@ -1456,9 +1458,9 @@ describe('StatusThread', () => {
 
         const openedMiddle = screen.getByTestId(`status-${a2.id}`)
         expect(openedMiddle).toHaveAttribute('aria-current', 'location')
-        expect(screen.getByText('Alice Smith · 2 of 3 · 14m').tagName).toBe(
-          'SPAN'
-        )
+        expect(
+          screen.getByText('15 Sep 2026, 10:02').closest('span')
+        ).toHaveTextContent(/^Alice Smith · 2 of 3 · 15 Sep 2026, 10:02$/)
         expect(
           screen.queryByLabelText(/Open part 2 of 3/i)
         ).not.toBeInTheDocument()
@@ -3295,8 +3297,12 @@ describe('StatusThread', () => {
       const runs = screen.getAllByTestId('self-thread-run')
       expect(runs).toHaveLength(2)
 
-      // First block has its own header time span (30m – 28m) and opened part a1
-      expect(within(runs[0]).getByText('30m – 28m')).toBeInTheDocument()
+      // First block heads with the opened part a1, so its header shows a1's
+      // full date rather than the run's span
+      expect(
+        within(runs[0]).getByText('15 Sep 2026, 10:00')
+      ).toBeInTheDocument()
+      expect(within(runs[0]).queryByText('30m – 28m')).not.toBeInTheDocument()
       expect(within(runs[0]).getByTestId(`status-${a1.id}`)).toHaveAttribute(
         'aria-current',
         'location'

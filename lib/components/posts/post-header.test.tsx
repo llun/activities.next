@@ -133,6 +133,22 @@ describe('PostHeader', () => {
     ).toHaveTextContent('6h – 4h')
   })
 
+  it('shows the full date when the opened post heads a run', () => {
+    render(
+      <PostHeader
+        status={note(0)}
+        lastStatus={note(2 * HOUR)}
+        currentTime={BASE_TIME + 6 * HOUR}
+        focused
+      />
+    )
+
+    const time = screen.getByText('15 Sep 2026, 10:00').closest('time')
+    expect(time).not.toBeNull()
+    expect(time).not.toHaveTextContent('–')
+    expect(time).toHaveTextContent(/^15 Sep 2026, 10:00, about 6 hours ago$/)
+  })
+
   it('shows one time when the run starts and ends in the same unit', () => {
     render(
       <PostHeader
