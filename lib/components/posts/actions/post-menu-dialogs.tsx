@@ -242,7 +242,7 @@ interface ReportDialogProps {
   targetActorId: string
   /** The post being reported; without it the report is about the account. */
   statusId?: string
-  /** Names the account when no post is reported: "Report Maya?". */
+  /** Names the account when no post is reported: "Report Maya". */
   actorName?: string
   /** Called once the report is sent. */
   onReported?: () => void

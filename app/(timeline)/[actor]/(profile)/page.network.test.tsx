@@ -229,9 +229,11 @@ describe('[actor] page on a merged profile', () => {
     vi.mocked(hasLinkedAccount).mockResolvedValue(false)
     vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
     await renderPage({ network: 'bluesky' })
-    const { followDisabledReason } = mockRelationshipActions.mock.calls.at(
-      -1
-    )?.[0] as { followDisabledReason: ReactNode }
+    const lastCall = mockRelationshipActions.mock.calls.at(-1)
+    expect(lastCall).toBeDefined()
+    const { followDisabledReason } = lastCall![0] as {
+      followDisabledReason: ReactNode
+    }
     render(<>{followDisabledReason}</>)
     expect(screen.getByText(/Link a Bluesky account in/).textContent).toMatch(
       /Link a Bluesky account in Settings › Other networks to follow here/

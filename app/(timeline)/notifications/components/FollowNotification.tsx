@@ -60,11 +60,14 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
         return
       }
       // A locked account answers with a request, not a follow.
+      // The follow went through, so only a read that says "following" is
+      // taken as that; anything else (a request, or a failed read) shows as
+      // Requested until the next load.
       const status = await getFollowStatus({ targetActorId: account.id }).catch(
-        () => 'following' as const
+        () => 'requested' as const
       )
       followedHereRef.current = true
-      setState(status === 'requested' ? 'requested' : 'done')
+      setState(status === 'following' ? 'done' : 'requested')
     } catch {
       setState('error')
     }
@@ -78,7 +81,7 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
           <span
             ref={statusRef}
             tabIndex={-1}
-            className="shrink-0 text-sm font-medium text-muted-foreground focus-visible:outline-none"
+            className="shrink-0 text-sm font-medium text-muted-foreground"
           >
             {state === 'done' ? 'Following' : 'Requested'}
           </span>

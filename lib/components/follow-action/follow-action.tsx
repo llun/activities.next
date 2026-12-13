@@ -140,7 +140,10 @@ export const FollowAction: FC<FollowActionProps> = ({
   const onFollow = async () => {
     await follow({ targetActorId })
     // After following, check actual status from API since it might be 'requested'
-    const newStatus = await getFollowStatus({ targetActorId })
+    const read = await getFollowStatus({ targetActorId })
+    // The follow went through, so a read that says "not following" failed:
+    // a request is the safe reading (it settles on the next load).
+    const newStatus = read === 'not_following' ? 'requested' : read
     setFollowingStatus(newStatus)
     onChange?.(newStatus)
   }
@@ -208,7 +211,13 @@ export const FollowAction: FC<FollowActionProps> = ({
           onMouseEnter={() => followed && setRevealed(true)}
           onMouseLeave={() => !armedRef.current && setRevealed(false)}
           onFocus={() => followed && setRevealed(true)}
-          onBlur={disarm}
+          onPointerCancel={() => {
+            pressRef.current = { touch: false, armed: false }
+          }}
+          onBlur={() => {
+            pressRef.current = { touch: false, armed: false }
+            disarm()
+          }}
           onClick={onClick}
         >
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
@@ -221,7 +230,11 @@ export const FollowAction: FC<FollowActionProps> = ({
         </p>
       )}
       {errorText && (
-        <p className="mt-1 text-xs text-destructive-text" role="alert">
+        // Wraps under the button rather than widening it in a list row.
+        <p
+          className="mt-1 max-w-48 text-xs text-pretty text-destructive-text"
+          role="alert"
+        >
           {errorText}
         </p>
       )}

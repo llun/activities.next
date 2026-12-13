@@ -87,6 +87,17 @@ describe('FollowNotification', () => {
     // into `<uuid>:`, which no accept-side resolver can decode — the button
     // then always fails.
     const publicId = generatePublicId()
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/relationships')
+        ? {
+            status: 200,
+            ok: true,
+            json: async () => [
+              { id: publicId, following: true, requested: false }
+            ]
+          }
+        : { status: 200, ok: true }
+    )
     render(<FollowNotification account={buildAccount(publicId)} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Follow back' }))

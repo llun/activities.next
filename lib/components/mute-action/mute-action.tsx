@@ -16,6 +16,11 @@ interface MuteActionProps {
   initialRelationship: MastodonRelationship | null
   /** Named in the dialog's title, as a post's menu names it. */
   actorName?: string
+  /**
+   * Where a refusal goes. Without it the reason is an Alert under the button;
+   * a profile passes it to show one Alert under its whole action row.
+   */
+  onError?: (message: string | null) => void
 }
 
 // Mute on a profile. It asks with the same dialog a post's menu uses, so
@@ -24,7 +29,8 @@ export const MuteAction: FC<MuteActionProps> = ({
   targetActorId,
   isLoggedIn,
   initialRelationship,
-  actorName = 'this account'
+  actorName = 'this account',
+  onError
 }) => {
   const router = useRouter()
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
@@ -41,7 +47,11 @@ export const MuteAction: FC<MuteActionProps> = ({
     refocusRef.current = false
     buttonRef.current?.focus()
   }, [relationship])
-  const [error, setError] = useState('')
+  const [error, setErrorText] = useState('')
+  const setError = (message: string) => {
+    if (onError) onError(message || null)
+    else setErrorText(message)
+  }
 
   if (!isLoggedIn || relationship === null) return null
 

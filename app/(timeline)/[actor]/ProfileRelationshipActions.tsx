@@ -2,7 +2,7 @@
 
 import { Lock } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { FC, ReactNode, useState } from 'react'
+import { FC, ReactNode, useCallback, useEffect, useState } from 'react'
 
 import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
@@ -76,8 +76,23 @@ export const ProfileRelationshipActions: FC<
 }) => {
   // A refused follow, and a sent report: one Alert under the whole row, so
   // the row of buttons never breaks around a message.
-  const [followError, setFollowError] = useState<string | null>(null)
-  const [reported, setReported] = useState(false)
+  // The latest one replaces the one before.
+  const [notice, setNotice] = useState<{
+    tone: 'error' | 'success'
+    title: string
+  } | null>(null)
+  const showError = useCallback(
+    (message: string | null) =>
+      setNotice(message ? { tone: 'error', title: message } : null),
+    []
+  )
+  // A refusal about following means nothing once Follow has left the row
+  // (blocked either way).
+  const blocked = isBlockedRelationship(relationship)
+  useEffect(() => {
+    if (blocked)
+      setNotice((current) => (current?.tone === 'error' ? null : current))
+  }, [blocked])
 
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
@@ -135,7 +150,7 @@ export const ProfileRelationshipActions: FC<
               targetActorId={targetActorId}
               isLoggedIn={isLoggedIn}
               initialRelationship={relationship}
-              onError={setFollowError}
+              onError={showError}
             />
           )}
           <MuteAction
@@ -144,6 +159,7 @@ export const ProfileRelationshipActions: FC<
             isLoggedIn={isLoggedIn}
             initialRelationship={relationship}
             actorName={targetName}
+            onError={showError}
           />
         </>
       ) : null}
@@ -153,6 +169,7 @@ export const ProfileRelationshipActions: FC<
         isLoggedIn={isLoggedIn}
         initialRelationship={relationship}
         actorName={targetName}
+        onError={showError}
       />
       {/* A Bluesky account is reported on Bluesky, not to this server. */}
       {!isBlueskyId(targetActorId) ? (
@@ -161,19 +178,17 @@ export const ProfileRelationshipActions: FC<
           targetActorId={targetActorId}
           isLoggedIn={isLoggedIn}
           actorName={targetName}
-          onReported={() => setReported(true)}
+          onReported={() =>
+            setNotice({
+              tone: 'success',
+              title:
+                'Report sent. The moderators of your server will review it.'
+            })
+          }
         />
       ) : null}
     </div>
   )
-  const notice = followError ? (
-    <Alert title={followError} />
-  ) : reported ? (
-    <Alert
-      tone="success"
-      title="Report sent. The moderators of your server will review it."
-    />
-  ) : null
   // The reason or the message sits under the whole row, ending where the row
   // ends. The row keeps its place in the tree whether or not one shows, so a
   // message coming or going never remounts the buttons (a busy Follow, the
@@ -194,7 +209,7 @@ export const ProfileRelationshipActions: FC<
           {followDisabledReason}
         </p>
       ) : null}
-      {notice}
+      {notice ? <Alert tone={notice.tone} title={notice.title} /> : null}
     </div>
   )
 }

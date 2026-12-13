@@ -322,6 +322,25 @@ describe('FollowAction', () => {
     expect(onError).toHaveBeenLastCalledWith(null)
   })
 
+  it('shows Requested, not Follow, when the follow went through but the status read fails', async () => {
+    followMock.mockResolvedValue(true)
+    getFollowStatusMock.mockResolvedValue('not_following')
+    const onChange = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Requested|Cancel request/ })
+    ).toBeInTheDocument()
+    expect(onChange).toHaveBeenLastCalledWith('requested')
+  })
+
   it('reports the new state through onChange after a follow and an unfollow', async () => {
     followMock.mockResolvedValue(true)
     unfollowMock.mockResolvedValue(true)
