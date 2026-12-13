@@ -32,6 +32,7 @@ import { generatePublicId } from '@/lib/utils/publicId'
 import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
+import { getCursorFromLinkHeader } from './accounts'
 import {
   ApiRequestError,
   parseApiError,
@@ -1107,27 +1108,31 @@ export const getTranslationLanguages = (): Promise<TranslationLanguages> => {
 
 export interface GetStatusFavouritedByParams extends DefaultStatusParams {
   limit?: number
-  offset?: number
+  /** The `max_id` cursor of the previous page's `next` link. */
+  maxId?: string
 }
 
 export interface StatusFavouritedByResult {
+  /** False when the server did not answer with the list (any non-200). */
+  ok: boolean
   accounts: MastodonAccount[]
   total: number
   limit: number
-  offset: number
+  /** The next (older) page's cursor, or null when this is the last page. */
+  nextMaxId: string | null
 }
 
 export const getStatusFavouritedBy = async ({
   statusId,
   limit,
-  offset = 0
+  maxId
 }: GetStatusFavouritedByParams): Promise<StatusFavouritedByResult> => {
   const query = new URLSearchParams()
   if (typeof limit === 'number') {
     query.append('limit', `${limit}`)
   }
-  if (offset > 0) {
-    query.append('offset', `${offset}`)
+  if (maxId) {
+    query.append('max_id', maxId)
   }
   const path = `/api/v1/statuses/${toIdPathSegment(statusId)}/favourited_by${
     query.toString().length > 0 ? `?${query.toString()}` : ''
@@ -1139,10 +1144,11 @@ export const getStatusFavouritedBy = async ({
 
   if (response.status !== 200) {
     return {
+      ok: false,
       accounts: [],
       total: 0,
       limit: limit ?? 0,
-      offset
+      nextMaxId: null
     }
   }
 
@@ -1154,10 +1160,6 @@ export const getStatusFavouritedBy = async ({
   const accounts = (
     (await response.json()) as (MastodonAccount | null)[]
   ).filter((account): account is MastodonAccount => Boolean(account))
-  const resolvedOffset = parseHeaderNumber(
-    response.headers.get('X-Offset'),
-    offset
-  )
   const resolvedTotal = parseHeaderNumber(
     response.headers.get('X-Total-Count'),
     accounts.length
@@ -1168,10 +1170,12 @@ export const getStatusFavouritedBy = async ({
   )
 
   return {
+    ok: true,
     accounts,
     total: resolvedTotal,
     limit: resolvedLimit,
-    offset: resolvedOffset
+    // The route pages by cursor (Mastodon's Link header), never by offset.
+    nextMaxId: getCursorFromLinkHeader(response.headers.get('Link'), 'next')
   }
 }
 

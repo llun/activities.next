@@ -211,7 +211,9 @@ describe('FitnessStatusDetail', () => {
       })
 
       fireEvent.click(
-        screen.getByRole('button', { name: 'Show edit history, 1 edit' })
+        screen.getByRole('button', {
+          name: 'Edited, show edit history (1 edit)'
+        })
       )
 
       const panel = screen.getByRole('region', { name: 'Edit history' })

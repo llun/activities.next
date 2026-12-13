@@ -90,6 +90,35 @@ describe('QuoteCard', () => {
     expect(link).toHaveAttribute('data-prefetch', 'false')
   })
 
+  it('shows a compact time with a spoken form, custom emoji in the name and a Bluesky handle without bsky.app', async () => {
+    const base = mastodonStatus()
+    mockGetStatusById.mockResolvedValue({
+      ...base,
+      account: {
+        ...base.account,
+        acct: 'carol.example.com@bsky.app',
+        display_name: 'Carol :wave:',
+        emojis: [{ shortcode: 'wave', url: 'https://remote.example/wave.png' }]
+      }
+    })
+    const { container } = render(
+      <QuoteCard quote={quote()} currentTime={CURRENT_TIME} />
+    )
+
+    expect(await screen.findByText('the quoted content')).toBeInTheDocument()
+    expect(screen.queryByText(/:wave:/)).not.toBeInTheDocument()
+    expect(
+      container.querySelector('img[src="https://remote.example/wave.png"]')
+    ).not.toBeNull()
+    expect(screen.getByText('@carol.example.com')).toBeInTheDocument()
+    expect(screen.queryByText(/bsky\.app/)).not.toBeInTheDocument()
+    const time = container.querySelector('time')
+    expect(time).toHaveAttribute('datetime', '2026-07-17T23:30:00.000Z')
+    expect(time).toHaveTextContent('30m')
+    expect(screen.getByText('30 minutes ago')).toHaveClass('sr-only')
+    expect(screen.getByRole('link').className).toContain('focus-visible:ring-2')
+  })
+
   it('links to service url with publicId when status id is a publicId', async () => {
     const publicId = '0195655a-4632-72dc-bb1e-a4b59367ca22'
     mockGetStatusById.mockResolvedValue({

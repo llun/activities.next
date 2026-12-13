@@ -7,7 +7,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 
 import { updateMediaDetails } from '@/lib/client'
@@ -85,6 +86,18 @@ describe('MediaDetailsDialog', () => {
 
     expect(screen.getByText('2 of 2')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next item' })).toBeDisabled()
+  })
+
+  it('puts the description (alt text) first among the photo’s details', () => {
+    renderDialog([makeItem('a')])
+
+    const headings = within(
+      screen.getByRole('dialog', { name: 'Media details' })
+    )
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent)
+    expect(headings[0]).toBe('Description (alt text)')
+    expect(headings).toContain('Subject')
   })
 
   it('hands focus to the other nav button when one becomes disabled', () => {

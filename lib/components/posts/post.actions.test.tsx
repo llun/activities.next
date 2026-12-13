@@ -87,7 +87,7 @@ describe('Post', () => {
 
     // Ordering is the point of the name: chips belong to the post, so they sit
     // between the content and the action row, not below it.
-    const likeButton = screen.getByLabelText(/^Like/)
+    const likeButton = screen.getByLabelText('No likes on your post yet')
     expect(
       chip.compareDocumentPosition(likeButton) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -151,10 +151,10 @@ describe('Post', () => {
     ).toEqual([
       'Reply to post',
       'Repost',
-      'Like',
+      'No likes on your post yet',
       'Save post',
       'Add reaction',
-      'Show edit history, 1 edit',
+      'Edited, show edit history (1 edit)',
       'More actions'
     ])
 
@@ -184,7 +184,7 @@ describe('Post', () => {
     )
 
     const editHistoryButton = screen.getByRole('button', {
-      name: 'Show edit history, 1 edit'
+      name: 'Edited, show edit history (1 edit)'
     })
 
     expect(editHistoryButton).toHaveAttribute('aria-expanded', 'false')
@@ -238,7 +238,7 @@ describe('Post', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Show edit history, 2 edits'
+        name: 'Edited, show edit history (2 edits)'
       })
     )
 
@@ -277,7 +277,7 @@ describe('Post', () => {
 
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'Show edit history, 1 edit'
+          name: 'Edited, show edit history (1 edit)'
         })
       )
 
@@ -338,7 +338,7 @@ describe('Post', () => {
     ).toEqual([
       'Reply to post',
       'Repost',
-      'Like',
+      'No likes on your post yet',
       'Save post',
       'Add reaction',
       'More actions'
@@ -347,7 +347,7 @@ describe('Post', () => {
       screen.queryByRole('group', { name: 'Post secondary actions' })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /Show edit history/ })
+      screen.queryByRole('button', { name: /show edit history/ })
     ).not.toBeInTheDocument()
   })
 

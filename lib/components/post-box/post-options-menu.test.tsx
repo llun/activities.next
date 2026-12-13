@@ -13,10 +13,6 @@ const baseProps: ComponentProps<typeof PostOptionsMenu> = {
   pollShowing: false,
   quoting: false,
   onTogglePoll: vi.fn(),
-  visibility: 'public',
-  onVisibilityChange: vi.fn(),
-  quotePolicy: 'public',
-  onQuotePolicyChange: vi.fn(),
   contentWarningVisible: false,
   onToggleContentWarning: vi.fn(),
   previewShowing: false,
@@ -39,7 +35,7 @@ describe('PostOptionsMenu', () => {
     vi.clearAllMocks()
   })
 
-  it('lists fitness file, poll, visibility, content warning and preview in order', async () => {
+  it('lists fitness file, poll, content warning and preview in order', async () => {
     renderMenu({})
     const menu = await openMenu()
 
@@ -47,7 +43,6 @@ describe('PostOptionsMenu', () => {
     expect(items.map((item) => item.textContent)).toEqual([
       'Fitness file',
       'Poll',
-      'Visibility Public',
       'Content warning',
       'Preview'
     ])
@@ -65,7 +60,7 @@ describe('PostOptionsMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it('disables the fitness file, poll, visibility and content warning items while posting', async () => {
+  it('disables the fitness file, poll and content warning items while posting', async () => {
     renderMenu({ disabled: true })
     const menu = await openMenu()
 
@@ -74,9 +69,6 @@ describe('PostOptionsMenu', () => {
     ).toHaveAttribute('aria-disabled', 'true')
     expect(
       within(menu).getByRole('menuitemcheckbox', { name: 'Poll' })
-    ).toHaveAttribute('aria-disabled', 'true')
-    expect(
-      within(menu).getByRole('menuitem', { name: /^Visibility/ })
     ).toHaveAttribute('aria-disabled', 'true')
     expect(
       within(menu).getByRole('menuitemcheckbox', { name: 'Content warning' })
@@ -169,100 +161,10 @@ describe('PostOptionsMenu', () => {
     }
   })
 
-  it('shows the current visibility on its row', async () => {
-    renderMenu({ visibility: 'unlisted' })
-    await openMenu()
-
-    expect(
-      screen.getByRole('menuitem', { name: /^Visibility/ })
-    ).toHaveTextContent('Unlisted')
+  it('has no visibility row: the composer shows it as a chip beside Post', async () => {
+    const menu = await (renderMenu({}), openMenu())
+    expect(within(menu).queryByText(/visibility/i)).not.toBeInTheDocument()
   })
-
-  it.each([
-    { quotePolicy: 'public', words: null, icon: null },
-    { quotePolicy: 'followers', words: 'Followers can quote', icon: 'users' },
-    { quotePolicy: 'nobody', words: 'No one can quote', icon: 'ban' }
-  ] as const)(
-    'shows the visibility, plus the quote policy icon only when restricted ($quotePolicy)',
-    async ({ quotePolicy, words, icon }) => {
-      renderMenu({ quotePolicy })
-      await openMenu()
-
-      const row = screen.getByRole('menuitem', { name: /^Visibility/ })
-      expect(row).toHaveTextContent(/^Visibility Public/)
-      if (!words || !icon) {
-        expect(row).not.toHaveTextContent(/can quote/)
-        expect(row.querySelector('svg.lucide-users, svg.lucide-ban')).toBeNull()
-        return
-      }
-      expect(row).toHaveTextContent(words)
-      expect(row.querySelector(`svg.lucide-${icon}`)).not.toBeNull()
-      // The words are for assistive technology only; the icon is the visual.
-      expect(row.querySelector('.sr-only')).toHaveTextContent(words)
-    }
-  )
-
-  it('marks the current quote policy row as checked in the submenu', async () => {
-    renderMenu({ quotePolicy: 'followers' })
-    await openMenu()
-
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-      key: 'ArrowRight'
-    })
-    const quoteGroup = await screen.findByRole('group', {
-      name: /who can quote/i
-    })
-
-    expect(
-      within(quoteGroup).getByRole('menuitemradio', { name: /^Followers$/i })
-    ).toHaveAttribute('aria-checked', 'true')
-  })
-
-  it('changes the visibility from the Visibility submenu', async () => {
-    const onVisibilityChange = vi.fn()
-    renderMenu({ onVisibilityChange })
-    await openMenu()
-
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-      key: 'ArrowRight'
-    })
-    const direct = await screen.findByRole('menuitemradio', { name: /direct/i })
-    expect(
-      screen.getByRole('menuitemradio', { name: /^public/i })
-    ).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(direct)
-
-    expect(onVisibilityChange).toHaveBeenCalledWith('direct')
-  })
-
-  it.each([
-    { label: /^anyone$/i, policy: 'public' },
-    { label: /^followers$/i, policy: 'followers' },
-    { label: /^no one$/i, policy: 'nobody' }
-  ] as const)(
-    'changes who can quote to $policy from the Visibility submenu',
-    async ({ label, policy }) => {
-      const onQuotePolicyChange = vi.fn()
-      // Start from a different policy so the picked row is a real change.
-      renderMenu({
-        onQuotePolicyChange,
-        quotePolicy: policy === 'followers' ? 'nobody' : 'followers'
-      })
-      await openMenu()
-
-      fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Visibility/ }), {
-        key: 'ArrowRight'
-      })
-      const quoteGroup = await screen.findByRole('group', {
-        name: /who can quote/i
-      })
-      fireEvent.click(
-        within(quoteGroup).getByRole('menuitemradio', { name: label })
-      )
-
-      expect(onQuotePolicyChange).toHaveBeenCalledWith(policy)
-    }
-  )
 
   describe('active state of the Post options button', () => {
     it('is not tinted while every option is off', () => {
@@ -279,11 +181,6 @@ describe('PostOptionsMenu', () => {
       renderMenu({ [prop]: true })
       expect(trigger()).toHaveAttribute('data-active', 'true')
       expect(trigger()).toHaveClass('bg-primary/10', 'text-primary')
-    })
-
-    it('is not tinted by a non-default visibility alone', () => {
-      renderMenu({ visibility: 'direct' })
-      expect(trigger()).not.toHaveAttribute('data-active')
     })
   })
 })

@@ -14,41 +14,18 @@ const fromBase64Url = (value: string) =>
     .replaceAll('-', '+')
     .replaceAll('_', '/')
 
+// btoa/atob with TextEncoder/TextDecoder exist in browsers and in Node, so
+// one path serves both. Never name the global `Buffer` in this file: it runs
+// on every page, and a bare `Buffer` makes the bundler ship a whole Buffer
+// polyfill (about 7 KB gzip) to the browser with it.
 const encodeBase64Url = (value: string) => {
-  // Use plain `base64` rather than `base64url`: the browser `buffer` polyfill
-  // that Turbopack injects exposes a global `Buffer` but does NOT implement the
-  // `base64url` encoding, so `toString('base64url')` throws `Unknown encoding`
-  // in the bundle. Encode as `base64` (supported everywhere) and convert to the
-  // url-safe alphabet ourselves via toBase64Url.
-  if (typeof Buffer !== 'undefined') {
-    return toBase64Url(Buffer.from(value, 'utf8').toString('base64'))
-  }
-
-  if (typeof btoa === 'function' && typeof TextEncoder !== 'undefined') {
-    const bytes = new TextEncoder().encode(value)
-    const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join(
-      ''
-    )
-    return toBase64Url(btoa(binary))
-  }
-
-  throw new Error('Base64url encoding is not available')
+  const bytes = new TextEncoder().encode(value)
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')
+  return toBase64Url(btoa(binary))
 }
 
 const decodeBase64Url = (value: string) => {
-  // Mirror encodeBase64Url: decode via the universally supported `base64`
-  // encoding after restoring padding/alphabet, since the browser Buffer
-  // polyfill cannot parse `base64url`.
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(fromBase64Url(value), 'base64').toString('utf8')
-  }
-
-  if (typeof atob !== 'function' || typeof TextDecoder === 'undefined') {
-    throw new Error('Base64url decoding is not available')
-  }
-
-  const base64 = fromBase64Url(value)
-  const binary = atob(base64)
+  const binary = atob(fromBase64Url(value))
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
   return new TextDecoder().decode(bytes)
 }

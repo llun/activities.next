@@ -29,6 +29,18 @@ interface Props {
   visibility: MastodonVisibility
   onVisibilityChange: (visibility: MastodonVisibility) => void
   disabled?: boolean
+  /** With its handler, the menu also offers "Who can quote" (the composer). */
+  quotePolicy?: QuoteApprovalPolicy
+  onQuotePolicyChange?: (policy: QuoteApprovalPolicy) => void
+  /** Which edge of the trigger the menu lines up with. */
+  align?: 'start' | 'end'
+  className?: string
+  /**
+   * When set, the chip only shows the current choice and cannot open: the
+   * reason is its description and tooltip. It stays focusable (aria-disabled,
+   * not disabled) so the reason can be found from the keyboard.
+   */
+  readOnlyReason?: string
 }
 
 export const VISIBILITY_OPTIONS: {
@@ -82,8 +94,8 @@ interface MenuOptionsProps {
 
 /**
  * The visibility choices and, when both quote props are given (the composer's
- * Post options "Visibility" submenu), the "Who can quote" choices. The
- * standalone selector renders the same list without the quote section.
+ * visibility chip), the "Who can quote" choices. Without them the same list
+ * renders with no quote section.
  */
 export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
   visibility,
@@ -195,17 +207,75 @@ export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
   )
 }
 
+/**
+ * The visibility chip: the current choice's icon and name, always shown, that
+ * opens the choices. In the composer it sits beside Post and also offers "Who
+ * can quote"; a restricted quote policy shows after the name as its own icon,
+ * with the words for assistive technology.
+ */
 export const VisibilitySelector: FC<Props> = ({
   visibility,
   onVisibilityChange,
-  disabled
+  disabled,
+  quotePolicy,
+  onQuotePolicyChange,
+  align = 'start',
+  className,
+  readOnlyReason
 }) => {
+  const reasonId = useId()
   const currentOption =
     VISIBILITY_OPTIONS.find((opt) => opt.value === visibility) ||
     VISIBILITY_OPTIONS[0]
   const CurrentIcon = currentOption.Icon
+  const restrictedQuote =
+    (onQuotePolicyChange || readOnlyReason) &&
+    quotePolicy &&
+    quotePolicy !== 'public'
+      ? QUOTE_POLICY_OPTIONS.find((option) => option.value === quotePolicy)
+      : undefined
+  const RestrictedQuoteIcon = restrictedQuote?.Icon
 
-  const triggerLabel = `Set visibility, current: ${currentOption.label}`
+  const triggerLabel = restrictedQuote
+    ? `Set visibility, current: ${currentOption.label}, ${restrictedQuote.label} can quote`
+    : `Set visibility, current: ${currentOption.label}`
+
+  if (readOnlyReason) {
+    return (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-disabled="true"
+          aria-describedby={reasonId}
+          title={readOnlyReason}
+          aria-label={
+            restrictedQuote
+              ? `Visibility: ${currentOption.label}, ${restrictedQuote.label} can quote`
+              : `Visibility: ${currentOption.label}`
+          }
+          onClick={(event) => event.preventDefault()}
+          className={cn(
+            'cursor-default gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground',
+            className
+          )}
+        >
+          <CurrentIcon className="size-4" aria-hidden="true" />
+          <span>{currentOption.label}</span>
+          {RestrictedQuoteIcon ? (
+            <RestrictedQuoteIcon
+              aria-hidden="true"
+              className="size-3.5 text-primary"
+            />
+          ) : null}
+        </Button>
+        <span id={reasonId} className="sr-only">
+          {readOnlyReason}
+        </span>
+      </>
+    )
+  }
 
   return (
     <DropdownMenu>
@@ -215,19 +285,34 @@ export const VisibilitySelector: FC<Props> = ({
           variant="ghost"
           size="sm"
           disabled={disabled}
-          title={currentOption.label}
+          title={currentOption.description}
           aria-label={triggerLabel}
-          className="gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          className={cn(
+            'gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground',
+            className
+          )}
         >
-          <CurrentIcon className="size-4" />
+          <CurrentIcon className="size-4" aria-hidden="true" />
           <span>{currentOption.label}</span>
-          <ChevronDown className="size-3.5" />
+          {RestrictedQuoteIcon ? (
+            <RestrictedQuoteIcon
+              aria-hidden="true"
+              className="size-3.5 text-primary"
+            />
+          ) : null}
+          <ChevronDown className="size-3.5" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent
+        align={align}
+        collisionPadding={16}
+        className="max-h-(--radix-dropdown-menu-content-available-height) w-64 max-w-[90vw] overflow-y-auto"
+      >
         <VisibilityMenuOptions
           visibility={visibility}
           onVisibilityChange={onVisibilityChange}
+          quotePolicy={quotePolicy}
+          onQuotePolicyChange={onQuotePolicyChange}
         />
       </DropdownMenuContent>
     </DropdownMenu>

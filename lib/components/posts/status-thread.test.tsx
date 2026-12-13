@@ -361,6 +361,62 @@ describe('StatusThread', () => {
     expect(screen.getByText('No replies yet')).toBeInTheDocument()
   })
 
+  it('offers a Reply button in the empty state that opens the box without quoting the post under itself', async () => {
+    const focused = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/lonely',
+      actor: mockBob,
+      actorId: mockBob.id,
+      text: 'Lonely Status',
+      createdAt: BASE_TIME
+    })
+
+    render(
+      <StatusThread
+        host={host}
+        status={focused}
+        currentActor={mockAlice}
+        currentTime={BASE_TIME}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+
+    const box = await screen.findByPlaceholderText(/Reply to Bob/i)
+    await waitFor(() => expect(box).toHaveFocus())
+    expect(screen.queryByTestId('reply-target-preview')).not.toBeInTheDocument()
+  })
+
+  it('offers no Reply button signed out or when Bluesky limits replies', () => {
+    const focused = createMockNote({
+      id: 'https://activities.local/users/alice/statuses/gated',
+      actor: mockBob,
+      actorId: mockBob.id,
+      text: 'Gated Status',
+      createdAt: BASE_TIME,
+      blueskyReplyDisabled: true
+    })
+
+    const { unmount } = render(
+      <StatusThread
+        host={host}
+        status={focused}
+        currentActor={mockAlice}
+        currentTime={BASE_TIME}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
+    unmount()
+
+    render(
+      <StatusThread
+        host={host}
+        status={{ ...focused, blueskyReplyDisabled: undefined }}
+        currentTime={BASE_TIME}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
+  })
+
   it('renders focusedFooter when provided', () => {
     const focused = createMockNote({
       id: 'https://activities.local/users/alice/statuses/focused',

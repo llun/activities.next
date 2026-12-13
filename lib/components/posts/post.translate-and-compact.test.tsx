@@ -279,7 +279,7 @@ describe('Post', () => {
       ).toEqual([
         'Reply to post',
         'Repost',
-        'Like',
+        'No likes on your post yet',
         'Save post',
         'Add reaction',
         'More actions'
@@ -336,7 +336,12 @@ describe('Post', () => {
         within(screen.getByRole('group', { name: 'Post actions' }))
           .getAllByRole('button')
           .map((button) => button.getAttribute('aria-label'))
-      ).toEqual(['Reply to post', 'Repost', 'Like', 'More actions'])
+      ).toEqual([
+        'Reply to post',
+        'Repost',
+        'No likes on your post yet',
+        'More actions'
+      ])
 
       // A control that moves into the menu must leave no wrapper behind. The
       // row is a `gap-1` flex, so a zero-width leftover still claims a gap of

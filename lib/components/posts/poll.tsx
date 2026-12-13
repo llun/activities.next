@@ -7,6 +7,7 @@ import { FC, useEffect, useState } from 'react'
 import { votePoll } from '@/lib/client'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { Alert } from '@/lib/components/surface/Alert'
+import { Button } from '@/lib/components/ui/button'
 import type { Status } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
@@ -144,7 +145,7 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
 
   const meta = (
     <div className="text-xs text-muted-foreground">
-      {`${voteCount.toLocaleString()} ${voteCount === 1 ? 'vote' : 'votes'}`}
+      <span className="tabular-nums">{`${voteCount.toLocaleString()} ${voteCount === 1 ? 'vote' : 'votes'}`}</span>
       {isMultiple ? ' · Choose multiple' : ''}
       {' · '}
       <span>
@@ -198,7 +199,7 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
                       <span className="size-1.5 rounded-full bg-primary-foreground" />
                     ))}
                 </span>
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1 break-words">
                   <CustomEmojiText text={titleFor(index)} tags={status.tags} />
                 </span>
               </label>
@@ -217,7 +218,7 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
             >
               <div
                 className={cn(
-                  'absolute inset-y-0 left-0 transition-[width] duration-500',
+                  'absolute inset-y-0 left-0 transition-[width] duration-500 motion-reduce:transition-none',
                   mine ? 'bg-primary/15' : 'bg-muted'
                 )}
                 style={{ width: `${percentage}%` }}
@@ -225,7 +226,7 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
               <div className="relative flex items-center gap-2">
                 <span
                   className={cn(
-                    'min-w-0 flex-1 truncate',
+                    'min-w-0 flex-1 break-words',
                     mine && 'font-semibold'
                   )}
                 >
@@ -243,13 +244,15 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
 
       {canVote ? (
         <div className="mt-2.5 flex items-center gap-3">
-          <button
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
             onClick={handleVote}
             disabled={isVoting || selectedChoices.length === 0}
-            className="h-8 shrink-0 rounded-md bg-primary-fill px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isVoting ? 'Voting…' : 'Vote'}
-          </button>
+          </Button>
           {meta}
         </div>
       ) : (

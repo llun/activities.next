@@ -966,10 +966,10 @@ describe('TimelineFeed', () => {
 
         // Only the edited part has one, and the first post's bar has none.
         const button = screen.getByRole('button', {
-          name: 'Show edit history of part 2 of 3, 1 edit'
+          name: 'Edited, show edit history of part 2 of 3 (1 edit)'
         })
         expect(
-          screen.getAllByRole('button', { name: /Show edit history/ })
+          screen.getAllByRole('button', { name: /show edit history/ })
         ).toHaveLength(1)
 
         fireEvent.click(button)
@@ -994,12 +994,12 @@ describe('TimelineFeed', () => {
 
         expect(
           screen.getByRole('button', {
-            name: 'Show edit history of the first post, 1 edit'
+            name: 'Edited, show edit history of the first post (1 edit)'
           })
         ).toBeInTheDocument()
         expect(
           screen.getByRole('button', {
-            name: 'Show edit history of part 2 of 2, 1 edit'
+            name: 'Edited, show edit history of part 2 of 2 (1 edit)'
           })
         ).toBeInTheDocument()
       })

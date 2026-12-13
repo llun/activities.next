@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
+import { announceLikeChanged } from '@/lib/client/likeEvents'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 
 import { StatusLikes } from './StatusLikes'
@@ -58,7 +59,10 @@ describe('StatusLikes', () => {
     mockUseFavouritedBy.mockReturnValue({
       accounts: [],
       isLoading: false,
-      totalCount: 0
+      isLoaded: true,
+      isError: false,
+      totalCount: 0,
+      nextMaxId: null
     })
   })
 
@@ -79,14 +83,64 @@ describe('StatusLikes', () => {
         })
       ],
       isLoading: false,
-      totalCount: 1
+      isLoaded: true,
+      isError: false,
+      totalCount: 1,
+      nextMaxId: null
     })
 
     render(<StatusLikes statusId="test-status-id" totalLikes={7} />)
 
     expect(screen.getByText('7 likes')).toBeInTheDocument()
     expect(screen.getByText('Alice')).toBeInTheDocument()
+    // Nothing more can be listed, so no "See all" that opens an empty list;
+    // the rest are said to be counted but not listed.
+    expect(screen.queryByText('See all likes')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/The other 6 likes are from other servers/)
+    ).toBeInTheDocument()
+  })
+
+  it('offers See all likes only when more can be listed', () => {
+    mockUseFavouritedBy.mockReturnValue({
+      accounts: Array.from({ length: 6 }, (_, index) =>
+        createMockAccount({
+          id: `acc-${index}`,
+          username: `user${index}`,
+          display_name: `User ${index}`
+        })
+      ),
+      isLoading: false,
+      isLoaded: true,
+      isError: false,
+      totalCount: 6,
+      nextMaxId: null
+    })
+
+    render(<StatusLikes statusId="test-status-id" totalLikes={9} />)
+
+    // Five are shown, the sixth only tells that there are more.
+    expect(screen.getByText('User 4')).toBeInTheDocument()
+    expect(screen.queryByText('User 5')).not.toBeInTheDocument()
     expect(screen.getByText('See all likes')).toBeInTheDocument()
+    expect(screen.queryByText(/from other servers/)).not.toBeInTheDocument()
+  })
+
+  it('follows the viewer liking the post without a reload', () => {
+    render(<StatusLikes statusId="test-status-id" totalLikes={1} />)
+    expect(screen.getByText('1 like')).toBeInTheDocument()
+
+    act(() =>
+      announceLikeChanged({ statusId: 'test-status-id', isLiked: true })
+    )
+    expect(screen.getByText('2 likes')).toBeInTheDocument()
+    // The list is asked for again.
+    expect(mockUseFavouritedBy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ refreshKey: 1 })
+    )
+
+    act(() => announceLikeChanged({ statusId: 'other', isLiked: true }))
+    expect(screen.getByText('2 likes')).toBeInTheDocument()
   })
 
   it('uses singular like when totalLikes is 1', () => {
@@ -99,7 +153,10 @@ describe('StatusLikes', () => {
         })
       ],
       isLoading: false,
-      totalCount: 1
+      isLoaded: true,
+      isError: false,
+      totalCount: 1,
+      nextMaxId: null
     })
 
     render(<StatusLikes statusId="test-status-id" totalLikes={1} />)

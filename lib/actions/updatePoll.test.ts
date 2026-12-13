@@ -1,4 +1,5 @@
 import { updatePollFromUserInput } from '@/lib/actions/updatePoll'
+import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import { seedDatabase } from '@/lib/stub/database'
@@ -8,6 +9,9 @@ import { StatusPoll } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
+import { getEditableText } from '@/lib/utils/text/storedHtmlToMarkdown'
+import { pollHtmlToBlueskyPlainText } from '@/lib/utils/text/storedHtmlToPlainText'
 
 const mockPublish = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/lib/services/queue', () => ({
@@ -102,5 +106,38 @@ describe('updatePollFromUserInput federation', () => {
     } finally {
       log.mockRestore()
     }
+  })
+
+  it('stores edited text rendered, so the next edit keeps its line breaks', async () => {
+    const host = getConfig().host
+    const typed = 'Which colour?\nPick **one**\n\n- warm\n- cool'
+    const first = StatusPoll.parse(
+      await updatePollFromUserInput({
+        statusId: status.id,
+        currentActor: actor,
+        text: typed,
+        database
+      })
+    )
+    // Stored the way createPoll stores a poll, which the Bluesky copy reads.
+    expect(first.text).toBe(convertMarkdownText(host)(typed))
+    expect(pollHtmlToBlueskyPlainText(first.text)).toBe(
+      'Which colour?\nPick one\n\nwarm\ncool'
+    )
+
+    // Edit again: the composer opens the Markdown that was typed.
+    const reopened = getEditableText(first, { localHost: host })
+    expect(reopened).toBe(typed)
+    const second = StatusPoll.parse(
+      await updatePollFromUserInput({
+        statusId: status.id,
+        currentActor: actor,
+        text: `${reopened}\n\nThanks`,
+        database
+      })
+    )
+    expect(getEditableText(second, { localHost: host })).toBe(
+      `${typed}\n\nThanks`
+    )
   })
 })

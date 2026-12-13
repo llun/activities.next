@@ -84,12 +84,17 @@ export const useDismissingError = () => {
 }
 
 const ACTION_ERROR_CLASS =
-  'pointer-events-none w-max max-w-[min(12rem,calc(100vw-2rem))] break-words rounded-md border border-overlay-border bg-background px-2 py-1 text-left text-xs text-destructive-text'
+  'pointer-events-none w-max max-w-[min(12rem,calc(100vw-2rem))] break-words rounded-md border border-overlay-border bg-background px-2 py-1 text-left text-xs'
 
 interface ActionErrorProps {
   message: string
   testId: string
   align?: 'start' | 'center' | 'end'
+  /**
+   * `note` is a neutral reason (an action the post does not allow), not a
+   * failure: muted text, announced politely.
+   */
+  tone?: 'error' | 'note'
 }
 
 /**
@@ -101,7 +106,8 @@ interface ActionErrorProps {
 export const ActionButtonError: FC<ActionErrorProps> = ({
   message,
   testId,
-  align = 'start'
+  align = 'start',
+  tone = 'error'
 }) => (
   <span
     className={cn(
@@ -111,11 +117,12 @@ export const ActionButtonError: FC<ActionErrorProps> = ({
         : align === 'end'
           ? 'right-0'
           : 'left-0',
-      ACTION_ERROR_CLASS
+      ACTION_ERROR_CLASS,
+      tone === 'note' ? 'text-muted-foreground' : 'text-destructive-text'
     )}
     data-testid={testId}
     data-row-overlay
-    role="alert"
+    role={tone === 'note' ? 'status' : 'alert'}
   >
     {message}
   </span>

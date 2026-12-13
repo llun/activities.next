@@ -1,4 +1,4 @@
-import { pollHtmlToBlueskyPlainText } from '@/lib/services/bluesky/crosspostText'
+import { getConfig } from '@/lib/config'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getReadableStatus } from '@/lib/services/statusRouteAccess'
@@ -12,6 +12,8 @@ import {
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
+import { getEditableText } from '@/lib/utils/text/storedHtmlToMarkdown'
+import { pollHtmlToBlueskyPlainText } from '@/lib/utils/text/storedHtmlToPlainText'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
@@ -55,9 +57,15 @@ export const GET = traceApiRoute(
         allowedMethods: CORS_HEADERS,
         data: {
           id: getClientStatusId(status),
+          // Mastodon's source is what the author edits: Markdown, never
+          // stored HTML. Only the caller's own post is turned back into
+          // Markdown; anyone else's text (a remote post can be large) is
+          // returned as stored.
           text: isBlueskyStatus(status)
             ? pollHtmlToBlueskyPlainText(status.text ?? '')
-            : (status.text ?? ''),
+            : status.actorId === currentActor.id
+              ? getEditableText(status, { localHost: getConfig().host })
+              : (status.text ?? ''),
           spoiler_text: status.summary ?? ''
         }
       })

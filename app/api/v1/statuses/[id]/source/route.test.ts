@@ -4,7 +4,9 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
+import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { GET as getStatusSource } from './route'
@@ -118,6 +120,106 @@ describe('GET /api/v1/statuses/[id]/source', () => {
       spoiler_text: ''
     })
   })
+
+  it('returns Markdown rather than stored HTML for an HTML-stored post', async () => {
+    const statusId = `${ACTOR1_ID}/statuses/api-source-html-note`
+    const status = await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR1_ID,
+      text: '<p>Imported line<br />second &amp; more</p><p>Next</p>',
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: []
+    })
+
+    const response = await getStatusSource(
+      new NextRequest(
+        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+      ),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      id: status.publicId,
+      text: 'Imported line\nsecond & more\n\nNext',
+      spoiler_text: ''
+    })
+  })
+
+  it("returns another actor's stored HTML as stored, not converted", async () => {
+    const statusId = `${ACTOR2_ID}/statuses/api-source-other-actor`
+    const text = '<p>Someone <strong>else</strong><br />wrote this</p>'
+    const status = await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR2_ID,
+      text,
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: []
+    })
+
+    const response = await getStatusSource(
+      new NextRequest(
+        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+      ),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      id: status.publicId,
+      text,
+      spoiler_text: ''
+    })
+  })
+
+  it.each([
+    {
+      shape: 'as createPoll stores it (rendered HTML)',
+      text: convertMarkdownText('llun.test')(
+        'Tea or **coffee**, @alice or @bob@mastodon.social?\nsecond line'
+      ),
+      source: 'Tea or **coffee**, @alice or @bob@mastodon.social?\nsecond line'
+    },
+    {
+      shape: 'as an older edit stored it (Markdown as typed)',
+      text: 'Tea or **coffee**?\nsecond line\n\n- with a list',
+      source: 'Tea or **coffee**?\nsecond line\n\n- with a list'
+    }
+  ])(
+    'returns a local poll stored $shape as Markdown',
+    async ({ text, source }) => {
+      const statusId = `${ACTOR1_ID}/statuses/api-source-poll-${source.length}`
+      const status = await database.createPoll({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text,
+        summary: null,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        choices: ['Tea', 'Coffee'],
+        endAt: Date.now() + 86_400_000
+      })
+
+      const response = await getStatusSource(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        id: status.publicId,
+        text: source,
+        spoiler_text: ''
+      })
+    }
+  )
 
   it('returns plain text rather than stored HTML for a Bluesky post', async () => {
     const did = `did:plc:${'s'.repeat(24)}`

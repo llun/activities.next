@@ -12,6 +12,7 @@ import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActorInfo } from './actor'
 import { formatCompactRelativeTime } from './compactRelativeTime'
+import { CrosspostFailedChip } from './crosspost-failed-chip'
 import { StatusDetailLink } from './status-detail-link'
 
 interface PostHeaderProps {
@@ -138,45 +139,49 @@ export const PostHeader: FC<PostHeaderProps> = ({
         // context, so the whole link stays clickable.
         className="relative"
       />
-      <span className="text-muted-foreground">·</span>
-      {onOpenStatus ? (
-        <StatusDetailLink
-          status={status}
-          onOpenStatus={onOpenStatus}
-          // `min-h-8` keeps the 32px tap target; the `-my-2` cancels what
-          // that adds to the layout (32 - 16 of text, split over the two
-          // sides), so the link no longer stretches the 20px header row and
-          // the body text starts where the design draws it.
-          className={`${timestampClassName} -mx-1 -my-2 inline-flex min-h-8 items-center rounded-sm px-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
-          aria-label={openStatusLabel}
-        >
-          {compactLabel}
-        </StatusDetailLink>
-      ) : (
-        // No button name to carry the long form here, so it rides along
-        // as visually hidden text and the compact form is hidden from
-        // assistive tech: a reader says "35 minutes ago", not "35m".
-        // Both come from the same `currentTime`, so the server and the
-        // browser render the same text.
-        <span className={timestampClassName}>
-          <span aria-hidden="true">{compactLabel}</span>
-          <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
-        </span>
-      )}
-      {/* Before the chips, so a wide chip wraps alone and the icon stays
-          beside the author line. */}
-      {showExternalLink && (
-        <a
-          href={externalStatusUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-1 inline-flex items-center text-muted-foreground hover:text-foreground"
-          aria-label="Open original post"
-          title="Open original post"
-        >
-          <ExternalLink className="size-3.5" />
-        </a>
-      )}
+      {/* The dot, the time and the open-original icon wrap together, so the
+          icon never lands alone on a line of its own. */}
+      <span className="inline-flex items-center gap-x-1 whitespace-nowrap">
+        <span className="text-muted-foreground">·</span>
+        {onOpenStatus ? (
+          <StatusDetailLink
+            status={status}
+            onOpenStatus={onOpenStatus}
+            // `min-h-8` keeps the 32px tap target; the `-my-2` cancels what
+            // that adds to the layout (32 - 16 of text, split over the two
+            // sides), so the link no longer stretches the 20px header row and
+            // the body text starts where the design draws it.
+            className={`${timestampClassName} -mx-1 -my-2 inline-flex min-h-8 items-center rounded-sm px-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
+            aria-label={openStatusLabel}
+          >
+            {compactLabel}
+          </StatusDetailLink>
+        ) : (
+          // No button name to carry the long form here, so it rides along
+          // as visually hidden text and the compact form is hidden from
+          // assistive tech: a reader says "35 minutes ago", not "35m".
+          // Both come from the same `currentTime`, so the server and the
+          // browser render the same text.
+          <span className={timestampClassName}>
+            <span aria-hidden="true">{compactLabel}</span>
+            <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
+          </span>
+        )}
+        {/* Before the chips, so a wide chip wraps alone and the icon stays
+          beside the time. A 32px hit box that does not grow the row. */}
+        {showExternalLink && (
+          <a
+            href={externalStatusUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="-my-2 inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label="Open original post"
+            title="Open original post"
+          >
+            <ExternalLink className="size-3.5" />
+          </a>
+        )}
+      </span>
       {actualStatus.blueskyCopy && (
         <PairChip
           label="Also on Bluesky"
@@ -184,6 +189,15 @@ export const PostHeader: FC<PostHeaderProps> = ({
           url={actualStatus.blueskyCopy.url}
         />
       )}
+      {actualStatus.blueskyCrosspost &&
+      actualStatus.blueskyCrosspost.state !== 'posted' &&
+      !actualStatus.blueskyCopy ? (
+        <CrosspostFailedChip
+          key={`${actualStatus.id}-${actualStatus.blueskyCrosspost.state}`}
+          statusId={actualStatus.id}
+          crosspost={actualStatus.blueskyCrosspost}
+        />
+      ) : null}
       {actualStatus.fediverseCopy && (
         <PairChip
           label="Also on the fediverse"

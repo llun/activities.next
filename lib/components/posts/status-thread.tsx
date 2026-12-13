@@ -47,6 +47,7 @@ import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { useScrollOpenedPostIntoView } from '@/lib/components/posts/useScrollOpenedPostIntoView'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
+import { Button } from '@/lib/components/ui/button'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Status } from '@/lib/types/domain/status'
@@ -1036,6 +1037,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
                   mode={composer.active.mode}
                   status={composer.active.status}
                   isMediaUploadEnabled={isMediaUploadEnabled}
+                  hideReplyTarget
                   onCancel={composer.close}
                   onReplyCreated={handleReplyCreated}
                   onCreated={() => {
@@ -1116,7 +1118,24 @@ export const StatusThread: FC<StatusThreadProps> = ({
         />
       ) : showEmptyReplies ? (
         <div className="p-4">
-          <EmptyState icon={MessageCircle} title="No replies yet">
+          <EmptyState
+            icon={MessageCircle}
+            title="No replies yet"
+            action={
+              canComposeFocused && !actualFocusedStatus.blueskyReplyDisabled ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    composer.openReply(actualFocusedStatus, status.id)
+                  }
+                >
+                  Reply
+                </Button>
+              ) : undefined
+            }
+          >
             {actualFocusedStatus.blueskyReplyDisabled
               ? BLUESKY_REPLY_DISABLED_MESSAGE
               : currentActor

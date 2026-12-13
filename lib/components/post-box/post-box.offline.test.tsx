@@ -341,7 +341,7 @@ describe('PostBox offline hand-off', () => {
       const onHandedOff = vi.fn()
       const view = render(composer({ onHandedOff }))
       attach('a.png')
-      await screen.findByText('Review')
+      await screen.findByText('Add alt text')
       await goOffline()
       await typeAndWaitForSave('with a photo')
 
@@ -653,7 +653,7 @@ describe('PostBox offline hand-off', () => {
       expect(vi.mocked(uploadAttachment).mock.calls[0][0]).toMatchObject({
         name: 'a.png'
       })
-      await screen.findByText('Review')
+      await screen.findByText('Add alt text')
     })
 
     it('does not upload the deferred photo after it is queued', async () => {

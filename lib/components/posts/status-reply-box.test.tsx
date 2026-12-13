@@ -44,6 +44,9 @@ vi.mock('@/lib/client/pendingLinkPreviews', async () => {
 })
 
 vi.mock('@/lib/utils/resizeImage')
+vi.mock('@/lib/utils/extractVideoPoster', () => ({
+  extractVideoPoster: vi.fn().mockResolvedValue(null)
+}))
 
 const createNoteMock = createNote as jest.MockedFunction<typeof createNote>
 const resizeImageMock = resizeImage as jest.MockedFunction<typeof resizeImage>
@@ -349,21 +352,25 @@ describe('StatusReplyBox', () => {
         screen.getByRole('button', { name: /Add media \(1\// })
       ).toBeInTheDocument()
     )
-    const tile = document.querySelector<HTMLElement>('div.aspect-square')!
-    expect(tile).not.toHaveAttribute('inert')
+    // Each tile is a button that removes its photo, so it works from the
+    // keyboard too.
+    const tile = screen.getByRole('button', { name: 'Remove photo 1' })
+    expect(tile).toBeEnabled()
     expect(tile).toHaveClass('cursor-pointer')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
 
     // The tile is re-keyed once its upload resolves, so look it up again.
-    const lockedTile = document.querySelector<HTMLElement>('div.aspect-square')!
-    expect(lockedTile).toHaveAttribute('inert')
+    const lockedTile = document.querySelector<HTMLElement>(
+      'button.aspect-square'
+    )!
+    expect(lockedTile).toBeDisabled()
     expect(lockedTile).toHaveClass('cursor-default')
     expect(lockedTile).not.toHaveClass('cursor-pointer')
     // Removing a tile would change the payload, so a click does nothing.
     fireEvent.click(lockedTile)
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     for (const name of ['All (2)', 'Author first', 'Author only']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -465,7 +472,7 @@ describe('StatusReplyBox', () => {
       await resized.promise
     })
 
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     await act(async () => {
       pending.reject(new ApiRequestError('no', 400))
       await pending.promise.catch(() => undefined)
@@ -495,7 +502,7 @@ describe('StatusReplyBox', () => {
       return { textarea, postButton }
     })()
 
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     expect(textarea).toHaveAttribute('readonly')
     fireEvent.click(postButton)
     await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(2))
@@ -698,6 +705,109 @@ describe('StatusReplyBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All (2)' }))
     expect(textarea).toHaveValue(
       '@alice@activities.local @bob@activities.local '
+    )
+  })
+
+  it('names each tile after what it holds', async () => {
+    resizeImageMock.mockImplementation((file) => Promise.resolve(file))
+    renderReplyBox()
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      {
+        target: {
+          files: [
+            new File(['a'], 'a.png', { type: 'image/png' }),
+            new File(['v'], 'v.mp4', { type: 'video/mp4' }),
+            new File(['s'], 's.m4a', { type: 'audio/mp4' })
+          ]
+        }
+      }
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Add media \(3\// })
+      ).toBeInTheDocument()
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Remove photo 1' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Remove video 2' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Remove audio 3' })
+    ).toBeInTheDocument()
+  })
+
+  it('keeps focus on the tiles, then the text box, as photos are removed', async () => {
+    resizeImageMock.mockImplementation((file) => Promise.resolve(file))
+    renderReplyBox()
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      {
+        target: {
+          files: [
+            new File(['a'], 'a.png', { type: 'image/png' }),
+            new File(['b'], 'b.png', { type: 'image/png' }),
+            new File(['c'], 'c.png', { type: 'image/png' })
+          ]
+        }
+      }
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Add media \(3\// })
+      ).toBeInTheDocument()
+    )
+
+    const tiles = () =>
+      screen.getAllByRole('button', { name: /^Remove photo \d$/ })
+    const removeFocused = (index: number) => {
+      const tile = tiles()[index]
+      tile.focus()
+      fireEvent.click(tile)
+    }
+
+    // A short numbered name (alt text, when there is any, is its description).
+    expect(tiles()[0]).toHaveAccessibleName('Remove photo 1')
+    expect(tiles()[0]).not.toHaveAttribute('aria-describedby')
+
+    // The middle tile: focus moves to the one that took its place.
+    removeFocused(1)
+    await waitFor(() => expect(tiles()).toHaveLength(2))
+    expect(tiles()[1]).toHaveFocus()
+
+    // The last tile: focus moves back to the one before it.
+    removeFocused(1)
+    await waitFor(() => expect(tiles()).toHaveLength(1))
+    expect(tiles()[0]).toHaveFocus()
+
+    // The only tile: focus goes to the text box.
+    removeFocused(0)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /^Remove photo/ })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Your reply')).toHaveFocus()
+  })
+
+  it('leaves out the Replying to card under its own post, keeping the placeholder', () => {
+    render(
+      <StatusReplyBox
+        profile={profile}
+        replyStatus={replyStatus}
+        hideTarget
+        onCancel={vi.fn()}
+        onPostCreated={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId('reply-target-preview')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Your reply')).toHaveAttribute(
+      'placeholder',
+      expect.stringMatching(/^Reply to /)
     )
   })
 

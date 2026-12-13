@@ -1533,15 +1533,28 @@ describe('client statuses module', () => {
   })
 
   describe('getStatusFavouritedBy', () => {
-    it('returns accounts with pagination headers', async () => {
+    it('reports no next page when the response has no next link', async () => {
+      fetchMock.mockResponse(JSON.stringify([]), {
+        status: 200,
+        headers: {
+          Link: '<https://llun.test/api/v1/statuses/status-1/favourited_by?min_id=c>; rel="prev"'
+        }
+      })
+
+      const res = await getStatusFavouritedBy({ statusId: 'status-1' })
+
+      expect(res.nextMaxId).toBeNull()
+    })
+
+    it('pages with the max_id cursor of the next link', async () => {
       fetchMock.mockResponse(
         JSON.stringify([{ id: 'acc-1', username: 'alice' }]),
         {
           status: 200,
           headers: {
-            'X-Offset': '10',
             'X-Total-Count': '25',
-            'X-Limit': '5'
+            'X-Limit': '5',
+            Link: '<https://llun.test/api/v1/statuses/status-1/favourited_by?limit=5&max_id=cursor-2>; rel="next", <https://llun.test/api/v1/statuses/status-1/favourited_by?limit=5&min_id=cursor-1>; rel="prev"'
           }
         }
       )
@@ -1549,17 +1562,18 @@ describe('client statuses module', () => {
       const res = await getStatusFavouritedBy({
         statusId: 'status-1',
         limit: 5,
-        offset: 10
+        maxId: 'cursor-1'
       })
 
       expect(res).toEqual({
+        ok: true,
         accounts: [{ id: 'acc-1', username: 'alice' }],
         total: 25,
         limit: 5,
-        offset: 10
+        nextMaxId: 'cursor-2'
       })
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/statuses/status-1/favourited_by?limit=5&offset=10',
+        '/api/v1/statuses/status-1/favourited_by?limit=5&max_id=cursor-1',
         expect.objectContaining({
           headers: { 'Content-Type': 'application/json' }
         })
@@ -1575,10 +1589,11 @@ describe('client statuses module', () => {
       })
 
       expect(res).toEqual({
+        ok: false,
         accounts: [],
         total: 0,
         limit: 10,
-        offset: 0
+        nextMaxId: null
       })
     })
   })

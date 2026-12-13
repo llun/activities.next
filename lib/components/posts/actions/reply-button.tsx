@@ -37,7 +37,14 @@ export const ReplyButton: FC<Props> = ({ status, targetLabel, onReply }) => {
   return (
     <span className="relative inline-flex items-center justify-center">
       <button
-        className={cn(ACTION_BUTTON_CLASS, 'hover:text-reply-icon')}
+        className={cn(
+          ACTION_BUTTON_CLASS,
+          // Unavailable from the start, not a failure on press: dimmed, and
+          // its reason is a neutral note rather than a red error.
+          replyDisabled
+            ? 'cursor-not-allowed opacity-50'
+            : 'hover:text-reply-icon'
+        )}
         title={replyLabel}
         aria-label={replyLabel}
         aria-disabled={replyDisabled || undefined}
@@ -53,7 +60,11 @@ export const ReplyButton: FC<Props> = ({ status, targetLabel, onReply }) => {
         {replyCount > 0 && <span>{replyCount}</span>}
       </button>
       {error ? (
-        <ActionButtonError message={error} testId="reply-error" />
+        <ActionButtonError
+          message={error}
+          testId="reply-error"
+          tone={replyDisabled ? 'note' : 'error'}
+        />
       ) : null}
     </span>
   )

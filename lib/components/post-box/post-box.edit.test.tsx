@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { updateNote } from '@/lib/client'
+import { getDefaultQuotePolicy, updateNote } from '@/lib/client'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { createDeferred } from '@/lib/testing/deferred'
 
@@ -872,5 +872,71 @@ describe('PostBox edit character limit', () => {
 
     await waitFor(() => expect(onPostUpdated).toHaveBeenCalledTimes(2))
     expect(onPostUpdated.mock.calls[1][0]).not.toHaveProperty('linkPreview')
+  })
+})
+
+describe('PostBox edit visibility chip', () => {
+  beforeEach(() => {
+    resetEditMediaMocks()
+  })
+
+  const renderEdit = (status: typeof editStatus) =>
+    render(
+      <PostBox
+        host="activities.local"
+        profile={profile}
+        editStatus={status}
+        isMediaUploadEnabled
+        onDiscardReply={vi.fn()}
+        onPostCreated={vi.fn()}
+        onPostUpdated={vi.fn()}
+        onDiscardEdit={vi.fn()}
+      />
+    )
+
+  it('shows a followers-only post as Followers and cannot be changed', async () => {
+    renderEdit({
+      ...editStatus,
+      to: [profile.followersUrl],
+      cc: [],
+      quoteApprovalPolicy: 'followers'
+    })
+
+    const chip = screen.getByRole('button', { name: /^visibility: followers/i })
+    expect(chip).toHaveTextContent('Followers')
+    expect(chip).toHaveAttribute('aria-disabled', 'true')
+    expect(chip).not.toBeDisabled()
+    expect(chip).toHaveAccessibleDescription(
+      "Visibility can't change while editing. Use Change visibility in the post's menu."
+    )
+    // The default quote policy load does not overwrite the post's own.
+    await act(async () => {
+      await vi.mocked(getDefaultQuotePolicy).mock.results[0]?.value
+    })
+    expect(getDefaultQuotePolicy).toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Visibility: Followers, Followers can quote'
+      })
+    ).toBeInTheDocument()
+
+    fireEvent.keyDown(chip, { key: 'ArrowDown' })
+    fireEvent.click(chip)
+    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /set visibility/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows a public post as Public', () => {
+    renderEdit({
+      ...editStatus,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [profile.followersUrl]
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Visibility: Public' })
+    ).toHaveTextContent('Public')
   })
 })

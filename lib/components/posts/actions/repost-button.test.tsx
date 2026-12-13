@@ -90,9 +90,22 @@ describe('RepostButton', () => {
     })
 
     expect(repostStatus).toHaveBeenCalledWith({ statusId: status.id })
+    // The viewer's repost is counted at once.
     expect(
-      screen.getByRole('button', { name: 'Undo repost' })
-    ).toBeInTheDocument()
+      screen.getByRole('button', { name: 'Undo repost, 1 repost' })
+    ).toHaveTextContent('1')
+  })
+
+  it('shows how many times the post was reposted', () => {
+    render(
+      <RepostButton
+        currentActor={currentActor}
+        status={{ ...status, totalShares: 3 }}
+      />
+    )
+    expect(
+      screen.getByRole('button', { name: 'Repost, 3 reposts' })
+    ).toHaveTextContent('3')
   })
 
   it('shows an error and stays on Repost when the repost request returns nothing', async () => {
@@ -139,7 +152,7 @@ describe('RepostButton', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo repost' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Undo repost/ }))
     })
 
     expect(undoRepostStatus).toHaveBeenCalledWith({ statusId: boostId })
@@ -157,13 +170,13 @@ describe('RepostButton', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo repost' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Undo repost/ }))
     })
 
     expect(
       await screen.findByText('Failed to undo repost. Please try again.')
     ).toHaveAttribute('role', 'alert')
-    expect(screen.getByRole('button', { name: 'Undo repost' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Undo repost/ })).toBeEnabled()
   })
 
   it('shows an error and keeps state when undoing throws', async () => {
@@ -178,13 +191,13 @@ describe('RepostButton', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo repost' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Undo repost/ }))
     })
 
     expect(
       await screen.findByText('Failed to undo repost. Please try again.')
     ).toHaveAttribute('role', 'alert')
-    expect(screen.getByRole('button', { name: 'Undo repost' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Undo repost/ })).toBeEnabled()
   })
 
   it('shows the server error message when repost or undo rejects with ApiRequestError', async () => {
@@ -222,7 +235,7 @@ describe('RepostButton', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo repost' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Undo repost/ }))
     })
 
     expect(
@@ -230,7 +243,7 @@ describe('RepostButton', () => {
         'Bluesky did not accept the change. Please try again.'
       )
     ).toHaveAttribute('role', 'alert')
-    expect(screen.getByRole('button', { name: 'Undo repost' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Undo repost/ })).toBeEnabled()
   })
 
   it('reads repost state from the original post when given a boost', async () => {
@@ -244,7 +257,7 @@ describe('RepostButton', () => {
     render(<RepostButton currentActor={currentActor} status={boost} />)
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo repost' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Undo repost/ }))
     })
 
     expect(undoRepostStatus).toHaveBeenCalledWith({ statusId: boostId })
@@ -261,7 +274,7 @@ describe('RepostButton', () => {
     await act(async () => {
       deferred.resolve({ statusId: boostId })
     })
-    expect(screen.getByRole('button', { name: 'Undo repost' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Undo repost/ })).toBeEnabled()
   })
 
   it('follows the status when the server-side repost id changes', () => {
@@ -278,7 +291,7 @@ describe('RepostButton', () => {
     )
 
     expect(
-      screen.getByRole('button', { name: 'Undo repost' })
+      screen.getByRole('button', { name: /^Undo repost/ })
     ).toBeInTheDocument()
   })
 

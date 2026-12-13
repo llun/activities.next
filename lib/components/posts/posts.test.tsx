@@ -189,7 +189,7 @@ describe('Posts', () => {
       screen.getAllByRole('button', { name: /Reply to post/ })
     ).toHaveLength(2)
     expect(
-      screen.getAllByRole('button', { name: /Show edit history/ }).length
+      screen.getAllByRole('button', { name: /show edit history/ }).length
     ).toBeGreaterThan(0)
     expect(container.querySelectorAll('[data-row-overlay]')).toHaveLength(0)
   })

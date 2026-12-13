@@ -1579,6 +1579,65 @@ export const MediaDetailsDialog: FC<Props> = ({
               </div>
             ) : (
               <>
+                {/* The description first: every photo needs it, and it is
+                    what people who cannot see the photo get. */}
+                <Section title="Description (alt text)">
+                  <Textarea
+                    aria-label="Description (alt text)"
+                    value={draft.description}
+                    maxLength={MAX_MEDIA_DESCRIPTION_LENGTH}
+                    disabled={draft.decorative || describing}
+                    rows={4}
+                    onChange={(event) =>
+                      patchDraft({ description: event.target.value })
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="font-mono text-xs tabular-nums text-muted-foreground"
+                      aria-live="off"
+                    >
+                      {descriptionLength}/{MAX_MEDIA_DESCRIPTION_LENGTH}
+                    </span>
+                    {settings?.altTextAvailable ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={describing}
+                        onClick={() => void onRegenerate()}
+                      >
+                        {describing ? (
+                          <Loader2 className="animate-spin" />
+                        ) : (
+                          <Sparkles />
+                        )}
+                        Regenerate
+                      </Button>
+                    ) : null}
+                  </div>
+                  {describeError ? <Alert title={describeError} /> : null}
+                  <CheckRow
+                    id={idFor('decorative')}
+                    checked={draft.decorative}
+                    onChange={(checked) => patchDraft({ decorative: checked })}
+                  >
+                    {context !== 'composer'
+                      ? 'Decorative image, no description'
+                      : 'Post without a description (decorative image)'}
+                  </CheckRow>
+                  {item.post ? (
+                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <Info
+                        className="mt-0.5 size-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      Changing alt text edits the post, like Mastodon. Followers
+                      see it as edited.
+                    </p>
+                  ) : null}
+                </Section>
+
                 {isAdd && addable.length > 1 ? (
                   <section
                     aria-label="Apply to all"
@@ -1804,63 +1863,6 @@ export const MediaDetailsDialog: FC<Props> = ({
                       </Select>
                     </Field>
                   </div>
-                </Section>
-
-                <Section title="Description (alt text)">
-                  <Textarea
-                    aria-label="Description (alt text)"
-                    value={draft.description}
-                    maxLength={MAX_MEDIA_DESCRIPTION_LENGTH}
-                    disabled={draft.decorative || describing}
-                    rows={4}
-                    onChange={(event) =>
-                      patchDraft({ description: event.target.value })
-                    }
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="font-mono text-xs tabular-nums text-muted-foreground"
-                      aria-live="off"
-                    >
-                      {descriptionLength}/{MAX_MEDIA_DESCRIPTION_LENGTH}
-                    </span>
-                    {settings?.altTextAvailable ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={describing}
-                        onClick={() => void onRegenerate()}
-                      >
-                        {describing ? (
-                          <Loader2 className="animate-spin" />
-                        ) : (
-                          <Sparkles />
-                        )}
-                        Regenerate
-                      </Button>
-                    ) : null}
-                  </div>
-                  {describeError ? <Alert title={describeError} /> : null}
-                  <CheckRow
-                    id={idFor('decorative')}
-                    checked={draft.decorative}
-                    onChange={(checked) => patchDraft({ decorative: checked })}
-                  >
-                    {context !== 'composer'
-                      ? 'Decorative image, no description'
-                      : 'Post without a description (decorative image)'}
-                  </CheckRow>
-                  {item.post ? (
-                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                      <Info
-                        className="mt-0.5 size-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      Changing alt text edits the post, like Mastodon. Followers
-                      see it as edited.
-                    </p>
-                  ) : null}
                 </Section>
 
                 <Section title="Gear">

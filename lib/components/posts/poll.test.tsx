@@ -301,4 +301,19 @@ describe('Poll', () => {
     unmount()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('wraps long choices instead of cutting them off, and votes with the kit button', () => {
+    const { container } = render(
+      <Poll
+        status={pollStatus}
+        currentTime={currentTime}
+        currentActorId="actor-1"
+      />
+    )
+    expect(container.querySelector('.truncate')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Vote' })).toHaveAttribute(
+      'data-slot',
+      'button'
+    )
+  })
 })

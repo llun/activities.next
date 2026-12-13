@@ -84,15 +84,18 @@ export const EditHistoryButton: FC<Props> = ({
           setShowHistory((value) => !value)
         }}
         title={editCountLabel}
+        // Starts with the visible word, so a voice command naming it works.
         aria-label={
           targetLabel
-            ? `Show edit history of ${targetLabel}, ${editCountLabel}`
-            : `Show edit history, ${editCountLabel}`
+            ? `Edited, show edit history of ${targetLabel} (${editCountLabel})`
+            : `Edited, show edit history (${editCountLabel})`
         }
         aria-expanded={showHistory}
         aria-controls={showHistory ? editHistoryId : undefined}
       >
-        <History className="h-4 w-4" />
+        <History className="h-4 w-4" aria-hidden="true" />
+        {/* Said in words, not only by the clock icon. */}
+        <span className="font-mono text-xs">Edited</span>
       </button>
       {showHistory && (
         <div

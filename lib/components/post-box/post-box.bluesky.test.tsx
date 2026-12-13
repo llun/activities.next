@@ -234,11 +234,14 @@ describe('PostBox replying to a Bluesky post', () => {
     })
     expect(cwItem).toHaveAttribute('aria-disabled', 'true')
 
-    expect(screen.getByText('Bluesky replies are public')).toBeInTheDocument()
-    const visibilityItem = screen.getByRole('menuitem', {
-      name: /Visibility.*Public/i
-    })
-    expect(visibilityItem).toHaveAttribute('aria-disabled', 'true')
+    // A Bluesky reply is always public: the line beside Post says so, and
+    // there is no visibility chip to change it.
+    expect(
+      screen.getByText(/Replying on Bluesky.*· public/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Set visibility/ })
+    ).not.toBeInTheDocument()
   })
 
   it('submits the Bluesky reply with public visibility', async () => {

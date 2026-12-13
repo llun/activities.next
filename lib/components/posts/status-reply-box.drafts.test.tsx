@@ -473,7 +473,9 @@ describe('StatusReplyBox on-device drafts', () => {
         }
       )
       await waitFor(() =>
-        expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+        expect(document.querySelectorAll('button.aspect-square')).toHaveLength(
+          1
+        )
       )
       post()
       await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
@@ -579,7 +581,9 @@ describe('StatusReplyBox on-device drafts', () => {
 
       renderBox({ draft })
       await waitFor(() =>
-        expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+        expect(document.querySelectorAll('button.aspect-square')).toHaveLength(
+          1
+        )
       )
       post()
 
@@ -629,7 +633,7 @@ describe('StatusReplyBox on-device drafts', () => {
       { target: { files: [new File(['b'], 'b.png', { type: 'image/png' })] } }
     )
     await waitFor(() =>
-      expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+      expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     )
     post()
     await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalled())
@@ -781,7 +785,7 @@ describe('StatusReplyBox on-device drafts', () => {
     )
 
     await waitFor(() =>
-      expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+      expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     )
     expect((await stored())[0].attachments).toHaveLength(1)
   })
@@ -832,13 +836,13 @@ describe('StatusReplyBox on-device drafts', () => {
       { target: { files: [new File(['b'], 'b.png', { type: 'image/png' })] } }
     )
     await waitFor(() =>
-      expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+      expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     )
 
     rerender(box(`${replyStatus.id}-other`))
 
     await waitFor(() =>
-      expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+      expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
     )
   })
 
@@ -935,7 +939,7 @@ describe('StatusReplyBox on-device drafts', () => {
       { target: { files: [new File(['b'], 'b.png', { type: 'image/png' })] } }
     )
     await waitFor(() =>
-      expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+      expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     )
     post()
     await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalled())
@@ -955,7 +959,7 @@ describe('StatusReplyBox on-device drafts', () => {
     send.resolve({ status: replyStatus, attachments: [] })
     await waitFor(() => expect(onPostCreated).toHaveBeenCalled())
 
-    expect(document.querySelectorAll('div.aspect-square')).toHaveLength(0)
+    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
   })
 
   it('drops the sent draft when re-targeted while the reply is in flight', async () => {

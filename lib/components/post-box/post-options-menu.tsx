@@ -14,20 +14,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@/lib/components/ui/dropdown-menu'
-import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
-import { MastodonVisibility } from '@/lib/utils/getVisibility'
-
-import {
-  QUOTE_POLICY_OPTIONS,
-  VISIBILITY_OPTIONS,
-  VisibilityMenuOptions
-} from './visibility-selector'
 
 interface Props {
   /** Disables everything that changes what is posted, e.g. while submitting. */
@@ -44,11 +33,6 @@ interface Props {
   blueskyReply?: boolean
   onTogglePoll: () => void
 
-  visibility: MastodonVisibility
-  onVisibilityChange: (visibility: MastodonVisibility) => void
-  quotePolicy: QuoteApprovalPolicy
-  onQuotePolicyChange: (policy: QuoteApprovalPolicy) => void
-
   contentWarningVisible: boolean
   onToggleContentWarning: () => void
 
@@ -59,11 +43,6 @@ interface Props {
 const QUOTE_POLL_EXPLANATION = 'A quote post cannot include a poll'
 const BLUESKY_POLL_EXPLANATION = 'Not supported on Bluesky replies'
 const BLUESKY_CW_EXPLANATION = 'Not supported on Bluesky replies'
-const BLUESKY_VISIBILITY_EXPLANATION = 'Bluesky replies are public'
-
-// The submenu's width beside the menu on desktop; on a phone it opens inline.
-const SUBMENU_WIDTH = 256
-
 const ITEM_CLASS = 'min-h-10 cursor-pointer gap-3 md:min-h-9'
 
 const MenuRowText: FC<{
@@ -114,9 +93,10 @@ const SwitchIndicator: FC<{ checked: boolean; className?: string }> = ({
 )
 
 /**
- * The composer's "Post options" button and menu: everything that shapes a post
- * beyond its text, photos and emoji, grouped behind one toolbar control so the
- * toolbar stays on a single line at every width.
+ * The composer's "Post options" button and menu: what shapes a post beyond its
+ * text, photos, emoji and visibility (which has its own chip beside Post, so
+ * who will see a post is never hidden in a menu), grouped behind one toolbar
+ * control so the toolbar stays on a single line at every width.
  */
 export const PostOptionsMenu: FC<Props> = ({
   disabled,
@@ -126,10 +106,6 @@ export const PostOptionsMenu: FC<Props> = ({
   quoting,
   blueskyReply = false,
   onTogglePoll,
-  visibility,
-  onVisibilityChange,
-  quotePolicy,
-  onQuotePolicyChange,
   contentWarningVisible,
   onToggleContentWarning,
   previewShowing,
@@ -146,19 +122,6 @@ export const PostOptionsMenu: FC<Props> = ({
       : undefined
   const active =
     (!blueskyReply && (pollShowing || contentWarningVisible)) || previewShowing
-  const effectiveVisibility = blueskyReply ? 'public' : visibility
-  const currentVisibility =
-    VISIBILITY_OPTIONS.find((option) => option.value === effectiveVisibility) ??
-    VISIBILITY_OPTIONS[0]
-  const VisibilityIcon = currentVisibility.Icon
-  // A restricted "who can quote" shows after the visibility as its own icon,
-  // as the old toolbar pill did; the words are for assistive technology.
-  const restrictedQuote =
-    blueskyReply || quotePolicy === 'public'
-      ? undefined
-      : QUOTE_POLICY_OPTIONS.find((option) => option.value === quotePolicy)
-  const RestrictedQuoteIcon = restrictedQuote?.Icon
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -233,60 +196,6 @@ export const PostOptionsMenu: FC<Props> = ({
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
-
-        {blueskyReply ? (
-          <DropdownMenuItem
-            disabled
-            className={cn(ITEM_CLASS, 'data-[disabled]:opacity-100')}
-          >
-            <VisibilityIcon className="opacity-50" />
-            <MenuRowText description={BLUESKY_VISIBILITY_EXPLANATION} dimmed>
-              Visibility
-            </MenuRowText>
-            <span className="ml-auto text-xs text-muted-foreground">
-              {currentVisibility.label}
-            </span>
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger
-              disabled={disabled}
-              className="min-h-10 cursor-pointer gap-3 md:min-h-9"
-            >
-              <VisibilityIcon />
-              <span className="shrink-0">Visibility</span>{' '}
-              <span className="flex min-w-0 flex-1 items-center justify-end gap-1 text-xs text-muted-foreground">
-                <span className="min-w-0 truncate">
-                  {currentVisibility.label}
-                </span>
-                {RestrictedQuoteIcon ? (
-                  <>
-                    <RestrictedQuoteIcon
-                      aria-hidden="true"
-                      className="size-3.5 shrink-0 text-primary"
-                    />
-                    <span className="sr-only">
-                      {' '}
-                      {restrictedQuote?.label} can quote
-                    </span>
-                  </>
-                ) : null}
-              </span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent
-              collisionPadding={16}
-              style={{ width: SUBMENU_WIDTH }}
-              className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
-            >
-              <VisibilityMenuOptions
-                visibility={visibility}
-                onVisibilityChange={onVisibilityChange}
-                quotePolicy={quotePolicy}
-                onQuotePolicyChange={onQuotePolicyChange}
-              />
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        )}
 
         <DropdownMenuItem
           role="menuitemcheckbox"

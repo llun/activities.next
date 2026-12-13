@@ -114,7 +114,7 @@ describe('PostBox media details', () => {
       expect(screen.queryByText('Uploading…')).not.toBeInTheDocument()
     )
     // No description yet: the tile asks for a review.
-    expect(screen.getByText('Review')).toBeInTheDocument()
+    expect(screen.getByText('Add alt text')).toBeInTheDocument()
     expect(
       screen.getByText('Select an item to review its details.')
     ).toBeInTheDocument()
@@ -214,7 +214,7 @@ describe('PostBox media details', () => {
   it.each([
     ['while it uploads', 'Uploading…', 'pending'],
     ['when its upload fails', 'Upload failed', 'failed'],
-    ['when its upload finishes at once', 'Review', 'done']
+    ['when its upload finishes at once', 'Add alt text', 'done']
   ] as const)(
     'scrolls the row to a new tile %s, without moving focus',
     async (_case, tileText, upload) => {
@@ -228,7 +228,7 @@ describe('PostBox media details', () => {
 
         attach('heron.png')
         await screen.findByRole('list', { name: 'Attached media' })
-        await screen.findByText('Review')
+        await screen.findByText('Add alt text')
         scrollTo.mockClear()
         const before = document.activeElement
 
@@ -263,7 +263,7 @@ describe('PostBox media details', () => {
     try {
       renderPostBox()
       attach('a.png', 'b.png')
-      await screen.findAllByText('Review')
+      await screen.findAllByText('Add alt text')
       scrollTo.mockClear()
 
       fireEvent.click(
@@ -296,7 +296,7 @@ describe('PostBox media details', () => {
     expect(screen.getByText('ALT')).toBeInTheDocument()
     expect(screen.getByLabelText('Has gear')).toBeInTheDocument()
     expect(screen.getByLabelText('Has place')).toBeInTheDocument()
-    expect(screen.queryByText('Review')).not.toBeInTheDocument()
+    expect(screen.queryByText('Add alt text')).not.toBeInTheDocument()
   })
 
   it('makes Post wait for an upload that is still running', async () => {
@@ -357,7 +357,7 @@ describe('PostBox media details', () => {
   it('removes an item with its own remove button', async () => {
     renderPostBox()
     attach('a.png', 'b.png')
-    await screen.findAllByText('Review')
+    await screen.findAllByText('Add alt text')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove media a.png' }))
 
@@ -372,7 +372,7 @@ describe('PostBox media details', () => {
   it('deletes uploaded media and revokes its previews when a poll replaces it', async () => {
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     await choosePostOption('Poll')
 
@@ -382,7 +382,7 @@ describe('PostBox media details', () => {
       screen.queryByRole('button', { name: 'Remove media a.png' })
     ).not.toBeInTheDocument()
     // Nothing of the old media survives into the next attachment.
-    expect(screen.queryByText('Review')).not.toBeInTheDocument()
+    expect(screen.queryByText('Add alt text')).not.toBeInTheDocument()
   })
 
   it('does not open the details dialog for an item removed while its details loaded', async () => {
@@ -392,7 +392,7 @@ describe('PostBox media details', () => {
     renderPostBox()
     attach('a.png')
     const open = await screen.findByRole('button', {
-      name: 'Review details of a.png'
+      name: 'Add alt text for a.png'
     })
 
     fireEvent.click(open)
@@ -414,7 +414,7 @@ describe('PostBox media details', () => {
     renderPostBox()
     attach('a.png')
     const open = await screen.findByRole('button', {
-      name: 'Review details of a.png'
+      name: 'Add alt text for a.png'
     })
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'hello' }
@@ -437,10 +437,10 @@ describe('PostBox media details', () => {
   it('opens the details dialog when a tile is clicked', async () => {
     renderPostBox()
     attach('a.png', 'b.png')
-    await screen.findAllByText('Review')
+    await screen.findAllByText('Add alt text')
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of b.png' })
+      screen.getByRole('button', { name: 'Add alt text for b.png' })
     )
 
     const dialog = await screen.findByRole('dialog', { name: 'Media details' })
@@ -452,7 +452,7 @@ describe('PostBox media details', () => {
     renderPostBox()
     attach('a.png')
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Review details of a.png' })
+      await screen.findByRole('button', { name: 'Add alt text for a.png' })
     )
 
     const dialog = await screen.findByRole('dialog', { name: 'Media details' })
@@ -467,7 +467,7 @@ describe('PostBox media details', () => {
     renderPostBox()
     attach('a.png')
     const tile = await screen.findByRole('button', {
-      name: 'Review details of a.png'
+      name: 'Add alt text for a.png'
     })
     await waitFor(() => expect(getMediaMock).toHaveBeenCalledTimes(1))
     const refetch = createDeferred<ReturnType<typeof mediaEntity>>()
@@ -488,7 +488,7 @@ describe('PostBox media details', () => {
     )
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: 'Review details of a.png' })
+        screen.getByRole('button', { name: 'Add alt text for a.png' })
       ).toHaveFocus()
     )
   })
@@ -505,7 +505,7 @@ describe('PostBox media details', () => {
 
     const open = async () => {
       fireEvent.click(
-        await screen.findByRole('button', { name: 'Review details of a.png' })
+        await screen.findByRole('button', { name: 'Add alt text for a.png' })
       )
       await screen.findByRole('dialog', { name: 'Media details' })
     }
@@ -528,11 +528,11 @@ describe('PostBox media details', () => {
     )
     renderPostBox()
     attach('a.png', 'b.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove media a.png' }))
     upload.resolve(uploaded('media-b.png', 'b.png'))
-    await screen.findByRole('button', { name: 'Review details of b.png' })
+    await screen.findByRole('button', { name: 'Add alt text for b.png' })
     fireEvent.click(screen.getByRole('button', { name: 'Remove media b.png' }))
 
     expect(
@@ -568,10 +568,10 @@ describe('PostBox media details', () => {
   it('saves only the edited fields and shows the description on the tile', async () => {
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of a.png' })
+      screen.getByRole('button', { name: 'Add alt text for a.png' })
     )
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByLabelText('Description (alt text)'), {
@@ -588,7 +588,7 @@ describe('PostBox media details', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     )
     expect(screen.getByText('ALT')).toBeInTheDocument()
-    expect(screen.queryByText('Review')).not.toBeInTheDocument()
+    expect(screen.queryByText('Add alt text')).not.toBeInTheDocument()
   })
 
   it('keeps a description saved in the dialog when a late details read resolves', async () => {
@@ -597,10 +597,10 @@ describe('PostBox media details', () => {
     renderPostBox()
     attach('a.png', 'b.png')
     // b's details are read; a's read is still pending, so a is not editable.
-    await screen.findByRole('button', { name: 'Review details of b.png' })
+    await screen.findByRole('button', { name: 'Add alt text for b.png' })
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of b.png' })
+      screen.getByRole('button', { name: 'Add alt text for b.png' })
     )
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByLabelText('Description (alt text)'), {
@@ -639,10 +639,10 @@ describe('PostBox media details', () => {
     getMediaMock.mockReturnValueOnce(lateRead.promise)
     renderPostBox()
     attach('a.png', 'b.png')
-    await screen.findByRole('button', { name: 'Review details of b.png' })
+    await screen.findByRole('button', { name: 'Add alt text for b.png' })
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of b.png' })
+      screen.getByRole('button', { name: 'Add alt text for b.png' })
     )
     await screen.findByRole('dialog')
     expect(screen.getByText('1 of 1')).toBeInTheDocument()
@@ -670,7 +670,7 @@ describe('PostBox media details', () => {
       }
     })
 
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
     expect(uploadAttachmentMock).toHaveBeenCalledWith(
       expect.any(File),
       expect.any(File)
@@ -681,10 +681,10 @@ describe('PostBox media details', () => {
   it('applies the all-items sections across the composer items', async () => {
     renderPostBox()
     attach('a.png', 'b.png')
-    await screen.findAllByText('Review')
+    await screen.findAllByText('Add alt text')
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of a.png' })
+      screen.getByRole('button', { name: 'Add alt text for a.png' })
     )
     await screen.findByRole('dialog')
     fireEvent.change(screen.getByLabelText('Place name'), {
@@ -716,7 +716,7 @@ describe('PostBox media details', () => {
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Review details of a.png' })
+      screen.getByRole('button', { name: 'Add alt text for a.png' })
     )
     await screen.findByRole('dialog')
     fireEvent.click(
@@ -762,19 +762,19 @@ describe('PostBox media details', () => {
   it('moves focus to the next tile after Remove, then the previous, then Add media', async () => {
     renderPostBox()
     attach('a.png', 'b.png', 'c.png')
-    await screen.findAllByText('Review')
+    await screen.findAllByText('Add alt text')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove media b.png' }))
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: 'Review details of c.png' })
+        screen.getByRole('button', { name: 'Add alt text for c.png' })
       ).toHaveFocus()
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove media c.png' }))
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: 'Review details of a.png' })
+        screen.getByRole('button', { name: 'Add alt text for a.png' })
       ).toHaveFocus()
     )
 
@@ -802,7 +802,7 @@ describe('PostBox media details', () => {
       screen.getByRole('button', { name: 'Remove media heron.png' })
     ).toHaveFocus()
     retry.resolve(uploaded('media-heron.png', 'heron.png'))
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
   })
 
   it('keeps focus on Remove when an upload swaps the temporary id', async () => {
@@ -817,7 +817,7 @@ describe('PostBox media details', () => {
     expect(remove).toHaveFocus()
 
     upload.resolve(uploaded('media-a.png', 'a.png'))
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     const after = screen.getByRole('button', { name: 'Remove media a.png' })
     expect(after).toBe(remove)
@@ -827,7 +827,7 @@ describe('PostBox media details', () => {
   it('does not require descriptions when empty ones are allowed', async () => {
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
     expect(
@@ -886,7 +886,7 @@ describe('PostBox media details', () => {
   it('deletes the server media when an uploaded item is removed', async () => {
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove media a.png' }))
 
@@ -902,18 +902,18 @@ describe('PostBox media details', () => {
     expect(await screen.findByText('Reading details…')).toBeInTheDocument()
     expect(screen.queryByText('Uploading…')).not.toBeInTheDocument()
     details.resolve(mediaEntity('media-heron.png', null))
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
   })
 
   it('names the tile button after its visible status text', async () => {
     renderPostBox()
     attach('a.png')
     const button = await screen.findByRole('button', {
-      name: 'Review details of a.png'
+      name: 'Add alt text for a.png'
     })
     // WCAG 2.5.3: the accessible name starts with the visible text.
     expect(button).not.toHaveAttribute('aria-label')
-    expect(button.textContent?.trim().startsWith('Review')).toBe(true)
+    expect(button.textContent?.trim().startsWith('Add alt text')).toBe(true)
   })
 
   it('ignores tile controls while a submit is in flight', async () => {
@@ -921,7 +921,7 @@ describe('PostBox media details', () => {
     createNoteMock.mockReturnValueOnce(post.promise)
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'hello' }
     })
@@ -933,7 +933,7 @@ describe('PostBox media details', () => {
     await waitFor(() => expect(createNoteMock).toHaveBeenCalled())
 
     const remove = screen.getByRole('button', { name: 'Remove media a.png' })
-    const open = screen.getByRole('button', { name: 'Review details of a.png' })
+    const open = screen.getByRole('button', { name: 'Add alt text for a.png' })
     expect(remove).toBeDisabled()
     expect(open).toBeDisabled()
     fireEvent.click(remove)
@@ -1007,7 +1007,7 @@ describe('PostBox media details', () => {
   it('deletes uploaded media when the composer unmounts without posting', async () => {
     const { unmount } = renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     unmount()
 
@@ -1036,7 +1036,7 @@ describe('PostBox media details', () => {
     getGallerySettingsMock.mockReturnValueOnce(pending.promise)
     renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
 
@@ -1092,7 +1092,7 @@ describe('PostBox media details', () => {
     }
     render(<Host />)
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
 
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
 
@@ -1113,7 +1113,7 @@ describe('PostBox media details', () => {
       )
       const view = renderPostBox()
       attach('a.png')
-      await screen.findByText('Review')
+      await screen.findByText('Add alt text')
       fireEvent.click(screen.getByRole('button', { name: 'Post' }))
       // A lock shows only its own status line, never an Alert.
       expect(await screen.findByText(/Editing is locked/)).toHaveTextContent(
@@ -1245,7 +1245,7 @@ describe('PostBox media details', () => {
       createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
       const view = renderPostBox()
       attach('a.png')
-      await screen.findByText('Review')
+      await screen.findByText('Add alt text')
       fireEvent.click(screen.getByRole('button', { name: 'Post' }))
       await screen.findByText(/Editing is locked/)
 
@@ -1293,7 +1293,7 @@ describe('PostBox media details', () => {
     createNoteMock.mockRejectedValueOnce(err)
     const { unmount } = renderPostBox()
     attach('a.png')
-    await screen.findByText('Review')
+    await screen.findByText('Add alt text')
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     unmount()

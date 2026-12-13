@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react'
 import {
   FC,
   FormEvent,
@@ -74,6 +74,7 @@ import type {
   Attachment,
   PostBoxAttachment
 } from '@/lib/types/domain/attachment'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachmentHelpers'
 import type { Status } from '@/lib/types/domain/status'
 import {
   StatusType,
@@ -100,6 +101,19 @@ import {
   prepareReplyDraft
 } from './replyDraft'
 
+// What a tile holds, for its "Remove … N" name.
+const attachmentKind = (mediaType: string): string => {
+  if (mediaType.startsWith('image/')) return 'photo'
+  if (
+    mediaType.startsWith('video/') ||
+    mediaType === BLUESKY_VIDEO_MEDIA_TYPE
+  ) {
+    return 'video'
+  }
+  if (mediaType.startsWith('audio/')) return 'audio'
+  return 'file'
+}
+
 interface Props {
   profile: ActorProfile
   replyStatus: Status
@@ -110,6 +124,12 @@ interface Props {
   draft?: DraftRecord
   /** Drafts page only: an emptied draft stays saved until the editor closes. */
   keepWhenEmpty?: boolean
+  /**
+   * Leave out the "Replying to" card: the box sits right under the post it
+   * answers (a post's own page), so the card would quote the post under
+   * itself. The placeholder still names who the reply is to.
+   */
+  hideTarget?: boolean
 }
 
 export const StatusReplyBox: FC<Props> = ({
@@ -119,7 +139,8 @@ export const StatusReplyBox: FC<Props> = ({
   onCancel,
   onPostCreated,
   draft,
-  keepWhenEmpty
+  keepWhenEmpty,
+  hideTarget = false
 }) => {
   // The instance's configured status length (admin setting posts.maxCharacters).
   // The reply endpoint enforces it too, so without this the reply box would let
@@ -193,6 +214,10 @@ export const StatusReplyBox: FC<Props> = ({
   })
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const tilesRef = useRef<HTMLDivElement>(null)
+  // The index of a removed tile that held focus, for the tile that takes it.
+  const focusTileAfterRemoveRef = useRef<number | null>(null)
+  const tileDescriptionId = useId()
   useAutoResizeTextarea(textareaRef, text)
   const formRef = useRef<HTMLFormElement>(null)
   const isSubmittingRef = useRef<boolean>(false)
@@ -810,6 +835,19 @@ export const StatusReplyBox: FC<Props> = ({
     onCancel()
   }
 
+  useEffect(() => {
+    const index = focusTileAfterRemoveRef.current
+    if (index === null) return
+    focusTileAfterRemoveRef.current = null
+    const tiles = Array.from(
+      tilesRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[data-attachment-tile]'
+      ) ?? []
+    )
+    const target = tiles[index] ?? tiles[index - 1] ?? textareaRef.current
+    target?.focus()
+  }, [postExtension.attachments])
+
   const onRemoveAttachment = (attachmentIndex: number) => {
     if (draftLocked) return
     const attachment = postExtension.attachments[attachmentIndex]
@@ -878,7 +916,7 @@ export const StatusReplyBox: FC<Props> = ({
 
   return (
     <div className="mt-4 pt-4 border-t border-border/40">
-      {targetPreview ? (
+      {targetPreview && !hideTarget ? (
         <div
           data-testid="reply-target-preview"
           className="mb-3 rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs"
@@ -975,6 +1013,7 @@ export const StatusReplyBox: FC<Props> = ({
               onKeyDown={onQuickPost}
               onChange={(e) => onTextChange(e.target.value)}
               name="message"
+              aria-label="Your reply"
               placeholder={getPlaceholder()}
               value={text}
               readOnly={draftLocked}
@@ -996,29 +1035,66 @@ export const StatusReplyBox: FC<Props> = ({
             ) : null}
 
             {postExtension.attachments.length > 0 && (
-              <div className="grid gap-2 grid-cols-8 mt-2">
+              <div
+                ref={tilesRef}
+                className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8"
+              >
                 {postExtension.attachments.map((item, index) => (
-                  <div
+                  // A button, so media can be removed from the keyboard too;
+                  // the X says what pressing it does.
+                  <button
+                    type="button"
                     className={cn(
-                      'w-full aspect-square bg-border bg-center bg-cover relative rounded-none',
+                      'group/tile relative aspect-square w-full rounded-none bg-border bg-cover bg-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       draftLocked ? 'cursor-default' : 'cursor-pointer'
                     )}
-                    inert={draftLocked}
+                    disabled={draftLocked}
+                    data-attachment-tile
+                    // Short and numbered; the description (alt text or file
+                    // name, which can be long) is said after it.
+                    aria-label={`Remove ${attachmentKind(item.mediaType)} ${index + 1}`}
+                    aria-describedby={
+                      item.name ? `${tileDescriptionId}-${index}` : undefined
+                    }
+                    title="Remove"
                     key={item.id}
                     style={{
                       backgroundImage: `url("${item.posterUrl || item.url}")`
                     }}
-                    onClick={() => onRemoveAttachment(index)}
+                    onClick={(event) => {
+                      // Focus would fall to the page with the removed tile:
+                      // keep it on the tiles, or the text box once none is left.
+                      if (document.activeElement === event.currentTarget) {
+                        focusTileAfterRemoveRef.current = index
+                      }
+                      onRemoveAttachment(index)
+                    }}
                   >
+                    {item.name ? (
+                      <span
+                        id={`${tileDescriptionId}-${index}`}
+                        className="sr-only"
+                      >
+                        {item.name}
+                      </span>
+                    ) : null}
                     {item.isLoading ? (
-                      <div
+                      <span
                         aria-hidden="true"
                         className="absolute inset-0 overflow-hidden rounded-none opacity-70"
                       >
                         <SkeletonBar className="h-full rounded-none" />
-                      </div>
+                      </span>
                     ) : null}
-                  </div>
+                    {draftLocked ? null : (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center bg-background/90 text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </span>
+                    )}
+                  </button>
                 ))}
               </div>
             )}
@@ -1053,12 +1129,19 @@ export const StatusReplyBox: FC<Props> = ({
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <Button
                 type="button"
-                variant={
-                  !isBlueskyReply && postExtension.contentWarningVisible
-                    ? 'secondary'
-                    : 'link'
-                }
+                variant="ghost"
                 size="icon-sm"
+                // Quiet at rest like the other composer tools; tinted only
+                // while the warning is on.
+                aria-pressed={
+                  !isBlueskyReply && postExtension.contentWarningVisible
+                }
+                className={cn(
+                  'size-10 md:size-8',
+                  !isBlueskyReply && postExtension.contentWarningVisible
+                    ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
                 aria-label={
                   isBlueskyReply
                     ? 'Content warnings are not supported on Bluesky replies'

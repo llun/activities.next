@@ -287,7 +287,9 @@ describe('StatusReplyBox offline hand-off', () => {
       type('with a clip')
       attachPhoto('clip.mp4', 'video/mp4')
       await waitFor(() =>
-        expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+        expect(document.querySelectorAll('button.aspect-square')).toHaveLength(
+          1
+        )
       )
 
       expect(queueButton()).toHaveAttribute('aria-disabled', 'true')
@@ -357,7 +359,9 @@ describe('StatusReplyBox offline hand-off', () => {
         type('with a clip')
         attachPhoto('clip.mp4', 'video/mp4')
         await waitFor(() =>
-          expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+          expect(
+            document.querySelectorAll('button.aspect-square')
+          ).toHaveLength(1)
         )
         // The record that holds the clip is the debounced save's work: run
         // it to its end. The save's IndexedDB work is real, so the note is
@@ -416,7 +420,9 @@ describe('StatusReplyBox offline hand-off', () => {
       type('Reply with a photo')
       attachPhoto('a.png')
       await waitFor(() =>
-        expect(document.querySelectorAll('div.aspect-square')).toHaveLength(1)
+        expect(document.querySelectorAll('button.aspect-square')).toHaveLength(
+          1
+        )
       )
       // The record that holds the photo is the debounced save's work: run
       // it to its end. The save's IndexedDB work is real, so the note is
