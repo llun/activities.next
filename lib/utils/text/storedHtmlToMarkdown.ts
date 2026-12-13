@@ -77,6 +77,9 @@ const JOINS_SHORTCODE = /^[A-Za-z0-9:]$/
 // edge (GFM never emphasises inside a word) and stays as typed in a
 // `:shortcode:`, `<` only before a tag and `&` only before an entity, so
 // `snake_case`, `:_blob:`, `1 < 2` and `R&D` stay readable.
+// Two shortcodes with edge underscores in one paragraph (`:_a: :b_:`) can
+// still pair as emphasis, exactly as they do when typed; escaping them would
+// hide the emoji from the save path instead.
 const escapeInline = (text: string): string =>
   text
     .replace(/[\\`*[\]~]/g, '\\$&')
@@ -139,14 +142,15 @@ const linkDestination = (href: string): string =>
 // A link's label as its visible text. The renderer (`SHARED_RENDERER.link` in
 // `convertMarkdownText.ts`) writes a label's source into the HTML as is, only
 // unescaping `\[` and `\]`, so a Markdown escape or marker there would show.
-// Brackets are escaped; every backslash (so none can escape a bracket) and the
-// `<`/`&` HTML would read as a tag or entity are written as entities, which
-// the renderer passes through as the same visible text.
+// Brackets, backslashes and the `<`/`&` HTML would read as a tag or entity are
+// written as entities, which the renderer passes through as the same visible
+// text (and which no Markdown escape can undo).
 const escapeLinkLabel = (label: string): string =>
   label
     .replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;')
     .replace(/\\/g, '&#92;')
-    .replace(/[[\]]/g, '\\$&')
+    .replace(/\[/g, '&#91;')
+    .replace(/\]/g, '&#93;')
     .replace(/<(?=[A-Za-z/!?])/g, '&lt;')
 
 type Wrapper = { marker: string; tag: string }
@@ -201,6 +205,9 @@ const AUTOLINK_TRAILING_PATTERN = /^[.,:;!?"')]$/
 
 // Whether a bare URL followed by `next` is read back as just `href`.
 const endsBareUrl = (href: string, next: string): boolean => {
+  // marked trims trailing punctuation (and an unbalanced `)`) off an
+  // autolink, so an href that ends in one would lose it.
+  if (/[?!.,:;*_'"~)]$/.test(href)) return false
   const [first = '', second = ''] = Array.from(next.slice(0, 4))
   if (isSpace(first)) return true
   // `(…)` and `&…;` in the URL change what marked trims at its end.

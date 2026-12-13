@@ -338,7 +338,10 @@ describe('storedHtmlToMarkdown', () => {
   ])('keeps the link label of %j as it shows', (markdown) => {
     const html = renderMarkdown(markdown)
     const editable = storedHtmlToMarkdown(html)
-    expect(renderMarkdown(editable)).toBe(html)
+    // Brackets come back as entities: the same visible text.
+    const visibleBrackets = (text: string) =>
+      text.replaceAll('&#91;', '[').replaceAll('&#93;', ']')
+    expect(visibleBrackets(renderMarkdown(editable))).toBe(html)
     // …and again, so a poll edited twice does not gain escapes.
     expect(storedHtmlToMarkdown(renderMarkdown(editable))).toBe(editable)
   })
@@ -348,11 +351,24 @@ describe('storedHtmlToMarkdown', () => {
       '<p><a href="https://example.com/x">see &lt;b&gt; <b>bold</b> [1] back\\</a></p>'
     const result = storedHtmlToMarkdown(html)
     expect(result).toBe(
-      '[see &lt;b> bold \\[1\\] back&#92;](https://example.com/x)'
+      '[see &lt;b> bold &#91;1&#93; back&#92;](https://example.com/x)'
     )
     expect(renderMarkdown(result)).toBe(
-      '<p><a href="https://example.com/x" target="_blank" rel="noopener noreferrer">see &lt;b> bold [1] back&#92;</a></p>'
+      '<p><a href="https://example.com/x" target="_blank" rel="noopener noreferrer">see &lt;b> bold &#91;1&#93; back&#92;</a></p>'
     )
+    expect(storedHtmlToMarkdown(renderMarkdown(result))).toBe(result)
+  })
+
+  it.each([
+    'https://en.wikipedia.org/wiki/Washington,_D.C.',
+    'https://en.wikipedia.org/wiki/Yahoo!',
+    'https://x.test/a_',
+    'https://x.test/a)'
+  ])('keeps an href ending in punctuation whole (%s)', (href) => {
+    const html = `<p>see <a href="${href}">${href}</a> now</p>`
+    const result = storedHtmlToMarkdown(html)
+    expect(result).not.toContain(`see ${href} now`)
+    expect(renderMarkdown(result)).toContain(`href="${href}"`)
     expect(storedHtmlToMarkdown(renderMarkdown(result))).toBe(result)
   })
 
