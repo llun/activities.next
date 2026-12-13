@@ -61,6 +61,37 @@ describe('BlockAction', () => {
     refresh.mockReset()
   })
 
+  it('keeps focus on the row: on Unblock after a block, on Block after a cancel or an unblock', async () => {
+    blockMock.mockResolvedValue(relationship({ blocking: true }))
+    unblockMock.mockResolvedValue(relationship({ blocking: false }))
+
+    render(
+      <BlockAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+      />
+    )
+
+    const blockButton = screen.getByRole('button', { name: 'Block' })
+    blockButton.focus()
+    fireEvent.click(blockButton)
+    let dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(blockButton).toHaveFocus())
+
+    fireEvent.click(blockButton)
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
+    const unblockButton = await screen.findByRole('button', { name: 'Unblock' })
+    await waitFor(() => expect(unblockButton).toHaveFocus())
+
+    fireEvent.click(unblockButton)
+    const blockAgain = await screen.findByRole('button', { name: 'Block' })
+    await waitFor(() => expect(blockAgain).toHaveFocus())
+  })
+
   it('clears submitting state when block request rejects', async () => {
     let rejectBlock: (error: Error) => void = () => undefined
     blockMock.mockReturnValueOnce(
@@ -78,7 +109,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     const dialogBlockButton = within(dialog).getByRole('button', {
       name: 'Block'
     })
@@ -99,7 +132,7 @@ describe('BlockAction', () => {
       'Failed to block account. Please try again.'
     )
     expect(
-      screen.getByRole('dialog', { name: 'Block account' })
+      screen.getByRole('dialog', { name: 'Block this account?' })
     ).toBeInTheDocument()
     expect(refresh).not.toHaveBeenCalled()
   })
@@ -121,18 +154,24 @@ describe('BlockAction', () => {
     )
 
     const unblockButton = screen.getByRole('button', { name: 'Unblock' })
+    unblockButton.focus()
     fireEvent.click(unblockButton)
 
+    // Busy but never `disabled`, so keyboard focus stays on it; a second
+    // press sends nothing.
     await waitFor(() => {
-      expect(unblockButton).toBeDisabled()
+      expect(unblockButton).toHaveAttribute('aria-disabled', 'true')
     })
+    expect(unblockButton).toHaveFocus()
+    fireEvent.click(unblockButton)
+    expect(unblockMock).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       rejectUnblock(new Error('network failed'))
     })
 
     await waitFor(() => {
-      expect(unblockButton).toBeEnabled()
+      expect(unblockButton).not.toHaveAttribute('aria-disabled')
     })
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Failed to unblock account. Please try again.'
@@ -165,7 +204,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     expect(blockMock).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
@@ -187,7 +228,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -219,7 +262,9 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -228,7 +273,7 @@ describe('BlockAction', () => {
       'Failed to block account. Please try again.'
     )
     expect(
-      screen.getByRole('dialog', { name: 'Block account' })
+      screen.getByRole('dialog', { name: 'Block this account?' })
     ).toBeInTheDocument()
     expect(refresh).not.toHaveBeenCalled()
   })
@@ -243,7 +288,9 @@ describe('BlockAction', () => {
       />
     )
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block account' })
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Block this account?'
+    })
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
     })
@@ -254,9 +301,36 @@ describe('BlockAction', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    await screen.findByRole('dialog', { name: 'Block account' })
+    await screen.findByRole('dialog', { name: 'Block this account?' })
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('sends a refused Unblock to onError instead of its own Alert, and clears it on retry', async () => {
+    unblockMock.mockRejectedValueOnce(new Error('network'))
+    const onError = vi.fn()
+    render(
+      <BlockAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship({ blocking: true })}
+        onError={onError}
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock' }))
+    })
+    expect(onError).toHaveBeenLastCalledWith(
+      'Failed to unblock account. Please try again.'
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    unblockMock.mockResolvedValue(relationship({ blocking: false }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock' }))
+    })
+    expect(onError).toHaveBeenCalledWith(null)
   })
 
   it('unblocks the account, offers Block again and refreshes', async () => {

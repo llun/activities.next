@@ -23,6 +23,7 @@ import {
   type NotificationTab
 } from './components/NotificationFilterTabs'
 import { resolveFailedBlueskyReply } from './failedBlueskyReply'
+import { resolveFollowBackStatus } from './followBackStatus'
 import { resolveFollowRequestStatus } from './followRequestStatus'
 
 export const dynamic = 'force-dynamic'
@@ -100,6 +101,16 @@ const Page = async ({ searchParams }: Props) => {
         notification.type === 'follow_request'
           ? await resolveFollowRequestStatus(database, notification, actor.id)
           : undefined
+      // For follow rows, whether this viewer already follows them, so
+      // "Follow back" is offered only when it would do something.
+      const followBackStatus =
+        notification.type === 'follow'
+          ? await resolveFollowBackStatus(
+              database,
+              actor.id,
+              notification.sourceActorId
+            )
+          : undefined
       const failedBlueskyReply = await resolveFailedBlueskyReply(
         database,
         notification,
@@ -111,6 +122,7 @@ const Page = async ({ searchParams }: Props) => {
         account,
         status,
         followRequestStatus,
+        followBackStatus,
         failedBlueskyReply
       }
     })

@@ -14,6 +14,11 @@ import type { Status } from '@/lib/types/domain/status'
 export type FollowRequestInitialStatus =
   'pending' | 'accepted' | 'rejected' | 'resolved'
 
+// Whether the viewer already follows the account behind a follow
+// notification, read when the page loads, so "Follow back" is offered only to
+// someone the viewer does not follow (or has not asked to).
+export type FollowBackStatus = 'following' | 'requested' | 'not_following'
+
 export interface NotificationWithAccount extends GroupedNotification {
   account: Mastodon.Account
   status: Status | null

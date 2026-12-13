@@ -13,6 +13,10 @@ vi.mock('@/lib/client', () => ({
   getRemoteFollowUrl: vi.fn()
 }))
 
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/@maya@llun.test'
+}))
+
 const assign = vi.fn()
 
 beforeAll(() => {
@@ -323,5 +327,39 @@ describe('RemoteFollowDialog', () => {
     expect(await screen.findByLabelText('Your address')).toHaveValue(
       'visitor@remote.test'
     )
+  })
+
+  it('offers signing in, and creating an account, on this server', async () => {
+    render(
+      <RemoteFollowDialog
+        targetHandle="maya@llun.test"
+        localSignIn={{ serviceName: 'Llun', signUpOpen: true }}
+      />
+    )
+    openDialog()
+    expect(await screen.findByText(/On Llun\?/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40maya%40llun.test'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Create account' })
+    ).toHaveAttribute('href', '/auth/signup')
+  })
+
+  it('leaves Create account out when this server takes no sign-ups', async () => {
+    render(
+      <RemoteFollowDialog
+        targetHandle="maya@llun.test"
+        localSignIn={{ serviceName: 'Llun', signUpOpen: false }}
+      />
+    )
+    openDialog()
+    expect(
+      await screen.findByRole('link', { name: 'Sign in' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Create account' })
+    ).not.toBeInTheDocument()
   })
 })

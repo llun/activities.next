@@ -314,6 +314,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
       key={`${actorProfile.person.id}:${network}`}
       users={users}
       isLoggedIn={isLoggedIn}
+      currentActorId={currentActor?.id}
       blockedActorIds={blockedActorIds}
       emptyMessage={config.emptyMessage}
       emptyHint={config.emptyHint}

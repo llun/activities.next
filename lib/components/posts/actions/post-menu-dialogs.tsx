@@ -2,7 +2,7 @@
 
 import { Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { FC, useEffect, useState } from 'react'
+import { FC, RefObject, useEffect, useState } from 'react'
 
 import {
   type ReportCategory,
@@ -36,6 +36,18 @@ const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
   { value: 'other', label: "It's something else" }
 ]
 
+// A dialog opened by a plain button (no DialogTrigger) sends focus back to
+// that button when it closes, instead of to the page.
+const returnFocusTo = (ref?: RefObject<HTMLElement | null>) =>
+  ref
+    ? (event: Event) => {
+        const element = ref.current
+        if (!element?.isConnected) return
+        event.preventDefault()
+        element.focus()
+      }
+    : undefined
+
 const errorAlert = (error: string | null) =>
   error ? <Alert title={error} /> : null
 
@@ -45,6 +57,8 @@ interface MuteDialogProps {
   actorName: string
   targetActorId: string
   onMuted: (relationship: MastodonRelationship) => void
+  /** Where focus goes when it closes, for a dialog opened by a plain button. */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 export const MuteDialog: FC<MuteDialogProps> = ({
@@ -52,7 +66,8 @@ export const MuteDialog: FC<MuteDialogProps> = ({
   onOpenChange,
   actorName,
   targetActorId,
-  onMuted
+  onMuted,
+  returnFocusRef
 }) => {
   const router = useRouter()
   const [submitting, setSubmitting] = useState(false)
@@ -93,7 +108,7 @@ export const MuteDialog: FC<MuteDialogProps> = ({
         onOpenChange(next)
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={returnFocusTo(returnFocusRef)}>
         <DialogHeader>
           <DialogTitle>Mute {actorName}?</DialogTitle>
           <DialogDescription>
@@ -141,6 +156,8 @@ interface BlockDialogProps {
   actorName: string
   targetActorId: string
   onBlocked: (relationship: MastodonRelationship) => void
+  /** Where focus goes when it closes, for a dialog opened by a plain button. */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 export const BlockDialog: FC<BlockDialogProps> = ({
@@ -148,7 +165,8 @@ export const BlockDialog: FC<BlockDialogProps> = ({
   onOpenChange,
   actorName,
   targetActorId,
-  onBlocked
+  onBlocked,
+  returnFocusRef
 }) => {
   const router = useRouter()
   const [submitting, setSubmitting] = useState(false)
@@ -185,7 +203,7 @@ export const BlockDialog: FC<BlockDialogProps> = ({
         onOpenChange(next)
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={returnFocusTo(returnFocusRef)}>
         <DialogHeader>
           <DialogTitle>Block {actorName}?</DialogTitle>
           <DialogDescription>
@@ -222,15 +240,26 @@ interface ReportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   targetActorId: string
-  statusId: string
+  /** The post being reported; without it the report is about the account. */
+  statusId?: string
+  /** Names the account when no post is reported: "Report Maya". */
+  actorName?: string
+  /** Called once the report is sent. */
+  onReported?: () => void
+  /** Where focus goes when it closes, for a dialog opened by a plain button. */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 export const ReportDialog: FC<ReportDialogProps> = ({
   open,
   onOpenChange,
   targetActorId,
-  statusId
+  statusId,
+  actorName,
+  onReported,
+  returnFocusRef
 }) => {
+  const subject = statusId ? 'post' : 'account'
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [category, setCategory] = useState<ReportCategory>('spam')
@@ -259,6 +288,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         return
       }
       onOpenChange(false)
+      onReported?.()
     } catch {
       setError('Failed to submit report. Please try again.')
     } finally {
@@ -274,11 +304,13 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         onOpenChange(next)
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={returnFocusTo(returnFocusRef)}>
         <DialogHeader>
-          <DialogTitle>Report post</DialogTitle>
+          <DialogTitle>
+            {statusId ? 'Report post' : `Report ${actorName ?? 'account'}`}
+          </DialogTitle>
           <DialogDescription>
-            Let the moderators know what&apos;s wrong with this post. Your
+            Let the moderators know what&apos;s wrong with this {subject}. Your
             report is sent to the moderators of your server.
           </DialogDescription>
         </DialogHeader>
@@ -291,7 +323,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         >
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">
-              Why are you reporting this post?
+              Why are you reporting this {subject}?
             </legend>
             <RadioGroup
               value={category}

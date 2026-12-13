@@ -18,6 +18,8 @@ const BlueskyFollowList = dynamic(() =>
 export interface FollowListProps {
   users: ActorProfile[]
   isLoggedIn: boolean
+  /** The viewer: their own row offers no Follow. */
+  currentActorId?: string
   blockedActorIds?: string[]
   emptyMessage?: string
   /** Muted copy under the empty message, saying how the list fills up. */
@@ -36,6 +38,7 @@ export interface FollowListProps {
 export const FollowList: FC<FollowListProps> = ({
   users,
   isLoggedIn,
+  currentActorId,
   blockedActorIds = [],
   emptyMessage = 'No accounts yet',
   emptyHint,
@@ -51,6 +54,7 @@ export const FollowList: FC<FollowListProps> = ({
         <BlueskyFollowList
           users={users}
           isLoggedIn={isLoggedIn}
+          currentActorId={currentActorId}
           blockedActorIds={blockedActorIds}
           emptyMessage={emptyMessage}
           emptyHint={emptyHint}
@@ -63,6 +67,7 @@ export const FollowList: FC<FollowListProps> = ({
     <FollowListView
       users={users}
       isLoggedIn={isLoggedIn}
+      currentActorId={currentActorId}
       blockedActorIdSet={blockedActorIdSet}
       emptyMessage={emptyMessage}
       emptyHint={emptyHint}

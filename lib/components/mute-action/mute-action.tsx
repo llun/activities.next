@@ -2,33 +2,35 @@
 
 import { Loader2, VolumeX } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { FC, useId, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
-import { mute as muteAccount, unmute as unmuteAccount } from '@/lib/client'
+import { unmute as unmuteAccount } from '@/lib/client'
+import { MuteDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
-import { Checkbox } from '@/lib/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/lib/components/ui/dialog'
-import { Label } from '@/lib/components/ui/label'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
 interface MuteActionProps {
   targetActorId: string
   isLoggedIn: boolean
   initialRelationship: MastodonRelationship | null
+  /** Named in the dialog's title, as a post's menu names it. */
+  actorName?: string
+  /**
+   * Where a refusal goes. Without it the reason is an Alert under the button;
+   * a profile passes it to show one Alert under its whole action row.
+   */
+  onError?: (message: string | null) => void
 }
 
+// Mute on a profile. It asks with the same dialog a post's menu uses, so
+// muting reads the same wherever it starts.
 export const MuteAction: FC<MuteActionProps> = ({
   targetActorId,
   isLoggedIn,
-  initialRelationship
+  initialRelationship,
+  actorName = 'this account',
+  onError
 }) => {
   const router = useRouter()
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
@@ -36,35 +38,25 @@ export const MuteAction: FC<MuteActionProps> = ({
   )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isMuteDialogOpen, setIsMuteDialogOpen] = useState(false)
-  const [muteNotifications, setMuteNotifications] = useState(true)
-  const hideNotificationsId = useId()
-  const [error, setError] = useState('')
+  // Mute and Unmute swap buttons: focus moves to the new one, never to the
+  // page.
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const refocusRef = useRef(false)
+  useEffect(() => {
+    if (!refocusRef.current) return
+    refocusRef.current = false
+    buttonRef.current?.focus()
+  }, [relationship])
+  const [error, setErrorText] = useState('')
+  const setError = (message: string) => {
+    if (onError) onError(message || null)
+    else setErrorText(message)
+  }
 
   if (!isLoggedIn || relationship === null) return null
 
-  const onMute = async () => {
-    setError('')
-    setIsSubmitting(true)
-    try {
-      const next = await muteAccount({
-        targetActorId,
-        notifications: muteNotifications
-      })
-      if (!next || !next.muting) {
-        setError('Failed to mute account. Please try again.')
-        return
-      }
-      setRelationship(next)
-      setIsMuteDialogOpen(false)
-      router.refresh()
-    } catch (_err) {
-      setError('Failed to mute account. Please try again.')
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   const onUnmute = async () => {
+    if (isSubmitting) return
     setError('')
     setIsSubmitting(true)
     try {
@@ -73,6 +65,7 @@ export const MuteAction: FC<MuteActionProps> = ({
         setError('Failed to unmute account. Please try again.')
         return
       }
+      refocusRef.current = true
       setRelationship(next)
       router.refresh()
     } catch (_err) {
@@ -88,8 +81,10 @@ export const MuteAction: FC<MuteActionProps> = ({
         <Button
           type="button"
           variant="outline"
+          ref={buttonRef}
           onClick={onUnmute}
-          disabled={isSubmitting}
+          aria-disabled={isSubmitting || undefined}
+          aria-busy={isSubmitting || undefined}
         >
           {isSubmitting ? <Loader2 className="animate-spin" /> : <VolumeX />}
           Unmute
@@ -104,60 +99,23 @@ export const MuteAction: FC<MuteActionProps> = ({
       <Button
         type="button"
         variant="outline"
-        onClick={() => {
-          setError('')
-          setMuteNotifications(true)
-          setIsMuteDialogOpen(true)
-        }}
-        disabled={isSubmitting}
+        ref={buttonRef}
+        onClick={() => setIsMuteDialogOpen(true)}
       >
-        {isSubmitting ? <Loader2 className="animate-spin" /> : <VolumeX />}
+        <VolumeX />
         Mute
       </Button>
-      <Dialog
+      <MuteDialog
         open={isMuteDialogOpen}
-        onOpenChange={(open) => {
-          if (isSubmitting) return
-          setError('')
-          setIsMuteDialogOpen(open)
-          if (open) setMuteNotifications(true)
+        onOpenChange={setIsMuteDialogOpen}
+        actorName={actorName}
+        targetActorId={targetActorId}
+        onMuted={(next) => {
+          refocusRef.current = true
+          setRelationship(next)
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Mute account</DialogTitle>
-            <DialogDescription>
-              Posts from this actor will be hidden from your timelines. They can
-              still see and reply to your posts.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id={hideNotificationsId}
-              checked={muteNotifications}
-              onChange={(event) => setMuteNotifications(event.target.checked)}
-            />
-            <Label htmlFor={hideNotificationsId} className="font-normal">
-              Also hide notifications from this actor
-            </Label>
-          </div>
-          {error ? <Alert title={error} /> : null}
-          <DialogFooter separated>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsMuteDialogOpen(false)}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-            <Button type="button" onClick={onMute} disabled={isSubmitting}>
-              {isSubmitting ? <Loader2 className="animate-spin" /> : null}
-              Mute
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        returnFocusRef={buttonRef}
+      />
     </>
   )
 }

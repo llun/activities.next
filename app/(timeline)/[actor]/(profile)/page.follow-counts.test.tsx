@@ -24,6 +24,10 @@ vi.mock('@/lib/config', () => ({
   getBaseURL: () => 'https://llun.social'
 }))
 
+vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({
+  getLocalSignIn: async () => ({ serviceName: 'Llun', signUpOpen: true })
+}))
+
 vi.mock('@/lib/database', () => ({
   getDatabase: () => mockDatabase
 }))

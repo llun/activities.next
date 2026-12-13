@@ -63,10 +63,8 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     })
     renderList()
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
-    expect(
-      await screen.findByText('@noor.bsky.social@bsky.app')
-    ).toBeInTheDocument()
-    expect(screen.getByText('@sam.bsky.social@bsky.app')).toBeInTheDocument()
+    expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
+    expect(screen.getByText('@sam.bsky.social')).toBeInTheDocument()
     expect(getBlueskyFollowListPage).toHaveBeenCalledWith({
       accountId: BLUESKY_ID,
       direction: 'followers',
@@ -103,9 +101,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     expect(screen.getByText('Nothing to show on this page')).toBeInTheDocument()
     expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
-    expect(
-      await screen.findByText('@noor.bsky.social@bsky.app')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
     expect(
       screen.queryByText('Nothing to show on this page')
     ).not.toBeInTheDocument()
@@ -144,9 +140,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
       await screen.findByText("Bluesky isn't answering right now")
     ).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
-    expect(
-      await screen.findByText('@noor.bsky.social@bsky.app')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
     expect(
       screen.queryByText("Bluesky isn't answering right now")
     ).not.toBeInTheDocument()

@@ -17,6 +17,7 @@ export const BlueskyFollowList: FC<
 > = ({
   users: initialUsers,
   isLoggedIn,
+  currentActorId,
   blockedActorIds = [],
   emptyMessage = 'No accounts yet',
   emptyHint,
@@ -69,6 +70,7 @@ export const BlueskyFollowList: FC<
     <FollowListView
       users={users}
       isLoggedIn={isLoggedIn}
+      currentActorId={currentActorId}
       blockedActorIdSet={blockedActorIdSet}
       emptyMessage={nextMaxId ? 'Nothing to show on this page' : emptyMessage}
       emptyHint={nextMaxId ? 'Load more to see the next page.' : emptyHint}

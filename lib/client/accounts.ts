@@ -395,6 +395,49 @@ export const getRelationship = async ({
   return relationships[0] ?? null
 }
 
+const RELATIONSHIPS_PER_REQUEST = 40
+
+/**
+ * The viewer's relationship with each account, keyed by the id asked for, in
+ * one request per 40 ids (Mastodon's cap). An id missing from the answer
+ * (the server could not resolve it, or failed on it) and every id of a
+ * failed request is left out, so a caller never takes "unknown" for "not
+ * following".
+ * @see https://docs.joinmastodon.org/methods/accounts/#relationships
+ */
+export const getRelationships = async ({
+  targetActorIds
+}: {
+  targetActorIds: string[]
+}): Promise<Map<string, MastodonRelationship>> => {
+  const result = new Map<string, MastodonRelationship>()
+  const ids = Array.from(new Set(targetActorIds))
+  for (let start = 0; start < ids.length; start += RELATIONSHIPS_PER_REQUEST) {
+    const chunk = ids.slice(start, start + RELATIONSHIPS_PER_REQUEST)
+    const query = chunk.map((id) => `id[]=${encodeURIComponent(id)}`).join('&')
+    const response = await fetch(`/api/v1/accounts/relationships?${query}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    }).catch(() => null)
+    if (response?.status !== 200) continue
+    const relationships = (await response.json().catch(() => null)) as
+      MastodonRelationship[] | null
+    if (!Array.isArray(relationships)) continue
+    // The answer keeps the request's order and drops only ids it could not
+    // answer for: whole, it lines up by position; short, by id.
+    if (relationships.length === chunk.length) {
+      chunk.forEach((id, index) => result.set(id, relationships[index]))
+      continue
+    }
+    const byId = new Map(relationships.map((item) => [item.id, item]))
+    chunk.forEach((id) => {
+      const relationship = byId.get(id)
+      if (relationship) result.set(id, relationship)
+    })
+  }
+  return result
+}
+
 export const block = async ({
   targetActorId
 }: FollowParams): Promise<MastodonRelationship | null> => {

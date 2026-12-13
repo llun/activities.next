@@ -4,6 +4,7 @@ import { Heart } from 'lucide-react'
 import Link from 'next/link'
 import { FC, useEffect, useMemo, useState } from 'react'
 
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
@@ -201,9 +202,10 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
                           emojis={account.emojis}
                         />
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        @{account.acct}
-                      </p>
+                      <AccountHandle
+                        handle={account.acct}
+                        className="text-xs"
+                      />
                     </div>
                   </Link>
                 ))}

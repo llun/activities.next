@@ -13,7 +13,7 @@ import {
 } from '@testing-library/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
-import { type SearchResult, search } from '@/lib/client'
+import { type SearchResult, getRelationships, search } from '@/lib/client'
 import { createDeferred } from '@/lib/testing/deferred'
 import { type StatusNote, StatusType } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
@@ -28,7 +28,18 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   search: vi.fn(),
-  getTrendingTags: vi.fn().mockResolvedValue([])
+  getTrendingTags: vi.fn().mockResolvedValue([]),
+  follow: vi.fn().mockResolvedValue(true),
+  getFollowStatus: vi.fn().mockResolvedValue('following'),
+  getRelationships: vi.fn(
+    async ({ targetActorIds }: { targetActorIds: string[] }) =>
+      new Map(
+        targetActorIds.map((id) => [
+          id,
+          { id, following: id.endsWith('/bob'), requested: false }
+        ])
+      )
+  )
 }))
 
 const mockSearch = search as jest.Mock
@@ -235,6 +246,150 @@ describe('SearchPageClient', () => {
         resolve: true
       })
     )
+  })
+
+  it('offers Follow on profile rows, in the state the viewer is in, but not on their own', async () => {
+    mockSearch.mockResolvedValueOnce({
+      accounts: [
+        account(
+          'https://remote.example/users/alice',
+          'Alice Runner',
+          'alice@remote.example'
+        ),
+        account(
+          'https://remote.example/users/bob',
+          'Bob',
+          'bob@remote.example'
+        ),
+        // The viewer's own account, as seen through a second domain this
+        // server answers on: matched by actor id (the row's `url`), not by
+        // handle; its `id` is the encoded client id, as the API sends it.
+        {
+          ...account('apurl_c2VhcmNoZXI', 'Me', 'searcher@second.example'),
+          url: 'https://local.example/users/searcher'
+        },
+        account(
+          'https://bsky.app/profile/did:plc:lena',
+          'Lena',
+          'lena.bsky.social@bsky.app'
+        )
+      ],
+      statuses: [],
+      hashtags: []
+    })
+
+    renderSearchPage('q=run')
+
+    const rows = await screen.findAllByRole('listitem')
+    const alice = rows.find((row) => row.textContent?.includes('Alice Runner'))
+    const bob = rows.find((row) => row.textContent?.includes('Bob'))
+    const me = rows.find((row) => row.textContent?.includes('Me'))
+    expect(
+      await within(alice!).findByRole('button', { name: 'Follow' })
+    ).toBeInTheDocument()
+    expect(
+      within(bob!).getByRole('button', { name: 'Following' })
+    ).toBeInTheDocument()
+    expect(within(me!).queryByRole('button')).not.toBeInTheDocument()
+    // The Follow button is not inside the row's link.
+    expect(
+      within(alice!).getByRole('button', { name: 'Follow' }).closest('a')
+    ).toBeNull()
+    // A Bluesky handle is short, with the Bluesky mark.
+    expect(screen.getByText('@lena.bsky.social')).toBeInTheDocument()
+  })
+
+  it('offers no Follow on a row the viewer blocks or that blocks the viewer, nor one whose relationship is unknown', async () => {
+    vi.mocked(getRelationships).mockResolvedValueOnce(
+      new Map([
+        [
+          'https://remote.example/users/spam',
+          { id: 'spam', following: false, blocking: true } as never
+        ],
+        [
+          'https://remote.example/users/troll',
+          { id: 'troll', following: false, blocked_by: true } as never
+        ]
+      ])
+    )
+    mockSearch.mockResolvedValueOnce({
+      accounts: [
+        account(
+          'https://remote.example/users/spam',
+          'Spam',
+          'spam@remote.example'
+        ),
+        account(
+          'https://remote.example/users/troll',
+          'Troll',
+          'troll@remote.example'
+        ),
+        account(
+          'https://remote.example/users/gone',
+          'Gone',
+          'gone@remote.example'
+        )
+      ],
+      statuses: [],
+      hashtags: []
+    })
+
+    renderSearchPage('q=s')
+
+    await screen.findByText('Spam')
+    await waitFor(() => expect(getRelationships).toHaveBeenCalled())
+    // Let the relationships land before asserting nothing rendered.
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull()
+  })
+
+  it('keeps a follow from a row when a new search lists the profile again', async () => {
+    let params = new URLSearchParams('q=alice&type=accounts')
+    ;(useRouter as jest.Mock).mockReturnValue({ replace, push })
+    ;(useSearchParams as jest.Mock).mockImplementation(() => params)
+    const alice = account(
+      'https://remote.example/users/alice',
+      'Alice Runner',
+      'alice@remote.example'
+    )
+    mockSearch.mockResolvedValue({
+      accounts: [alice],
+      statuses: [],
+      hashtags: []
+    })
+
+    const { rerender } = render(
+      <SearchPageClient
+        host="local.example"
+        currentActor={currentActor}
+        currentTime={1_779_664_800_000}
+      />
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).toBeInTheDocument()
+
+    params = new URLSearchParams('q=alice runner&type=accounts')
+    rerender(
+      <SearchPageClient
+        host="local.example"
+        currentActor={currentActor}
+        currentTime={1_779_664_800_000}
+      />
+    )
+    await waitFor(() =>
+      expect(mockSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: 'alice runner' })
+      )
+    )
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Follow' })
+    ).not.toBeInTheDocument()
+    mockSearch.mockReset()
   })
 
   it('renders hashtags without history counts', async () => {

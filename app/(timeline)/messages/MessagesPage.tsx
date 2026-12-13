@@ -30,6 +30,7 @@ import {
   searchAccounts
 } from '@/lib/client'
 import type { DirectConversationView } from '@/lib/client'
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -1106,9 +1107,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                               <span className="block truncate text-sm font-medium">
                                 {accountLabel(account)}
                               </span>
-                              <span className="block truncate text-xs text-muted-foreground">
-                                {accountHandle(account)}
-                              </span>
+                              <AccountHandle
+                                handle={account.acct}
+                                className="text-xs"
+                              />
                             </span>
                           </button>
                         </FramedListItem>

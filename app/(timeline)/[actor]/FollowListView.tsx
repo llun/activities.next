@@ -2,6 +2,7 @@ import { Users } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import {
   ActorDisplayName,
   CustomEmojiText
@@ -16,6 +17,8 @@ import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 interface Props {
   users: ActorProfile[]
   isLoggedIn: boolean
+  /** The viewer: their own row offers no Follow. */
+  currentActorId?: string
   blockedActorIdSet: ReadonlySet<string>
   emptyMessage: string
   emptyHint?: string
@@ -26,6 +29,7 @@ interface Props {
 export const FollowListView: FC<Props> = ({
   users,
   isLoggedIn,
+  currentActorId,
   blockedActorIdSet,
   emptyMessage,
   emptyHint
@@ -67,9 +71,10 @@ export const FollowListView: FC<Props> = ({
               >
                 <ActorDisplayName name={displayName} tags={user.tags} />
               </Link>
-              <div className="truncate text-sm text-muted-foreground">
-                @{user.username}@{user.domain}
-              </div>
+              <AccountHandle
+                handle={`${user.username}@${user.domain}`}
+                className="text-sm"
+              />
               {summary ? (
                 <div className="mt-1 line-clamp-1 text-sm text-muted-foreground">
                   <CustomEmojiText text={summary} tags={user.tags} />
@@ -77,7 +82,7 @@ export const FollowListView: FC<Props> = ({
               ) : null}
             </div>
 
-            {!blockedActorIdSet.has(user.id) ? (
+            {!blockedActorIdSet.has(user.id) && user.id !== currentActorId ? (
               <FollowAction targetActorId={user.id} isLoggedIn={isLoggedIn} />
             ) : null}
           </FramedListItem>

@@ -33,6 +33,29 @@ const actorProfile = (id: string, username: string): ActorProfile => ({
 })
 
 describe('FollowList', () => {
+  it("offers no Follow on the viewer's own row", () => {
+    render(
+      <FollowList
+        users={[
+          actorProfile('https://example.test/users/me', 'me'),
+          actorProfile('https://example.test/users/other', 'other')
+        ]}
+        isLoggedIn
+        currentActorId="https://example.test/users/me"
+      />
+    )
+    expect(
+      screen.queryByRole('button', {
+        name: 'Follow https://example.test/users/me'
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Follow https://example.test/users/other'
+      })
+    ).toBeInTheDocument()
+  })
+
   it('hides follow actions for blocked relationships', () => {
     render(
       <FollowList

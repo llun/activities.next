@@ -106,7 +106,9 @@ describe('FollowAction', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: 'Unfollow' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Following' })
+    ).toBeInTheDocument()
     expect(getFollowStatusMock).not.toHaveBeenCalled()
   })
 
@@ -126,7 +128,7 @@ describe('FollowAction', () => {
       })
     })
     expect(
-      await screen.findByRole('button', { name: 'Unfollow' })
+      await screen.findByRole('button', { name: 'Following' })
     ).toBeInTheDocument()
   })
 
@@ -180,7 +182,7 @@ describe('FollowAction', () => {
     getFollowStatusMock.mockResolvedValue('following')
     fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
     expect(
-      await screen.findByRole('button', { name: 'Unfollow' })
+      await screen.findByRole('button', { name: 'Following' })
     ).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -196,7 +198,7 @@ describe('FollowAction', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unfollow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Following' }))
 
     await waitFor(() => {
       expect(unfollowMock).toHaveBeenCalledWith({
@@ -206,6 +208,201 @@ describe('FollowAction', () => {
     expect(
       await screen.findByRole('button', { name: 'Follow' })
     ).toBeInTheDocument()
+  })
+
+  it('shows Unfollow in red while pointed at or focused', () => {
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship({ following: true })}
+      />
+    )
+    const button = screen.getByRole('button', { name: 'Following' })
+    expect(button).toHaveClass('border-input')
+    expect(button).not.toHaveAttribute('data-revealed')
+
+    fireEvent.mouseEnter(button)
+    expect(button).toHaveAccessibleName('Unfollow')
+    expect(button).toHaveAttribute('data-revealed')
+    expect(button.className).toContain('data-[revealed]:text-destructive-text')
+    fireEvent.mouseLeave(button)
+    expect(button).toHaveAccessibleName('Following')
+
+    fireEvent.focus(button)
+    expect(button).toHaveAccessibleName('Unfollow')
+    fireEvent.blur(button)
+    expect(button).toHaveAccessibleName('Following')
+    expect(unfollowMock).not.toHaveBeenCalled()
+  })
+
+  it('on touch, the first tap shows Unfollow and the second unfollows', async () => {
+    unfollowMock.mockResolvedValue(true)
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship({ following: true })}
+      />
+    )
+    const button = screen.getByRole('button', { name: 'Following' })
+
+    fireEvent.pointerDown(button, { pointerType: 'touch' })
+    fireEvent.mouseEnter(button)
+    fireEvent.focus(button)
+    fireEvent.click(button)
+    expect(unfollowMock).not.toHaveBeenCalled()
+    expect(button).toHaveAccessibleName('Unfollow')
+
+    fireEvent.pointerDown(button, { pointerType: 'touch' })
+    fireEvent.click(button)
+    await waitFor(() => expect(unfollowMock).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByRole('button', { name: 'Follow' })
+    ).toBeInTheDocument()
+  })
+
+  it('is aria-disabled and busy while the request runs, keeps focus, and cannot be sent twice', async () => {
+    let resolve: (value: boolean) => void = () => {}
+    followMock.mockImplementation(
+      () => new Promise<boolean>((done) => (resolve = done))
+    )
+    getFollowStatusMock.mockResolvedValue('following')
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+      />
+    )
+    const button = screen.getByRole('button', { name: 'Follow' })
+    button.focus()
+    fireEvent.click(button)
+    // Not `disabled`: that would drop keyboard focus to the page.
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(button)
+    expect(followMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => resolve(true))
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('offline, hands the message to onError instead of a line inside the row, and clears it back online', () => {
+    connection.state = 'offline'
+    const onError = vi.fn()
+    const { rerender } = render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onError={onError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.stringContaining("You're offline")
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(followMock).not.toHaveBeenCalled()
+
+    connection.state = 'online'
+    rerender(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onError={onError}
+      />
+    )
+    expect(onError).toHaveBeenLastCalledWith(null)
+  })
+
+  it('shows Requested, not Follow, when the follow went through but the status read fails', async () => {
+    followMock.mockResolvedValue(true)
+    getFollowStatusMock.mockResolvedValue('not_following')
+    const onChange = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Requested|Cancel request/ })
+    ).toBeInTheDocument()
+    expect(onChange).toHaveBeenLastCalledWith('requested')
+  })
+
+  it('shows Requested and no error when the follow went through but the status read throws', async () => {
+    followMock.mockResolvedValue(true)
+    getFollowStatusMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const onChange = vi.fn()
+    const onError = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+        onError={onError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Requested|Cancel request/ })
+    ).toBeInTheDocument()
+    expect(onChange).toHaveBeenLastCalledWith('requested')
+    expect(onError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Failed to fetch')
+    )
+  })
+
+  it('reports the new state through onChange after a follow and an unfollow', async () => {
+    followMock.mockResolvedValue(true)
+    unfollowMock.mockResolvedValue(true)
+    getFollowStatusMock.mockResolvedValue('following')
+    const onChange = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('following'))
+    fireEvent.click(screen.getByRole('button', { name: /Following|Unfollow/ }))
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith('not_following')
+    )
+  })
+
+  it('hands a refusal to onError instead of showing its own line', async () => {
+    followMock.mockRejectedValue(new Error('Not allowed.'))
+    const onError = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onError={onError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    await waitFor(() =>
+      expect(onError).toHaveBeenLastCalledWith('Not allowed.')
+    )
+    expect(onError).toHaveBeenCalledWith(null)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('cancels pending follow request when clicking Requested', async () => {

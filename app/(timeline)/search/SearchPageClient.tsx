@@ -15,12 +15,16 @@ import {
 } from 'react'
 
 import {
+  type FollowStatusType,
   SearchResult,
   SearchSort,
   SearchType,
+  getRelationships,
   search as searchClient
 } from '@/lib/client'
+import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
@@ -40,8 +44,10 @@ import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
+import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
+import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 type SearchTab = 'all' | SearchType
@@ -275,10 +281,20 @@ const ROW_LINK_CLASS =
 
 const AccountRow = ({
   account,
-  host
+  host,
+  relationship,
+  onFollowChange
 }: {
   account: MastodonAccount
   host: string
+  /**
+   * The viewer's relationship, once loaded: undefined while it loads or when
+   * it could not be read (no button), 'self' for the viewer's own row (never
+   * a button).
+   */
+  relationship?: MastodonRelationship | 'self'
+  /** A follow or unfollow here, so the row shows it again after a remount. */
+  onFollowChange?: (accountId: string, status: FollowStatusType) => void
 }) => {
   const handle = getAccountHandle(account, host)
   const label = getAccountLabel(account)
@@ -287,12 +303,14 @@ const AccountRow = ({
     [account.note]
   )
 
+  // The row's link and its Follow are siblings: a button is never inside a
+  // link.
   return (
-    <FramedListItem className="p-0">
+    <FramedListItem className="flex items-center gap-2 p-0 pr-4">
       <Link
         href={`/${handle}`}
         prefetch={false}
-        className={cn(ROW_LINK_CLASS, 'items-start')}
+        className={cn(ROW_LINK_CLASS, 'min-w-0 flex-1 items-start')}
       >
         <Avatar className="size-11 shrink-0">
           {account.avatar && <AvatarImage src={account.avatar} />}
@@ -303,7 +321,7 @@ const AccountRow = ({
             <p className="truncate text-sm font-medium">
               <CustomEmojiText text={label} emojis={account.emojis} />
             </p>
-            <p className="truncate text-xs text-muted-foreground">{handle}</p>
+            <AccountHandle handle={handle} className="text-xs" />
           </div>
           {note && (
             <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
@@ -312,6 +330,17 @@ const AccountRow = ({
           )}
         </div>
       </Link>
+      {relationship !== undefined &&
+      relationship !== 'self' &&
+      !isBlockedRelationship(relationship) ? (
+        <FollowAction
+          targetActorId={account.id}
+          isLoggedIn
+          initialRelationship={relationship}
+          size="sm"
+          onChange={(status) => onFollowChange?.(account.id, status)}
+        />
+      ) : null}
     </FramedListItem>
   )
 }
@@ -393,6 +422,28 @@ export const SearchPageClient = ({
   const canRank = hasSearchWords(submittedQuery)
   const sort: SearchSort = canRank ? (sortParam ?? 'relevance') : 'latest'
   const [results, setResults] = useState<SearchResult>(emptySearchResult)
+  // The viewer's relationship with each listed profile, read in one request
+  // per batch of new rows, so each row's Follow starts in the right state.
+  const [relationships, setRelationships] = useState<
+    Map<string, MastodonRelationship>
+  >(() => new Map())
+  // Ids asked for once already: a failed request is not repeated in a loop,
+  // and its rows simply show no Follow.
+  const requestedRelationshipsRef = useRef(new Set<string>())
+  useEffect(() => {
+    const requested = requestedRelationshipsRef.current
+    const missing = results.accounts
+      .map((account) => account.id)
+      .filter((id) => !requested.has(id))
+    if (missing.length === 0) return
+    missing.forEach((id) => requested.add(id))
+    getRelationships({ targetActorIds: missing })
+      .then((loaded) => {
+        if (loaded.size === 0) return
+        setRelationships((previous) => new Map([...previous, ...loaded]))
+      })
+      .catch(() => {})
+  }, [results.accounts])
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState(false)
@@ -575,10 +626,40 @@ export const SearchPageClient = ({
     }
   }
 
+  // A follow or unfollow from a row, kept so a new query or tab that lists
+  // the profile again starts from it rather than the state read before.
+  const onFollowChange = useCallback(
+    (accountId: string, status: FollowStatusType) =>
+      setRelationships((previous) => {
+        const known = previous.get(accountId)
+        if (!known) return previous
+        const next = new Map(previous)
+        next.set(accountId, {
+          ...known,
+          following: status === 'following',
+          requested: status === 'requested'
+        })
+        return next
+      }),
+    []
+  )
+  // The viewer's own row: by actor id (an account's `url` is its stored actor
+  // id; its `id` is the encoded client id), never by handle, since this
+  // server answers on more than one domain.
+  const isOwnAccount = (account: MastodonAccount) =>
+    account.url === currentActor.id
   const renderAccounts = (accounts: MastodonAccount[]) => (
     <FramedList aria-label="Profiles">
       {accounts.map((account) => (
-        <AccountRow key={account.id} account={account} host={host} />
+        <AccountRow
+          key={account.id}
+          account={account}
+          host={host}
+          relationship={
+            isOwnAccount(account) ? 'self' : relationships.get(account.id)
+          }
+          onFollowChange={onFollowChange}
+        />
       ))}
     </FramedList>
   )
