@@ -1293,7 +1293,7 @@ export const getStatusIfReadable = async (
   )
   if (response.status === 404) return null
   if (response.status !== 200) {
-    await throwApiError(response, 'Failed to load status')
+    await throwApiError(response, 'Failed to load post')
   }
   return (await response.json()) as MastodonStatus
 }
@@ -1318,7 +1318,7 @@ export const getStatusForWeb = async (
   )
   if (response.status === 404) return null
   if (response.status !== 200) {
-    await throwApiError(response, 'Failed to load status')
+    await throwApiError(response, 'Failed to load post')
   }
   const data = (await response.json()) as { status?: Status }
   return data.status ?? null
