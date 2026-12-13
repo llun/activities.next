@@ -355,6 +355,13 @@ describe('storedHtmlToMarkdown', () => {
     expect(storedHtmlToMarkdown(renderMarkdown(result))).toBe(result)
   })
 
+  it('writes every backslash in a link label as an entity', () => {
+    const html = '<p><a href="https://example.com/x">C:\\dir a\\*b</a></p>'
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe('[C:&#92;dir a&#92;*b](https://example.com/x)')
+    expect(storedHtmlToMarkdown(renderMarkdown(result))).toBe(result)
+  })
+
   it.each([
     {
       construct: 'bold before a letter after punctuation',

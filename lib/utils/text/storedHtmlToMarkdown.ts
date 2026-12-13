@@ -129,13 +129,13 @@ const linkDestination = (href: string): string =>
 // A link's label as its visible text. The renderer (`SHARED_RENDERER.link` in
 // `convertMarkdownText.ts`) writes a label's source into the HTML as is, only
 // unescaping `\[` and `\]`, so a Markdown escape or marker there would show.
-// Brackets are escaped; a backslash that would escape one (or the closing
-// bracket) and the `<`/`&` HTML would read as a tag or entity are written as
-// entities, which the renderer passes through as the same visible text.
+// Brackets are escaped; every backslash (so none can escape a bracket) and the
+// `<`/`&` HTML would read as a tag or entity are written as entities, which
+// the renderer passes through as the same visible text.
 const escapeLinkLabel = (label: string): string =>
   label
     .replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;')
-    .replace(/\\(?=[[\]]|$)/g, '&#92;')
+    .replace(/\\/g, '&#92;')
     .replace(/[[\]]/g, '\\$&')
     .replace(/<(?=[A-Za-z/!?])/g, '&lt;')
 
