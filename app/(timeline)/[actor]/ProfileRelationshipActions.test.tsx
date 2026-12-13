@@ -89,7 +89,7 @@ const relationship = (
 })
 
 describe('ProfileRelationshipActions', () => {
-  it('offers the remote follow dialog to a logged out visitor', () => {
+  it('offers the remote follow dialog to a logged out visitor', async () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://llun.test/users/local"
@@ -99,7 +99,7 @@ describe('ProfileRelationshipActions', () => {
       />
     )
 
-    expect(screen.getByTestId('remote-follow-dialog')).toHaveTextContent(
+    expect(await screen.findByTestId('remote-follow-dialog')).toHaveTextContent(
       'local@llun.test'
     )
     expect(screen.queryByTestId('follow-action')).not.toBeInTheDocument()

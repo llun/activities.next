@@ -1,21 +1,27 @@
 'use client'
 
 import { Lock } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { FC, ReactNode, useState } from 'react'
 
 import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { MuteAction } from '@/lib/components/mute-action/mute-action'
-import {
-  type LocalSignIn,
-  RemoteFollowDialog
-} from '@/lib/components/remote-follow/remote-follow-dialog'
+import type { LocalSignIn } from '@/lib/components/remote-follow/remote-follow-dialog'
 import { ReportAction } from '@/lib/components/report-action/report-action'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+
+// Only a signed-out visitor sees it, so it stays out of the profile's
+// first-load bundle (still server-rendered for that visitor).
+const RemoteFollowDialog = dynamic(() =>
+  import('@/lib/components/remote-follow/remote-follow-dialog').then(
+    (module) => module.RemoteFollowDialog
+  )
+)
 
 interface ProfileRelationshipActionsProps {
   className?: string
