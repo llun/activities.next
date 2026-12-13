@@ -16,7 +16,7 @@ The features Activity.next ships today. Most lines link to the documentation tha
 - ✅ **Combined self-replies on the post page** — Opening any post of a run shows the author's self-replies around it as one run, with the opened part marked; same-author runs among its ancestors are grouped the same way ([Architecture](architecture.md#client-component-patterns))
 - ✅ **Federated Audio and Event objects** — Funkwhale tracks and Mobilizon/Gancio events from other servers are stored as posts ([Mastodon API](mastodon-api-compatibility.md#activitypub--json-ld))
 - ✅ **Image and video attachments** — Upload and display images and video in posts, with automatic preview frames and blurhash ([Architecture](architecture.md#media--file-storage))
-- ✅ **Boost / Repost** — Share other users' posts, with undo ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
+- ✅ **Repost** — Share other users' posts, with undo ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
 - ✅ **Like / Favorite** — React to posts, with undo ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
 - ✅ **Polls** — Create, edit, vote on, and view single- and multiple-choice polls; federate creation, edits and expiration as ActivityPub Questions, with optional hidden tallies until expiration (automatic expiration delivery requires a delayed-job queue; NoQueue drops delayed messages) ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
 - ✅ **Quote posts (Mastodon 4.5)** — Quote another post with the FEP-044f consent handshake and a per-post quote-approval policy ([Mastodon API](mastodon-api-compatibility.md#extensions))

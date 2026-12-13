@@ -99,7 +99,7 @@ describe('POST /api/v1/actors/default', () => {
 
     expect(response.status).toBe(404)
     await expect(response.json()).resolves.toEqual({
-      error: 'Actor not found or not owned by account'
+      error: 'Profile not found or not owned by account'
     })
     await expect(defaultActorId()).resolves.toBe(ACTOR1_ID)
   })

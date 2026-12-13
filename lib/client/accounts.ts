@@ -207,7 +207,7 @@ export const getActorDomains = async ({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to fetch actor domains')
+    await throwApiError(response, 'Failed to fetch profile domains')
   }
 
   const data = await response.json()
@@ -247,7 +247,7 @@ export const createActor = async ({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to create actor')
+    await throwApiError(response, 'Failed to create profile')
   }
 
   return (await response.json()) as CreateActorResult
@@ -277,7 +277,7 @@ export const cancelActorDeletion = async ({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to cancel actor deletion')
+    await throwApiError(response, 'Failed to cancel profile deletion')
   }
 
   return (await response.json()) as CancelActorDeletionResult
@@ -309,7 +309,7 @@ export const setDefaultActor = async ({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to update default actor')
+    await throwApiError(response, 'Failed to update default profile')
   }
 
   return (await response.json()) as SetDefaultActorResult
@@ -343,7 +343,7 @@ export const deleteActor = async ({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to delete actor')
+    await throwApiError(response, 'Failed to delete profile')
   }
 
   return (await response.json()) as DeleteActorResult
@@ -647,7 +647,7 @@ export const getActorStatuses = async ({
     }
   })
   if (response.status !== 200) {
-    throw new Error(`Failed to load actor statuses: ${response.status}`)
+    throw new Error(`Failed to load profile posts: ${response.status}`)
   }
 
   return (await response.json()) as GetActorStatusesResult
@@ -696,7 +696,7 @@ export const getAccountStatusesPage = async ({
     }
   })
   if (response.status !== 200) {
-    throw new Error(`Failed to load account statuses: ${response.status}`)
+    throw new Error(`Failed to load account posts: ${response.status}`)
   }
 
   const data = await response.json()

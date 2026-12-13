@@ -869,7 +869,7 @@ export const getTranslationCapability = (): Promise<TranslationCapability> => {
     translationCapabilityPromise = fetch('/api/v2/instance')
       .then((response) => {
         if (!response.ok) {
-          throw new Error('Failed to fetch instance capability')
+          throw new Error('Failed to fetch server capability')
         }
         return response.json()
       })
@@ -1540,7 +1540,7 @@ export async function reconcileCachedStatuses({
   })
 
   if (!response.ok) {
-    await throwApiError(response, 'Failed to reconcile statuses')
+    await throwApiError(response, 'Failed to reconcile posts')
   }
 
   const data = (await response.json()) as Partial<ReconcileStatusesResult>

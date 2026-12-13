@@ -71,7 +71,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ALLOWED_METHODS,
-        data: { error: 'Actor not found or not owned by account' },
+        data: { error: 'Profile not found or not owned by account' },
         responseStatusCode: HTTP_STATUS.NOT_FOUND
       })
     }
@@ -99,7 +99,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ALLOWED_METHODS,
-        data: { error: 'Actor is not scheduled for deletion' },
+        data: { error: 'Profile is not scheduled for deletion' },
         responseStatusCode: HTTP_STATUS.BAD_REQUEST
       })
     }

@@ -92,7 +92,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ['POST'],
-        data: { error: 'Actor not found or not owned by account' },
+        data: { error: 'Profile not found or not owned by account' },
         responseStatusCode: HTTP_STATUS.NOT_FOUND
       })
     }
@@ -107,7 +107,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ['POST'],
-        data: { error: 'Cannot delete the default actor' },
+        data: { error: 'Cannot delete the default profile' },
         responseStatusCode: HTTP_STATUS.BAD_REQUEST
       })
     }
@@ -132,7 +132,7 @@ export const POST = traceApiRoute(
         req,
         allowedMethods: ['POST'],
         data: {
-          error: 'Actor is already scheduled for deletion or being deleted'
+          error: 'Profile is already scheduled for deletion or being deleted'
         },
         responseStatusCode: HTTP_STATUS.BAD_REQUEST
       })
@@ -151,7 +151,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ['POST'],
-        data: { error: 'Cannot delete the last actor on the account' },
+        data: { error: 'Cannot delete the last profile on the account' },
         responseStatusCode: HTTP_STATUS.BAD_REQUEST
       })
     }

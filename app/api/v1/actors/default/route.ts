@@ -38,7 +38,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: ['POST'],
-        data: { error: 'Actor not found or not owned by account' },
+        data: { error: 'Profile not found or not owned by account' },
         responseStatusCode: HTTP_STATUS.NOT_FOUND
       })
     }

@@ -52,7 +52,7 @@ export const getTrendingStatuses = async (
     }
   })
   if (!response.ok) {
-    throw new Error(`Failed to load trending statuses: ${response.status}`)
+    throw new Error(`Failed to load trending posts: ${response.status}`)
   }
   const data = await response.json()
   return Array.isArray(data) ? (data as Status[]) : []

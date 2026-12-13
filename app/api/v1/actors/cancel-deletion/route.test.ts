@@ -208,7 +208,7 @@ describe('POST /api/v1/actors/cancel-deletion', () => {
 
     expect(response.status).toBe(404)
     await expect(response.json()).resolves.toEqual({
-      error: 'Actor not found or not owned by account'
+      error: 'Profile not found or not owned by account'
     })
     expect(mockDb.cancelActorDeletion).not.toHaveBeenCalled()
   })
@@ -222,7 +222,7 @@ describe('POST /api/v1/actors/cancel-deletion', () => {
 
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toEqual({
-      error: 'Actor is not scheduled for deletion'
+      error: 'Profile is not scheduled for deletion'
     })
     expect(mockDb.cancelActorDeletion).not.toHaveBeenCalled()
   })

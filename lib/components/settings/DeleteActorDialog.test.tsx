@@ -117,7 +117,7 @@ describe('DeleteActorDialog', () => {
 
   it('displays error message when deleteActor fails', async () => {
     vi.mocked(deleteActor).mockRejectedValueOnce(
-      new Error('Cannot delete the default actor')
+      new Error('Cannot delete the default profile')
     )
 
     render(
@@ -137,7 +137,7 @@ describe('DeleteActorDialog', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Cannot delete the default actor')
+        screen.getByText('Cannot delete the default profile')
       ).toBeInTheDocument()
     })
   })

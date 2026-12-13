@@ -59,7 +59,7 @@ describe('client trends module', () => {
       fetchMock.mockResponseOnce('', { status: 503 })
 
       await expect(getTrendingStatuses(20)).rejects.toThrow(
-        'Failed to load trending statuses: 503'
+        'Failed to load trending posts: 503'
       )
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/trends/statuses?format=activities_next&limit=20',

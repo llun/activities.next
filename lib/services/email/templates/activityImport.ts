@@ -141,7 +141,7 @@ export const buildActivityImportEmail = ({
     brand,
     subject: `Your fitness activity was imported in ${brandHost(brand)}`,
     preheader:
-      'Your fitness activity has been imported and posted as a status.',
+      'Your fitness activity has been imported and posted on your profile.',
     blocks: [
       typeIcon('activity_import'),
       headline('Your fitness activity was imported'),

@@ -266,14 +266,14 @@ describe('AddActorDialog', () => {
   describe('domain loading failures', () => {
     it('exposes API domain loading failure through existing error UI', async () => {
       vi.mocked(getActorDomains).mockRejectedValue(
-        new Error('Failed to fetch actor domains')
+        new Error('Failed to fetch profile domains')
       )
 
       renderDialog()
 
       await waitFor(() => {
         expect(
-          screen.getByText('Failed to fetch actor domains')
+          screen.getByText('Failed to fetch profile domains')
         ).toBeInTheDocument()
       })
     })
