@@ -411,7 +411,7 @@ export const GearComponentsCard: FC<Props> = ({
       />
 
       {visible.length === 0 ? (
-        <EmptyState icon={Wrench} title="No components yet.">
+        <EmptyState icon={Wrench} title="No components yet">
           Add the parts you want to track and each one accrues distance from its
           added date.
         </EmptyState>

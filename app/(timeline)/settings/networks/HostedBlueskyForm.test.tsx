@@ -159,7 +159,7 @@ describe('HostedBlueskyForm', () => {
     show(state(), true)
     expect(
       screen.getByText(
-        'Your account above is on another server. Unlink it first to create one here; moving it here comes later.'
+        'Your account above is on another server. Unlink it first to create one here.'
       )
     ).toBeInTheDocument()
     expect(
@@ -202,9 +202,8 @@ describe('HostedBlueskyForm', () => {
   it('shows the active account’s status, handle and actions', () => {
     show(state({ repo: activeRepo }))
     expect(screen.getByText('Active')).toBeInTheDocument()
-    expect(screen.getByTitle('did:plc:abc123')).toHaveTextContent(
-      'did:plc:abc123'
-    )
+    // The account ID shows once, in the account box's own row, not here.
+    expect(screen.queryByText('did:plc:abc123')).toBeNull()
     expect(screen.getByText('@alice.pds.example.com')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
     expect(screen.getByLabelText('Recovery key')).toBeInTheDocument()
@@ -404,7 +403,7 @@ describe('HostedBlueskyForm', () => {
     unmount()
     show(state(), true)
     expectNoteOutsideFrame(
-      'Your account above is on another server. Unlink it first to create one here; moving it here comes later.'
+      'Your account above is on another server. Unlink it first to create one here.'
     )
   })
 

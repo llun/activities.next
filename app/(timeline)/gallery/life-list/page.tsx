@@ -13,7 +13,7 @@ import { GalleryLifeListView } from './GalleryLifeListView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Life List'
+  title: 'Gallery life list'
 }
 
 const Page: FC = async () => {

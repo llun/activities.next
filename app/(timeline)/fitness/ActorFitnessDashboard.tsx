@@ -842,7 +842,7 @@ function FitnessOverview({
       {isEmpty ? (
         <EmptyState
           icon={CalendarDays}
-          title={`No activities recorded in ${formatRange(applied.from, applied.to)}.`}
+          title={`No activities recorded in ${formatRange(applied.from, applied.to)}`}
           action={
             <Button
               type="button"

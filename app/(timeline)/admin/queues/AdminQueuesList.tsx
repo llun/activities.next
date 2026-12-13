@@ -130,10 +130,7 @@ export const AdminQueuesList: FC<Props> = ({ jobs }) => {
 
   if (jobs.length === 0) {
     return (
-      <EmptyState
-        icon={ADMIN_ICONS.queues}
-        title="No dead-lettered jobs found."
-      >
+      <EmptyState icon={ADMIN_ICONS.queues} title="No dead-lettered jobs found">
         Background tasks that fail for good are kept here so you can retry them.
       </EmptyState>
     )

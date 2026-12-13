@@ -107,7 +107,7 @@ describe('Sidebar', () => {
   beforeAll(async () => {
     const { unmount } = renderSidebar(<Sidebar lists={[]} />)
     const grip = screen.getAllByRole('button', {
-      name: /^Customize .+ navigation$/
+      name: /^.+ sidebar options$/
     })[0]
     fireEvent.pointerDown(grip, { pointerId: 1 })
     fireEvent.pointerUp(window, { pointerId: 1 })
@@ -298,7 +298,7 @@ describe('Sidebar', () => {
       const nav = screen.getAllByRole('navigation')[0]
       fireEvent.keyDown(
         within(nav).getByRole('button', {
-          name: `Customize ${label} navigation`
+          name: `${label} sidebar options`
         }),
         { key: 'ArrowDown' }
       )
@@ -331,7 +331,7 @@ describe('Sidebar', () => {
 
       openRowMenu('Liked posts')
       fireEvent.click(
-        screen.getByRole('menuitem', { name: 'Hide from navigation' })
+        screen.getByRole('menuitem', { name: 'Hide from sidebar' })
       )
 
       const nav = screen.getAllByRole('navigation')[0]
@@ -357,14 +357,14 @@ describe('Sidebar', () => {
 
       openRowMenu('Liked posts')
       fireEvent.click(
-        screen.getByRole('menuitem', { name: 'Hide from navigation' })
+        screen.getByRole('menuitem', { name: 'Hide from sidebar' })
       )
 
       openMoreGroup()
       const nav = screen.getAllByRole('navigation')[0]
       fireEvent.click(
         within(nav).getByRole('button', {
-          name: 'Show Liked posts in navigation'
+          name: 'Show Liked posts in sidebar'
         })
       )
 
@@ -383,7 +383,7 @@ describe('Sidebar', () => {
 
       openRowMenu('Explore')
       fireEvent.click(
-        screen.getByRole('menuitem', { name: 'Hide from navigation' })
+        screen.getByRole('menuitem', { name: 'Hide from sidebar' })
       )
 
       // Hiding takes the grip that did it out of the navigation, so the menu's own
@@ -401,7 +401,7 @@ describe('Sidebar', () => {
       openMoreGroup()
       openRowMenu('Explore')
       fireEvent.click(
-        screen.getByRole('menuitem', { name: 'Hide from navigation' })
+        screen.getByRole('menuitem', { name: 'Hide from sidebar' })
       )
 
       const nav = screen.getAllByRole('navigation')[0]
@@ -419,7 +419,7 @@ describe('Sidebar', () => {
       const nav = screen.getAllByRole('navigation')[0]
       fireEvent.click(
         within(nav).getByRole('button', {
-          name: 'Show Liked posts in navigation'
+          name: 'Show Liked posts in sidebar'
         })
       )
 
@@ -440,7 +440,7 @@ describe('Sidebar', () => {
         screen.getByRole('menuitem', { name: 'Always shown' })
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole('menuitem', { name: 'Hide from navigation' })
+        screen.queryByRole('menuitem', { name: 'Hide from sidebar' })
       ).not.toBeInTheDocument()
     })
 
@@ -483,7 +483,7 @@ describe('Sidebar', () => {
     describe('the grip', () => {
       const gripFor = (label: string) =>
         within(screen.getAllByRole('navigation')[0]).getByRole('button', {
-          name: `Customize ${label} navigation`
+          name: `${label} sidebar options`
         })
 
       const navLabels = () =>
@@ -653,7 +653,7 @@ describe('Sidebar', () => {
 
       openRowMenu('Search')
 
-      const link = screen.getByRole('menuitem', { name: 'Customize sidebar' })
+      const link = screen.getByRole('menuitem', { name: 'Edit sidebar' })
       expect(link).toHaveAttribute('href', '/settings/sidebar')
       expect(link).toHaveAttribute('data-prefetch', 'false')
     })
@@ -674,7 +674,7 @@ describe('Sidebar', () => {
       const items = await screen.findAllByRole('menuitem')
       expect(
         items.map((item) => item.getAttribute('aria-label') ?? item.textContent)
-      ).toEqual(['Liked posts', 'Show Liked posts in navigation'])
+      ).toEqual(['Liked posts', 'Show Liked posts in sidebar'])
     })
 
     it('restores from the rail flyout without closing it', async () => {
@@ -689,14 +689,14 @@ describe('Sidebar', () => {
       )
       fireEvent.click(
         await screen.findByRole('menuitem', {
-          name: 'Show Liked posts in navigation'
+          name: 'Show Liked posts in sidebar'
         })
       )
 
       // Left open so several items can be put back in one visit.
       expect(
         await screen.findByRole('menuitem', {
-          name: 'Show Saved posts in navigation'
+          name: 'Show Saved posts in sidebar'
         })
       ).toBeInTheDocument()
       await waitFor(() =>
@@ -724,7 +724,7 @@ describe('Sidebar', () => {
       )
       fireEvent.click(
         await screen.findByRole('menuitem', {
-          name: 'Show Liked posts in navigation'
+          name: 'Show Liked posts in sidebar'
         })
       )
 
@@ -931,10 +931,10 @@ describe('Sidebar', () => {
       )
 
       fireEvent.keyDown(
-        screen.getByRole('button', { name: 'Customize Search navigation' }),
+        screen.getByRole('button', { name: 'Search sidebar options' }),
         { key: 'ArrowDown' }
       )
-      const link = screen.getByRole('menuitem', { name: 'Customize sidebar' })
+      const link = screen.getByRole('menuitem', { name: 'Edit sidebar' })
       // jsdom cannot follow a link, and says so on every attempt.
       link.addEventListener('click', (event) => event.preventDefault())
       fireEvent.click(link)

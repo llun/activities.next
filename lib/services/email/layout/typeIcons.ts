@@ -47,8 +47,9 @@ export const EMAIL_ICON_TYPES: Record<EmailIconType, EmailIconTone> = {
   bluesky_reply_failed: 'warning'
 }
 
-// File names use the app's words, not the protocol's: a boost email must not
-// carry "reblog" anywhere, its image address included.
+// File names avoid the protocol's words: a repost email must not carry
+// "reblog" anywhere, its image address included. The repost icon keeps its
+// older name, `boost`, because emails already sent link to that address.
 const EMAIL_ICON_FILES: Record<EmailIconType, string> = {
   follow: 'follow',
   follow_request: 'follow-request',

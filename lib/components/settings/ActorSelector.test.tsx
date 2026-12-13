@@ -19,10 +19,10 @@ describe('ActorSelector', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('is the shared Select, labelled "Actor", on the selected actor', () => {
+  it('is the shared Select, labelled "Profile", on the selected actor', () => {
     render(<ActorSelector actors={actors} selectedActorId="actor-2" />)
 
-    const select = screen.getByLabelText('Actor')
+    const select = screen.getByLabelText('Profile')
     expect(select.tagName).toBe('SELECT')
     expect(select).toHaveAttribute('data-slot', 'select')
     expect(select).toHaveAttribute('id', 'actorSelect')
@@ -61,7 +61,7 @@ describe('ActorSelector', () => {
         <ActorSelector actors={urlActors} selectedActorId={urlActors[0].id} />
       )
 
-      fireEvent.change(screen.getByLabelText('Actor'), {
+      fireEvent.change(screen.getByLabelText('Profile'), {
         target: { value: 'https://llun.test/users/bob' }
       })
 

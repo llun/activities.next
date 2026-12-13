@@ -159,11 +159,11 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
     <div className="space-y-6">
       <PageHeader
         title="Server settings"
-        description="Who this instance is and who may join. Values pinned by an environment variable are locked until the variable is removed."
+        description="Who this server is and who may join. Values pinned by an environment variable are locked until the variable is removed."
       />
 
       <Section
-        title="Instance details"
+        title="Server details"
         description="Public information shown on the about page and in the API."
       >
         <Frame
@@ -179,7 +179,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
           }
         >
           <SettingsField
-            label="Instance name"
+            label="Server name"
             htmlFor="instance-name"
             locked={lock('instance.name').locked}
             envVar={lock('instance.name').envVar}
@@ -197,7 +197,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
           <SettingsField
             label="Short description"
             htmlFor="instance-description"
-            help="Shown in the instance picker and previews."
+            help="Shown in the server picker and previews."
             locked={lock('instance.description').locked}
             envVar={lock('instance.description').envVar}
           >
@@ -215,7 +215,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
           <SettingsField
             label="Contact email"
             htmlFor="instance-contact"
-            help="Published in the instance API as the admin contact."
+            help="Shared with apps as the admin contact."
             locked={lock('instance.contactEmail').locked}
             envVar={lock('instance.contactEmail').envVar}
           >
@@ -237,7 +237,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
           <SettingsField
             label="Languages"
             htmlFor="instance-languages"
-            help="Primary languages of this instance, advertised for search and trends. The first one is the default."
+            help="Primary languages of this server, advertised for search and trends. The first one is the default."
             locked={lock('instance.languages').locked}
             envVar={lock('instance.languages').envVar}
           >
@@ -324,7 +324,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
 
       <Section
         title="Registrations"
-        description="Control who can create an account on this instance."
+        description="Control who can create an account on this server."
       >
         <Frame
           form
@@ -382,7 +382,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
 
       <Section
         title="Optional features"
-        description="Turn a feature off to remove it from navigation for every account on this instance."
+        description="Turn a feature off to remove it from navigation for every account on this server."
       >
         <Frame
           form

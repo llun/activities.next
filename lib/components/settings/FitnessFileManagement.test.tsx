@@ -918,7 +918,7 @@ describe('FitnessFileManagement', () => {
       expect(
         screen.getByRole('button', { name: ROW_RETRY })
       ).toBeInTheDocument()
-      expect(screen.getByText('No processed files yet.')).toBeInTheDocument()
+      expect(screen.getByText('No processed files yet')).toBeInTheDocument()
     })
 
     it('says when it lists only the newest of them', () => {

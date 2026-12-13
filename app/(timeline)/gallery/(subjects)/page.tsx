@@ -12,7 +12,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Subjects'
+  title: 'Gallery subjects'
 }
 
 const Page: FC = async () => {

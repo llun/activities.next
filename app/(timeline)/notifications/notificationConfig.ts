@@ -97,7 +97,7 @@ export const NOTIFICATION_TYPE_CONFIG: Record<
   reblog: {
     icon: Repeat2,
     badgeTone: BOOST_BADGE,
-    verb: 'boosted your post',
+    verb: 'reposted your post',
     kind: 'status'
   },
   quote: {

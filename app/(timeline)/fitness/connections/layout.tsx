@@ -25,7 +25,7 @@ const ConnectionsLayout: FC<Props> = ({ children }) => {
     <div className="space-y-6">
       <PageHeader
         title="Connections"
-        description="Connect third-party fitness platforms to sync activities"
+        description="Connect third-party fitness platforms to sync activities."
       />
       <SectionNavDropdown label="Connections" groups={groups} />
       <div className="min-w-0">{children}</div>

@@ -584,7 +584,7 @@ describe('FitnessPrivacyLocationSettings', () => {
     render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
 
     const regenerateButton = await screen.findByRole('button', {
-      name: 'Regenerate maps for old statuses'
+      name: 'Redraw maps of older posts'
     })
     await waitFor(() => {
       expect(regenerateButton).not.toBeDisabled()
@@ -594,7 +594,7 @@ describe('FitnessPrivacyLocationSettings', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Queued map regeneration for 3 old statuses.')
+        screen.getByText('Queued new maps for 3 older posts.')
       ).toBeInTheDocument()
     })
 
@@ -627,7 +627,7 @@ describe('FitnessPrivacyLocationSettings', () => {
     render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
 
     const regenerateButton = await screen.findByRole('button', {
-      name: 'Regenerate maps for old statuses'
+      name: 'Redraw maps of older posts'
     })
     const routeSwitch = screen.getByRole('switch', {
       name: 'Generate AI route description'
@@ -939,7 +939,7 @@ describe('FitnessPrivacyLocationSettings', () => {
       // Regenerate is deliberately not gated, and its handler clears the shared
       // `error` slot — so the guard's explanation must not live there.
       fireEvent.click(
-        screen.getByRole('button', { name: 'Regenerate maps for old statuses' })
+        screen.getByRole('button', { name: 'Redraw maps of older posts' })
       )
 
       // Await the handler settling so no in-flight POST leaks into the next

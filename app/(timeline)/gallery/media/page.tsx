@@ -20,7 +20,7 @@ import { GalleryAllMediaView } from './GalleryAllMediaView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery All media'
+  title: 'Gallery all media'
 }
 
 interface PageProps {

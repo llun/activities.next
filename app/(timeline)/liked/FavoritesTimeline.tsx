@@ -173,7 +173,7 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
       <ScrollToTopButton
         isLoadMoreVisible={hasMoreStatuses && isLoadMoreVisible}
       />
-      <PageHeader title="Liked posts" description="Posts you have liked" />
+      <PageHeader title="Liked posts" description="Posts you have liked." />
 
       {currentStatuses.length > 0 ? (
         <Posts

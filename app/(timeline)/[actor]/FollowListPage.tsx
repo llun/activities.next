@@ -262,7 +262,9 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
   const listHref = `${profileHref}${config.subpath}`
   const count = config.getCount(listActor ?? actorProfile)
   const countDescription =
-    typeof count === 'number' ? `${count.toLocaleString()} accounts` : undefined
+    typeof count === 'number'
+      ? `${count.toLocaleString()} ${count === 1 ? 'account' : 'accounts'}`
+      : undefined
 
   const content: ReactNode = signInForList ? (
     <Alert

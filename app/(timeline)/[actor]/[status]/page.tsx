@@ -245,7 +245,7 @@ export const generateMetadata = async ({
   if (shouldNotFound) notFound()
 
   return {
-    title: `${decodedActor} status`,
+    title: `${decodedActor} post`,
     description,
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {
@@ -460,7 +460,7 @@ const Page: FC<Props> = async ({ params }) => {
       })
     }
 
-    // Show loading state. Its own "Fetching remote status" heading stays the
+    // Show loading state. Its own "Fetching remote post" heading stays the
     // page's h1, so the mobile bar only names the page.
     return (
       <>

@@ -141,7 +141,7 @@ export const buildActivityImportEmail = ({
     brand,
     subject: `Your fitness activity was imported in ${brandHost(brand)}`,
     preheader:
-      'Your fitness activity has been imported and posted as a status.',
+      'Your fitness activity has been imported and posted on your profile.',
     blocks: [
       typeIcon('activity_import'),
       headline('Your fitness activity was imported'),
@@ -150,8 +150,8 @@ export const buildActivityImportEmail = ({
         // arrive — so the copy must not promise a route the post does not have.
         // The post itself tells its owner the map failed and offers a retry.
         fitness?.mapError && !fitness?.hasMapData
-          ? 'Your fitness activity has been imported. A status with the stats was created on your profile — open it to view or share. Its route map could not be generated; you can retry that from the post.'
-          : 'Your fitness activity has been imported. A status with the route and stats was created on your profile — open it to view or share.'
+          ? 'Your fitness activity has been imported. A post with the stats was created on your profile — open it to view or share. Its route map could not be generated; you can retry that from the post.'
+          : 'Your fitness activity has been imported. A post with the route and stats was created on your profile — open it to view or share.'
       ),
       ...(hasCard
         ? [
@@ -166,7 +166,7 @@ export const buildActivityImportEmail = ({
             })
           ]
         : []),
-      button({ label: 'View status', url: getEmailStatusUrl(status, brand) })
+      button({ label: 'View post', url: getEmailStatusUrl(status, brand) })
     ],
     footer: {
       kind: 'notification',

@@ -83,7 +83,7 @@ describe('AdminReportsList', () => {
       within(second).getByRole('link', { name: 'ana@far.example' })
     ).toHaveAttribute('href', '/admin/reports/report-2')
     expect(within(second).getAllByRole('cell')[2]).toHaveTextContent(
-      /legal · 2 statuses/
+      /legal · 2 posts/
     )
   })
 
@@ -148,11 +148,11 @@ describe('AdminReportsList', () => {
     mockGetAdminReports.mockResolvedValue([])
     render(<AdminReportsList />)
 
-    expect(await screen.findByText('No open reports.')).toBeInTheDocument()
+    expect(await screen.findByText('No open reports')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('radio', { name: 'Resolved' }))
-    expect(await screen.findByText('No resolved reports.')).toBeInTheDocument()
+    expect(await screen.findByText('No resolved reports')).toBeInTheDocument()
   })
 
   describe('Domain filter', () => {

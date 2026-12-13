@@ -28,7 +28,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Custom emojis"
-        description="Upload instance custom emoji. People type :shortcode: in a post to use them, and they federate to other servers."
+        description="Upload this server’s custom emoji. People type :shortcode: in a post to use them, and they federate to other servers."
       />
       <CustomEmojiManager initialEmojis={emojis.map(toAdminCustomEmoji)} />
     </div>

@@ -513,7 +513,7 @@ export const ArchiveExportSection = ({
                 <div>
                   <dt className="font-medium">Settings</dt>
                   <dd className="text-muted-foreground">
-                    Profile, privacy, navigation and notifications
+                    Profile, privacy, sidebar and notifications
                   </dd>
                 </div>
               </dl>

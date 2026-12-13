@@ -56,7 +56,7 @@ export const ListsIndex: FC<ListsIndexProps> = ({ lists }) => {
     <div className="space-y-6">
       <PageHeader
         title="Custom feeds"
-        description="Private feeds of accounts you choose"
+        description="Private feeds of accounts you choose."
         stackActionsOnMobile
         actions={<NewListButton />}
       />

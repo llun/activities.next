@@ -11,7 +11,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Privacy'
+  title: 'Fitness privacy'
 }
 
 const Page = async () => {

@@ -71,7 +71,7 @@ const Page = async ({ searchParams }: Props) => {
     <div className="space-y-6">
       <PageHeader
         title="Relays"
-        description="Relays distribute your public posts to other servers and bring their public posts back, so you can federate with instances you do not directly follow."
+        description="Relays distribute your public posts to other servers and bring their public posts back, so you can federate with servers you do not directly follow."
       />
 
       {statusMessage && (

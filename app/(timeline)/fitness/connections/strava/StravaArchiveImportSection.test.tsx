@@ -119,11 +119,11 @@ describe('StravaArchiveImportSection', () => {
       ).toBeInTheDocument()
     })
 
-    it('falls back to the current actor when no handle is given', async () => {
+    it('falls back to the current profile when no handle is given', async () => {
       await renderSection()
 
       expect(
-        screen.getByText(/applies to your current actor/)
+        screen.getByText(/applies to your current profile/)
       ).toBeInTheDocument()
     })
 

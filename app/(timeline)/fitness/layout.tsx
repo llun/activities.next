@@ -48,7 +48,7 @@ const Layout: FC<Props> = ({ children }) => {
           Per-page titles ("Overview", "Files", …) render below in section mode. */}
       <PageHeader
         title="Fitness"
-        description="Your training activity and settings"
+        description="Your training activity and settings."
       />
       <PageHeaderSectionProvider>
         <div className="w-full pt-4 max-md:pt-0">

@@ -410,7 +410,7 @@ describe('processFitnessFileJob', () => {
       expect(emailContent.subject).toContain(
         'Your fitness activity was imported'
       )
-      expect(emailContent.html).toContain('>View status</a>')
+      expect(emailContent.html).toContain('>View post</a>')
       expect(emailContent.html.toLowerCase()).not.toContain('strava')
     })
 

@@ -29,17 +29,17 @@ export const buildActorDeletedEmail = ({
 
   return renderEmail({
     brand,
-    subject: `Your actor ${handle} has been deleted from ${host}`,
-    preheader: `Your actor ${handle} and all associated data have been permanently removed.`,
+    subject: `Your profile ${handle} has been deleted from ${host}`,
+    preheader: `Your profile ${handle} and all associated data have been permanently removed.`,
     blocks: [
-      headline('Your actor was deleted'),
+      headline('Your profile was deleted'),
       paragraph([
-        'Your actor ',
+        'Your profile ',
         { strong: handle },
         ' has been successfully deleted.'
       ]),
       paragraph(
-        `All data associated with this actor, including posts, follows, and media, has been permanently removed from ${host}.`,
+        `All data associated with this profile, including posts, follows, and media, has been permanently removed from ${host}.`,
         { tight: true }
       ),
       note(

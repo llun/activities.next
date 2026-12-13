@@ -96,6 +96,11 @@ const repoLines = (permissions: RepoPermission[]): string[] => {
   })
 }
 
+// A method's name in words, so the screen shows no API names: "getTimeline"
+// reads "get timeline".
+const methodWords = (method: string): string =>
+  method.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+
 const rpcLines = (permissions: RpcPermission[]): string[] => {
   const lines: string[] = []
   const methods = new Set<string>()
@@ -107,7 +112,7 @@ const rpcLines = (permissions: RpcPermission[]): string[] => {
         lines.push('Use Bluesky services as you')
         chat = true
       } else if (lxm.toLowerCase().startsWith('chat.bsky.')) chat = true
-      else methods.add(lxm.slice(lxm.lastIndexOf('.') + 1))
+      else methods.add(methodWords(lxm.slice(lxm.lastIndexOf('.') + 1)))
     }
   }
   if (methods.size > 0) {

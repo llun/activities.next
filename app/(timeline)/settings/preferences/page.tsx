@@ -10,7 +10,7 @@ import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Preferences'
+  title: 'Posting & reading'
 }
 
 const Page = async () => {

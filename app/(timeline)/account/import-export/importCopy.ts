@@ -38,7 +38,7 @@ export const IMPORT_REASON_LABELS: Record<string, string> = {
   option_disabled: 'the option was turned off',
   'reply-to-other': "replies to other people's posts were not imported",
   'reply-uri-too-long': 'the original post link was too long to keep',
-  boost: 'boosts are not imported',
+  boost: 'reposts are not imported',
   direct: 'direct messages are not imported',
   invalid: 'the item could not be read',
   'bad-date': 'the post date could not be read',

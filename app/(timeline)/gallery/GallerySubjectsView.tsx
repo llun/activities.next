@@ -14,7 +14,7 @@ export const GallerySubjectsView: FC<Props> = ({ data }) => (
   <div className="space-y-6">
     <PageHeader
       title="Subjects"
-      description="Grouped by what each photo or video shows"
+      description="Grouped by what each photo or video shows."
     />
     <GallerySubjectsOverview
       data={data}

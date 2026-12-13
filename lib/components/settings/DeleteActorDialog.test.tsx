@@ -36,9 +36,9 @@ describe('DeleteActorDialog', () => {
     )
 
     expect(screen.getByText('@alice@activities.local')).toBeInTheDocument()
-    expect(screen.getByText('Delete Actor')).toBeInTheDocument()
+    expect(screen.getByText('Delete profile')).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Schedule Deletion' })
+      screen.getByRole('button', { name: 'Schedule deletion' })
     ).toBeInTheDocument()
   })
 
@@ -62,7 +62,7 @@ describe('DeleteActorDialog', () => {
     )
 
     const scheduleButton = screen.getByRole('button', {
-      name: 'Schedule Deletion'
+      name: 'Schedule deletion'
     })
     fireEvent.click(scheduleButton)
 
@@ -100,7 +100,7 @@ describe('DeleteActorDialog', () => {
     fireEvent.click(immediateRadio)
 
     const deleteButton = screen.getByRole('button', {
-      name: 'Delete Now'
+      name: 'Delete now'
     })
     fireEvent.click(deleteButton)
 
@@ -117,7 +117,7 @@ describe('DeleteActorDialog', () => {
 
   it('displays error message when deleteActor fails', async () => {
     vi.mocked(deleteActor).mockRejectedValueOnce(
-      new Error('Cannot delete the default actor')
+      new Error('Cannot delete the default profile')
     )
 
     render(
@@ -131,13 +131,13 @@ describe('DeleteActorDialog', () => {
     )
 
     const scheduleButton = screen.getByRole('button', {
-      name: 'Schedule Deletion'
+      name: 'Schedule deletion'
     })
     fireEvent.click(scheduleButton)
 
     await waitFor(() => {
       expect(
-        screen.getByText('Cannot delete the default actor')
+        screen.getByText('Cannot delete the default profile')
       ).toBeInTheDocument()
     })
   })

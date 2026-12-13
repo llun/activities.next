@@ -95,7 +95,7 @@ describe('BoostStatus', () => {
 
     const link = screen.getByRole('link', { name: 'Booster' })
     expect(link).toHaveAttribute('href', '/@booster@remote.example')
-    expect(link.parentElement).toHaveTextContent('Boosted by Booster')
+    expect(link.parentElement).toHaveTextContent('Reposted by Booster')
   })
 
   // A feed renders this row once per boost, and `<Link>` prefetches on viewport
@@ -171,7 +171,7 @@ describe('BoostStatus', () => {
       />
     )
 
-    expect(screen.getByText('Boosted by @bsky.brid.gy')).toBeInTheDocument()
+    expect(screen.getByText('Reposted by @bsky.brid.gy')).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 

@@ -17,7 +17,7 @@ import { RouteDetailView } from './RouteDetailView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Route'
+  title: 'Fitness route'
 }
 
 interface PageProps {

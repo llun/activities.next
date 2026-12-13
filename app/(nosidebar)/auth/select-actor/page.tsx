@@ -13,7 +13,7 @@ import { ActorSelectionList } from './ActorSelectionList'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Select Actor'
+  title: 'Select profile'
 }
 
 const Page: FC = async () => {
@@ -46,8 +46,8 @@ const Page: FC = async () => {
   return (
     <AuthCard
       logoSrc={getAuthLogoSrc()}
-      title="Select an actor"
-      description="Choose which identity you want to use for this session"
+      title="Select a profile"
+      description="Choose which profile to use for this session."
     >
       <AuthCardBody>
         <ActorSelectionList

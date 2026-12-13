@@ -40,7 +40,7 @@ describe('AdminQueuesList', () => {
 
   it('renders an empty state when no jobs are present', () => {
     render(<AdminQueuesList jobs={[]} />)
-    expect(screen.getByText('No dead-lettered jobs found.')).toBeDefined()
+    expect(screen.getByText('No dead-lettered jobs found')).toBeDefined()
     expect(screen.queryByRole('table')).toBeNull()
   })
 

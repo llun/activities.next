@@ -10,7 +10,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Notification Settings'
+  title: 'Notifications'
 }
 
 const notificationTypes: {
@@ -20,12 +20,12 @@ const notificationTypes: {
 }[] = [
   {
     key: 'follow_request',
-    label: 'Follow Requests',
+    label: 'Follow requests',
     description: 'Someone requests to follow you'
   },
   {
     key: 'follow',
-    label: 'New Followers',
+    label: 'New followers',
     description: 'Someone follows you'
   },
   {
@@ -45,8 +45,8 @@ const notificationTypes: {
   },
   {
     key: 'reblog',
-    label: 'Reblogs',
-    description: 'Someone reblogs your post'
+    label: 'Reposts',
+    description: 'Someone reposts your post'
   },
   {
     key: 'emoji_reaction',
@@ -55,7 +55,7 @@ const notificationTypes: {
   },
   {
     key: 'activity_import',
-    label: 'Fitness Activity Imported',
+    label: 'Fitness activity imported',
     // Provider-agnostic: this fires for any background import, not just Strava.
     description: 'A fitness activity has been imported and is ready to view'
   },

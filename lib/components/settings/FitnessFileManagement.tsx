@@ -569,11 +569,11 @@ export function FitnessFileManagement({
         {unfinishedFiles.length === 0 ? retryErrorAlert : null}
         {fitnessFiles.length === 0 ? (
           unfinishedFiles.length > 0 ? (
-            <EmptyState icon={FileUp} title="No processed files yet.">
+            <EmptyState icon={FileUp} title="No processed files yet">
               Files show up here once they finish processing.
             </EmptyState>
           ) : (
-            <EmptyState icon={FileUp} title="No fitness files uploaded yet.">
+            <EmptyState icon={FileUp} title="No fitness files uploaded yet">
               Import a FIT, GPX, or TCX file above, or connect Strava, and its
               source file is kept here.
             </EmptyState>

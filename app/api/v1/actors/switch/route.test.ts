@@ -274,7 +274,7 @@ describe('POST /api/v1/actors/switch', () => {
 
     expect(response.status).toBe(404)
     await expect(response.json()).resolves.toEqual({
-      error: 'Actor not found or not owned by account'
+      error: 'Profile not found or not owned by account'
     })
     await expect(sessionActorId()).resolves.toBe(ACTOR1_ID)
     expect(mockCookieSet).not.toHaveBeenCalled()
@@ -286,7 +286,7 @@ describe('POST /api/v1/actors/switch', () => {
     expect(response.status).toBe(400)
     await expect(response.json()).resolves.toEqual({
       error:
-        'Cannot switch to an actor that is pending deletion or being deleted'
+        'Cannot switch to a profile that is pending deletion or being deleted'
     })
     await expect(sessionActorId()).resolves.toBe(ACTOR1_ID)
     expect(mockCookieSet).not.toHaveBeenCalled()

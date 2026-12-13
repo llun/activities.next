@@ -265,7 +265,7 @@ export const NotificationSettings: FC<Props> = ({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Notification settings"
+        title="Notifications"
         description={
           <>
             Control which notifications are sent and how. Email notifications go

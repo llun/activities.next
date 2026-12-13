@@ -1239,7 +1239,7 @@ describe('GalleryAlbumFormDialog', () => {
     it('hints at the star on the cover field', () => {
       renderDialog()
       expect(
-        screen.getByText('Tap ☆ on a pick to change it')
+        screen.getByText('Tap ☆ on a pick to change it.')
       ).toBeInTheDocument()
     })
 

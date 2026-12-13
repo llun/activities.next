@@ -53,7 +53,7 @@ describe('ImportReport', () => {
       '1 like imported',
       '3 photos and videos imported',
       '2 fitness files imported',
-      '4 skipped: boosts are not imported',
+      '4 skipped: reposts are not imported',
       "2 skipped: replies to other people's posts were not imported",
       '1 failed: this item could not be imported',
       '2 profile images skipped: the image could not be read',

@@ -42,7 +42,7 @@ export const getEmailActorProfileUrl = (
 
 /**
  * The actor's short name as a headline run, linked to their profile on the
- * recipient's server ("Ben" in "Ben boosted your post").
+ * recipient's server ("Ben" in "Ben reposted your post").
  */
 export const getEmailActorName = (
   actor: ActorProfile,

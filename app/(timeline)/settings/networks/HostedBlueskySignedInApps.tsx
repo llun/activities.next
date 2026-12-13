@@ -71,7 +71,7 @@ export const HostedBlueskySignedInApps = ({ onError, onSignedOut }: Props) => {
   return (
     <FormRow
       label="Signed-in apps"
-      hint="Apps you allowed with Bluesky sign-in"
+      hint="Apps you allowed with Bluesky sign-in."
     >
       <div className="space-y-2">
         {apps === null && !loadFailed ? (

@@ -14,7 +14,7 @@ import { GalleryGearDetailView } from './GalleryGearDetailView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Gear'
+  title: 'Gallery gear'
 }
 
 // The first page of the grid; "Load more" fetches the rest.

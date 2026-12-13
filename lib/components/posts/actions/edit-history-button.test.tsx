@@ -141,7 +141,7 @@ describe('EditHistoryButton', () => {
       })
     )
 
-    expect(screen.getByText('Status updated')).toBeInTheDocument()
+    expect(screen.getByText('Post updated')).toBeInTheDocument()
     expect(
       screen.getByText('Change details are unavailable')
     ).toBeInTheDocument()

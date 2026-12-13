@@ -110,12 +110,12 @@ describe('DraftsList', () => {
     vi.useRealTimers()
   })
 
-  it('shows "No drafts." when this actor has none', async () => {
+  it('shows "No drafts" when this actor has none', async () => {
     await seed({ id: 'other', actorId: 'https://llun.test/users/other' })
     renderList()
 
     expect(
-      await screen.findByRole('heading', { name: 'No drafts.' })
+      await screen.findByRole('heading', { name: 'No drafts' })
     ).toBeInTheDocument()
     expect(
       screen.getByText("Posts you save or can't send yet appear here.")
@@ -169,7 +169,7 @@ describe('DraftsList', () => {
 
   it("re-reads when this actor's drafts change in another tab", async () => {
     renderList()
-    await screen.findByRole('heading', { name: 'No drafts.' })
+    await screen.findByRole('heading', { name: 'No drafts' })
 
     await seed({ id: 'late', text: 'written elsewhere' })
     await act(async () => {
@@ -186,7 +186,7 @@ describe('DraftsList', () => {
 
   it("ignores another actor's changes", async () => {
     renderList()
-    await screen.findByRole('heading', { name: 'No drafts.' })
+    await screen.findByRole('heading', { name: 'No drafts' })
 
     await seed({ id: 'late', text: 'written elsewhere' })
     await act(async () => {
@@ -207,7 +207,7 @@ describe('DraftsList', () => {
 
   it('re-reads when the tab becomes visible again', async () => {
     renderList()
-    await screen.findByRole('heading', { name: 'No drafts.' })
+    await screen.findByRole('heading', { name: 'No drafts' })
 
     await seed({ id: 'late', text: 'written while hidden' })
     await act(async () => {
@@ -440,7 +440,7 @@ describe('DraftsList', () => {
     await confirmDelete()
     await waitFor(async () => expect(await getDraft('a')).toBeUndefined())
     expect(
-      await screen.findByRole('heading', { name: 'No drafts.' })
+      await screen.findByRole('heading', { name: 'No drafts' })
     ).toBeInTheDocument()
   })
 
@@ -484,7 +484,7 @@ describe('DraftsList', () => {
       expect(
         screen.queryByRole('heading', { name: 'Drafts on this device' })
       ).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'No drafts.' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'No drafts' })).toBeNull()
     })
 
     it('moves a post out of the queue on Edit, and opens the editor on the record that comes back', async () => {
@@ -742,7 +742,7 @@ describe('DraftsList', () => {
 
       expect(screen.queryByTestId('editor')).toBeNull()
       expect(
-        await screen.findByRole('heading', { name: 'No drafts.' })
+        await screen.findByRole('heading', { name: 'No drafts' })
       ).toBeInTheDocument()
     })
 

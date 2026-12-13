@@ -1429,7 +1429,7 @@ return {
       const event: any = {
         data: {
           json: () => ({
-            title: 'New Mention',
+            title: 'Mentioned',
             body: 'Hello @alice',
             icon: '/avatar.jpg',
             url: '/notifications'
@@ -1443,7 +1443,7 @@ return {
       }
 
       expect(mockRegistration.showNotification).toHaveBeenCalledWith(
-        'New Mention',
+        'Mentioned',
         expect.objectContaining({
           body: 'Hello @alice',
           icon: '/avatar.jpg',

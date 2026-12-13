@@ -195,7 +195,7 @@ describe('AdminReportDetail', () => {
 
     const rules = await screen.findByRole('list', { name: 'Broken rules' })
     expect(within(rules).getByText('No spam')).toBeInTheDocument()
-    const statuses = screen.getByRole('list', { name: 'Reported statuses' })
+    const statuses = screen.getByRole('list', { name: 'Reported posts' })
     expect(
       within(statuses).getByRole('link', { name: 'https://llun.test/@troll/1' })
     ).toHaveAttribute('href', 'https://llun.test/@troll/1')
@@ -208,7 +208,7 @@ describe('AdminReportDetail', () => {
     await screen.findByRole('heading', { level: 2, name: 'Moderation' })
 
     expect(screen.queryByRole('list', { name: 'Broken rules' })).toBeNull()
-    expect(screen.queryByRole('list', { name: 'Reported statuses' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Reported posts' })).toBeNull()
   })
 
   it('draws a skeleton while the report loads, not text', async () => {

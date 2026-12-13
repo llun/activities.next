@@ -17,7 +17,7 @@ interface ReadOnlyStatsProps {
  */
 // Pluralize the engagement noun. The count is rendered separately (a visible,
 // screen-reader-read number), so the sr-only span carries only the noun — the
-// reader announces e.g. "4 boosts" without repeating the count.
+// reader announces e.g. "4 reposts" without repeating the count.
 const pluralNoun = (count: number, noun: string) =>
   count === 1 ? noun : `${noun}s`
 
@@ -25,7 +25,7 @@ export const ReadOnlyStats: FC<ReadOnlyStatsProps> = ({ status }) => {
   const actualStatus = getActualStatus(status)
   const totalShares = actualStatus.totalShares ?? 0
   const totalLikes = actualStatus.totalLikes ?? 0
-  const boostsNoun = pluralNoun(totalShares, 'boost')
+  const boostsNoun = pluralNoun(totalShares, 'repost')
   const likesNoun = pluralNoun(totalLikes, 'like')
   return (
     <div

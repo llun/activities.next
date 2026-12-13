@@ -328,7 +328,7 @@ describe('Post', () => {
       )
 
       const link = screen.getByRole('link', {
-        name: 'Open status by Llun, posted 35 minutes ago'
+        name: 'Open post by Llun, posted 35 minutes ago'
       })
       expect(link).toHaveTextContent('35m')
     })
@@ -350,7 +350,7 @@ describe('Post', () => {
         )
 
         expect(screen.getByText(expected)).toBeInTheDocument()
-        expect(screen.queryByLabelText(/Open status/)).toBeNull()
+        expect(screen.queryByLabelText(/Open post/)).toBeNull()
       }
     )
 
@@ -408,7 +408,7 @@ describe('Post', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('link', { name: /Open status/ }))
+      fireEvent.click(screen.getByRole('link', { name: /Open post/ }))
       expect(handleOpenStatus).toHaveBeenCalledWith(
         expect.objectContaining({ id: status.id })
       )

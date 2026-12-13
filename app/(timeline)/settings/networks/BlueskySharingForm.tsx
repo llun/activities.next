@@ -30,7 +30,7 @@ export const BlueskySharingForm = ({
   const reasons = [
     ...state.requirements,
     ...(!state.federationAllowed
-      ? ['This instance does not federate with bsky.brid.gy.']
+      ? ['This server does not federate with bsky.brid.gy.']
       : [])
   ]
 

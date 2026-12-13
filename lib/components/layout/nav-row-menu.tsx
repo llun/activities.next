@@ -74,7 +74,7 @@ export const NavRowMenuContent = ({
           }}
         >
           <EyeOff className="h-4 w-4" />
-          Hide from navigation
+          Hide from sidebar
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
@@ -83,7 +83,7 @@ export const NavRowMenuContent = ({
       <DropdownMenuItem asChild>
         <Link href="/settings/sidebar" prefetch={false} onClick={onNavigate}>
           <PanelLeft className="h-4 w-4" />
-          Customize sidebar
+          Edit sidebar
         </Link>
       </DropdownMenuItem>
     </DropdownMenuContent>

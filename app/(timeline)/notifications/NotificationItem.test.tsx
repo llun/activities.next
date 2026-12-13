@@ -147,7 +147,7 @@ const overlayLink = (container: HTMLElement) =>
 describe('NotificationItem', () => {
   it.each([
     ['like', 'liked your post'],
-    ['reblog', 'boosted your post'],
+    ['reblog', 'reposted your post'],
     ['mention', 'mentioned you'],
     ['reply', 'replied to your post']
   ] as const)(
@@ -200,7 +200,7 @@ describe('NotificationItem', () => {
     ['like', 'liked your post'],
     ['reply', 'replied to your post'],
     ['mention', 'mentioned you'],
-    ['reblog', 'boosted your post']
+    ['reblog', 'reposted your post']
   ] as const)(
     'collapses grouped %s notifications onto the actor line',
     (type, verb) => {

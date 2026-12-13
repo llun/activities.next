@@ -483,7 +483,7 @@ describe('TimelineFeed', () => {
       ).toHaveTextContent('2 of 3 · 2m')
       // The header shows the span from the first post to the last.
       expect(
-        screen.getByRole('link', { name: /Open status by Alice Smith/ })
+        screen.getByRole('link', { name: /Open post by Alice Smith/ })
       ).toHaveTextContent('3m – 1m')
       for (const text of [
         'Thread part 1: The introduction',
@@ -1633,7 +1633,7 @@ describe('TimelineFeed', () => {
     expect(screen.getByText('Original post by Bob')).toBeInTheDocument()
     expect(screen.getByText('Third post by Alice')).toBeInTheDocument()
 
-    expect(screen.getByText(/Boosted by/i)).toBeInTheDocument()
+    expect(screen.getByText(/Reposted by/i)).toBeInTheDocument()
 
     const t3 = screen.getByText('Third post by Alice')
     const tb = screen.getByText('Original post by Bob')
@@ -1692,7 +1692,7 @@ describe('TimelineFeed', () => {
     expect(screen.getByText('Boosted note 2')).toBeInTheDocument()
     expect(screen.getByText('Boosted note 3')).toBeInTheDocument()
 
-    const allBoostIndicators = screen.getAllByText(/Boosted by/i)
+    const allBoostIndicators = screen.getAllByText(/Reposted by/i)
     expect(allBoostIndicators).toHaveLength(3)
   })
   describe('viewer albums owner', () => {

@@ -52,7 +52,7 @@ const Page = async ({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Bluesky"
+        title="Other networks"
         description="Link your Bluesky account, or share this profile’s public posts through Bridgy Fed."
       />
       <Section

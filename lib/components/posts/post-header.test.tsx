@@ -51,7 +51,7 @@ describe('PostHeader', () => {
     )
 
     expect(
-      screen.getByRole('link', { name: /Open status by/ })
+      screen.getByRole('link', { name: /Open post by/ })
     ).toHaveTextContent('6h – 4h')
   })
 
@@ -65,7 +65,7 @@ describe('PostHeader', () => {
       />
     )
 
-    const button = screen.getByRole('link', { name: /Open status by/ })
+    const button = screen.getByRole('link', { name: /Open post by/ })
     expect(button).toHaveTextContent(/^6h$/)
     expect(button).toHaveAccessibleName(/last post about 6 hours ago/)
   })

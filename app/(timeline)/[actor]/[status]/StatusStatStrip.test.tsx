@@ -7,7 +7,7 @@ import { render, screen, within } from '@testing-library/react'
 import { StatusStatStrip } from './StatusStatStrip'
 
 describe('StatusStatStrip', () => {
-  it('renders the reply, boost, and like counts in icon order', () => {
+  it('renders the reply, repost, and like counts in icon order', () => {
     render(<StatusStatStrip boosts={14} likes={96} replies={3} />)
 
     const region = screen.getByRole('group', { name: 'Engagement' })
@@ -17,7 +17,7 @@ describe('StatusStatStrip', () => {
 
   it.each([
     { boosts: 14, likes: 96, replies: 3, noun: 'replies', title: '3 replies' },
-    { boosts: 14, likes: 96, replies: 3, noun: 'boosts', title: '14 boosts' },
+    { boosts: 14, likes: 96, replies: 3, noun: 'reposts', title: '14 reposts' },
     { boosts: 14, likes: 96, replies: 3, noun: 'likes', title: '96 likes' }
   ])(
     'labels the $noun stat for screen readers',
@@ -34,7 +34,7 @@ describe('StatusStatStrip', () => {
     render(<StatusStatStrip boosts={1} likes={1} replies={1} />)
 
     expect(screen.getByText('reply')).toBeInTheDocument()
-    expect(screen.getByText('boost')).toBeInTheDocument()
+    expect(screen.getByText('repost')).toBeInTheDocument()
     expect(screen.getByText('like')).toBeInTheDocument()
   })
 

@@ -116,7 +116,7 @@ describe('Post', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('link', { name: /Open status/ }))
+    fireEvent.click(screen.getByRole('link', { name: /Open post/ }))
     expect(handleOpenStatus).toHaveBeenCalledWith(
       expect.objectContaining({ id: status.id })
     )

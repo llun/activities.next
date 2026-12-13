@@ -68,7 +68,7 @@ describe('generateMetadata', () => {
       })
     })
 
-    expect(metadata.title).toBe('@test1@llun.test status')
+    expect(metadata.title).toBe('@test1@llun.test post')
     expect(metadata.description).toBe(
       "View @test1@llun.test's post on Acme Social"
     )
@@ -457,7 +457,7 @@ describe('generateMetadata', () => {
       })
     })
 
-    expect(metadata.title).toBe('%E0%A4%A status')
+    expect(metadata.title).toBe('%E0%A4%A post')
     expect(metadata.description).toBe("View %E0%A4%A's post on Acme Social")
     // Malformed escapes fall back to the raw segment, re-encoded.
     const pageUrl = 'https://llun.test/%25E0%25A4%25A/status-id'

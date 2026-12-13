@@ -314,7 +314,7 @@ export const StravaGearDefaultsSection: FC = () => {
       {gears !== null && rows.length === 0 && (
         <EmptyState
           icon={Bike}
-          title={gears.length === 0 ? 'No gear yet.' : 'No defaults yet.'}
+          title={gears.length === 0 ? 'No gear yet' : 'No defaults yet'}
         >
           {gears.length === 0 ? (
             <>

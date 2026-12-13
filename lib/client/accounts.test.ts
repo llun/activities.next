@@ -310,7 +310,7 @@ describe('client accounts module', () => {
       })
 
       await expect(getActorDomains()).rejects.toThrow(
-        'Failed to fetch actor domains'
+        'Failed to fetch profile domains'
       )
     })
   })
@@ -388,7 +388,7 @@ describe('client accounts module', () => {
 
       await expect(
         createActor({ username: 'alice', domain: 'example.com' })
-      ).rejects.toThrow('Failed to create actor')
+      ).rejects.toThrow('Failed to create profile')
     })
   })
 
@@ -420,7 +420,7 @@ describe('client accounts module', () => {
 
       fetchMock.mockResponse(JSON.stringify({}), { status: 500 })
       await expect(cancelActorDeletion({ actorId: 'actor-1' })).rejects.toThrow(
-        'Failed to cancel actor deletion'
+        'Failed to cancel profile deletion'
       )
     })
   })
@@ -458,7 +458,7 @@ describe('client accounts module', () => {
 
       fetchMock.mockResponse(JSON.stringify({}), { status: 500 })
       await expect(setDefaultActor({ actorId: 'actor-1' })).rejects.toThrow(
-        'Failed to update default actor'
+        'Failed to update default profile'
       )
     })
   })
@@ -518,7 +518,7 @@ describe('client accounts module', () => {
 
       fetchMock.mockResponse(JSON.stringify({}), { status: 500 })
       await expect(deleteActor({ actorId: 'actor-1' })).rejects.toThrow(
-        'Failed to delete actor'
+        'Failed to delete profile'
       )
     })
   })
@@ -927,7 +927,7 @@ describe('client accounts module', () => {
       fetchMock.mockResponse('', { status: 500 })
 
       await expect(getActorStatuses({ actorId: 'actor-123' })).rejects.toThrow(
-        'Failed to load actor statuses: 500'
+        'Failed to load profile posts: 500'
       )
     })
   })
@@ -1024,7 +1024,7 @@ describe('client accounts module', () => {
 
       await expect(
         getAccountStatusesPage({ actorId: 'actor-123', maxStatusId: 'cursor' })
-      ).rejects.toThrow('Failed to load account statuses: 500')
+      ).rejects.toThrow('Failed to load account posts: 500')
     })
   })
 

@@ -33,10 +33,10 @@ describe('buildActorDeletedEmail', () => {
   it('renders the subject, headline and account footer', () => {
     const { subject, html, text } = build()
     expect(subject).toBe(
-      `Your actor @testuser@${HOST} has been deleted from ${HOST}`
+      `Your profile @testuser@${HOST} has been deleted from ${HOST}`
     )
-    expect(html).toContain('Your actor was deleted')
-    expect(text).toContain('Your actor was deleted')
+    expect(html).toContain('Your profile was deleted')
+    expect(text).toContain('Your profile was deleted')
     expect(html).toContain('This email was sent to anna@example.com')
     expect(html).not.toContain('Manage email notifications')
   })

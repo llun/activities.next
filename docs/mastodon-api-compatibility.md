@@ -731,7 +731,7 @@ are not part of the Mastodon API and are safe for Mastodon clients to ignore.
   posting language (`defaultLanguage`, Mastodon's `source.language`; ignored
   when it is not a 2-3 letter code with optional subtags), else `en`. That last
   step is `getPostingLanguage` (`lib/utils/postingLanguage.ts`), the same value
-  `verify_credentials` reports as `source.language` and Settings → Preferences
+  `verify_credentials` reports as `source.language` and Settings → Posting & reading
   shows, so a created status always has a language
   (`GET /api/v1/preferences` still reports `posting:default:language` as null
   when none is set or it is malformed, as Mastodon does). Only the request's

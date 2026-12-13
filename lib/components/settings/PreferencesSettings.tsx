@@ -141,7 +141,7 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Preferences"
+        title="Posting & reading"
         description="Defaults for what you post and how your timeline reads. Apps using the Mastodon API pick these up automatically."
       />
 

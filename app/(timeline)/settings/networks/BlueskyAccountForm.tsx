@@ -154,7 +154,7 @@ export const BlueskyAccountForm = ({
             <FormRow
               label="Handle"
               htmlFor="bluesky-handle"
-              hint="Your handle or DID, on bsky.social or any other server."
+              hint="Your Bluesky handle, on bsky.social or any other server."
             >
               <div className="flex flex-wrap gap-2">
                 <Input
@@ -274,10 +274,13 @@ export const BlueskyAccountForm = ({
             )}
           </div>
         </FormRow>
-        <FormRow label="DID">
+        <FormRow
+          label="Account ID"
+          hint="A permanent ID that stays the same when the handle changes."
+        >
           <code className="text-xs break-all">{account.did}</code>
         </FormRow>
-        <FormRow label="Server" hint="The PDS that holds this account.">
+        <FormRow label="Server" hint="The server that stores this account.">
           <code className="text-xs break-all">{account.pdsUrl}</code>
         </FormRow>
         {!hosted &&

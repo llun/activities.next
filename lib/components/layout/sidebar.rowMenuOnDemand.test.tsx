@@ -72,7 +72,7 @@ describe('Sidebar row menu before its chunk has arrived', () => {
     )
     const nav = screen.getAllByRole('navigation')[0]
     const grip = screen.getAllByRole('button', {
-      name: 'Customize Search navigation'
+      name: 'Search sidebar options'
     })[0]
     const labels = () =>
       Array.from(nav.querySelectorAll('li[data-drag-id]'), (row) =>
@@ -90,7 +90,7 @@ describe('Sidebar row menu before its chunk has arrived', () => {
     fireEvent.click(grip)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(
-      await screen.findByRole('menuitem', { name: 'Customize sidebar' })
+      await screen.findByRole('menuitem', { name: 'Edit sidebar' })
     ).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() =>

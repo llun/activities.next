@@ -788,7 +788,7 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
                     stacked
                     className="p-0"
                     label="Cover"
-                    hint="Tap ☆ on a pick to change it"
+                    hint="Tap ☆ on a pick to change it."
                   >
                     {({ labelledBy, describedBy }) => (
                       <div

@@ -94,8 +94,8 @@ const Page = async ({ searchParams }: Props) => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Queues & dead letter queue"
-        description="Inspect terminally failed background tasks, inspect payloads and stack traces, and trigger retries."
+        title="Queues"
+        description="Background jobs that failed for good (the dead letter queue): inspect their payloads and stack traces, and retry them."
       />
 
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">

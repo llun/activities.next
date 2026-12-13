@@ -24,7 +24,7 @@ export const getDisplayName = (actor: NamedActor): string =>
 
 /**
  * The short form used in headlines — "Ben Carter" becomes "Ben", so a subject
- * line reads "Ben boosted your post" rather than restating the whole name.
+ * line reads "Ben reposted your post" rather than restating the whole name.
  */
 export const getShortName = (actor: NamedActor): string => {
   const displayName = getDisplayName(actor)

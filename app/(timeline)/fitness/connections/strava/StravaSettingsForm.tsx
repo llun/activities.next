@@ -339,7 +339,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
             <FormRow
               label="Client secret"
               htmlFor="clientSecret"
-              hint="Secret key from your Strava application"
+              hint="Secret key from your Strava application."
             >
               {({ describedBy }) => (
                 <Input
@@ -398,7 +398,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
               <ReadOnlyUrlRow
                 id="webhookUrl"
                 label="Webhook URL"
-                hint="Use this URL to configure Strava webhook subscriptions"
+                hint="Use this URL to configure Strava webhook subscriptions."
                 value={webhookUrl}
               />
             )}

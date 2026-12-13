@@ -90,8 +90,8 @@ describe('StatsOverview', () => {
     const group = screen.getByRole('group', { name: 'Chart statistic' })
     const labels = [
       'Accounts',
-      'Actors',
-      'Statuses',
+      'Profiles',
+      'Posts',
       'Media files',
       'Media storage',
       'Fitness files',
@@ -105,7 +105,7 @@ describe('StatsOverview', () => {
     expect(group.querySelectorAll('button')).toHaveLength(7)
     expect(screen.queryByText(/^Total /)).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Statuses 5,678' })
+      screen.getByRole('button', { name: 'Posts 5,678' })
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Media storage 2 KB' })
@@ -115,12 +115,12 @@ describe('StatsOverview', () => {
   it('starts on statuses and names it, with its activity, above the chart', () => {
     renderOverview()
 
-    expect(screen.getByRole('button', { name: /^Statuses/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^Posts/ })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Statuses' })
+      screen.getByRole('heading', { level: 2, name: 'Posts' })
     ).toBeInTheDocument()
     expect(screen.getByText('40 new in the last 7d')).toBeInTheDocument()
     expect(chartSum()).toBe('40')
@@ -129,18 +129,18 @@ describe('StatsOverview', () => {
   it('draws the chart for whichever count cell is picked', () => {
     renderOverview()
 
-    fireEvent.click(screen.getByRole('button', { name: /^Actors/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Profiles/ }))
 
-    expect(screen.getByRole('button', { name: /^Actors/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^Profiles/ })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    expect(screen.getByRole('button', { name: /^Statuses/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^Posts/ })).toHaveAttribute(
       'aria-pressed',
       'false'
     )
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Actors' })
+      screen.getByRole('heading', { level: 2, name: 'Profiles' })
     ).toBeInTheDocument()
     expect(screen.getByText('7 new in the last 7d')).toBeInTheDocument()
     expect(chartSum()).toBe('7')

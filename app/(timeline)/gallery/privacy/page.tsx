@@ -12,7 +12,7 @@ import { GalleryPrivacySettings } from './GalleryPrivacySettings'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Privacy'
+  title: 'Gallery privacy'
 }
 
 const Page = async () => {

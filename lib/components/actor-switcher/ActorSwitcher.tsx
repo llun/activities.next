@@ -210,7 +210,7 @@ export function ActorSwitcher({
       isCancellingRef.current = false
       setIsCancelling(false)
       setError(
-        err instanceof Error ? err.message : 'Failed to cancel actor deletion'
+        err instanceof Error ? err.message : 'Failed to cancel profile deletion'
       )
     }
   }

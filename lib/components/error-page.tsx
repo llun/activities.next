@@ -37,7 +37,7 @@ const ERROR_PAGES: Record<ErrorCode, ErrorPageContent> = {
     icon: Key,
     num: '401',
     title: 'Sign in to continue',
-    body: 'This page is only available to signed-in accounts. Sign in to your instance to view it.',
+    body: 'This page is only available to signed-in accounts. Sign in to your server to view it.',
     meta: '401 · unauthorized'
   },
   '410': {
@@ -53,7 +53,7 @@ const ERROR_PAGES: Record<ErrorCode, ErrorPageContent> = {
     icon: Clock,
     num: '429',
     title: 'Too many requests',
-    body: "You've hit the rate limit for this instance. Wait a moment, then try again.",
+    body: "You've hit the rate limit for this server. Wait a moment, then try again.",
     meta: '429 · rate limited'
   },
   '500': SERVER_ERROR_CONTENT,
@@ -62,7 +62,7 @@ const ERROR_PAGES: Record<ErrorCode, ErrorPageContent> = {
     icon: Settings,
     num: '503',
     title: 'Down for maintenance',
-    body: "This instance is temporarily offline for maintenance. It'll be back shortly.",
+    body: "This server is temporarily offline for maintenance. It'll be back shortly.",
     meta: '503 · scheduled maintenance'
   },
   generic: GENERIC_ERROR_CONTENT

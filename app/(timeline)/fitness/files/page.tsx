@@ -20,7 +20,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Files'
+  title: 'Fitness files'
 }
 
 // "Not processed" lists this many of the newest; it says how many more there are.

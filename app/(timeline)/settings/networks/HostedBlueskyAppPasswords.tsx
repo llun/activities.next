@@ -327,7 +327,7 @@ export const HostedBlueskyAppPasswords = ({
               <FormRow
                 label="Current password"
                 htmlFor="hosted-bluesky-app-password-current"
-                hint="The password you sign in to this site with"
+                hint="The password you sign in to this site with."
               >
                 <Input
                   id="hosted-bluesky-app-password-current"

@@ -12,7 +12,7 @@ import { GearDetailView } from './GearDetailView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Gear'
+  title: 'Fitness gear'
 }
 
 interface PageProps {

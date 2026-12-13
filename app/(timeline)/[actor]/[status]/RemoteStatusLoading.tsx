@@ -12,16 +12,16 @@ export const RemoteStatusLoading: FC = () => {
     <div className="space-y-6 md:pt-6">
       <div className="space-y-1">
         <h1 className="text-xl font-semibold tracking-tight">
-          Fetching remote status
+          Fetching remote post
         </h1>
         <p className="text-sm text-muted-foreground">
-          We are fetching this status from the remote server. This might take a
+          We are fetching this post from the remote server. This might take a
           few moments.
         </p>
       </div>
 
       <div role="status">
-        <span className="sr-only">Fetching the status</span>
+        <span className="sr-only">Fetching the post</span>
         <PostListSkeleton rows={2} />
       </div>
 
@@ -40,7 +40,7 @@ export const RemoteStatusLoading: FC = () => {
           </Button>
         }
       >
-        The status, along with its parent posts and replies, is being retrieved
+        The post, along with its parent posts and replies, is being retrieved
         and is cached for 10 minutes. After a few seconds, check again to see if
         it is ready.
       </Alert>

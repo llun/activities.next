@@ -151,7 +151,7 @@ describe('[actor] followers page', () => {
     render(element)
 
     expect(screen.getByTestId('follow-list')).toBeInTheDocument()
-    expect(screen.getByText('1 accounts')).toBeInTheDocument()
+    expect(screen.getByText('1 account')).toBeInTheDocument()
     expect(mockDatabase.getActorsFromIds).toHaveBeenCalledWith({
       ids: ['https://llun.social/users/follower1']
     })

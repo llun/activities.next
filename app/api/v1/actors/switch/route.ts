@@ -61,7 +61,7 @@ export const POST = traceApiRoute('switchActor', async (req: NextRequest) => {
     return apiResponse({
       req,
       allowedMethods: ALLOWED_METHODS,
-      data: { error: 'Actor not found or not owned by account' },
+      data: { error: 'Profile not found or not owned by account' },
       responseStatusCode: HTTP_STATUS.NOT_FOUND
     })
   }
@@ -85,7 +85,7 @@ export const POST = traceApiRoute('switchActor', async (req: NextRequest) => {
       allowedMethods: ALLOWED_METHODS,
       data: {
         error:
-          'Cannot switch to an actor that is pending deletion or being deleted'
+          'Cannot switch to a profile that is pending deletion or being deleted'
       },
       responseStatusCode: HTTP_STATUS.BAD_REQUEST
     })

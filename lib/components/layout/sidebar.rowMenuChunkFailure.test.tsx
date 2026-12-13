@@ -63,7 +63,7 @@ describe('Sidebar row menu when its chunk fails to load', () => {
     )
     const nav = screen.getAllByRole('navigation')[0]
     const grip = screen.getAllByRole('button', {
-      name: 'Customize Search navigation'
+      name: 'Search sidebar options'
     })[0]
     const rowLinks = () => nav.querySelectorAll('li[data-drag-id] > a').length
     expect(rowLinks()).toBe(10)
