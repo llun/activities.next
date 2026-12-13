@@ -200,6 +200,10 @@ export const StatusReplyBox: FC<Props> = ({
   })
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const tilesRef = useRef<HTMLDivElement>(null)
+  // The index of a removed tile that held focus, for the tile that takes it.
+  const focusTileAfterRemoveRef = useRef<number | null>(null)
+  const tileDescriptionId = useId()
   useAutoResizeTextarea(textareaRef, text)
   const formRef = useRef<HTMLFormElement>(null)
   const isSubmittingRef = useRef<boolean>(false)
@@ -817,6 +821,19 @@ export const StatusReplyBox: FC<Props> = ({
     onCancel()
   }
 
+  useEffect(() => {
+    const index = focusTileAfterRemoveRef.current
+    if (index === null) return
+    focusTileAfterRemoveRef.current = null
+    const tiles = Array.from(
+      tilesRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[data-attachment-tile]'
+      ) ?? []
+    )
+    const target = tiles[index] ?? tiles[index - 1] ?? textareaRef.current
+    target?.focus()
+  }, [postExtension.attachments])
+
   const onRemoveAttachment = (attachmentIndex: number) => {
     if (draftLocked) return
     const attachment = postExtension.attachments[attachmentIndex]
@@ -1004,7 +1021,10 @@ export const StatusReplyBox: FC<Props> = ({
             ) : null}
 
             {postExtension.attachments.length > 0 && (
-              <div className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8">
+              <div
+                ref={tilesRef}
+                className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8"
+              >
                 {postExtension.attachments.map((item, index) => (
                   // A button, so a photo can be removed from the keyboard too;
                   // the X says what pressing it does.
@@ -1015,14 +1035,35 @@ export const StatusReplyBox: FC<Props> = ({
                       draftLocked ? 'cursor-default' : 'cursor-pointer'
                     )}
                     disabled={draftLocked}
-                    aria-label={`Remove ${item.name || `photo ${index + 1}`}`}
+                    data-attachment-tile
+                    // Short and numbered; the description (alt text or file
+                    // name, which can be long) is said after it.
+                    aria-label={`Remove photo ${index + 1}`}
+                    aria-describedby={
+                      item.name ? `${tileDescriptionId}-${index}` : undefined
+                    }
                     title="Remove"
                     key={item.id}
                     style={{
                       backgroundImage: `url("${item.posterUrl || item.url}")`
                     }}
-                    onClick={() => onRemoveAttachment(index)}
+                    onClick={(event) => {
+                      // Focus would fall to the page with the removed tile:
+                      // keep it on the tiles, or the text box once none is left.
+                      if (document.activeElement === event.currentTarget) {
+                        focusTileAfterRemoveRef.current = index
+                      }
+                      onRemoveAttachment(index)
+                    }}
                   >
+                    {item.name ? (
+                      <span
+                        id={`${tileDescriptionId}-${index}`}
+                        className="sr-only"
+                      >
+                        {item.name}
+                      </span>
+                    ) : null}
                     {item.isLoading ? (
                       <span
                         aria-hidden="true"

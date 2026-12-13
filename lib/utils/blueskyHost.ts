@@ -1,6 +1,7 @@
 import { BLUESKY_DOMAIN } from '@/lib/utils/blueskyId'
 
-// Server-only (kept out of blueskyId.ts, which client components import).
+// Whether a URL is on the Bluesky host. Safe for client code: the composer
+// reaches it through storedHtmlToPlainText.
 export const isBlueskyHostUrl = (value: string | null | undefined): boolean => {
   if (!value) return false
   try {

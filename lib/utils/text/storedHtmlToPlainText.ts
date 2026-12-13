@@ -138,13 +138,20 @@ type FallbackStackEntry =
 type WalkPollHtmlOptions = {
   depth?: number
   preserveLeadingSpace?: boolean
+  /**
+   * The handle for a mention link whose href is not this server's
+   * `/@user@host` form (a remote server's own `/@user` profile link), or null
+   * to keep its visible text. Only the edit path qualifies mentions; the
+   * Bluesky copy keeps the visible `@user`.
+   */
+  qualifyMention?: (href: string) => string | null
 }
 
 const walkPollHtmlNodes = (
   nodes: HtmlDomNode[],
   options: WalkPollHtmlOptions = {}
 ): string => {
-  const { depth = 0, preserveLeadingSpace = false } = options
+  const { depth = 0, preserveLeadingSpace = false, qualifyMention } = options
   let out = ''
   let pendingSpace = false
 
@@ -210,7 +217,7 @@ const walkPollHtmlNodes = (
     let text = visible
     let url = ''
     if (hasClass(node, 'mention')) {
-      text = mentionFromHref(href) ?? visible
+      text = mentionFromHref(href) ?? qualifyMention?.(href) ?? visible
     } else if (
       !hasClass(node, 'hashtag') &&
       !(
@@ -355,26 +362,96 @@ export const pollHtmlToBlueskyPlainText = (html: string): string => {
     .trim()
 }
 
+type MentionTag = { type: string; name: string; value: string }
+
+// `/@user` (Mastodon, Misskey) or `/users/user` (the actor id) on a server.
+const PROFILE_PATH_PATTERN = /^\/(?:@|users\/)([^/\s@]+)\/?$/
+
+const hostOf = (value: string): string | null => {
+  try {
+    return new URL(value).host.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A remote mention link (`https://mastodon.social/@bob`) as the full handle
+ * `@bob@mastodon.social`, so an edit keeps mentioning the same account. The
+ * status's own mention tag wins when it names the same user on that server,
+ * since an account's handle domain can differ from the host serving it.
+ */
+const qualifyMentionFromHref =
+  (tags: MentionTag[]) =>
+  (href: string): string | null => {
+    let parsed: URL
+    try {
+      parsed = new URL(href)
+    } catch {
+      return null
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    const match = PROFILE_PATH_PATTERN.exec(parsed.pathname)
+    if (!match) return null
+    const username = match[1]
+    const host = parsed.host.toLowerCase()
+    const tag = tags.find((item) => {
+      if (item.type !== 'mention') return false
+      const [user, domain] = item.name.replace(/^@/, '').split('@')
+      if (!user || !domain || user.toLowerCase() !== username.toLowerCase()) {
+        return false
+      }
+      return item.value === href || hostOf(item.value) === host
+    })
+    return tag ? `@${tag.name.replace(/^@/, '')}` : `@${username}@${host}`
+  }
+
 // A local note stores the Markdown its author typed; a poll stores rendered
 // HTML, and so does a post that arrived as HTML (an import, an older post).
-// Stored HTML always opens with a block or inline tag, which typed Markdown
-// does not.
-const STORED_HTML_PATTERN =
-  /^\s*<(?:p|div|span|br|a|blockquote|ul|ol|pre|h[1-6])(?:[\s/>])/i
+// Nothing in the status says which, so it is read from the text: stored HTML
+// is wholly wrapped in block elements (`<p>…</p>`) and breaks lines only
+// between tags (`</p>\n<p>`, a `<pre>` aside). Markdown that merely starts
+// with a tag (`<br>\n- item`) breaks lines inside its text and stays Markdown.
+const STORED_HTML_BLOCK = '(?:p|div|blockquote|ul|ol|pre|h[1-6])'
+const STORED_HTML_OPEN_PATTERN = new RegExp(`^<${STORED_HTML_BLOCK}[\\s>]`, 'i')
+const STORED_HTML_CLOSE_PATTERN = new RegExp(
+  `</${STORED_HTML_BLOCK}\\s*>$`,
+  'i'
+)
+const PRE_BLOCK_PATTERN = /<pre[\s>][\s\S]*?<\/pre\s*>/gi
+// A line break with text, not a tag, on either side of it.
+const TEXT_LINE_BREAK_PATTERN = /[^>\s][ \t]*\r?\n|\n[ \t]*[^<\s]/
 
-export const looksLikeStoredHtml = (text: string): boolean =>
-  STORED_HTML_PATTERN.test(text)
+export const looksLikeStoredHtml = (text: string): boolean => {
+  const trimmed = text.trim()
+  if (
+    !STORED_HTML_OPEN_PATTERN.test(trimmed) ||
+    !STORED_HTML_CLOSE_PATTERN.test(trimmed)
+  ) {
+    return false
+  }
+  return !TEXT_LINE_BREAK_PATTERN.test(
+    trimmed.replace(PRE_BLOCK_PATTERN, '<pre></pre>')
+  )
+}
 
 /**
  * The text a person edits for a stored post: a note's Markdown as stored, and
- * a poll's or an HTML-stored post's text as plain text, never its markup.
+ * a poll's or an HTML-stored post's text as plain text, never its markup. A
+ * remote mention keeps its server (`@bob@mastodon.social`), from the status's
+ * mention tags when given.
  */
 export const getEditableText = (status: {
   type: string
   text?: string | null
+  tags?: MentionTag[] | null
 }): string => {
   const text = status.text ?? ''
-  return status.type === 'Poll' || looksLikeStoredHtml(text)
-    ? pollHtmlToBlueskyPlainText(text)
-    : text
+  if (status.type !== 'Poll' && !looksLikeStoredHtml(text)) return text
+  if (!text) return ''
+  return walkPollHtmlNodes(htmlToDOM(text), {
+    qualifyMention: qualifyMentionFromHref(status.tags ?? [])
+  })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }

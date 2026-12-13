@@ -87,7 +87,9 @@ describe('EditHistoryButton', () => {
       />
     )
     expect(
-      screen.getByRole('button', { name: /^Show edit history, 1 edit$/ })
+      screen.getByRole('button', {
+        name: /^Edited, show edit history \(1 edit\)$/
+      })
     ).toHaveTextContent('Edited')
   })
 

@@ -351,9 +351,7 @@ describe('StatusReplyBox', () => {
     )
     // Each tile is a button that removes its photo, so it works from the
     // keyboard too.
-    const tile = screen.getByRole('button', {
-      name: /^Remove (test\.png|photo 1)$/
-    })
+    const tile = screen.getByRole('button', { name: 'Remove photo 1' })
     expect(tile).toBeEnabled()
     expect(tile).toHaveClass('cursor-pointer')
 
@@ -705,6 +703,59 @@ describe('StatusReplyBox', () => {
     expect(textarea).toHaveValue(
       '@alice@activities.local @bob@activities.local '
     )
+  })
+
+  it('keeps focus on the tiles, then the text box, as photos are removed', async () => {
+    resizeImageMock.mockImplementation((file) => Promise.resolve(file))
+    renderReplyBox()
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      {
+        target: {
+          files: [
+            new File(['a'], 'a.png', { type: 'image/png' }),
+            new File(['b'], 'b.png', { type: 'image/png' }),
+            new File(['c'], 'c.png', { type: 'image/png' })
+          ]
+        }
+      }
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Add media \(3\// })
+      ).toBeInTheDocument()
+    )
+
+    const tiles = () =>
+      screen.getAllByRole('button', { name: /^Remove photo \d$/ })
+    const removeFocused = (index: number) => {
+      const tile = tiles()[index]
+      tile.focus()
+      fireEvent.click(tile)
+    }
+
+    // A short numbered name (alt text, when there is any, is its description).
+    expect(tiles()[0]).toHaveAccessibleName('Remove photo 1')
+    expect(tiles()[0]).not.toHaveAttribute('aria-describedby')
+
+    // The middle tile: focus moves to the one that took its place.
+    removeFocused(1)
+    await waitFor(() => expect(tiles()).toHaveLength(2))
+    expect(tiles()[1]).toHaveFocus()
+
+    // The last tile: focus moves back to the one before it.
+    removeFocused(1)
+    await waitFor(() => expect(tiles()).toHaveLength(1))
+    expect(tiles()[0]).toHaveFocus()
+
+    // The only tile: focus goes to the text box.
+    removeFocused(0)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /^Remove photo/ })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Your reply')).toHaveFocus()
   })
 
   it('leaves out the Replying to card under its own post, keeping the placeholder', () => {

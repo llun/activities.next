@@ -73,13 +73,17 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
   // One more than is shown, to learn whether more can be listed: the count
   // includes likes from servers this one only heard a number from, which
   // cannot be listed.
-  const { accounts: recentFetched, isLoading: isRecentLoading } =
-    useFavouritedBy({
-      statusId,
-      limit: PREVIEW_LIMIT + 1,
-      enabled: true,
-      refreshKey
-    })
+  const {
+    accounts: recentFetched,
+    isLoading: isRecentLoading,
+    isLoaded: isRecentLoaded,
+    isError: isRecentError
+  } = useFavouritedBy({
+    statusId,
+    limit: PREVIEW_LIMIT + 1,
+    enabled: true,
+    refreshKey
+  })
   const recentLikes = recentFetched.slice(0, PREVIEW_LIMIT)
   const hasMoreToList = recentFetched.length > PREVIEW_LIMIT
 
@@ -95,9 +99,11 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
   const hasNextPage = dialogFetched.length > DIALOG_PAGE_SIZE
 
   const likesCount = Math.max(totalLikes + delta, recentLikes.length)
-  // Likes counted here but not listable, said once the list has loaded.
+  // Likes counted here but not listable, said only once the list has loaded:
+  // before it (and in the server HTML) or after a failed load the count alone
+  // says nothing about where the likes came from.
   const unlisted =
-    !isRecentLoading && !hasMoreToList
+    isRecentLoaded && !isRecentLoading && !isRecentError && !hasMoreToList
       ? Math.max(0, likesCount - recentLikes.length)
       : 0
 

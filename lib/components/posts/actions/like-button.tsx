@@ -1,5 +1,5 @@
 import { Heart } from 'lucide-react'
-import { FC, useEffect, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
@@ -44,8 +44,13 @@ export const LikeButton: FC<LikeButtonProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [error, setError] = useDismissingError()
   const offline = useIsOffline()
+  // The liked state as last known, read after a request so a like that was
+  // already in place (another button for the same post got there first) is not
+  // announced again and counted twice.
+  const likedRef = useRef(status.isActorLiked)
 
   useEffect(() => {
+    likedRef.current = status.isActorLiked
     setLikeState({
       isActorLiked: status.isActorLiked,
       totalLikes: status.totalLikes
@@ -110,6 +115,8 @@ export const LikeButton: FC<LikeButtonProps> = ({
                 return
               }
 
+              const changed = likedRef.current !== nextIsActorLiked
+              likedRef.current = nextIsActorLiked
               setLikeState((prev) => {
                 if (prev.isActorLiked === nextIsActorLiked) return prev
 
@@ -121,10 +128,12 @@ export const LikeButton: FC<LikeButtonProps> = ({
                 }
               })
               onLikeChanged?.(status, nextIsActorLiked)
-              announceLikeChanged({
-                statusId: status.id,
-                isLiked: nextIsActorLiked
-              })
+              if (changed) {
+                announceLikeChanged({
+                  statusId: status.id,
+                  isLiked: nextIsActorLiked
+                })
+              }
             } catch (caught) {
               setError(
                 caught instanceof ApiRequestError && caught.message

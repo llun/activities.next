@@ -146,6 +146,37 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     })
   })
 
+  it('returns a local poll as plain text, a remote mention keeping its server', async () => {
+    const statusId = `${ACTOR1_ID}/statuses/api-source-poll`
+    const status = await database.createPoll({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR1_ID,
+      // A single line of rendered Markdown, which the stored-HTML guess would
+      // not take on its own: a poll is always stored as HTML.
+      text: '<p>Tea or <strong>coffee</strong>, <span class="h-card"><a href="https://mastodon.social/@bob" class="u-url mention">@<span>bob</span></a></span>?</p>\nsecond line',
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      choices: ['Tea', 'Coffee'],
+      endAt: Date.now() + 86_400_000
+    })
+
+    const response = await getStatusSource(
+      new NextRequest(
+        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+      ),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      id: status.publicId,
+      text: 'Tea or coffee, @bob@mastodon.social?\n\nsecond line',
+      spoiler_text: ''
+    })
+  })
+
   it('returns plain text rather than stored HTML for a Bluesky post', async () => {
     const did = `did:plc:${'s'.repeat(24)}`
     const blueskyActorId = (await database.upsertBlueskyActor({

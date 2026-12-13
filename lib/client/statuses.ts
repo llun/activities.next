@@ -1111,6 +1111,8 @@ export interface GetStatusFavouritedByParams extends DefaultStatusParams {
 }
 
 export interface StatusFavouritedByResult {
+  /** False when the server did not answer with the list (any non-200). */
+  ok: boolean
   accounts: MastodonAccount[]
   total: number
   limit: number
@@ -1139,6 +1141,7 @@ export const getStatusFavouritedBy = async ({
 
   if (response.status !== 200) {
     return {
+      ok: false,
       accounts: [],
       total: 0,
       limit: limit ?? 0,
@@ -1168,6 +1171,7 @@ export const getStatusFavouritedBy = async ({
   )
 
   return {
+    ok: true,
     accounts,
     total: resolvedTotal,
     limit: resolvedLimit,

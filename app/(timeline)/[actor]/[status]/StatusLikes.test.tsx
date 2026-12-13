@@ -59,6 +59,8 @@ describe('StatusLikes', () => {
     mockUseFavouritedBy.mockReturnValue({
       accounts: [],
       isLoading: false,
+      isLoaded: true,
+      isError: false,
       totalCount: 0
     })
   })
@@ -80,6 +82,8 @@ describe('StatusLikes', () => {
         })
       ],
       isLoading: false,
+      isLoaded: true,
+      isError: false,
       totalCount: 1
     })
 
@@ -105,6 +109,8 @@ describe('StatusLikes', () => {
         })
       ),
       isLoading: false,
+      isLoaded: true,
+      isError: false,
       totalCount: 6
     })
 
@@ -144,6 +150,8 @@ describe('StatusLikes', () => {
         })
       ],
       isLoading: false,
+      isLoaded: true,
+      isError: false,
       totalCount: 1
     })
 

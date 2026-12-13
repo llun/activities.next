@@ -84,7 +84,10 @@ describe('urlToId', () => {
       fileURLToPath(new URL('./urlToId.ts', import.meta.url)),
       'utf8'
     )
-    expect(source).not.toMatch(/\bBuffer\s*\.|typeof\s+Buffer/)
+    // Any use at all (`Buffer.from`, `Buffer(`, `new Buffer`, `Buffer[…]`,
+    // `typeof Buffer`), with the comments that explain the rule left out.
+    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    expect(code).not.toMatch(/\bBuffer\b/)
   })
 })
 
@@ -261,5 +264,28 @@ describe('toIdPathSegment', () => {
 
     expect(segment).not.toContain('/')
     expect(idToUrl(decodeURIComponent(segment))).toEqual(uri)
+  })
+})
+
+describe('the no-Buffer guard', () => {
+  const stripComments = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+
+  it.each([
+    'Buffer.from(x)',
+    'Buffer(x)',
+    'new Buffer(x)',
+    "Buffer['from'](x)",
+    'typeof Buffer'
+  ])('catches %s', (line) => {
+    expect(stripComments(`const a = 1\n${line}\n`)).toMatch(/\bBuffer\b/)
+  })
+
+  it('ignores Buffer named in a comment', () => {
+    expect(
+      stripComments(
+        '// never name the global Buffer\n/* Buffer */\nconst a = 1'
+      )
+    ).not.toMatch(/\bBuffer\b/)
   })
 })

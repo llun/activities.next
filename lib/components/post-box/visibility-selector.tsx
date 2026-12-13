@@ -35,6 +35,12 @@ interface Props {
   /** Which edge of the trigger the menu lines up with. */
   align?: 'start' | 'end'
   className?: string
+  /**
+   * When set, the chip only shows the current choice and cannot open: the
+   * reason is its description and tooltip. It stays focusable (aria-disabled,
+   * not disabled) so the reason can be found from the keyboard.
+   */
+  readOnlyReason?: string
 }
 
 export const VISIBILITY_OPTIONS: {
@@ -214,14 +220,18 @@ export const VisibilitySelector: FC<Props> = ({
   quotePolicy,
   onQuotePolicyChange,
   align = 'start',
-  className
+  className,
+  readOnlyReason
 }) => {
+  const reasonId = useId()
   const currentOption =
     VISIBILITY_OPTIONS.find((opt) => opt.value === visibility) ||
     VISIBILITY_OPTIONS[0]
   const CurrentIcon = currentOption.Icon
   const restrictedQuote =
-    onQuotePolicyChange && quotePolicy && quotePolicy !== 'public'
+    (onQuotePolicyChange || readOnlyReason) &&
+    quotePolicy &&
+    quotePolicy !== 'public'
       ? QUOTE_POLICY_OPTIONS.find((option) => option.value === quotePolicy)
       : undefined
   const RestrictedQuoteIcon = restrictedQuote?.Icon
@@ -229,6 +239,43 @@ export const VisibilitySelector: FC<Props> = ({
   const triggerLabel = restrictedQuote
     ? `Set visibility, current: ${currentOption.label}, ${restrictedQuote.label} can quote`
     : `Set visibility, current: ${currentOption.label}`
+
+  if (readOnlyReason) {
+    return (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-disabled="true"
+          aria-describedby={reasonId}
+          title={readOnlyReason}
+          aria-label={
+            restrictedQuote
+              ? `Visibility: ${currentOption.label}, ${restrictedQuote.label} can quote`
+              : `Visibility: ${currentOption.label}`
+          }
+          onClick={(event) => event.preventDefault()}
+          className={cn(
+            'cursor-default gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-muted-foreground',
+            className
+          )}
+        >
+          <CurrentIcon className="size-4" aria-hidden="true" />
+          <span>{currentOption.label}</span>
+          {RestrictedQuoteIcon ? (
+            <RestrictedQuoteIcon
+              aria-hidden="true"
+              className="size-3.5 text-primary"
+            />
+          ) : null}
+        </Button>
+        <span id={reasonId} className="sr-only">
+          {readOnlyReason}
+        </span>
+      </>
+    )
+  }
 
   return (
     <DropdownMenu>

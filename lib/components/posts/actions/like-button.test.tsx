@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
+import { onLikeChanged } from '@/lib/client/likeEvents'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -184,6 +185,52 @@ describe('LikeButton', () => {
       )
     ).toHaveAttribute('role', 'alert')
     expect(screen.getByRole('button', { name: 'Like' })).toBeEnabled()
+  })
+
+  it('announces a like that changed the state, and not one already in place', async () => {
+    const announced = vi.fn()
+    const unsubscribe = onLikeChanged(announced)
+    const first = createDeferred<boolean>()
+    const second = createDeferred<boolean>()
+    ;(likeStatus as jest.Mock)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+
+    const { rerender } = render(
+      <LikeButton currentActor={currentActor} status={status} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Like' }))
+    await act(async () => {
+      first.resolve(true)
+      await first.promise
+    })
+    expect(announced).toHaveBeenCalledTimes(1)
+    expect(announced).toHaveBeenCalledWith({
+      statusId: status.id,
+      isLiked: true
+    })
+
+    // Unliked elsewhere, then this button likes while the post was liked
+    // again by another button for it before the request answered.
+    rerender(
+      <LikeButton
+        currentActor={currentActor}
+        status={{ ...status, isActorLiked: false, totalLikes: 2 }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Like, 2 likes' }))
+    rerender(
+      <LikeButton
+        currentActor={currentActor}
+        status={{ ...status, isActorLiked: true, totalLikes: 3 }}
+      />
+    )
+    await act(async () => {
+      second.resolve(true)
+      await second.promise
+    })
+    expect(announced).toHaveBeenCalledTimes(1)
+    unsubscribe()
   })
 
   it('syncs visible like state when status props update', () => {

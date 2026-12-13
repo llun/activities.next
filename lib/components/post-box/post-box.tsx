@@ -71,6 +71,7 @@ import type {
   MediaDetailsEntity,
   MediaStorageSaveFileOutput
 } from '@/lib/services/medias/types'
+import { getEffectiveQuoteApprovalPolicy } from '@/lib/services/quotes/quotePolicy'
 import { Duration } from '@/lib/services/statuses/pollDurations'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import {
@@ -104,6 +105,7 @@ import {
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { getEmojiTags } from '@/lib/utils/text/getEmojiTags'
@@ -505,6 +507,12 @@ export const PostBox: FC<Props> = ({
   // fetched once and re-applied after each post so it stays sticky across the
   // resetExtension() that follows a successful create.
   const defaultQuotePolicyRef = useRef<QuoteApprovalPolicy>('public')
+  // Whether the composer is editing a post, read by the async default quote
+  // policy load so it never overwrites the edited post's own policy.
+  const editingRef = useRef(Boolean(editStatus))
+  useEffect(() => {
+    editingRef.current = Boolean(editStatus)
+  }, [editStatus])
 
   // On-device draft. The pre-fill a reply starts with is not the author's
   // text, so it alone never makes a draft.
@@ -629,8 +637,11 @@ export const PostBox: FC<Props> = ({
     getDefaultQuotePolicy().then((policy) => {
       if (!active) return
       defaultQuotePolicyRef.current = policy
-      // A reopened draft keeps the policy it was written with.
-      if (!draft) dispatch(setQuoteApprovalPolicy(policy))
+      // A reopened draft keeps the policy it was written with, and an edit
+      // shows the edited post's own.
+      if (!draft && !editingRef.current) {
+        dispatch(setQuoteApprovalPolicy(policy))
+      }
     })
     return () => {
       active = false
@@ -2282,11 +2293,18 @@ export const PostBox: FC<Props> = ({
       originalMediaIdsRef.current = new Set(
         attachments.map((attachment) => attachment.id)
       )
+      // The chip shows who can see the post being edited. An edit never
+      // changes them (`updateNote` sends neither): the post menu's "Change
+      // visibility" and "Change who can quote" do.
+      const editVisibility = getStatusVisibility(editStatus)
+      const editQuotePolicy = getEffectiveQuoteApprovalPolicy(editStatus)
       const nextExtension = {
         ...createDefaultState(),
         attachments,
         contentWarning: editStatus.summary ?? '',
-        contentWarningVisible: Boolean(editStatus.summary)
+        contentWarningVisible: Boolean(editStatus.summary),
+        visibility: editVisibility,
+        quoteApprovalPolicy: editQuotePolicy
       }
       postExtensionRef.current = nextExtension
       resetMediaState()
@@ -2295,6 +2313,8 @@ export const PostBox: FC<Props> = ({
       dispatch(setAttachments(attachments))
       dispatch(setContentWarning(editStatus.summary ?? ''))
       dispatch(setContentWarningVisibility(Boolean(editStatus.summary)))
+      dispatch(setVisibility(editVisibility))
+      dispatch(setQuoteApprovalPolicy(editQuotePolicy))
       setAllowPost(false)
       // Edit opens where the post was, which may be off-screen: bring the
       // composer into view and put the cursor at the end of the text.
@@ -2303,7 +2323,10 @@ export const PostBox: FC<Props> = ({
         if (!box) return
         box.focus({ preventScroll: true })
         box.setSelectionRange(editText.length, editText.length)
-        box.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+        box.scrollIntoView?.({
+          block: 'center',
+          behavior: scrollBehavior()
+        })
       }, 0)
       return
     } else {
@@ -2312,6 +2335,8 @@ export const PostBox: FC<Props> = ({
       textRef.current = ''
       postExtensionRef.current = createDefaultState()
       dispatch(resetExtension())
+      // Back to the author's default after an edit seeded the post's own.
+      dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
       resetMediaState()
       setAllowPost(false)
     }
@@ -2722,9 +2747,15 @@ export const PostBox: FC<Props> = ({
             {isBlueskyReply ? null : (
               // Who will see the post, always in view beside Post (a Bluesky
               // reply is always public, said in the line above instead).
+              // Read-only while editing: an edit does not send it.
               <VisibilitySelector
                 align="end"
                 disabled={isPosting || draftLocked}
+                readOnlyReason={
+                  editStatus
+                    ? "Visibility can't change while editing. Use Change visibility in the post's menu."
+                    : undefined
+                }
                 visibility={postExtension.visibility}
                 onVisibilityChange={(visibility) =>
                   dispatch(setVisibility(visibility))

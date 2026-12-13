@@ -1553,6 +1553,7 @@ describe('client statuses module', () => {
       })
 
       expect(res).toEqual({
+        ok: true,
         accounts: [{ id: 'acc-1', username: 'alice' }],
         total: 25,
         limit: 5,
@@ -1575,6 +1576,7 @@ describe('client statuses module', () => {
       })
 
       expect(res).toEqual({
+        ok: false,
         accounts: [],
         total: 0,
         limit: 10,

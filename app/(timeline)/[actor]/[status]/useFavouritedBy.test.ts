@@ -22,6 +22,7 @@ const account = (username: string) =>
   }) as MastodonAccount
 
 const page = (usernames: string[], total: number) => ({
+  ok: true,
   accounts: usernames.map(account),
   total,
   limit: 10,
@@ -46,7 +47,9 @@ describe('useFavouritedBy', () => {
     expect(result.current).toEqual({
       accounts: [],
       isLoading: false,
-      totalCount: 0
+      totalCount: 0,
+      isLoaded: false,
+      isError: false
     })
   })
 
@@ -185,5 +188,58 @@ describe('useFavouritedBy', () => {
     rerender({ statusId, limit: 1, offset: 1, enabled: true })
 
     await waitFor(() => expect(result.current.totalCount).toBe(6))
+  })
+
+  it('is loading from the first render and not loaded until the list answers', async () => {
+    const deferred = createDeferred<ReturnType<typeof page>>()
+    ;(getStatusFavouritedBy as jest.Mock).mockReturnValue(deferred.promise)
+
+    const { result } = renderHook(() =>
+      useFavouritedBy({ statusId, enabled: true })
+    )
+    expect(result.current.isLoading).toBe(true)
+    expect(result.current.isLoaded).toBe(false)
+
+    await act(async () => {
+      deferred.resolve(page(['alice'], 3))
+    })
+    expect(result.current.isLoaded).toBe(true)
+    expect(result.current.isError).toBe(false)
+  })
+
+  it('reports a failed request as an error, keeping the last good list', async () => {
+    ;(getStatusFavouritedBy as jest.Mock)
+      .mockResolvedValueOnce(page(['alice'], 1))
+      .mockResolvedValueOnce({
+        ok: false,
+        accounts: [],
+        total: 0,
+        limit: 0,
+        offset: 0
+      })
+    const { result, rerender } = renderHook(
+      (props: Params) => useFavouritedBy(props),
+      { initialProps: { statusId, enabled: true, refreshKey: 0 } as Params }
+    )
+    await waitFor(() => expect(result.current.isLoaded).toBe(true))
+
+    rerender({ statusId, enabled: true, refreshKey: 1 })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.accounts.map((a) => a.username)).toEqual(['alice'])
+  })
+
+  it('reports a thrown request as an error', async () => {
+    ;(getStatusFavouritedBy as jest.Mock).mockRejectedValue(
+      new TypeError('Failed to fetch')
+    )
+    const { result } = renderHook(() =>
+      useFavouritedBy({ statusId, enabled: true })
+    )
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.isLoaded).toBe(false)
+    expect(result.current.isLoading).toBe(false)
   })
 })
