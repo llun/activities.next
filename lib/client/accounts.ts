@@ -4,6 +4,7 @@ import type { Status } from '@/lib/types/domain/status'
 import type { TimelineContext } from '@/lib/types/domain/timeline'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
+import type { Rule as MastodonRule } from '@/lib/types/mastodon/rule'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { throwApiError } from './http'
@@ -15,6 +16,10 @@ export interface CreateReportParams {
   statusId?: string
   category?: ReportCategory
   comment?: string
+  /** The server rules the report cites; the server files it as a violation. */
+  ruleIds?: string[]
+  /** Also send an anonymous copy to the reported account's own server. */
+  forward?: boolean
 }
 
 /**
@@ -26,7 +31,9 @@ export const createReport = async ({
   targetActorId,
   statusId,
   category,
-  comment
+  comment,
+  ruleIds,
+  forward
 }: CreateReportParams): Promise<boolean> => {
   const response = await fetch('/api/v1/reports', {
     method: 'POST',
@@ -41,10 +48,25 @@ export const createReport = async ({
       account_id: targetActorId,
       ...(statusId ? { status_ids: [statusId] } : {}),
       ...(category ? { category } : {}),
-      ...(comment ? { comment } : {})
+      ...(comment ? { comment } : {}),
+      ...(ruleIds && ruleIds.length > 0 ? { rule_ids: ruleIds } : {}),
+      ...(forward ? { forward: true } : {})
     })
   })
   return response.status === 200
+}
+
+/**
+ * The rules a report can cite: the server rules, then the visited domain's
+ * own (the same list the reports route checks `rule_ids` against).
+ * @see https://docs.joinmastodon.org/methods/instance/#rules
+ */
+export const getInstanceRules = async (): Promise<MastodonRule[]> => {
+  const response = await fetch('/api/v1/instance/rules', {
+    headers: { Accept: 'application/json' }
+  })
+  if (!response.ok) await throwApiError(response, 'Failed to load the rules')
+  return (await response.json()) as MastodonRule[]
 }
 
 export interface FollowParams {

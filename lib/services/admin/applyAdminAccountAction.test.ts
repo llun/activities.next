@@ -150,6 +150,55 @@ const recordFor = async (actorId: string) => {
 }
 
 describe('applyAdminAccountAction', () => {
+  it('refuses to restrict the moderator’s own account, by account or by profile', async () => {
+    const own = await newAccount('own')
+    const record = await recordFor(own.actorId)
+
+    for (const action of ['suspend', 'silence', 'disable', 'reject'] as const) {
+      expect(
+        await applyAdminAccountAction({
+          database,
+          record,
+          action,
+          moderator: { accountId: own.accountId, actorId: MODERATOR_ACTOR_ID }
+        })
+      ).toEqual({
+        ok: false,
+        status: 403,
+        error: 'You cannot moderate your own account'
+      })
+    }
+    expect(
+      await applyAdminAccountAction({
+        database,
+        record,
+        action: 'sensitive',
+        moderator: { accountId: null, actorId: own.actorId }
+      })
+    ).toMatchObject({ ok: false, status: 403 })
+
+    expect(await moderationActionsFor(own.actorId)).toHaveLength(0)
+    const actor = await db()
+      .selectFrom('actors')
+      .select(['suspendedAt', 'silencedAt'])
+      .where('id', '=', own.actorId)
+      .executeTakeFirstOrThrow()
+    expect(actor).toEqual({ suspendedAt: null, silencedAt: null })
+  })
+
+  it('lets the moderator undo a restriction on their own account', async () => {
+    const own = await newAccount('own-undo')
+    await database.setActorSilenced({ actorId: own.actorId, silenced: true })
+
+    const result = await applyAdminAccountAction({
+      database,
+      record: await recordFor(own.actorId),
+      action: 'unsilence',
+      moderator: { accountId: own.accountId, actorId: own.actorId }
+    })
+    expect(result).toEqual({ ok: true })
+  })
+
   it('suspends an account with an OAuth-token session in one transaction', async () => {
     const target = await newAccount('suspend')
     const { sessionId, accessId, refreshId } = await addSessionWithOAuthTokens(

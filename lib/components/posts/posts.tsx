@@ -1,6 +1,6 @@
 'use client'
 
-import { FC, useCallback, useMemo, useState } from 'react'
+import { FC, Fragment, ReactNode, useCallback, useMemo, useState } from 'react'
 
 import { getAlbumsOwnerId } from '@/lib/components/gallery/mediaAlbumsUi'
 import { OwnPostMediasModal } from '@/lib/components/medias-modal/own-post-medias-modal'
@@ -66,6 +66,11 @@ interface Props {
     status: StatusNote | StatusPoll,
     reactions: StatusReaction[]
   ) => void
+  /**
+   * A row to draw in a post's place, or null for the post itself: Liked and
+   * Saved posts put "Removed · Undo" where a post they no longer hold was.
+   */
+  renderReplacement?: (status: Status) => ReactNode
 }
 
 // Rows past this are below the fold on any viewport, so they never get the
@@ -113,7 +118,8 @@ export const Posts: FC<Props> = ({
   onPostDeleted,
   onBookmarkChanged,
   onLikeChanged,
-  onReactionsChanged
+  onReactionsChanged,
+  renderReplacement
 }) => {
   const openStatusPath = useOpenStatusPath()
   // Posts this viewer's label settings hide are left out.
@@ -184,43 +190,49 @@ export const Posts: FC<Props> = ({
           className
         )}
       >
-        {statuses.map((status, index) => (
-          <PostListItem
-            key={status.id}
-            className="first:rounded-t-lg last:rounded-b-lg"
-            status={status}
-            isPinned={isPinned}
-            prioritizeMedia={index === prioritizedRowIndex}
-            host={host}
-            currentTime={currentTime}
-            currentActor={currentActor}
-            showActions={showActions}
-            showReadOnlyStats={showReadOnlyStats}
-            postLineLimit={postLineLimit}
-            canCompose={canCompose}
-            // Anchor on the wrapper row id (unique per row), not the unwrapped
-            // target id, so a boost and its original — or two boosts of the
-            // same post — don't both open a composer.
-            activeComposer={
-              currentActor && composer.active?.anchorId === status.id
-                ? composer.active
-                : null
-            }
-            isMediaUploadEnabled={isMediaUploadEnabled}
-            openReply={composer.openReply}
-            openQuote={composer.openQuote}
-            openEdit={composer.openEdit}
-            close={composer.close}
-            onOpenStatus={openStatus}
-            onShowMedia={showMedia}
-            onStatusCreated={onStatusCreated}
-            onPostUpdated={onPostUpdated}
-            onPostDeleted={onPostDeleted}
-            onBookmarkChanged={onBookmarkChanged}
-            onLikeChanged={onLikeChanged}
-            onReactionsChanged={onReactionsChanged}
-          />
-        ))}
+        {statuses.map((status, index) => {
+          const replacement = renderReplacement?.(status)
+          if (replacement) {
+            return <Fragment key={status.id}>{replacement}</Fragment>
+          }
+          return (
+            <PostListItem
+              key={status.id}
+              className="first:rounded-t-lg last:rounded-b-lg"
+              status={status}
+              isPinned={isPinned}
+              prioritizeMedia={index === prioritizedRowIndex}
+              host={host}
+              currentTime={currentTime}
+              currentActor={currentActor}
+              showActions={showActions}
+              showReadOnlyStats={showReadOnlyStats}
+              postLineLimit={postLineLimit}
+              canCompose={canCompose}
+              // Anchor on the wrapper row id (unique per row), not the unwrapped
+              // target id, so a boost and its original — or two boosts of the
+              // same post — don't both open a composer.
+              activeComposer={
+                currentActor && composer.active?.anchorId === status.id
+                  ? composer.active
+                  : null
+              }
+              isMediaUploadEnabled={isMediaUploadEnabled}
+              openReply={composer.openReply}
+              openQuote={composer.openQuote}
+              openEdit={composer.openEdit}
+              close={composer.close}
+              onOpenStatus={openStatus}
+              onShowMedia={showMedia}
+              onStatusCreated={onStatusCreated}
+              onPostUpdated={onPostUpdated}
+              onPostDeleted={onPostDeleted}
+              onBookmarkChanged={onBookmarkChanged}
+              onLikeChanged={onLikeChanged}
+              onReactionsChanged={onReactionsChanged}
+            />
+          )
+        })}
       </section>
       <OwnPostMediasModal
         medias={modalMedias?.medias ?? null}

@@ -72,6 +72,16 @@ const addButton = () => screen.getAllByRole('button', { name: 'Add filter' })[0]
 const deleteButton = (title: string) =>
   screen.getByRole('button', { name: `Delete filter ${title}` })
 
+// Presses a row's delete button and answers its question.
+const confirmDelete = (title: string) => {
+  fireEvent.click(deleteButton(title))
+  fireEvent.click(
+    within(
+      screen.getByRole('dialog', { name: `Delete filter “${title}”?` })
+    ).getByRole('button', { name: 'Delete filter' })
+  )
+}
+
 const openFilterMenu = (name: string) =>
   fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'ArrowDown' })
 
@@ -405,6 +415,22 @@ describe('FiltersPanel', () => {
   })
 
   describe('deleting', () => {
+    it('asks first, naming the filter, and Cancel keeps it', async () => {
+      mockClient.getFilters.mockResolvedValue([makeFilter()])
+      renderPanel()
+      await screen.findByText('Spoilers')
+
+      fireEvent.click(deleteButton('Spoilers'))
+      const dialog = screen.getByRole('dialog', {
+        name: 'Delete filter “Spoilers”?'
+      })
+      expect(dialog).toHaveAccessibleDescription('Posts it hides show again.')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      expect(mockClient.deleteFilter).not.toHaveBeenCalled()
+      expect(screen.getByText('Spoilers')).toBeInTheDocument()
+    })
+
     it('removes the row and calls the API with the filter id', async () => {
       mockClient.getFilters.mockResolvedValue([
         makeFilter(),
@@ -414,7 +440,7 @@ describe('FiltersPanel', () => {
       renderPanel()
       await screen.findByText('Spoilers')
 
-      fireEvent.click(deleteButton('Spoilers'))
+      confirmDelete('Spoilers')
 
       await waitFor(() =>
         expect(screen.queryByText('Spoilers')).not.toBeInTheDocument()
@@ -431,7 +457,7 @@ describe('FiltersPanel', () => {
       renderPanel('server')
       await screen.findByText('Spam')
 
-      fireEvent.click(deleteButton('Spam'))
+      confirmDelete('Spam')
 
       await waitFor(() =>
         expect(screen.queryByText('Spam')).not.toBeInTheDocument()
@@ -458,7 +484,7 @@ describe('FiltersPanel', () => {
         renderPanel()
         await screen.findByText('Spoilers')
 
-        fireEvent.click(deleteButton('Spoilers'))
+        confirmDelete('Spoilers')
 
         expect(
           await screen.findByText('Failed to delete filter. Please try again.')
@@ -483,7 +509,7 @@ describe('FiltersPanel', () => {
       renderPanel()
       await screen.findByText('Spoilers')
 
-      fireEvent.click(deleteButton('Spoilers'))
+      confirmDelete('Spoilers')
 
       await waitFor(() => expect(deleteButton('Politics')).toBeDisabled())
       for (const edit of screen.getAllByRole('button', { name: /Edit/ })) {
@@ -502,7 +528,7 @@ describe('FiltersPanel', () => {
       renderPanel()
       await screen.findByText('Spoilers')
 
-      fireEvent.click(deleteButton('Spoilers'))
+      confirmDelete('Spoilers')
 
       expect(await screen.findByText(/No filters yet/)).toBeInTheDocument()
     })
@@ -756,7 +782,7 @@ describe('FiltersPanel', () => {
       fireEvent.click(
         await screen.findByRole('menuitemradio', { name: 'Expired' })
       )
-      fireEvent.click(deleteButton('Expired rule'))
+      confirmDelete('Expired rule')
       expect(await screen.findByText('No filters yet')).toBeInTheDocument()
       await waitFor(() => expect(addButton()).toBeEnabled())
 

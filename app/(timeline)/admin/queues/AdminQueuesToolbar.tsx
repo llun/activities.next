@@ -1,7 +1,7 @@
 'use client'
 
 import { RotateCw, Trash2 } from 'lucide-react'
-import { FC, useTransition } from 'react'
+import { FC, useState } from 'react'
 
 import {
   clearDiscardedJobs,
@@ -9,6 +9,9 @@ import {
   retryAllDeadLetterJobs
 } from '@/app/(timeline)/admin/queues/actions'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
+
+import { runQueueAction } from './queueActionResult'
 
 interface Props {
   allCount?: number
@@ -16,57 +19,57 @@ interface Props {
   discardedCount: number
 }
 
+type Question = 'retry' | 'clear' | 'drop'
+
+const plural = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`
+
 export const AdminQueuesToolbar: FC<Props> = ({
   allCount = 0,
   failedCount,
   discardedCount
 }) => {
-  const [isPending, startTransition] = useTransition()
-
-  const handleRetryAll = () => {
-    if (!confirm('Are you sure you want to retry all failed jobs?')) return
-    startTransition(async () => {
-      await retryAllDeadLetterJobs()
-    })
-  }
-
-  const handleClearDiscarded = () => {
-    if (
-      !confirm(
-        'Are you sure you want to permanently delete all discarded jobs?'
-      )
-    )
-      return
-    startTransition(async () => {
-      await clearDiscardedJobs()
-    })
-  }
-
-  const handleDropAll = () => {
-    if (
-      !confirm(
-        'Are you sure you want to permanently drop all messages in the dead letter queue?'
-      )
-    )
-      return
-    startTransition(async () => {
-      await dropAllDeadLetterJobs()
-    })
+  // The question stays set while the dialog animates closed.
+  const [question, setQuestion] = useState<Question>('retry')
+  const [open, setOpen] = useState(false)
+  const ask = (next: Question) => {
+    setQuestion(next)
+    setOpen(true)
   }
 
   if (failedCount === 0 && discardedCount === 0 && allCount === 0) {
     return null
   }
 
+  const questions = {
+    retry: {
+      title: `Retry ${plural(failedCount, 'failed job')}?`,
+      description: 'Each job goes back on the queue and runs again.',
+      confirmLabel: 'Retry all',
+      destructive: false,
+      action: retryAllDeadLetterJobs
+    },
+    clear: {
+      title: `Delete ${plural(discardedCount, 'discarded job')}?`,
+      description: 'They are deleted for good and can’t be retried.',
+      confirmLabel: 'Delete discarded jobs',
+      destructive: true,
+      action: clearDiscardedJobs
+    },
+    drop: {
+      title: `Drop ${plural(allCount, 'message')} in the dead letter queue?`,
+      description: 'Every message is deleted for good and can’t be retried.',
+      confirmLabel: 'Drop all messages',
+      destructive: true,
+      action: dropAllDeadLetterJobs
+    }
+  } satisfies Record<Question, unknown>
+  const asked = questions[question]
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       {failedCount > 0 && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isPending}
-          onClick={handleRetryAll}
-        >
+        <Button variant="outline" size="sm" onClick={() => ask('retry')}>
           <RotateCw />
           Retry all failed ({failedCount})
         </Button>
@@ -75,8 +78,7 @@ export const AdminQueuesToolbar: FC<Props> = ({
         <Button
           variant="outline"
           size="sm"
-          disabled={isPending}
-          onClick={handleClearDiscarded}
+          onClick={() => ask('clear')}
           className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
         >
           <Trash2 />
@@ -87,14 +89,25 @@ export const AdminQueuesToolbar: FC<Props> = ({
         <Button
           variant="outline"
           size="sm"
-          disabled={isPending}
-          onClick={handleDropAll}
+          onClick={() => ask('drop')}
           className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
         >
           <Trash2 />
           Drop all messages ({allCount})
         </Button>
       )}
+      <ConfirmDialog
+        open={open}
+        title={asked.title}
+        description={asked.description}
+        confirmLabel={asked.confirmLabel}
+        destructive={asked.destructive}
+        onCancel={() => setOpen(false)}
+        onConfirm={async () => {
+          await runQueueAction(asked.action)
+          setOpen(false)
+        }}
+      />
     </div>
   )
 }

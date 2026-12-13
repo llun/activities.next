@@ -22,6 +22,7 @@ import { createPreloadable } from '@/lib/components/lazy/createPreloadable'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import {
   confirmDiscardProfileChanges,
+  hasUnsavedProfileChanges,
   revokeProfileUnloadAllowance
 } from '@/lib/components/settings/profile/unsavedProfileChanges'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -166,7 +167,9 @@ export function ActorSwitcher({
     if (actor?.deletionStatus) return
 
     // Before the session changes, so Keep editing leaves everything as it was.
-    if (!confirmDiscardProfileChanges()) return
+    if (hasUnsavedProfileChanges() && !(await confirmDiscardProfileChanges())) {
+      return
+    }
 
     setIsSwitching(true)
     setError(null)

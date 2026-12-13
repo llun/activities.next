@@ -1,14 +1,9 @@
-import { Trash2 } from 'lucide-react'
 import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { ComponentProps } from 'react'
 
-import {
-  addRelayAction,
-  removeRelayAction,
-  subscribeRelayAction,
-  unsubscribeRelayAction
-} from '@/app/(timeline)/admin/relays/actions'
+import { RelayActions } from '@/app/(timeline)/admin/relays/RelayActions'
+import { addRelayAction } from '@/app/(timeline)/admin/relays/actions'
 import { ADMIN_ICONS } from '@/lib/components/admin/adminIcons'
 import { PageHeader } from '@/lib/components/page-header'
 import { AddBar } from '@/lib/components/surface/AddBar'
@@ -17,7 +12,6 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
-import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { RelayState } from '@/lib/types/domain/relay'
@@ -132,39 +126,16 @@ const Page = async ({ searchParams }: Props) => {
                       </p>
                     )}
                     {relay.lastError && (
-                      <p className="text-destructive-text truncate text-sm">
+                      <p className="text-destructive-text text-sm break-words">
                         {relay.lastError}
                       </p>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {canSubscribe ? (
-                      <form action={subscribeRelayAction}>
-                        <input type="hidden" name="id" value={relay.id} />
-                        <Button type="submit" variant="outline" size="sm">
-                          Subscribe
-                        </Button>
-                      </form>
-                    ) : (
-                      <form action={unsubscribeRelayAction}>
-                        <input type="hidden" name="id" value={relay.id} />
-                        <Button type="submit" variant="outline" size="sm">
-                          Unsubscribe
-                        </Button>
-                      </form>
-                    )}
-                    <form action={removeRelayAction}>
-                      <input type="hidden" name="id" value={relay.id} />
-                      <Button
-                        type="submit"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove relay ${relay.inboxUrl}`}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </form>
-                  </div>
+                  <RelayActions
+                    relayId={relay.id}
+                    inboxUrl={relay.inboxUrl}
+                    canSubscribe={canSubscribe}
+                  />
                 </FramedListItem>
               )
             })}

@@ -48,7 +48,7 @@ export const ConfirmDeleteMediaDialog: FC<Props> = ({
   const count = mediaIds.length
   const noun = count === 1 ? 'photo' : 'photos'
 
-  const confirm = async () => {
+  const runConfirm = async () => {
     setBusy(true)
     setError(null)
     const results = await Promise.allSettled(
@@ -107,7 +107,7 @@ export const ConfirmDeleteMediaDialog: FC<Props> = ({
             type="button"
             variant="destructive"
             disabled={busy}
-            onClick={() => void confirm()}
+            onClick={() => void runConfirm()}
           >
             {busy ? (
               <Loader2 className="animate-spin" aria-hidden="true" />

@@ -984,6 +984,13 @@ describe('FitnessHeatmapView', () => {
       name: 'Remove region'
     })
     fireEvent.click(removeButton)
+    // The region has a heatmap, so it asks first.
+    expect(mockDeleteFitnessRouteHeatmap).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Remove region'
+      })
+    )
 
     await waitFor(() => {
       expect(mockDeleteFitnessRouteHeatmap).toHaveBeenCalledWith(

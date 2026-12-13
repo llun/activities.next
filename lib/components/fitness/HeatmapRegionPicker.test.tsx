@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import { loadMapboxModule } from '@/lib/utils/mapbox'
 import { loadMapKitModule } from '@/lib/utils/mapkit'
@@ -370,6 +376,53 @@ describe('HeatmapRegionPicker', () => {
       />
     )
     fireEvent.click(screen.getByRole('button', { name: /Remove region/i }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+
+  it('asks before removing a region that has a heatmap', () => {
+    const onChange = vi.fn()
+    const onRegionRemoved = vi.fn()
+    render(
+      <HeatmapRegionPicker
+        value={worldValue}
+        onChange={onChange}
+        mapProvider={{ type: 'osm' }}
+        getRegionStatus={() => ({ state: 'completed', generatedLabel: '2h' })}
+        onRegionRemoved={onRegionRemoved}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Remove region/i }))
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Remove “Whole world”?'
+    })
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Remove region/i }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Remove region'
+      })
+    )
+    expect(onChange).toHaveBeenCalledWith([])
+    expect(onRegionRemoved).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes a region with nothing generated without asking', () => {
+    const onChange = vi.fn()
+    render(
+      <HeatmapRegionPicker
+        value={worldValue}
+        onChange={onChange}
+        mapProvider={{ type: 'osm' }}
+        getRegionStatus={() => ({ state: 'failed' })}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Remove region/i }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(onChange).toHaveBeenCalledWith([])
   })
 

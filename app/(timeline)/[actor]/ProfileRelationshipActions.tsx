@@ -47,6 +47,11 @@ interface ProfileRelationshipActionsProps {
    * may hold a link to the settings page that fixes it.
    */
   followDisabledReason?: ReactNode
+  /**
+   * The account's own server, for an account on another fediverse server:
+   * the report dialog offers to send that server a copy.
+   */
+  reportForwardDomain?: string
 }
 
 export { isBlockedRelationship }
@@ -73,7 +78,8 @@ export const ProfileRelationshipActions: FC<
   localSignIn,
   relationship,
   targetMoved,
-  followDisabledReason
+  followDisabledReason,
+  reportForwardDomain
 }) => {
   // A refused follow, and a sent report: one Alert under the whole row, so
   // the row of buttons never breaks around a message.
@@ -188,6 +194,7 @@ export const ProfileRelationshipActions: FC<
           targetActorId={targetActorId}
           isLoggedIn={isLoggedIn}
           actorName={targetName}
+          forwardDomain={reportForwardDomain}
           onReported={() =>
             setNotice({
               tone: 'success',

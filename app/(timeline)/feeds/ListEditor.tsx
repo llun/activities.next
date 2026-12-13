@@ -23,6 +23,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
@@ -92,7 +93,6 @@ export const ListEditor: FC<ListEditorProps> = ({
   // danger zone.
   const [saveError, setSaveError] = useState<string | null>(null)
   const [memberError, setMemberError] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -235,27 +235,17 @@ export const ListEditor: FC<ListEditorProps> = ({
     }
   }
 
-  const handleDelete = async () => {
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  // Runs from the ConfirmDialog: a failure throws and shows inside it.
+  const deleteFeed = async () => {
     if (!list) return
-    if (
-      !window.confirm(
-        `Delete “${list.title}”? This removes the feed but not the accounts in it.`
-      )
-    ) {
-      return
-    }
-    setDeleteError(null)
     setDeleting(true)
     try {
-      const ok = await deleteList(list.id)
-      if (!ok) {
-        setDeleteError('Could not delete the feed. Please try again.')
-        return
-      }
+      const ok = await deleteList(list.id).catch(() => false)
+      if (!ok) throw new Error('Could not delete the feed. Please try again.')
       router.push('/feeds')
       router.refresh()
-    } catch {
-      setDeleteError('Could not delete the feed. Please try again.')
     } finally {
       // On a thrown request the success path returns early; clear the flag here
       // so the Delete/Save buttons don't stay disabled.
@@ -532,7 +522,7 @@ export const ListEditor: FC<ListEditorProps> = ({
                 variant="destructive"
                 size="sm"
                 disabled={isDeleting || isSaving}
-                onClick={handleDelete}
+                onClick={() => setConfirmingDelete(true)}
               >
                 <Trash2 className="size-4" />
                 Delete feed
@@ -541,7 +531,16 @@ export const ListEditor: FC<ListEditorProps> = ({
           >
             This removes the feed but not the accounts in it.
           </Alert>
-          {deleteError && <Alert title={deleteError} />}
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={`Delete feed “${list.title}”?`}
+            description="This removes the feed but not the accounts in it."
+            confirmLabel="Delete feed"
+            errorTitle="Couldn’t delete the feed"
+            destructive
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={deleteFeed}
+          />
         </Section>
       )}
     </div>

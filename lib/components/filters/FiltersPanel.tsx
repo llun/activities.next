@@ -22,6 +22,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList } from '@/lib/components/surface/FramedList'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 
 import { FilterEditor, type FilterScope } from './FilterEditor'
 import { FilterRow } from './FilterRow'
@@ -158,6 +159,13 @@ export const FiltersPanel: FC<FiltersPanelProps> = ({ scope, currentTime }) => {
     }
   }
 
+  // The filter the open "Delete filter" question is about; it stays set while
+  // the dialog animates closed.
+  const [confirmingDelete, setConfirmingDelete] = useState<ClientFilter | null>(
+    null
+  )
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
   const handleDelete = async (filter: ClientFilter) => {
     // A delete is already in flight — all delete buttons are disabled while
     // `deletingId` is set, so this guards against any racing invocation.
@@ -252,6 +260,25 @@ export const FiltersPanel: FC<FiltersPanelProps> = ({ scope, currentTime }) => {
         }
       />
 
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete filter “${confirmingDelete?.title ?? ''}”?`}
+        description={
+          scope === 'server'
+            ? 'Posts it hides show again for everyone on this server.'
+            : 'Posts it hides show again.'
+        }
+        confirmLabel="Delete filter"
+        destructive
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={() => {
+          // The delete is optimistic: the row goes at once, and a failure
+          // puts it back with the list's Alert.
+          setDeleteOpen(false)
+          if (confirmingDelete) void handleDelete(confirmingDelete)
+        }}
+      />
+
       {listError && (
         <Alert
           title={listError}
@@ -312,7 +339,10 @@ export const FiltersPanel: FC<FiltersPanelProps> = ({ scope, currentTime }) => {
                 setEditorError(null)
                 setEditing(filter.id)
               }}
-              onDelete={() => handleDelete(filter)}
+              onDelete={() => {
+                setConfirmingDelete(filter)
+                setDeleteOpen(true)
+              }}
               // Disable every delete button while any delete is in flight so
               // deletes stay serialized and optimistic rollback is safe.
               deleting={deletingId !== null}

@@ -17,6 +17,7 @@ import { cancelActorDeletion, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline'
 import {
   isProfileUnloadAllowed,
+  setDiscardProfileChangesPrompt,
   setUnsavedProfileChanges
 } from '@/lib/components/settings/profile/unsavedProfileChanges'
 
@@ -308,12 +309,14 @@ describe('ActorSwitcher', () => {
       afterEach(() => {
         cleanup()
         setUnsavedProfileChanges(false)
+        setDiscardProfileChangesPrompt(null)
         vi.restoreAllMocks()
       })
 
       it('does not switch when the person keeps editing', async () => {
         setUnsavedProfileChanges(true)
-        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+        const confirm = vi.fn(async () => false)
+        setDiscardProfileChangesPrompt(confirm)
         await pickBob()
 
         expect(confirm).toHaveBeenCalled()
@@ -322,16 +325,18 @@ describe('ActorSwitcher', () => {
 
       it('switches after the person agrees to discard', async () => {
         setUnsavedProfileChanges(true)
-        vi.spyOn(window, 'confirm').mockReturnValue(true)
+        setDiscardProfileChangesPrompt(async () => true)
         vi.mocked(switchActor).mockResolvedValue(true)
         await pickBob()
 
-        expect(switchActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
+        await waitFor(() =>
+          expect(switchActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
+        )
       })
 
       it('lets the reload through after Discard, and asks again if the switch fails', async () => {
         setUnsavedProfileChanges(true)
-        vi.spyOn(window, 'confirm').mockReturnValue(true)
+        setDiscardProfileChangesPrompt(async () => true)
         vi.mocked(switchActor).mockResolvedValue(false)
         await pickBob()
 
@@ -341,7 +346,7 @@ describe('ActorSwitcher', () => {
 
       it('keeps the unload allowance while the switch goes ahead', async () => {
         setUnsavedProfileChanges(true)
-        vi.spyOn(window, 'confirm').mockReturnValue(true)
+        setDiscardProfileChangesPrompt(async () => true)
         vi.mocked(switchActor).mockResolvedValue(true)
         await pickBob()
 
@@ -350,7 +355,8 @@ describe('ActorSwitcher', () => {
       })
 
       it('does not ask when nothing is unsaved', async () => {
-        const confirm = vi.spyOn(window, 'confirm')
+        const confirm = vi.fn(async () => true)
+        setDiscardProfileChangesPrompt(confirm)
         vi.mocked(switchActor).mockResolvedValue(true)
         await pickBob()
 

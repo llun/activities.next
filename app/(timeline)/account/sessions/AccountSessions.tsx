@@ -22,6 +22,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 
 export interface SessionActor {
@@ -208,6 +209,8 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
     )
   }
 
+  const [confirmingRevokeAll, setConfirmingRevokeAll] = useState(false)
+
   const revokeApp = (clientId: string, actorId: string | null) => {
     const previous = appList
     return runRevoke(
@@ -275,7 +278,7 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
             <Button
               variant="outline"
               size="sm"
-              onClick={revokeAll}
+              onClick={() => setConfirmingRevokeAll(true)}
               disabled={busy}
             >
               <Trash2 className="h-4 w-4" />
@@ -287,6 +290,21 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
             </span>
           )
         }
+      />
+
+      <ConfirmDialog
+        open={confirmingRevokeAll}
+        title={`Sign out of ${others.length} other ${others.length === 1 ? 'session' : 'sessions'}?`}
+        description="Every other device and browser is signed out and has to sign in again. This one stays signed in."
+        confirmLabel="Revoke all others"
+        destructive
+        onCancel={() => setConfirmingRevokeAll(false)}
+        onConfirm={() => {
+          // The revoke is optimistic: the rows go at once, and a failure
+          // rolls them back and shows in the page's Alert.
+          setConfirmingRevokeAll(false)
+          void revokeAll()
+        }}
       />
 
       {error && <Alert title={error} />}

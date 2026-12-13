@@ -18,6 +18,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { RadioCard } from '@/lib/components/surface/RadioCard'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Progress } from '@/lib/components/ui/progress'
 import { RadioGroup } from '@/lib/components/ui/radio-group'
@@ -95,6 +96,8 @@ export const CsvImportForm = ({
   const [bulkImport, setBulkImport] = useState<BulkImportResponse | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Overwrite replaces the whole list, so it asks before it starts.
+  const [confirmingOverwrite, setConfirmingOverwrite] = useState(false)
   const isOffline = useConnectionStatus().state === 'offline'
   const finished = bulkImport?.state === 'finished'
   // The import runs on the server after createBulkImport returns, so the
@@ -195,8 +198,23 @@ export const CsvImportForm = ({
       : null
     : null
 
+  const typeLabel = labelForType(type).toLowerCase()
+
   return (
     <div className="space-y-4">
+      <ConfirmDialog
+        open={confirmingOverwrite}
+        title={`Replace your ${typeLabel} with ${file.name}?`}
+        description="Anything on your current list that isn’t in the file is removed."
+        confirmLabel={`Replace ${typeLabel}`}
+        destructive
+        onCancel={() => setConfirmingOverwrite(false)}
+        onConfirm={async () => {
+          // A failure to start shows in the page's Alert with its Retry.
+          await submit()
+          setConfirmingOverwrite(false)
+        }}
+      />
       {mode === 'overwrite' && !bulkImport ? (
         <Alert tone="warning" title="Overwrite replaces your current list">
           Anything not in the file is removed.
@@ -235,7 +253,8 @@ export const CsvImportForm = ({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          void submit()
+          if (mode === 'overwrite') setConfirmingOverwrite(true)
+          else void submit()
         }}
       >
         <Frame

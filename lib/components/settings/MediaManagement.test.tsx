@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import { deleteAccountMedia } from '@/lib/client'
 
@@ -201,16 +207,20 @@ describe('MediaManagement', () => {
 
       expect(screen.getByText('ID: media-to-delete')).toBeInTheDocument()
 
-      const deleteTrigger = screen.getByRole('button', { name: 'Delete' })
+      // The row action is a quiet icon button; only the dialog's is red.
+      const deleteTrigger = screen.getByRole('button', {
+        name: 'Delete media media-to-delete'
+      })
+      expect(deleteTrigger).toHaveAttribute('data-variant', 'ghost')
       fireEvent.click(deleteTrigger)
 
-      // Dialog opens
-      const dialog = screen.getByRole('dialog')
-      expect(dialog).toBeInTheDocument()
+      const dialog = screen.getByRole('dialog', { name: 'Delete this image?' })
+      expect(deleteAccountMedia).not.toHaveBeenCalled()
 
-      const confirmButton = screen.getByRole('button', {
+      const confirmButton = within(dialog).getByRole('button', {
         name: 'Delete'
       })
+      expect(confirmButton).toHaveAttribute('data-variant', 'destructive')
       fireEvent.click(confirmButton)
 
       expect(deleteAccountMedia).toHaveBeenCalledWith({
@@ -222,6 +232,42 @@ describe('MediaManagement', () => {
           screen.queryByText('ID: media-to-delete')
         ).not.toBeInTheDocument()
       })
+    })
+  })
+
+  describe('a failed deletion', () => {
+    it('keeps the dialog open with the reason and the media listed', async () => {
+      vi.mocked(deleteAccountMedia).mockRejectedValueOnce(
+        new Error('Storage is offline')
+      )
+      render(
+        <MediaManagement
+          used={1024}
+          limit={10485760}
+          medias={[
+            {
+              id: 'kept',
+              actorId: 'https://example.com/users/alice',
+              bytes: 1024,
+              mimeType: 'video/mp4',
+              width: 800,
+              height: 600,
+              url: '/api/v1/files/test.mp4'
+            }
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={1}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete media kept' }))
+      const dialog = screen.getByRole('dialog', { name: 'Delete this video?' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Storage is offline'
+      )
     })
   })
 

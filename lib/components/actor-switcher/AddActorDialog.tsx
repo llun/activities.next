@@ -6,6 +6,7 @@ import { createActor, getActorDomains, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline/offlineDb'
 import {
   confirmDiscardProfileChanges,
+  hasUnsavedProfileChanges,
   revokeProfileUnloadAllowance
 } from '@/lib/components/settings/profile/unsavedProfileChanges'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -111,7 +112,9 @@ export function AddActorDialog({
     }
 
     // The new actor becomes the session's, so ask before it is created.
-    if (!confirmDiscardProfileChanges()) return
+    if (hasUnsavedProfileChanges() && !(await confirmDiscardProfileChanges())) {
+      return
+    }
 
     const currentRequestId = ++createRequestIdRef.current
     setIsLoading(true)

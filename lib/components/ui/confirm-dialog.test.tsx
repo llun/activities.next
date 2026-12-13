@@ -1,0 +1,202 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react'
+import { useRef, useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { createDeferred } from '@/lib/testing/deferred'
+
+import { ConfirmDialog, type ConfirmDialogProps } from './confirm-dialog'
+
+afterEach(cleanup)
+
+const Harness = ({
+  onConfirm,
+  withReturnRef = false,
+  ...props
+}: Partial<Omit<ConfirmDialogProps, 'onConfirm'>> & {
+  onConfirm: (close: () => void) => void | Promise<unknown>
+  withReturnRef?: boolean
+}) => {
+  const [open, setOpen] = useState(false)
+  const returnRef = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Delete
+      </button>
+      <button type="button" ref={returnRef}>
+        Elsewhere
+      </button>
+      <ConfirmDialog
+        open={open}
+        title="Delete filter “Spoilers”?"
+        description="Posts it hides show again."
+        confirmLabel="Delete filter"
+        destructive
+        {...props}
+        returnFocusRef={withReturnRef ? returnRef : undefined}
+        onCancel={() => setOpen(false)}
+        onConfirm={() => onConfirm(() => setOpen(false))}
+      />
+    </>
+  )
+}
+
+const openDialog = () => {
+  const trigger = screen.getByRole('button', { name: 'Delete' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  return trigger
+}
+
+describe('ConfirmDialog', () => {
+  it('names the thing, says the consequence and offers Cancel and a destructive verb', () => {
+    render(<Harness onConfirm={vi.fn()} />)
+    openDialog()
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Delete filter “Spoilers”?'
+    })
+    expect(dialog).toHaveAccessibleDescription('Posts it hides show again.')
+    expect(dialog).toHaveClass('sm:max-w-[440px]')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Delete filter' })
+    ).toHaveAttribute('data-variant', 'destructive')
+  })
+
+  it('runs nothing on Cancel and returns focus to the trigger', async () => {
+    const onConfirm = vi.fn()
+    render(<Harness onConfirm={onConfirm} />)
+    const trigger = openDialog()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    expect(onConfirm).not.toHaveBeenCalled()
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it('stays open and busy while the action runs, then the caller closes it', async () => {
+    const deferred = createDeferred<void>()
+    render(
+      <Harness
+        onConfirm={async (close) => {
+          await deferred.promise
+          close()
+        }}
+      />
+    )
+    openDialog()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    const confirm = screen.getByRole('button', { name: 'Delete filter' })
+    expect(confirm).toHaveAttribute('aria-busy', 'true')
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+
+    // Escape does not close a dialog whose action is still running.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await act(async () => deferred.resolve())
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+  })
+
+  it('runs the action once however often the busy button is pressed', async () => {
+    const deferred = createDeferred<void>()
+    const onConfirm = vi.fn(() => deferred.promise)
+    render(<Harness onConfirm={onConfirm} />)
+    openDialog()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    await act(async () => deferred.resolve())
+  })
+
+  it('shows a failure as an Alert inside the dialog and stays open', async () => {
+    render(
+      <Harness
+        onConfirm={async () => {
+          throw new Error('The server said no.')
+        }}
+      />
+    )
+    openDialog()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Couldn’t delete filter')
+    expect(alert).toHaveTextContent('The server said no.')
+    expect(screen.getByRole('dialog')).toContainElement(alert)
+    expect(
+      screen.getByRole('button', { name: 'Delete filter' })
+    ).not.toHaveAttribute('aria-busy')
+  })
+
+  it('uses errorTitle for the Alert when given', async () => {
+    render(
+      <Harness
+        errorTitle="Couldn’t remove the relay"
+        onConfirm={() => {
+          throw new Error('Nope')
+        }}
+      />
+    )
+    openDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t remove the relay'
+    )
+  })
+
+  it('closes straight away for a synchronous action the caller closes', async () => {
+    render(<Harness onConfirm={(close) => close()} />)
+    openDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+  })
+
+  it('keeps the confirm button disabled while confirmDisabled is set', () => {
+    render(<Harness onConfirm={vi.fn()} confirmDisabled />)
+    openDialog()
+    expect(screen.getByRole('button', { name: 'Delete filter' })).toBeDisabled()
+  })
+
+  it('sends focus to returnFocusRef when the trigger is gone', async () => {
+    render(<Harness onConfirm={vi.fn()} withReturnRef />)
+    openDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+    )
+  })
+
+  it('renders extra content between the description and the buttons', () => {
+    render(
+      <Harness onConfirm={vi.fn()}>
+        <p>Type the handle to confirm.</p>
+      </Harness>
+    )
+    openDialog()
+    expect(screen.getByText('Type the handle to confirm.')).toBeInTheDocument()
+  })
+})

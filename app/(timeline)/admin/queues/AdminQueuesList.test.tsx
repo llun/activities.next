@@ -226,7 +226,6 @@ describe('AdminQueuesList', () => {
   })
 
   it('selects single job and triggers selective delete with confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<AdminQueuesList jobs={[sampleJob]} />)
 
     const jobCheckbox = screen.getByRole('checkbox', {
@@ -245,9 +244,15 @@ describe('AdminQueuesList', () => {
       fireEvent.click(deleteSelectedBtn)
     })
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Are you sure you want to delete 1 selected job?'
-    )
+    const dialog = screen.getByRole('dialog', {
+      name: 'Delete 1 selected job?'
+    })
+    expect(deleteSelectedDeadLetterJobs).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete job' })
+      )
+    })
     await vi.waitFor(() => {
       expect(deleteSelectedDeadLetterJobs).toHaveBeenCalledWith(['job-123'])
     })

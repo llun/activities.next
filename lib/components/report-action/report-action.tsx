@@ -3,7 +3,7 @@
 import { Flag } from 'lucide-react'
 import { FC, useRef, useState } from 'react'
 
-import { ReportDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
+import { ReportDialog } from '@/lib/components/posts/actions/report-dialog'
 import { Button } from '@/lib/components/ui/button'
 
 interface ReportActionProps {
@@ -11,6 +11,8 @@ interface ReportActionProps {
   isLoggedIn: boolean
   /** Named in the dialog's title. */
   actorName?: string
+  /** The account's own server, when it is on another one: offers a copy. */
+  forwardDomain?: string
   /** Called once the report is sent, for the row to confirm it. */
   onReported?: () => void
 }
@@ -21,6 +23,7 @@ export const ReportAction: FC<ReportActionProps> = ({
   targetActorId,
   isLoggedIn,
   actorName,
+  forwardDomain,
   onReported
 }) => {
   const [open, setOpen] = useState(false)
@@ -44,6 +47,7 @@ export const ReportAction: FC<ReportActionProps> = ({
         onOpenChange={setOpen}
         targetActorId={targetActorId}
         actorName={actorName}
+        forwardDomain={forwardDomain}
         onReported={onReported}
         returnFocusRef={buttonRef}
       />

@@ -11,7 +11,8 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { getBookmarks, undoBookmarkStatus } from '@/lib/client'
+import { bookmarkStatus, getBookmarks, undoBookmarkStatus } from '@/lib/client'
+import { setStatusBookmarkFolder } from '@/lib/client/bookmarkFolders'
 import {
   StatusAnnounce,
   StatusNote,
@@ -34,6 +35,11 @@ vi.mock('@/lib/client', async (importOriginal) => ({
     defaultLanguage: null
   }),
   getTranslationLanguages: vi.fn().mockResolvedValue({})
+}))
+
+vi.mock('@/lib/client/bookmarkFolders', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/client/bookmarkFolders')>()),
+  setStatusBookmarkFolder: vi.fn()
 }))
 
 vi.mock('next/navigation', () => ({
@@ -184,7 +190,59 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('saves an unsaved post again from its Undo row', async () => {
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[bookmarkedStatus]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByText('Removed from saved posts.')).toBeInTheDocument()
+    fireEvent.click(undo)
+
+    await waitFor(() =>
+      expect(bookmarkStatus).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id
+      })
+    )
+    expect(await screen.findByText('Bookmarked post')).toBeInTheDocument()
+    expect(screen.queryByText('Removed from saved posts.')).toBeNull()
+  })
+
+  it('files an unsaved post back into its folder on Undo', async () => {
+    ;(setStatusBookmarkFolder as jest.Mock).mockResolvedValue(true)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[{ ...bookmarkedStatus, bookmarkFolderId: 'folder-1' }]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() =>
+      expect(setStatusBookmarkFolder).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id,
+        folderId: 'folder-1'
+      })
+    )
+    expect(bookmarkStatus).not.toHaveBeenCalled()
   })
 
   it('continues loading when a bookmark page has no readable statuses', async () => {
@@ -275,7 +333,9 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes a nested boosted post when unbookmarking its root original', async () => {
@@ -298,7 +358,9 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes both direct and boosted representations when post is unbookmarked', async () => {
@@ -322,7 +384,9 @@ describe('BookmarksTimeline', () => {
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('preserves server-provided cursor for next-page loading after a post is removed', async () => {

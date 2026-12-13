@@ -37,12 +37,18 @@ vi.mock('@/lib/components/follow-action/follow-action', () => ({
 vi.mock('@/lib/components/report-action/report-action', () => ({
   ReportAction: ({
     actorName,
+    forwardDomain,
     onReported
   }: {
     actorName?: string
+    forwardDomain?: string
     onReported?: () => void
   }) => (
-    <button type="button" onClick={() => onReported?.()}>
+    <button
+      type="button"
+      data-forward-domain={forwardDomain}
+      onClick={() => onReported?.()}
+    >
       Report {actorName}
     </button>
   )
@@ -322,6 +328,23 @@ describe('ProfileRelationshipActions messages and Report', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Report Maya' }))
     expect(screen.getByText(/Report sent/)).toBeInTheDocument()
+  })
+
+  it('passes the remote server on to Report', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        targetName="Maya"
+        isLoggedIn
+        relationship={relationship()}
+        reportForwardDomain="example.test"
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Report Maya' })).toHaveAttribute(
+      'data-forward-domain',
+      'example.test'
+    )
   })
 
   it('offers no Report for a Bluesky account', () => {

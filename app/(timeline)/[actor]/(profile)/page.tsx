@@ -548,6 +548,11 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
                 isLoggedIn={isLoggedIn}
                 relationship={relationship}
                 targetMoved={!onBluesky && Boolean(person.movedTo)}
+                reportForwardDomain={
+                  isInternalAccount || isBlueskyId(followTarget.id)
+                    ? undefined
+                    : actorDomain
+                }
                 targetName={getProfileDialogName(
                   person.name,
                   getActorEmojiTags(person),

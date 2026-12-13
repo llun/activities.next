@@ -3,10 +3,11 @@
 import { Heart } from 'lucide-react'
 import { FC, useCallback, useRef, useState } from 'react'
 
-import { getFavourites } from '@/lib/client'
+import { getFavourites, likeStatus } from '@/lib/client'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { Posts } from '@/lib/components/posts/posts'
+import { RemovedPostRow } from '@/lib/components/posts/removed-post-row'
 import {
   removeOriginalStatus,
   updateMatchingStatus,
@@ -18,6 +19,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 const MAX_EMPTY_FAVOURITE_CONTINUATIONS = 5
@@ -68,11 +70,21 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     )
   }, [])
 
+  // Posts unliked on this page: each stays as a "Removed · Undo" row in its
+  // place until the page is left, so a mis-tap is one tap to put right.
+  const [unlikedIds, setUnlikedIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
+
   const onLikeChanged = useCallback(
     (status: StatusNote | StatusPoll, isLiked: boolean) => {
       if (!isLiked) {
+        setUnlikedIds((previous) => new Set(previous).add(status.id))
         setCurrentStatuses((previousStatuses) =>
-          removeOriginalStatus(previousStatuses, status.id)
+          updateMatchingStatus(previousStatuses, status.id, (target) => ({
+            ...target,
+            isActorLiked: false
+          }))
         )
       } else {
         setCurrentStatuses((previousStatuses) =>
@@ -85,6 +97,38 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
       }
     },
     []
+  )
+
+  const undoUnlike = useCallback(async (statusId: string) => {
+    if (!(await likeStatus({ statusId }))) {
+      throw new Error('Could not like the post again')
+    }
+    setCurrentStatuses((previousStatuses) =>
+      updateMatchingStatus(previousStatuses, statusId, (target) => ({
+        ...target,
+        isActorLiked: true
+      }))
+    )
+    setUnlikedIds((previous) => {
+      const next = new Set(previous)
+      next.delete(statusId)
+      return next
+    })
+  }, [])
+
+  const renderReplacement = useCallback(
+    (status: Status) => {
+      const statusId = getOriginalStatus(status).id
+      if (!unlikedIds.has(statusId)) return null
+      return (
+        <RemovedPostRow
+          message="Removed from liked posts."
+          failureMessage="Couldn’t like it again."
+          onUndo={() => undoUnlike(statusId)}
+        />
+      )
+    },
+    [unlikedIds, undoUnlike]
   )
 
   const onBookmarkChanged = useCallback(
@@ -189,6 +233,7 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
           onLikeChanged={onLikeChanged}
           onBookmarkChanged={onBookmarkChanged}
           onReactionsChanged={onReactionsChanged}
+          renderReplacement={renderReplacement}
         />
       ) : (
         <EmptyState icon={Heart} titleAs="h2" title="No liked posts yet">

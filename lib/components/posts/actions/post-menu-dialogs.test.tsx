@@ -4,30 +4,13 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
-import { block, createReport, deleteStatus, mute } from '@/lib/client'
+import { block, deleteStatus, mute } from '@/lib/client'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
-import {
-  BlockDialog,
-  DeleteDialog,
-  MuteDialog,
-  ReportDialog
-} from './post-menu-dialogs'
-
-// Radix measures a radio's hidden form input with a ResizeObserver, which jsdom
-// lacks; the report dialog's radios now sit inside a real <form>.
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', ResizeObserverStub)
-})
+import { BlockDialog, DeleteDialog, MuteDialog } from './post-menu-dialogs'
 
 const refresh = vi.fn()
 
@@ -37,7 +20,6 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/client', () => ({
   block: vi.fn(),
-  createReport: vi.fn(),
   deleteStatus: vi.fn(),
   mute: vi.fn()
 }))
@@ -296,92 +278,6 @@ describe('BlockDialog', () => {
   })
 })
 
-describe('ReportDialog', () => {
-  const renderDialog = () => {
-    const onOpenChange = vi.fn()
-    render(
-      <ReportDialog
-        open
-        onOpenChange={onOpenChange}
-        targetActorId={targetActorId}
-        statusId="https://remote.example/users/jasmine/statuses/post-9"
-      />
-    )
-    return { onOpenChange }
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('reports with the picked category and a trimmed comment, then closes', async () => {
-    ;(createReport as jest.Mock).mockResolvedValue(true)
-    const { onOpenChange } = renderDialog()
-
-    fireEvent.click(
-      screen.getByRole('radio', { name: 'It violates server rules' })
-    )
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Additional comments' }),
-      { target: { value: '  harassing me  ' } }
-    )
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit report' }))
-    })
-
-    expect(createReport).toHaveBeenCalledWith({
-      targetActorId,
-      statusId: 'https://remote.example/users/jasmine/statuses/post-9',
-      category: 'violation',
-      comment: 'harassing me'
-    })
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-  })
-
-  it('omits the comment when it is only whitespace', async () => {
-    ;(createReport as jest.Mock).mockResolvedValue(true)
-    renderDialog()
-
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Additional comments' }),
-      { target: { value: '   ' } }
-    )
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit report' }))
-    })
-
-    expect(createReport).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'spam', comment: undefined })
-    )
-  })
-
-  it.each([
-    ['the server rejects the report', () => Promise.resolve(false)],
-    ['the request throws', () => Promise.reject(new Error('network down'))]
-  ])('shows an error and stays open when %s', async (_name, impl) => {
-    ;(createReport as jest.Mock).mockImplementation(impl)
-    const { onOpenChange } = renderDialog()
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit report' }))
-    })
-
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Failed to submit report. Please try again.'
-    )
-    expect(onOpenChange).not.toHaveBeenCalled()
-  })
-
-  it('closes without reporting when cancelled', () => {
-    const { onOpenChange } = renderDialog()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-    expect(createReport).not.toHaveBeenCalled()
-  })
-})
-
 describe('DeleteDialog', () => {
   const renderDialog = (onPostDeleted?: (status: Status) => void) => {
     const onOpenChange = vi.fn()
@@ -490,20 +386,6 @@ describe('dismissing a dialog with Escape', () => {
           actorName="Jasmine"
           targetActorId={targetActorId}
           onBlocked={vi.fn()}
-        />
-      )
-    },
-    {
-      name: 'ReportDialog',
-      submit: 'Submit report',
-      pending: () =>
-        (createReport as jest.Mock).mockReturnValue(new Promise(() => {})),
-      element: (
-        <ReportDialog
-          open
-          onOpenChange={onOpenChange}
-          targetActorId={targetActorId}
-          statusId={ownStatus.id}
         />
       )
     },

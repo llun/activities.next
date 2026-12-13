@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import '@testing-library/jest-dom'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -21,8 +22,14 @@ vi.mock('@/app/(timeline)/admin/queues/actions', () => ({
 describe('AdminQueuesToolbar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
+
+  const confirmIn = async (name: string) => {
+    const dialog = screen.getByRole('dialog')
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name }))
+    })
+  }
 
   it('renders nothing when all counts are 0', () => {
     const { container } = render(
@@ -31,78 +38,84 @@ describe('AdminQueuesToolbar', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders retry all button when failedCount > 0 and calls action', async () => {
+  it('asks before retrying every failed job, then runs it', async () => {
     render(
       <AdminQueuesToolbar allCount={3} failedCount={3} discardedCount={0} />
     )
 
-    const retryBtn = screen.getByRole('button', {
-      name: /retry all failed \(3\)/i
-    })
-    expect(retryBtn).toBeDefined()
-
-    await act(async () => {
-      fireEvent.click(retryBtn)
-    })
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Are you sure you want to retry all failed jobs?'
+    fireEvent.click(
+      screen.getByRole('button', { name: /retry all failed \(3\)/i })
     )
+    expect(
+      screen.getByRole('dialog', { name: 'Retry 3 failed jobs?' })
+    ).toBeInTheDocument()
+    expect(retryAllDeadLetterJobs).not.toHaveBeenCalled()
+
+    await confirmIn('Retry all')
     expect(retryAllDeadLetterJobs).toHaveBeenCalledTimes(1)
   })
 
-  it('renders clear discarded button when discardedCount > 0 and calls action', async () => {
+  it('asks before deleting discarded jobs, then runs it', async () => {
     render(
       <AdminQueuesToolbar allCount={2} failedCount={0} discardedCount={2} />
     )
 
-    const clearBtn = screen.getByRole('button', {
-      name: /clear discarded \(2\)/i
-    })
-    expect(clearBtn).toBeDefined()
-
-    await act(async () => {
-      fireEvent.click(clearBtn)
-    })
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Are you sure you want to permanently delete all discarded jobs?'
+    fireEvent.click(
+      screen.getByRole('button', { name: /clear discarded \(2\)/i })
     )
+    expect(
+      screen.getByRole('dialog', { name: 'Delete 2 discarded jobs?' })
+    ).toBeInTheDocument()
+    expect(clearDiscardedJobs).not.toHaveBeenCalled()
+
+    await confirmIn('Delete discarded jobs')
     expect(clearDiscardedJobs).toHaveBeenCalledTimes(1)
   })
 
-  it('renders drop all messages button when allCount > 0 and calls action', async () => {
+  it('asks before dropping every message, then runs it', async () => {
     render(
       <AdminQueuesToolbar allCount={5} failedCount={3} discardedCount={2} />
     )
 
-    const dropBtn = screen.getByRole('button', {
-      name: /drop all messages \(5\)/i
-    })
-    expect(dropBtn).toBeDefined()
-
-    await act(async () => {
-      fireEvent.click(dropBtn)
-    })
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Are you sure you want to permanently drop all messages in the dead letter queue?'
+    fireEvent.click(
+      screen.getByRole('button', { name: /drop all messages \(5\)/i })
     )
+    expect(dropAllDeadLetterJobs).not.toHaveBeenCalled()
+
+    await confirmIn('Drop all messages')
     expect(dropAllDeadLetterJobs).toHaveBeenCalledTimes(1)
   })
 
-  it('does not invoke dropAllDeadLetterJobs when confirmation is cancelled', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
-
+  it('does not drop anything when the question is cancelled', async () => {
     render(
       <AdminQueuesToolbar allCount={5} failedCount={3} discardedCount={2} />
     )
 
-    const dropBtn = screen.getByRole('button', {
-      name: /drop all messages \(5\)/i
-    })
-    await act(async () => {
-      fireEvent.click(dropBtn)
-    })
+    fireEvent.click(
+      screen.getByRole('button', { name: /drop all messages \(5\)/i })
+    )
+    await confirmIn('Cancel')
 
-    expect(window.confirm).toHaveBeenCalled()
     expect(dropAllDeadLetterJobs).not.toHaveBeenCalled()
+  })
+
+  it('keeps the question open with the refusal when the queue says no', async () => {
+    vi.mocked(dropAllDeadLetterJobs).mockResolvedValueOnce({
+      success: false,
+      error: 'Queue is read-only'
+    })
+    render(
+      <AdminQueuesToolbar allCount={5} failedCount={0} discardedCount={0} />
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /drop all messages \(5\)/i })
+    )
+    await confirmIn('Drop all messages')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Queue is read-only'
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

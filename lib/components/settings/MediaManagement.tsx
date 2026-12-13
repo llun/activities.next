@@ -1,6 +1,6 @@
 'use client'
 
-import { HardDrive, Image as ImageIcon, Music } from 'lucide-react'
+import { HardDrive, Image as ImageIcon, Music, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ReactNode, useEffect, useState } from 'react'
@@ -17,14 +17,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { Button } from '@/lib/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/lib/components/ui/dialog'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Progress } from '@/lib/components/ui/progress'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
@@ -51,6 +44,13 @@ interface Props {
   settings?: ReactNode
 }
 
+const mediaKind = (media: MediaItem | null) => {
+  if (media?.mimeType.startsWith('video')) return 'video'
+  if (media?.mimeType.startsWith('audio')) return 'audio file'
+  if (media?.mimeType.startsWith('image')) return 'image'
+  return 'media'
+}
+
 export function MediaManagement({
   used,
   limit,
@@ -65,7 +65,6 @@ export function MediaManagement({
   const [currentUsed, setCurrentUsed] = useState(used)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [mediaToDelete, setMediaToDelete] = useState<MediaItem | null>(null)
-  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     setMedias(initialMedias)
@@ -77,23 +76,15 @@ export function MediaManagement({
     setDeleteDialogOpen(true)
   }
 
+  // Runs from the ConfirmDialog: a failure throws and shows inside it.
   const handleDeleteConfirm = async () => {
     if (!mediaToDelete) return
-
-    setDeleting(true)
-    try {
-      await deleteAccountMedia({ mediaId: mediaToDelete.id })
-
-      // Update local state
-      setMedias(medias.filter((m) => m.id !== mediaToDelete.id))
-      setCurrentUsed(currentUsed - mediaToDelete.bytes)
-      setDeleteDialogOpen(false)
-      setMediaToDelete(null)
-    } catch {
-      // Silently fail on network errors or API failures - user will see media is still present
-    } finally {
-      setDeleting(false)
-    }
+    await deleteAccountMedia({ mediaId: mediaToDelete.id })
+    setMedias((current) =>
+      current.filter((media) => media.id !== mediaToDelete.id)
+    )
+    setCurrentUsed((current) => current - mediaToDelete.bytes)
+    setDeleteDialogOpen(false)
   }
 
   const percentUsed = (currentUsed / limit) * 100
@@ -227,13 +218,16 @@ export function MediaManagement({
                     )}
                   </div>
 
-                  {/* Delete Button */}
+                  {/* A quiet row action: the destructive fill is the
+                      dialog's confirm button only. */}
                   <Button
-                    variant="destructive"
-                    size="sm"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete media ${media.id}`}
+                    className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}
                   >
-                    Delete
+                    <Trash2 aria-hidden="true" />
                   </Button>
                 </FramedListItem>
               )
@@ -242,44 +236,27 @@ export function MediaManagement({
         )}
       </Section>
 
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete media</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete this media? This action cannot be
-              undone. Posts containing this media will show a placeholder image.
-            </DialogDescription>
-          </DialogHeader>
-          {mediaToDelete && (
-            <div className="rounded-lg border p-4">
-              <div className="text-sm">
-                <div className="font-medium">Media ID: {mediaToDelete.id}</div>
-                <div className="text-muted-foreground">
-                  {mediaToDelete.mimeType} •{' '}
-                  {formatFileSize(mediaToDelete.bytes)}
-                </div>
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        title={`Delete this ${mediaKind(mediaToDelete)}?`}
+        description="This can’t be undone. Posts that use it show a placeholder instead."
+        confirmLabel="Delete"
+        errorTitle="Couldn’t delete the media"
+        destructive
+        onCancel={() => setDeleteDialogOpen(false)}
+        onConfirm={handleDeleteConfirm}
+      >
+        {mediaToDelete && (
+          <div className="rounded-lg border p-4">
+            <div className="text-sm">
+              <div className="font-medium">Media ID: {mediaToDelete.id}</div>
+              <div className="text-muted-foreground">
+                {mediaToDelete.mimeType} • {formatFileSize(mediaToDelete.bytes)}
               </div>
             </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteDialogOpen(false)}
-              disabled={deleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteConfirm}
-              disabled={deleting}
-            >
-              {deleting ? 'Deleting…' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   )
 }

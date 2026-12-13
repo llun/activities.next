@@ -375,6 +375,8 @@ describe('FitnessPrivacyLocationSettings', () => {
     await screen.findByText('13.756300, 100.501800')
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+    // It asks first; the page behind the dialog is hidden from the tree.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
 
     await waitFor(() => {
       expect(
@@ -458,6 +460,8 @@ describe('FitnessPrivacyLocationSettings', () => {
 
     await screen.findByText('13.756300, 100.501800')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+    // It asks first; the page behind the dialog is hidden from the tree.
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
 
     await waitFor(() => {

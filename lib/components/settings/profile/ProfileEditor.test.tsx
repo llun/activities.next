@@ -25,7 +25,10 @@ import { createDeferred } from '@/lib/testing/deferred'
 import type { SavedProfile } from '@/lib/types/domain/savedProfile'
 
 import { ProfileEditor } from './ProfileEditor'
-import { hasUnsavedProfileChanges } from './unsavedProfileChanges'
+import {
+  confirmDiscardProfileChanges,
+  hasUnsavedProfileChanges
+} from './unsavedProfileChanges'
 
 const push = vi.fn()
 const refresh = vi.fn()
@@ -1371,6 +1374,25 @@ describe('ProfileEditor', () => {
       expect(hasUnsavedProfileChanges()).toBe(true)
       unmount()
       expect(hasUnsavedProfileChanges()).toBe(false)
+    })
+
+    it('answers the profile switcher through its own Discard changes dialog', async () => {
+      renderEditor()
+      type(bio(), 'Changed')
+
+      let answer = confirmDiscardProfileChanges()
+      const keep = await screen.findByRole('button', { name: 'Keep editing' })
+      fireEvent.click(keep)
+      expect(await answer).toBe(false)
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Keep editing' })
+        ).not.toBeInTheDocument()
+      )
+
+      answer = confirmDiscardProfileChanges()
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+      expect(await answer).toBe(true)
     })
   })
 

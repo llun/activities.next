@@ -31,8 +31,11 @@ import {
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import type { DeadLetterJob } from '@/lib/types/database/operations'
 import { cn } from '@/lib/utils'
+
+import { runQueueAction } from './queueActionResult'
 
 interface Props {
   jobs: DeadLetterJob[]
@@ -88,19 +91,22 @@ export const AdminQueuesList: FC<Props> = ({ jobs }) => {
     })
   }
 
+  // The jobs the open "Delete selected" question is about, fixed when it
+  // opened so a refresh underneath cannot change what Delete removes.
+  const [deleteIds, setDeleteIds] = useState<string[]>([])
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
   const handleDeleteSelected = () => {
     const ids = Array.from(selectedIds)
     if (ids.length === 0) return
-    if (
-      !confirm(
-        `Are you sure you want to delete ${ids.length} selected job${ids.length === 1 ? '' : 's'}?`
-      )
-    )
-      return
-    startTransition(async () => {
-      await deleteSelectedDeadLetterJobs(ids)
-      setSelectedIds(new Set())
-    })
+    setDeleteIds(ids)
+    setConfirmingDelete(true)
+  }
+
+  const deleteSelected = async () => {
+    await runQueueAction(() => deleteSelectedDeadLetterJobs(deleteIds))
+    setSelectedIds(new Set())
+    setConfirmingDelete(false)
   }
 
   const toggleExpand = (id: string) => {
@@ -137,8 +143,18 @@ export const AdminQueuesList: FC<Props> = ({ jobs }) => {
     )
   }
 
+  const deleteCount = deleteIds.length
   return (
     <div className="space-y-3">
+      <ConfirmDialog
+        open={confirmingDelete}
+        title={`Delete ${deleteCount} selected ${deleteCount === 1 ? 'job' : 'jobs'}?`}
+        description={`${deleteCount === 1 ? 'It is' : 'They are'} deleted for good and can’t be retried.`}
+        confirmLabel={deleteCount === 1 ? 'Delete job' : 'Delete jobs'}
+        destructive
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={deleteSelected}
+      />
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
         <span className="text-muted-foreground text-sm font-medium">
           {selectedIds.size > 0

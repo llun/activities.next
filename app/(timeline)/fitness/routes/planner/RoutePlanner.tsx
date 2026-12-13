@@ -47,7 +47,6 @@ import type {
 } from '@/lib/components/fitness/plannedRouteMapTypes'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { PageHeader } from '@/lib/components/page-header'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { useUnsavedChangesGuard } from '@/lib/components/settings/profile/useUnsavedChangesGuard'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -55,6 +54,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -170,6 +170,7 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
     x: number
     y: number
   } | null>(null)
+  const [confirmingClear, setConfirmingClear] = useState(false)
   const [pendingSport, setPendingSport] = useState<PlannedRouteSport | null>(
     null
   )
@@ -461,7 +462,11 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
           onUndo={() => dispatch({ type: 'undo' })}
           onRedo={() => dispatch({ type: 'redo' })}
           onReverse={reverse}
-          onClear={() => dispatch({ type: 'clear' })}
+          onClear={() => {
+            // A lone point is one tap to put back; a drawn route asks first.
+            if (count >= 2) setConfirmingClear(true)
+            else dispatch({ type: 'clear' })
+          }}
           onLocate={handleLocate}
         />
         <ResizableMapContainer
@@ -594,6 +599,19 @@ export const RoutePlanner: FC<RoutePlannerProps> = ({
         error={saveError}
         onOpenChange={setIsSaveOpen}
         onSave={handleSave}
+      />
+
+      <ConfirmDialog
+        open={confirmingClear}
+        title={`Clear all ${count} points?`}
+        description="The whole route is removed from the map. Undo brings it back."
+        confirmLabel="Clear route"
+        destructive
+        onCancel={() => setConfirmingClear(false)}
+        onConfirm={() => {
+          dispatch({ type: 'clear' })
+          setConfirmingClear(false)
+        }}
       />
 
       <ConfirmDialog

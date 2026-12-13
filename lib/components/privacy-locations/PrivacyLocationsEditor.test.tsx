@@ -2,7 +2,14 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import { createDeferred } from '@/lib/testing/deferred'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
@@ -27,6 +34,8 @@ vi.mock('@/lib/utils/maplibre', () => ({
 const copy: PrivacyLocationsCopy = {
   saved: 'Custom saved.',
   cleared: 'Custom cleared.',
+  clearTitle: 'Clear custom places?',
+  clearConsequence: 'Custom consequence.',
   saveFailed: 'Custom save failure',
   saveButton: 'Save custom places',
   hideRadiusHelp: 'Custom radius help.'
@@ -134,6 +143,10 @@ describe('PrivacyLocationsEditor', () => {
     await screen.findByText('13.756300, 100.501800')
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+    const dialog = screen.getByRole('dialog', { name: 'Clear custom places?' })
+    expect(dialog).toHaveAccessibleDescription('Custom consequence.')
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }))
 
     await waitFor(() => expect(save).toHaveBeenCalledWith([]))
     expect(await screen.findByText('Custom cleared.')).toBeInTheDocument()

@@ -20,6 +20,7 @@ import {
 import { setActiveOfflineSession } from '@/lib/client/offline/offlineDb'
 import {
   isProfileUnloadAllowed,
+  setDiscardProfileChangesPrompt,
   setUnsavedProfileChanges
 } from '@/lib/components/settings/profile/unsavedProfileChanges'
 import { createDeferred } from '@/lib/testing/deferred'
@@ -720,6 +721,7 @@ describe('AddActorDialog', () => {
     afterEach(() => {
       cleanup()
       setUnsavedProfileChanges(false)
+      setDiscardProfileChangesPrompt(null)
       vi.restoreAllMocks()
     })
 
@@ -732,7 +734,8 @@ describe('AddActorDialog', () => {
 
     it('creates nothing when the person keeps editing', async () => {
       setUnsavedProfileChanges(true)
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      const confirm = vi.fn(async () => false)
+      setDiscardProfileChangesPrompt(confirm)
       await submitCarol()
 
       expect(confirm).toHaveBeenCalled()
@@ -742,7 +745,7 @@ describe('AddActorDialog', () => {
 
     it('creates the actor after the person agrees to discard', async () => {
       setUnsavedProfileChanges(true)
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      setDiscardProfileChangesPrompt(async () => true)
       vi.mocked(createActor).mockResolvedValue({
         id: 'new-actor-id',
         username: 'carol',
@@ -757,7 +760,7 @@ describe('AddActorDialog', () => {
 
     it('takes the confirmation back when creating fails', async () => {
       setUnsavedProfileChanges(true)
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      setDiscardProfileChangesPrompt(async () => true)
       vi.mocked(createActor).mockRejectedValue(new Error('Nope'))
       await submitCarol()
 

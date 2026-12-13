@@ -1,0 +1,384 @@
+'use client'
+
+import { Loader2 } from 'lucide-react'
+import { FC, RefObject, useEffect, useState } from 'react'
+
+import {
+  type ReportCategory,
+  createReport,
+  getInstanceRules
+} from '@/lib/client'
+import { Alert } from '@/lib/components/surface/Alert'
+import { FormRow } from '@/lib/components/surface/FormRow'
+import { Button } from '@/lib/components/ui/button'
+import { Checkbox } from '@/lib/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/lib/components/ui/dialog'
+import { Label } from '@/lib/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group'
+import { Textarea } from '@/lib/components/ui/textarea'
+import type { Rule } from '@/lib/types/mastodon/rule'
+
+const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
+  { value: 'spam', label: "It's spam" },
+  { value: 'violation', label: 'It violates server rules' },
+  { value: 'legal', label: "It's illegal" },
+  { value: 'other', label: "It's something else" }
+]
+
+const SUBMIT_ERROR = 'Failed to submit report. Please try again.'
+
+type RulesState =
+  { status: 'idle' | 'loading' | 'error' } | { status: 'loaded'; rules: Rule[] }
+
+interface ReportDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  targetActorId: string
+  /** The post being reported; without it the report is about the account. */
+  statusId?: string
+  /** Names the account when no post is reported: "Report Maya". */
+  actorName?: string
+  /**
+   * The reported account's own server, for an account on another server:
+   * offers to send that server an anonymous copy (`forward`).
+   */
+  forwardDomain?: string
+  /**
+   * Called once the report is sent, and the dialog closes: the caller
+   * confirms it. Without it the dialog confirms it itself.
+   */
+  onReported?: () => void
+  /** Where focus goes when it closes, for a dialog opened by a plain button. */
+  returnFocusRef?: RefObject<HTMLElement | null>
+}
+
+// Reports a post or an account to this server's moderators. Picking "It
+// violates server rules" lists the rules to cite (`rule_ids`).
+export const ReportDialog: FC<ReportDialogProps> = ({
+  open,
+  onOpenChange,
+  targetActorId,
+  statusId,
+  actorName,
+  forwardDomain,
+  onReported,
+  returnFocusRef
+}) => {
+  const subject = statusId ? 'post' : 'account'
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [category, setCategory] = useState<ReportCategory>('spam')
+  const [comment, setComment] = useState('')
+  const [ruleIds, setRuleIds] = useState<string[]>([])
+  const [forward, setForward] = useState(false)
+  // Whether the copy went to the other server, once sent.
+  const [sent, setSent] = useState<{ forwarded: boolean } | null>(null)
+  // Loaded once, the first time "violates server rules" is picked.
+  const [rules, setRules] = useState<RulesState>({ status: 'idle' })
+
+  useEffect(() => {
+    if (open) {
+      setError(null)
+      setCategory('spam')
+      setComment('')
+      setRuleIds([])
+      setForward(false)
+      setSent(null)
+    }
+  }, [open])
+
+  const loadRules = async () => {
+    setRules({ status: 'loading' })
+    try {
+      setRules({ status: 'loaded', rules: await getInstanceRules() })
+    } catch {
+      setRules({ status: 'error' })
+    }
+  }
+
+  const rulesToPick =
+    category === 'violation' && rules.status === 'loaded' ? rules.rules : []
+
+  const onReport = async () => {
+    if (rulesToPick.length > 0 && ruleIds.length === 0) {
+      setError(`Pick the rules this ${subject} breaks.`)
+      return
+    }
+    setSubmitting(true)
+    setError(null)
+    const forwarded = Boolean(forwardDomain) && forward
+    try {
+      const success = await createReport({
+        targetActorId,
+        statusId,
+        category,
+        comment: comment.trim() || undefined,
+        ...(rulesToPick.length > 0 ? { ruleIds } : {}),
+        ...(forwarded ? { forward: true } : {})
+      })
+      if (!success) {
+        setError(SUBMIT_ERROR)
+        return
+      }
+      if (onReported) {
+        onOpenChange(false)
+        onReported()
+        return
+      }
+      setSent({ forwarded })
+    } catch {
+      setError(SUBMIT_ERROR)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const toggleRule = (ruleId: string, checked: boolean) =>
+    setRuleIds((current) =>
+      checked ? [...current, ruleId] : current.filter((id) => id !== ruleId)
+    )
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (submitting) return
+        onOpenChange(next)
+      }}
+    >
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          const element = returnFocusRef?.current
+          if (!element?.isConnected) return
+          event.preventDefault()
+          element.focus()
+        }}
+      >
+        {sent ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Report sent</DialogTitle>
+              <DialogDescription role="status">
+                Thanks for letting us know. The moderators of your server will
+                review it.
+                {sent.forwarded && forwardDomain
+                  ? ` An anonymous copy is on its way to ${forwardDomain}.`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter separated>
+              <Button
+                type="button"
+                autoFocus
+                onClick={() => onOpenChange(false)}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {statusId ? 'Report post' : `Report ${actorName ?? 'account'}`}
+              </DialogTitle>
+              <DialogDescription>
+                Let the moderators know what&apos;s wrong with this {subject}.
+                Your report is sent to the moderators of your server.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!submitting) void onReport()
+              }}
+            >
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium">
+                  Why are you reporting this {subject}?
+                </legend>
+                <RadioGroup
+                  value={category}
+                  onValueChange={(value) => {
+                    setCategory(value as ReportCategory)
+                    setError(null)
+                    if (value === 'violation' && rules.status === 'idle') {
+                      void loadRules()
+                    }
+                  }}
+                >
+                  {REPORT_CATEGORIES.map((option) => (
+                    <div key={option.value} className="flex items-center gap-2">
+                      <RadioGroupItem
+                        value={option.value}
+                        id={`report-category-${option.value}`}
+                      />
+                      <Label
+                        htmlFor={`report-category-${option.value}`}
+                        className="text-sm font-normal"
+                      >
+                        {option.label}
+                      </Label>
+                    </div>
+                  ))}
+                </RadioGroup>
+              </fieldset>
+              {category === 'violation' ? (
+                <RulePicker
+                  rules={rules}
+                  picked={ruleIds}
+                  onToggle={toggleRule}
+                  onRetry={() => void loadRules()}
+                />
+              ) : null}
+              <FormRow
+                stacked
+                className="p-0"
+                label="Additional comments"
+                htmlFor="report-comment"
+                hint="Optional."
+              >
+                {({ describedBy }) => (
+                  <Textarea
+                    id="report-comment"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    maxLength={1000}
+                    rows={3}
+                    aria-describedby={describedBy}
+                  />
+                )}
+              </FormRow>
+              {forwardDomain ? (
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="report-forward"
+                    className="mt-0.5"
+                    checked={forward}
+                    onChange={(e) => setForward(e.target.checked)}
+                    aria-describedby="report-forward-hint"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <Label htmlFor="report-forward" className="font-normal">
+                      Also send a copy to {forwardDomain}
+                    </Label>
+                    <p
+                      id="report-forward-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      The account is on that server. The copy doesn’t name you.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+              {error ? <Alert title={error} /> : null}
+              <DialogFooter separated>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={submitting}
+                >
+                  {submitting ? <Loader2 className="animate-spin" /> : null}
+                  Submit report
+                </Button>
+              </DialogFooter>
+            </form>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface RulePickerProps {
+  rules: RulesState
+  picked: string[]
+  onToggle: (ruleId: string, checked: boolean) => void
+  onRetry: () => void
+}
+
+const RulePicker: FC<RulePickerProps> = ({
+  rules,
+  picked,
+  onToggle,
+  onRetry
+}) => {
+  if (rules.status === 'error') {
+    return (
+      <Alert
+        tone="warning"
+        title="Couldn’t load the server’s rules"
+        onRetry={onRetry}
+      >
+        You can still send the report without naming a rule.
+      </Alert>
+    )
+  }
+  if (rules.status !== 'loaded') {
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Loading the server’s rules…
+      </p>
+    )
+  }
+  if (rules.rules.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        This server hasn’t listed any rules.
+      </p>
+    )
+  }
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium">Which rules?</legend>
+      {rules.rules.map((rule) => {
+        const id = `report-rule-${rule.id}`
+        const hintId = rule.hint ? `${id}-hint` : undefined
+        return (
+          <div key={rule.id} className="flex items-start gap-2">
+            <Checkbox
+              id={id}
+              className="mt-0.5"
+              checked={picked.includes(rule.id)}
+              onChange={(e) => onToggle(rule.id, e.target.checked)}
+              aria-describedby={hintId}
+            />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Label htmlFor={id} className="font-normal break-words">
+                {rule.text}
+              </Label>
+              {rule.hint ? (
+                <p
+                  id={hintId}
+                  className="text-xs break-words text-muted-foreground"
+                >
+                  {rule.hint}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )
+      })}
+    </fieldset>
+  )
+}

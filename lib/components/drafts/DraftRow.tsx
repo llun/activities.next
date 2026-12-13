@@ -24,9 +24,9 @@ import {
   resumeQueue
 } from '@/lib/client/drafts'
 import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { useCopyToClipboard } from '@/lib/hooks/useCopyToClipboard'
 import {
   getMention,

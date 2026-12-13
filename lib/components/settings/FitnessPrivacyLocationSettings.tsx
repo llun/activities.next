@@ -36,6 +36,9 @@ interface Props {
 const FITNESS_COPY: PrivacyLocationsCopy = {
   saved: 'Fitness privacy location settings saved.',
   cleared: 'Fitness privacy location settings cleared.',
+  clearTitle: 'Clear all privacy locations?',
+  clearConsequence:
+    'Every place is removed, so routes that start or finish there show their whole line again.',
   saveFailed: 'Failed to save fitness privacy location settings',
   saveButton: 'Save privacy locations',
   hideRadiusHelp:
