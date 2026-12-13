@@ -22,8 +22,7 @@ const FORMATS = {
 
 export type FormattedTimeFormat = keyof typeof FORMATS
 
-/** Formats `value` the way `FormattedTime` does, outside a `<time>`. */
-export const formatTime = (
+const formatTime = (
   value: DateInput,
   format: FormattedTimeFormat,
   timeZone?: string
@@ -74,7 +73,9 @@ export const FormattedTime: FC<Props> = ({
   const text = formatTime(value, format, zone)
   return (
     <time
-      dateTime={toDateTimeAttribute(value)}
+      // An unreadable value prints "—" and carries no `dateTime`, which would
+      // not be a valid one.
+      dateTime={toDateTimeAttribute(value) || undefined}
       title={children === undefined ? undefined : text}
       className={cn('font-mono tabular-nums', className)}
     >

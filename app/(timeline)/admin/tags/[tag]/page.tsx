@@ -4,6 +4,7 @@ import { DetailList } from '@/lib/components/admin/DetailList'
 import { Pagination } from '@/lib/components/admin/Pagination'
 import { ADMIN_ICONS } from '@/lib/components/admin/adminIcons'
 import { BackLink } from '@/lib/components/back-link'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { getConfig } from '@/lib/config'
@@ -12,7 +13,6 @@ import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
-import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 
 import { AdminHashtagPosts } from './AdminHashtagPosts'
 
@@ -67,7 +67,7 @@ const Page = async ({ params, searchParams }: Props) => {
       ? [
           {
             label: page === 1 ? 'Latest post' : 'Newest on this page',
-            value: getISOTimeUTC(newestCreatedAt, true)
+            value: <FormattedTime value={newestCreatedAt} />
           }
         ]
       : [])

@@ -20,26 +20,12 @@ import { Button } from '@/lib/components/ui/button'
 import type { FeaturedTag } from '@/lib/types/mastodon/featuredTag'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/lib/utils/formatDate'
 import { isRenderableHashtagName } from '@/lib/utils/text/isRenderableHashtagName'
 import { MAX_HASHTAG_NAME_LENGTH } from '@/lib/utils/text/mastodonHashtag'
 
 // Mastodon caps featured tags per account at FeaturedTag::LIMIT = 10.
 const FEATURED_TAGS_LIMIT = 10
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec'
-]
-
 type InlineMessage = { tone: 'success' | 'error'; text: string }
 
 const postsLabel = (count: string): string => {
@@ -54,7 +40,7 @@ const lastPostLabel = (dateStr: string | null): string => {
   if (!dateStr) return 'no posts yet'
   const [year, month, day] = dateStr.split('-').map(Number)
   if (!year || !month || !day) return 'no posts yet'
-  return `last posted on ${MONTHS[month - 1]} ${day}, ${year}`
+  return `last posted on ${formatDate(Date.UTC(year, month - 1, day), { timeZone: 'UTC' })}`
 }
 
 const normalizeName = (raw: string): string =>

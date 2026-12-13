@@ -1,7 +1,5 @@
 'use client'
 
-import { UTCDate } from '@date-fns/utc'
-import { format } from 'date-fns/format'
 import { formatDistance } from 'date-fns/formatDistance'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useState } from 'react'
@@ -28,6 +26,7 @@ import {
   type BlueskyHandleCheck,
   getBlueskyDnsRecord
 } from '@/lib/utils/blueskyAccount'
+import { formatDateTime } from '@/lib/utils/formatDate'
 
 // What the OAuth callback redirect (`?bluesky=`) reports.
 const CALLBACK_NOTICES: Record<
@@ -56,7 +55,7 @@ const CALLBACK_NOTICES: Record<
 const syncedText = (syncedAt: string, now: number | null) => {
   const time = Date.parse(syncedAt)
   return now === null
-    ? `${format(new UTCDate(time), 'd MMM yyyy, HH:mm')} UTC`
+    ? `${formatDateTime(time, { timeZone: 'UTC' })} UTC`
     : formatDistance(Math.min(time, now), now, { addSuffix: true })
 }
 

@@ -106,7 +106,7 @@ describe('FeaturedTagsSection', () => {
 
     expect(await screen.findByText('#running')).toBeInTheDocument()
     expect(
-      screen.getByText('128 posts · last posted on Jun 5, 2026')
+      screen.getByText('128 posts · last posted on 5 Jun 2026')
     ).toBeInTheDocument()
     expect(screen.getByText('1 of 10 featured')).toBeInTheDocument()
   })

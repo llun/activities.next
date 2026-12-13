@@ -133,9 +133,13 @@ export const PostHeader: FC<PostHeaderProps> = ({
   const actorName = actualStatus.actor
     ? actualStatus.actor.name || actualStatus.actor.username
     : null
+  // The opened post speaks the full date it shows, then the distance.
+  const spokenPosted = showFullDate
+    ? `${fullCreatedAt}, ${relativeCreatedAt} ago`
+    : `${relativeCreatedAt} ago`
   const openStatusLabel = actorName
-    ? `Open post by ${actorName}, posted ${relativeCreatedAt} ago${spokenSpan}`
-    : `Open post, posted ${relativeCreatedAt} ago${spokenSpan}`
+    ? `Open post by ${actorName}, posted ${spokenPosted}${spokenSpan}`
+    : `Open post, posted ${spokenPosted}${spokenSpan}`
 
   return (
     <div
@@ -182,8 +186,18 @@ export const PostHeader: FC<PostHeaderProps> = ({
           // Both come from the same `currentTime`, so the server and the
           // browser render the same text.
           <time {...timeProps} className={timestampClassName}>
-            <span aria-hidden="true">{visibleTime}</span>
-            <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
+            {showFullDate ? (
+              // The full date reads well aloud, so it stays in the tree.
+              <>
+                <span>{visibleTime}</span>
+                <span className="sr-only">{`, ${relativeCreatedAt} ago`}</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">{visibleTime}</span>
+                <span className="sr-only">{`${relativeCreatedAt} ago${spokenSpan}`}</span>
+              </>
+            )}
           </time>
         )}
         {/* Before the chips, so a wide chip wraps alone and the icon stays

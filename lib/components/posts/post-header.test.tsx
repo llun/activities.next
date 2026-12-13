@@ -68,8 +68,29 @@ describe('PostHeader', () => {
     expect(time).toHaveAttribute('datetime', '2026-09-15T10:00:00.000Z')
     expect(time).toHaveClass('font-mono', 'tabular-nums')
     expect(screen.queryByText('2h')).not.toBeInTheDocument()
-    // A screen reader still hears the spelled-out distance.
-    expect(screen.getByText('about 2 hours ago')).toHaveClass('sr-only')
+    // A screen reader hears the date it shows, then the distance.
+    expect(screen.getByText('15 Sep 2026, 10:00')).not.toHaveAttribute(
+      'aria-hidden'
+    )
+    expect(screen.getByText(', about 2 hours ago')).toHaveClass('sr-only')
+    expect(time).toHaveTextContent('15 Sep 2026, 10:00, about 2 hours ago')
+  })
+
+  it("names the focused post's link with its full date", () => {
+    render(
+      <PostHeader
+        status={note(0)}
+        currentTime={BASE_TIME + 2 * HOUR}
+        focused
+        onOpenStatus={vi.fn()}
+      />
+    )
+
+    expect(
+      screen.getByRole('link', {
+        name: /posted 15 Sep 2026, 10:00, about 2 hours ago$/
+      })
+    ).toBeInTheDocument()
   })
 
   it("hydrates the focused post's UTC date, then shows the viewer's zone", async () => {
