@@ -47,6 +47,7 @@ import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
+import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 type SearchTab = 'all' | SearchType
@@ -278,26 +279,6 @@ const getTagPostCount = (tag: SearchTag) => {
 const ROW_LINK_CLASS =
   'flex min-w-0 gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50'
 
-// No relationship yet: what a first follow from a row builds on.
-const noRelationship = (id: string): MastodonRelationship => ({
-  id,
-  following: false,
-  showing_reblogs: false,
-  notifying: false,
-  languages: null,
-  followed_by: false,
-  blocking: false,
-  blocked_by: false,
-  muting: false,
-  muting_notifications: false,
-  muting_expires_at: null,
-  requested: false,
-  requested_by: false,
-  domain_blocking: false,
-  endorsed: false,
-  note: ''
-})
-
 const AccountRow = ({
   account,
   host,
@@ -307,10 +288,11 @@ const AccountRow = ({
   account: MastodonAccount
   host: string
   /**
-   * The viewer's relationship, once loaded: undefined while it loads (no
-   * button yet), null for the viewer's own row (never a button).
+   * The viewer's relationship, once loaded: undefined while it loads or when
+   * it could not be read (no button), 'self' for the viewer's own row (never
+   * a button).
    */
-  relationship?: MastodonRelationship | null | 'self'
+  relationship?: MastodonRelationship | 'self'
   /** A follow or unfollow here, so the row shows it again after a remount. */
   onFollowChange?: (accountId: string, status: FollowStatusType) => void
 }) => {
@@ -348,7 +330,9 @@ const AccountRow = ({
           )}
         </div>
       </Link>
-      {relationship !== undefined && relationship !== 'self' ? (
+      {relationship !== undefined &&
+      relationship !== 'self' &&
+      !isBlockedRelationship(relationship) ? (
         <FollowAction
           targetActorId={account.id}
           isLoggedIn
@@ -441,7 +425,7 @@ export const SearchPageClient = ({
   // The viewer's relationship with each listed profile, read in one request
   // per batch of new rows, so each row's Follow starts in the right state.
   const [relationships, setRelationships] = useState<
-    Map<string, MastodonRelationship | null>
+    Map<string, MastodonRelationship>
   >(() => new Map())
   // Ids asked for once already: a failed request is not repeated in a loop,
   // and its rows simply show no Follow.
@@ -647,10 +631,11 @@ export const SearchPageClient = ({
   const onFollowChange = useCallback(
     (accountId: string, status: FollowStatusType) =>
       setRelationships((previous) => {
-        if (!previous.has(accountId)) return previous
+        const known = previous.get(accountId)
+        if (!known) return previous
         const next = new Map(previous)
         next.set(accountId, {
-          ...(previous.get(accountId) ?? noRelationship(accountId)),
+          ...known,
           following: status === 'following',
           requested: status === 'requested'
         })

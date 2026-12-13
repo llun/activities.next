@@ -82,9 +82,17 @@ export const FollowAction: FC<FollowActionProps> = ({
   })
 
   // Back online: drop the message so it can't reappear on the next outage.
+  // A row that takes refusals (onError) shows it in its own Alert too, so it
+  // never breaks the row.
+  const offlineReportedRef = useRef(false)
   useEffect(() => {
-    if (!offline) setOfflineError(false)
-  }, [offline])
+    if (offline) return
+    setOfflineError(false)
+    if (offlineReportedRef.current) {
+      offlineReportedRef.current = false
+      onError?.(null)
+    }
+  }, [offline, onError])
 
   useEffect(() => {
     if (initialRelationship === undefined) {
@@ -104,7 +112,13 @@ export const FollowAction: FC<FollowActionProps> = ({
 
   // Offline: no request, just say why.
   const guard = (run: () => Promise<void>) => () => {
-    if (offline) return setOfflineError(true)
+    if (offline) {
+      if (onError) {
+        offlineReportedRef.current = true
+        onError(OFFLINE_MESSAGE)
+      } else setOfflineError(true)
+      return
+    }
     if (pending) return
     setOfflineError(false)
     showError(null)

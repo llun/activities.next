@@ -13,7 +13,7 @@ import {
 } from '@testing-library/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
-import { type SearchResult, search } from '@/lib/client'
+import { type SearchResult, getRelationships, search } from '@/lib/client'
 import { createDeferred } from '@/lib/testing/deferred'
 import { type StatusNote, StatusType } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
@@ -297,6 +297,50 @@ describe('SearchPageClient', () => {
     ).toBeNull()
     // A Bluesky handle is short, with the Bluesky mark.
     expect(screen.getByText('@lena.bsky.social')).toBeInTheDocument()
+  })
+
+  it('offers no Follow on a row the viewer blocks or that blocks the viewer, nor one whose relationship is unknown', async () => {
+    vi.mocked(getRelationships).mockResolvedValueOnce(
+      new Map([
+        [
+          'https://remote.example/users/spam',
+          { id: 'spam', following: false, blocking: true } as never
+        ],
+        [
+          'https://remote.example/users/troll',
+          { id: 'troll', following: false, blocked_by: true } as never
+        ]
+      ])
+    )
+    mockSearch.mockResolvedValueOnce({
+      accounts: [
+        account(
+          'https://remote.example/users/spam',
+          'Spam',
+          'spam@remote.example'
+        ),
+        account(
+          'https://remote.example/users/troll',
+          'Troll',
+          'troll@remote.example'
+        ),
+        account(
+          'https://remote.example/users/gone',
+          'Gone',
+          'gone@remote.example'
+        )
+      ],
+      statuses: [],
+      hashtags: []
+    })
+
+    renderSearchPage('q=s')
+
+    await screen.findByText('Spam')
+    await waitFor(() => expect(getRelationships).toHaveBeenCalled())
+    // Let the relationships land before asserting nothing rendered.
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull()
   })
 
   it('keeps a follow from a row when a new search lists the profile again', async () => {

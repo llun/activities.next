@@ -14,6 +14,7 @@ import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
 
 // Only a signed-out visitor sees it, so it stays out of the profile's
 // first-load bundle (still server-rendered for that visitor).
@@ -47,9 +48,7 @@ interface ProfileRelationshipActionsProps {
   followDisabledReason?: ReactNode
 }
 
-export const isBlockedRelationship = (
-  relationship: MastodonRelationship | null
-) => Boolean(relationship?.blocking || relationship?.blocked_by)
+export { isBlockedRelationship }
 
 // A moved profile no longer accepts followers: anyone not already following
 // gets a disabled explanation in place of every way to follow.

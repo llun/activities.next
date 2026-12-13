@@ -1,9 +1,9 @@
 'use client'
 
-import { FC, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
 import type { FollowBackStatus } from '@/app/(timeline)/notifications/types'
-import { follow } from '@/lib/client'
+import { follow, getFollowStatus } from '@/lib/client'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import {
   OFFLINE_MESSAGE,
@@ -35,8 +35,19 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
   )
 
   const offline = useIsOffline()
+  // After a press, focus moves to the Following / Requested text that takes
+  // the button's place, never to the page.
+  const statusRef = useRef<HTMLSpanElement>(null)
+  const followedHereRef = useRef(false)
+  useEffect(() => {
+    if (!followedHereRef.current) return
+    if (state !== 'done' && state !== 'requested') return
+    followedHereRef.current = false
+    statusRef.current?.focus()
+  }, [state])
 
   const handleFollowBack = async () => {
+    if (state === 'loading') return
     if (offline) {
       setState('offline')
       return
@@ -44,7 +55,16 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
     setState('loading')
     try {
       const ok = await follow({ targetActorId: account.id })
-      setState(ok ? 'done' : 'error')
+      if (!ok) {
+        setState('error')
+        return
+      }
+      // A locked account answers with a request, not a follow.
+      const status = await getFollowStatus({ targetActorId: account.id }).catch(
+        () => 'following' as const
+      )
+      followedHereRef.current = true
+      setState(status === 'requested' ? 'requested' : 'done')
     } catch {
       setState('error')
     }
@@ -55,7 +75,11 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
       <div className="flex items-center justify-between gap-3">
         <AccountHandle handle={account.acct} className="text-sm" />
         {state === 'done' || state === 'requested' ? (
-          <span className="shrink-0 text-sm font-medium text-muted-foreground">
+          <span
+            ref={statusRef}
+            tabIndex={-1}
+            className="shrink-0 text-sm font-medium text-muted-foreground focus-visible:outline-none"
+          >
             {state === 'done' ? 'Following' : 'Requested'}
           </span>
         ) : (
@@ -65,8 +89,9 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
               variant="outline"
               className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               onClick={handleFollowBack}
-              disabled={state === 'loading'}
-              aria-disabled={offline || undefined}
+              // Busy is never `disabled`: that would drop keyboard focus.
+              aria-disabled={offline || state === 'loading' || undefined}
+              aria-busy={state === 'loading' || undefined}
             >
               Follow back
             </Button>

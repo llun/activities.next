@@ -91,11 +91,38 @@ describe('FollowNotification', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Follow back' }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(fetchMock.mock.calls[0][0]).toEqual(
       `/api/v1/accounts/${publicId}/follow`
     )
     await screen.findByText('Following')
+  })
+
+  it('shows Requested after following back a locked account, and moves focus to it', async () => {
+    const publicId = generatePublicId()
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/relationships')
+        ? {
+            status: 200,
+            ok: true,
+            json: async () => [
+              { id: publicId, following: false, requested: true }
+            ]
+          }
+        : { status: 200, ok: true }
+    )
+    render(<FollowNotification account={buildAccount(publicId)} />)
+
+    const button = screen.getByRole('button', { name: 'Follow back' })
+    button.focus()
+    fireEvent.click(button)
+    // Busy, not `disabled`, so focus stays until the result takes its place.
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveFocus()
+
+    const requested = await screen.findByText('Requested')
+    await waitFor(() => expect(requested).toHaveFocus())
+    expect(screen.queryByText('Following')).not.toBeInTheDocument()
   })
 
   it('reports a failed follow back instead of showing Following', async () => {

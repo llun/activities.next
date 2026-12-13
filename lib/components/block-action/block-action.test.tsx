@@ -61,6 +61,37 @@ describe('BlockAction', () => {
     refresh.mockReset()
   })
 
+  it('keeps focus on the row: on Unblock after a block, on Block after a cancel or an unblock', async () => {
+    blockMock.mockResolvedValue(relationship({ blocking: true }))
+    unblockMock.mockResolvedValue(relationship({ blocking: false }))
+
+    render(
+      <BlockAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+      />
+    )
+
+    const blockButton = screen.getByRole('button', { name: 'Block' })
+    blockButton.focus()
+    fireEvent.click(blockButton)
+    let dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(blockButton).toHaveFocus())
+
+    fireEvent.click(blockButton)
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
+    const unblockButton = await screen.findByRole('button', { name: 'Unblock' })
+    await waitFor(() => expect(unblockButton).toHaveFocus())
+
+    fireEvent.click(unblockButton)
+    const blockAgain = await screen.findByRole('button', { name: 'Block' })
+    await waitFor(() => expect(blockAgain).toHaveFocus())
+  })
+
   it('clears submitting state when block request rejects', async () => {
     let rejectBlock: (error: Error) => void = () => undefined
     blockMock.mockReturnValueOnce(

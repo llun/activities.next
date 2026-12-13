@@ -54,6 +54,7 @@ import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
 import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 import { getLocalSignIn } from './localSignIn'
+import { getProfileDialogName } from './profileDialogName'
 
 interface Props {
   params: Promise<{ actor: string }>
@@ -538,11 +539,11 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
                 isLoggedIn={isLoggedIn}
                 relationship={relationship}
                 targetMoved={!onBluesky && Boolean(person.movedTo)}
-                targetName={
-                  (person.name || '')
-                    .replaceAll(/:[^\s:]{1,64}:/g, '')
-                    .trim() || person.preferredUsername
-                }
+                targetName={getProfileDialogName(
+                  person.name,
+                  getActorEmojiTags(person),
+                  person.preferredUsername
+                )}
                 localSignIn={localSignIn}
                 followDisabledReason={
                   needsBlueskyLink ? (

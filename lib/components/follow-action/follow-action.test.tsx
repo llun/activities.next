@@ -292,6 +292,36 @@ describe('FollowAction', () => {
     ).not.toHaveAttribute('aria-disabled')
   })
 
+  it('offline, hands the message to onError instead of a line inside the row, and clears it back online', () => {
+    connection.state = 'offline'
+    const onError = vi.fn()
+    const { rerender } = render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onError={onError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.stringContaining("You're offline")
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(followMock).not.toHaveBeenCalled()
+
+    connection.state = 'online'
+    rerender(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onError={onError}
+      />
+    )
+    expect(onError).toHaveBeenLastCalledWith(null)
+  })
+
   it('reports the new state through onChange after a follow and an unfollow', async () => {
     followMock.mockResolvedValue(true)
     unfollowMock.mockResolvedValue(true)

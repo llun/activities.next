@@ -705,10 +705,10 @@ describe('client accounts module', () => {
       expect(result.get(ids[40])?.following).toBe(false)
     })
 
-    it('matches a short answer by id, and a dropped id is null', async () => {
+    it('matches a short answer by id, and leaves a dropped id out', async () => {
       fetchMock.mockResponse(JSON.stringify([rel('b', true)]), { status: 200 })
       const result = await getRelationships({ targetActorIds: ['a', 'b'] })
-      expect(result.get('a')).toBeNull()
+      expect(result.has('a')).toBe(false)
       expect(result.get('b')?.following).toBe(true)
     })
 
