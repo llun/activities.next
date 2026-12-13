@@ -2,7 +2,7 @@ import type { BlueskyFollow } from '@/lib/database/domains/bluesky/types'
 import type { Follow } from '@/lib/types/domain/follow'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 
-export type FollowBackStatus = 'following' | 'requested' | 'not_following'
+import type { FollowBackStatus } from './types'
 
 // The narrow database surface needed to tell whether the viewer already
 // follows someone who followed them.

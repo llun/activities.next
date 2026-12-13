@@ -157,4 +157,37 @@ describe('ProfileRelationshipActions with the real FollowAction', () => {
     expect(await screen.findByText(/Report sent/)).toBeInTheDocument()
     expect(screen.queryByText('Follow refused.')).not.toBeInTheDocument()
   })
+
+  it('clears a follow refusal once the row is blocked, but keeps "Report sent"', async () => {
+    followMock.mockRejectedValueOnce(new Error('Follow refused.'))
+    const props = {
+      targetActorId: 'https://llun.test/users/target',
+      targetHandle: 'target@llun.test',
+      isLoggedIn: true
+    }
+    const { rerender } = render(
+      <ProfileRelationshipActions {...props} relationship={relationship()} />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(await screen.findByText('Follow refused.')).toBeInTheDocument()
+
+    rerender(
+      <ProfileRelationshipActions
+        {...props}
+        relationship={relationship({ blocking: true })}
+      />
+    )
+    expect(screen.queryByText('Follow refused.')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }))
+    expect(await screen.findByText(/Report sent/)).toBeInTheDocument()
+    rerender(
+      <ProfileRelationshipActions
+        {...props}
+        relationship={relationship({ blocking: true, blocked_by: true })}
+      />
+    )
+    expect(screen.getByText(/Report sent/)).toBeInTheDocument()
+  })
 })

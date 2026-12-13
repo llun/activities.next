@@ -306,6 +306,33 @@ describe('BlockAction', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('sends a refused Unblock to onError instead of its own Alert, and clears it on retry', async () => {
+    unblockMock.mockRejectedValueOnce(new Error('network'))
+    const onError = vi.fn()
+    render(
+      <BlockAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship({ blocking: true })}
+        onError={onError}
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock' }))
+    })
+    expect(onError).toHaveBeenLastCalledWith(
+      'Failed to unblock account. Please try again.'
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    unblockMock.mockResolvedValue(relationship({ blocking: false }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock' }))
+    })
+    expect(onError).toHaveBeenCalledWith(null)
+  })
+
   it('unblocks the account, offers Block again and refreshes', async () => {
     unblockMock.mockResolvedValue(relationship({ blocking: false }))
     render(

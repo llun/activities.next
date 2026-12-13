@@ -22,7 +22,7 @@ export interface FollowActionProps {
   targetActorId: string
   isLoggedIn: boolean
   initialRelationship?: MastodonRelationship | null
-  /** `sm` in a list row (search, notifications); the default on a profile. */
+  /** `sm` in a search row; the default on a profile and in follow lists. */
   size?: 'default' | 'sm'
   /**
    * Where a refusal goes. Without it the reason is a small line under the
@@ -140,9 +140,11 @@ export const FollowAction: FC<FollowActionProps> = ({
   const onFollow = async () => {
     await follow({ targetActorId })
     // After following, check actual status from API since it might be 'requested'
-    const read = await getFollowStatus({ targetActorId })
-    // The follow went through, so a read that says "not following" failed:
-    // a request is the safe reading (it settles on the next load).
+    // The follow went through, so a read that fails or says "not following"
+    // is wrong: a request is the safe reading (it settles on the next load).
+    const read = await getFollowStatus({ targetActorId }).catch(
+      () => 'not_following' as const
+    )
     const newStatus = read === 'not_following' ? 'requested' : read
     setFollowingStatus(newStatus)
     onChange?.(newStatus)

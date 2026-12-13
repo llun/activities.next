@@ -341,6 +341,30 @@ describe('FollowAction', () => {
     expect(onChange).toHaveBeenLastCalledWith('requested')
   })
 
+  it('shows Requested and no error when the follow went through but the status read throws', async () => {
+    followMock.mockResolvedValue(true)
+    getFollowStatusMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const onChange = vi.fn()
+    const onError = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+        onError={onError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Requested|Cancel request/ })
+    ).toBeInTheDocument()
+    expect(onChange).toHaveBeenLastCalledWith('requested')
+    expect(onError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Failed to fetch')
+    )
+  })
+
   it('reports the new state through onChange after a follow and an unfollow', async () => {
     followMock.mockResolvedValue(true)
     unfollowMock.mockResolvedValue(true)
