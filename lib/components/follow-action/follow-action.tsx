@@ -31,6 +31,12 @@ export interface FollowActionProps {
    */
   onError?: (message: string | null) => void
   /**
+   * Back online after the offline message went to `onError`. A row whose
+   * Alert other actions share passes it to clear only that message, since a
+   * later refusal may have replaced it; without it `onError(null)` is sent.
+   */
+  onOfflineCleared?: () => void
+  /**
    * The new state after a follow or unfollow, so a list that keeps
    * relationships (search) shows it again when the row remounts.
    */
@@ -60,6 +66,7 @@ export const FollowAction: FC<FollowActionProps> = ({
   initialRelationship,
   size = 'default',
   onError,
+  onOfflineCleared,
   onChange
 }) => {
   const [followingStatus, setFollowingStatus] = useState<
@@ -90,9 +97,10 @@ export const FollowAction: FC<FollowActionProps> = ({
     setOfflineError(false)
     if (offlineReportedRef.current) {
       offlineReportedRef.current = false
-      onError?.(null)
+      if (onOfflineCleared) onOfflineCleared()
+      else onError?.(null)
     }
-  }, [offline, onError])
+  }, [offline, onError, onOfflineCleared])
 
   useEffect(() => {
     if (initialRelationship === undefined) {

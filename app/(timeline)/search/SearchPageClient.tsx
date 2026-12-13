@@ -643,10 +643,11 @@ export const SearchPageClient = ({
       }),
     []
   )
-  // The viewer's own row: by actor id, never by handle, since this server
-  // answers on more than one domain.
+  // The viewer's own row: by actor id (an account's `url` is its stored actor
+  // id; its `id` is the encoded client id), never by handle, since this
+  // server answers on more than one domain.
   const isOwnAccount = (account: MastodonAccount) =>
-    account.id === currentActor.id || account.url === currentActor.id
+    account.url === currentActor.id
   const renderAccounts = (accounts: MastodonAccount[]) => (
     <FramedList aria-label="Profiles">
       {accounts.map((account) => (

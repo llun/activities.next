@@ -22,9 +22,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() })
 }))
 
+const connection = vi.hoisted(() => ({ state: 'online' }))
 vi.mock('@/lib/hooks/useConnectionStatus', () => ({
   useConnectionStatus: () => ({
-    state: 'online',
+    state: connection.state,
     nextProbeAt: null,
     probing: false
   })
@@ -82,6 +83,7 @@ const renderActions = (initial: MastodonRelationship) =>
 describe('ProfileRelationshipActions with the real FollowAction', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    connection.state = 'online'
   })
 
   it('keeps an unfollow when a report notice appears', async () => {
@@ -188,6 +190,34 @@ describe('ProfileRelationshipActions with the real FollowAction', () => {
         relationship={relationship({ blocking: true, blocked_by: true })}
       />
     )
+    expect(screen.getByText(/Report sent/)).toBeInTheDocument()
+  })
+
+  it('drops the offline message when back online, but not a notice that replaced it', async () => {
+    const props = {
+      targetActorId: 'https://llun.test/users/target',
+      targetHandle: 'target@llun.test',
+      isLoggedIn: true,
+      relationship: relationship()
+    }
+    connection.state = 'offline'
+    const { rerender } = render(<ProfileRelationshipActions {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(await screen.findByText(/You're offline/)).toBeInTheDocument()
+
+    connection.state = 'online'
+    rerender(<ProfileRelationshipActions {...props} />)
+    expect(screen.queryByText(/You're offline/)).not.toBeInTheDocument()
+
+    connection.state = 'offline'
+    rerender(<ProfileRelationshipActions {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(await screen.findByText(/You're offline/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }))
+    expect(await screen.findByText(/Report sent/)).toBeInTheDocument()
+
+    connection.state = 'online'
+    rerender(<ProfileRelationshipActions {...props} />)
     expect(screen.getByText(/Report sent/)).toBeInTheDocument()
   })
 })

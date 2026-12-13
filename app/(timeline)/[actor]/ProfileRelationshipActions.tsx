@@ -7,6 +7,7 @@ import { FC, ReactNode, useCallback, useEffect, useState } from 'react'
 import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { MuteAction } from '@/lib/components/mute-action/mute-action'
+import { OFFLINE_MESSAGE } from '@/lib/components/posts/actions/actionButtonShared'
 import type { LocalSignIn } from '@/lib/components/remote-follow/remote-follow-dialog'
 import { ReportAction } from '@/lib/components/report-action/report-action'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -86,6 +87,14 @@ export const ProfileRelationshipActions: FC<
       setNotice(message ? { tone: 'error', title: message } : null),
     []
   )
+  // Back online: the offline message goes, but not a refusal that replaced it.
+  const clearOfflineNotice = useCallback(
+    () =>
+      setNotice((current) =>
+        current?.title === OFFLINE_MESSAGE ? null : current
+      ),
+    []
+  )
   // A refusal about following means nothing once Follow has left the row
   // (blocked either way).
   const blocked = isBlockedRelationship(relationship)
@@ -151,6 +160,7 @@ export const ProfileRelationshipActions: FC<
               isLoggedIn={isLoggedIn}
               initialRelationship={relationship}
               onError={showError}
+              onOfflineCleared={clearOfflineNotice}
             />
           )}
           <MuteAction

@@ -262,12 +262,12 @@ describe('SearchPageClient', () => {
           'bob@remote.example'
         ),
         // The viewer's own account, as seen through a second domain this
-        // server answers on: matched by actor id, not by handle.
-        account(
-          'https://local.example/users/searcher',
-          'Me',
-          'searcher@second.example'
-        ),
+        // server answers on: matched by actor id (the row's `url`), not by
+        // handle; its `id` is the encoded client id, as the API sends it.
+        {
+          ...account('apurl_c2VhcmNoZXI', 'Me', 'searcher@second.example'),
+          url: 'https://local.example/users/searcher'
+        },
         account(
           'https://bsky.app/profile/did:plc:lena',
           'Lena',

@@ -247,7 +247,12 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       : false
 
   // Signed out, the Follow dialog also offers signing in on this server.
-  const localSignIn = currentActor ? undefined : await getLocalSignIn(database)
+  // Only the remote-follow dialog reads it, and that never shows on a Bluesky
+  // or moved profile.
+  const localSignIn =
+    currentActor || onBluesky || person.movedTo
+      ? undefined
+      : await getLocalSignIn(database)
 
   // A profile that moved points at its new account. The target is resolved
   // from the stored actor row only — never fetched — and the migration row

@@ -185,7 +185,7 @@ describe('notifications page', () => {
     const list = findElementByType(element, NotificationsList)
     const status = Object.fromEntries(
       (
-        list?.props.notifications as Array<{
+        (list?.props.notifications ?? []) as Array<{
           id: string
           followBackStatus?: string
         }>
