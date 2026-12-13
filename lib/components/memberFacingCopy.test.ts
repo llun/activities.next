@@ -96,10 +96,14 @@ const INLINE_JSX_TEXT = />((?:[^<>{}]|\{[^{}]*\})+)</g
 // `Repost ${name}` two words.
 const EXPRESSION = /\$?\{[^{}]*\}/g
 
-// A token that is a path, a dotted key, a CSS class or an assignment is code
-// even inside copy (`/api/v1/statuses/_`, `instance._`, `actor-card`).
+// A token that is a path, a dotted key, a CSS class, an assignment or a
+// snake_case name is code even inside copy (`/api/v1/statuses/_`,
+// `instance._`, `actor-card`).
 const isCodeToken = (token: string) =>
-  /[/=#]|\w\.\w|^\.\w|^[a-z0-9]+(-[a-z0-9]+)+$/.test(token)
+  /[/=#]|\w\.\w|^\.\w|^[a-z0-9]+(-[a-z0-9]+)+$/.test(token) ||
+  // A snake_case or SCREAMING_SNAKE name (`ACTIVITIES_ALLOW_ACTOR_DOMAINS`,
+  // `statuses_count`); `boost_`, a word before an expression, is not one.
+  /^[A-Za-z0-9]+(_[A-Za-z0-9]+)+[,.;:]?$/.test(token)
 
 const wordsOf = (text: string) =>
   text
@@ -576,6 +580,17 @@ describe('the copy extractor', () => {
     )
     expect(texts.some((text) => BANNED.repost.test(text))).toBe(true)
     expect(BANNED.repost.test('_ boost_ today')).toBe(true)
+  })
+
+  it('leaves snake_case names in copy alone', () => {
+    expect(
+      textsOf(
+        [
+          '<Field help="Configured by ACTIVITIES_ALLOW_ACTOR_DOMAINS and cannot be changed here." />',
+          '<p>Sorted by statuses_count, newest first</p>'
+        ].join('\n')
+      ).filter((text) => BANNED.profile.test(text) || BANNED.posts.test(text))
+    ).toEqual([])
   })
 
   it('leaves a ternary between identifiers alone', () => {

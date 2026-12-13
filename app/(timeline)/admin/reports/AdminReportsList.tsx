@@ -63,8 +63,8 @@ const statusCount = (report: AdminReport) =>
   report.statuses.length > 0 ? (
     <span className="text-muted-foreground">
       {' '}
-      · {report.statuses.length} status
-      {report.statuses.length === 1 ? '' : 'es'}
+      · {report.statuses.length}{' '}
+      {report.statuses.length === 1 ? 'post' : 'posts'}
     </span>
   ) : null
 

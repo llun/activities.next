@@ -83,7 +83,7 @@ describe('AdminReportsList', () => {
       within(second).getByRole('link', { name: 'ana@far.example' })
     ).toHaveAttribute('href', '/admin/reports/report-2')
     expect(within(second).getAllByRole('cell')[2]).toHaveTextContent(
-      /legal · 2 statuses/
+      /legal · 2 posts/
     )
   })
 
