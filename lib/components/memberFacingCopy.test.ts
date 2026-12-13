@@ -6,10 +6,11 @@ import path from 'path'
 // `Announce`, `/api/v1/instance`, the `instance.*` settings keys — but what a
 // person reads says "repost" and "server", one word for each thing.
 //
-// The scan is textual: string literals (a sentence, or a capitalised word
-// such as a label), JSX text between tags and lines of bare JSX text. Paths,
-// dotted keys and CSS classes inside them are code and dropped. Comments,
-// imports, server logs, tests, fixtures and the API routes are skipped.
+// The scan is textual: string literals (a sentence, a capitalised word such
+// as a label, or a lowercase noun a count or label shows), JSX text between
+// tags and lines of bare JSX text. Paths, dotted keys and CSS classes inside
+// them are code and dropped. Comments, imports, server logs, tests, fixtures
+// and the API routes are skipped.
 
 const SOURCE_ROOTS = [
   'app',
@@ -65,8 +66,15 @@ const modeOf = (file: string): ScanMode => {
 }
 
 const STRING_LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
-// A line that is nothing but words: JSX text between tags.
-const JSX_TEXT_LINE = /^[A-Za-z][^=;{}<>[\]`"]*$/
+// A lowercase one-word literal that is still copy: a branch of a ternary
+// (`n === 1 ? 'repost' : 'reposts'`, Prettier spaces a ternary's `?` and `:`,
+// never a type's `x?: 'a'` or a key's `x: 'a'`), the noun of `pluralNoun(n,
+// 'repost')`, or a `noun:` or `label:` value.
+const NOUN_LITERAL =
+  /(?:(?:^|\s)[?:]\s*|\bpluralNoun\([^()]*,\s*|\b(?:noun|label):\s*)(['"])([a-z]+)\1/g
+// A line that is nothing but words: JSX text between tags. It may open with
+// an expression (`{count} reposts`), which stands in as `_`.
+const JSX_TEXT_LINE = /^(_\s+)*[A-Za-z][^=;{}<>[\]`"]*$/
 // Words between a tag's `>` and the next `<` on one line, `{…}` included.
 const INLINE_JSX_TEXT = />((?:[^<>{}]|\{[^{}]*\})+)</g
 // A `${…}` or `{…}` stands in as `_`, a word that is no banned word and keeps
@@ -99,15 +107,55 @@ const isCopy = (text: string) => {
   return /^[A-Z][a-z]+$/.test(text) && !CODE_WORDS.has(text)
 }
 
-// A line of words that is still code: a statement, a call, a condition, an
-// object key or type member, a list of identifiers.
+// A line of words that is still code: a statement, a call, a condition, a
+// ternary, arithmetic, an object key or type member, a list of identifiers.
+// Prettier wraps prose so a line can open with `from`, `if`, `type`, `case`,
+// `else` or `for`; that is code only before `(`, `{` or `=`, or as a
+// `case …:`. A dotted word (`e.g.`, `bsky.social`) is dropped by
+// `isCodeToken`, not the whole line. A key is a lowercase one or one holding a
+// single value (`Reblog: 'reblog',`); a capitalised word before more words is
+// a prose label (`Note: …`).
 const isCodeShaped = (text: string) =>
-  /[=;]|&&|\|\||\?\?|\w\(|\w\.\w/.test(text) ||
-  /^(return|const|let|await|throw|case|export|type|if|else|from)\b/.test(
+  /[=;]|&&|\|\||\?\?|\w\(|\w\?\.|(^|(?<!_)\s)[?:](\s|$)/.test(text) ||
+  /\b(instanceof|typeof|keyof)\b|^[a-z_$][\w$]*\s+as\s+[\w$]+,?$/.test(text) ||
+  /^[-+*/]\s|\s[-+*/],?$/.test(wordsOf(text)) ||
+  /^(return|const|let|await|throw|export|import|async)\b/.test(text) ||
+  /^(interface|function|enum)\s+[\w$]+/.test(text) ||
+  /^(case|type|if|else|from|for|while|switch)\b\s*[({=]/.test(text) ||
+  /^(case\b.*:|else\s+if\b.*|type\s+[A-Z][\w$]*|new\s+[A-Z][\w$]*)$/.test(
     text
   ) ||
-  /^[\w$]+\??:\s/.test(text) ||
+  /^[a-z_$][\w$]*\??:\s/.test(text) ||
+  /^[\w$]+\??:\s+(\S+|(['"]).*\2,?|new\b.*)$/.test(text) ||
   /^[a-z_$][\w$]*(,\s*[a-z_$][\w$]*)*,?$/.test(text)
+
+// Lines that are code whatever words they hold: the names of a multi-line
+// `import {…} from` or `export {…}`, and the type arguments of a call or type
+// that Prettier wrapped (`useState<\n  Actor\n>(null)`).
+const codeBlockLines = (lines: string[]) => {
+  const skipped = new Set<number>()
+  let inNames = false
+  let typeDepth = 0
+  lines.forEach((line, index) => {
+    const trimmed = line.trim()
+    if (inNames) {
+      skipped.add(index)
+      if (trimmed.startsWith('}')) inNames = false
+      return
+    }
+    if (/^(import|export)(\s+type)?\s*\{$/.test(trimmed)) {
+      skipped.add(index)
+      inNames = true
+      return
+    }
+    if (typeDepth > 0) {
+      skipped.add(index)
+      if (trimmed.startsWith('>')) typeDepth -= 1
+    }
+    if (/[\w$]<$/.test(trimmed)) typeDepth += 1
+  })
+  return skipped
+}
 
 interface CopyLine {
   file: string
@@ -128,53 +176,68 @@ const literalsOf = (source: string) =>
     (match) => match[1] ?? match[2] ?? match[3] ?? ''
   )
 
+const nounsOf = (line: string) =>
+  [...line.matchAll(NOUN_LITERAL)].map((match) => match[2])
+
+// JSX text that reads as words, not code.
+const isTextLine = (text: string) =>
+  JSX_TEXT_LINE.test(text) && !isCodeShaped(text)
+
 // Every piece of copy in one source file, one entry per literal or text.
 const extractCopy = (
   file: string,
   source: string,
   mode: ScanMode = modeOf(file)
-): CopyLine[] =>
-  withoutBlockComments(source)
-    .split('\n')
-    .flatMap((rawLine, index, lines) => {
-      // A trailing `// …` comment; `https://` has no space before it.
-      const line = rawLine.replace(/\s\/\/\s.*$/, '')
-      const trimmed = line.trim()
-      if (/^(\/\/|\*|\/\*|\{\/\*|import\b)/.test(trimmed)) return []
-      if (/\blogger\./.test(trimmed)) return []
-      if (mode !== 'client' && /new Error\(/.test(trimmed)) return []
-      const previous = lines.slice(Math.max(0, index - 3), index)
-      // A server log line (`logger.warn({ message: '…' })`) is for operators.
-      if (
-        /^message:/.test(trimmed) &&
-        previous.some((l) => /\blogger\./.test(l))
-      )
-        return []
-      if (
-        mode === 'api-errors' &&
-        !/\berror:/.test(trimmed) &&
-        !/\berror:\s*$/.test(previous.at(-1) ?? '')
-      ) {
-        return []
-      }
-      const literals = literalsOf(line)
-      const jsx = file.endsWith('.tsx') && mode === 'copy'
-      const inline = jsx
-        ? [...line.matchAll(INLINE_JSX_TEXT)]
-            .map((match) => match[1])
-            // `{' '}` is a space, not a literal to keep.
-            .map((text) => text.replace(/\{\s*(['"])\s*\1\s*\}/g, ' '))
-            .filter((text) => !isCodeShaped(text.trim()))
-        : []
-      // `Reposted by{' '}`: the words, with the expressions beside them as `_`.
-      const words = trimmed.replace(EXPRESSION, ' _ ').trim()
-      const textLine =
-        jsx && JSX_TEXT_LINE.test(words) && !isCodeShaped(words) ? [words] : []
-      return [...literals, ...inline, ...textLine]
-        .map(wordsOf)
-        .filter(isCopy)
-        .map((text) => ({ file, line: index + 1, text }))
-    })
+): CopyLine[] => {
+  const lines = withoutBlockComments(source).split('\n')
+  const codeBlock = codeBlockLines(lines)
+  return lines.flatMap((rawLine, index) => {
+    if (codeBlock.has(index)) return []
+    // A trailing `// …` comment; `https://` has no space before it.
+    const line = rawLine.replace(/\s\/\/\s.*$/, '')
+    const trimmed = line.trim()
+    if (/^(\/\/|\*|\/\*|\{\/\*|import\b)/.test(trimmed)) return []
+    if (/\blogger\./.test(trimmed)) return []
+    if (mode !== 'client' && /new Error\(/.test(trimmed)) return []
+    const previous = lines.slice(Math.max(0, index - 3), index)
+    // A server log line (`logger.warn({ message: '…' })`) is for operators.
+    if (/^message:/.test(trimmed) && previous.some((l) => /\blogger\./.test(l)))
+      return []
+    if (
+      mode === 'api-errors' &&
+      !/\berror:/.test(trimmed) &&
+      !/\berror:\s*$/.test(previous.at(-1) ?? '')
+    ) {
+      return []
+    }
+    const literals = literalsOf(line)
+    const jsx = file.endsWith('.tsx') && mode === 'copy'
+    const inline = jsx
+      ? [...line.matchAll(INLINE_JSX_TEXT)]
+          .map((match) => match[1])
+          // `{' '}` is a space, not a literal to keep.
+          .map((text) => text.replace(/\{\s*(['"])\s*\1\s*\}/g, ' '))
+          .filter((text) => !isCodeShaped(text.trim()))
+      : []
+    // `Reposted by{' '}`: the words, with the expressions beside them as `_`.
+    const words = trimmed.replace(EXPRESSION, ' _ ').trim()
+    // `Repost a post to share it with <strong>…</strong>`: the words before
+    // the line's first tag.
+    const beforeTag = words.includes('<')
+      ? words.slice(0, words.indexOf('<')).trim()
+      : ''
+    const textLine = jsx
+      ? [words, beforeTag].filter((text) => text && isTextLine(text))
+      : []
+    const nouns = nounsOf(line)
+      .map(wordsOf)
+      .filter((text) => text)
+    return [
+      ...[...literals, ...inline, ...textLine].map(wordsOf).filter(isCopy),
+      ...nouns
+    ].map((text) => ({ file, line: index + 1, text }))
+  })
+}
 
 // Every quoted value an `<EmptyState title=…>` can take: a plain string or
 // each branch of a `{…}` expression.
@@ -348,6 +411,193 @@ describe('the copy extractor', () => {
         'app/api/v1/actors/x/route.ts'
       )
     ).toEqual(['Actor not found', 'Cannot switch to an actor'])
+  })
+
+  it('keeps lowercase nouns a count, a ternary or a label shows', () => {
+    expect(
+      textsOf(
+        [
+          "const noun = boosts === 1 ? 'boost' : 'boosts'",
+          'const word =',
+          '  count === 1',
+          "    ? 'reblog'",
+          "    : 'reblogs'",
+          "const sharesNoun = pluralNoun(totalShares, 'boost')",
+          "const stat = { noun: 'status', label: 'actor' }"
+        ].join('\n'),
+        'lib/components/x.ts'
+      )
+    ).toEqual([
+      'boost',
+      'boosts',
+      'reblog',
+      'reblogs',
+      'boost',
+      'status',
+      'actor'
+    ])
+  })
+
+  it('leaves lowercase keys, optional members and comparisons alone', () => {
+    expect(
+      textsOf(
+        [
+          "type Props = { kind?: 'actor' | 'status' }",
+          "const query = { type: 'reblog', key: 'statuses' }",
+          "if (kind === 'actor') return",
+          "const value = list ?? 'statuses'"
+        ].join('\n'),
+        'lib/components/x.ts'
+      )
+    ).toEqual([])
+  })
+
+  it('reads wrapped JSX prose that opens with a keyword', () => {
+    expect(
+      textsOf(
+        [
+          '  <p>',
+          '    Repost a post to share it',
+          '    from your instance with',
+          '    if they follow your actor,',
+          '    type a name to find an actor or',
+          '    case by case, reblogs',
+          '    else the statuses stay',
+          '  </p>'
+        ].join('\n')
+      )
+    ).toEqual([
+      'Repost a post to share it',
+      'from your instance with',
+      'if they follow your actor,',
+      'type a name to find an actor or',
+      'case by case, reblogs',
+      'else the statuses stay'
+    ])
+  })
+
+  it('still drops keyword statements and case labels in a component', () => {
+    expect(
+      textsOf(
+        [
+          '  if (actor) {',
+          '  } else {',
+          '  type ActorProps = {',
+          "  case 'reblog':",
+          '  case Kind.Actor:',
+          '  return actor',
+          '  export type { Actor }'
+        ].join('\n')
+      )
+    ).toEqual([])
+  })
+
+  it('drops wrapped expressions that hold no dotted word any more', () => {
+    expect(
+      textsOf(
+        [
+          '  actor ? actor.name : status.text',
+          '  error instanceof Error ? error.message : fallback',
+          '  span.latitudeDelta * actorFactor,',
+          '  viewport.width - size.width - ACTOR_MARGIN',
+          '  onActorChanged?.(actor, statuses)',
+          '  actorLayer as ReactElement',
+          '  Actor: new (options: Record'
+        ].join('\n')
+      )
+    ).toEqual([])
+  })
+
+  it('reads a question that follows an expression', () => {
+    expect(
+      textsOf(
+        ['  <p>', '    Want to join {name}? Ask an actor here.', '  </p>'].join(
+          '\n'
+        )
+      )
+    ).toEqual(['Want to join _ ? Ask an actor here.'])
+  })
+
+  it('reads a prose label line in JSX, not an object key', () => {
+    expect(
+      textsOf(
+        [
+          '  <p>',
+          '    Note: reposts of private statuses are not shown',
+          '  </p>',
+          '  const props = {',
+          '    statuses: actor.statuses,',
+          '    actor: Actor | null',
+          "    Reblog: 'reblog',",
+          '    Instance: instanceName',
+          '  }'
+        ].join('\n')
+      )
+    ).toEqual(['Note: reposts of private statuses are not shown'])
+  })
+
+  it('reads JSX prose with e.g. or a domain, dropping only the dotted word', () => {
+    expect(
+      textsOf(
+        [
+          '  <p>',
+          '    Your actor handle, e.g. you@bsky.social on bsky.social',
+          '  </p>'
+        ].join('\n')
+      )
+    ).toEqual(['Your actor handle, on'])
+  })
+
+  it('reads a JSX text line that opens with an expression', () => {
+    expect(
+      textsOf(
+        ['  <p>', '    {count} boosts', '    {name}', '  </p>'].join('\n')
+      )
+    ).toEqual(['_ boosts'])
+  })
+
+  it('reads the words before a tag on the same line', () => {
+    expect(
+      textsOf(
+        [
+          '  <p>',
+          '    Boost a post to share it with <strong>{name}</strong>',
+          '  </p>',
+          '  const few = statuses.length < limit',
+          '  const [actor, setActor] = useState<Actor | null>(null)'
+        ].join('\n')
+      )
+    ).toEqual(['Boost a post to share it with'])
+  })
+
+  it('skips the names of multi-line imports, exports and type arguments', () => {
+    expect(
+      textsOf(
+        [
+          'import {',
+          '  ActorProfile,',
+          '  Actor',
+          "} from '@/lib/types/domain/actor'",
+          'export {',
+          '  Actor,',
+          '  Status',
+          '}',
+          'const [actor, setActor] = useState<',
+          '  Actor',
+          '>(null)',
+          'type Lookup = Record<',
+          '  string,',
+          '  Array<',
+          '    Actor',
+          '  >',
+          '>',
+          '<p>Instance rules</p>',
+          'export const metadata = {',
+          "  title: 'Instance settings'",
+          '}'
+        ].join('\n')
+      )
+    ).toEqual(['Instance rules', 'Instance settings'])
   })
 
   it('finds every quoted branch of an empty-state title', () => {
