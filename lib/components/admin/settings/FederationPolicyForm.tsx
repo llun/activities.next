@@ -44,7 +44,7 @@ export const FederationPolicyForm: FC<FederationPolicyFormProps> = ({
   return (
     <Section
       title="Federation policy"
-      description="Who this instance federates with by default. Per-domain blocks below still apply."
+      description="Who this server federates with by default. Per-domain blocks below still apply."
     >
       <Frame
         form
@@ -83,7 +83,7 @@ export const FederationPolicyForm: FC<FederationPolicyFormProps> = ({
           <SettingsField
             label="Allowed servers"
             htmlFor="federation-actor-domains"
-            help="One domain per line. Actors elsewhere are ignored."
+            help="One domain per line. Accounts on other servers are ignored."
             locked={lock('federation.allowActorDomains').locked}
             envVar={lock('federation.allowActorDomains').envVar}
           >

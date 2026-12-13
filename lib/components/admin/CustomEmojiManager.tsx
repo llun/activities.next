@@ -200,7 +200,7 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
         {emojis.length === 0 ? (
           <EmptyState
             icon={ADMIN_ICONS.emojis}
-            title="No custom emoji uploaded yet."
+            title="No custom emoji uploaded yet"
           >
             Emoji you upload above show up here.
           </EmptyState>

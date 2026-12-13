@@ -151,7 +151,7 @@ export const DraftsList: FC<Props> = ({
 
   if (drafts.length === 0) {
     return (
-      <EmptyState icon={FileText} titleAs="h2" title="No drafts.">
+      <EmptyState icon={FileText} titleAs="h2" title="No drafts">
         Posts you save or can&apos;t send yet appear here.
       </EmptyState>
     )

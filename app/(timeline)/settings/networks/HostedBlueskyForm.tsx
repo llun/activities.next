@@ -553,7 +553,7 @@ export const HostedBlueskyForm = ({
       }
       if (linked) {
         return info(
-          'Your account above is on another server. Unlink it first to create one here; moving it here comes later.'
+          'Your account above is on another server. Unlink it first to create one here.'
         )
       }
       if (state.handleChoices.length === 0) {
@@ -631,14 +631,6 @@ export const HostedBlueskyForm = ({
               {moved ? (
                 <Badge tone="warning">Moved to {state.movedTo}</Badge>
               ) : null}
-              {active ? (
-                <code
-                  className="min-w-0 truncate font-mono text-xs"
-                  title={repo.did}
-                >
-                  {repo.did}
-                </code>
-              ) : null}
             </div>
           </FormRow>
           {editable ? (
@@ -701,7 +693,7 @@ export const HostedBlueskyForm = ({
             </FormRow>
           ) : null}
           {editable ? (
-            <FormRow label="Recovery key" hint="Keep it off this server">
+            <FormRow label="Recovery key" hint="Keep it off this server.">
               {repo.recoveryKeyDid ? (
                 <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                   <code className="min-w-0 break-all font-mono text-xs">
@@ -993,7 +985,7 @@ export const HostedBlueskyForm = ({
               <FormRow
                 label="Password there"
                 htmlFor="hosted-bluesky-move-password"
-                hint="Sent to that server once, never stored"
+                hint="Sent to that server once, never stored."
               >
                 <Input
                   id="hosted-bluesky-move-password"
@@ -1006,7 +998,7 @@ export const HostedBlueskyForm = ({
               <FormRow
                 label="Your password here"
                 htmlFor="hosted-bluesky-move-current-password"
-                hint="The password you sign in to this site with"
+                hint="The password you sign in to this site with."
               >
                 <Input
                   id="hosted-bluesky-move-current-password"
@@ -1021,7 +1013,7 @@ export const HostedBlueskyForm = ({
               <FormRow
                 label="Invite code"
                 htmlFor="hosted-bluesky-move-invite"
-                hint="If the server asks for one"
+                hint="If the server asks for one."
               >
                 <Input
                   id="hosted-bluesky-move-invite"

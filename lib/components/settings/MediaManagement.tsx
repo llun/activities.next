@@ -109,7 +109,7 @@ export function MediaManagement({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Media"
+        title="Media & AI"
         description="Describe and tag new media, and manage your uploads and storage quota."
       />
 

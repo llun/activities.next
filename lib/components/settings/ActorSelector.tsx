@@ -25,9 +25,9 @@ export const ActorSelector: FC<ActorSelectorProps> = ({
   return (
     <Frame form>
       <FormRow
-        label="Actor"
+        label="Profile"
         htmlFor="actorSelect"
-        hint="These settings apply to the selected actor only"
+        hint="These settings apply to the selected profile only."
       >
         {({ describedBy }) => (
           <>

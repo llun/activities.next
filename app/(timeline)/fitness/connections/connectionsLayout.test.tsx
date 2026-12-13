@@ -63,7 +63,7 @@ describe('Fitness Connections Layout', () => {
     ).toBeTruthy()
     expect(
       screen.getByText(
-        'Connect third-party fitness platforms to sync activities'
+        'Connect third-party fitness platforms to sync activities.'
       )
     ).toBeInTheDocument()
     expect(screen.getByTestId('connections-content')).toBeInTheDocument()

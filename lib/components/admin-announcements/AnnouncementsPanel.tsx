@@ -285,8 +285,8 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
         title="Announcements"
         description={
           multiDomain
-            ? 'Announcements served from the Mastodon announcements API. A published announcement within its active window is shown on the domain it is for, or on every domain.'
-            : 'Instance-wide announcements served from the Mastodon announcements API. Published announcements within their active window are shown to everyone.'
+            ? 'Announcements, also shown in apps. A published announcement within its active window is shown on the domain it is for, or on every domain.'
+            : 'Server-wide announcements, also shown in apps. Published announcements within their active window are shown to everyone.'
         }
       />
 

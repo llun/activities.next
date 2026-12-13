@@ -33,9 +33,9 @@ export interface BoostEmailParams {
 }
 
 /**
- * Someone boosted your post. The quote block shows the recipient's own post.
+ * Someone reposted your post. The quote block shows the recipient's own post.
  *
- * User-facing copy says "boosted"; the internal vocabulary stays "reblog" —
+ * User-facing copy says "reposted"; the internal vocabulary stays "reblog" —
  * `NotificationType.reblog`, the stored value, and the Mastodon API field are
  * the fediverse wire term and must not move. That is also why this file keeps
  * its name: it preserves the 1:1 mapping between module and notification type
@@ -49,14 +49,14 @@ export const buildBoostEmail = ({
 }: BoostEmailParams): RenderedEmail =>
   renderEmail({
     brand,
-    subject: `@${actor.username} boosted your post in ${brandHost(brand)}`,
-    preheader: `${getShortName(actor)} boosted your post.`,
+    subject: `@${actor.username} reposted your post in ${brandHost(brand)}`,
+    preheader: `${getShortName(actor)} reposted your post.`,
     blocks: [
       typeIcon('reblog'),
-      headline([getEmailActorName(actor, brand), ' boosted your post']),
+      headline([getEmailActorName(actor, brand), ' reposted your post']),
       label('Your post:'),
       quote({
-        // The recipient wrote the post being boosted, so quote them — falling
+        // The recipient wrote the post being reposted, so quote them — falling
         // back to the recipient when the status carries no actor.
         author: toQuoteAuthor(status.actor ?? recipient),
         profileUrl: getEmailActorProfileUrl(status.actor ?? recipient, brand),
@@ -66,7 +66,7 @@ export const buildBoostEmail = ({
     ],
     footer: {
       kind: 'notification',
-      eventLabel: 'boosts',
+      eventLabel: 'reposts',
       handle: getMention(recipient, true)
     }
   })

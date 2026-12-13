@@ -42,7 +42,7 @@ Fitness storage is configured in `lib/config/fitnessStorage.ts`.
 
 With the `apple` provider, per-activity route-map images are rendered by Apple Web Snapshots. A heatmap embed image may or may not be: a heatmap draws one polyline overlay per segment, and each overlay costs ~145 characters of the ~5,000-character snapshot URL limit, so an input past `MAX_SNAPSHOT_OVERLAYS` is refused before simplification runs. The image path answers that by trying its next-coarsest source rather than giving up — tile geometry first, then the stored blob, which is roughly one polyline per activity — and only falls through to the built-in SVG heatmap renderer when neither fits.
 
-Activity route maps can also receive AI-generated accessibility alt-text descriptions describing the route geometry when `ACTIVITIES_ALT_TEXT_*` is configured at instance level and the actor has enabled **Generate AI route description** under Fitness Settings (`/fitness/privacy`, off by default). Route descriptions describe the shape and key features of the route directly without meta-preambles, and failures degrade gracefully without blocking activity processing or map regeneration. Existing activities can receive descriptions by running **Regenerate maps for old statuses** from the same page.
+Activity route maps can also receive AI-generated accessibility alt-text descriptions describing the route geometry when `ACTIVITIES_ALT_TEXT_*` is configured at instance level and the actor has enabled **Generate AI route description** under Fitness Settings (`/fitness/privacy`, off by default). Route descriptions describe the shape and key features of the route directly without meta-preambles, and failures degrade gracefully without blocking activity processing or map regeneration. Existing activities can receive descriptions by running **Redraw maps of older posts** from the same page.
 
 See [environment-variables.md](./environment-variables.md) for the full provider reference.
 
@@ -651,7 +651,7 @@ Read the applicable rules and review checks below before changing this subsystem
   which is derived from `buildPath`. Re-check the ceiling rather than assuming
   it.
 - Changing the basemap does **not** restyle already-stored route images. They are
-  re-rendered only by **Regenerate maps for old statuses** (`/fitness/privacy`,
+  re-rendered only by **Redraw maps of older posts** (`/fitness/privacy`,
   `POST /api/v1/fitness/general/regenerate-maps`).
 - **`ActivityRouteMapKit` draws its own +/− buttons, so it creates the map with
   `showsZoomControl: false`.** MapKit's native zoom control is on by default and
@@ -669,7 +669,7 @@ Read the applicable rules and review checks below before changing this subsystem
   recorded — so an image Apple failed to render (and OSM drew instead) or one
   from before a switch to Apple still carries the chip, while an Apple-rendered
   image on an instance that has since switched away shows none (its logo stays
-  cropped) until **Regenerate maps for old statuses** re-renders it.
+  cropped) until **Redraw maps of older posts** re-renders it.
 
 <a id="agents-fitness-activity-dates"></a>
 

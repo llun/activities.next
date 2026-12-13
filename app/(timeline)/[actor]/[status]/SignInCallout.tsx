@@ -20,7 +20,7 @@ export const SignInCallout: FC<Props> = ({
       <div className="min-w-0">
         <div className="text-sm font-semibold">Join the conversation</div>
         <p className="text-sm text-muted-foreground">
-          Sign in to reply, like, and boost — or follow from any server in the
+          Sign in to reply, like, and repost — or follow from any server in the
           Fediverse.
         </p>
       </div>

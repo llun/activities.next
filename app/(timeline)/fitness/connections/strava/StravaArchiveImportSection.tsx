@@ -331,7 +331,7 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
       description={
         <>
           Upload your Strava export <code>.zip</code>. This imports activities
-          and attached media into local statuses.
+          and attached media as posts on this server.
         </>
       }
     >
@@ -389,7 +389,7 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
         <FormRow
           label="Archive file"
           htmlFor="archiveFile"
-          hint={`Archive import always applies to ${actorHandle || 'your current actor'}.`}
+          hint={`Archive import always applies to ${actorHandle || 'your current profile'}.`}
         >
           {({ describedBy, labelledBy }) => (
             <div className="flex flex-wrap items-center gap-3">

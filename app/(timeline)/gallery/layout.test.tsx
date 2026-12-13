@@ -50,7 +50,7 @@ describe('Gallery Layout', () => {
       heading.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      screen.getByText('Your photos and videos, by subject, place and gear')
+      screen.getByText('Your photos and videos, by subject, place and gear.')
     ).toBeInTheDocument()
     expect(screen.getByText('content')).toBeInTheDocument()
   })

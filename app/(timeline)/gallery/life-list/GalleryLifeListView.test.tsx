@@ -21,7 +21,7 @@ describe('GalleryLifeListView', () => {
       />
     )
     expect(
-      screen.getByText('Every identified subject, first sighting first')
+      screen.getByText('Every identified subject, first sighting first.')
     ).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: 'Keel-billed Toucan' })

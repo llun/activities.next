@@ -86,9 +86,9 @@ describe('buildActivityImportEmail', () => {
     }
   })
 
-  it('sends the reader to the status the import created', () => {
+  it('sends the reader to the post the import created', () => {
     const { html } = build()
-    expect(html).toContain('>View status</a>')
+    expect(html).toContain('>View post</a>')
     expect(html).toContain(`href="${BASE_URL}/@anna@${HOST}/`)
   })
 
@@ -126,9 +126,9 @@ describe('buildActivityImportEmail', () => {
       })
     })
 
-    expect(text).toContain('A status with the stats was created')
+    expect(text).toContain('A post with the stats was created')
     expect(text).toContain('route map could not be generated')
-    expect(html).not.toContain('A status with the route and stats')
+    expect(html).not.toContain('A post with the route and stats')
   })
 
   it('keeps the route wording when the activity still has its map', () => {
@@ -141,7 +141,7 @@ describe('buildActivityImportEmail', () => {
       })
     })
 
-    expect(text).toContain('A status with the route and stats')
+    expect(text).toContain('A post with the route and stats')
   })
 
   it('labels the third stat by activity type', () => {
@@ -166,7 +166,7 @@ describe('buildActivityImportEmail', () => {
   it('still sends when the import produced no fitness file at all', () => {
     const { html, text } = build({ fitness: undefined })
     expect(html).toContain('Your fitness activity was imported')
-    expect(html).toContain('>View status</a>')
+    expect(html).toContain('>View post</a>')
     expect(html).not.toContain('Distance')
     expect(text.length).toBeGreaterThan(0)
   })

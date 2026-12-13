@@ -119,7 +119,7 @@ export const WahooFailedImportsSection = ({
         </div>
       )}
       {!isLoading && imports.length === 0 && !error && (
-        <EmptyState icon={CheckCircle2} title="No workouts need attention." />
+        <EmptyState icon={CheckCircle2} title="No workouts need attention" />
       )}
       {imports.length > 0 && (
         <FramedList aria-label="Workouts needing attention">

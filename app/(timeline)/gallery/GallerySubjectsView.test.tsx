@@ -36,7 +36,7 @@ describe('GallerySubjectsView', () => {
 
     expect(screen.getByText('Subjects')).toBeInTheDocument()
     expect(
-      screen.getByText('Grouped by what each photo or video shows')
+      screen.getByText('Grouped by what each photo or video shows.')
     ).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: /Keel-billed Toucan/ })

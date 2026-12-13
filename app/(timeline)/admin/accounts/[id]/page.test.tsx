@@ -153,7 +153,7 @@ describe('/admin/accounts/[id]', () => {
 
     await renderPage()
 
-    const list = screen.getByRole('list', { name: 'Actors' })
+    const list = screen.getByRole('list', { name: 'Profiles' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     expect(within(rows[0]).getByText('Alice')).toBeInTheDocument()
@@ -173,7 +173,7 @@ describe('/admin/accounts/[id]', () => {
 
     await renderPage()
 
-    expect(screen.getByText('No actors')).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Actors' })).toBeNull()
+    expect(screen.getByText('No profiles')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Profiles' })).toBeNull()
   })
 })

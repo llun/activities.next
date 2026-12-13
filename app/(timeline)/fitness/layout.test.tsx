@@ -64,7 +64,7 @@ describe('Fitness Layout', () => {
       heading.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      screen.getByText('Your training activity and settings')
+      screen.getByText('Your training activity and settings.')
     ).toBeInTheDocument()
   })
 

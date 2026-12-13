@@ -454,7 +454,7 @@ describe('GearComponentsCard', () => {
   it('shows the empty state when there is nothing installed', () => {
     renderCard([])
 
-    expect(screen.getByText('No components yet.')).toBeInTheDocument()
+    expect(screen.getByText('No components yet')).toBeInTheDocument()
     expect(
       screen.getByText(
         'Add the parts you want to track and each one accrues distance from its added date.'

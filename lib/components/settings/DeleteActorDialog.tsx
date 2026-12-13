@@ -57,7 +57,7 @@ export function DeleteActorDialog({
       setError(
         err instanceof Error
           ? err.message
-          : 'An error occurred while deleting the actor'
+          : 'An error occurred while deleting the profile'
       )
     } finally {
       setIsLoading(false)
@@ -78,7 +78,7 @@ export function DeleteActorDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive-text">
             <AlertTriangle className="h-5 w-5" />
-            Delete Actor
+            Delete profile
           </DialogTitle>
           <DialogDescription>
             You are about to delete{' '}
@@ -105,7 +105,7 @@ export function DeleteActorDialog({
           <FormRow
             stacked
             className="p-0"
-            label="When should this actor be deleted?"
+            label="When should this profile be deleted?"
           >
             {({ labelledBy }) => (
               <RadioGroup
@@ -124,11 +124,11 @@ export function DeleteActorDialog({
                   />
                   <div className="space-y-1">
                     <Label htmlFor="delayed" className="font-medium">
-                      Delete after 3 days (Recommended)
+                      Delete after 3 days (recommended)
                     </Label>
                     <p className="text-xs text-muted-foreground">
                       You can cancel the deletion within 3 days if you change
-                      your mind. The actor will be disabled immediately.
+                      your mind. The profile will be disabled immediately.
                     </p>
                   </div>
                 </div>
@@ -143,7 +143,7 @@ export function DeleteActorDialog({
                       Delete immediately
                     </Label>
                     <p className="text-xs text-muted-foreground">
-                      The actor and all data will be deleted right away. This
+                      The profile and all data will be deleted right away. This
                       cannot be undone.
                     </p>
                   </div>
@@ -173,8 +173,8 @@ export function DeleteActorDialog({
             {isLoading
               ? 'Deleting…'
               : delayOption === 'delayed'
-                ? 'Schedule Deletion'
-                : 'Delete Now'}
+                ? 'Schedule deletion'
+                : 'Delete now'}
           </Button>
         </DialogFooter>
       </DialogContent>

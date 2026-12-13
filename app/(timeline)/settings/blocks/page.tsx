@@ -45,7 +45,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Blocked accounts"
-        description="Manage actors hidden from your timelines and notifications."
+        description="Manage the accounts you have blocked."
       />
 
       <BlocksList

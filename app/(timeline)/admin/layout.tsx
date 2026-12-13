@@ -26,7 +26,7 @@ const Layout: FC<Props> = async ({ children }) => {
     <SectionLayout
       label="Admin"
       title="Admin"
-      description="Moderate accounts, reports, and server settings"
+      description="Moderate accounts, reports, and server settings."
       indexUrl="/admin"
       groups={groups}
     >

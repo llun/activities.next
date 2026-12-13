@@ -36,14 +36,14 @@ export const getActivityLabel = (activityType?: string) => {
     return 'Racket'
   }
   if (normalized.includes('martial') || normalized.includes('box')) {
-    return 'Martial Arts'
+    return 'Martial arts'
   }
   if (
     normalized.includes('team') ||
     normalized.includes('soccer') ||
     normalized.includes('football')
   ) {
-    return 'Team Sports'
+    return 'Team sports'
   }
   if (
     normalized.includes('train') ||

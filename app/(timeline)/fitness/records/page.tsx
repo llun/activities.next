@@ -12,7 +12,7 @@ import { PersonalRecordsView } from './PersonalRecordsView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Records'
+  title: 'Fitness records'
 }
 
 const Page: FC = async () => {

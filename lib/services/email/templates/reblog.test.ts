@@ -52,11 +52,11 @@ const build = () =>
   buildBoostEmail({ recipient, actor: profile(), status: status() })
 
 describe('buildBoostEmail', () => {
-  it('renders the subject, headline and notification footer with boost wording', () => {
+  it('renders the subject, headline and notification footer with repost wording', () => {
     const { subject, html } = build()
-    expect(subject).toBe(`@ben boosted your post in ${HOST}`)
-    expect(html).toContain('Ben boosted your post')
-    expect(html).toContain('email notifications for boosts')
+    expect(subject).toBe(`@ben reposted your post in ${HOST}`)
+    expect(html).toContain('Ben reposted your post')
+    expect(html).toContain('email notifications for reposts')
   })
 
   it('no longer says reblogged anywhere in the user-facing copy', () => {

@@ -78,7 +78,7 @@ describe('Sidebar row menu chunk at idle', () => {
     })
     // No grip has been touched: only the idle load can have fetched the drag.
     dragRows(
-      screen.getByRole('button', { name: 'Customize Search navigation' }),
+      screen.getByRole('button', { name: 'Search sidebar options' }),
       2,
       { pointerType: 'touch' }
     )

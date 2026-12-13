@@ -266,7 +266,7 @@ export const ActorMediaGallery: FC<Props> = ({
                     </span>
                     <span
                       className="flex items-center gap-1.5"
-                      title={`${totalReplies} comments`}
+                      title={`${totalReplies} ${totalReplies === 1 ? 'comment' : 'comments'}`}
                     >
                       <MessageCircle
                         className="size-4 sm:size-5 fill-white text-white"
@@ -278,7 +278,7 @@ export const ActorMediaGallery: FC<Props> = ({
                     </span>
                     <span
                       className="flex items-center gap-1.5"
-                      title={`${totalShares} reposts`}
+                      title={`${totalShares} ${totalShares === 1 ? 'repost' : 'reposts'}`}
                     >
                       <Repeat2
                         className="size-4 sm:size-5 text-white"

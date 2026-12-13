@@ -148,10 +148,10 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
       const queuedCount =
         typeof data.queuedCount === 'number' ? data.queuedCount : 0
       if (queuedCount === 0) {
-        setMessage('No old statuses are pending map regeneration.')
+        setMessage('No older posts are waiting for new maps.')
       } else {
         setMessage(
-          `Queued map regeneration for ${queuedCount} old status${queuedCount > 1 ? 'es' : ''}.`
+          `Queued new maps for ${queuedCount} older ${queuedCount === 1 ? 'post' : 'posts'}.`
         )
       }
     } catch {
@@ -211,8 +211,8 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
           onEditingDisabledChange={setIsEditingDisabled}
           footer={(context) => (
             <FormRow
-              label="Old status maps"
-              hint="Redraw the maps of statuses posted before your privacy locations changed."
+              label="Maps on older posts"
+              hint="Redraw the maps of posts made before your privacy locations changed."
             >
               {({ describedBy }) => (
                 <Button
@@ -223,7 +223,7 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
                 >
                   {context.busy
                     ? 'Queueing regeneration…'
-                    : 'Regenerate maps for old statuses'}
+                    : 'Redraw maps of older posts'}
                 </Button>
               )}
             </FormRow>

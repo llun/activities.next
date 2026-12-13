@@ -307,7 +307,7 @@ export const ReactionPicker: FC<ReactionPickerProps> = ({
             <p className="text-muted-foreground py-6 text-center text-sm">
               {query.trim()
                 ? `Nothing matches “${query.trim()}”`
-                : 'No custom emoji on this instance yet.'}
+                : 'No custom emoji on this server yet.'}
             </p>
           ) : (
             <div className="grid grid-cols-7 gap-1">

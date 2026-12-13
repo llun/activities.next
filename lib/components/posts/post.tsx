@@ -137,7 +137,7 @@ export const BoostStatus: FC<BoostStatusProps> = ({ status }) => {
     <div className="flex items-center gap-2 mb-1 text-sm text-muted-foreground ml-12">
       <Repeat2 className="size-4" />
       <span>
-        Boosted by{' '}
+        Reposted by{' '}
         {profileHref ? (
           // The third actor link in this header, and it carries what the two
           // in `actor.tsx` carry: `prefetch={false}`, because a feed renders

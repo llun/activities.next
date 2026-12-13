@@ -11,7 +11,7 @@ import { TwoFactorForm } from './TwoFactorForm'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
-  title: 'Two-Factor Authentication'
+  title: 'Two-factor authentication'
 }
 
 const getRedirectBack = (value: string | string[] | undefined): string => {
@@ -33,7 +33,7 @@ const Page: FC<{
     <AuthCard
       logoSrc={getAuthLogoSrc()}
       title="Two-factor authentication"
-      description="Enter your verification code"
+      description="Enter your verification code."
     >
       <TwoFactorForm redirectBack={redirectBack} />
     </AuthCard>

@@ -132,7 +132,7 @@ const NAV_ITEM_DEFINITIONS: Record<NavItemId, NavItemDefinition> = {
     href: '/admin',
     label: 'Admin',
     icon: Shield,
-    blurb: 'Instance moderation (admins only)'
+    blurb: 'Server moderation (admins only)'
   },
   profile: {
     href: '/',

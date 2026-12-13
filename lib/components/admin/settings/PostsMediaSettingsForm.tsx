@@ -140,12 +140,12 @@ export const PostsMediaSettingsForm: FC<PostsMediaSettingsFormProps> = ({
     <div className="space-y-6">
       <PageHeader
         title="Posts & media"
-        description="Limits for posts, polls, and uploads, plus the storage and map backends behind them. Limits are advertised via the instance API so apps follow along."
+        description="Limits for posts, polls, and uploads, plus the storage and map backends behind them. Limits are shared with apps so they follow along."
       />
 
       <Section
         title="Posts"
-        description="Limits for new posts, advertised to apps via the instance API."
+        description="Limits for new posts, shared with apps."
       >
         <Frame
           form

@@ -17,7 +17,7 @@ import { GallerySubjectDetailView } from './GallerySubjectDetailView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Subject'
+  title: 'Gallery subject'
 }
 
 interface PageProps {

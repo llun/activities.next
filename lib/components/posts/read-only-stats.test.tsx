@@ -15,7 +15,7 @@ const baseNote = {
 } as unknown as Status
 
 describe('ReadOnlyStats', () => {
-  it('renders boost and like totals in an engagement group', () => {
+  it('renders repost and like totals in an engagement group', () => {
     render(<ReadOnlyStats status={baseNote} />)
 
     expect(
@@ -33,11 +33,11 @@ describe('ReadOnlyStats', () => {
       totalLikes: 1
     } as unknown as Status
     const { rerender } = render(<ReadOnlyStats status={singular} />)
-    expect(screen.getByText('boost')).toBeInTheDocument()
+    expect(screen.getByText('repost')).toBeInTheDocument()
     expect(screen.getByText('like')).toBeInTheDocument()
 
     rerender(<ReadOnlyStats status={baseNote} />)
-    expect(screen.getByText('boosts')).toBeInTheDocument()
+    expect(screen.getByText('reposts')).toBeInTheDocument()
     expect(screen.getByText('likes')).toBeInTheDocument()
   })
 

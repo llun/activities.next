@@ -32,7 +32,7 @@ export const StatusStatStrip: FC<Props> = ({ boosts, likes, replies }) => {
       key: 'boosts',
       icon: Repeat2,
       count: boosts,
-      noun: boosts === 1 ? 'boost' : 'boosts'
+      noun: boosts === 1 ? 'repost' : 'reposts'
     },
     {
       key: 'likes',

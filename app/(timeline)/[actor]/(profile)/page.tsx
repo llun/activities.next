@@ -396,7 +396,11 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
   )
   const countCells: CountCell[] = [
     statusesCount !== null
-      ? { label: 'Posts', icon: FileText, count: statusesCount }
+      ? {
+          label: statusesCount === 1 ? 'Post' : 'Posts',
+          icon: FileText,
+          count: statusesCount
+        }
       : null,
     followingCount !== null
       ? {
@@ -408,7 +412,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       : null,
     followersCount !== null
       ? {
-          label: 'Followers',
+          label: followersCount === 1 ? 'Follower' : 'Followers',
           icon: Users,
           count: followersCount,
           href: `${profilePath}/followers${listQuery}`

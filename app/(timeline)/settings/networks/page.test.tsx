@@ -106,7 +106,9 @@ describe('/settings/networks', () => {
 
   it('renders the current profile’s stored state in one shared form box', async () => {
     const { container } = render(await Page())
-    expect(screen.getByRole('heading', { name: 'Bluesky' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Other networks' })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('switch', { name: 'Share my posts on Bluesky' })
     ).not.toBeChecked()

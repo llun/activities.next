@@ -177,7 +177,7 @@ export const AdminReportsList = ({
       ) : reports.length === 0 ? (
         <EmptyState
           icon={ADMIN_ICONS.reports}
-          title={`No ${resolved ? 'resolved' : 'open'} reports.`}
+          title={`No ${resolved ? 'resolved' : 'open'} reports`}
         >
           {resolved
             ? 'Reports you resolve are kept here.'

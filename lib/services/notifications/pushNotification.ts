@@ -116,8 +116,8 @@ const getNotificationContent = (
       }
     case 'reblog':
       return {
-        title: 'Reblogged',
-        body: `${displayName} reblogged your post`
+        title: 'Reposted',
+        body: `${displayName} reposted your post`
       }
     case 'quote':
       return {

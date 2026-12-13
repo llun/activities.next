@@ -145,13 +145,13 @@ export const StatsOverview: FC<Props> = ({ stats, initialBuckets }) => {
       counterType: 'accounts'
     },
     {
-      label: 'Actors',
+      label: 'Profiles',
       value: stats.totalActors.toLocaleString(),
       icon: DatabaseIcon,
       counterType: 'actors'
     },
     {
-      label: 'Statuses',
+      label: 'Posts',
       value: stats.totalStatuses.toLocaleString(),
       icon: MessageSquare,
       counterType: 'statuses'

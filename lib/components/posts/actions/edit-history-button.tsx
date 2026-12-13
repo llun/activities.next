@@ -164,7 +164,7 @@ export const EditHistoryButton: FC<Props> = ({
                       ))
                     ) : (
                       <span className="rounded-sm bg-muted px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
-                        Status updated
+                        Post updated
                       </span>
                     )}
                     {edit.changeDetailsUnavailable && edit.changes?.length ? (

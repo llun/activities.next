@@ -70,7 +70,7 @@ describe('Post', () => {
 
     const boostLink = screen.getByRole('link', { name: 'Booster' })
     expect(boostLink).toHaveAttribute('href', '/@booster@remote.example')
-    expect(boostLink.parentElement).toHaveTextContent('Boosted by Booster')
+    expect(boostLink.parentElement).toHaveTextContent('Reposted by Booster')
     // The post header stays the boosted post's author: the booster's link is a
     // separate one, to a different profile.
     expect(screen.getByRole('link', { name: 'Original' })).toHaveAttribute(
@@ -98,7 +98,7 @@ describe('Post', () => {
     })
     expect(boostLink).toHaveAttribute('href', '/@booster@remote.example')
     expect(boostLink.parentElement).toHaveTextContent(
-      'Boosted by @booster@remote.example'
+      'Reposted by @booster@remote.example'
     )
   })
 

@@ -40,8 +40,8 @@ export function DeleteActorSection({
       <Frame>
         <p className="text-muted-foreground px-4 py-4 text-sm">
           {isDefaultActor
-            ? 'This is your default actor and cannot be deleted. Set another actor as default first.'
-            : 'This is your only actor and cannot be deleted.'}
+            ? 'This is your default profile and cannot be deleted. Set another profile as default first.'
+            : 'This is your only profile and cannot be deleted.'}
         </p>
       </Frame>
     )
@@ -52,8 +52,8 @@ export function DeleteActorSection({
     return (
       <Alert tone="warning" title="Deletion in progress" live={false}>
         {deletionStatus === 'deleting'
-          ? 'This actor is currently being deleted…'
-          : 'This actor is scheduled for deletion.'}
+          ? 'This profile is being deleted…'
+          : 'This profile is scheduled for deletion.'}
       </Alert>
     )
   }
@@ -61,7 +61,7 @@ export function DeleteActorSection({
   return (
     <>
       <Alert
-        title="Delete this actor"
+        title="Delete this profile"
         live={false}
         action={
           <Button
@@ -70,11 +70,11 @@ export function DeleteActorSection({
             onClick={() => setIsDialogOpen(true)}
           >
             <Trash2 className="h-4 w-4 mr-2" />
-            Delete actor
+            Delete profile
           </Button>
         }
       >
-        Permanently delete this actor and all associated data.
+        Permanently delete this profile and all associated data.
       </Alert>
 
       <DeleteActorDialog

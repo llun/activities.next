@@ -456,10 +456,10 @@ describe('deleteActorJob', () => {
     const message = sendMail.mock.calls[0][0]
     expect(message.to).toEqual([`${username}@test.social`])
     expect(message.subject).toBe(
-      `Your actor @${username}@test.social has been deleted from test.social`
+      `Your profile @${username}@test.social has been deleted from test.social`
     )
-    expect(message.content.html).toContain('Your actor was deleted')
-    expect(message.content.text).toContain('Your actor was deleted')
+    expect(message.content.html).toContain('Your profile was deleted')
+    expect(message.content.text).toContain('Your profile was deleted')
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         message: 'Sent actor deletion email notification',

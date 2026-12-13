@@ -95,7 +95,7 @@ export const ChangePasswordForm: FC = () => {
         <FormRow
           label="New password"
           htmlFor="newPassword"
-          hint="Must be at least 8 characters long"
+          hint="Must be at least 8 characters long."
         >
           {({ describedBy }) => (
             <Input

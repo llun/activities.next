@@ -14,7 +14,7 @@ import { FitnessHeatmapView } from './FitnessHeatmapView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Heatmap'
+  title: 'Fitness heatmap'
 }
 
 const Page: FC = async () => {
@@ -51,7 +51,7 @@ const Page: FC = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Heatmaps"
-        description="Route density maps aggregated from your activities — one per region"
+        description="Route density maps aggregated from your activities — one per region."
       />
 
       <FitnessHeatmapView

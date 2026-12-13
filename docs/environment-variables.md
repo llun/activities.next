@@ -469,7 +469,7 @@ snapshot requests per day. Static route images are generated once per fitness po
 stored, so snapshot usage tracks new imports rather than page views.
 
 Existing route-map images keep the style they were generated with — both the
-provider and its basemap. Run **Regenerate maps for old statuses** on the
+provider and its basemap. Run **Redraw maps of older posts** on the
 fitness privacy page (`/fitness/privacy`) after switching providers or changing
 the basemap to re-render them; see
 [Apple Maps Basemap](fitness-file-storage.md#apple-maps-basemap).

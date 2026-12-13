@@ -86,7 +86,7 @@ describe('InstanceSettingsForm', () => {
 
   it('renders the initial values', () => {
     renderForm()
-    expect(screen.getByLabelText('Instance name')).toHaveValue('llun.social')
+    expect(screen.getByLabelText('Server name')).toHaveValue('llun.social')
     expect(screen.getByText('English')).toBeInTheDocument()
     expect(screen.getByText('ไทย')).toBeInTheDocument()
     expect(screen.getByText('Registrations are open')).toBeInTheDocument()
@@ -120,7 +120,7 @@ describe('InstanceSettingsForm', () => {
 
   it('saves only the edited instance-details keys', async () => {
     renderForm()
-    fireEvent.change(screen.getByLabelText('Instance name'), {
+    fireEvent.change(screen.getByLabelText('Server name'), {
       target: { value: 'New Name' }
     })
 
@@ -141,7 +141,7 @@ describe('InstanceSettingsForm', () => {
     renderForm({
       'instance.name': { locked: true, envVar: 'ACTIVITIES_SERVICE_NAME' }
     })
-    expect(screen.getByLabelText('Instance name')).toBeDisabled()
+    expect(screen.getByLabelText('Server name')).toBeDisabled()
     expect(screen.getByText('Set by environment')).toBeInTheDocument()
     expect(screen.getByText('ACTIVITIES_SERVICE_NAME')).toBeInTheDocument()
   })
@@ -151,7 +151,7 @@ describe('InstanceSettingsForm', () => {
       new Error('Some settings could not be saved')
     )
     renderForm()
-    fireEvent.change(screen.getByLabelText('Instance name'), {
+    fireEvent.change(screen.getByLabelText('Server name'), {
       target: { value: 'New Name' }
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
@@ -170,7 +170,7 @@ describe('InstanceSettingsForm', () => {
 
     const languages = screen.getByRole('group', { name: 'Languages' })
     expect(languages).toHaveAccessibleDescription(
-      /Primary languages of this instance/
+      /Primary languages of this server/
     )
     // The chips live inside the group the row names.
     expect(within(languages).getByText('English')).toBeInTheDocument()
@@ -186,7 +186,7 @@ describe('InstanceSettingsForm', () => {
       locks: {}
     })
     renderForm()
-    fireEvent.change(screen.getByLabelText('Instance name'), {
+    fireEvent.change(screen.getByLabelText('Server name'), {
       target: { value: 'New Name' }
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])

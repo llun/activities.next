@@ -157,7 +157,7 @@ export const NavigationSettings: FC<Props> = ({
               size="sm"
               onClick={() => {
                 reset()
-                announce('Navigation reset to defaults')
+                announce('Sidebar reset to defaults')
               }}
             >
               <History className="h-4 w-4" />

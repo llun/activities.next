@@ -490,7 +490,7 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                             href={statusLink}
                             className="text-xs text-primary-text hover:underline"
                           >
-                            View status →
+                            View post →
                           </Link>
                         )}
                       </div>

@@ -30,7 +30,7 @@ const Page: FC = async () => {
     <AuthCard
       logoSrc={getAuthLogoSrc()}
       title="Check your email"
-      description="Your account is almost ready"
+      description="Your account is almost ready."
     >
       <AuthCardBody>
         <p className="text-sm">

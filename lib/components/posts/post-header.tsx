@@ -115,8 +115,8 @@ export const PostHeader: FC<PostHeaderProps> = ({
     ? actualStatus.actor.name || actualStatus.actor.username
     : null
   const openStatusLabel = actorName
-    ? `Open status by ${actorName}, posted ${relativeCreatedAt} ago${spokenSpan}`
-    : `Open status, posted ${relativeCreatedAt} ago${spokenSpan}`
+    ? `Open post by ${actorName}, posted ${relativeCreatedAt} ago${spokenSpan}`
+    : `Open post, posted ${relativeCreatedAt} ago${spokenSpan}`
 
   return (
     <div

@@ -76,7 +76,7 @@ describe('describeBlueskyOAuthScopes with granular permissions', () => {
     expect(can).toEqual([
       'Upload images',
       'Upload video',
-      'Use Bluesky features as you: getTimeline',
+      'Use Bluesky features as you: get timeline',
       'Read and send your direct messages'
     ])
   })

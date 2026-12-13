@@ -54,7 +54,7 @@ const Layout: FC<Props> = ({ children }) => {
           Per-page titles render below in section mode. */}
       <PageHeader
         title="Gallery"
-        description="Your photos and videos, by subject, place and gear"
+        description="Your photos and videos, by subject, place and gear."
       />
       <PageHeaderSectionProvider>
         <div

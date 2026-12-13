@@ -194,7 +194,7 @@ const NavRowMenu = ({
           type="button"
           // A finger here moves the row, not the list (app/globals.css).
           data-drag-handle=""
-          aria-label={`Customize ${content.item.label} navigation`}
+          aria-label={`${content.item.label} sidebar options`}
           className={cn(
             'grid shrink-0 select-none place-items-center rounded-none text-muted-foreground hover:bg-muted hover:text-foreground',
             isDrawer
@@ -712,7 +712,7 @@ export function Sidebar({
                           </Link>
                           <button
                             type="button"
-                            aria-label={`Show ${item.label} in navigation`}
+                            aria-label={`Show ${item.label} in sidebar`}
                             onClick={() => restoreRow(item.id)}
                             className={cn(
                               'absolute right-1.5 top-1/2 grid -translate-y-1/2 place-items-center rounded-none text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -899,7 +899,7 @@ export function Sidebar({
                               // Named per row: arrowing through the flyout
                               // otherwise announces the same bare command once
                               // per hidden item, with nothing tying it to a row.
-                              aria-label={`Show ${item.label} in navigation`}
+                              aria-label={`Show ${item.label} in sidebar`}
                               onSelect={(event) => {
                                 // Keep the flyout open so several items can be
                                 // restored in one visit.

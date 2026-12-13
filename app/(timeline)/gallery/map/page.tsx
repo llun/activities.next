@@ -13,7 +13,7 @@ import { GalleryMapView } from './GalleryMapView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Gallery Map'
+  title: 'Gallery map'
 }
 
 const Page = async () => {

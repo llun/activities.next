@@ -245,7 +245,7 @@ export const generateMetadata = async ({
   if (shouldNotFound) notFound()
 
   return {
-    title: `${decodedActor} status`,
+    title: `${decodedActor} post`,
     description,
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {

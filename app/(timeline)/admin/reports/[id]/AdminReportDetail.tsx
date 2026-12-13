@@ -134,8 +134,8 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
       ) : null}
 
       {report.statuses.length > 0 ? (
-        <Section title="Reported statuses" meta={report.statuses.length}>
-          <FramedList aria-label="Reported statuses">
+        <Section title="Reported posts" meta={report.statuses.length}>
+          <FramedList aria-label="Reported posts">
             {report.statuses.map((status) => (
               <FramedListItem key={status.id} className="truncate text-sm">
                 <Link

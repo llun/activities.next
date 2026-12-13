@@ -20,10 +20,10 @@ describe('BoostCarousel', () => {
     })
     render(<BoostCarousel statuses={[boost1]} />)
 
-    const prevBtn = screen.getByRole('button', { name: 'Previous boosts' })
-    const nextBtn = screen.getByRole('button', { name: 'Next boosts' })
+    const prevBtn = screen.getByRole('button', { name: 'Previous reposts' })
+    const nextBtn = screen.getByRole('button', { name: 'Next reposts' })
 
-    const region = screen.getByRole('region', { name: 'Boosts carousel' })
+    const region = screen.getByRole('region', { name: 'Reposts carousel' })
     const scrollBySpy = vi.fn()
     region.scrollBy = scrollBySpy
 

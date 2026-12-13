@@ -225,7 +225,7 @@ export const EmojiPickerButton: FC<Props> = ({
                   {query.trim()
                     ? `Nothing matches “${query.trim()}”`
                     : tab === 'custom'
-                      ? 'No custom emoji on this instance yet.'
+                      ? 'No custom emoji on this server yet.'
                       : 'Nothing here yet'}
                 </p>
               ) : (

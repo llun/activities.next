@@ -16,7 +16,7 @@ export const GalleryLifeListView: FC<Props> = ({ data }) => (
   <div className="space-y-6">
     <PageHeader
       title="Life list"
-      description="Every identified subject, first sighting first"
+      description="Every identified subject, first sighting first."
     />
     {data.entries.length > 0 ? (
       <GalleryLifeListTable data={data} linkSubjects />

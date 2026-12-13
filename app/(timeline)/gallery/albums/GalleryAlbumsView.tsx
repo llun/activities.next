@@ -71,7 +71,7 @@ export const GalleryAlbumsView: FC<Props> = ({ ownerId, data }) => {
     <div className="space-y-6">
       <PageHeader
         title="Albums"
-        description="Group photos that belong together"
+        description="Group photos that belong together."
         actions={
           <Button
             onClick={() => openCreate()}

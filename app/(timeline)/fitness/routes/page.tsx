@@ -23,7 +23,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Fitness Routes'
+  title: 'Fitness routes'
 }
 
 const createRouteAction = (

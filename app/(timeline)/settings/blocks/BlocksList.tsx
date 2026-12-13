@@ -23,7 +23,7 @@ export const BlocksList: FC<BlocksListProps> = ({ accounts, nextMaxId }) => (
     emptyHint="Block someone from their profile and they will show up here."
     emptyPageText="No blocked accounts on this page."
     dialogTitle="Unblock account"
-    dialogDescription="This actor may appear in timelines and interact with your posts again."
+    dialogDescription="This account may appear in timelines and interact with your posts again."
     loadMore={(maxId) => getBlocks({ limit: 80, maxId })}
     performAction={async (account) => {
       const relationship = await unblock({ targetActorId: account.url })

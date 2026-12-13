@@ -76,9 +76,7 @@ describe('CustomEmojiManager', () => {
   it('shows an empty state when none are uploaded', () => {
     render(<CustomEmojiManager initialEmojis={[]} />)
 
-    expect(
-      screen.getByText('No custom emoji uploaded yet.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('No custom emoji uploaded yet')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Custom emojis' })).toBeNull()
   })
 

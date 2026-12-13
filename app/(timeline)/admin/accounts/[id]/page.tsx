@@ -75,15 +75,15 @@ const Page = async ({ params }: Props) => {
         />
       </Section>
 
-      <Section title="Actors" meta={actors.length}>
+      <Section title="Profiles" meta={actors.length}>
         {actors.length === 0 ? (
-          <EmptyState icon={ADMIN_ICONS.accounts} title="No actors">
-            This account has no actors yet.
+          <EmptyState icon={ADMIN_ICONS.accounts} title="No profiles">
+            This account has no profiles yet.
           </EmptyState>
         ) : (
           // One box per actor, each with its moderation status above it; the
           // wider gap keeps a status with its own actor.
-          <ul aria-label="Actors" className="space-y-6">
+          <ul aria-label="Profiles" className="space-y-6">
             {actors.map((actor) => (
               <li key={actor.id}>
                 <ActorModerationPanel

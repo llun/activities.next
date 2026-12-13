@@ -62,7 +62,7 @@ const COPY: Record<FilterScope, { title: string; description: string }> = {
   server: {
     title: 'Server filters',
     description:
-      'Keyword rules that apply to everyone on this instance. Delivered through the Mastodon-compatible filter API, so apps show warnings natively.'
+      'Keyword rules that apply to everyone on this server. Apps show the warnings too.'
   }
 }
 

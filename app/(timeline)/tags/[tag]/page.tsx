@@ -23,7 +23,7 @@ export const generateMetadata = async ({
   params
 }: PageProps): Promise<Metadata> => {
   const { tag } = await params
-  if (!isRenderableHashtagName(tag)) return { title: 'Not Found' }
+  if (!isRenderableHashtagName(tag)) return { title: 'Not found' }
   return {
     title: `#${tag}`
   }

@@ -18,7 +18,7 @@ import { CompareView } from './CompareView'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Compare Recordings'
+  title: 'Compare recordings'
 }
 
 interface Props {

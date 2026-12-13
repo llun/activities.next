@@ -74,7 +74,7 @@ describe('/admin/queues page', () => {
       await Page({ searchParams: Promise.resolve({}) })
     )
 
-    expect(markup).toContain('Queues &amp; dead letter queue')
+    expect(markup).toContain('>Queues<')
     expect(markup).toContain('processActivity')
     expect(markup).toContain('Connection timed out')
     expect(markup).toContain('failed')

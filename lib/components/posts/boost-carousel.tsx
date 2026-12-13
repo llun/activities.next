@@ -46,12 +46,12 @@ export function BoostCarousel({
     <div className="relative my-4 max-w-full overflow-hidden rounded-xl border border-border bg-muted/20 p-3">
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/50">
         <span className="text-sm font-semibold text-muted-foreground">
-          Boosts ({statuses.length})
+          Reposts ({statuses.length})
         </span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            aria-label="Previous boosts"
+            aria-label="Previous reposts"
             onClick={() => handleScroll(-300)}
             className={ARROW_CLASS}
           >
@@ -59,7 +59,7 @@ export function BoostCarousel({
           </button>
           <button
             type="button"
-            aria-label="Next boosts"
+            aria-label="Next reposts"
             onClick={() => handleScroll(300)}
             className={ARROW_CLASS}
           >
@@ -70,7 +70,7 @@ export function BoostCarousel({
       <div
         ref={scrollRef}
         role="region"
-        aria-label="Boosts carousel"
+        aria-label="Reposts carousel"
         tabIndex={0}
         className={cn(
           'flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1',

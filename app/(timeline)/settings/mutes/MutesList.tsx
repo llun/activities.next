@@ -23,7 +23,7 @@ export const MutesList: FC<MutesListProps> = ({ accounts, nextMaxId }) => (
     emptyHint="Mute someone from their profile and they will show up here."
     emptyPageText="No muted accounts on this page."
     dialogTitle="Unmute account"
-    dialogDescription="This actor's posts and notifications will appear in your timelines and notifications again."
+    dialogDescription="This account's posts and notifications will appear in your timelines and notifications again."
     loadMore={(maxId) => getMutes({ limit: 80, maxId })}
     performAction={async (account) => {
       const relationship = await unmute({ targetActorId: account.url })

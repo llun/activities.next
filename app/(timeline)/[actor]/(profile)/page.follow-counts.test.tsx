@@ -160,6 +160,38 @@ describe('[actor] page follow counts display', () => {
     }
   )
 
+  it('names a count of one in the singular', async () => {
+    mockGetProfileData.mockResolvedValue({
+      person: {
+        id: 'https://llun.social/users/testuser',
+        preferredUsername: 'testuser',
+        summary: ''
+      } as never,
+      statusesCount: 1,
+      followingCount: 1,
+      followersCount: 1,
+      statuses: [],
+      statusPagination: { nextPageUrl: null, prevPageUrl: null },
+      attachments: [],
+      isInternalAccount: true,
+      profileFields: [],
+      hasFitnessData: false,
+      gallerySubviews: []
+    })
+
+    render(
+      await Page({
+        params: Promise.resolve({ actor: '@testuser@llun.social' })
+      })
+    )
+
+    expect(screen.getByText('Post')).toBeInTheDocument()
+    expect(screen.getByText('Following')).toBeInTheDocument()
+    expect(screen.getByText('Follower')).toBeInTheDocument()
+    expect(screen.queryByText('Posts')).toBeNull()
+    expect(screen.queryByText('Followers')).toBeNull()
+  })
+
   it('links the Following and Followers counts to their lists and leaves Posts as plain text', async () => {
     mockGetProfileData.mockResolvedValue({
       person: {
