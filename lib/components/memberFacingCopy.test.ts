@@ -67,18 +67,21 @@ const modeOf = (file: string): ScanMode => {
 
 const STRING_LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
 // A lowercase one-word literal that is still copy: the noun of
-// `pluralNoun(n, 'repost')`, or the value of a copy key (`noun:`, `label:`,
-// `title:`, `…Label:`, `…Title:`). A ternary's branches are copy where they
-// pick a count's noun (`n === 1 ? 'repost' : 'reposts'`), on a copy key's
-// line, or as a wrapped branch line (`? 'repost'`); Prettier spaces a
-// ternary's `?` and `:`, never a type's `x?: 'a'`. A ternary elsewhere picks
-// between identifiers (`reblogged ? 'unreblog' : 'reblog'`) and is not read.
-const COPY_KEY = /^\s*(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s/
-const COUNT_TERNARY = /(?:[!=]==?|[<>]=?)\s*\d+\s*\?\s/
-const WRAPPED_BRANCH = /^\s*[?:]\s/
+// `pluralNoun(n, 'repost')`, the value of a copy key (`noun:`, `label:`,
+// `title:`, `…Label:`, `…Title:`, a ternary there included), and the branches
+// of a ternary that picks between a word and its plural (`n === 1 ? 'repost' :
+// 'reposts'`, `single ? 'repost' : 'reposts'`, on one line or wrapped onto
+// two). Prettier spaces a ternary's `?` and `:`, never a type's `x?: 'a'`. A
+// ternary between two identifiers (`reblogged ? 'unreblog' : 'reblog'`) is
+// code, however Prettier wraps it.
+const COPY_KEY = /\b(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s/
 const NOUN_LITERAL =
   /(?:\bpluralNoun\([^()]*,\s*|\b(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s*)(['"])([a-z]+)\1/g
 const TERNARY_NOUN = /(?:^|\s)[?:]\s*(['"])([a-z]+)\1/g
+const TERNARY_PAIR = /\s\?\s*(['"])([a-z]+)\1\s*:\s*(['"])([a-z]+)\3/g
+const WRAPPED_BRANCH = /^\s*([?:])\s*(['"])([a-z]+)\2/
+const isPluralPair = (a: string, b: string) =>
+  [`${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a)
 // A line that is nothing but words: JSX text between tags. It may open with
 // an expression (`{count} reposts`), which stands in as `_`.
 const JSX_TEXT_LINE = /^(_\s+)*[A-Za-z][^=;{}<>[\]`"]*$/
@@ -140,11 +143,12 @@ const isCodeShaped = (text: string) =>
 // Lines that are code whatever words they hold: the names of a multi-line
 // `import {…} from` or `export {…}`, and the type arguments of a call or type
 // that Prettier wrapped (`useState<\n  Actor\n>(null)`).
-// A capitalised key whose value is an object (`Actor: { label: 'Profile' }`,
-// `Instance: { name: string }`) is a map entry or type member, not a label
-// before an expression (`Reposts: {count}`).
+// A capitalised key whose value is an object that opens with a key
+// (`Actor: { label: 'Profile' }`, `Instance: { name: string }`) is a map entry
+// or type member, not a label before an expression (`Reposts: {count}`,
+// `Reposts: {n > 0 ? n : 'none'}`).
 const isObjectEntry = (raw: string) =>
-  /^[A-Z]\w*\??:\s+\{[^{}]*:[^{}]*\}[,;]?$/.test(raw.trim())
+  /^[A-Z]\w*\??:\s+\{\s*[\w$]+\??:\s[^{}]*\}[,;]?$/.test(raw.trim())
 
 const codeBlockLines = (lines: string[]) => {
   const skipped = new Set<number>()
@@ -190,18 +194,25 @@ const literalsOf = (source: string) =>
     (match) => match[1] ?? match[2] ?? match[3] ?? ''
   )
 
-const nounsOf = (line: string) => [
-  ...new Set(
-    [
-      ...line.matchAll(NOUN_LITERAL),
-      ...([COPY_KEY, COUNT_TERNARY, WRAPPED_BRANCH].some((pattern) =>
-        pattern.test(line)
-      )
-        ? line.matchAll(TERNARY_NOUN)
-        : [])
-    ].map((match) => match[2])
+const nounsOf = (lines: string[], index: number) => {
+  const line = lines[index]
+  const nouns = [...line.matchAll(NOUN_LITERAL)].map((match) => match[2])
+  if (COPY_KEY.test(line)) {
+    nouns.push(...[...line.matchAll(TERNARY_NOUN)].map((match) => match[2]))
+  }
+  for (const match of line.matchAll(TERNARY_PAIR)) {
+    if (isPluralPair(match[2], match[4])) nouns.push(match[2], match[4])
+  }
+  // A ternary Prettier wrapped: `? 'repost'` above `: 'reposts'`.
+  const branch = WRAPPED_BRANCH.exec(line)
+  const other = WRAPPED_BRANCH.exec(
+    (branch?.[1] === '?' ? lines[index + 1] : lines[index - 1]) ?? ''
   )
-]
+  if (branch && other && branch[1] !== other[1]) {
+    if (isPluralPair(branch[3], other[3])) nouns.push(branch[3])
+  }
+  return [...new Set(nouns)]
+}
 
 // JSX text that reads as words, not code.
 const isTextLine = (text: string) =>
@@ -259,7 +270,7 @@ const extractCopy = (
           (text) => text && !isObjectEntry(trimmed) && isTextLine(text)
         )
       : []
-    const nouns = nounsOf(line)
+    const nouns = nounsOf(lines, index)
       .map(wordsOf)
       .filter((text) => text)
     return [
@@ -494,11 +505,52 @@ describe('the copy extractor', () => {
     ).toEqual(['Profile'])
   })
 
+  it('reads a plural pair behind any condition, on one line or wrapped', () => {
+    expect(
+      textsOf(
+        [
+          "const one = total === 1 && !hasMore ? 'boost' : 'boosts'",
+          "const two = single ? 'reblog' : 'reblogs'",
+          "const three = ({ noun: single ? 'actor' : 'actors' })",
+          'const four = single',
+          "  ? 'status'",
+          "  : 'statuses'"
+        ].join('\n'),
+        'lib/components/x.ts'
+      )
+    ).toEqual([
+      'boost',
+      'boosts',
+      'reblog',
+      'reblogs',
+      'actor',
+      'actors',
+      'status',
+      'statuses'
+    ])
+  })
+
+  it('reads a label before an expression that holds a ternary', () => {
+    expect(
+      textsOf(
+        [
+          '<p>',
+          "  Boosts: {n > 0 ? n : 'none'}",
+          '</p>',
+          '<span>Reblogs: {n ? n : 0}</span>'
+        ].join('\n')
+      )
+    ).toEqual(['Boosts: _', 'Reblogs: _'])
+  })
+
   it('leaves a ternary between identifiers alone', () => {
     expect(
       textsOf(
         [
           "const action = reblogged ? 'unreblog' : 'reblog'",
+          'const wrapped = reblogged',
+          "  ? 'unreblog'",
+          "  : 'reblog'",
           "  counterType: isPosts ? 'statuses' : 'actors',"
         ].join('\n'),
         'lib/client/x.ts',
