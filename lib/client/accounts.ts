@@ -401,6 +401,14 @@ export const getRelationship = async ({
  * out, or a failed request, maps to null.
  * @see https://docs.joinmastodon.org/methods/accounts/#relationships
  */
+const RELATIONSHIPS_PER_REQUEST = 40
+
+/**
+ * The viewer's relationship with each account, 40 ids per request. An id the
+ * server could not resolve maps to null (no relationship). A request that
+ * failed leaves its ids out, so a caller never takes "unknown" for "not
+ * following".
+ */
 export const getRelationships = async ({
   targetActorIds
 }: {
@@ -408,17 +416,17 @@ export const getRelationships = async ({
 }): Promise<Map<string, MastodonRelationship | null>> => {
   const result = new Map<string, MastodonRelationship | null>()
   const ids = Array.from(new Set(targetActorIds))
-  for (let start = 0; start < ids.length; start += 40) {
-    const chunk = ids.slice(start, start + 40)
+  for (let start = 0; start < ids.length; start += RELATIONSHIPS_PER_REQUEST) {
+    const chunk = ids.slice(start, start + RELATIONSHIPS_PER_REQUEST)
     const query = chunk.map((id) => `id[]=${encodeURIComponent(id)}`).join('&')
     const response = await fetch(`/api/v1/accounts/relationships?${query}`, {
       method: 'GET',
       headers: { Accept: 'application/json' }
     }).catch(() => null)
-    const relationships =
-      response?.status === 200
-        ? ((await response.json().catch(() => [])) as MastodonRelationship[])
-        : []
+    if (response?.status !== 200) continue
+    const relationships = (await response.json().catch(() => null)) as
+      MastodonRelationship[] | null
+    if (!Array.isArray(relationships)) continue
     // The answer keeps the request's order and drops only ids it could not
     // resolve: whole, it lines up by position; short, by id.
     const byId = new Map(relationships.map((item) => [item.id, item]))

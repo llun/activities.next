@@ -29,6 +29,8 @@ vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   search: vi.fn(),
   getTrendingTags: vi.fn().mockResolvedValue([]),
+  follow: vi.fn().mockResolvedValue(true),
+  getFollowStatus: vi.fn().mockResolvedValue('following'),
   getRelationships: vi.fn(
     async ({ targetActorIds }: { targetActorIds: string[] }) =>
       new Map(
@@ -259,10 +261,12 @@ describe('SearchPageClient', () => {
           'Bob',
           'bob@remote.example'
         ),
+        // The viewer's own account, as seen through a second domain this
+        // server answers on: matched by actor id, not by handle.
         account(
           'https://local.example/users/searcher',
           'Me',
-          'searcher@local.example'
+          'searcher@second.example'
         ),
         account(
           'https://bsky.app/profile/did:plc:lena',
@@ -293,6 +297,55 @@ describe('SearchPageClient', () => {
     ).toBeNull()
     // A Bluesky handle is short, with the Bluesky mark.
     expect(screen.getByText('@lena.bsky.social')).toBeInTheDocument()
+  })
+
+  it('keeps a follow from a row when a new search lists the profile again', async () => {
+    let params = new URLSearchParams('q=alice&type=accounts')
+    ;(useRouter as jest.Mock).mockReturnValue({ replace, push })
+    ;(useSearchParams as jest.Mock).mockImplementation(() => params)
+    const alice = account(
+      'https://remote.example/users/alice',
+      'Alice Runner',
+      'alice@remote.example'
+    )
+    mockSearch.mockResolvedValue({
+      accounts: [alice],
+      statuses: [],
+      hashtags: []
+    })
+
+    const { rerender } = render(
+      <SearchPageClient
+        host="local.example"
+        currentActor={currentActor}
+        currentTime={1_779_664_800_000}
+      />
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Follow' }))
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).toBeInTheDocument()
+
+    params = new URLSearchParams('q=alice runner&type=accounts')
+    rerender(
+      <SearchPageClient
+        host="local.example"
+        currentActor={currentActor}
+        currentTime={1_779_664_800_000}
+      />
+    )
+    await waitFor(() =>
+      expect(mockSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: 'alice runner' })
+      )
+    )
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Follow' })
+    ).not.toBeInTheDocument()
+    mockSearch.mockReset()
   })
 
   it('renders hashtags without history counts', async () => {

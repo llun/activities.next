@@ -2,7 +2,7 @@
 
 import { Loader2, VolumeX } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { FC, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
 import { unmute as unmuteAccount } from '@/lib/client'
 import { MuteDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
@@ -32,11 +32,21 @@ export const MuteAction: FC<MuteActionProps> = ({
   )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isMuteDialogOpen, setIsMuteDialogOpen] = useState(false)
+  // Mute and Unmute swap buttons: focus moves to the new one, never to the
+  // page.
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const refocusRef = useRef(false)
+  useEffect(() => {
+    if (!refocusRef.current) return
+    refocusRef.current = false
+    buttonRef.current?.focus()
+  }, [relationship])
   const [error, setError] = useState('')
 
   if (!isLoggedIn || relationship === null) return null
 
   const onUnmute = async () => {
+    if (isSubmitting) return
     setError('')
     setIsSubmitting(true)
     try {
@@ -45,6 +55,7 @@ export const MuteAction: FC<MuteActionProps> = ({
         setError('Failed to unmute account. Please try again.')
         return
       }
+      refocusRef.current = true
       setRelationship(next)
       router.refresh()
     } catch (_err) {
@@ -60,8 +71,10 @@ export const MuteAction: FC<MuteActionProps> = ({
         <Button
           type="button"
           variant="outline"
+          ref={buttonRef}
           onClick={onUnmute}
-          disabled={isSubmitting}
+          aria-disabled={isSubmitting || undefined}
+          aria-busy={isSubmitting || undefined}
         >
           {isSubmitting ? <Loader2 className="animate-spin" /> : <VolumeX />}
           Unmute
@@ -76,6 +89,7 @@ export const MuteAction: FC<MuteActionProps> = ({
       <Button
         type="button"
         variant="outline"
+        ref={buttonRef}
         onClick={() => setIsMuteDialogOpen(true)}
       >
         <VolumeX />
@@ -86,7 +100,11 @@ export const MuteAction: FC<MuteActionProps> = ({
         onOpenChange={setIsMuteDialogOpen}
         actorName={actorName}
         targetActorId={targetActorId}
-        onMuted={setRelationship}
+        onMuted={(next) => {
+          refocusRef.current = true
+          setRelationship(next)
+        }}
+        returnFocusRef={buttonRef}
       />
     </>
   )

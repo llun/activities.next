@@ -1,7 +1,7 @@
 'use client'
 
 import { Flag } from 'lucide-react'
-import { FC, useState } from 'react'
+import { FC, useRef, useState } from 'react'
 
 import { ReportDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
 import { Button } from '@/lib/components/ui/button'
@@ -24,12 +24,18 @@ export const ReportAction: FC<ReportActionProps> = ({
   onReported
 }) => {
   const [open, setOpen] = useState(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   if (!isLoggedIn) return null
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        ref={buttonRef}
+        type="button"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <Flag />
         Report
       </Button>
@@ -39,6 +45,7 @@ export const ReportAction: FC<ReportActionProps> = ({
         targetActorId={targetActorId}
         actorName={actorName}
         onReported={onReported}
+        returnFocusRef={buttonRef}
       />
     </>
   )

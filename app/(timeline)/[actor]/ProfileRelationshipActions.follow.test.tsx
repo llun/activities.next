@@ -1,0 +1,130 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+
+import { follow, getFollowStatus, unfollow } from '@/lib/client'
+import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
+
+import { ProfileRelationshipActions } from './ProfileRelationshipActions'
+
+// The real FollowAction: a message under the row must never remount it.
+vi.mock('@/lib/client', () => ({
+  follow: vi.fn(),
+  unfollow: vi.fn(),
+  getFollowStatus: vi.fn()
+}))
+
+vi.mock('@/lib/hooks/useConnectionStatus', () => ({
+  useConnectionStatus: () => ({
+    state: 'online',
+    nextProbeAt: null,
+    probing: false
+  })
+}))
+
+vi.mock('@/lib/components/report-action/report-action', () => ({
+  ReportAction: ({ onReported }: { onReported?: () => void }) => (
+    <button type="button" onClick={() => onReported?.()}>
+      Report
+    </button>
+  )
+}))
+
+vi.mock('@/lib/components/block-action/block-action', () => ({
+  BlockAction: () => <div data-testid="block-action" />
+}))
+
+vi.mock('@/lib/components/mute-action/mute-action', () => ({
+  MuteAction: () => <div data-testid="mute-action" />
+}))
+
+const followMock = vi.mocked(follow)
+const unfollowMock = vi.mocked(unfollow)
+const getFollowStatusMock = vi.mocked(getFollowStatus)
+
+const relationship = (
+  overrides: Partial<MastodonRelationship> = {}
+): MastodonRelationship => ({
+  id: 'target',
+  following: false,
+  showing_reblogs: false,
+  notifying: false,
+  followed_by: false,
+  blocking: false,
+  blocked_by: false,
+  muting: false,
+  muting_notifications: false,
+  muting_expires_at: null,
+  requested: false,
+  requested_by: false,
+  domain_blocking: false,
+  endorsed: false,
+  languages: null,
+  note: '',
+  ...overrides
+})
+
+const renderActions = (initial: MastodonRelationship) =>
+  render(
+    <ProfileRelationshipActions
+      targetActorId="https://llun.test/users/target"
+      targetHandle="target@llun.test"
+      isLoggedIn
+      relationship={initial}
+    />
+  )
+
+describe('ProfileRelationshipActions with the real FollowAction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('keeps an unfollow when a report notice appears', async () => {
+    unfollowMock.mockResolvedValue(true)
+    renderActions(relationship({ following: true }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Following|Unfollow/ }))
+    expect(
+      await screen.findByRole('button', { name: 'Follow' })
+    ).toBeInTheDocument()
+
+    const report = screen.getByRole('button', { name: 'Report' })
+    report.focus()
+    fireEvent.click(report)
+
+    expect(await screen.findByText(/Report sent/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeInTheDocument()
+    // The trigger is the same element, so focus stays on it.
+    expect(report).toBeInTheDocument()
+    expect(report).toHaveFocus()
+  })
+
+  it('stays busy through a retry after a refusal, and sends it once', async () => {
+    followMock.mockRejectedValueOnce(new Error('Follow refused.'))
+    renderActions(relationship())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    expect(await screen.findByText('Follow refused.')).toBeInTheDocument()
+
+    let resolve: (value: boolean) => void = () => {}
+    followMock.mockImplementation(
+      () => new Promise<boolean>((done) => (resolve = done))
+    )
+    getFollowStatusMock.mockResolvedValue('following')
+    const button = screen.getByRole('button', { name: 'Follow' })
+    fireEvent.click(button)
+    // The refusal goes away; the same button stays busy.
+    expect(screen.queryByText('Follow refused.')).not.toBeInTheDocument()
+    expect(button).toBeInTheDocument()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(button)
+    expect(followMock).toHaveBeenCalledTimes(2)
+
+    await act(async () => resolve(true))
+    expect(
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).toBeInTheDocument()
+  })
+})

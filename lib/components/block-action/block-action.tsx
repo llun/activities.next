@@ -2,7 +2,7 @@
 
 import { Ban, Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { FC, useState } from 'react'
+import { FC, useEffect, useRef, useState } from 'react'
 
 import { unblock as unblockAccount } from '@/lib/client'
 import { BlockDialog } from '@/lib/components/posts/actions/post-menu-dialogs'
@@ -32,11 +32,21 @@ export const BlockAction: FC<BlockActionProps> = ({
   )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isBlockDialogOpen, setIsBlockDialogOpen] = useState(false)
+  // Block and Unblock swap buttons: focus moves to the new one, never to the
+  // page.
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const refocusRef = useRef(false)
+  useEffect(() => {
+    if (!refocusRef.current) return
+    refocusRef.current = false
+    buttonRef.current?.focus()
+  }, [relationship])
   const [error, setError] = useState('')
 
   if (!isLoggedIn || relationship === null) return null
 
   const onUnblock = async () => {
+    if (isSubmitting) return
     setError('')
     setIsSubmitting(true)
     try {
@@ -46,6 +56,7 @@ export const BlockAction: FC<BlockActionProps> = ({
         return
       }
 
+      refocusRef.current = true
       setRelationship(nextRelationship)
       router.refresh()
     } catch (_err) {
@@ -61,8 +72,10 @@ export const BlockAction: FC<BlockActionProps> = ({
         <Button
           type="button"
           variant="outline"
+          ref={buttonRef}
           onClick={onUnblock}
-          disabled={isSubmitting}
+          aria-disabled={isSubmitting || undefined}
+          aria-busy={isSubmitting || undefined}
         >
           {isSubmitting ? <Loader2 className="animate-spin" /> : <Ban />}
           Unblock
@@ -78,6 +91,7 @@ export const BlockAction: FC<BlockActionProps> = ({
         type="button"
         variant="outline"
         className="text-destructive-text hover:text-destructive-text"
+        ref={buttonRef}
         onClick={() => setIsBlockDialogOpen(true)}
       >
         <Ban />
@@ -88,7 +102,11 @@ export const BlockAction: FC<BlockActionProps> = ({
         onOpenChange={setIsBlockDialogOpen}
         actorName={actorName}
         targetActorId={targetActorId}
-        onBlocked={setRelationship}
+        onBlocked={(next) => {
+          refocusRef.current = true
+          setRelationship(next)
+        }}
+        returnFocusRef={buttonRef}
       />
     </>
   )

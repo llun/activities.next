@@ -116,12 +116,7 @@ export const ProfileRelationshipActions: FC<
     !(relationship?.following || relationship?.requested)
 
   const row = (
-    <div
-      className={cn(
-        'flex shrink-0 flex-wrap gap-2 sm:flex-nowrap',
-        !followUnavailable && !followError && !reported && className
-      )}
-    >
+    <div className="flex shrink-0 flex-wrap gap-2 sm:flex-nowrap">
       {!isBlockedRelationship(relationship) ? (
         <>
           {followTurnedOff ? (
@@ -180,9 +175,10 @@ export const ProfileRelationshipActions: FC<
       title="Report sent. The moderators of your server will review it."
     />
   ) : null
-  if (!followUnavailable && !notice) return row
   // The reason or the message sits under the whole row, ending where the row
-  // ends.
+  // ends. The row keeps its place in the tree whether or not one shows, so a
+  // message coming or going never remounts the buttons (a busy Follow, the
+  // focused trigger and each action's own state stay).
   return (
     <div
       className={cn(

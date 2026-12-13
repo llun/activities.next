@@ -30,6 +30,11 @@ export interface FollowActionProps {
    * whole action row, so the row itself never breaks.
    */
   onError?: (message: string | null) => void
+  /**
+   * The new state after a follow or unfollow, so a list that keeps
+   * relationships (search) shows it again when the row remounts.
+   */
+  onChange?: (status: FollowStatusType) => void
 }
 
 const getStatusFromRelationship = (
@@ -54,7 +59,8 @@ export const FollowAction: FC<FollowActionProps> = ({
   isLoggedIn,
   initialRelationship,
   size = 'default',
-  onError
+  onError,
+  onChange
 }) => {
   const [followingStatus, setFollowingStatus] = useState<
     FollowStatusType | undefined
@@ -122,12 +128,14 @@ export const FollowAction: FC<FollowActionProps> = ({
     // After following, check actual status from API since it might be 'requested'
     const newStatus = await getFollowStatus({ targetActorId })
     setFollowingStatus(newStatus)
+    onChange?.(newStatus)
   }
 
   // Unfollowing or cancelling a pending request uses the same unfollow API.
   const onUnfollow = async () => {
     await unfollow({ targetActorId })
     setFollowingStatus('not_following')
+    onChange?.('not_following')
   }
 
   if (!isLoggedIn) return null
@@ -173,9 +181,10 @@ export const FollowAction: FC<FollowActionProps> = ({
           variant={followed ? 'outline' : 'default'}
           size={size}
           type="button"
-          aria-disabled={offline || undefined}
+          // Never `disabled` while busy: that drops keyboard focus to the
+          // page. `guard` ignores a press while one is in flight.
+          aria-disabled={offline || pending || undefined}
           aria-busy={pending || undefined}
-          disabled={pending}
           data-revealed={(followed && revealed) || undefined}
           className={cn(
             'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',

@@ -198,6 +198,37 @@ describe('MuteAction', () => {
     await screen.findByRole('button', { name: 'Mute' })
   })
 
+  it('keeps focus on the row: on Unmute after a mute, on Mute after a cancel or an unmute', async () => {
+    muteMock.mockResolvedValue(relationship({ muting: true }))
+    unmuteMock.mockResolvedValue(relationship({ muting: false }))
+
+    render(
+      <MuteAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+      />
+    )
+
+    const muteButton = screen.getByRole('button', { name: 'Mute' })
+    muteButton.focus()
+    fireEvent.click(muteButton)
+    let dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(muteButton).toHaveFocus())
+
+    fireEvent.click(muteButton)
+    dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
+    const unmuteButton = await screen.findByRole('button', { name: 'Unmute' })
+    await waitFor(() => expect(unmuteButton).toHaveFocus())
+
+    fireEvent.click(unmuteButton)
+    const mutedAgain = await screen.findByRole('button', { name: 'Mute' })
+    await waitFor(() => expect(mutedAgain).toHaveFocus())
+  })
+
   it('keeps the dialog open and disables Cancel while a mute is in flight', async () => {
     const deferred = createDeferred<MastodonRelationship | null>()
     muteMock.mockReturnValueOnce(deferred.promise)

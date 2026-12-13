@@ -20,6 +20,7 @@ import {
   getFollowStatus,
   getMutes,
   getRelationship,
+  getRelationships,
   isFollowing,
   mute,
   rejectFollowRequest,
@@ -680,6 +681,46 @@ describe('client accounts module', () => {
           })
         })
       )
+    })
+  })
+
+  describe('getRelationships', () => {
+    const rel = (id: string, following = false) => ({ id, following })
+
+    it('asks 40 ids per request and lines a whole answer up by position', async () => {
+      const ids = Array.from({ length: 41 }, (_, i) => `https://h.test/u/${i}`)
+      fetchMock.mockResponses(
+        [
+          JSON.stringify(ids.slice(0, 40).map((id) => rel(id, true))),
+          { status: 200 }
+        ],
+        [JSON.stringify([rel(ids[40])]), { status: 200 }]
+      )
+      const result = await getRelationships({ targetActorIds: ids })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      const firstUrl = String(fetchMock.mock.calls[0][0])
+      expect(firstUrl.split('id[]=')).toHaveLength(41)
+      expect(result.size).toBe(41)
+      expect(result.get(ids[0])?.following).toBe(true)
+      expect(result.get(ids[40])?.following).toBe(false)
+    })
+
+    it('matches a short answer by id, and a dropped id is null', async () => {
+      fetchMock.mockResponse(JSON.stringify([rel('b', true)]), { status: 200 })
+      const result = await getRelationships({ targetActorIds: ['a', 'b'] })
+      expect(result.get('a')).toBeNull()
+      expect(result.get('b')?.following).toBe(true)
+    })
+
+    it('leaves the ids of a failed request out, never "not following"', async () => {
+      fetchMock.mockResponse('', { status: 500 })
+      const failed = await getRelationships({ targetActorIds: ['a', 'b'] })
+      expect(failed.has('a')).toBe(false)
+      expect(failed.size).toBe(0)
+
+      fetchMock.mockReject(new Error('offline'))
+      const dropped = await getRelationships({ targetActorIds: ['a'] })
+      expect(dropped.size).toBe(0)
     })
   })
 

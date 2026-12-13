@@ -15,6 +15,7 @@ import {
 } from 'react'
 
 import {
+  type FollowStatusType,
   SearchResult,
   SearchSort,
   SearchType,
@@ -277,10 +278,31 @@ const getTagPostCount = (tag: SearchTag) => {
 const ROW_LINK_CLASS =
   'flex min-w-0 gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50'
 
+// No relationship yet: what a first follow from a row builds on.
+const noRelationship = (id: string): MastodonRelationship => ({
+  id,
+  following: false,
+  showing_reblogs: false,
+  notifying: false,
+  languages: null,
+  followed_by: false,
+  blocking: false,
+  blocked_by: false,
+  muting: false,
+  muting_notifications: false,
+  muting_expires_at: null,
+  requested: false,
+  requested_by: false,
+  domain_blocking: false,
+  endorsed: false,
+  note: ''
+})
+
 const AccountRow = ({
   account,
   host,
-  relationship
+  relationship,
+  onFollowChange
 }: {
   account: MastodonAccount
   host: string
@@ -289,6 +311,8 @@ const AccountRow = ({
    * button yet), null for the viewer's own row (never a button).
    */
   relationship?: MastodonRelationship | null | 'self'
+  /** A follow or unfollow here, so the row shows it again after a remount. */
+  onFollowChange?: (accountId: string, status: FollowStatusType) => void
 }) => {
   const handle = getAccountHandle(account, host)
   const label = getAccountLabel(account)
@@ -330,6 +354,7 @@ const AccountRow = ({
           isLoggedIn
           initialRelationship={relationship}
           size="sm"
+          onChange={(status) => onFollowChange?.(account.id, status)}
         />
       ) : null}
     </FramedListItem>
@@ -418,22 +443,23 @@ export const SearchPageClient = ({
   const [relationships, setRelationships] = useState<
     Map<string, MastodonRelationship | null>
   >(() => new Map())
+  // Ids asked for once already: a failed request is not repeated in a loop,
+  // and its rows simply show no Follow.
+  const requestedRelationshipsRef = useRef(new Set<string>())
   useEffect(() => {
+    const requested = requestedRelationshipsRef.current
     const missing = results.accounts
       .map((account) => account.id)
-      .filter((id) => !relationships.has(id))
+      .filter((id) => !requested.has(id))
     if (missing.length === 0) return
-    let current = true
+    missing.forEach((id) => requested.add(id))
     getRelationships({ targetActorIds: missing })
       .then((loaded) => {
-        if (!current) return
+        if (loaded.size === 0) return
         setRelationships((previous) => new Map([...previous, ...loaded]))
       })
       .catch(() => {})
-    return () => {
-      current = false
-    }
-  }, [results.accounts, relationships])
+  }, [results.accounts])
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState(false)
@@ -616,7 +642,26 @@ export const SearchPageClient = ({
     }
   }
 
-  const ownHandle = `@${currentActor.username}@${currentActor.domain}`
+  // A follow or unfollow from a row, kept so a new query or tab that lists
+  // the profile again starts from it rather than the state read before.
+  const onFollowChange = useCallback(
+    (accountId: string, status: FollowStatusType) =>
+      setRelationships((previous) => {
+        if (!previous.has(accountId)) return previous
+        const next = new Map(previous)
+        next.set(accountId, {
+          ...(previous.get(accountId) ?? noRelationship(accountId)),
+          following: status === 'following',
+          requested: status === 'requested'
+        })
+        return next
+      }),
+    []
+  )
+  // The viewer's own row: by actor id, never by handle, since this server
+  // answers on more than one domain.
+  const isOwnAccount = (account: MastodonAccount) =>
+    account.id === currentActor.id || account.url === currentActor.id
   const renderAccounts = (accounts: MastodonAccount[]) => (
     <FramedList aria-label="Profiles">
       {accounts.map((account) => (
@@ -625,11 +670,9 @@ export const SearchPageClient = ({
           account={account}
           host={host}
           relationship={
-            getAccountHandle(account, host).toLowerCase() ===
-            ownHandle.toLowerCase()
-              ? 'self'
-              : relationships.get(account.id)
+            isOwnAccount(account) ? 'self' : relationships.get(account.id)
           }
+          onFollowChange={onFollowChange}
         />
       ))}
     </FramedList>

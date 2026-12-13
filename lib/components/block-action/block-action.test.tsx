@@ -123,18 +123,24 @@ describe('BlockAction', () => {
     )
 
     const unblockButton = screen.getByRole('button', { name: 'Unblock' })
+    unblockButton.focus()
     fireEvent.click(unblockButton)
 
+    // Busy but never `disabled`, so keyboard focus stays on it; a second
+    // press sends nothing.
     await waitFor(() => {
-      expect(unblockButton).toBeDisabled()
+      expect(unblockButton).toHaveAttribute('aria-disabled', 'true')
     })
+    expect(unblockButton).toHaveFocus()
+    fireEvent.click(unblockButton)
+    expect(unblockMock).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       rejectUnblock(new Error('network failed'))
     })
 
     await waitFor(() => {
-      expect(unblockButton).toBeEnabled()
+      expect(unblockButton).not.toHaveAttribute('aria-disabled')
     })
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Failed to unblock account. Please try again.'

@@ -262,7 +262,7 @@ describe('FollowAction', () => {
     ).toBeInTheDocument()
   })
 
-  it('is disabled and busy while the request runs, so it cannot be sent twice', async () => {
+  it('is aria-disabled and busy while the request runs, keeps focus, and cannot be sent twice', async () => {
     let resolve: (value: boolean) => void = () => {}
     followMock.mockImplementation(
       () => new Promise<boolean>((done) => (resolve = done))
@@ -276,16 +276,41 @@ describe('FollowAction', () => {
       />
     )
     const button = screen.getByRole('button', { name: 'Follow' })
+    button.focus()
     fireEvent.click(button)
-    expect(button).toBeDisabled()
+    // Not `disabled`: that would drop keyboard focus to the page.
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toHaveAttribute('aria-busy', 'true')
     fireEvent.click(button)
     expect(followMock).toHaveBeenCalledTimes(1)
 
     await act(async () => resolve(true))
     expect(
-      await screen.findByRole('button', { name: 'Following' })
-    ).not.toBeDisabled()
+      await screen.findByRole('button', { name: /Following|Unfollow/ })
+    ).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('reports the new state through onChange after a follow and an unfollow', async () => {
+    followMock.mockResolvedValue(true)
+    unfollowMock.mockResolvedValue(true)
+    getFollowStatusMock.mockResolvedValue('following')
+    const onChange = vi.fn()
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn
+        initialRelationship={relationship()}
+        onChange={onChange}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('following'))
+    fireEvent.click(screen.getByRole('button', { name: /Following|Unfollow/ }))
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith('not_following')
+    )
   })
 
   it('hands a refusal to onError instead of showing its own line', async () => {
