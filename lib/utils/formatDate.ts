@@ -168,9 +168,10 @@ export const formatMonthYear = withParts<DateFormatOptions>(
   ({ month, year }) => `${MONTHS[month]} ${year}`
 )
 
-/** The ISO string for a `<time dateTime>`; empty for an invalid date. */
-// Unreadable input gives `undefined`, so React leaves the attribute off rather
-// than writing an empty, invalid `dateTime=""`.
+/**
+ * The ISO string for a `<time dateTime>`; `undefined` for an invalid date, so
+ * React leaves the attribute off rather than writing an empty, invalid one.
+ */
 export const toDateTimeAttribute = (value: DateInput): string | undefined => {
   const date = toDate(value)
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()

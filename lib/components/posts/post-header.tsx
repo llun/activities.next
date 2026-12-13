@@ -26,8 +26,9 @@ interface PostHeaderProps {
   onOpenStatus?: (status: Status) => void
   /**
    * The last post of a combined run. The header then shows the span the run
-   * covers ("16m – 10m", first to last) in place of one post's time; the
-   * timestamp still opens `status`, the first post.
+   * covers ("16m – 10m", first to last) in place of one post's time (not
+   * when `focused`, which shows the first post's full date); the timestamp
+   * still opens `status`, the first post.
    */
   lastStatus?: Status
   /**

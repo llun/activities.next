@@ -349,6 +349,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
                   <FormattedTime
                     value={actualStatus.createdAt}
                     format="dateTime"
+                    className="whitespace-nowrap"
                   />
                 </span>
               ) : (
