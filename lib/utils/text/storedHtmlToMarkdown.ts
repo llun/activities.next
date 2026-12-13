@@ -67,13 +67,23 @@ const STRONG_TAGS = new Set(['strong', 'b'])
 const EMPHASIS_TAGS = new Set(['em', 'i'])
 const STRIKE_TAGS = new Set(['del', 's', 'strike'])
 
+// A custom emoji's `:shortcode:` as the save path finds it in the Markdown
+// (`EMOJI_SHORTCODE_REGEX` in `getEmojiTags.ts`), which an escape would hide.
+const EMOJI_SHORTCODE_PATTERN = /^:[A-Za-z0-9_]{2,}:$/
+// A neighbour that would join a shortcode to the word or token beside it.
+const JOINS_SHORTCODE = /^[A-Za-z0-9:]$/
+
 // Characters Markdown reads anywhere in a line. `_` only matters at a word
-// edge (GFM never emphasises inside a word), `<` only before a tag and `&`
-// only before an entity, so `snake_case`, `1 < 2` and `R&D` stay readable.
+// edge (GFM never emphasises inside a word) and stays as typed in a
+// `:shortcode:`, `<` only before a tag and `&` only before an entity, so
+// `snake_case`, `:_blob:`, `1 < 2` and `R&D` stay readable.
 const escapeInline = (text: string): string =>
   text
     .replace(/[\\`*[\]~]/g, '\\$&')
-    .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '\\_')
+    .replace(
+      /(?<![A-Za-z0-9:]):[A-Za-z0-9_]{2,}:(?![A-Za-z0-9:])|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g,
+      (match) => (match === '_' ? '\\_' : match)
+    )
     .replace(/<(?=[A-Za-z/!?])/g, '\\<')
     .replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&')
 
@@ -148,14 +158,26 @@ const STRIKE: Wrapper = { marker: '~~', tag: 'del' }
 const isSpace = (char: string) => char === '' || /^\s$/u.test(char)
 const isPunctuation = (char: string) => /^[\p{P}\p{S}]$/u.test(char)
 
+const firstChar = (text: string): string => {
+  const code = text.codePointAt(0)
+  return code === undefined ? '' : String.fromCodePoint(code)
+}
+
 /**
  * Whether `**core**` (or `*`/`~~`) between `before` and `after` reads as
  * markup: CommonMark's flanking rules want a run before punctuation to follow
  * whitespace or punctuation, and one after punctuation to precede them, so
- * `<strong>foo.</strong>bar` cannot be `**foo.**bar`.
+ * `<strong>foo.</strong>bar` cannot be `**foo.**bar`. A marker character
+ * beside the run would join it into a longer one (`*a**b*`).
  */
-const markersFlank = (before: string, core: string, after: string): boolean => {
-  const first = String.fromCodePoint(core.codePointAt(0) ?? 0)
+const markersFlank = (
+  marker: string,
+  before: string,
+  core: string,
+  after: string
+): boolean => {
+  if (before === marker[0] || after === marker[0]) return false
+  const first = firstChar(core)
   const last = lastCharOf(core)
   const opens =
     !isPunctuation(first) || isSpace(before) || isPunctuation(before)
@@ -163,22 +185,46 @@ const markersFlank = (before: string, core: string, after: string): boolean => {
   return opens && closes
 }
 
-/** The first character written after the current node, as flanking reads it. */
+/**
+ * The first two characters written after the current node ('' past the line's
+ * end), as flanking and a bare URL's end read them.
+ */
 type Following = () => string
 
-// A stand-in for what a marker, link, mention, code span or task box starts
-// with: punctuation, or the space a bare URL is written after.
-const PUNCTUATION_STAND_IN = '*'
+// A stand-in for what a link, mention, hashtag, code span or task box starts
+// with: punctuation, which is neither a marker nor a bare URL's end.
+const PUNCTUATION_STAND_IN = '['
 
-const charAfter = (
+// What marked's GFM autolink drops from a bare URL's end when whitespace (or
+// the line's end) comes next. Anything else would join the URL.
+const AUTOLINK_TRAILING_PATTERN = /^[.,:;!?"')]$/
+
+// Whether a bare URL followed by `next` is read back as just `href`.
+const endsBareUrl = (href: string, next: string): boolean => {
+  const [first = '', second = ''] = Array.from(next.slice(0, 4))
+  if (isSpace(first)) return true
+  // `(…)` and `&…;` in the URL change what marked trims at its end.
+  if (/[(&]/.test(href)) return false
+  return AUTOLINK_TRAILING_PATTERN.test(first) && isSpace(second)
+}
+
+const charsAfter = (
   nodes: HtmlDomNode[],
   index: number,
   after: Following
 ): string => {
-  // Iterative, and stops at the first node that writes something.
+  // Iterative, and stops once two characters (or a marker, link, …) are known.
+  let out = ''
   const stack: { list: HtmlDomNode[]; next: number }[] = [
     { list: nodes, next: index + 1 }
   ]
+  const take = (text: string): boolean => {
+    for (const char of text) {
+      out += char
+      if (out.length >= 2) return true
+    }
+    return false
+  }
   while (stack.length > 0) {
     const top = stack[stack.length - 1]
     if (top.next >= top.list.length) {
@@ -188,22 +234,26 @@ const charAfter = (
     const node = top.list[top.next]
     top.next += 1
     if (isHtmlText(node)) {
-      if (node.data) return String.fromCodePoint(node.data.codePointAt(0) ?? 0)
+      if (take(node.data)) return out
       continue
     }
     if (!isHtmlElement(node)) continue
     const tag = node.name.toLowerCase()
-    if (tag === 'br') return '\n'
+    if (tag === 'br') return `${out}\n`
     if (tag === 'img') {
       const alt = (node.attribs?.alt ?? '').trim()
-      if (alt) return String.fromCodePoint(alt.codePointAt(0) ?? 0)
-      if (isAbsoluteHttpUrl((node.attribs?.src ?? '').trim())) return ' '
+      if (alt) {
+        if (take(alt)) return out
+        continue
+      }
+      if (isAbsoluteHttpUrl((node.attribs?.src ?? '').trim())) {
+        return `${out} `
+      }
       continue
     }
+    if (STRONG_TAGS.has(tag) || EMPHASIS_TAGS.has(tag)) return `${out}*`
+    if (STRIKE_TAGS.has(tag)) return `${out}~`
     if (
-      STRONG_TAGS.has(tag) ||
-      EMPHASIS_TAGS.has(tag) ||
-      STRIKE_TAGS.has(tag) ||
       tag === 'code' ||
       (tag === 'input' && node.attribs?.type === 'checkbox') ||
       (tag === 'a' &&
@@ -211,11 +261,11 @@ const charAfter = (
           hasClass(node, 'hashtag') ||
           isAbsoluteHttpUrl(node.attribs?.href?.trim() ?? '')))
     ) {
-      return PUNCTUATION_STAND_IN
+      return `${out}${PUNCTUATION_STAND_IN}`
     }
     stack.push({ list: node.children, next: 0 })
   }
-  return after()
+  return `${out}${after()}`
 }
 
 const END_OF_LINE: Following = () => ''
@@ -271,7 +321,7 @@ class InlineWriter {
     nodes: HtmlDomNode[],
     after: Following
   ) {
-    const content = this.nested(nodes)
+    const content = this.nested(nodes, marker[0])
     const core = content.trim()
     if (!core) {
       if (content) this.text(' ')
@@ -280,21 +330,27 @@ class InlineWriter {
     if (/^\s/.test(content)) this.text(' ')
     const trailingSpace = /\s$/.test(content)
     this.raw(
-      markersFlank(this.charBefore, core, trailingSpace ? ' ' : after())
+      markersFlank(
+        marker,
+        this.charBefore,
+        core,
+        trailingSpace ? ' ' : firstChar(after())
+      )
         ? `${marker}${core}${marker}`
         : `<${tag}>${core}</${tag}>`
     )
     if (trailingSpace) this.text(' ')
   }
 
-  private nested(nodes: HtmlDomNode[]): string {
+  // A span's content, written between its `marker` characters.
+  private nested(nodes: HtmlDomNode[], marker: string): string {
     const writer = new InlineWriter(
       { ...this.context, depth: this.context.depth + 1 },
       this.atLineStart,
       new TextBuffer(),
-      PUNCTUATION_STAND_IN
+      marker
     )
-    writer.nodes(nodes, () => PUNCTUATION_STAND_IN)
+    writer.nodes(nodes, () => marker)
     return writer.out.toString()
   }
 
@@ -306,15 +362,33 @@ class InlineWriter {
     this.raw(`${fence}${pad}${content}${pad}${fence}`)
   }
 
-  // A bare URL, set apart from text before it so it is read as a link.
-  private url(href: string) {
+  // A bare URL, set apart from text before it so it is read as a link. When
+  // what follows would join the URL (a letter, an escape, `.b`), it is
+  // written as `[label](href)`, which renders the same link and stops there.
+  private url(href: string, label: string, after: Following) {
     if (this.out.length > 0 && !/[\s(]/.test(this.out.lastChar)) {
       this.out.append(' ')
     }
-    this.raw(href)
+    this.raw(
+      endsBareUrl(href, after())
+        ? href
+        : `[${escapeLinkLabel(label || href)}](${linkDestination(href)})`
+    )
   }
 
-  private anchor(node: HtmlElement) {
+  // A custom emoji's `:shortcode:` as written, set apart from a word or
+  // token beside it, so saving it finds the emoji again.
+  private emoji(alt: string, after: Following) {
+    if (!EMOJI_SHORTCODE_PATTERN.test(alt)) {
+      this.text(alt)
+      return
+    }
+    if (JOINS_SHORTCODE.test(this.charBefore)) this.raw(' ')
+    this.raw(alt)
+    if (JOINS_SHORTCODE.test(firstChar(after()))) this.raw(' ')
+  }
+
+  private anchor(node: HtmlElement, after: Following) {
     const href = node.attribs?.href?.trim() ?? ''
     const spaced = rawTextOf(node.children).replace(/\s+/g, ' ')
     const visible = spaced.trim()
@@ -342,7 +416,7 @@ class InlineWriter {
       return
     }
     if (!visible || isDisplayTextForHref(visible, href)) {
-      this.url(href)
+      this.url(href, visible, after)
       return
     }
     // The label is plain visible text: the renderer shows a label's source
@@ -363,7 +437,7 @@ class InlineWriter {
       return
     }
     nodes.forEach((node, index) => {
-      const following = () => charAfter(nodes, index, after)
+      const following = () => charsAfter(nodes, index, after)
       if (isHtmlText(node)) {
         this.text(node.data)
         return
@@ -378,7 +452,7 @@ class InlineWriter {
       else if (STRIKE_TAGS.has(tag))
         this.wrapped(STRIKE, node.children, following)
       else if (tag === 'code') this.code(node)
-      else if (tag === 'a') this.anchor(node)
+      else if (tag === 'a') this.anchor(node, following)
       else if (tag === 'input') {
         // A GFM task list item's checkbox.
         if (node.attribs?.type === 'checkbox') {
@@ -388,13 +462,13 @@ class InlineWriter {
         const alt = (node.attribs?.alt ?? '').trim()
         // A custom emoji is its `:shortcode:`, which is saved as the emoji.
         if (hasClass(node, 'emoji')) {
-          if (alt) this.text(alt)
+          if (alt) this.emoji(alt, following)
           return
         }
         const src = (node.attribs?.src ?? '').trim()
         const hasHttpSrc = isAbsoluteHttpUrl(src)
         if (alt && !(hasHttpSrc && alt === src)) this.text(alt)
-        if (hasHttpSrc) this.url(src)
+        if (hasHttpSrc) this.url(src, '', following)
       } else {
         // A transparent element (`span`, `u`, …): its children continue the
         // same line, one level deeper.

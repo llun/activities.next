@@ -1,4 +1,5 @@
 import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
+import { EMOJI_SHORTCODE_REGEX } from '@/lib/utils/text/getEmojiTags'
 
 import {
   MAX_MARKDOWN_HTML_LENGTH,
@@ -401,12 +402,43 @@ describe('storedHtmlToMarkdown', () => {
     )
   })
 
-  it('writes a custom emoji as its shortcode', () => {
+  it('writes a custom emoji as its shortcode, apart from a word beside it', () => {
     expect(
       storedHtmlToMarkdown(
-        '<p>Hi <img class="emoji" alt=":blob:" src="https://x.test/blob.png" draggable="false"> there<img class="emoji" alt=":cat:" src="https://x.test/cat.png"></p>'
+        '<p>Hi <img class="emoji" alt=":blob:" src="https://x.test/blob.png" draggable="false"> there<img class="emoji" alt=":cat:" src="https://x.test/cat.png"><img class="emoji" alt=":dog:" src="https://x.test/dog.png">s</p>'
       )
-    ).toBe('Hi :blob: there:cat:')
+    ).toBe('Hi :blob: there :cat: :dog: s')
+  })
+
+  it.each([
+    {
+      html: '<p>a <img class="emoji" alt=":_blob:" src="https://x.test/b.png"> and <img class="emoji" alt=":blob_cat:" src="https://x.test/c.png">!</p>',
+      markdown: 'a :_blob: and :blob_cat:!',
+      shortcodes: ['_blob', 'blob_cat']
+    },
+    {
+      html: '<p>typed :_blob: and :blob_cat: here</p>',
+      markdown: 'typed :_blob: and :blob_cat: here',
+      shortcodes: ['_blob', 'blob_cat']
+    }
+  ])(
+    'keeps the shortcodes in $markdown for the save path to find',
+    ({ html, markdown, shortcodes }) => {
+      const result = storedHtmlToMarkdown(html)
+      expect(result).toBe(markdown)
+      expect(
+        Array.from(result.matchAll(EMOJI_SHORTCODE_REGEX), (match) => match[1])
+      ).toEqual(shortcodes)
+      expect(renderMarkdown(result)).toBe(`<p>${markdown}</p>`)
+    }
+  )
+
+  it('still escapes an emoji alt that is not a shortcode', () => {
+    expect(
+      storedHtmlToMarkdown(
+        '<p><img class="emoji" alt="_x_ *y*" src="https://x.test/x.png"></p>'
+      )
+    ).toBe('\\_x\\_ \\*y\\*')
   })
 
   it('sets a bare URL apart from the text before it', () => {
@@ -415,6 +447,118 @@ describe('storedHtmlToMarkdown', () => {
         '<p>see:<a href="https://x.test/a">https://x.test/a</a> (<a href="https://x.test/b">x.test/b</a>)</p>'
       )
     ).toBe('see: https://x.test/a (https://x.test/b)')
+  })
+
+  it.each([
+    {
+      text: 'a marker',
+      html: '<p><a href="https://x.test/a">x.test/a</a>*</p>',
+      markdown: '[x.test/a](https://x.test/a)\\*'
+    },
+    {
+      text: 'an underscore',
+      html: '<p><a href="https://x.test/a">x.test/a</a>_b</p>',
+      markdown: '[x.test/a](https://x.test/a)\\_b'
+    },
+    {
+      text: 'a letter',
+      html: '<p><a href="https://x.test/a">x.test/a</a>foo</p>',
+      markdown: '[x.test/a](https://x.test/a)foo'
+    },
+    {
+      text: 'a full stop inside a word',
+      html: '<p><a href="https://x.test/a">x.test/a</a>.b</p>',
+      markdown: '[x.test/a](https://x.test/a).b'
+    },
+    {
+      text: 'a hashtag',
+      html: '<p><a href="https://x.test/a">x.test/a</a><a href="/tags/t" class="hashtag" rel="tag">#<span>t</span></a></p>',
+      markdown: '[x.test/a](https://x.test/a)#t'
+    },
+    {
+      text: 'the end of a bold span',
+      html: '<p><strong>see <a href="https://x.test/a">x.test/a</a></strong></p>',
+      markdown: '**see [x.test/a](https://x.test/a)**'
+    },
+    {
+      text: 'a full stop and a space',
+      html: '<p><a href="https://x.test/a">x.test/a</a>. Next</p>',
+      markdown: 'https://x.test/a. Next'
+    },
+    {
+      text: 'a closing parenthesis at the end',
+      html: '<p>(<a href="https://x.test/a">x.test/a</a>)</p>',
+      markdown: '(https://x.test/a)'
+    },
+    {
+      text: 'a space',
+      html: '<p><a href="https://x.test/a">x.test/a</a> and</p>',
+      markdown: 'https://x.test/a and'
+    },
+    {
+      text: 'a line break',
+      html: '<p><a href="https://x.test/a">x.test/a</a><br>next</p>',
+      markdown: 'https://x.test/a\nnext'
+    }
+  ])('ends a bare URL followed by $text', ({ html, markdown }) => {
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe(markdown)
+    expect(renderMarkdown(result)).toBe(
+      html.replace(
+        /<a href="(https:[^"]+)">/g,
+        '<a href="$1" target="_blank" rel="noopener noreferrer">'
+      )
+    )
+  })
+
+  it('ends an image URL before the text after it', () => {
+    const result = storedHtmlToMarkdown(
+      '<p>pic <img src="https://x.test/p.png">foo</p>'
+    )
+    expect(result).toBe('pic [https://x.test/p.png](https://x.test/p.png)foo')
+    expect(renderMarkdown(result)).toContain('href="https://x.test/p.png"')
+  })
+
+  it.each([
+    {
+      construct: 'two emphasis spans',
+      html: '<p><em>a</em><em>b</em></p>',
+      markdown: '<em>a</em>*b*'
+    },
+    {
+      construct: 'two bold spans',
+      html: '<p><strong>a</strong><strong>b</strong></p>',
+      markdown: '<strong>a</strong>**b**'
+    },
+    {
+      construct: 'two strike spans',
+      html: '<p><del>a</del><del>b</del></p>',
+      markdown: '<del>a</del>~~b~~'
+    },
+    {
+      construct: 'emphasis inside bold',
+      html: '<p><strong><em>a</em></strong></p>',
+      markdown: '**<em>a</em>**'
+    },
+    {
+      construct: 'emphasis ending a bold span',
+      html: '<p><strong>x <em>a</em></strong></p>',
+      markdown: '**x <em>a</em>**'
+    },
+    {
+      construct: 'emphasis after an escaped star',
+      html: '<p>a*<em>b</em></p>',
+      markdown: 'a\\*<em>b</em>'
+    },
+    {
+      construct: 'bold beside strike',
+      html: '<p><strong>a</strong><del>b</del></p>',
+      markdown: '**a**~~b~~'
+    }
+  ])('keeps $construct apart', ({ html, markdown }) => {
+    const result = storedHtmlToMarkdown(html)
+    expect(result).toBe(markdown)
+    expect(renderMarkdown(result)).toBe(html)
   })
 
   it('converts a large post in linear time', () => {
