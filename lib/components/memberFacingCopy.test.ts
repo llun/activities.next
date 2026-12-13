@@ -68,11 +68,14 @@ const modeOf = (file: string): ScanMode => {
 const STRING_LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
 // A lowercase one-word literal that is still copy: the noun of
 // `pluralNoun(n, 'repost')`, or the value of a copy key (`noun:`, `label:`,
-// `title:`, `…Label:`), the branches of a ternary there included
-// (`noun: n === 1 ? 'repost' : 'reposts'`; Prettier spaces a ternary's `?` and
-// `:`, never a type's `x?: 'a'`). A ternary elsewhere picks between
-// identifiers (`reblogged ? 'unreblog' : 'reblog'`), so it is not read.
+// `title:`, `…Label:`, `…Title:`). A ternary's branches are copy where they
+// pick a count's noun (`n === 1 ? 'repost' : 'reposts'`), on a copy key's
+// line, or as a wrapped branch line (`? 'repost'`); Prettier spaces a
+// ternary's `?` and `:`, never a type's `x?: 'a'`. A ternary elsewhere picks
+// between identifiers (`reblogged ? 'unreblog' : 'reblog'`) and is not read.
 const COPY_KEY = /^\s*(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s/
+const COUNT_TERNARY = /(?:[!=]==?|[<>]=?)\s*\d+\s*\?\s/
+const WRAPPED_BRANCH = /^\s*[?:]\s/
 const NOUN_LITERAL =
   /(?:\bpluralNoun\([^()]*,\s*|\b(?:noun|label|title|[a-z]\w*(?:Label|Title)):\s*)(['"])([a-z]+)\1/g
 const TERNARY_NOUN = /(?:^|\s)[?:]\s*(['"])([a-z]+)\1/g
@@ -137,6 +140,12 @@ const isCodeShaped = (text: string) =>
 // Lines that are code whatever words they hold: the names of a multi-line
 // `import {…} from` or `export {…}`, and the type arguments of a call or type
 // that Prettier wrapped (`useState<\n  Actor\n>(null)`).
+// A capitalised key whose value is an object (`Actor: { label: 'Profile' }`,
+// `Instance: { name: string }`) is a map entry or type member, not a label
+// before an expression (`Reposts: {count}`).
+const isObjectEntry = (raw: string) =>
+  /^[A-Z]\w*\??:\s+\{[^{}]*:[^{}]*\}[,;]?$/.test(raw.trim())
+
 const codeBlockLines = (lines: string[]) => {
   const skipped = new Set<number>()
   let inNames = false
@@ -185,7 +194,11 @@ const nounsOf = (line: string) => [
   ...new Set(
     [
       ...line.matchAll(NOUN_LITERAL),
-      ...(COPY_KEY.test(line) ? line.matchAll(TERNARY_NOUN) : [])
+      ...([COPY_KEY, COUNT_TERNARY, WRAPPED_BRANCH].some((pattern) =>
+        pattern.test(line)
+      )
+        ? line.matchAll(TERNARY_NOUN)
+        : [])
     ].map((match) => match[2])
   )
 ]
@@ -228,7 +241,11 @@ const extractCopy = (
           .map((match) => match[1])
           // `{' '}` is a space, not a literal to keep.
           .map((text) => text.replace(/\{\s*(['"])\s*\1\s*\}/g, ' '))
-          .filter((text) => !isCodeShaped(text.replace(EXPRESSION, '_').trim()))
+          .filter(
+            (text) =>
+              !isObjectEntry(text) &&
+              !isCodeShaped(text.replace(EXPRESSION, '_').trim())
+          )
       : []
     // `Reposted by{' '}`: the words, with the expressions beside them as `_`.
     const words = trimmed.replace(EXPRESSION, ' _ ').trim()
@@ -238,7 +255,9 @@ const extractCopy = (
       ? words.slice(0, words.indexOf('<')).trim()
       : ''
     const textLine = jsx
-      ? [words, beforeTag].filter((text) => text && isTextLine(text))
+      ? [words, beforeTag].filter(
+          (text) => text && !isObjectEntry(trimmed) && isTextLine(text)
+        )
       : []
     const nouns = nounsOf(line)
       .map(wordsOf)
@@ -430,6 +449,12 @@ describe('the copy extractor', () => {
         [
           "  noun: boosts === 1 ? 'boost' : 'boosts',",
           "  title: count === 1 ? 'reblog' : 'reblogs',",
+          "const noun = shares === 1 ? 'boost' : 'boosts'",
+          'const word =',
+          '  count === 1',
+          "    ? 'instance'",
+          "    : 'instances'",
+          "{n} {n === 1 ? 'actor' : 'actors'}",
           "const sharesNoun = pluralNoun(totalShares, 'boost')",
           "const stat = { noun: 'status', label: 'actor' }",
           "  eventLabel: 'boosts',"
@@ -442,10 +467,31 @@ describe('the copy extractor', () => {
       'reblog',
       'reblogs',
       'boost',
+      'boosts',
+      'instance',
+      'instances',
+      'actor',
+      'actors',
+      'boost',
       'status',
       'actor',
       'boosts'
     ])
+  })
+
+  it('leaves a capitalised key holding an object alone', () => {
+    expect(
+      textsOf(
+        [
+          'const map = {',
+          "  Actor: { label: 'Profile' }",
+          '}',
+          'type Shape = {',
+          '  Instance: { name: string }',
+          '}'
+        ].join('\n')
+      )
+    ).toEqual(['Profile'])
   })
 
   it('leaves a ternary between identifiers alone', () => {
