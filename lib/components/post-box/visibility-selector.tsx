@@ -94,8 +94,8 @@ interface MenuOptionsProps {
 
 /**
  * The visibility choices and, when both quote props are given (the composer's
- * Post options "Visibility" submenu), the "Who can quote" choices. The
- * standalone selector renders the same list without the quote section.
+ * visibility chip), the "Who can quote" choices. Without them the same list
+ * renders with no quote section.
  */
 export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
   visibility,

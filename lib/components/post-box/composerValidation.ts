@@ -1,6 +1,6 @@
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import type { EditableStatus } from '@/lib/types/domain/status'
-import { getEditableText } from '@/lib/utils/text/storedHtmlToPlainText'
+import { getEditableText } from '@/lib/utils/text/storedHtmlToMarkdown'
 
 import {
   areAttachmentIdsEqualInOrder,
@@ -9,9 +9,13 @@ import {
   getPreservedStatusAttachments
 } from './composerAttachments'
 
-// A poll or an HTML-stored post opens as plain text, not as its markup.
-export const getEditableStatusText = (status: EditableStatus): string =>
-  getEditableText(status)
+// A post stored as HTML (a poll, an imported post) opens as Markdown, not as
+// its markup. `host` is this server's: a mention of a local account stays
+// `@user`.
+export const getEditableStatusText = (
+  status: EditableStatus,
+  host?: string
+): string => getEditableText(status, { localHost: host })
 
 export const isWithinLengthLimit = (
   value: string,
@@ -50,6 +54,8 @@ export interface EditDirtyOptions {
   contentWarning?: string
   contentWarningVisible?: boolean
   attachments: Pick<PostBoxAttachment, 'id' | 'name'>[]
+  /** This server's host, for the edit baseline's local mentions. */
+  host?: string
 }
 
 export const isEditDirty = ({
@@ -57,13 +63,14 @@ export const isEditDirty = ({
   value,
   contentWarning = '',
   contentWarningVisible = false,
-  attachments
+  attachments,
+  host
 }: EditDirtyOptions): boolean => {
   if (!editStatus) return false
   const resolvedContentWarning = contentWarningVisible ? contentWarning : ''
   const originalSummary = editStatus.summary ?? ''
   return (
-    value !== getEditableStatusText(editStatus) ||
+    value !== getEditableStatusText(editStatus, host) ||
     resolvedContentWarning !== originalSummary ||
     !areAttachmentIdsEqualInOrder(
       attachments,

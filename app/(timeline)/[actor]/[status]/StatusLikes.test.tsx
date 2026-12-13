@@ -61,7 +61,8 @@ describe('StatusLikes', () => {
       isLoading: false,
       isLoaded: true,
       isError: false,
-      totalCount: 0
+      totalCount: 0,
+      nextMaxId: null
     })
   })
 
@@ -84,7 +85,8 @@ describe('StatusLikes', () => {
       isLoading: false,
       isLoaded: true,
       isError: false,
-      totalCount: 1
+      totalCount: 1,
+      nextMaxId: null
     })
 
     render(<StatusLikes statusId="test-status-id" totalLikes={7} />)
@@ -111,7 +113,8 @@ describe('StatusLikes', () => {
       isLoading: false,
       isLoaded: true,
       isError: false,
-      totalCount: 6
+      totalCount: 6,
+      nextMaxId: null
     })
 
     render(<StatusLikes statusId="test-status-id" totalLikes={9} />)
@@ -152,7 +155,8 @@ describe('StatusLikes', () => {
       isLoading: false,
       isLoaded: true,
       isError: false,
-      totalCount: 1
+      totalCount: 1,
+      nextMaxId: null
     })
 
     render(<StatusLikes statusId="test-status-id" totalLikes={1} />)

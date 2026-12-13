@@ -10,10 +10,11 @@ import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
 // Stored post HTML (a poll's rendered text, an imported or remote post, a
 // Bluesky post) back to plain text with its paragraph and list breaks, full
 // link and image URLs, full remote mention handles and decoded entities. Used
-// for a post's Bluesky copy and Mastodon's `text`, and by the composer when it
-// edits a post stored as HTML. No server-only imports: client code uses it.
+// for a post's Bluesky copy and Mastodon's `text`. The edit path turns stored
+// HTML back into Markdown instead (`storedHtmlToMarkdown.ts`), reusing the
+// helpers exported here. No server-only imports: client code uses it.
 
-type HtmlDomNode = DOMNode | HtmlElement['children'][number]
+export type HtmlDomNode = DOMNode | HtmlElement['children'][number]
 
 const POLL_BLOCK_TAGS = new Set([
   'blockquote',
@@ -38,12 +39,13 @@ const MENTION_HREF_PATH_PATTERN = /^\/(@[^/\s@]+@[^/\s@]+)$/
 // pending trailing space from a preceding anchor label.
 const DROP_PENDING_SPACE_PATTERN = /^[\s.,;:!?)\]]/
 
-const isHtmlText = (node: HtmlDomNode): node is HtmlText => node.type === 'text'
+export const isHtmlText = (node: HtmlDomNode): node is HtmlText =>
+  node.type === 'text'
 
-const isHtmlElement = (node: HtmlDomNode): node is HtmlElement =>
+export const isHtmlElement = (node: HtmlDomNode): node is HtmlElement =>
   node.type === 'tag'
 
-const isAbsoluteHttpUrl = (value: string): boolean => {
+export const isAbsoluteHttpUrl = (value: string): boolean => {
   if (!/^https?:\/\//i.test(value)) return false
   try {
     const parsed = new URL(value)
@@ -53,13 +55,13 @@ const isAbsoluteHttpUrl = (value: string): boolean => {
   }
 }
 
-const hasClass = (node: HtmlElement, className: string): boolean => {
+export const hasClass = (node: HtmlElement, className: string): boolean => {
   const value = node.attribs?.class
   if (!value) return false
   return value.split(/\s+/).includes(className)
 }
 
-const mentionFromHref = (href: string | undefined): string | null => {
+export const mentionFromHref = (href: string | undefined): string | null => {
   if (!href) return null
   try {
     const parsed = new URL(href.trim(), 'https://placeholder.invalid')
@@ -77,7 +79,7 @@ const mentionFromHref = (href: string | undefined): string | null => {
 // or a tag as. Its visible text is the mention or tag itself, so the URL is
 // not appended; any other link keeps its URL even when its label starts with
 // `@` or `#`.
-const isBlueskyProfileOrHashtagUrl = (href: string): boolean => {
+export const isBlueskyProfileOrHashtagUrl = (href: string): boolean => {
   if (!isBlueskyHostUrl(href)) return false
   try {
     const { pathname } = new URL(href)
@@ -87,7 +89,7 @@ const isBlueskyProfileOrHashtagUrl = (href: string): boolean => {
   }
 }
 
-const isDisplayTextForHref = (label: string, href: string): boolean => {
+export const isDisplayTextForHref = (label: string, href: string): boolean => {
   if (label === href) return true
   const candidates = new Set<string>([href])
   const withoutScheme = href.replace(/^https?:\/\//i, '')
@@ -138,20 +140,13 @@ type FallbackStackEntry =
 type WalkPollHtmlOptions = {
   depth?: number
   preserveLeadingSpace?: boolean
-  /**
-   * The handle for a mention link whose href is not this server's
-   * `/@user@host` form (a remote server's own `/@user` profile link), or null
-   * to keep its visible text. Only the edit path qualifies mentions; the
-   * Bluesky copy keeps the visible `@user`.
-   */
-  qualifyMention?: (href: string) => string | null
 }
 
-const walkPollHtmlNodes = (
+export const walkPollHtmlNodes = (
   nodes: HtmlDomNode[],
   options: WalkPollHtmlOptions = {}
 ): string => {
-  const { depth = 0, preserveLeadingSpace = false, qualifyMention } = options
+  const { depth = 0, preserveLeadingSpace = false } = options
   let out = ''
   let pendingSpace = false
 
@@ -217,7 +212,7 @@ const walkPollHtmlNodes = (
     let text = visible
     let url = ''
     if (hasClass(node, 'mention')) {
-      text = mentionFromHref(href) ?? qualifyMention?.(href) ?? visible
+      text = mentionFromHref(href) ?? visible
     } else if (
       !hasClass(node, 'hashtag') &&
       !(
@@ -358,100 +353,6 @@ const walkPollHtmlNodes = (
 export const pollHtmlToBlueskyPlainText = (html: string): string => {
   if (!html) return ''
   return walkPollHtmlNodes(htmlToDOM(html))
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
-type MentionTag = { type: string; name: string; value: string }
-
-// `/@user` (Mastodon, Misskey) or `/users/user` (the actor id) on a server.
-const PROFILE_PATH_PATTERN = /^\/(?:@|users\/)([^/\s@]+)\/?$/
-
-const hostOf = (value: string): string | null => {
-  try {
-    return new URL(value).host.toLowerCase()
-  } catch {
-    return null
-  }
-}
-
-/**
- * A remote mention link (`https://mastodon.social/@bob`) as the full handle
- * `@bob@mastodon.social`, so an edit keeps mentioning the same account. The
- * status's own mention tag wins when it names the same user on that server,
- * since an account's handle domain can differ from the host serving it.
- */
-const qualifyMentionFromHref =
-  (tags: MentionTag[]) =>
-  (href: string): string | null => {
-    let parsed: URL
-    try {
-      parsed = new URL(href)
-    } catch {
-      return null
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
-    const match = PROFILE_PATH_PATTERN.exec(parsed.pathname)
-    if (!match) return null
-    const username = match[1]
-    const host = parsed.host.toLowerCase()
-    const tag = tags.find((item) => {
-      if (item.type !== 'mention') return false
-      const [user, domain] = item.name.replace(/^@/, '').split('@')
-      if (!user || !domain || user.toLowerCase() !== username.toLowerCase()) {
-        return false
-      }
-      return item.value === href || hostOf(item.value) === host
-    })
-    return tag ? `@${tag.name.replace(/^@/, '')}` : `@${username}@${host}`
-  }
-
-// A local note stores the Markdown its author typed; a poll stores rendered
-// HTML, and so does a post that arrived as HTML (an import, an older post).
-// Nothing in the status says which, so it is read from the text: stored HTML
-// is wholly wrapped in block elements (`<p>…</p>`) and breaks lines only
-// between tags (`</p>\n<p>`, a `<pre>` aside). Markdown that merely starts
-// with a tag (`<br>\n- item`) breaks lines inside its text and stays Markdown.
-const STORED_HTML_BLOCK = '(?:p|div|blockquote|ul|ol|pre|h[1-6])'
-const STORED_HTML_OPEN_PATTERN = new RegExp(`^<${STORED_HTML_BLOCK}[\\s>]`, 'i')
-const STORED_HTML_CLOSE_PATTERN = new RegExp(
-  `</${STORED_HTML_BLOCK}\\s*>$`,
-  'i'
-)
-const PRE_BLOCK_PATTERN = /<pre[\s>][\s\S]*?<\/pre\s*>/gi
-// A line break with text, not a tag, on either side of it.
-const TEXT_LINE_BREAK_PATTERN = /[^>\s][ \t]*\r?\n|\n[ \t]*[^<\s]/
-
-export const looksLikeStoredHtml = (text: string): boolean => {
-  const trimmed = text.trim()
-  if (
-    !STORED_HTML_OPEN_PATTERN.test(trimmed) ||
-    !STORED_HTML_CLOSE_PATTERN.test(trimmed)
-  ) {
-    return false
-  }
-  return !TEXT_LINE_BREAK_PATTERN.test(
-    trimmed.replace(PRE_BLOCK_PATTERN, '<pre></pre>')
-  )
-}
-
-/**
- * The text a person edits for a stored post: a note's Markdown as stored, and
- * a poll's or an HTML-stored post's text as plain text, never its markup. A
- * remote mention keeps its server (`@bob@mastodon.social`), from the status's
- * mention tags when given.
- */
-export const getEditableText = (status: {
-  type: string
-  text?: string | null
-  tags?: MentionTag[] | null
-}): string => {
-  const text = status.text ?? ''
-  if (status.type !== 'Poll' && !looksLikeStoredHtml(text)) return text
-  if (!text) return ''
-  return walkPollHtmlNodes(htmlToDOM(text), {
-    qualifyMention: qualifyMentionFromHref(status.tags ?? [])
-  })
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }

@@ -1,4 +1,5 @@
 import { persistEmojiTagsForStatus } from '@/lib/actions/createNote'
+import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
@@ -8,6 +9,7 @@ import { addStatusToTimelines } from '@/lib/services/timelines'
 import { Actor } from '@/lib/types/domain/actor'
 import { StatusPoll, StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
+import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 import { withSpan } from '@/lib/utils/trace'
 
 interface UpdatePollFromUserInput {
@@ -69,7 +71,12 @@ export const updatePollFromUserInput = async ({
 
     let updatedStatus = await database.updatePoll({
       statusId,
-      text: text ?? status.text,
+      // A poll stores its text rendered, as createPoll does: the Bluesky copy
+      // and the edit path read it as HTML.
+      text:
+        text === undefined
+          ? status.text
+          : convertMarkdownText(getConfig().host)(text),
       summary: summary === undefined ? undefined : summary?.trim() || '',
       choices: resetVotes
         ? poll!.options.map((title) => ({ title, totalVotes: 0 }))

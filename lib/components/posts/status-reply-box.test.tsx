@@ -44,6 +44,9 @@ vi.mock('@/lib/client/pendingLinkPreviews', async () => {
 })
 
 vi.mock('@/lib/utils/resizeImage')
+vi.mock('@/lib/utils/extractVideoPoster', () => ({
+  extractVideoPoster: vi.fn().mockResolvedValue(null)
+}))
 
 const createNoteMock = createNote as jest.MockedFunction<typeof createNote>
 const resizeImageMock = resizeImage as jest.MockedFunction<typeof resizeImage>
@@ -703,6 +706,38 @@ describe('StatusReplyBox', () => {
     expect(textarea).toHaveValue(
       '@alice@activities.local @bob@activities.local '
     )
+  })
+
+  it('names each tile after what it holds', async () => {
+    resizeImageMock.mockImplementation((file) => Promise.resolve(file))
+    renderReplyBox()
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      {
+        target: {
+          files: [
+            new File(['a'], 'a.png', { type: 'image/png' }),
+            new File(['v'], 'v.mp4', { type: 'video/mp4' }),
+            new File(['s'], 's.m4a', { type: 'audio/mp4' })
+          ]
+        }
+      }
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /Add media \(3\// })
+      ).toBeInTheDocument()
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Remove photo 1' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Remove video 2' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Remove audio 3' })
+    ).toBeInTheDocument()
   })
 
   it('keeps focus on the tiles, then the text box, as photos are removed', async () => {

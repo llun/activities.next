@@ -8,7 +8,8 @@ import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 interface UseFavouritedByParams {
   statusId: string
   limit?: number
-  offset?: number
+  /** The `max_id` cursor of the page to load (the first page when unset). */
+  maxId?: string
   enabled: boolean
   /** A change asks for the list again (the viewer liked or unliked). */
   refreshKey?: number
@@ -22,12 +23,14 @@ interface UseFavouritedByResult {
   isLoaded: boolean
   /** The latest request failed; `accounts` keeps the last good list. */
   isError: boolean
+  /** The next page's `max_id` cursor, null on the last page (or none yet). */
+  nextMaxId: string | null
 }
 
 export function useFavouritedBy({
   statusId,
   limit,
-  offset,
+  maxId,
   enabled,
   refreshKey = 0
 }: UseFavouritedByParams): UseFavouritedByResult {
@@ -38,6 +41,7 @@ export function useFavouritedBy({
   const [totalCount, setTotalCount] = useState(0)
   const [isLoaded, setIsLoaded] = useState(false)
   const [isError, setIsError] = useState(false)
+  const [nextMaxId, setNextMaxId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!enabled) {
@@ -51,7 +55,7 @@ export function useFavouritedBy({
         const result = await getStatusFavouritedBy({
           statusId,
           limit,
-          offset
+          maxId
         })
         if (isStale) return
         if (!result.ok) {
@@ -60,6 +64,7 @@ export function useFavouritedBy({
         }
 
         setAccounts(result.accounts)
+        setNextMaxId(result.nextMaxId)
         setTotalCount((previous) =>
           result.total > 0 || previous === 0 ? result.total : previous
         )
@@ -79,7 +84,7 @@ export function useFavouritedBy({
     return () => {
       isStale = true
     }
-  }, [statusId, limit, offset, enabled, refreshKey])
+  }, [statusId, limit, maxId, enabled, refreshKey])
 
-  return { accounts, isLoading, totalCount, isLoaded, isError }
+  return { accounts, isLoading, totalCount, isLoaded, isError, nextMaxId }
 }

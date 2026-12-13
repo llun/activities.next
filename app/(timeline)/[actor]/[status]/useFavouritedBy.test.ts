@@ -26,7 +26,7 @@ const page = (usernames: string[], total: number) => ({
   accounts: usernames.map(account),
   total,
   limit: 10,
-  offset: 0
+  nextMaxId: null
 })
 
 type Params = Parameters<typeof useFavouritedBy>[0]
@@ -49,7 +49,8 @@ describe('useFavouritedBy', () => {
       isLoading: false,
       totalCount: 0,
       isLoaded: false,
-      isError: false
+      isError: false,
+      nextMaxId: null
     })
   })
 
@@ -59,14 +60,19 @@ describe('useFavouritedBy', () => {
     )
 
     const { result } = renderHook(() =>
-      useFavouritedBy({ statusId, limit: 10, offset: 20, enabled: true })
+      useFavouritedBy({
+        statusId,
+        limit: 10,
+        maxId: 'cursor-20',
+        enabled: true
+      })
     )
 
     await waitFor(() => expect(result.current.accounts).toHaveLength(2))
     expect(getStatusFavouritedBy).toHaveBeenCalledWith({
       statusId,
       limit: 10,
-      offset: 20
+      maxId: 'cursor-20'
     })
     expect(result.current.totalCount).toBe(12)
     expect(result.current.isLoading).toBe(false)
@@ -104,21 +110,21 @@ describe('useFavouritedBy', () => {
     expect(getStatusFavouritedBy).toHaveBeenCalledTimes(1)
   })
 
-  it('refetches when the offset changes', async () => {
+  it('refetches when the cursor changes', async () => {
     ;(getStatusFavouritedBy as jest.Mock)
       .mockResolvedValueOnce(page(['alice'], 2))
       .mockResolvedValueOnce(page(['bob'], 2))
     const { result, rerender } = renderHook(
       (props: Params) => useFavouritedBy(props),
       {
-        initialProps: { statusId, limit: 1, offset: 0, enabled: true } as Params
+        initialProps: { statusId, limit: 1, enabled: true } as Params
       }
     )
     await waitFor(() =>
       expect(result.current.accounts[0]?.username).toBe('alice')
     )
 
-    rerender({ statusId, limit: 1, offset: 1, enabled: true })
+    rerender({ statusId, limit: 1, maxId: 'cursor-1', enabled: true })
 
     await waitFor(() =>
       expect(result.current.accounts[0]?.username).toBe('bob')
@@ -126,7 +132,7 @@ describe('useFavouritedBy', () => {
     expect(getStatusFavouritedBy).toHaveBeenLastCalledWith({
       statusId,
       limit: 1,
-      offset: 1
+      maxId: 'cursor-1'
     })
   })
 
@@ -138,11 +144,11 @@ describe('useFavouritedBy', () => {
     const { result, rerender } = renderHook(
       (props: Params) => useFavouritedBy(props),
       {
-        initialProps: { statusId, limit: 1, offset: 0, enabled: true } as Params
+        initialProps: { statusId, limit: 1, enabled: true } as Params
       }
     )
 
-    rerender({ statusId, limit: 1, offset: 1, enabled: true })
+    rerender({ statusId, limit: 1, maxId: 'cursor-1', enabled: true })
     await waitFor(() =>
       expect(result.current.accounts[0]?.username).toBe('bob')
     )
@@ -162,12 +168,12 @@ describe('useFavouritedBy', () => {
     const { result, rerender } = renderHook(
       (props: Params) => useFavouritedBy(props),
       {
-        initialProps: { statusId, limit: 1, offset: 0, enabled: true } as Params
+        initialProps: { statusId, limit: 1, enabled: true } as Params
       }
     )
     await waitFor(() => expect(result.current.totalCount).toBe(5))
 
-    rerender({ statusId, limit: 1, offset: 50, enabled: true })
+    rerender({ statusId, limit: 1, maxId: 'cursor-50', enabled: true })
 
     await waitFor(() => expect(result.current.accounts).toEqual([]))
     expect(result.current.totalCount).toBe(5)
@@ -180,12 +186,12 @@ describe('useFavouritedBy', () => {
     const { result, rerender } = renderHook(
       (props: Params) => useFavouritedBy(props),
       {
-        initialProps: { statusId, limit: 1, offset: 0, enabled: true } as Params
+        initialProps: { statusId, limit: 1, enabled: true } as Params
       }
     )
     await waitFor(() => expect(result.current.totalCount).toBe(5))
 
-    rerender({ statusId, limit: 1, offset: 1, enabled: true })
+    rerender({ statusId, limit: 1, maxId: 'cursor-1', enabled: true })
 
     await waitFor(() => expect(result.current.totalCount).toBe(6))
   })
@@ -215,7 +221,7 @@ describe('useFavouritedBy', () => {
         accounts: [],
         total: 0,
         limit: 0,
-        offset: 0
+        nextMaxId: null
       })
     const { result, rerender } = renderHook(
       (props: Params) => useFavouritedBy(props),

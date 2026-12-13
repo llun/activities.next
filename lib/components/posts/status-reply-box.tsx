@@ -74,6 +74,7 @@ import type {
   Attachment,
   PostBoxAttachment
 } from '@/lib/types/domain/attachment'
+import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachmentHelpers'
 import type { Status } from '@/lib/types/domain/status'
 import {
   StatusType,
@@ -99,6 +100,19 @@ import {
   ReplyTargetPreview,
   prepareReplyDraft
 } from './replyDraft'
+
+// What a tile holds, for its "Remove … N" name.
+const attachmentKind = (mediaType: string): string => {
+  if (mediaType.startsWith('image/')) return 'photo'
+  if (
+    mediaType.startsWith('video/') ||
+    mediaType === BLUESKY_VIDEO_MEDIA_TYPE
+  ) {
+    return 'video'
+  }
+  if (mediaType.startsWith('audio/')) return 'audio'
+  return 'file'
+}
 
 interface Props {
   profile: ActorProfile
@@ -1026,7 +1040,7 @@ export const StatusReplyBox: FC<Props> = ({
                 className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8"
               >
                 {postExtension.attachments.map((item, index) => (
-                  // A button, so a photo can be removed from the keyboard too;
+                  // A button, so media can be removed from the keyboard too;
                   // the X says what pressing it does.
                   <button
                     type="button"
@@ -1038,7 +1052,7 @@ export const StatusReplyBox: FC<Props> = ({
                     data-attachment-tile
                     // Short and numbered; the description (alt text or file
                     // name, which can be long) is said after it.
-                    aria-label={`Remove photo ${index + 1}`}
+                    aria-label={`Remove ${attachmentKind(item.mediaType)} ${index + 1}`}
                     aria-describedby={
                       item.name ? `${tileDescriptionId}-${index}` : undefined
                     }

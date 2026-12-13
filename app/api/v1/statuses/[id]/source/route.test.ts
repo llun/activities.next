@@ -5,6 +5,7 @@ import type { Database } from '@/lib/database/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { convertMarkdownText } from '@/lib/utils/text/convertMarkdownText'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { GET as getStatusSource } from './route'
@@ -119,7 +120,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     })
   })
 
-  it('returns plain text rather than stored HTML for an HTML-stored post', async () => {
+  it('returns Markdown rather than stored HTML for an HTML-stored post', async () => {
     const statusId = `${ACTOR1_ID}/statuses/api-source-html-note`
     const status = await database.createNote({
       id: statusId,
@@ -146,36 +147,50 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     })
   })
 
-  it('returns a local poll as plain text, a remote mention keeping its server', async () => {
-    const statusId = `${ACTOR1_ID}/statuses/api-source-poll`
-    const status = await database.createPoll({
-      id: statusId,
-      url: statusId,
-      actorId: ACTOR1_ID,
-      // A single line of rendered Markdown, which the stored-HTML guess would
-      // not take on its own: a poll is always stored as HTML.
-      text: '<p>Tea or <strong>coffee</strong>, <span class="h-card"><a href="https://mastodon.social/@bob" class="u-url mention">@<span>bob</span></a></span>?</p>\nsecond line',
-      summary: null,
-      to: [ACTIVITY_STREAM_PUBLIC],
-      cc: [],
-      choices: ['Tea', 'Coffee'],
-      endAt: Date.now() + 86_400_000
-    })
-
-    const response = await getStatusSource(
-      new NextRequest(
-        `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+  it.each([
+    {
+      shape: 'as createPoll stores it (rendered HTML)',
+      text: convertMarkdownText('llun.test')(
+        'Tea or **coffee**, @alice or @bob@mastodon.social?\nsecond line'
       ),
-      { params: Promise.resolve({ id: urlToId(statusId) }) }
-    )
+      source: 'Tea or **coffee**, @alice or @bob@mastodon.social?\nsecond line'
+    },
+    {
+      shape: 'as an older edit stored it (Markdown as typed)',
+      text: 'Tea or **coffee**?\nsecond line\n\n- with a list',
+      source: 'Tea or **coffee**?\nsecond line\n\n- with a list'
+    }
+  ])(
+    'returns a local poll stored $shape as Markdown',
+    async ({ text, source }) => {
+      const statusId = `${ACTOR1_ID}/statuses/api-source-poll-${source.length}`
+      const status = await database.createPoll({
+        id: statusId,
+        url: statusId,
+        actorId: ACTOR1_ID,
+        text,
+        summary: null,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        choices: ['Tea', 'Coffee'],
+        endAt: Date.now() + 86_400_000
+      })
 
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      id: status.publicId,
-      text: 'Tea or coffee, @bob@mastodon.social?\n\nsecond line',
-      spoiler_text: ''
-    })
-  })
+      const response = await getStatusSource(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}/source`
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        id: status.publicId,
+        text: source,
+        spoiler_text: ''
+      })
+    }
+  )
 
   it('returns plain text rather than stored HTML for a Bluesky post', async () => {
     const did = `did:plc:${'s'.repeat(24)}`

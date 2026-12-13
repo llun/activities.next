@@ -730,7 +730,8 @@ export const PostBox: FC<Props> = ({
       contentWarning: extension.contentWarning,
       contentWarningVisible: extension.contentWarningVisible,
       attachments: extension.attachments,
-      maxLength: maxStatusCharacters
+      maxLength: maxStatusCharacters,
+      host
     })
 
   // `allowPost` is otherwise only recomputed by the handlers below, so a limit
@@ -1493,7 +1494,7 @@ export const PostBox: FC<Props> = ({
           setAllowPost(true)
           return
         }
-        const baselineText = getEditableStatusText(editStatus)
+        const baselineText = getEditableStatusText(editStatus, host)
         const baselineContentWarning = editStatus.summary ?? ''
         const currentContentWarning = postExtension.contentWarningVisible
           ? postExtension.contentWarning
@@ -2288,7 +2289,7 @@ export const PostBox: FC<Props> = ({
       return
     }
     if (editStatus) {
-      const editText = getEditableStatusText(editStatus)
+      const editText = getEditableStatusText(editStatus, host)
       const attachments = getEditableStatusAttachments(editStatus)
       originalMediaIdsRef.current = new Set(
         attachments.map((attachment) => attachment.id)

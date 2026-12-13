@@ -44,11 +44,16 @@ const getInitials = (account: MastodonAccount) => {
   return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase()
 }
 
-const getPageOffset = (page: number) => (page - 1) * DIALOG_PAGE_SIZE
-
 export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
+  // The dialog's pages after the first: each one's `max_id` cursor (from the
+  // route's `next` link; the route does not page by offset) and how many
+  // accounts the pages before it listed.
+  const [laterPages, setLaterPages] = useState<
+    { maxId: string; listedBefore: number }[]
+  >([])
+  const currentPage = laterPages.length + 1
+  const listedBefore = laterPages.at(-1)?.listedBefore ?? 0
   // The viewer's own like or unlike since the page loaded: the count and the
   // list follow it without a reload.
   const [likeChange, setLikeChange] = useState({ base: totalLikes, delta: 0 })
@@ -87,16 +92,20 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
   const recentLikes = recentFetched.slice(0, PREVIEW_LIMIT)
   const hasMoreToList = recentFetched.length > PREVIEW_LIMIT
 
-  const { accounts: dialogFetched, isLoading: isDialogLoading } =
-    useFavouritedBy({
-      statusId,
-      limit: DIALOG_PAGE_SIZE + 1,
-      offset: getPageOffset(currentPage),
-      enabled: isDialogOpen,
-      refreshKey
-    })
-  const dialogLikes = dialogFetched.slice(0, DIALOG_PAGE_SIZE)
-  const hasNextPage = dialogFetched.length > DIALOG_PAGE_SIZE
+  const {
+    accounts: dialogLikes,
+    isLoading: isDialogLoading,
+    isLoaded: isDialogLoaded,
+    isError: isDialogError,
+    nextMaxId: dialogNextMaxId
+  } = useFavouritedBy({
+    statusId,
+    limit: DIALOG_PAGE_SIZE,
+    maxId: laterPages.at(-1)?.maxId,
+    enabled: isDialogOpen,
+    refreshKey
+  })
+  const hasNextPage = !isDialogError && dialogNextMaxId !== null
 
   const likesCount = Math.max(totalLikes + delta, recentLikes.length)
   // Likes counted here but not listable, said only once the list has loaded:
@@ -106,6 +115,15 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
     isRecentLoaded && !isRecentLoading && !isRecentError && !hasMoreToList
       ? Math.max(0, likesCount - recentLikes.length)
       : 0
+  // In the dialog, known once its last page has loaded: fewer listed in all
+  // than counted.
+  const dialogListed = listedBefore + dialogLikes.length
+  const dialogHasUnlisted =
+    isDialogLoaded &&
+    !isDialogLoading &&
+    !isDialogError &&
+    dialogNextMaxId === null &&
+    dialogListed < likesCount
 
   if (likesCount === 0) return null
 
@@ -158,7 +176,7 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
                 variant="link"
                 className="h-auto p-0 text-sm"
                 onClick={() => {
-                  setCurrentPage(1)
+                  setLaterPages([])
                   setIsDialogOpen(true)
                 }}
               >
@@ -181,7 +199,7 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
         onOpenChange={(open) => {
           setIsDialogOpen(open)
           if (!open) {
-            setCurrentPage(1)
+            setLaterPages([])
           }
         }}
       >
@@ -189,8 +207,10 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
           <DialogHeader>
             <DialogTitle>People who liked this post</DialogTitle>
             <DialogDescription>
-              {likesCount} {likesCount === 1 ? 'like' : 'likes'}. Likes from
-              other servers are counted but not listed.
+              {likesCount} {likesCount === 1 ? 'like' : 'likes'}.
+              {dialogHasUnlisted
+                ? ' Likes from other servers are counted but not listed.'
+                : null}
             </DialogDescription>
           </DialogHeader>
 
@@ -247,22 +267,32 @@ export const StatusLikes: FC<Props> = ({ statusId, totalLikes }) => {
                 variant="outline"
                 size="sm"
                 disabled={currentPage <= 1 || isDialogLoading}
-                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                onClick={() => setLaterPages((pages) => pages.slice(0, -1))}
               >
                 Previous
               </Button>
               <p className="text-sm text-muted-foreground">
                 Page {currentPage}
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!hasNextPage || isDialogLoading}
-                onClick={() => setCurrentPage((page) => page + 1)}
-              >
-                Next
-              </Button>
+              {hasNextPage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isDialogLoading}
+                  onClick={() => {
+                    if (!dialogNextMaxId) return
+                    setLaterPages((pages) => [
+                      ...pages,
+                      { maxId: dialogNextMaxId, listedBefore: dialogListed }
+                    ])
+                  }}
+                >
+                  Next
+                </Button>
+              ) : (
+                <span aria-hidden="true" className="w-16" />
+              )}
             </div>
           ) : null}
         </DialogContent>

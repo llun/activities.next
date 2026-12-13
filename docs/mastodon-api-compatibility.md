@@ -2612,6 +2612,14 @@ counts, non-fitness attachments, sensitivity and interaction policy are shared;
 delivery also includes the community `audience` when applicable and forces
 `updated` on Updates.
 
+A local poll stores its text rendered to HTML (`convertMarkdownText`), on
+create and on edit alike, because its Bluesky copy reads it as HTML; a note
+stores the Markdown its author typed. `GET /api/v1/statuses/:id/source` (and
+the web composer's edit) returns editable Markdown for both: a note or poll
+stored as HTML (a poll, an imported or older post, an older poll edit kept
+as typed) is turned back into Markdown by `getEditableText`
+(`lib/utils/text/storedHtmlToMarkdown.ts`), never returned as markup.
+
 Creation and changes to `endAt` schedule an expiration Update one second after
 the deadline, deduplicated by status id and deadline. The job reads the current
 poll, so a job for an earlier deadline after an extension sends its current
