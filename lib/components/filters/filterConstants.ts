@@ -20,17 +20,17 @@ export const FILTER_CONTEXTS: FilterContextOption[] = [
   {
     id: 'home',
     label: 'Home and custom feeds',
-    hint: 'Hidden from Home and your custom feeds.'
+    hint: 'Applies to Home and your custom feeds.'
   },
   {
     id: 'notifications',
     label: 'Notifications',
-    hint: 'Hidden from your notifications.'
+    hint: 'Applies to your notifications.'
   },
   {
     id: 'public',
     label: 'Public timelines',
-    hint: 'Hidden from the local and federated timelines.'
+    hint: 'Applies to the local and federated timelines.'
   },
   {
     id: 'thread',

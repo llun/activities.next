@@ -88,11 +88,15 @@ export const Toast: FC<ToastProps> = ({
     dismissRef.current = onDismiss
   }, [onDismiss])
 
+  const cardRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // A new message can remove the control the pointer or focus was on, and
-    // the browser fires no leave or blur for a removed node.
-    setHovered(false)
-    setFocusWithin(false)
+    // the browser fires no leave or blur for a removed node, so read where
+    // they are now: still on a control that stayed ("Try again") keeps it
+    // paused.
+    const card = cardRef.current
+    setHovered(Boolean(card?.matches(':hover')))
+    setFocusWithin(Boolean(card?.contains(document.activeElement)))
   }, [resetKey])
 
   useEffect(() => {
@@ -103,6 +107,7 @@ export const Toast: FC<ToastProps> = ({
 
   const card = (
     <div
+      ref={cardRef}
       data-slot="toast"
       role={role}
       aria-live={role === 'status' ? 'polite' : undefined}

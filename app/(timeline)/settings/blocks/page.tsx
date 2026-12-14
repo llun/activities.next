@@ -45,7 +45,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Blocked accounts"
-        description="They can’t follow you or see your posts, and their posts stay out of your timelines."
+        description="They can’t follow you or see your posts here, and their posts stay out of your timelines. Anyone signed out can still see your public posts."
       />
 
       <BlocksList

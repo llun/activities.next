@@ -196,6 +196,28 @@ describe('SavedToDraftsNote', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('stays while focus is on Discard after a failed discard', async () => {
+    vi.mocked(deleteDraftAndOwnedMedia).mockRejectedValue(new Error('nope'))
+    const onDismiss = renderNote()
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    act(() => {
+      discard.focus()
+    })
+
+    await act(async () => {
+      fireEvent.click(discard)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Couldn’t discard. Try again.'
+    )
+    expect(discard).toHaveFocus()
+
+    act(() => {
+      vi.advanceTimersByTime(SAVED_NOTE_MS * 2)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
   it('the dismiss button closes without deleting', () => {
     const onDismiss = renderNote()
 
