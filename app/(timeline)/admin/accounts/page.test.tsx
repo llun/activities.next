@@ -38,6 +38,10 @@ const account = (overrides: Record<string, unknown>) => ({
   name: 'User',
   role: null,
   createdAt: 1_700_000_000_000,
+  approvedAt: 1_700_000_000_000,
+  disabledAt: null,
+  suspended: false,
+  firstProfile: null,
   ...overrides
 })
 
@@ -49,7 +53,7 @@ describe('/admin/accounts', () => {
     vi.clearAllMocks()
   })
 
-  it('lists accounts in a table of account, email, role and joined', async () => {
+  it('lists accounts in a table of account, email, role, status and joined', async () => {
     getAllAccounts.mockResolvedValue({
       accounts: [
         account({
@@ -70,7 +74,7 @@ describe('/admin/accounts', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent)
-    ).toEqual(['Account', 'Email', 'Role', 'Joined'])
+    ).toEqual(['Account', 'Email', 'Role', 'Status', 'Joined'])
     const [, admin, member] = within(table).getAllByRole('row')
     expect(within(admin).getByRole('link', { name: 'Boss' })).toHaveAttribute(
       'href',
@@ -84,6 +88,30 @@ describe('/admin/accounts', () => {
     const memberCells = within(member).getAllByRole('cell')
     expect(memberCells[1]).toHaveTextContent('user@llun.test')
     expect(memberCells[2]).toHaveTextContent('Member')
+    expect(memberCells[3]).toHaveTextContent('Active')
+  })
+
+  it('names each state an account is in', async () => {
+    getAllAccounts.mockResolvedValue({
+      accounts: [
+        account({
+          id: 'a1',
+          approvedAt: null,
+          disabledAt: 1,
+          suspended: true
+        })
+      ],
+      total: 1
+    })
+
+    await renderPage()
+
+    const [, row] = screen.getAllByRole('row')
+    const status = within(row).getAllByRole('cell')[3]
+    for (const label of ['Pending', 'Disabled', 'Suspended']) {
+      expect(within(status).getByText(label)).toBeInTheDocument()
+    }
+    expect(status).not.toHaveTextContent('Active')
   })
 
   it('marks an admin account and leaves a regular one unmarked', async () => {
@@ -103,17 +131,100 @@ describe('/admin/accounts', () => {
     expect(within(member).queryByText('Admin')).not.toBeInTheDocument()
   })
 
-  it('falls back to the email when an account has no name', async () => {
+  it('shows the first profile handle and a muted "No name", never the email twice', async () => {
     getAllAccounts.mockResolvedValue({
-      accounts: [account({ id: 'a3', name: '', email: 'anon@llun.test' })],
+      accounts: [
+        account({
+          id: 'a3',
+          name: '',
+          email: 'anon@llun.test',
+          firstProfile: { username: 'anon', domain: 'llun.test', name: null }
+        })
+      ],
       total: 1
     })
 
     await renderPage()
 
+    expect(screen.getByRole('link', { name: 'No name' })).toHaveAttribute(
+      'href',
+      '/admin/accounts/a3'
+    )
+    expect(screen.getByText('@anon@llun.test')).toBeInTheDocument()
+    // Once in the Email column and once in the phone line, which are never
+    // shown together.
+    expect(screen.getAllByText('anon@llun.test')).toHaveLength(2)
+  })
+
+  it('names an account by its profile when the account has no name', async () => {
+    getAllAccounts.mockResolvedValue({
+      accounts: [
+        account({
+          id: 'a4',
+          name: null,
+          firstProfile: { username: 'p', domain: 'llun.test', name: 'Pat' }
+        })
+      ],
+      total: 1
+    })
+
+    await renderPage()
+
+    expect(screen.getByRole('link', { name: 'Pat' })).toBeInTheDocument()
+  })
+
+  it('searches and filters on the server, keeping both while paging', async () => {
+    getAllAccounts.mockResolvedValue({
+      accounts: [account({ id: 'a21' })],
+      total: 45
+    })
+
+    await renderPage({ q: '  pat ', status: 'suspended', page: '2' })
+
+    expect(getAllAccounts).toHaveBeenCalledWith({
+      limit: 20,
+      offset: 20,
+      query: 'pat',
+      status: 'suspended'
+    })
+    const search = screen.getByRole('search', { name: 'Accounts' })
     expect(
-      screen.getByRole('link', { name: 'anon@llun.test' })
-    ).toHaveAttribute('href', '/admin/accounts/a3')
+      within(search).getByRole('searchbox', {
+        name: 'Search by email, name or handle'
+      })
+    ).toHaveValue('pat')
+    expect(
+      within(search).getByRole('combobox', { name: 'Status' })
+    ).toHaveValue('suspended')
+    expect(screen.getByText('45 accounts found.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Previous/ })).toHaveAttribute(
+      'href',
+      '/admin/accounts?q=pat&status=suspended'
+    )
+    expect(screen.getByRole('link', { name: /Next/ })).toHaveAttribute(
+      'href',
+      '/admin/accounts?q=pat&status=suspended&page=3'
+    )
+  })
+
+  it('ignores a status it does not know', async () => {
+    getAllAccounts.mockResolvedValue({ accounts: [], total: 0 })
+
+    await renderPage({ status: 'banned' })
+
+    expect(getAllAccounts).toHaveBeenCalledWith({ limit: 20, offset: 0 })
+  })
+
+  it('says when nothing matches and offers the whole list, with no pagination', async () => {
+    getAllAccounts.mockResolvedValue({ accounts: [], total: 0 })
+
+    await renderPage({ q: 'nobody' })
+
+    expect(screen.getByText('No matching accounts')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Show all accounts' })
+    ).toHaveAttribute('href', '/admin/accounts')
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
 
   it('says so when there are no accounts', async () => {
@@ -137,7 +248,7 @@ describe('/admin/accounts', () => {
     expect(screen.getByText('Page 2 of 3')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Previous/ })).toHaveAttribute(
       'href',
-      '/admin/accounts?page=1'
+      '/admin/accounts'
     )
     expect(screen.getByRole('link', { name: /Next/ })).toHaveAttribute(
       'href',

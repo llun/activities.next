@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import Page from './page'
@@ -26,7 +26,9 @@ vi.mock('@/lib/utils/getAdminFromSession', () => ({
   })
 }))
 
-const mockConfig = vi.hoisted(() => ({ push: undefined as unknown }))
+const mockConfig = vi.hoisted(
+  () => ({ push: undefined as unknown }) as Record<string, unknown>
+)
 
 vi.mock('@/lib/config', () => ({
   getConfig: () => mockConfig
@@ -66,34 +68,57 @@ describe('/admin/system', () => {
     expect(markup).not.toContain('secret-token')
   })
 
-  it('shows the version and push status as a two-cell strip', async () => {
+  it('shows the version and one list of services, each with a status and a hint', async () => {
     mockConfig.push = undefined
     render(await Page())
 
-    expect(screen.getByText('9.8.7')).toBeInTheDocument()
-    expect(screen.getByText('Version')).toBeInTheDocument()
-    expect(screen.getByText('Push notifications')).toBeInTheDocument()
-    expect(screen.getByText('Disabled')).toBeInTheDocument()
+    expect(screen.getByText('9.8.7')).toHaveClass('font-mono')
+    const list = screen.getByRole('list', { name: 'Services' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.map((row) => row.querySelector('p')?.textContent)).toEqual([
+      'Push notifications',
+      'Email',
+      'Media storage',
+      'Job queue',
+      'Semantic search'
+    ])
+    expect(rows[0]).toHaveTextContent('Off')
+    expect(rows[0]).toHaveTextContent(
+      'Not configured, so nobody gets browser notifications.'
+    )
+    // No stat tile or alert repeats what the list says.
+    expect(
+      document.querySelector('[data-slot="alert"]')
+    ).not.toBeInTheDocument()
   })
 
-  it('explains an unconfigured push service in an info alert', async () => {
-    mockConfig.push = undefined
+  it('names the kind of each configured service, never its settings', async () => {
+    Object.assign(mockConfig, {
+      push: { vapidPublicKey: 'key' },
+      email: { type: 'ses', serviceFromAddress: 'secret@mail.test' },
+      mediaStorage: { type: 's3', bucket: 'secret-bucket' },
+      queue: { type: 'database' },
+      searchEmbeddings: { provider: 'gemini', apiKey: 'secret-key' }
+    })
+    const markup = renderToStaticMarkup(await Page())
     render(await Page())
 
-    const alert = screen
-      .getByText('Browser push notifications are not configured.')
-      .closest('[data-slot="alert"]')
-    expect(alert).toHaveAttribute('data-tone', 'info')
-    // It is part of the page at load, not news: nothing to announce.
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  })
-
-  it('reports push as enabled, with no alert, when it is configured', async () => {
-    mockConfig.push = { vapidPublicKey: 'key' }
-    render(await Page())
-
-    expect(screen.getByText('Enabled')).toBeInTheDocument()
-    expect(screen.queryByText('Disabled')).not.toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    const rows = within(
+      screen.getByRole('list', { name: 'Services' })
+    ).getAllByRole('listitem')
+    for (const row of rows) expect(row).toHaveTextContent(/On$/)
+    expect(rows[1]).toHaveTextContent('Sent with Amazon SES.')
+    expect(rows[2]).toHaveTextContent('S3 storage.')
+    expect(rows[3]).toHaveTextContent(
+      'Background jobs run through the database.'
+    )
+    expect(markup).not.toContain('secret')
+    Object.assign(mockConfig, {
+      push: undefined,
+      email: undefined,
+      mediaStorage: undefined,
+      queue: undefined,
+      searchEmbeddings: undefined
+    })
   })
 })

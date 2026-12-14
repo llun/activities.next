@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import Page from './page'
 
@@ -173,12 +173,37 @@ describe('/admin/federation', () => {
 
     const list = screen.getByRole('list', { name: 'Domain blocks' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-    expect(within(list).getByText('silence - noisy')).toBeInTheDocument()
-    expect(
+    expect(within(list).getByText('Silence · noisy')).toBeInTheDocument()
+    expect(within(list).getByText('Suspend')).toBeInTheDocument()
+
+    // Delete asks first.
+    fireEvent.click(
       within(list).getByRole('button', {
         name: 'Delete block for spam.example'
       })
-    ).toHaveAttribute('type', 'submit')
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
+    ).toBeInTheDocument()
+  })
+
+  it('shows no pagination for a single page or an empty list', async () => {
+    getDomainBlocks.mockResolvedValue([block('b1', 'spam.example')])
+    getDomainFederationRuleStats.mockResolvedValue({
+      blocks: 1,
+      allows: 0,
+      sourceBlocks: 0,
+      sourceCounts: {}
+    })
+    await renderPage()
+
+    expect(
+      screen.queryByRole('navigation', { name: 'Domain blocks pagination' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Domain allows pagination' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('No domains allowed')).toBeInTheDocument()
   })
 
   it('links to the next page of blocks and keeps the allow offset', async () => {

@@ -27,8 +27,20 @@ vi.mock('@/app/(timeline)/admin/actions', () => ({
 // The chart draws the sum of the points it is given, so a test can tell which
 // metric's series reached it without reading SVG.
 vi.mock('./MiniChart', () => ({
-  MiniChart: ({ data }: { data: number[] }) => (
-    <div data-testid="mini-chart">
+  MiniChart: ({
+    data,
+    label,
+    pointTitles
+  }: {
+    data: number[]
+    label?: string
+    pointTitles?: string[]
+  }) => (
+    <div
+      data-testid="mini-chart"
+      data-label={label}
+      data-titles={pointTitles?.length}
+    >
       {data.reduce((sum, value) => sum + value, 0)}
     </div>
   )
@@ -124,6 +136,23 @@ describe('StatsOverview', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('40 new in the last 7d')).toBeInTheDocument()
     expect(chartSum()).toBe('40')
+  })
+
+  it('names the chart with a summary and captions it with its dates and peak', () => {
+    renderOverview()
+
+    const chart = screen.getByTestId('mini-chart')
+    expect(chart.getAttribute('data-label')).toMatch(
+      /^Posts added in the last 7d: 40 in total, peaking at 40 on .+\.$/
+    )
+    // A title for every hour of the week.
+    expect(Number(chart.getAttribute('data-titles'))).toBeGreaterThan(160)
+    const caption = chart.closest('figure')!.querySelector('figcaption')!
+    expect(caption).toHaveClass('font-mono')
+    expect(caption.children).toHaveLength(3)
+    expect(caption.children[1]).toHaveTextContent('Peak 40')
+    expect(caption.children[0].textContent).not.toBe('')
+    expect(caption.children[2].textContent).not.toBe('')
   })
 
   it('draws the chart for whichever count cell is picked', () => {

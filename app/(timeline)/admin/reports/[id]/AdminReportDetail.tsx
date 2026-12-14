@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
+  REPORT_CATEGORY_LABELS,
+  reportHandle
+} from '@/app/(timeline)/admin/reports/reportLabels'
+import {
   type ReportCategory,
   assignAdminReportToSelf,
   getAdminReport,
@@ -14,6 +18,7 @@ import {
   updateAdminReport
 } from '@/lib/client'
 import { DetailList } from '@/lib/components/admin/DetailList'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -24,13 +29,69 @@ import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Select } from '@/lib/components/ui/select'
 import type { AdminReport } from '@/lib/types/mastodon/admin/report'
+import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 const CATEGORIES: ReportCategory[] = ['spam', 'legal', 'violation', 'other']
 
-const acct = (account: AdminReport['account']) =>
-  account.domain ? `${account.username}@${account.domain}` : account.username
+type ReportAccount = AdminReport['account']
 
-export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
+// A profile named by its @handle, linking to its profile page.
+const ProfileLink = ({ account }: { account: ReportAccount }) => (
+  <Link
+    href={`/${reportHandle(account)}`}
+    prefetch={false}
+    className="text-primary-text break-all hover:underline"
+  >
+    {reportHandle(account)}
+  </Link>
+)
+
+type ReportStatus = AdminReport['statuses'][number]
+
+// A reported post as a short preview: its words (or its content warning), how
+// many attachments it has, when it was posted, and a link to it.
+const ReportedPost = ({ status }: { status: ReportStatus }) => {
+  const text = htmlToPlainText(status.content ?? '').trim()
+  const attachments = status.media_attachments.length
+  const href = status.url ?? status.uri
+  return (
+    <div className="min-w-0 space-y-1">
+      {status.spoiler_text ? (
+        <p className="text-sm font-medium">CW: {status.spoiler_text}</p>
+      ) : null}
+      <p className="line-clamp-3 text-sm whitespace-pre-line">
+        {text || <span className="text-muted-foreground">No text</span>}
+      </p>
+      <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+        <FormattedTime value={status.created_at} format="dateTime" />
+        {attachments > 0 ? (
+          <span>
+            {attachments} attachment{attachments === 1 ? '' : 's'}
+          </span>
+        ) : null}
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary-text inline-flex min-h-6 items-center hover:underline"
+        >
+          Open post
+        </a>
+      </p>
+    </div>
+  )
+}
+
+interface Props {
+  reportId: string
+  /**
+   * The account page of the reported profile, when this server hosts it
+   * (`/admin/accounts/<id>`); absent for a remote profile.
+   */
+  targetAccountHref?: string
+}
+
+export const AdminReportDetail = ({ reportId, targetAccountHref }: Props) => {
   const router = useRouter()
   const [report, setReport] = useState<AdminReport | null>(null)
   const [loading, setLoading] = useState(true)
@@ -85,11 +146,17 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
       <Section title="Details">
         <DetailList
           items={[
-            { label: 'Reporter', value: acct(report.account) },
-            { label: 'Target', value: acct(report.target_account) },
+            {
+              label: 'Reporter',
+              value: <ProfileLink account={report.account} />
+            },
+            {
+              label: 'Reported profile',
+              value: <ProfileLink account={report.target_account} />
+            },
             {
               label: 'Category',
-              value: <span className="capitalize">{report.category}</span>
+              value: REPORT_CATEGORY_LABELS[report.category]
             },
             {
               label: 'Status',
@@ -101,9 +168,11 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
             },
             {
               label: 'Assigned to',
-              value: report.assigned_account
-                ? acct(report.assigned_account)
-                : 'Unassigned'
+              value: report.assigned_account ? (
+                <ProfileLink account={report.assigned_account} />
+              ) : (
+                'Unassigned'
+              )
             },
             ...(report.comment
               ? [
@@ -137,13 +206,8 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
         <Section title="Reported posts" meta={report.statuses.length}>
           <FramedList aria-label="Reported posts">
             {report.statuses.map((status) => (
-              <FramedListItem key={status.id} className="truncate text-sm">
-                <Link
-                  href={status.url ?? '#'}
-                  className="text-primary-text hover:underline"
-                >
-                  {status.url ?? status.id}
-                </Link>
+              <FramedListItem key={status.id}>
+                <ReportedPost status={status} />
               </FramedListItem>
             ))}
           </FramedList>
@@ -152,6 +216,17 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
 
       <Section title="Moderation">
         <Frame form>
+          {targetAccountHref ? (
+            <FormRow
+              label="Reported account"
+              hint={`Suspend, silence or disable ${reportHandle(report.target_account)} on their account page.`}
+            >
+              <Button asChild variant="outline">
+                <Link href={targetAccountHref}>Open account</Link>
+              </Button>
+            </FormRow>
+          ) : null}
+
           <FormRow label="Category" htmlFor="report-category">
             <Select
               id="report-category"
@@ -168,7 +243,7 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
             >
               {CATEGORIES.map((category) => (
                 <option key={category} value={category}>
-                  {category}
+                  {REPORT_CATEGORY_LABELS[category]}
                 </option>
               ))}
             </Select>
@@ -178,7 +253,7 @@ export const AdminReportDetail = ({ reportId }: { reportId: string }) => {
             label="Assignment"
             hint={
               report.assigned_account
-                ? `Assigned to ${acct(report.assigned_account)}.`
+                ? `Assigned to ${reportHandle(report.assigned_account)}.`
                 : 'Nobody is handling this report yet.'
             }
           >

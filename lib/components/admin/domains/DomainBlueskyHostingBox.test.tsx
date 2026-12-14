@@ -72,7 +72,7 @@ describe('DomainBlueskyHostingBox', () => {
     expect(
       screen.getByText('Not set — using the server configuration.')
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save hosting' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('shows the two lists for Listed and saves them', async () => {
@@ -91,7 +91,7 @@ describe('DomainBlueskyHostingBox', () => {
     fireEvent.change(emails, { target: { value: 'alice@run.example' } })
     fireEvent.change(actors, { target: { value: 'bob@run.example' } })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
@@ -110,7 +110,7 @@ describe('DomainBlueskyHostingBox', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Use the server configuration' })
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
@@ -148,7 +148,7 @@ describe('DomainBlueskyHostingBox', () => {
       expect(signInSwitch()).toHaveAttribute('aria-checked', 'false')
 
       fireEvent.click(signInSwitch())
-      fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
       await waitFor(() =>
         expect(mockSave).toHaveBeenCalledWith('run.example', {
@@ -165,7 +165,7 @@ describe('DomainBlueskyHostingBox', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Use the server configuration' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Save hosting' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
       await waitFor(() =>
         expect(mockSave).toHaveBeenCalledWith('run.example', {

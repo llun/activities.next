@@ -1,7 +1,8 @@
-import { Download, Layers, ShieldBan, ShieldCheck, Trash2 } from 'lucide-react'
+import { Download, Layers, ShieldBan, ShieldCheck } from 'lucide-react'
 import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
+import { DeleteRuleForm } from '@/app/(timeline)/admin/federation/DeleteRuleForm'
 import {
   createDomainAllowAction,
   createDomainBlockAction,
@@ -63,6 +64,13 @@ const ERROR_STATUSES = new Set([
 ])
 
 const ADMIN_FEDERATION_PAGE_SIZE = 100
+
+// The severity a block carries, in the words of the form's select.
+const SEVERITY_LABELS: Record<string, string> = {
+  suspend: 'Suspend',
+  silence: 'Silence',
+  noop: 'Noop'
+}
 
 const getStatusMessage = (status?: string): string | null => {
   if (!status) return null
@@ -314,50 +322,47 @@ const Page = async ({ searchParams }: Props) => {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{block.domain}</p>
                     <p className="text-muted-foreground text-sm">
-                      {block.severity}
-                      {block.publicComment ? ` - ${block.publicComment}` : ''}
+                      {SEVERITY_LABELS[block.severity] ?? block.severity}
+                      {block.publicComment ? ` · ${block.publicComment}` : ''}
                     </p>
                   </div>
-                  <form action={deleteDomainBlockAction}>
-                    <input type="hidden" name="id" value={block.id} />
-                    <Button
-                      type="submit"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete block for ${block.domain}`}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </form>
+                  <DeleteRuleForm
+                    action={deleteDomainBlockAction}
+                    id={block.id}
+                    domain={block.domain}
+                    kind="block"
+                  />
                 </FramedListItem>
               ))}
             </FramedList>
           )}
-          <Pagination
-            navLabel="Domain blocks pagination"
-            label={getPaginationLabel(
-              'blocked domains',
-              blockOffset,
-              blocks.length,
-              stats.blocks
-            )}
-            previousHref={
-              hasPreviousBlocks
-                ? getPaginationHref({
-                    blockOffset: getPreviousOffset(blockOffset),
-                    allowOffset
-                  })
-                : undefined
-            }
-            nextHref={
-              hasNextBlocks
-                ? getPaginationHref({
-                    blockOffset: getNextOffset(blockOffset, blocks.length),
-                    allowOffset
-                  })
-                : undefined
-            }
-          />
+          {stats.blocks > ADMIN_FEDERATION_PAGE_SIZE && blocks.length > 0 ? (
+            <Pagination
+              navLabel="Domain blocks pagination"
+              label={getPaginationLabel(
+                'blocked domains',
+                blockOffset,
+                blocks.length,
+                stats.blocks
+              )}
+              previousHref={
+                hasPreviousBlocks
+                  ? getPaginationHref({
+                      blockOffset: getPreviousOffset(blockOffset),
+                      allowOffset
+                    })
+                  : undefined
+              }
+              nextHref={
+                hasNextBlocks
+                  ? getPaginationHref({
+                      blockOffset: getNextOffset(blockOffset, blocks.length),
+                      allowOffset
+                    })
+                  : undefined
+              }
+            />
+          ) : null}
         </div>
       </Section>
 
@@ -375,46 +380,43 @@ const Page = async ({ searchParams }: Props) => {
                   className="flex items-center justify-between gap-3"
                 >
                   <p className="min-w-0 truncate font-medium">{allow.domain}</p>
-                  <form action={deleteDomainAllowAction}>
-                    <input type="hidden" name="id" value={allow.id} />
-                    <Button
-                      type="submit"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete allow for ${allow.domain}`}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </form>
+                  <DeleteRuleForm
+                    action={deleteDomainAllowAction}
+                    id={allow.id}
+                    domain={allow.domain}
+                    kind="allow"
+                  />
                 </FramedListItem>
               ))}
             </FramedList>
           )}
-          <Pagination
-            navLabel="Domain allows pagination"
-            label={getPaginationLabel(
-              'allowed domains',
-              allowOffset,
-              allows.length,
-              stats.allows
-            )}
-            previousHref={
-              hasPreviousAllows
-                ? getPaginationHref({
-                    blockOffset,
-                    allowOffset: getPreviousOffset(allowOffset)
-                  })
-                : undefined
-            }
-            nextHref={
-              hasNextAllows
-                ? getPaginationHref({
-                    blockOffset,
-                    allowOffset: getNextOffset(allowOffset, allows.length)
-                  })
-                : undefined
-            }
-          />
+          {stats.allows > ADMIN_FEDERATION_PAGE_SIZE && allows.length > 0 ? (
+            <Pagination
+              navLabel="Domain allows pagination"
+              label={getPaginationLabel(
+                'allowed domains',
+                allowOffset,
+                allows.length,
+                stats.allows
+              )}
+              previousHref={
+                hasPreviousAllows
+                  ? getPaginationHref({
+                      blockOffset,
+                      allowOffset: getPreviousOffset(allowOffset)
+                    })
+                  : undefined
+              }
+              nextHref={
+                hasNextAllows
+                  ? getPaginationHref({
+                      blockOffset,
+                      allowOffset: getNextOffset(allowOffset, allows.length)
+                    })
+                  : undefined
+              }
+            />
+          ) : null}
         </div>
       </Section>
     </div>

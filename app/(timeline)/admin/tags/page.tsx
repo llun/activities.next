@@ -16,6 +16,7 @@ export const metadata: Metadata = {
 }
 
 const ITEMS_PER_PAGE = 20
+const MAX_QUERY_LENGTH = 100
 
 interface Props {
   searchParams: Promise<Record<string, string | undefined>>
@@ -36,11 +37,13 @@ const Page = async ({ searchParams }: Props) => {
       ? params.sort
       : 'alphabetical'
   const offset = Math.min((page - 1) * ITEMS_PER_PAGE, Number.MAX_SAFE_INTEGER)
+  const query = (params.q ?? '').trim().slice(0, MAX_QUERY_LENGTH)
 
   const { hashtags, total } = await database.getAllHashtags({
     limit: ITEMS_PER_PAGE,
     offset,
-    sort
+    sort,
+    ...(query ? { query } : null)
   })
 
   const totalPages = Math.ceil(total / ITEMS_PER_PAGE)
@@ -49,11 +52,12 @@ const Page = async ({ searchParams }: Props) => {
     <div className="space-y-6">
       <PageHeader
         title="Hashtags"
-        description={`${total} hashtag${total !== 1 ? 's' : ''} in the system.`}
+        description={`${total} hashtag${total !== 1 ? 's' : ''} ${query ? 'found' : 'in public posts'}.`}
       />
       <AdminHashtagsContent
         hashtags={hashtags}
         sort={sort}
+        query={query}
         page={page}
         totalPages={totalPages}
       />

@@ -56,4 +56,42 @@ describe('MiniChart', () => {
     const { container } = render(<MiniChart data={[4]} />)
     expect(container.querySelector('path')).toBeNull()
   })
+
+  it('is an image named by its summary, or hidden without one', () => {
+    const { container, rerender } = render(
+      <MiniChart data={[1, 2]} label="Posts: 3 in the last 7d" />
+    )
+    const svg = container.querySelector('svg')!
+    expect(svg.getAttribute('role')).toBe('img')
+    expect(svg.getAttribute('aria-label')).toBe('Posts: 3 in the last 7d')
+
+    rerender(<MiniChart data={[1, 2]} />)
+    expect(container.querySelector('svg')!.getAttribute('aria-hidden')).toBe(
+      'true'
+    )
+  })
+
+  it('titles each point, each over its own slice of the chart', () => {
+    const { container } = render(
+      <MiniChart data={[1, 3, 2]} pointTitles={['a: 1', 'b: 3', 'c: 2']} />
+    )
+
+    const slices = [...container.querySelectorAll('rect')]
+    expect(slices.map((rect) => rect.textContent)).toEqual([
+      'a: 1',
+      'b: 3',
+      'c: 2'
+    ])
+    // 200 wide, 3 points: half a slice at each end, a whole one between.
+    expect(slices.map((rect) => rect.getAttribute('x'))).toEqual([
+      '0',
+      '50',
+      '150'
+    ])
+    expect(slices.map((rect) => rect.getAttribute('width'))).toEqual([
+      '50',
+      '100',
+      '50'
+    ])
+  })
 })

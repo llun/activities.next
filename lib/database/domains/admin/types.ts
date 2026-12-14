@@ -8,13 +8,44 @@ import '@/lib/client/zodConfig'
 import type { Account } from '@/lib/types/domain/account'
 import type { Actor } from '@/lib/types/domain/actor'
 
+// The standing Admin › Accounts filters by. Pending is a sign-up not yet
+// approved; disabled is an account whose login an admin turned off; suspended
+// is an account with a suspended profile; active is none of these.
+export const ADMIN_ACCOUNT_STATUSES = [
+  'active',
+  'pending',
+  'disabled',
+  'suspended'
+] as const
+export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number]
+
 export type GetAllAccountsParams = {
   limit: number
   offset: number
+  /**
+   * Matches, case-insensitively and anywhere in the text, the account's email
+   * and name and its local profiles' usernames and display names. Blank
+   * matches everything.
+   */
+  query?: string
+  status?: AdminAccountStatus
+}
+
+// The handle an account is listed under: its oldest local profile.
+export type AdminAccountProfile = {
+  username: string
+  domain: string
+  name: string | null
+}
+
+export type AdminAccountListItem = Account & {
+  firstProfile: AdminAccountProfile | null
+  suspended: boolean
 }
 
 export type GetAllAccountsResult = {
-  accounts: Account[]
+  accounts: AdminAccountListItem[]
+  /** The number of accounts the filters match, every page together. */
   total: number
 }
 
@@ -82,6 +113,8 @@ export interface GetAllHashtagsParams {
   limit: number
   offset: number
   sort: HashtagSortOrder
+  /** Matches the hashtag's name anywhere, case-insensitively; `#` optional. */
+  query?: string
 }
 
 export interface GetAllHashtagsResult {

@@ -58,8 +58,7 @@ const renderBox = (own = OWN) =>
     />
   )
 
-const save = () =>
-  fireEvent.click(screen.getByRole('button', { name: 'Save rules' }))
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
 describe('DomainRulesBox', () => {
   beforeEach(() => {
@@ -92,7 +91,7 @@ describe('DomainRulesBox', () => {
       'href',
       '/admin/rules'
     )
-    expect(screen.getByRole('button', { name: 'Save rules' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(
       screen.getByText(
         (_, el) =>
@@ -114,7 +113,7 @@ describe('DomainRulesBox', () => {
     expect(screen.getByRole('textbox', { name: 'Rule 5 text' })).toHaveValue(
       'No bots'
     )
-    // Nothing is written until Save rules.
+    // Nothing is written until Save.
     expect(mockCreate).not.toHaveBeenCalled()
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
 
@@ -298,7 +297,7 @@ describe('DomainRulesBox', () => {
       target: { value: '  ' }
     })
     expect(screen.getByText(/Every rule needs text/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save rules' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('shows an error and keeps the unwritten rule on top of the server state when a write fails', async () => {
@@ -318,7 +317,7 @@ describe('DomainRulesBox', () => {
     expect(mockGet).toHaveBeenCalledWith('run.example')
     // The typed rule survives, and it is still unsaved.
     expect(screen.getByDisplayValue('No bots')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save rules' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('does not create or delete twice on a retry after a failed save and a failed resync', async () => {
@@ -353,7 +352,7 @@ describe('DomainRulesBox', () => {
     expect(mockCreate).toHaveBeenCalledTimes(2)
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Save rules' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
     )
     save()
     expect(await screen.findByText('Saved')).toBeInTheDocument()
@@ -401,7 +400,7 @@ describe('DomainRulesBox', () => {
       expect(screen.getByText('Be kind to everyone')).toBeInTheDocument()
       expect(screen.queryByText('All domains')).toBeNull()
       expect(screen.queryByRole('textbox')).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
       expect(
         screen.getByText(
           'The primary domain has no rules of its own. These are the server rules.'

@@ -12,6 +12,7 @@ import {
 import { FC, useCallback, useMemo, useState, useTransition } from 'react'
 
 import { getAllStatsBuckets } from '@/app/(timeline)/admin/actions'
+import { useDisplayTimeZone } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -25,6 +26,7 @@ import {
   type ServiceStats,
   type ServiceStatsBucket
 } from '@/lib/database/domains/admin/types'
+import { formatDateTime } from '@/lib/utils/formatDate'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 import { MiniChart } from './MiniChart'
@@ -218,6 +220,21 @@ export const StatsOverview: FC<Props> = ({ stats, initialBuckets }) => {
   )
   const rangeLabel = RANGES.find((r) => r.value === range)!.label
 
+  // The chart's caption and per-point titles: when each point is, and the
+  // busiest one.
+  const timeZone = useDisplayTimeZone()
+  const pointTime = (bucket: ServiceStatsBucket) =>
+    formatDateTime(bucket.bucketHour, { timeZone })
+  const peak = selectedBuckets.reduce<ServiceStatsBucket | null>(
+    (best, bucket) => (!best || bucket.value > best.value ? bucket : best),
+    null
+  )
+  const firstBucket = selectedBuckets[0]
+  const lastBucket = selectedBuckets[selectedBuckets.length - 1]
+  const chartLabel = peak
+    ? `${selectedCard.label} added in the last ${rangeLabel}: ${rangeSumFormatted} in total, peaking at ${formatValue(peak.value, selectedCounter)} on ${pointTime(peak)}.`
+    : undefined
+
   const renderCell = (card: StatCard) => (
     <StatCell
       key={card.counterType}
@@ -304,10 +321,30 @@ export const StatsOverview: FC<Props> = ({ stats, initialBuckets }) => {
           }
         >
           <Frame className="p-4">
-            {hasActivity ? (
-              <div className="text-primary h-[200px] w-full">
-                <MiniChart data={selectedChartData} height={200} />
-              </div>
+            {hasActivity && peak && firstBucket && lastBucket ? (
+              <figure className="space-y-2">
+                <div className="text-primary h-[200px] w-full">
+                  <MiniChart
+                    data={selectedChartData}
+                    height={200}
+                    label={chartLabel}
+                    pointTitles={selectedBuckets.map(
+                      (bucket) =>
+                        `${pointTime(bucket)}: ${formatValue(bucket.value, selectedCounter)}`
+                    )}
+                  />
+                </div>
+                {/* Hidden from assistive tech: the chart's own name says
+                    the same. */}
+                <figcaption
+                  aria-hidden="true"
+                  className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-mono text-xs tabular-nums"
+                >
+                  <span>{pointTime(firstBucket)}</span>
+                  <span>Peak {formatValue(peak.value, selectedCounter)}</span>
+                  <span>{pointTime(lastBucket)}</span>
+                </figcaption>
+              </figure>
             ) : (
               <div className="flex h-[200px] items-center justify-center">
                 <span className="text-muted-foreground text-sm">

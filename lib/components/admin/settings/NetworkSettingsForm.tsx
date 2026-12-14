@@ -27,9 +27,12 @@ const NETWORK_KEYS = [
   'network.maxResponseSizeBytes'
 ]
 
-const LINK_PREVIEW_KEYS = ['network.linkPreviews']
-const SPECIES_LOOKUP_KEYS = ['network.speciesLookups']
-const PLACE_LOOKUP_KEYS = ['network.placeLookups']
+// The three lookup switches are one form with one Save.
+const LOOKUP_KEYS = [
+  'network.linkPreviews',
+  'network.speciesLookups',
+  'network.placeLookups'
+]
 
 export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
   settings,
@@ -50,9 +53,7 @@ export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
 
   const lock = (key: string) => locks[key] ?? { locked: false }
   const status = statusFor('network')
-  const linkPreviewStatus = statusFor('linkPreviews')
-  const speciesLookupStatus = statusFor('speciesLookups')
-  const placeLookupStatus = statusFor('placeLookups')
+  const lookupStatus = statusFor('lookups')
   const responseBytes = values['network.maxResponseSizeBytes'] as number
 
   return (
@@ -63,24 +64,24 @@ export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
       />
 
       <Section
-        title="Link previews"
-        description="Fetch a preview card for the first link in a post, so timelines show its title, description and thumbnail."
+        title="Lookups"
+        description="What this server may ask other services for. The services it asks can be changed in the environment."
       >
         <Frame
           form
           footer={
             <SaveBar
-              dirty={isDirty(LINK_PREVIEW_KEYS)}
-              saving={linkPreviewStatus.saving}
-              saved={linkPreviewStatus.saved}
-              error={linkPreviewStatus.error}
-              onSave={() => saveSection('linkPreviews', LINK_PREVIEW_KEYS)}
+              dirty={isDirty(LOOKUP_KEYS)}
+              saving={lookupStatus.saving}
+              saved={lookupStatus.saved}
+              error={lookupStatus.error}
+              onSave={() => saveSection('lookups', LOOKUP_KEYS)}
             />
           }
         >
           <ControlRow
             label="Fetch link previews"
-            description="Off stops this server requesting pages that people link to. Cards already stored keep showing."
+            description="A preview card for the first link in a post: its title, description and thumbnail. Off stops this server requesting pages that people link to; cards already stored keep showing."
             htmlFor="network-link-previews"
             locked={lock('network.linkPreviews').locked}
             envVar={lock('network.linkPreviews').envVar}
@@ -94,28 +95,9 @@ export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
               }
             />
           </ControlRow>
-        </Frame>
-      </Section>
-
-      <Section
-        title="Species lookups"
-        description="Check the subject of a gallery photo against the GBIF taxonomy. On by default; the server it asks can be changed in the environment."
-      >
-        <Frame
-          form
-          footer={
-            <SaveBar
-              dirty={isDirty(SPECIES_LOOKUP_KEYS)}
-              saving={speciesLookupStatus.saving}
-              saved={speciesLookupStatus.saved}
-              error={speciesLookupStatus.error}
-              onSave={() => saveSection('speciesLookups', SPECIES_LOOKUP_KEYS)}
-            />
-          }
-        >
           <ControlRow
             label="Look up species"
-            description="Checks subject names against the GBIF taxonomy and the IUCN Red List status it carries. Off stops new requests to GBIF. While people hide threatened species places, photos whose species cannot be checked keep their place hidden from others."
+            description="Checks a gallery photo's subject against the GBIF taxonomy and the IUCN Red List status it carries. Off stops new requests to GBIF. While people hide threatened species places, photos whose species cannot be checked keep their place hidden from others."
             htmlFor="network-species-lookups"
             locked={lock('network.speciesLookups').locked}
             envVar={lock('network.speciesLookups').envVar}
@@ -129,28 +111,9 @@ export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
               }
             />
           </ControlRow>
-        </Frame>
-      </Section>
-
-      <Section
-        title="Place names"
-        description="Name the place a gallery photo was taken from its coordinates. On by default; the server it asks can be changed in the environment."
-      >
-        <Frame
-          form
-          footer={
-            <SaveBar
-              dirty={isDirty(PLACE_LOOKUP_KEYS)}
-              saving={placeLookupStatus.saving}
-              saved={placeLookupStatus.saved}
-              error={placeLookupStatus.error}
-              onSave={() => saveSection('placeLookups', PLACE_LOOKUP_KEYS)}
-            />
-          }
-        >
           <ControlRow
             label="Look up place names"
-            description="Asks OpenStreetMap Nominatim for a name. Only the centre of a roughly 5 km grid cell is sent, never the photo's exact point. Off stops new requests; names already stored stay."
+            description="Names the place a gallery photo was taken by asking OpenStreetMap Nominatim. Only the centre of a roughly 5 km grid cell is sent, never the photo's exact point. Off stops new requests; names already stored stay."
             htmlFor="network-place-lookups"
             locked={lock('network.placeLookups').locked}
             envVar={lock('network.placeLookups').envVar}

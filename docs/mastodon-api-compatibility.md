@@ -206,7 +206,7 @@ product or security decision, not a gap to be closed.
   still sees them empty. A boost
   (`reblog`) carries `card: null` at the top level; the card is on the wrapped
   status. Fetching can be turned off entirely by an admin under
-  Admin → Network → Link previews, in which case `card` stays null for new
+  Admin → Network → Lookups (Fetch link previews), in which case `card` stays null for new
   statuses.
 
 - **`GET /api/oembed` emits a static blockquote embed.** Activity.next has no

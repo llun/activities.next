@@ -1,7 +1,7 @@
 'use client'
 
 import { Ban, Check, EyeOff, Trash2, Upload } from 'lucide-react'
-import { ChangeEvent, FC, FormEvent, useRef, useState } from 'react'
+import { ChangeEvent, FC, FormEvent, useEffect, useRef, useState } from 'react'
 
 import {
   adminCreateCustomEmoji,
@@ -43,6 +43,17 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // A 32px look at the chosen image beside the button, freed when it changes.
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== 'function') {
+      setPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     setFile(event.target.files?.[0] ?? null)
@@ -159,26 +170,35 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
           >
             <FormRow
               label="Image"
-              htmlFor="emoji-image"
               hint={file ? file.name : 'PNG, JPEG, WebP, GIF or AVIF'}
-              inline
             >
-              <button
-                id="emoji-image"
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Choose emoji image"
-                className="border-input text-muted-foreground hover:border-primary hover:text-primary focus-visible:ring-ring flex size-16 items-center justify-center overflow-hidden rounded-lg border-2 border-dashed transition-colors focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <Upload className="size-5" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPTED_IMAGE_TYPES.join(',')}
-                className="hidden"
-                onChange={onFileChange}
-              />
+              {({ describedBy }) => (
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-describedby={describedBy}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload aria-hidden="true" />
+                    Choose image
+                  </Button>
+                  {previewUrl ? (
+                    <img
+                      src={previewUrl}
+                      alt="Chosen image"
+                      className="size-8 shrink-0 rounded-md object-contain"
+                    />
+                  ) : null}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={ACCEPTED_IMAGE_TYPES.join(',')}
+                    className="hidden"
+                    onChange={onFileChange}
+                  />
+                </div>
+              )}
             </FormRow>
             <FormRow
               label="Shortcode"

@@ -93,6 +93,28 @@ describe('CustomEmojiManager', () => {
     expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument()
   })
 
+  it('chooses the image with an outline button and previews it beside', () => {
+    // jsdom has no object URLs: stand them in for this test only.
+    const { createObjectURL, revokeObjectURL } = URL
+    URL.createObjectURL = vi.fn(() => 'blob:preview')
+    URL.revokeObjectURL = vi.fn()
+    const { container } = render(<CustomEmojiManager initialEmojis={[]} />)
+
+    const button = screen.getByRole('button', { name: 'Choose image' })
+    expect(button).toHaveAccessibleDescription('PNG, JPEG, WebP, GIF or AVIF')
+    expect(screen.queryByRole('img', { name: 'Chosen image' })).toBeNull()
+
+    chooseFile(container)
+
+    expect(screen.getByRole('img', { name: 'Chosen image' })).toHaveAttribute(
+      'src',
+      'blob:preview'
+    )
+    expect(screen.getByText('cheer.png')).toBeInTheDocument()
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+  })
+
   it('asks for an image before uploading', () => {
     render(<CustomEmojiManager initialEmojis={[]} />)
 

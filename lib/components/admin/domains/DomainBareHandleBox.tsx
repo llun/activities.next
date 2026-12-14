@@ -51,7 +51,6 @@ export const DomainBareHandleBox: FC<Props> = ({ domain, onSaved }) => {
       form
       footer={
         <SaveBar
-          actionLabel="Save handle holder"
           idleNote={
             <>
               Changes apply to <span className="wrap-anywhere">{name}</span>{' '}

@@ -16,6 +16,8 @@ import {
   TABLE_HEAD_ROW_CLASS,
   TableFrame
 } from '@/lib/components/surface/TableFrame'
+import { Button } from '@/lib/components/ui/button'
+import { Input } from '@/lib/components/ui/input'
 import type {
   AdminHashtag,
   HashtagSortOrder
@@ -32,6 +34,8 @@ const SORT_OPTIONS: { value: HashtagSortOrder; label: string }[] = [
 interface Props {
   hashtags: AdminHashtag[]
   sort: HashtagSortOrder
+  /** The search the list is filtered by, `''` for none. */
+  query?: string
   page: number
   totalPages: number
 }
@@ -39,6 +43,7 @@ interface Props {
 export const AdminHashtagsContent: FC<Props> = ({
   hashtags,
   sort,
+  query = '',
   page,
   totalPages
 }) => {
@@ -62,6 +67,7 @@ export const AdminHashtagsContent: FC<Props> = ({
 
   const buildHref = (overrides: Record<string, string | number>) => {
     const qs = new URLSearchParams({
+      ...(query ? { q: query } : null),
       sort,
       page: String(page),
       ...Object.fromEntries(
@@ -73,6 +79,29 @@ export const AdminHashtagsContent: FC<Props> = ({
 
   return (
     <div className="space-y-6">
+      {/* A plain GET form: the server filters, and a search starts again from
+          the first page in the same order. */}
+      <form
+        role="search"
+        aria-label="Hashtags"
+        action="/admin/tags"
+        className="flex gap-2"
+      >
+        <input type="hidden" name="sort" value={sort} />
+        <Input
+          type="search"
+          name="q"
+          defaultValue={query}
+          maxLength={100}
+          aria-label="Search hashtags"
+          placeholder="Search hashtags"
+          className="flex-1"
+        />
+        <Button type="submit" variant="outline">
+          Search
+        </Button>
+      </form>
+
       <SegmentedControl
         asLinks
         aria-label="Sort hashtags"
@@ -103,9 +132,23 @@ export const AdminHashtagsContent: FC<Props> = ({
           label="Loading hashtags"
         />
       ) : hashtags.length === 0 ? (
-        <EmptyState icon={ADMIN_ICONS.tags} title="No hashtags found">
-          Hashtags appear here once people use them in public posts.
-        </EmptyState>
+        query ? (
+          <EmptyState
+            icon={ADMIN_ICONS.tags}
+            title={`No hashtags match “${query}”`}
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/admin/tags?sort=${sort}`}>Show all hashtags</Link>
+              </Button>
+            }
+          >
+            Try another search.
+          </EmptyState>
+        ) : (
+          <EmptyState icon={ADMIN_ICONS.tags} title="No hashtags found">
+            Hashtags appear here once people use them in public posts.
+          </EmptyState>
+        )
       ) : (
         <TableFrame aria-label="Hashtags">
           <thead>
@@ -160,7 +203,7 @@ export const AdminHashtagsContent: FC<Props> = ({
         </TableFrame>
       )}
 
-      {totalPages > 1 && (
+      {totalPages > 1 && hashtags.length > 0 && (
         <Pagination
           label={`Page ${activePage} of ${totalPages}`}
           previousHref={

@@ -1,6 +1,6 @@
 'use client'
 
-import { GripVertical, Pencil, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, Pencil, Trash2 } from 'lucide-react'
 import { FC, FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 
 import {
@@ -276,7 +276,7 @@ export const RulesPanel: FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Server rules"
-        description="Displayed on the about page and served from the Mastodon rules API. Keep them short and specific — details go in the hint. Drag to reorder; the order is the rule number everywhere else."
+        description="Displayed on the about page and served from the Mastodon rules API. Keep them short and specific — details go in the hint. Drag a rule or use its arrows to reorder; the order is the rule number everywhere else."
       />
 
       {listError && (
@@ -423,6 +423,30 @@ export const RulesPanel: FC = () => {
                 )}
                 {!isEditing && (
                   <div className="flex shrink-0 gap-1">
+                    {/* Up and down work by touch, where dragging a row does
+                        not. */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move rule ${index + 1} up`}
+                      disabled={busy || editing || index === 0}
+                      onClick={() => moveRule(index, index - 1)}
+                      className="text-muted-foreground"
+                    >
+                      <ArrowUp />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move rule ${index + 1} down`}
+                      disabled={busy || editing || index === rules.length - 1}
+                      onClick={() => moveRule(index, index + 1)}
+                      className="text-muted-foreground"
+                    >
+                      <ArrowDown />
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"

@@ -295,6 +295,26 @@ describe('RulesPanel', () => {
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2))
   })
 
+  it('moves a rule with its up and down buttons, which work by touch', async () => {
+    mockUpdate.mockImplementation(async (id, input) =>
+      rule({ id, position: input.position })
+    )
+    await renderPanel()
+    expect(
+      screen.getByRole('button', { name: 'Move rule 1 up' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Move rule 2 down' })
+    ).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move rule 2 up' }))
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith('2', { position: 0 })
+      expect(mockUpdate).toHaveBeenCalledWith('1', { position: 1 })
+    })
+  })
+
   it('does not persist when reordering past the list boundary', async () => {
     await renderPanel()
     // ArrowUp on the first rule is a no-op — nothing to move it above.

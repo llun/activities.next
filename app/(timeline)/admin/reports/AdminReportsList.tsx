@@ -4,6 +4,10 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import {
+  REPORT_CATEGORY_LABELS,
+  reportHandle
+} from '@/app/(timeline)/admin/reports/reportLabels'
 import { getAdminReports } from '@/lib/client'
 import { ADMIN_ICONS } from '@/lib/components/admin/adminIcons'
 import {
@@ -27,9 +31,6 @@ import { Badge } from '@/lib/components/ui/badge'
 import { Label } from '@/lib/components/ui/label'
 import { Select } from '@/lib/components/ui/select'
 import type { AdminReport } from '@/lib/types/mastodon/admin/report'
-
-const acct = (account: AdminReport['account']) =>
-  account.domain ? `${account.username}@${account.domain}` : account.username
 
 const HEAD_CELL_CLASS = 'px-3 py-2.5 font-medium'
 
@@ -124,50 +125,52 @@ export const AdminReportsList = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3 max-sm:w-full">
-          <SegmentedControl
-            aria-label="Report status"
-            size="sm"
-            items={TABS}
-            value={resolved ? 'resolved' : 'open'}
-            onValueChange={(value) => setResolved(value === 'resolved')}
-          />
-          {multiDomain ? (
-            <div className="flex items-center gap-2 max-sm:w-full">
-              <Label htmlFor="reports-domain" className="text-muted-foreground">
-                Domain
-              </Label>
-              <Select
-                id="reports-domain"
-                className="w-auto max-w-full min-w-0 max-sm:flex-1"
-                value={domain ?? ''}
-                onChange={(event) => {
-                  const next = event.target.value
-                  setDomain(next || null)
-                  router.replace(
-                    next
-                      ? `${pathname}?domain=${encodeURIComponent(next)}`
-                      : pathname,
-                    { scroll: false }
-                  )
-                }}
-              >
-                <option value="">All domains</option>
-                {servedDomains.map((served) => (
-                  <option key={served} value={served}>
-                    {served}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          ) : null}
-        </div>
+      {/* On a phone the status tabs and Refresh share the first row and the
+          Domain select takes a row of its own; from `sm` up all three sit on
+          one row with Refresh at the end. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <SegmentedControl
+          aria-label="Report status"
+          size="sm"
+          items={TABS}
+          value={resolved ? 'resolved' : 'open'}
+          onValueChange={(value) => setResolved(value === 'resolved')}
+        />
         <RefreshButton
           accessibleName="Refresh reports"
           refreshing={loading}
           onRefresh={() => void load()}
+          className="ml-auto sm:order-last"
         />
+        {multiDomain ? (
+          <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+            <Label htmlFor="reports-domain" className="text-muted-foreground">
+              Domain
+            </Label>
+            <Select
+              id="reports-domain"
+              className="w-auto max-w-full min-w-0 max-sm:flex-1"
+              value={domain ?? ''}
+              onChange={(event) => {
+                const next = event.target.value
+                setDomain(next || null)
+                router.replace(
+                  next
+                    ? `${pathname}?domain=${encodeURIComponent(next)}`
+                    : pathname,
+                  { scroll: false }
+                )
+              }}
+            >
+              <option value="">All domains</option>
+              {servedDomains.map((served) => (
+                <option key={served} value={served}>
+                  {served}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
       </div>
 
       {loading ? (
@@ -237,14 +240,14 @@ export const AdminReportsList = ({
                     href={`/admin/reports/${report.id}`}
                     className="block truncate font-medium hover:underline"
                   >
-                    {acct(report.account)}
+                    {reportHandle(report.account)}
                   </Link>
                   <div className={PHONE_DETAIL_CLASS}>
                     <span className="min-w-0 wrap-anywhere">
-                      Reported {acct(report.target_account)}
+                      Reported {reportHandle(report.target_account)}
                     </span>
                     <span>
-                      <span className="capitalize">{report.category}</span>
+                      <span>{REPORT_CATEGORY_LABELS[report.category]}</span>
                       {statusCount(report)}
                     </span>
                     <Badge tone={report.action_taken ? 'gray' : 'primary'}>
@@ -259,7 +262,7 @@ export const AdminReportsList = ({
                 <td
                   className={`${TABLE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS} max-w-48 truncate`}
                 >
-                  {acct(report.target_account)}
+                  {reportHandle(report.target_account)}
                 </td>
                 {multiDomain ? (
                   <td
@@ -269,7 +272,7 @@ export const AdminReportsList = ({
                   </td>
                 ) : null}
                 <td className={`${TABLE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS}`}>
-                  <span className="capitalize">{report.category}</span>
+                  <span>{REPORT_CATEGORY_LABELS[report.category]}</span>
                   {statusCount(report)}
                 </td>
                 <td className={`${TABLE_CELL_CLASS} ${SECONDARY_COLUMN_CLASS}`}>

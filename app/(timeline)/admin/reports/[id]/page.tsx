@@ -23,21 +23,23 @@ const Page = async ({ params }: Props) => {
   if (!admin) return redirect('/')
 
   const { id } = await params
+  // The reported profile's account page, when this server hosts it: the
+  // report carries the actor, and only a local profile has an account row.
+  const report = await database.getReportById({ reportId: id })
+  const [target] = report
+    ? await database.getAdminAccountRecords({
+        actorIds: [report.targetActorId]
+      })
+    : []
+  const targetAccountHref = target?.account
+    ? `/admin/accounts/${encodeURIComponent(target.account.id)}`
+    : undefined
 
   return (
     <div className="space-y-6">
-      {/* Below md the Back is its own "Back" row above the heading; from md
-          up it is the icon beside the heading it always was. */}
-      <div className="flex items-start gap-3 max-md:flex-col max-md:gap-1">
-        <BackLink
-          href="/admin/reports"
-          accessibleName="Back to reports list"
-          iconOnlyFrom="md"
-          className="md:rounded-lg md:p-2 md:hover:bg-muted"
-        />
-        <PageHeader className="flex-1" title="Report" />
-      </div>
-      <AdminReportDetail reportId={id} />
+      <BackLink href="/admin/reports" accessibleName="Back to reports list" />
+      <PageHeader title="Report" />
+      <AdminReportDetail reportId={id} targetAccountHref={targetAccountHref} />
     </div>
   )
 }

@@ -42,7 +42,7 @@ describe('domainLabels', () => {
     [{ source: 'env' as const }, 'On'],
     [{ source: 'primary' as const }, 'On'],
     [{}, 'Off'],
-    [{ status: 'on' as const }, 'Reachable'],
+    [{ status: 'on' as const }, 'On'],
     [{ status: 'on' as const, lastCheck: failedCheck }, 'Not reachable'],
     [{ lastCheck: failedCheck }, 'Not reachable']
   ])('status %j reads %s', (overrides, label) => {

@@ -1,6 +1,6 @@
 'use client'
 
-import { Loader2, RefreshCw } from 'lucide-react'
+import { Eye, KeyRound, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
@@ -555,7 +555,6 @@ const IdentityBox: FC<{
       footer={
         readOnly ? undefined : (
           <SaveBar
-            actionLabel="Save identity"
             idleNote={
               <>
                 Changes apply to <span className="wrap-anywhere">{name}</span>{' '}
@@ -753,7 +752,6 @@ const PoliciesBox: FC<{
       footer={
         readOnly ? undefined : (
           <SaveBar
-            actionLabel="Save policies"
             idleNote={
               <>
                 Changes apply to <span className="wrap-anywhere">{name}</span>{' '}
@@ -853,35 +851,27 @@ export const DomainSettings: FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 max-md:flex-col max-md:gap-1">
-        <BackLink
-          href="/admin/domains"
-          accessibleName="Back to served domains"
-          iconOnlyFrom="md"
-          className="md:rounded-lg md:p-2 md:hover:bg-muted"
-        />
-        <PageHeader
-          className="min-w-0 flex-1"
-          title={
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="break-all">{domain.name || domain.domain}</span>
-              {domain.source === 'primary' ? (
-                <Badge tone="primary">Primary</Badge>
-              ) : null}
-              {checkBadge ? (
-                <Badge tone={checkBadge.tone}>{checkBadge.label}</Badge>
-              ) : null}
-              <Badge tone={onOff.tone}>{onOff.label}</Badge>
-            </span>
-          }
-          description={
-            <span className="break-all">
-              {domain.domain} · {profiles}
-              {note ? <span className="block break-normal">{note}</span> : null}
-            </span>
-          }
-        />
-      </div>
+      <BackLink href="/admin/domains" accessibleName="Back to served domains" />
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="break-all">{domain.name || domain.domain}</span>
+            {domain.source === 'primary' ? (
+              <Badge tone="primary">Primary</Badge>
+            ) : null}
+            {checkBadge ? (
+              <Badge tone={checkBadge.tone}>{checkBadge.label}</Badge>
+            ) : null}
+            <Badge tone={onOff.tone}>{onOff.label}</Badge>
+          </span>
+        }
+        description={
+          <span className="break-all">
+            {domain.domain} · {profiles}
+            {note ? <span className="block break-normal">{note}</span> : null}
+          </span>
+        }
+      />
 
       {isPrimary ? (
         <Alert
@@ -899,217 +889,261 @@ export const DomainSettings: FC<Props> = ({
         </Alert>
       ) : null}
 
-      {domain.source === 'database' ? (
-        <Section
-          title="Check"
-          description={
-            <>
-              Whether <span className="wrap-anywhere">{domain.domain}</span>{' '}
-              reaches this server.
-            </>
-          }
-        >
-          <CheckBox domain={domain} onChange={setDomain} />
-        </Section>
-      ) : null}
-
+      {/* Three groups keep a long page scannable: each box is an h3
+          section under its group's h2. */}
       <Section
-        title="Registrations"
-        description="Who can join or add a profile on this domain."
+        title="Access"
+        icon={KeyRound}
+        description={
+          <>
+            Whether <span className="wrap-anywhere">{domain.domain}</span>{' '}
+            reaches this server, and who can join or use it.
+          </>
+        }
       >
-        {isPrimary ? (
-          <Frame
-            footer={
-              <div className="flex justify-end">
-                <Button variant="outline" size="sm" asChild>
-                  <Link href="/admin/instance">Open Server settings</Link>
-                </Button>
-              </div>
+        <div className="space-y-6">
+          {domain.source === 'database' ? (
+            <Section headingLevel={3} title="Check">
+              <CheckBox domain={domain} onChange={setDomain} />
+            </Section>
+          ) : null}
+
+          <Section
+            headingLevel={3}
+            title="Registrations"
+            description="Who can join or add a profile on this domain."
+          >
+            {isPrimary ? (
+              <Frame
+                footer={
+                  <div className="flex justify-end">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href="/admin/instance">Open Server settings</Link>
+                    </Button>
+                  </div>
+                }
+              >
+                <p className="text-muted-foreground px-4 py-4 text-sm">
+                  The primary domain’s sign-ups and allowed email addresses are
+                  the server’s, set in Server settings.
+                </p>
+              </Frame>
+            ) : (
+              <RegistrationsBox domain={domain} onSaved={setDomain} />
+            )}
+          </Section>
+
+          {pdsHostname ? (
+            <Section
+              headingLevel={3}
+              title="Bluesky hosting"
+              description={
+                <>
+                  Who can host a Bluesky account on{' '}
+                  <span className="wrap-anywhere">{domain.domain}</span>, and
+                  whether they can sign in from Bluesky apps.
+                </>
+              }
+            >
+              <DomainBlueskyHostingBox
+                key={`bluesky-hosting-${domain.domain}`}
+                domain={domain}
+                pdsHostname={pdsHostname}
+                serverClientSignIn={pdsClientSignIn}
+                onSaved={setDomain}
+              />
+            </Section>
+          ) : null}
+
+          <Section
+            headingLevel={3}
+            title="Bluesky handle"
+            description={
+              <>
+                Who may use{' '}
+                <span className="wrap-anywhere">{domain.domain}</span> itself as
+                a Bluesky handle.
+              </>
             }
           >
-            <p className="text-muted-foreground px-4 py-4 text-sm">
-              The primary domain’s sign-ups and allowed email addresses are the
-              server’s, set in Server settings.
-            </p>
-          </Frame>
-        ) : (
-          <RegistrationsBox domain={domain} onSaved={setDomain} />
-        )}
+            <DomainBareHandleBox
+              key={`bare-handle-${domain.domain}`}
+              domain={domain}
+              onSaved={setDomain}
+            />
+          </Section>
+        </div>
       </Section>
 
-      {pdsHostname ? (
-        <Section
-          title="Bluesky hosting"
-          description={
-            <>
-              Who can host a Bluesky account on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>, and
-              whether they can sign in from Bluesky apps.
-            </>
-          }
-        >
-          <DomainBlueskyHostingBox
-            key={`bluesky-hosting-${domain.domain}`}
-            domain={domain}
-            pdsHostname={pdsHostname}
-            serverClientSignIn={pdsClientSignIn}
-            onSaved={setDomain}
-          />
-        </Section>
-      ) : null}
-
       <Section
-        title="Bluesky handle"
+        title="What people see"
+        icon={Eye}
         description={
           <>
-            Who may use <span className="wrap-anywhere">{domain.domain}</span>{' '}
-            itself as a Bluesky handle.
-          </>
-        }
-      >
-        <DomainBareHandleBox
-          key={`bare-handle-${domain.domain}`}
-          domain={domain}
-          onSaved={setDomain}
-        />
-      </Section>
-
-      <Section
-        title="Identity"
-        description={
-          <>
-            What visitors to{' '}
-            <span className="wrap-anywhere">{domain.domain}</span> see as the
-            name of this server.
-          </>
-        }
-      >
-        <IdentityBox
-          key={`identity-${domain.domain}`}
-          domain={domain}
-          server={server}
-          readOnly={isPrimary}
-          onSaved={setDomain}
-        />
-      </Section>
-
-      <Section
-        title="Terms and privacy"
-        description={
-          <>
-            Shown on <span className="wrap-anywhere">{domain.domain}</span>
-            /terms-of-service and{' '}
-            <span className="wrap-anywhere">{domain.domain}</span>
-            /privacy-policy and linked from sign-up.
-          </>
-        }
-      >
-        <PoliciesBox
-          key={`policies-${domain.domain}`}
-          domain={domain}
-          server={server}
-          readOnly={isPrimary}
-          onSaved={setDomain}
-        />
-      </Section>
-
-      <Section
-        title="Rules"
-        description={
-          isPrimary ? (
-            <>
-              What people see on the about page and in the rules API on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>.
-            </>
-          ) : (
-            <>
-              What people see on the about page and in the rules API on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>: the server
-              rules first, then the rules of this domain.
-            </>
-          )
-        }
-      >
-        <DomainRulesBox
-          key={`rules-${domain.domain}`}
-          domain={domain.domain}
-          serverRules={scope.serverRules}
-          ownRules={scope.ownRules}
-          readOnly={isPrimary}
-        />
-      </Section>
-
-      <Section
-        title="Announcements"
-        description={
-          <>
-            Notices people see in the announcement panel on{' '}
+            The name, policies, rules, notices and navigation of{' '}
             <span className="wrap-anywhere">{domain.domain}</span>.
           </>
         }
       >
-        <DomainAnnouncementsBox
-          domain={domain.domain}
-          announcements={scope.announcements}
-          allDomainsCount={scope.allDomainsAnnouncements}
-          currentTime={scope.currentTime}
-        />
+        <div className="space-y-6">
+          <Section
+            headingLevel={3}
+            title="Identity"
+            description={
+              <>
+                What visitors to{' '}
+                <span className="wrap-anywhere">{domain.domain}</span> see as
+                the name of this server.
+              </>
+            }
+          >
+            <IdentityBox
+              key={`identity-${domain.domain}`}
+              domain={domain}
+              server={server}
+              readOnly={isPrimary}
+              onSaved={setDomain}
+            />
+          </Section>
+
+          <Section
+            headingLevel={3}
+            title="Terms and privacy"
+            description={
+              <>
+                Shown on <span className="wrap-anywhere">{domain.domain}</span>
+                /terms-of-service and{' '}
+                <span className="wrap-anywhere">{domain.domain}</span>
+                /privacy-policy and linked from sign-up.
+              </>
+            }
+          >
+            <PoliciesBox
+              key={`policies-${domain.domain}`}
+              domain={domain}
+              server={server}
+              readOnly={isPrimary}
+              onSaved={setDomain}
+            />
+          </Section>
+
+          <Section
+            headingLevel={3}
+            title="Rules"
+            description={
+              isPrimary ? (
+                <>
+                  What people see on the about page and in the rules API on{' '}
+                  <span className="wrap-anywhere">{domain.domain}</span>.
+                </>
+              ) : (
+                <>
+                  What people see on the about page and in the rules API on{' '}
+                  <span className="wrap-anywhere">{domain.domain}</span>: the
+                  server rules first, then the rules of this domain.
+                </>
+              )
+            }
+          >
+            <DomainRulesBox
+              key={`rules-${domain.domain}`}
+              domain={domain.domain}
+              serverRules={scope.serverRules}
+              ownRules={scope.ownRules}
+              readOnly={isPrimary}
+            />
+          </Section>
+
+          <Section
+            headingLevel={3}
+            title="Announcements"
+            description={
+              <>
+                Notices people see in the announcement panel on{' '}
+                <span className="wrap-anywhere">{domain.domain}</span>.
+              </>
+            }
+          >
+            <DomainAnnouncementsBox
+              domain={domain.domain}
+              announcements={scope.announcements}
+              allDomainsCount={scope.allDomainsAnnouncements}
+              currentTime={scope.currentTime}
+            />
+          </Section>
+
+          <Section
+            headingLevel={3}
+            title="Features"
+            description={
+              isPrimary ? (
+                <>
+                  What shows in the navigation on{' '}
+                  <span className="wrap-anywhere">{domain.domain}</span>.
+                </>
+              ) : (
+                <>
+                  What shows in the navigation on{' '}
+                  <span className="wrap-anywhere">{domain.domain}</span>. Pages
+                  stay reachable by link; only the navigation entry is hidden.
+                </>
+              )
+            }
+          >
+            <DomainFeaturesBox
+              key={`features-${domain.domain}`}
+              domain={domain}
+              serverFeatures={scope.serverFeatures}
+              onSaved={setDomain}
+            />
+          </Section>
+        </div>
       </Section>
 
       <Section
-        title="Features"
-        description={
-          isPrimary ? (
-            <>
-              What shows in the navigation on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>.
-            </>
-          ) : (
-            <>
-              What shows in the navigation on{' '}
-              <span className="wrap-anywhere">{domain.domain}</span>. Pages stay
-              reachable by link; only the navigation entry is hidden.
-            </>
-          )
-        }
-      >
-        <DomainFeaturesBox
-          key={`features-${domain.domain}`}
-          domain={domain}
-          serverFeatures={scope.serverFeatures}
-          onSaved={setDomain}
-        />
-      </Section>
-
-      <Section
-        title="Reports"
+        title="Moderation"
+        icon={ShieldAlert}
         description={
           <>
-            Reports about profiles on{' '}
-            <span className="wrap-anywhere">{domain.domain}</span>. They stay in
-            one queue for the whole server.
+            Reports about <span className="wrap-anywhere">{domain.domain}</span>
+            , and turning it on or off.
           </>
         }
       >
-        <DomainReportsBox
-          domain={domain.domain}
-          openReports={scope.openReports}
-          capped={scope.openReportsCapped}
-        />
-      </Section>
+        <div className="space-y-6">
+          <Section
+            headingLevel={3}
+            title="Reports"
+            description={
+              <>
+                Reports about profiles on{' '}
+                <span className="wrap-anywhere">{domain.domain}</span>. They
+                stay in one queue for the whole server.
+              </>
+            }
+          >
+            <DomainReportsBox
+              domain={domain.domain}
+              openReports={scope.openReports}
+              capped={scope.openReportsCapped}
+            />
+          </Section>
 
-      <Section
-        title={
-          domain.source === 'database' && domain.status === 'off'
-            ? 'Turn on domain'
-            : 'Turn off domain'
-        }
-      >
-        <StatusBox
-          domain={domain}
-          primaryDomain={primaryDomain}
-          onChange={setDomain}
-        />
+          <Section
+            headingLevel={3}
+            title={
+              domain.source === 'database' && domain.status === 'off'
+                ? 'Turn on domain'
+                : 'Turn off domain'
+            }
+          >
+            <StatusBox
+              domain={domain}
+              primaryDomain={primaryDomain}
+              onChange={setDomain}
+            />
+          </Section>
+        </div>
       </Section>
     </div>
   )

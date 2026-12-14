@@ -1,7 +1,14 @@
-import { type Selectable, sql } from 'kysely'
+import {
+  type ExpressionBuilder,
+  type Selectable,
+  type SqlBool,
+  sql
+} from 'kysely'
 import { randomUUID } from 'node:crypto'
 
 import type {
+  AdminAccountListItem,
+  AdminAccountStatus,
   AdminHashtag,
   CreateDomainAllowParams,
   CreateDomainBlockParams,
@@ -25,7 +32,11 @@ import type {
   ServiceStatsBucket,
   UpdateDomainBlockParams
 } from '@/lib/database/domains/admin/types'
-import { type Db, inTransaction } from '@/lib/database/kysely'
+import {
+  escapeLikePattern,
+  normalizeHashtagSearchName
+} from '@/lib/database/domains/search/rows'
+import { type DB, type Db, inTransaction } from '@/lib/database/kysely'
 import { getCounterValues } from '@/lib/database/kysely/counter'
 import { getBucketStats } from '@/lib/database/kysely/counterBucket'
 import type { Actors, DomainFederationRules } from '@/lib/database/kysely/db'
@@ -102,28 +113,125 @@ const toDomainActor = (row: ActorRow): Actor => {
   })
 }
 
+// A LIKE pattern matching `text` anywhere, `%`, `_` and `\` in it literal.
+const containsPattern = (text: string) =>
+  `%${escapeLikePattern(text.toLowerCase())}%`
+
+type AccountsEb = ExpressionBuilder<DB, 'accounts'>
+
+// A local profile of the account in scope (the row isLocalActor calls local).
+const localProfilesOf = (eb: AccountsEb) =>
+  eb
+    .selectFrom('actors')
+    .select(sql.lit(1).as('one'))
+    .whereRef('actors.accountId', '=', 'accounts.id')
+    .where(isLocalActor)
+
+const accountMatches = (eb: AccountsEb, query: string) => {
+  const pattern = containsPattern(query)
+  const like = (column: string) =>
+    sql<SqlBool>`lower(${sql.ref(column)}) like ${pattern} escape '\\'`
+  return eb.or([
+    like('accounts.email'),
+    like('accounts.name'),
+    eb.exists(
+      localProfilesOf(eb).where((actor) =>
+        actor.or([like('actors.username'), like('actors.name')])
+      )
+    )
+  ])
+}
+
+const hasSuspendedProfile = (eb: AccountsEb) =>
+  eb.exists(localProfilesOf(eb).where('actors.suspendedAt', 'is not', null))
+
+const accountInStatus = (eb: AccountsEb, status: AdminAccountStatus) => {
+  switch (status) {
+    case 'pending':
+      return eb('accounts.approvedAt', 'is', null)
+    case 'disabled':
+      return eb('accounts.disabledAt', 'is not', null)
+    case 'suspended':
+      return hasSuspendedProfile(eb)
+    case 'active':
+      return eb.and([
+        eb('accounts.approvedAt', 'is not', null),
+        eb('accounts.disabledAt', 'is', null),
+        eb.not(hasSuspendedProfile(eb))
+      ])
+  }
+}
+
 export const getAllAccounts = async (
   db: Db,
-  { limit, offset }: GetAllAccountsParams
+  { limit, offset, query, status }: GetAllAccountsParams
 ): Promise<GetAllAccountsResult> => {
-  const [rows, total] = await Promise.all([
+  const text = query?.trim() ?? ''
+  const filtered = () =>
     db
       .selectFrom('accounts')
-      .select(ACCOUNT_COLUMNS)
+      .$if(text.length > 0, (qb) => qb.where((eb) => accountMatches(eb, text)))
+      .$if(Boolean(status), (qb) =>
+        qb.where((eb) => accountInStatus(eb, status as AdminAccountStatus))
+      )
+  const [rows, total] = await Promise.all([
+    filtered()
+      .select([...ACCOUNT_COLUMNS, 'disabledAt', 'approvedAt'])
       .orderBy('createdAt', 'desc')
+      .orderBy('id', 'asc')
       .limit(limit)
       .offset(offset)
       .execute(),
-    db
-      .selectFrom('accounts')
-      .select((eb) => eb.fn.count<number>('id').as('count'))
+    filtered()
+      .select((eb) => eb.fn.count<number>('accounts.id').as('count'))
       .executeTakeFirstOrThrow()
   ])
 
-  return {
-    accounts: rows.map((row) => toDomainAccount(row as SQLAccount)),
-    total: Number(total.count)
+  // Each listed account's local profiles, oldest first: the first names the
+  // row, and any suspended one marks the account suspended.
+  const accountIds = rows.map((row) => row.id)
+  const profiles = accountIds.length
+    ? await db
+        .selectFrom('actors')
+        .select([
+          'accountId',
+          'username',
+          'domain',
+          'name',
+          'suspendedAt',
+          'createdAt'
+        ])
+        .where('accountId', 'in', accountIds)
+        .where(isLocalActor)
+        .orderBy('createdAt', 'asc')
+        .orderBy('id', 'asc')
+        .execute()
+    : []
+  const profilesByAccount = new Map<string, typeof profiles>()
+  for (const profile of profiles) {
+    if (!profile.accountId) continue
+    const list = profilesByAccount.get(profile.accountId) ?? []
+    list.push(profile)
+    profilesByAccount.set(profile.accountId, list)
   }
+
+  const accounts: AdminAccountListItem[] = rows.map((row) => {
+    const own = profilesByAccount.get(row.id) ?? []
+    const first = own[0]
+    return {
+      ...toDomainAccount(row as SQLAccount),
+      firstProfile: first
+        ? {
+            username: first.username ?? '',
+            domain: first.domain ?? '',
+            name: first.name ?? null
+          }
+        : null,
+      suspended: own.some((profile) => profile.suspendedAt != null)
+    }
+  })
+
+  return { accounts, total: Number(total.count) }
 }
 
 export const getAccountWithActors = async (
@@ -209,7 +317,7 @@ export const getServiceStatsBuckets = (
 
 // The tags of public notes and polls, with the joins and filters shared by the
 // page of hashtags and their total.
-const publicHashtagTags = (db: Db) =>
+const publicHashtagTags = (db: Db, query = '') =>
   db
     .selectFrom('tags')
     .innerJoin('statuses', 'tags.statusId', 'statuses.id')
@@ -225,12 +333,19 @@ const publicHashtagTags = (db: Db) =>
           .where('recipients.actorId', '=', ACTIVITY_STREAM_PUBLIC)
       )
     )
+    .$if(query.length > 0, (qb) =>
+      qb.where(
+        sql<SqlBool>`lower(${sql.ref('tags.nameNormalized')}) like ${containsPattern(query)} escape '\\'`
+      )
+    )
 
 export const getAllHashtags = async (
   db: Db,
-  { limit, offset, sort }: GetAllHashtagsParams
+  { limit, offset, sort, query }: GetAllHashtagsParams
 ): Promise<GetAllHashtagsResult> => {
-  const page = publicHashtagTags(db)
+  // `#Rust` and `rust` find the same tags: names are stored as `#name`.
+  const text = normalizeHashtagSearchName(query ?? '')
+  const page = publicHashtagTags(db, text)
     .groupBy('tags.nameNormalized')
     .select((eb) => [
       'tags.nameNormalized',
@@ -250,7 +365,7 @@ export const getAllHashtags = async (
   } else if (offset === 0) {
     total = 0
   } else {
-    const totalRow = await publicHashtagTags(db)
+    const totalRow = await publicHashtagTags(db, text)
       .select((eb) =>
         eb.fn.count<number>('tags.nameNormalized').distinct().as('count')
       )

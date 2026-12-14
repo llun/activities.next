@@ -216,26 +216,15 @@ export const FilterEditor: FC<FilterEditorProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Below md the Back is its own "Back" row above the heading; from md
-          up it is the icon beside the heading, as on the other sub-pages. The
-          Settings or Admin layout owns the page's h1, so the title is the
-          section-mode h2. */}
-      <div className="flex items-start gap-3 max-md:flex-col max-md:gap-1">
-        <BackLink
-          href={scope === 'server' ? '/admin/filters' : '/settings/filters'}
-          accessibleName="Back to filters"
-          iconOnlyFrom="md"
-          className="md:rounded-lg md:p-2 md:hover:bg-muted"
-          disabled={saving}
-          onClick={() => {
-            if (!saving) onCancel()
-          }}
-        />
-        <PageHeader
-          className="flex-1"
-          title={isNew ? 'Add filter' : `Edit “${initial?.title}”`}
-        />
-      </div>
+      <BackLink
+        href={scope === 'server' ? '/admin/filters' : '/settings/filters'}
+        accessibleName="Back to filters"
+        disabled={saving}
+        onClick={() => {
+          if (!saving) onCancel()
+        }}
+      />
+      <PageHeader title={isNew ? 'Add filter' : `Edit “${initial?.title}”`} />
 
       <Frame
         form
