@@ -421,7 +421,12 @@ export function ActorSwitcher({
                   }}
                   aria-label={
                     isPendingDeletion
-                      ? `Cancel deletion of ${actorName}`
+                      ? `Cancel deletion of ${
+                          actorName
+                            .replaceAll(EMOJI_SHORTCODE_REGEX, ' ')
+                            .replace(/\s+/g, ' ')
+                            .trim() || actor.username
+                        }`
                       : undefined
                   }
                   disabled={isDisabled}

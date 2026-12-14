@@ -199,9 +199,10 @@ describe('AccountDetailsForm', () => {
     fireEvent.change(input, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    expect(
-      screen.getByText('Enter a full date, or clear the field to remove it.')
-    ).toBeInTheDocument()
+    // Announced, since Enter in the field leaves focus where it was.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a full date, or clear the field to remove it.'
+    )
     expect(mockUpdateAccountBirthDate).not.toHaveBeenCalled()
   })
 

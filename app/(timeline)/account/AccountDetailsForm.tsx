@@ -137,8 +137,11 @@ export const AccountDetailsForm: FC<Props> = ({
                 }}
               />
               {birthDateError && (
+                // Announced: Enter in the field leaves focus where it was,
+                // so moving focus there says nothing.
                 <p
                   id={birthDateErrorId}
+                  role="alert"
                   className="text-xs text-destructive-text"
                 >
                   {birthDateError}

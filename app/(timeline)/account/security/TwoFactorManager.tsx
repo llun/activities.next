@@ -62,16 +62,22 @@ export const TwoFactorManager: FC<Props> = ({
   const [step, setStep] = useState<'start' | 'disable' | 'backup'>()
 
   // Leaving a step swaps the whole form, removing the control that had
-  // focus: focus goes back to the summary row's action.
+  // focus: focus goes back to the action that opened it (the summary row's,
+  // or "Generate new codes" for the backup step).
   const statusActionRef = useRef<HTMLButtonElement>(null)
-  const returnFocusRef = useRef(false)
+  const backupActionRef = useRef<HTMLButtonElement>(null)
+  const returnFocusRef = useRef<'status' | 'backup' | null>(null)
   const leaveStep = () => {
-    returnFocusRef.current = true
+    returnFocusRef.current = step === 'backup' ? 'backup' : 'status'
   }
   useEffect(() => {
-    if (!returnFocusRef.current || setup || step) return
-    returnFocusRef.current = false
-    statusActionRef.current?.focus()
+    const target = returnFocusRef.current
+    if (!target || setup || step) return
+    returnFocusRef.current = null
+    ;(target === 'backup'
+      ? (backupActionRef.current ?? statusActionRef.current)
+      : statusActionRef.current
+    )?.focus()
   }, [setup, step])
 
   useEffect(() => {
@@ -582,6 +588,7 @@ export const TwoFactorManager: FC<Props> = ({
             >
               {({ describedBy }) => (
                 <Button
+                  ref={backupActionRef}
                   type="button"
                   variant="outline"
                   size="sm"

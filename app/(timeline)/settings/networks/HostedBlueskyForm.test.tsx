@@ -578,7 +578,11 @@ describe('HostedBlueskyForm', () => {
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
     expect(field).toHaveAccessibleDescription(/Current password is incorrect/)
     expect(field).toHaveFocus()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    // One announcement, on the field: no second alert above the form.
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Current password is incorrect'
+    )
     expect(scrollIntoView).not.toHaveBeenCalled()
 
     fireEvent.change(field, { target: { value: 'right' } })

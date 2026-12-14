@@ -298,5 +298,9 @@ describe('TwoFactorManager', () => {
     // that re-render rather than reading synchronously.
     expect(await screen.findByText('new-backup-one')).toBeInTheDocument()
     expect(screen.getByText('new-backup-two')).toBeInTheDocument()
+    // Back on the button that opened the step, not on Turn off.
+    expect(
+      screen.getByRole('button', { name: 'Generate new codes' })
+    ).toHaveFocus()
   })
 })

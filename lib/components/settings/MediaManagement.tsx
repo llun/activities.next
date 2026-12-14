@@ -154,7 +154,10 @@ export function MediaManagement({
               />
             }
           >
-            {medias.map((media) => {
+            {medias.map((media, index) => {
+              // Its place in the whole list: the one part of the delete
+              // button's name no two rows share.
+              const position = (currentPage - 1) * itemsPerPage + index + 1
               const isVideo = media.mimeType.startsWith('video')
               const isAudio = media.mimeType.startsWith('audio')
               const postLink = media.statusId
@@ -230,9 +233,10 @@ export function MediaManagement({
                   <Button
                     variant="ghost"
                     size="icon"
-                    // Unique per row: its description, else its size; the
-                    // row's upload date and post come as its description.
-                    aria-label={`Delete ${mediaKind(media)}${media.description ? `: ${media.description}` : `, ${media.width} × ${media.height}`}`}
+                    // Unique per row by its place in the list, then its
+                    // description; the row's size, upload date and post come
+                    // as its description.
+                    aria-label={`Delete ${mediaKind(media)} ${position} of ${totalItems}${media.description ? `: ${media.description}` : ''}`}
                     aria-describedby={`media-info-${media.id}`}
                     className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}

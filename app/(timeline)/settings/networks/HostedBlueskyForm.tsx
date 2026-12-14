@@ -1072,8 +1072,10 @@ export const HostedBlueskyForm = ({
                         }}
                       />
                       {fieldError ? (
+                        // Announced: focus may already be on the field.
                         <p
                           id="hosted-bluesky-move-current-password-error"
+                          role="alert"
                           className="text-xs text-destructive-text"
                         >
                           {fieldError}

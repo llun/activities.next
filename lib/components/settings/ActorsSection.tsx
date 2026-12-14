@@ -60,7 +60,8 @@ export function ActorsSection({
   const focusRowRef = useRef<string | null>(null)
   useEffect(() => {
     const actorId = focusRowRef.current
-    if (!actorId) return
+    // Wait while an action runs: its row's buttons are still disabled.
+    if (!actorId || busy) return
     const name = document.getElementById(`profile-${actorId}-name`)
     // Wait while the old button is still there (the refresh has not landed).
     if (name && document.activeElement?.closest('li') === name.closest('li')) {
@@ -71,7 +72,7 @@ export function ActorsSection({
     const row = name.closest('li')
     const next = row?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     ;(next ?? name).focus()
-  }, [actors, currentDefault])
+  }, [actors, currentDefault, busy])
 
   const single = actors.length <= 1
 
@@ -197,7 +198,7 @@ export function ActorsSection({
                   <span
                     id={nameId}
                     tabIndex={-1}
-                    className="min-w-0 truncate outline-none"
+                    className="min-w-0 truncate rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     <ActorDisplayName
                       name={actor.name || actor.username}

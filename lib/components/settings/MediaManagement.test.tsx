@@ -214,7 +214,7 @@ describe('MediaManagement', () => {
 
       // The row action is a quiet icon button; only the dialog's is red.
       const deleteTrigger = screen.getByRole('button', {
-        name: 'Delete image: A heron'
+        name: 'Delete image 1 of 1: A heron'
       })
       expect(deleteTrigger).toHaveAttribute('data-variant', 'ghost')
       fireEvent.click(deleteTrigger)
@@ -236,6 +236,35 @@ describe('MediaManagement', () => {
         expect(screen.queryByText('A heron')).not.toBeInTheDocument()
       })
     })
+  })
+
+  it('names each delete by its place in the list, so identical photos differ', () => {
+    const photo = (id: string) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      bytes: 2_400_000,
+      mimeType: 'image/jpeg',
+      width: 4032,
+      height: 3024,
+      url: `/api/v1/files/${id}.jpg`
+    })
+    render(
+      <MediaManagement
+        used={1024}
+        limit={10485760}
+        medias={[photo('a'), photo('b')]}
+        currentPage={2}
+        itemsPerPage={25}
+        totalItems={27}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Delete image 26 of 27' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Delete image 27 of 27' })
+    ).toBeInTheDocument()
   })
 
   describe('a failed deletion', () => {
@@ -264,10 +293,10 @@ describe('MediaManagement', () => {
         />
       )
 
-      // With no description the size tells rows apart, and the upload date
-      // and post come as its description.
+      // Its place in the list tells rows apart; size, upload date and post
+      // come as its description.
       const deleteButton = screen.getByRole('button', {
-        name: 'Delete video, 800 × 600'
+        name: 'Delete video 1 of 1'
       })
       expect(deleteButton).toHaveAccessibleDescription(/Not used in a post/)
       fireEvent.click(deleteButton)

@@ -226,6 +226,40 @@ describe('ActorsSection', () => {
     ).toBeEnabled()
   })
 
+  it("moves focus to the restored row's first action after Cancel deletion", async () => {
+    vi.mocked(cancelActorDeletion).mockResolvedValue({
+      actorId: 'actor-3',
+      status: 'cancelled'
+    })
+    const { rerender } = render(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={[...actors, scheduledActor]}
+        currentDefault="actor-1"
+      />
+    )
+    const cancel = within(row('Charlie')).getByRole('button', {
+      name: 'Cancel deletion'
+    })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(cancelActorDeletion).toHaveBeenCalledTimes(1))
+
+    // The refreshed list: Charlie is no longer scheduled for deletion.
+    rerender(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={[...actors, { ...scheduledActor, deletionStatus: undefined }]}
+        currentDefault="actor-1"
+      />
+    )
+    await waitFor(() =>
+      expect(
+        within(row('Charlie')).getByRole('button', { name: 'Set as default' })
+      ).toHaveFocus()
+    )
+  })
+
   it('surfaces error message when cancelActorDeletion fails', async () => {
     vi.mocked(cancelActorDeletion).mockRejectedValue(
       new Error('Cancellation failed')
