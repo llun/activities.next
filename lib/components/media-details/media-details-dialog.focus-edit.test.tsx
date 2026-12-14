@@ -18,6 +18,10 @@ import {
   updateMediaDetailsMock
 } from './media-details-dialog.helpers'
 
+const { STORED_ID } = vi.hoisted(() => ({
+  STORED_ID: 'https://activities.local/users/llun/statuses/post-1'
+}))
+
 vi.mock('@/lib/client', () => ({
   addGalleryAlbumItems: vi.fn(),
   getMediaAlbums: vi.fn(),
@@ -66,19 +70,28 @@ vi.mock('@/lib/components/photo-editor/PhotoEditPreview', () => ({
         {children}
         <button
           type="button"
-          onClick={() =>
-            onEdited(item.id, media, { updated: [], skipped: ['status-1'] })
-          }
+          onClick={() => onEdited(item.id, media, { updated: [], skipped: [] })}
         >
           Save gallery only
         </button>
         <button
           type="button"
           onClick={() =>
-            onEdited(item.id, media, { updated: ['status-1'], skipped: [] })
+            onEdited(item.id, media, { updated: [STORED_ID], skipped: [] })
           }
         >
           Save and update the post
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onEdited(item.id, media, {
+              updated: [STORED_ID],
+              skipped: [`${STORED_ID}-2`]
+            })
+          }
+        >
+          Save and update some posts
         </button>
       </div>
     )
@@ -86,7 +99,12 @@ vi.mock('@/lib/components/photo-editor/PhotoEditPreview', () => ({
 }))
 
 const updateNoteMock = vi.mocked(updateNote)
-const POST = { statusId: 'status-1', href: '/@llun@activities.local/status-1' }
+// The editor names posts by their stored ids; the item carries the client id.
+const CLIENT_ID = '01936d2e-7b1a-7c3e-8f00-000000000001'
+const POST = {
+  statusId: CLIENT_ID,
+  href: `/@llun@activities.local/${CLIENT_ID}`
+}
 const target = () => screen.getByTestId('focal-point-target')
 const save = () =>
   fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
@@ -170,10 +188,27 @@ describe('MediaDetailsDialog focal point after a photo edit', () => {
 
     await waitFor(() =>
       expect(updateNoteMock).toHaveBeenCalledWith({
-        statusId: 'status-1',
+        statusId: CLIENT_ID,
         mediaAttributes: [{ id: 'a', focus: '0.5,-0.05' }]
       })
     )
     expect(updateMediaDetailsMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the focal point off when the edit skipped one of the photo’s posts', async () => {
+    renderDialog([makeItem('a', { post: POST })], { context: 'gallery' })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Save and update some posts' })
+    )
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    save()
+
+    await waitFor(() =>
+      expect(updateMediaDetailsMock).toHaveBeenCalledWith('a', {
+        focus: '0.5,-0.05'
+      })
+    )
+    expect(updateNoteMock).not.toHaveBeenCalled()
   })
 })

@@ -240,6 +240,10 @@ describe('GalleryAlbumFormDialog on a phone', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Choose at least one photo.'
     )
+
+    // Back on the details step, the error about the hidden picker goes too.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('gives the photos step the whole dialog, with Back to the details', async () => {

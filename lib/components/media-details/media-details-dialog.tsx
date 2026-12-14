@@ -819,12 +819,20 @@ export const MediaDetailsDialog: FC<Props> = ({
         focus: media.meta.focus ?? null
       }
     }))
-    const statusId = itemsRef.current.find((entry) => entry.id === id)?.post
-      ?.statusId
-    if (statusId !== undefined) {
+    // `posts` names the posts by their stored ids, not the client id the
+    // item carries, so it is read by count: the post shows the new file only
+    // when the save updated every post and skipped none. "Gallery only", an
+    // unchanged render and a save recovered after a lost answer all report no
+    // posts, and are taken as the post keeping an earlier file, which keeps
+    // a focal point off it rather than federating one measured on another
+    // image.
+    if (itemsRef.current.find((entry) => entry.id === id)?.post) {
       setPostFileAfterEdit((current) => ({
         ...current,
-        [id]: posts.updated.includes(statusId) ? 'live' : 'earlier'
+        [id]:
+          posts.updated.length > 0 && posts.skipped.length === 0
+            ? 'live'
+            : 'earlier'
       }))
     }
     if (media.details) {
@@ -1258,8 +1266,11 @@ export const MediaDetailsDialog: FC<Props> = ({
             description: effectiveDescription(edit.original) ?? '',
             decorative: edit.original.decorative,
             details: edit.updated.details,
-            // The media row took the focal point before the post edit failed.
-            ...(edit.focusChanged ? { focus: edit.effective.focus } : {})
+            // Only a focal point that went to the media row is saved; one
+            // sent through the failed post edit reached nothing.
+            ...(edit.focusChanged && edit.focus === undefined
+              ? { focus: edit.effective.focus }
+              : {})
           })
         }
         failures.push(
@@ -1858,9 +1869,10 @@ export const MediaDetailsDialog: FC<Props> = ({
                   />
                 ) : null}
 
-                {/* A still photo's focal point; a video's crops come from its
-                    poster frame, which has none of its own. */}
-                {!video ? (
+                {/* A still image's focal point; a video's crops come from its
+                    poster frame, which has none of its own, and audio has
+                    none at all. */}
+                {item.mediaType.startsWith('image/') ? (
                   <Section title="Focal point">
                     {item.focusUnavailable ? (
                       <p className="text-sm text-muted-foreground">

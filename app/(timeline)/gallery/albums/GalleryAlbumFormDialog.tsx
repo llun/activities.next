@@ -1000,12 +1000,13 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             />
           ) : null}
 
-          {overCapCount > 0 ? (
+          {/* About the picker: not shown on the phone's details step. */}
+          {overCapCount > 0 && !hidePicker ? (
             <p role="alert" className="text-destructive-text text-xs">
               {`Albums hold up to ${formatCount(MAX_GALLERY_ALBUM_ITEMS)} photos. Remove ${formatCount(overCapCount)} to continue.`}
             </p>
           ) : null}
-          {photosError ? (
+          {photosError && !hidePicker ? (
             <p role="alert" className="text-destructive-text text-xs">
               {photosError}
             </p>

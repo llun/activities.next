@@ -113,6 +113,23 @@ describe('GalleryAlbumHero', () => {
     expect(container.firstElementChild).not.toHaveClass('aspect-[4/3]')
   })
 
+  it('clamps a long title to the frame, keeping it whole in the heading', () => {
+    const title = 'A very long album title '.repeat(5).trim()
+    render(
+      <GalleryAlbumHero
+        title={title}
+        cover={buildGalleryItem('c1')}
+        dateRange=""
+        countryName={null}
+      />
+    )
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent(title)
+    expect(heading).toHaveAttribute('title', title)
+    expect(heading).toHaveClass('line-clamp-2', 'sm:line-clamp-3')
+  })
+
   it('titles at h2 under a layout that has the page’s h1', () => {
     render(
       <GalleryAlbumHero

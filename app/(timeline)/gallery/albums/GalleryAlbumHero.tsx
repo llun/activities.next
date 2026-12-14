@@ -73,7 +73,12 @@ export const GalleryAlbumHero: FC<Props> = ({
         showCoverLabel
       />
       <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent p-4 text-white sm:p-6">
-        <Title className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">
+        {/* Clamped so a long title never runs off the top of the 16:9
+            frame; the heading still holds the whole title. */}
+        <Title
+          title={title}
+          className="line-clamp-2 text-xl font-semibold tracking-tight break-words sm:line-clamp-3 sm:text-3xl"
+        >
           {title}
         </Title>
         {subtitle ? (

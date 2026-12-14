@@ -217,4 +217,31 @@ describe('MediaDetailsDialog focal point', () => {
     ).toBeInTheDocument()
     expect(screen.queryByTestId('focal-point-target')).not.toBeInTheDocument()
   })
+
+  it('reports no focal point for a posted photo whose post edit failed', async () => {
+    updateNoteMock.mockRejectedValueOnce(new Error('Offline'))
+    const { onSaved } = renderDialog([makeItem('a', { post: POST })], {
+      context: 'gallery'
+    })
+
+    fireEvent.change(screen.getByLabelText('Description (alt text)'), {
+      target: { value: 'A heron' }
+    })
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Grey heron' }
+    })
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    save()
+
+    expect(await screen.findByText(/Offline/)).toBeVisible()
+    expect(onSaved).toHaveBeenCalledWith([
+      expect.not.objectContaining({ focus: expect.anything() })
+    ])
+  })
+
+  it('offers no focal point for audio', () => {
+    renderDialog([makeItem('m', { mediaType: 'audio/mp4' })])
+
+    expect(screen.queryByText('Focal point')).not.toBeInTheDocument()
+  })
 })
