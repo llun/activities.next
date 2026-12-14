@@ -13,22 +13,35 @@ interface Props {
   id: string
   domain: string
   kind: 'block' | 'allow'
-  /** A block's severity: only Suspend changes federation. */
+  /** A block's severity: Suspend stops federation, Silence hides it from search. */
   severity?: string
+  /** Whether a block also drops the domain's reports. */
+  rejectReports?: boolean
 }
 
-// What deleting the rule changes, for the confirm step.
+// What deleting the rule changes, for the confirm step. The most specific rule
+// for a domain wins, so a broader rule (`*.parent`) may apply once this one is
+// gone: the text never promises more than this rule's own effect.
+const BROADER_RULE =
+  'If a broader rule (such as one for its parent domain) covers it, that rule applies instead.'
+
 export const describeRuleDelete = (
   kind: 'block' | 'allow',
-  severity?: string
+  severity?: string,
+  rejectReports?: boolean
 ) => {
   if (kind === 'allow') {
     return 'While the server federates only with allowed domains, it stops federating with this one.'
   }
+  const effects: string[] = []
   if (severity === 'suspend') {
-    return 'This server federates with it again under the server’s federation mode.'
+    effects.push('This server federates with it again.')
+  } else if (severity === 'silence') {
+    effects.push('Its posts show in search again.')
   }
-  return 'Only its note is removed: Silence and Noop never stopped federation.'
+  if (rejectReports) effects.push('Its reports reach you again.')
+  if (effects.length === 0) effects.push('The block and its note are removed.')
+  return `${effects.join(' ')} ${BROADER_RULE}`
 }
 
 const DeleteButton = ({
@@ -67,7 +80,8 @@ export const DeleteRuleForm = ({
   id,
   domain,
   kind,
-  severity
+  severity,
+  rejectReports
 }: Props) => {
   const formRef = useRef<HTMLFormElement>(null)
   const [open, setOpen] = useState(false)
@@ -81,7 +95,7 @@ export const DeleteRuleForm = ({
       <ConfirmDialog
         open={open}
         title={`Delete the ${kind} for ${domain}?`}
-        description={describeRuleDelete(kind, severity)}
+        description={describeRuleDelete(kind, severity, rejectReports)}
         confirmLabel={`Delete ${kind}`}
         destructive
         onCancel={() => setOpen(false)}

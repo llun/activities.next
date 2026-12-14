@@ -359,6 +359,7 @@ const Page = async ({ searchParams }: Props) => {
                     domain={block.domain}
                     kind="block"
                     severity={block.severity}
+                    rejectReports={block.rejectReports}
                   />
                 </FramedListItem>
               ))}

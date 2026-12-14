@@ -305,6 +305,8 @@ describe('RulesPanel', () => {
     const firstUp = screen.getByRole('button', { name: 'Move rule 1 up' })
     expect(firstUp).toHaveAttribute('aria-disabled', 'true')
     expect(firstUp).toBeEnabled()
+    // …and look it: the ghost variant dims only :disabled.
+    expect(firstUp).toHaveClass('aria-disabled:opacity-50')
     expect(
       screen.getByRole('button', { name: 'Move rule 2 down' })
     ).toHaveAttribute('aria-disabled', 'true')

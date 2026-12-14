@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
+import { describeRuleDelete } from '@/app/(timeline)/admin/federation/DeleteRuleForm'
+
 import Page from './page'
 
 const getDomainBlocks = vi.fn()
@@ -63,10 +65,16 @@ vi.mock('@/app/(timeline)/admin/federation/actions', () => ({
   importKnownDomainBlocklistAction: vi.fn()
 }))
 
-const block = (id: string, domain: string, severity = 'suspend') => ({
+const block = (
+  id: string,
+  domain: string,
+  severity = 'suspend',
+  rejectReports = false
+) => ({
   id,
   domain,
   severity,
+  rejectReports,
   publicComment: null
 })
 
@@ -184,20 +192,40 @@ describe('/admin/federation', () => {
     )
     expect(
       screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
-    ).toHaveTextContent('federates with it again')
+    ).toHaveTextContent(
+      'This server federates with it again. If a broader rule (such as one for its parent domain) covers it, that rule applies instead.'
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    // A Silence block never stopped federation, so deleting it does not
-    // resume it.
+    // A Silence block never stopped federation: deleting it puts the
+    // domain's posts back in search.
     fireEvent.click(
       within(list).getByRole('button', { name: 'Delete block for meh.example' })
     )
     const dialog = screen.getByRole('dialog', {
       name: 'Delete the block for meh.example?'
     })
-    expect(dialog).toHaveTextContent('Only its note is removed')
+    expect(dialog).toHaveTextContent('Its posts show in search again.')
     expect(dialog).not.toHaveTextContent('federates with it again')
   })
+
+  it.each([
+    ['noop', false, 'The block and its note are removed.'],
+    ['noop', true, 'Its reports reach you again.'],
+    [
+      'silence',
+      true,
+      'Its posts show in search again. Its reports reach you again.'
+    ]
+  ])(
+    'describes deleting a %s block (reject reports: %s)',
+    (severity, rejectReports, text) => {
+      const description = describeRuleDelete('block', severity, rejectReports)
+      expect(description).toContain(text)
+      expect(description).toContain('that rule applies instead')
+      expect(description).not.toContain('federates with it again')
+    }
+  )
 
   it('offers the first page when an offset is past the end of the list', async () => {
     getDomainFederationRuleStats.mockResolvedValue({

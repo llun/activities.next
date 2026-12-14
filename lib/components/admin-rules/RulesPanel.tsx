@@ -426,7 +426,8 @@ export const RulesPanel: FC = () => {
                     {/* Up and down work by touch, where dragging a row does
                         not. While a move saves, or at the end of the list,
                         they are aria-disabled rather than disabled, so the
-                        pressed button keeps keyboard focus. */}
+                        pressed button keeps keyboard focus; the ghost variant
+                        dims only :disabled, so they dim themselves. */}
                     <Button
                       type="button"
                       variant="ghost"
@@ -437,7 +438,7 @@ export const RulesPanel: FC = () => {
                       onClick={() => {
                         if (index > 0) moveRule(index, index - 1)
                       }}
-                      className="text-muted-foreground"
+                      className="text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
                     >
                       <ArrowUp />
                     </Button>
@@ -455,7 +456,7 @@ export const RulesPanel: FC = () => {
                           moveRule(index, index + 1)
                         }
                       }}
-                      className="text-muted-foreground"
+                      className="text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
                     >
                       <ArrowDown />
                     </Button>
