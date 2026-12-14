@@ -68,10 +68,15 @@ export function MediaManagement({
   const [currentUsed, setCurrentUsed] = useState(used)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [mediaToDelete, setMediaToDelete] = useState<MediaItem | null>(null)
+  // Deleted here since the page loaded, so "of N" in the delete buttons'
+  // names stays true.
+  const [deletedCount, setDeletedCount] = useState(0)
+  const listTotal = Math.max(0, totalItems - deletedCount)
 
   useEffect(() => {
     setMedias(initialMedias)
     setCurrentUsed(used)
+    setDeletedCount(0)
   }, [initialMedias, used])
 
   const handleDeleteClick = (media: MediaItem) => {
@@ -87,6 +92,7 @@ export function MediaManagement({
       current.filter((media) => media.id !== mediaToDelete.id)
     )
     setCurrentUsed((current) => current - mediaToDelete.bytes)
+    setDeletedCount((count) => count + 1)
     setDeleteDialogOpen(false)
   }
 
@@ -236,7 +242,7 @@ export function MediaManagement({
                     // Unique per row by its place in the list, then its
                     // description; the row's size, upload date and post come
                     // as its description.
-                    aria-label={`Delete ${mediaKind(media)} ${position} of ${totalItems}${media.description ? `: ${media.description}` : ''}`}
+                    aria-label={`Delete ${mediaKind(media)} ${position} of ${listTotal}${media.description ? `: ${media.description}` : ''}`}
                     aria-describedby={`media-info-${media.id}`}
                     className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}

@@ -55,21 +55,32 @@ export function ActorsSection({
   }, [actors])
 
   // "Set as default" and "Cancel deletion" leave their row once the refreshed
-  // list arrives, taking focus with them: focus moves to the row's next
-  // action, or its name.
-  const focusRowRef = useRef<string | null>(null)
+  // list arrives, taking focus with them: focus then moves to the row's next
+  // action, or its name. It waits for the refreshed data itself, not for the
+  // request: Chrome drops focus to body as soon as the buttons go disabled, so
+  // the old button would be focused again and then removed.
+  const focusRowRef = useRef<{
+    actorId: string
+    action: 'default' | 'cancel'
+  } | null>(null)
   useEffect(() => {
-    const actorId = focusRowRef.current
-    // Wait while an action runs: its row's buttons are still disabled.
-    if (!actorId || busy) return
-    const name = document.getElementById(`profile-${actorId}-name`)
-    // Wait while the old button is still there (the refresh has not landed).
-    if (name && document.activeElement?.closest('li') === name.closest('li')) {
-      return
-    }
+    const pending = focusRowRef.current
+    if (!pending || busy) return
+    const { actorId, action } = pending
+    const refreshed =
+      action === 'default'
+        ? currentDefault === actorId
+        : actors.find((actor) => actor.id === actorId)?.deletionStatus !==
+          'scheduled'
+    if (!refreshed) return
     focusRowRef.current = null
+    const name = document.getElementById(`profile-${actorId}-name`)
+    const row = name?.closest('li')
+    // Only when focus was lost (or is still in the row), never taking it
+    // from somewhere the user moved to meanwhile.
+    const active = document.activeElement
+    if (active && active !== document.body && !row?.contains(active)) return
     if (!name) return
-    const row = name.closest('li')
     const next = row?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     ;(next ?? name).focus()
   }, [actors, currentDefault, busy])
@@ -105,7 +116,7 @@ export function ActorsSection({
     setMessage(null)
     try {
       await setDefaultActor({ actorId })
-      focusRowRef.current = actorId
+      focusRowRef.current = { actorId, action: 'default' }
       setMessage({ type: 'success', text: 'Default profile updated' })
       router.refresh()
     } catch {
@@ -122,7 +133,7 @@ export function ActorsSection({
     setMessage(null)
     try {
       await cancelActorDeletion({ actorId })
-      focusRowRef.current = actorId
+      focusRowRef.current = { actorId, action: 'cancel' }
       // Stays busy until the refreshed list arrives (the effect above).
       router.refresh()
     } catch (err) {

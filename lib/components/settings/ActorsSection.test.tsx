@@ -244,6 +244,8 @@ describe('ActorsSection', () => {
     cancel.focus()
     fireEvent.click(cancel)
     await waitFor(() => expect(cancelActorDeletion).toHaveBeenCalledTimes(1))
+    // Chrome drops focus to body once the focused button goes disabled.
+    cancel.blur()
 
     // The refreshed list: Charlie is no longer scheduled for deletion.
     rerender(
@@ -333,7 +335,12 @@ describe('ActorsSection', () => {
     })
     button.focus()
     fireEvent.click(button)
+    // Chrome drops focus to body once the focused button goes disabled.
+    await waitFor(() => expect(button).toBeDisabled())
+    button.blur()
     await screen.findByText('Default profile updated')
+    // The refresh has not landed: the old button is back, but focus waits.
+    expect(button).not.toHaveFocus()
 
     // The refreshed page makes Bob the default, which removes the button.
     rerender(

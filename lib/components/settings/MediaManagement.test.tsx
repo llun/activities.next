@@ -267,6 +267,37 @@ describe('MediaManagement', () => {
     ).toBeInTheDocument()
   })
 
+  it('counts a delete in the names of the rows left', async () => {
+    vi.mocked(deleteAccountMedia).mockResolvedValueOnce(true)
+    const photo = (id: string) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      bytes: 1024,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      url: `/api/v1/files/${id}.jpg`
+    })
+    render(
+      <MediaManagement
+        used={2048}
+        limit={10485760}
+        medias={[photo('a'), photo('b')]}
+        currentPage={1}
+        itemsPerPage={25}
+        totalItems={2}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete image 1 of 2' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete this image?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Delete image 1 of 1' })
+    ).toBeInTheDocument()
+  })
+
   describe('a failed deletion', () => {
     it('keeps the dialog open with the reason and the media listed', async () => {
       vi.mocked(deleteAccountMedia).mockRejectedValueOnce(
