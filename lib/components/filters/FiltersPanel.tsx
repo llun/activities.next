@@ -292,6 +292,7 @@ export const FiltersPanel: FC<FiltersPanelProps> = ({ scope, currentTime }) => {
           selection={serverFilterSelection}
           onChange={setServerFilterSelection}
           onClear={clearServerFilters}
+          showClear={visibleFilters.length > 0}
         />
       ) : null}
 

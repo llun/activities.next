@@ -413,6 +413,33 @@ describe('CompareView', () => {
     expect(paths.some((d) => d.includes('NaN'))).toBe(false)
   })
 
+  // On a 390px phone: no file name repeated under the same label, the power
+  // curve's seven columns on tighter padding, a lap's figures stacked (one
+  // line per lap from `sm`).
+  it('fits a phone: no repeated file name, tight curve cells, stacked lap figures', async () => {
+    const laps = [
+      { startElapsedSeconds: 0, durationSeconds: 300, distanceMeters: 2000 },
+      { startElapsedSeconds: 300, durationSeconds: 299, distanceMeters: 2000 }
+    ]
+    mockGetFitnessCompareStreams.mockResolvedValue(streams(200, { laps }))
+    renderView([info('a', { fileName: 'Device a' }), info('b')])
+
+    const curve = await screen.findByRole('table', {
+      name: 'Best power by duration'
+    })
+    expect(within(curve).getByRole('columnheader', { name: '1h' })).toHaveClass(
+      'px-2',
+      'sm:px-3'
+    )
+    // A's label is its file name, so it shows once; B's file name still shows.
+    expect(screen.getAllByText('Device a')).toHaveLength(1)
+    expect(screen.getByText('b.fit')).toBeInTheDocument()
+
+    const lapTable = screen.getByRole('table', { name: 'Laps by file' })
+    const cell = within(lapTable).getAllByText('200 W')[0].parentElement
+    expect(cell).toHaveClass('flex-col', 'sm:flex-row')
+  })
+
   it('removes a file through the router, keeping the others', async () => {
     mockSearch = 'files=a,b'
     mockGetFitnessCompareStreams.mockResolvedValue(streams(200))

@@ -480,7 +480,7 @@ On both paths a recording with the same start and duration (within a second) and
 - **Analysis** charts every series the file recorded (elevation, speed, power, heart rate, cadence, temperature and the grade derived from elevation) on one shared time axis, overlaid or as separate rows, with a readout that follows the pointer and moves a marker on the map. The axis is elapsed time with each pause (an auto-pause or a stop, found as in `estimateRecordingSeconds`) cut down to one usual record gap (`buildChartTimeAxis`), so the lines run on across a stop instead of breaking, as on Strava; its labels and the readout's time are on that clock, and laps, climbs, the crosshair and the map marker convert through `toChartSeconds` / `toElapsedSeconds`. Empty time before the first sample and after the last one is cut the same way, including the head and tail a privacy zone hides from other viewers, so those count as pauses too. A "Show pauses" switch in Graph display (off by default, shown only when the activity has a pause) goes back to plain elapsed time with each pause shaded. Activities with no GPS track are charted from `metricSamples`. A band of laps above the chart, all the same width (scrolling once they reach their minimum), picks a lap; a lap or climb picked here or in its table is shaded on the chart and drawn over the route on the map.
 - The Analysis loading state sizes its series chips from the summary: elevation and grade from stored elevation, speed from stored distance and duration, power and heart rate from their stored totals, and cadence from the structured-file sensor signal. It reserves the lap band only when a structured file also has summary sensor totals (matching the Overview laps row), sizes the controls hint for its two-line wrap below 520px when a map is present, and reserves the combined chart title, time labels and plot at the chart's plot height. A route-data load that fails with no answer, a 408, a 429 or a 5xx is tried once more on its own after `ROUTE_DATA_SILENT_RETRY_MS` (1 s) before the page says anything (any other 4xx shows at once); a Retry the reader presses answers at once. If it still fails, one warning `Alert` ("Couldn't load the route and charts for this activity", then "Try again in a moment." with Retry, or "The route data for this activity isn't available." with no Retry for any other 4xx, which another try would only repeat) sits at the top of the sections column, above Overview, and is the only thing that says so: Overview drops its reserved rows and keeps only what the stored summary gives, the sections that need the route (Analysis, Best efforts, the zone and power charts, laps and climbs) are left out, and the map keeps its route image with no banner of its own (the map's own banner is only for an interactive map that failed to draw, inset clear of the expand control). Retry moves focus to the Analysis loading region that replaces the alert, then to the next alert's Retry if that load fails too (the alert itself when it has no Retry), or to the Analysis heading (Overview's when there is no Analysis) once it loads, but only for that Retry's own load and only when the loading region still held focus as it went (a reader who clicked elsewhere meanwhile keeps their place). That heading, or an alert with no Retry, takes focus without a ring, as a reading position.
 - **Best efforts** (the best average power for 5 s, 1, 5, 20 and 60 min; for the owner, a trophy and "PR" on each that equals their all-time best), then heart rate zones, power zones, the power distribution and the power curve. Each is left out when the file has no power or heart rate; power zones are also left out until the author sets an FTP, and for anyone but the author. The author sees their own zones; others see the default ones (see **Training zones** below).
-- **Laps and Climbs** are two tables with the same columns (time, distance, speed or pace, power, heart rate, cadence, gain, grade), each column shown only when one of them has a value for it. Laps come from the file and are shown only when there are at least two. Climbs are detected from the elevation (`detectClimbs` in `fitnessActivityMetrics.ts`): altitude is smoothed over five points; a climb runs from a low point to the highest point before the road gives back 10 m or stays flat for 1,000 m; each end is trimmed while the next 200 m rises by less than 2%; and it is kept only when it gains at least 20 m over at least 300 m at an average of at least 1%.
+- **Laps and Climbs** are two tables with the same columns (time, distance, speed or pace, power, heart rate, cadence, gain, grade), each column shown only when one of them has a value for it; below `sm` a table keeps the name, distance and time (Laps) or gain (Climbs) and folds the other figures into a mono line under the name. Laps come from the file and are shown only when there are at least two. Climbs are detected from the elevation (`detectClimbs` in `fitnessActivityMetrics.ts`): altitude is smoothed over five points; a climb runs from a low point to the highest point before the road gives back 10 m or stays flat for 1,000 m; each end is trimmed while the next 200 m rises by less than 2%; and it is kept only when it gains at least 20 m over at least 300 m at an average of at least 1%.
 - Running cadence is shown in steps per minute (the file's per-foot value doubled) and labelled `spm`.
 
 The power and heart-rate figures (best efforts, normalized power, time at 0 W, the power distribution and the heart-rate zones) are timed against how long the recorder was running, not elapsed time: the larger of the file's moving time and the timeline's own record gaps with long pauses taken out (`estimateRecordingSeconds`). An auto-paused file has no records for its stops, and a recorder that keeps writing through them (smart recording, about one record every 2 s) runs for longer than its moving time, so neither is read against the wrong clock.
@@ -1215,12 +1215,12 @@ Read the applicable rules and review checks below before changing this subsystem
   rows, "Refit" and "Delete" on retired rows) stay in reach without scrolling,
   centred between symmetric `px-2` padding.
   - Only the components table uses the hook so far: the gear list's
-    bikes/shoes/devices tables pin but do not snap, and still carry a
-    `min-w-[560px]`. That is a **known gap against the design**, not a
-    decision — the design runs all four tables through whole-column snapping
-    (150px targets for the three gear tables, 104px for the components one),
-    so on a phone the gear list scrolls as one block where the design snaps
-    it.
+    bikes/shoes/devices tables pin but do not snap. Below `sm` they fold
+    instead (Product page and Default sports drop out, the activity count and
+    sports move under the name), so Distance and Edit stay on a phone screen;
+    from `sm` they carry a `min-w-[560px]`. The design runs all four tables
+    through whole-column snapping (150px targets for the three gear tables,
+    104px for the components one).
   - Whenever the middle scroll area ($W_{\text{avail}} = W - 120 - 140$)
     cannot fit all 6 middle data columns at the 150px target width (a
     scroller under 1160px), `useGearTableColumns` enables whole-column
@@ -1520,8 +1520,12 @@ Read the applicable rules and review checks below before changing this subsystem
   into blank space. Never wrap a gear table in a bare `overflow-x-auto`.
 - **Gear list tables use fixed column widths, and the three tables line up.**
   In `app/(timeline)/fitness/gear/GearListView.tsx`, all tables (Bikes, Shoes,
-  Devices) use `table-fixed w-full min-w-[560px] text-sm` and define fixed
-  column widths via `<colgroup>`.
+  Devices) use `table-fixed w-full sm:min-w-[560px] text-sm` and define fixed
+  column widths via `<colgroup>` from `sm` (the widths below). Below `sm` they
+  fold like the gallery's gear list: the Product page and Default sports
+  columns are hidden, the name column takes what Distance (or Activities) and
+  Edit leave, and a muted line under the name carries the activity count and
+  default sports.
   - Bikes and Shoes (5 columns) allocate `33.5%` (Name), `22.5%` (Product
     page), `14.5%` (Default sports), `19.5%` (Distance), and `10%` (Actions);
     Name, Product page and Distance are sized from their widest content and

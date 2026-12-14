@@ -204,13 +204,14 @@ export const PostHeader: FC<PostHeaderProps> = ({
           </time>
         )}
         {/* Before the chips, so a wide chip wraps alone and the icon stays
-          beside the time. A 32px hit box that does not grow the row. */}
+          beside the time. A 32px hit box (40px under touch) that does not
+          grow the row. */}
         {showExternalLink && (
           <a
             href={externalStatusUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="-my-2 inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="-my-2 inline-flex size-8 items-center pointer-coarse:-my-3 pointer-coarse:size-10 justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-label="Open original post"
             title="Open original post"
           >

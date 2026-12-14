@@ -227,6 +227,10 @@ export const CompareStatsTable: FC<{
   )
 }
 
+// Seven columns (the file and six durations) fit a 390px phone, the 1h one
+// included, only with the tighter side padding.
+const CURVE_CELL_CLASS = 'px-2 sm:px-3'
+
 const DURATION_LABELS: Record<number, string> = {
   5: '5s',
   15: '15s',
@@ -315,7 +319,11 @@ export const ComparePowerCurve: FC<{
                 <th
                   key={seconds}
                   scope="col"
-                  className={cn(TABLE_CELL_CLASS, 'text-right font-medium')}
+                  className={cn(
+                    TABLE_CELL_CLASS,
+                    CURVE_CELL_CLASS,
+                    'text-right font-medium'
+                  )}
                 >
                   {DURATION_LABELS[seconds]}
                 </th>
@@ -337,6 +345,7 @@ export const ComparePowerCurve: FC<{
                     key={seconds}
                     className={cn(
                       TABLE_CELL_CLASS,
+                      CURVE_CELL_CLASS,
                       'text-right font-mono tabular-nums'
                     )}
                   >
@@ -484,18 +493,18 @@ const formatLapCell = (streams: FitnessCompareStreams, lapIndex: number) => {
     return <span className="text-muted-foreground">—</span>
   }
   const { avgPower, avgHeartRate } = averages
+  // Stacked on a phone, where two or three files share the width; one line
+  // per lap from `sm`, so a long ride's laps do not run to thousands of pixels.
   return (
-    <>
-      <span className="block">
-        {avgPower !== null ? `${Math.round(avgPower)} W` : '—'}
-      </span>
-      <span className="block">
+    <span className="flex flex-col items-end sm:flex-row sm:items-baseline sm:justify-end sm:gap-3">
+      <span>{avgPower !== null ? `${Math.round(avgPower)} W` : '—'}</span>
+      <span>
         {avgHeartRate !== null ? `${Math.round(avgHeartRate)} bpm` : '—'}
       </span>
-      <span className="block text-xs text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {formatSignedDuration(lap.durationSeconds)}
       </span>
-    </>
+    </span>
   )
 }
 

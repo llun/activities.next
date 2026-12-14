@@ -77,9 +77,12 @@ export const CompareFiles: FC<Props> = ({
               <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
                 {describe(file)}
               </p>
-              <p className="truncate font-mono text-xs text-muted-foreground">
-                {file.fileName}
-              </p>
+              {/* An untitled recording is labelled by its file name. */}
+              {file.fileName !== file.label ? (
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {file.fileName}
+                </p>
+              ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {isBaseline && files.length > 1 ? (
                   <Badge tone="primary">Baseline</Badge>

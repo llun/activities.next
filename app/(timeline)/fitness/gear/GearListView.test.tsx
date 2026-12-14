@@ -154,6 +154,35 @@ describe('GearListView', () => {
     expect(bikes.getByText('1 active')).toBeInTheDocument()
   })
 
+  // A 390px phone keeps the name, Distance and Edit: Product page and Default
+  // sports drop out, and the activity count and sports fold under the name.
+  it('folds Product page and Default sports under the name below sm', async () => {
+    mockGetFitnessGearList.mockResolvedValue([
+      createGear({ defaultSports: ['ride', 'gravel_ride'] })
+    ])
+    render(<GearListView />)
+
+    const bikes = await getSection('Bikes')
+    const table = bikes.getByRole('table')
+    expect(table).toHaveClass('sm:min-w-[560px]')
+    expect(table).not.toHaveClass('min-w-[560px]')
+    const headers = Array.from(table.querySelectorAll('th'))
+    expect(
+      headers
+        .filter((th) => th.classList.contains('hidden'))
+        .map((th) => th.textContent)
+    ).toEqual(['Product page', 'Default sports'])
+    const fold = bikes.getByText(
+      (_, element) =>
+        element?.tagName === 'DIV' &&
+        element.textContent === '1204 activities · Ride, Gravel ride'
+    )
+    expect(fold).toHaveClass('sm:hidden')
+    expect(bikes.getByText('35,253.7 km').closest('td')).not.toHaveClass(
+      'hidden'
+    )
+  })
+
   const getColumnWidths = async (title: string) => {
     const section = await getSection(title)
     return Array.from(section.getByRole('table').querySelectorAll('col')).map(

@@ -55,13 +55,18 @@ export const FilterRow: FC<FilterRowProps> = ({
   const expired = isFilterExpired(filter.expires_at, currentTime)
 
   return (
-    <FramedListItem className="flex items-center gap-3">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+    // Below `sm` the row stacks beside the actions: the whole title on the
+    // first line, the badges under it, then the keywords, chips and expiry
+    // wrapping without separators; the icon tile gives its width to the text.
+    <FramedListItem className="flex items-start gap-3 sm:items-center">
+      <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground sm:flex">
         <FilterIcon className="size-[17px]" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium">{filter.title}</span>
+          <span className="w-full text-sm font-medium break-words sm:w-auto sm:truncate">
+            {filter.title}
+          </span>
           {/* The action badges and the neutral "Expired" pill are all the shared
               Badge (token labels, dark fills): a hand-rolled gray pill with no
               dark variant glared on the dark card. */}
@@ -76,9 +81,13 @@ export const FilterRow: FC<FilterRowProps> = ({
           <span>
             {keywordCount} {keywordCount === 1 ? 'keyword' : 'keywords'}
           </span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·
+          </span>
           <ContextChips context={filter.context} />
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·
+          </span>
           <span>{formatExpiry(filter.expires_at, currentTime)}</span>
         </div>
       </div>
@@ -99,7 +108,7 @@ export const FilterRow: FC<FilterRowProps> = ({
           aria-label={`Delete filter ${filter.title}`}
           onClick={onDelete}
           disabled={deleting}
-          className="border-destructive/40 text-destructive-text hover:bg-destructive/10 inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors disabled:pointer-events-none disabled:opacity-50"
+          className="border-destructive/40 text-destructive-text hover:bg-destructive/10 inline-flex size-8 pointer-coarse:size-10 items-center justify-center rounded-md border transition-colors disabled:pointer-events-none disabled:opacity-50"
         >
           <Trash2 className="size-[15px]" />
         </button>

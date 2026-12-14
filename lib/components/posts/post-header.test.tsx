@@ -197,6 +197,30 @@ describe('PostHeader', () => {
     ).toHaveAttribute('href', id)
   })
 
+  // On a 390px phone the header wraps: the dot, the time and the icon go to
+  // the next line together, never the icon alone, and the icon is a 32px box
+  // (40px under touch) with a focus ring.
+  it('keeps the time and the open-original icon in one unbreakable group', () => {
+    const id = 'https://remote.example/notes/1'
+    render(
+      <PostHeader
+        status={createMockNote({ id, url: id, isLocalActor: false })}
+        currentTime={BASE_TIME + HOUR}
+      />
+    )
+
+    const original = screen.getByRole('link', { name: 'Open original post' })
+    const group = original.parentElement as HTMLElement
+    expect(group).toHaveClass('whitespace-nowrap')
+    expect(group.querySelector('time')).not.toBeNull()
+    expect(group).toHaveTextContent(/^·/)
+    expect(original).toHaveClass(
+      'size-8',
+      'pointer-coarse:size-10',
+      'focus-visible:ring-2'
+    )
+  })
+
   it('does not mark an ActivityPub post', () => {
     render(<PostHeader status={note(0)} currentTime={BASE_TIME + HOUR} />)
 
