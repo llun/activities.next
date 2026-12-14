@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 import { updateMediaDetails, updateNote } from '@/lib/client'
@@ -210,5 +216,47 @@ describe('MediaDetailsDialog focal point after a photo edit', () => {
       })
     )
     expect(updateNoteMock).not.toHaveBeenCalled()
+  })
+  it('drops a point moved on the frame the edit replaced, so Save never sends it onto the new file', async () => {
+    renderDialog([makeItem('a', { focus: { x: -0.5, y: 0.5 } })], {
+      context: 'gallery'
+    })
+
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    expect(target()).toHaveAccessibleName(
+      'Focal point, 25% from the left and 28% from the top'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save gallery only' }))
+    expect(target()).toHaveAccessibleName(
+      'Focal point, 75% from the left and 50% from the top'
+    )
+    save()
+
+    // Let any save the press started settle before reading what it sent.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    for (const [, fields] of updateMediaDetailsMock.mock.calls) {
+      expect(fields).not.toHaveProperty('focus')
+    }
+  })
+
+  it('shows the new file’s point after a saved point and then a photo edit', async () => {
+    renderDialog([makeItem('a', { focus: { x: -0.5, y: 0.5 } })], {
+      context: 'gallery'
+    })
+
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    save()
+    await waitFor(() =>
+      expect(updateMediaDetailsMock).toHaveBeenCalledWith('a', {
+        focus: '-0.5,0.45'
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save gallery only' }))
+
+    expect(target()).toHaveAccessibleName(
+      'Focal point, 75% from the left and 50% from the top'
+    )
   })
 })

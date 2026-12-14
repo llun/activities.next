@@ -820,6 +820,21 @@ export const MediaDetailsDialog: FC<Props> = ({
         focus: media.meta.focus ?? null
       }
     }))
+    // The new file comes with its own focal point (a crop or turn moves it on
+    // the server): a point picked or saved on the frame it replaced is
+    // dropped, so the picker shows the new file's point and Save never sends
+    // one measured on another frame.
+    const fileFocus = media.meta.focus ?? null
+    setDrafts((current) => {
+      if (!current[id] || !('focus' in current[id])) return current
+      const { focus: _staleFocus, ...rest } = current[id]
+      return { ...current, [id]: rest }
+    })
+    setOriginals((current) =>
+      current[id]
+        ? { ...current, [id]: { ...current[id], focus: fileFocus } }
+        : current
+    )
     if (itemsRef.current.find((entry) => entry.id === id)?.post) {
       setPostFileAfterEdit((current) => ({
         ...current,
