@@ -7,6 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { getBlueskyFollowListPage } from '@/lib/client/accounts'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 
+import { MAX_AUTO_EMPTY_PAGES } from './BlueskyFollowList'
 import { FollowList } from './FollowList'
 
 vi.mock('@/lib/client/accounts', () => ({
@@ -79,12 +80,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('keeps Load more under the empty state when a page held no account but more follow', async () => {
-    vi.mocked(getBlueskyFollowListPage).mockResolvedValue({
-      accounts: [profile('noor')],
-      blockedActorIds: [],
-      nextMaxId: null
-    })
+  const renderEmptyFirstPage = () =>
     render(
       <FollowList
         users={[]}
@@ -97,14 +93,53 @@ describe('FollowList Load more (a live Bluesky list)', () => {
         }}
       />
     )
+
+  it('fetches the next page by itself when a page held no account but more follow', async () => {
+    vi.mocked(getBlueskyFollowListPage).mockResolvedValue({
+      accounts: [profile('noor')],
+      blockedActorIds: [],
+      nextMaxId: null
+    })
+    renderEmptyFirstPage()
     // Not "No followers yet": the list goes on past this page.
-    expect(screen.getByText('Nothing to show on this page')).toBeInTheDocument()
     expect(screen.queryByText('No followers yet')).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
     expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
+    expect(getBlueskyFollowListPage).toHaveBeenCalledTimes(1)
     expect(
       screen.queryByText('Nothing to show on this page')
     ).not.toBeInTheDocument()
+  })
+
+  it(`stops after ${MAX_AUTO_EMPTY_PAGES} empty pages and leaves the next to Load more`, async () => {
+    let page = 2
+    vi.mocked(getBlueskyFollowListPage).mockImplementation(async () => ({
+      accounts: [],
+      blockedActorIds: [],
+      nextMaxId: `cursor-${++page}`
+    }))
+    renderEmptyFirstPage()
+    expect(
+      await screen.findByText('Nothing to show on this page')
+    ).toBeInTheDocument()
+    expect(getBlueskyFollowListPage).toHaveBeenCalledTimes(MAX_AUTO_EMPTY_PAGES)
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled()
+  })
+
+  it('stops fetching by itself when a page fails, and Try again retries', async () => {
+    vi.mocked(getBlueskyFollowListPage)
+      .mockRejectedValueOnce(new Error("Bluesky isn't answering right now"))
+      .mockResolvedValueOnce({
+        accounts: [profile('noor')],
+        blockedActorIds: [],
+        nextMaxId: null
+      })
+    renderEmptyFirstPage()
+    expect(
+      await screen.findByText("Bluesky isn't answering right now")
+    ).toBeInTheDocument()
+    expect(getBlueskyFollowListPage).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
   })
 
   it('keeps "No followers yet" for an empty list with nothing after it', () => {
@@ -139,7 +174,7 @@ describe('FollowList Load more (a live Bluesky list)', () => {
     expect(
       await screen.findByText("Bluesky isn't answering right now")
     ).toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('@noor.bsky.social')).toBeInTheDocument()
     expect(
       screen.queryByText("Bluesky isn't answering right now")

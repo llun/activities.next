@@ -1455,8 +1455,9 @@ sharing. The code is in `lib/services/bluesky/`:
   `GET /api/v1/accounts/:id/media?network=all` (a `max_created_at` time
   cursor; this route is the app's own, so it takes `network` without a
   format). Under All the
-  counts are the profile's (a post written only on Bluesky is not in Posts);
-  numbers are never added together. The header names the account
+  counts are the profile's (a post written only on Bluesky is not in them),
+  so the post count says so ("Fediverse posts"); numbers are never added
+  together, since a cross-posted pair would count twice. The header names the account
   ("Bluesky · @handle", which opens the Bluesky view), Follow follows the
   network on screen (the Bluesky account under Bluesky, disabled with "Link a
   Bluesky account in Settings to follow here" for a viewer without one), and
@@ -1479,7 +1480,9 @@ sharing. The code is in `lib/services/bluesky/`:
 - **Bluesky followers and following.** A merged profile's Followers and
   Following pages have a Fediverse · Bluesky menu in their header; the Bluesky
   lists are read live from the AppView (`app.bsky.graph.getFollowers` /
-  `getFollows`), 50 a page with Load more, and only the listed accounts are
+  `getFollows`), 50 a page with Load more (a page with no account to show
+  fetches the next by itself, up to three in a row, rather than show an
+  empty page), and only the listed accounts are
   stored (as actor rows with a `publicId`). `GET /api/v1/accounts/:id/followers`
   and `/following` read the same lists for a Bluesky account. Only a
   signed-in viewer triggers a read, only when the account is hosted here and

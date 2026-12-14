@@ -19,8 +19,8 @@ export interface FilterContextOption {
 export const FILTER_CONTEXTS: FilterContextOption[] = [
   {
     id: 'home',
-    label: 'Home and custom feeds',
-    hint: 'Applies to Home and your custom feeds.'
+    label: 'Timeline and custom feeds',
+    hint: 'Applies to your Timeline and custom feeds.'
   },
   {
     id: 'notifications',
@@ -46,7 +46,7 @@ export const FILTER_CONTEXTS: FilterContextOption[] = [
 
 // Short labels for the context chips on the list row.
 export const CONTEXT_SHORT: Record<FilterContext, string> = {
-  home: 'Home',
+  home: 'Timeline',
   notifications: 'Notifications',
   public: 'Public',
   thread: 'Conversations',

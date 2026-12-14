@@ -4,7 +4,9 @@ import { Check } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 
+import { useReportNotificationFailure } from '@/app/(timeline)/notifications/NotificationFailures'
 import { markNotificationsRead } from '@/lib/client'
+import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 
 interface Props {
@@ -20,37 +22,38 @@ interface Props {
 export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
-  const [hasError, setHasError] = useState(false)
+  // A failure is said in the page's one Alert, above the list.
+  const reportFailure = useReportNotificationFailure()
 
   const handleClick = async () => {
     if (unreadIds.length === 0) return
     setIsLoading(true)
-    setHasError(false)
-    try {
-      const ok = await markNotificationsRead({ notificationIds: unreadIds })
-      if (ok) {
-        router.refresh()
-      } else {
-        setHasError(true)
+    reportFailure(null)
+    const ok = await (async () => {
+      try {
+        return await markNotificationsRead({ notificationIds: unreadIds })
+      } catch {
+        return false
       }
-    } catch {
-      setHasError(true)
-    } finally {
-      setIsLoading(false)
+    })()
+    setIsLoading(false)
+    if (ok) {
+      router.refresh()
+      return
     }
+    reportFailure({
+      message: "Couldn't mark all notifications read.",
+      onRetry: () => void handleClick()
+    })
   }
 
   return (
     <div className="flex items-center gap-2">
-      {hasError && (
-        <span className="text-xs text-destructive-text" role="alert">
-          Couldn&apos;t mark read
-        </span>
-      )}
       {unreadCount > 0 && (
-        <span className="rounded-full bg-primary-fill px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-primary-foreground">
+        <Badge tone="primary">
           {unreadCount > 99 ? '99+' : unreadCount}
-        </span>
+          <span className="sr-only"> unread</span>
+        </Badge>
       )}
       <Button
         variant="ghost"

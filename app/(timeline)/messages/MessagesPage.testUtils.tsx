@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 
 import {
@@ -113,6 +113,11 @@ export const renderMessagesPage = (
       initialHasMoreConversations={initialHasMoreConversations}
     />
   )
+
+// With no conversations the page is one empty state until New message opens
+// the composer.
+export const openNewMessage = () =>
+  fireEvent.click(screen.getByRole('button', { name: 'New message' }))
 
 // Shared by every MessagesPage test file's beforeEach.
 export const resetMessagesPageMocks = () => {

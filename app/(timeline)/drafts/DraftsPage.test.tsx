@@ -21,7 +21,7 @@ describe('DraftsPage', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Drafts' })
     ).toBeInTheDocument()
-    expect(screen.getByText('Saved on this device')).toBeInTheDocument()
+    expect(screen.getByText('Kept on this device')).toBeInTheDocument()
     expect(screen.getByTestId('list')).toHaveTextContent(`llun.test ${NOW}`)
   })
 })

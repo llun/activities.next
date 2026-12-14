@@ -89,8 +89,8 @@ describe('Sidebar row menu chunk at idle', () => {
     const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
     expect(navOrder.slice(0, 4)).toEqual([
       'timeline',
+      'notifications',
       'explore',
-      'messages',
       'search'
     ])
   })

@@ -20,6 +20,7 @@ import {
   conversation,
   currentActor,
   currentTime,
+  openNewMessage,
   renderMessagesPage,
   resetMessagesPageMocks,
   status
@@ -548,13 +549,10 @@ describe('MessagesPage', () => {
 
   it('renders the recipient input and Send button without a Search recipients button', () => {
     renderMessagesPage([], null)
+    openNewMessage()
 
-    expect(
-      screen.getByRole('textbox', { name: 'Search recipients' })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Search recipients' })
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'To' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'To' })).not.toBeInTheDocument()
     expect(
       screen.getByRole('textbox', { name: 'Message text' })
     ).toBeInTheDocument()

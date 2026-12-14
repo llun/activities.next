@@ -4,6 +4,7 @@ import { List, Pencil } from 'lucide-react'
 import Link from 'next/link'
 import { FC, useCallback, useRef, useState } from 'react'
 
+import { REPLIES_POLICY } from '@/app/(timeline)/feeds/repliesPolicy'
 import { getListTimeline } from '@/lib/client'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
@@ -45,7 +46,7 @@ interface ListTimelineProps {
 
 const listSubtitle = (list: ListEntity, memberCount: number) => {
   const members = `${memberCount} member${memberCount === 1 ? '' : 's'}`
-  return `${members} · Replies: ${list.replies_policy}`
+  return `${members} · ${REPLIES_POLICY[list.replies_policy].summary}`
 }
 
 export const ListTimeline: FC<ListTimelineProps> = ({
@@ -65,6 +66,7 @@ export const ListTimeline: FC<ListTimelineProps> = ({
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
     statuses.length > 0
   )
+  const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
@@ -175,6 +177,7 @@ export const ListTimeline: FC<ListTimelineProps> = ({
 
     isLoadingRef.current = true
     setLoadingMoreStatuses(true)
+    setLoadMoreError(false)
     try {
       const result = await getListTimeline({
         listId: list.id,
@@ -194,7 +197,8 @@ export const ListTimeline: FC<ListTimelineProps> = ({
         ...result.statuses
       ])
     } catch (_error) {
-      // Error loading more - user can retry by clicking the button
+      // Said above the button, which then tries again.
+      setLoadMoreError(true)
     } finally {
       isLoadingRef.current = false
       setLoadingMoreStatuses(false)
@@ -272,6 +276,7 @@ export const ListTimeline: FC<ListTimelineProps> = ({
           containerRef={loadMoreRef}
           isLoading={isLoadingMoreStatuses}
           onClick={loadMoreStatuses}
+          error={loadMoreError ? "Couldn't load more posts." : undefined}
         />
       )}
     </div>

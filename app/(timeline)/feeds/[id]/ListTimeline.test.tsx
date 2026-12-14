@@ -318,7 +318,9 @@ describe('ListTimeline', () => {
       />
     )
 
-    expect(screen.getByText('3 members · Replies: list')).toBeInTheDocument()
+    expect(
+      screen.getByText('3 members · Replies to members of the feed')
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /edit/i })).toHaveAttribute(
       'href',
       '/feeds/list-1/edit'

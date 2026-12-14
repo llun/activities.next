@@ -6,11 +6,16 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor
 } from '@testing-library/react'
+import { type ReactElement } from 'react'
 
+import {
+  NotificationFailureAlert,
+  NotificationFailuresProvider
+} from '@/app/(timeline)/notifications/NotificationFailures'
 import type { Mastodon } from '@/lib/types/activitypub'
 import { generatePublicId } from '@/lib/utils/publicId'
 
@@ -67,6 +72,15 @@ const buildAccount = (id: string): Mastodon.Account => ({
   followers_count: 0,
   following_count: 0
 })
+
+// Failures are said in the page's one Alert, as on the Notifications page.
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <NotificationFailuresProvider>
+      <NotificationFailureAlert />
+      {ui}
+    </NotificationFailuresProvider>
+  )
 
 describe('FollowNotification', () => {
   const fetchMock = vi.fn()
@@ -143,7 +157,7 @@ describe('FollowNotification', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Follow back' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't follow back. Please try again."
+      /^Couldn't follow back @/
     )
   })
 })

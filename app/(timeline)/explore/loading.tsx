@@ -14,8 +14,10 @@ export const ExploreLoading: FC = () => (
     <PageHeader
       title={<SkeletonBar className="h-7 w-24" />}
       description={<SkeletonBar className="h-4 w-64 max-w-full" />}
+      actionsInMobileBar
+      actions={<SkeletonBar className="size-9 rounded-md" />}
     />
-    <SkeletonBar className="h-11 w-full rounded-lg sm:w-72" />
+    <SkeletonBar className="h-11 w-full rounded-lg sm:w-96" />
     <Frame divided>
       {[0, 1, 2, 3].map((index) => (
         <div

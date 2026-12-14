@@ -1689,7 +1689,7 @@ describe('MainPageTimeline', () => {
       expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 
       await simulateOffline()
-      // The strip says "Showing saved posts · updated 2m ago" itself.
+      // The strip says "Showing posts kept offline · updated 2m ago" itself.
       expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
       // The connection bar and strip own the announcement; the timeline adds
       // no live region of its own.

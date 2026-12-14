@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatServerSoftware } from './formatServerSoftware'
+import {
+  formatServerSoftware,
+  formatServerSoftwareName
+} from './formatServerSoftware'
 
 describe('formatServerSoftware', () => {
   it('formats known software with version', () => {
@@ -75,5 +78,17 @@ describe('formatServerSoftware', () => {
     expect(formatServerSoftware({ name: 'valueOf', version: null })).toBe(
       'ValueOf'
     )
+  })
+})
+
+describe('formatServerSoftwareName', () => {
+  it('gives the display name with no version', () => {
+    expect(
+      formatServerSoftwareName({ name: 'mastodon', version: '4.3.0' })
+    ).toBe('Mastodon')
+    expect(
+      formatServerSoftwareName({ name: 'customPlatform', version: null })
+    ).toBe('CustomPlatform')
+    expect(formatServerSoftwareName({ name: '  ', version: '1.0' })).toBe('')
   })
 })

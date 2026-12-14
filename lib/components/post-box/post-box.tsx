@@ -3001,7 +3001,7 @@ export const PostBox: FC<Props> = ({
         >
           {submitError.message}
           {!editStatus && composerDraft.saveState === 'saved'
-            ? `${/[.!?]$/.test(submitError.message.trim()) ? '' : '.'} Your post is saved as a draft.`
+            ? `${/[.!?]$/.test(submitError.message.trim()) ? '' : '.'} Your post is kept in Drafts.`
             : ''}
         </Alert>
       ) : null}

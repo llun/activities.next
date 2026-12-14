@@ -66,7 +66,7 @@ const HOME_PATHS = new Set(['/', '/app'])
 
 // What the bar and the strips show: the shared message, plus, on home (the
 // one page that renders from the offline cache), how old the saved posts are:
-// "Showing saved posts · updated 5m ago" offline, and "Trying again in 12 s ·
+// "Showing posts kept offline · updated 5m ago" offline, and "Trying again in 12 s ·
 // updated 5m ago" when the server is unreachable. The announcer takes the
 // title alone. Re-renders every second while a countdown is showing, and every
 // 30 seconds while only the saved posts' age is, so both stay current.
@@ -102,8 +102,8 @@ const useSlotMessage = (): SlotMessage | null => {
       ...message,
       detail:
         savedAt === null
-          ? 'Showing saved posts'
-          : `Showing saved posts · updated ${formatLastUpdated(savedAt, now)}`
+          ? 'Showing posts kept offline'
+          : `Showing posts kept offline · updated ${formatLastUpdated(savedAt, now)}`
     }
   }
   if (message?.kind === 'unreachable' && savedAt !== null) {
@@ -111,7 +111,7 @@ const useSlotMessage = (): SlotMessage | null => {
     return {
       ...message,
       // No countdown while the tab is hidden: say what is showing instead.
-      detail: `${message.detail ?? 'Showing saved posts'} · updated ${age}`
+      detail: `${message.detail ?? 'Showing posts kept offline'} · updated ${age}`
     }
   }
   return message

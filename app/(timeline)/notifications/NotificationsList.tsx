@@ -10,12 +10,16 @@ import type {
 } from '@/app/(timeline)/notifications/types'
 import { markNotificationsRead } from '@/lib/client'
 import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
-import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
 
+import {
+  NotificationFailureAlert,
+  NotificationFailuresProvider,
+  useReportNotificationFailure
+} from './NotificationFailures'
 import { NotificationItem } from './NotificationItem'
 
 interface NotificationWithData extends GroupedNotification {
@@ -32,12 +36,17 @@ interface Props {
   currentTime: number
 }
 
-export const NotificationsList = ({
-  notifications,
-  host,
-  currentTime
-}: Props) => {
+const MARK_READ_FAILURE = 'Notifications could not be marked as read.'
+
+export const NotificationsList = (props: Props) => (
+  <NotificationFailuresProvider>
+    <NotificationsListBody {...props} />
+  </NotificationFailuresProvider>
+)
+
+const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
   const router = useRouter()
+  const reportFailure = useReportNotificationFailure()
   // A notification about a post this viewer's label settings hide is left out.
   const isPostHidden = useIsPostHidden()
   const [readNotifications, setReadNotifications] = useState<Set<string>>(
@@ -47,7 +56,10 @@ export const NotificationsList = ({
   const observerRef = useRef<IntersectionObserver | null>(null)
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
   const pendingReadsRef = useRef<Set<string>>(new Set())
-  const [markReadError, setMarkReadError] = useState(false)
+  // Whether the page's Alert is saying marking read failed, so a later
+  // success takes it away.
+  const markReadFailedRef = useRef(false)
+  const retryRef = useRef<() => void>(() => {})
   // Store the callback in a ref so we can update it without recreating the observer
   const callbackRef = useRef<(entries: IntersectionObserverEntry[]) => void>(
     () => {}
@@ -72,15 +84,22 @@ export const NotificationsList = ({
 
     if (!didMark) {
       if (ids.some((id) => pendingReadsRef.current.has(id))) {
-        setMarkReadError(true)
+        markReadFailedRef.current = true
+        reportFailure({
+          message: MARK_READ_FAILURE,
+          onRetry: () => retryRef.current()
+        })
       }
       return
     }
     ids.forEach((id) => pendingReadsRef.current.delete(id))
-    if (pendingReadsRef.current.size === 0) setMarkReadError(false)
+    if (pendingReadsRef.current.size === 0 && markReadFailedRef.current) {
+      markReadFailedRef.current = false
+      reportFailure(null)
+    }
     // Refresh the layout to update the notification badge count
     router.refresh()
-  }, [router])
+  }, [reportFailure, router])
 
   const debouncedMarkAsRead = useCallback(() => {
     if (timeoutRef.current) {
@@ -96,9 +115,12 @@ export const NotificationsList = ({
   // state of its own. The alert goes away on press and comes back only if this
   // attempt fails.
   const retryMarkAsRead = useCallback(() => {
-    setMarkReadError(false)
+    markReadFailedRef.current = false
     void sendPending()
   }, [sendPending])
+  useEffect(() => {
+    retryRef.current = retryMarkAsRead
+  }, [retryMarkAsRead])
 
   // Update the callback ref whenever dependencies change
   useEffect(() => {
@@ -164,12 +186,7 @@ export const NotificationsList = ({
 
   return (
     <div className="space-y-3">
-      {markReadError ? (
-        <Alert
-          title="Notifications could not be marked as read."
-          onRetry={retryMarkAsRead}
-        />
-      ) : null}
+      <NotificationFailureAlert />
       <Frame divided className="overflow-hidden">
         {notifications
           .filter(

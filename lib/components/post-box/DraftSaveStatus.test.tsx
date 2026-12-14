@@ -14,7 +14,7 @@ describe('DraftSaveStatus', () => {
     expect(screen.getByText('Saving…')).toBeVisible()
 
     rerender(<DraftSaveStatus saveState="saved" text="hi" />)
-    expect(screen.getByText('Saved on this device')).toBeVisible()
+    expect(screen.getByText('Kept on this device')).toBeVisible()
     expect(container.querySelector('[aria-live]')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })

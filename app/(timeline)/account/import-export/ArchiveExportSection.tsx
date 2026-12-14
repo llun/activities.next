@@ -539,7 +539,7 @@ export const ArchiveExportSection = ({
                     >
                       {draftReadError
                         ? 'Drafts could not be read from this browser.'
-                        : `Drafts are saved in this browser only, so they are added from here (${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}). Off by default: drafts can be half-written.`}
+                        : `Drafts are kept in this browser only, so they are added from here (${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}). Off by default: drafts can be half-written.`}
                     </p>
                     {draftsTooLarge ? (
                       <p className="text-sm text-destructive-text">

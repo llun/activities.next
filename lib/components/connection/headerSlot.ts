@@ -56,7 +56,7 @@ export const useHasHeaderStripHost = () => {
 
 // When the home feed's saved posts were last refreshed, published by the home
 // timeline while it is mounted, so the slot can say "updated 5m ago" on the
-// same line as "Showing saved posts" instead of a second line under the header.
+// same line as "Showing posts kept offline" instead of a second line under the header.
 const savedFeed = createStore<number | null>(null)
 
 export const setSavedFeedUpdatedAt = savedFeed.set

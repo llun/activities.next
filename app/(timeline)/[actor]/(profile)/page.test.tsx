@@ -320,9 +320,9 @@ describe('[actor] page header handle link', () => {
   })
 
   it.each([
-    { version: '4.3.0', text: 'Mastodon/4.3.0', counts: 5 },
-    { version: null, text: 'Mastodon', counts: 5 },
-    { version: '4.3.0', text: 'Mastodon/4.3.0', counts: null }
+    { version: '4.3.0', text: 'On Mastodon', counts: 5 },
+    { version: null, text: 'On Mastodon', counts: 5 },
+    { version: '4.3.0', text: 'On Mastodon', counts: null }
   ])(
     'renders software name $text on the profile (version $version, counts $counts)',
     async ({ version, text, counts }) => {
@@ -395,8 +395,41 @@ describe('[actor] page header handle link', () => {
     render(element)
 
     // The handle itself contains `mastodon.social`; the software line is the
-    // whole text `Mastodon` or `Mastodon/<version>`.
-    expect(screen.queryByText(/^mastodon(\/.*)?$/i)).not.toBeInTheDocument()
+    // whole text `On Mastodon`.
+    expect(screen.queryByText(/^on mastodon$/i)).not.toBeInTheDocument()
+  })
+
+  it('prints no software line for an account hosted here', async () => {
+    mockGetProfileData.mockResolvedValue({
+      person: {
+        id: 'https://llun.test/users/ride',
+        type: 'Person',
+        preferredUsername: 'ride',
+        name: 'Ride',
+        summary: '',
+        url: 'https://llun.test/@ride'
+      } as unknown as Actor,
+      statuses: [],
+      statusesCount: 10,
+      statusPagination: { nextPageUrl: null, prevPageUrl: null },
+      attachments: [],
+      followingCount: 5,
+      followersCount: 15,
+      isInternalAccount: true,
+      profileFields: [],
+      hasFitnessData: false,
+      gallerySubviews: [],
+      isPixelfed: false,
+      serverSoftware: { name: 'activities.next', version: '1.200.0' }
+    })
+
+    const element = await Page({
+      params: Promise.resolve({ actor: '@ride@llun.test' })
+    })
+    render(element)
+
+    expect(screen.queryByText(/activities\.next/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^On /)).not.toBeInTheDocument()
   })
 
   it('renders the floating menu button, and no logo bar, under MobileNavigationProvider', async () => {

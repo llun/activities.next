@@ -26,7 +26,7 @@ export const DraftsPage: FC<Props> = ({
       description={
         <span className="inline-flex items-center gap-1.5">
           <HardDrive aria-hidden className="size-3.5 shrink-0" />
-          Saved on this device
+          Kept on this device
         </span>
       }
     />

@@ -9,7 +9,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState
 } from 'react'
@@ -22,9 +21,10 @@ import {
   getRelationships,
   search as searchClient
 } from '@/lib/client'
-import { AccountHandle } from '@/lib/components/actors/AccountHandle'
-import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
-import { FollowAction } from '@/lib/components/follow-action/follow-action'
+import {
+  AccountRow,
+  ROW_LINK_CLASS
+} from '@/lib/components/account-row/AccountRow'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
@@ -37,7 +37,6 @@ import { Section } from '@/lib/components/surface/Section'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { TrendingNowBlock } from '@/lib/components/trends/trending-now-block'
-import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { PostLineLimit } from '@/lib/types/database/rows'
@@ -47,8 +46,6 @@ import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
-import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
-import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 type SearchTab = 'all' | SearchType
 
@@ -250,99 +247,12 @@ const appendTabResults = (
 const isAbortError = (err: unknown) =>
   err instanceof Error && err.name === 'AbortError'
 
-const getAccountUsername = (account: MastodonAccount) =>
-  account.username || account.acct?.split('@')[0] || 'unknown'
-
-const getAccountLabel = (account: MastodonAccount) =>
-  account.display_name || account.username || account.acct || 'Unknown profile'
-
-const getAccountHandle = (account: MastodonAccount, host: string) => {
-  const username = getAccountUsername(account)
-  const acct = account.acct || username
-  return acct.includes('@') ? `@${acct}` : `@${username}@${host}`
-}
-
-const getAccountInitial = (account: MastodonAccount) => {
-  const name = account.display_name || account.username || account.acct || ''
-  const trimmed = name.trim()
-  return Array.from(trimmed)[0]?.toUpperCase() ?? '?'
-}
-
 const getTagPostCount = (tag: SearchTag) => {
   if (typeof tag.postCount === 'number') return tag.postCount
   const uses = tag.history?.[0]?.uses
   if (uses === undefined || uses === null || uses === '') return null
   const historyCount = Number(uses)
   return Number.isFinite(historyCount) ? historyCount : null
-}
-
-const ROW_LINK_CLASS =
-  'flex min-w-0 gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50'
-
-const AccountRow = ({
-  account,
-  host,
-  relationship,
-  onFollowChange
-}: {
-  account: MastodonAccount
-  host: string
-  /**
-   * The viewer's relationship, once loaded: undefined while it loads or when
-   * it could not be read (no button), 'self' for the viewer's own row (never
-   * a button).
-   */
-  relationship?: MastodonRelationship | 'self'
-  /** A follow or unfollow here, so the row shows it again after a remount. */
-  onFollowChange?: (accountId: string, status: FollowStatusType) => void
-}) => {
-  const handle = getAccountHandle(account, host)
-  const label = getAccountLabel(account)
-  const note = useMemo(
-    () => htmlToPlainText(account.note ?? '').trim(),
-    [account.note]
-  )
-
-  // The row's link and its Follow are siblings: a button is never inside a
-  // link.
-  return (
-    <FramedListItem className="flex items-center gap-2 p-0 pr-4">
-      <Link
-        href={`/${handle}`}
-        prefetch={false}
-        className={cn(ROW_LINK_CLASS, 'min-w-0 flex-1 items-start')}
-      >
-        <Avatar className="size-11 shrink-0">
-          {account.avatar && <AvatarImage src={account.avatar} />}
-          <AvatarFallback>{getAccountInitial(account)}</AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <p className="truncate text-sm font-medium">
-              <CustomEmojiText text={label} emojis={account.emojis} />
-            </p>
-            <AccountHandle handle={handle} className="text-xs" />
-          </div>
-          {note && (
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-              <CustomEmojiText text={note} emojis={account.emojis} />
-            </p>
-          )}
-        </div>
-      </Link>
-      {relationship !== undefined &&
-      relationship !== 'self' &&
-      !isBlockedRelationship(relationship) ? (
-        <FollowAction
-          targetActorId={account.id}
-          isLoggedIn
-          initialRelationship={relationship}
-          size="sm"
-          onChange={(status) => onFollowChange?.(account.id, status)}
-        />
-      ) : null}
-    </FramedListItem>
-  )
 }
 
 const HashtagRow = ({ tag }: { tag: SearchTag }) => {

@@ -165,7 +165,7 @@ const stored = () => listDrafts({ actorId: profile.id })
 // a debounce, so each poll moves the fake clock too.
 const waitForSaved = async () => {
   await advanceDebounce()
-  return findInRealTime('Saved on this device', { advancePerPoll: 50 })
+  return findInRealTime('Kept on this device', { advancePerPoll: 50 })
 }
 const post = () => fireEvent.click(screen.getByRole('button', { name: 'Post' }))
 const cancel = () =>
@@ -233,7 +233,7 @@ describe('StatusReplyBox on-device drafts', () => {
     await advanceDebounce()
 
     expect(await stored()).toHaveLength(0)
-    expect(screen.queryByText(/Saving|Saved on this device/)).toBeNull()
+    expect(screen.queryByText(/Saving|Kept on this device/)).toBeNull()
 
     // Positive control: the same setup and advance store typed text.
     cleanup()
@@ -348,7 +348,7 @@ describe('StatusReplyBox on-device drafts', () => {
       post()
 
       expect(await findSendAlert()).toHaveTextContent(
-        "Your draft couldn't be saved on this device, so nothing was sent. Copy your text, then try again."
+        "Your draft couldn't be kept on this device, so nothing was sent. Copy your text, then try again."
       )
       expect(createNoteMock).not.toHaveBeenCalled()
     })

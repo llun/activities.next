@@ -45,7 +45,7 @@ function getSvgPlaceholderResponse() {
 // Static and `no-store`: it holds no personal data and is never cached.
 function offlinePageResponse() {
   const html =
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not saved for offline</title><style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fff;color:#0f172a}main{max-width:28rem}a{color:#c2410c;margin-right:16px}@media (prefers-color-scheme:dark){body{background:#0f172a;color:#f1f5f9}a{color:#fdba74}}</style></head><body><main><h1>Not saved for offline</h1><p>This page wasn\'t saved on this device. Connect to the internet to open it.</p><p><a href="/drafts">Drafts</a><a href="/">Home</a></p></main></body></html>'
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not kept for offline</title><style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fff;color:#0f172a}main{max-width:28rem}a{color:#c2410c;margin-right:16px}@media (prefers-color-scheme:dark){body{background:#0f172a;color:#f1f5f9}a{color:#fdba74}}</style></head><body><main><h1>Not kept for offline</h1><p>This page wasn\'t kept on this device. Connect to the internet to open it.</p><p><a href="/drafts">Drafts</a><a href="/">Home</a></p></main></body></html>'
   return new Response(html, {
     status: 200,
     headers: {

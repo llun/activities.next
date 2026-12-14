@@ -15,6 +15,7 @@ import {
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import { FormattedTime } from '@/lib/components/formatted-time'
+import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
@@ -30,7 +31,8 @@ import { StatusNotification } from './components/StatusNotification'
 import {
   NOTIFICATION_TYPE_CONFIG,
   type NotificationTypeConfig,
-  getGroupedName
+  getGroupedName,
+  getInitials
 } from './notificationConfig'
 
 interface Props {
@@ -105,6 +107,19 @@ export const NotificationItem = ({
   if (cfg && withAccount) {
     const acc = withAccount.account
     const name = acc.display_name || acc.username
+    // Every row about someone reads "<Name> <verb>", the name a link to them.
+    const nameLink = (
+      <Link
+        href={`/@${acc.acct}`}
+        prefetch={false}
+        className="font-semibold text-foreground hover:underline"
+      >
+        <ActorDisplayName
+          name={getGroupedName(name, notification.groupedCount)}
+          emojis={acc.emojis}
+        />
+      </Link>
+    )
 
     if (cfg.kind === 'status') {
       // An emoji reaction names the emoji it was made with; every other status
@@ -121,6 +136,7 @@ export const NotificationItem = ({
       const lastWord = verb.lastIndexOf(' ') + 1
       line1 = (
         <span className="text-muted-foreground">
+          {nameLink}{' '}
           {withStatus?.status.network === 'bluesky' ? (
             <>
               {verb.slice(0, lastWord)}
@@ -156,17 +172,7 @@ export const NotificationItem = ({
     } else if (cfg.kind === 'relationship') {
       line1 = (
         <span className="text-muted-foreground">
-          <Link
-            href={`/@${acc.acct}`}
-            prefetch={false}
-            className="font-semibold text-foreground hover:underline"
-          >
-            <ActorDisplayName
-              name={getGroupedName(name, notification.groupedCount)}
-              emojis={acc.emojis}
-            />
-          </Link>{' '}
-          {cfg.verb}
+          {nameLink} {cfg.verb}
         </span>
       )
       if (notification.type === 'follow') {
@@ -235,6 +241,13 @@ export const NotificationItem = ({
   }
 
   const showBadge = Boolean(cfg && withAccount)
+  // One row shape: the person's avatar leads a row about someone, with the
+  // kind's glyph on its corner; a notice about the account's own data (gear,
+  // a failed reply, an import) leads with the glyph alone.
+  const leadingAccount =
+    cfg && account && (cfg.kind === 'status' || cfg.kind === 'relationship')
+      ? account
+      : null
   // A `plain` row is self-addressed, so its account IS the recipient — naming
   // them would have a screen reader announce "Alice Wonder Your gear is due for
   // service" for a row whose visible text is just the verb. Its overlay is also
@@ -292,7 +305,34 @@ export const NotificationItem = ({
             'pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto'
         )}
       >
-        {showBadge && <NotificationTypeBadge type={notification.type} />}
+        {leadingAccount ? (
+          <span className="relative size-10 shrink-0">
+            <Avatar className="size-10">
+              {leadingAccount.avatar && (
+                <AvatarImage
+                  src={leadingAccount.avatar}
+                  alt=""
+                  className="object-cover"
+                />
+              )}
+              <AvatarFallback className="text-xs font-semibold">
+                {getInitials(
+                  leadingAccount.display_name || leadingAccount.username
+                )}
+              </AvatarFallback>
+            </Avatar>
+            {/* The badge's fill is a tint, so an opaque backing keeps the
+                avatar from showing through it. */}
+            <span className="absolute -right-1 -bottom-1 rounded-md bg-background ring-2 ring-background">
+              <NotificationTypeBadge
+                type={notification.type}
+                className="size-5 [&_svg]:size-3"
+              />
+            </span>
+          </span>
+        ) : showBadge ? (
+          <NotificationTypeBadge type={notification.type} />
+        ) : null}
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 text-sm leading-snug">{line1}</div>

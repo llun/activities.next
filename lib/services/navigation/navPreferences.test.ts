@@ -163,16 +163,52 @@ describe('splitNav', () => {
   })
 })
 
+// A complete saved order (the one accounts stored before Notifications moved
+// up to third), so the move algebra is tested on a fixed list rather than on
+// whatever order ships.
+const SAVED_ORDER: readonly NavItemId[] = [
+  'timeline',
+  'search',
+  'explore',
+  'messages',
+  'drafts',
+  'favorites',
+  'bookmarks',
+  'lists',
+  'fitness',
+  'gallery',
+  'notifications',
+  'admin',
+  'profile',
+  'settings'
+]
+
+describe('the default order', () => {
+  it('puts Notifications third, after Timeline and Search', () => {
+    expect(DEFAULT_NAV_ORDER.slice(0, 3)).toEqual([
+      'timeline',
+      'search',
+      'notifications'
+    ])
+  })
+
+  it('leaves a saved custom order as the account stored it', () => {
+    expect(normalizedOrder({ navOrder: [...SAVED_ORDER] })).toEqual([
+      ...SAVED_ORDER
+    ])
+  })
+})
+
 describe('moveNavItem', () => {
-  const visible = new Set<NavItemId>(DEFAULT_NAV_ORDER)
+  const visible = new Set<NavItemId>(SAVED_ORDER)
 
   it('swaps with the previous visible item', () => {
-    const next = moveNavItem(DEFAULT_NAV_ORDER, visible, 'search', -1)
+    const next = moveNavItem(SAVED_ORDER, visible, 'search', -1)
     expect(next.slice(0, 2)).toEqual(['search', 'timeline'])
   })
 
   it('swaps with the next visible item', () => {
-    const next = moveNavItem(DEFAULT_NAV_ORDER, visible, 'timeline', 1)
+    const next = moveNavItem(SAVED_ORDER, visible, 'timeline', 1)
     expect(next.slice(0, 2)).toEqual(['search', 'timeline'])
   })
 
@@ -180,14 +216,9 @@ describe('moveNavItem', () => {
     // Explore is hidden, so moving Search down must swap it with Messages and
     // leave Explore sitting between them.
     const visibleWithoutExplore = new Set(
-      [...DEFAULT_NAV_ORDER].filter((id) => id !== 'explore')
+      [...SAVED_ORDER].filter((id) => id !== 'explore')
     )
-    const next = moveNavItem(
-      DEFAULT_NAV_ORDER,
-      visibleWithoutExplore,
-      'search',
-      1
-    )
+    const next = moveNavItem(SAVED_ORDER, visibleWithoutExplore, 'search', 1)
     expect(next.slice(0, 4)).toEqual([
       'timeline',
       'messages',
@@ -200,39 +231,35 @@ describe('moveNavItem', () => {
     ['first', 'timeline' as NavItemId, -1 as const],
     ['last', 'settings' as NavItemId, 1 as const]
   ])('leaves the order untouched past the %s visible item', (_, id, dir) => {
-    expect(moveNavItem(DEFAULT_NAV_ORDER, visible, id, dir)).toEqual([
-      ...DEFAULT_NAV_ORDER
-    ])
+    expect(moveNavItem(SAVED_ORDER, visible, id, dir)).toEqual([...SAVED_ORDER])
   })
 })
 
 describe('moveNavItemTo', () => {
   it('splices the dragged item into the target position', () => {
-    const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'settings', 'timeline')
+    const next = moveNavItemTo(SAVED_ORDER, 'settings', 'timeline')
     expect(next[0]).toBe('settings')
     expect(next[1]).toBe('timeline')
-    expect(next).toHaveLength(DEFAULT_NAV_ORDER.length)
+    expect(next).toHaveLength(SAVED_ORDER.length)
   })
 
   it('moves an item downwards', () => {
-    const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'timeline', 'explore')
+    const next = moveNavItemTo(SAVED_ORDER, 'timeline', 'explore')
     expect(next.slice(0, 3)).toEqual(['search', 'explore', 'timeline'])
   })
 
   it('returns the same order when dragged onto itself', () => {
-    expect(moveNavItemTo(DEFAULT_NAV_ORDER, 'search', 'search')).toEqual([
-      ...DEFAULT_NAV_ORDER
+    expect(moveNavItemTo(SAVED_ORDER, 'search', 'search')).toEqual([
+      ...SAVED_ORDER
     ])
   })
 
   describe('among the visible items', () => {
     // Explore is hidden: it is not on screen in the sidebar to be moved past.
-    const visible = new Set(
-      [...DEFAULT_NAV_ORDER].filter((id) => id !== 'explore')
-    )
+    const visible = new Set([...SAVED_ORDER].filter((id) => id !== 'explore'))
 
     it('moves an item down and leaves the hidden one in its slot', () => {
-      const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'search', 'drafts', visible)
+      const next = moveNavItemTo(SAVED_ORDER, 'search', 'drafts', visible)
       expect(next.slice(0, 6)).toEqual([
         'timeline',
         'messages',
@@ -244,7 +271,7 @@ describe('moveNavItemTo', () => {
     })
 
     it('moves an item up and leaves the hidden one in its slot', () => {
-      const next = moveNavItemTo(DEFAULT_NAV_ORDER, 'drafts', 'search', visible)
+      const next = moveNavItemTo(SAVED_ORDER, 'drafts', 'search', visible)
       expect(next.slice(0, 6)).toEqual([
         'timeline',
         'drafts',
@@ -256,19 +283,19 @@ describe('moveNavItemTo', () => {
     })
 
     it('lands where the same number of single moves would', () => {
-      const once = moveNavItem(DEFAULT_NAV_ORDER, visible, 'search', 1)
+      const once = moveNavItem(SAVED_ORDER, visible, 'search', 1)
       const twice = moveNavItem(once, visible, 'search', 1)
-      expect(
-        moveNavItemTo(DEFAULT_NAV_ORDER, 'search', 'drafts', visible)
-      ).toEqual(twice)
+      expect(moveNavItemTo(SAVED_ORDER, 'search', 'drafts', visible)).toEqual(
+        twice
+      )
     })
 
     it.each([
       ['the dragged item', 'explore' as NavItemId, 'search' as NavItemId],
       ['the target', 'search' as NavItemId, 'explore' as NavItemId]
     ])('leaves the order untouched when %s is not visible', (_, drag, over) => {
-      expect(moveNavItemTo(DEFAULT_NAV_ORDER, drag, over, visible)).toEqual([
-        ...DEFAULT_NAV_ORDER
+      expect(moveNavItemTo(SAVED_ORDER, drag, over, visible)).toEqual([
+        ...SAVED_ORDER
       ])
     })
   })

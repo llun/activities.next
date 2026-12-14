@@ -12,6 +12,8 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation'
 
 import {
+  getPeopleToFollow,
+  getRelationships,
   getTrendingLinks,
   getTrendingStatuses,
   getTrendingTags
@@ -33,12 +35,16 @@ vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   getTrendingTags: vi.fn(),
   getTrendingStatuses: vi.fn(),
-  getTrendingLinks: vi.fn()
+  getTrendingLinks: vi.fn(),
+  getPeopleToFollow: vi.fn(),
+  getRelationships: vi.fn()
 }))
 
 const mockGetTrendingTags = getTrendingTags as jest.Mock
 const mockGetTrendingStatuses = getTrendingStatuses as jest.Mock
 const mockGetTrendingLinks = getTrendingLinks as jest.Mock
+const mockGetPeopleToFollow = getPeopleToFollow as jest.Mock
+const mockGetRelationships = getRelationships as jest.Mock
 const mockUseRouter = useRouter as jest.Mock
 const mockUseSearchParams = useSearchParams as jest.Mock
 
@@ -125,6 +131,8 @@ describe('ExplorePageClient', () => {
     mockGetTrendingTags.mockReset().mockResolvedValue([])
     mockGetTrendingStatuses.mockReset().mockResolvedValue([])
     mockGetTrendingLinks.mockReset().mockResolvedValue([])
+    mockGetPeopleToFollow.mockReset().mockResolvedValue([])
+    mockGetRelationships.mockReset().mockResolvedValue(new Map())
     Object.defineProperty(globalThis, 'ResizeObserver', {
       configurable: true,
       value: vi.fn().mockImplementation(function () {
@@ -245,11 +253,11 @@ describe('ExplorePageClient', () => {
     expect(mockGetTrendingLinks).toHaveBeenCalledWith(20)
   })
 
-  it('offers the three sections as tabs with the current one chosen', async () => {
+  it('offers the four sections as tabs with the current one chosen', async () => {
     renderExplore('posts', Date.now())
 
     const group = screen.getByRole('radiogroup', { name: 'Explore sections' })
-    expect(within(group).getAllByRole('radio')).toHaveLength(3)
+    expect(within(group).getAllByRole('radio')).toHaveLength(4)
     expect(within(group).getByRole('radio', { name: 'Posts' })).toBeChecked()
     expect(
       within(group).getByRole('radio', { name: 'Hashtags' })
@@ -279,5 +287,84 @@ describe('ExplorePageClient', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Hashtags' }))
 
     expect(mockReplace).toHaveBeenLastCalledWith('/explore', { scroll: false })
+  })
+
+  describe('People', () => {
+    const person = (id: string, name: string) => ({
+      id,
+      username: id,
+      acct: id,
+      display_name: name,
+      url: `https://llun.test/users/${id}`,
+      avatar: '',
+      note: '<p>Rides gravel</p>',
+      emojis: []
+    })
+
+    it('lists people to follow with a Follow on each', async () => {
+      mockGetPeopleToFollow.mockResolvedValue([person('bob', 'Bob')])
+      mockGetRelationships.mockResolvedValue(
+        new Map([
+          [
+            'bob',
+            {
+              id: 'bob',
+              following: false,
+              requested: false,
+              followed_by: false,
+              blocking: false,
+              blocked_by: false,
+              muting: false
+            }
+          ]
+        ])
+      )
+      renderExplore('people', Date.now())
+
+      const list = await screen.findByRole('list', { name: 'People to follow' })
+      expect(within(list).getByText('Bob')).toBeInTheDocument()
+      expect(
+        await within(list).findByRole('button', { name: /Follow/ })
+      ).toBeInTheDocument()
+      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(20, viewer.id)
+      expect(mockGetRelationships).toHaveBeenCalledWith({
+        targetActorIds: ['bob']
+      })
+    })
+
+    it('points at Search when there is no one to suggest', async () => {
+      renderExplore('people', Date.now())
+
+      expect(
+        await screen.findByText('No one to suggest yet')
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'Search for people' })
+      ).toHaveAttribute('href', '/search?type=accounts')
+    })
+
+    it('offers Retry when people fail to load', async () => {
+      mockGetPeopleToFollow
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce([person('bob', 'Bob')])
+      renderExplore('people', Date.now())
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+
+      expect(await screen.findByText('Bob')).toBeInTheDocument()
+    })
+  })
+
+  it('refetches the open section from the header Refresh', async () => {
+    mockGetTrendingTags
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([tag('gravel')])
+    renderExplore(null, Date.now())
+    await screen.findByText('Nothing is trending right now')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh explore' }))
+
+    expect(await screen.findByText('#gravel')).toBeInTheDocument()
+    expect(mockGetTrendingTags).toHaveBeenCalledTimes(2)
   })
 })

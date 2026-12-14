@@ -11,6 +11,7 @@
 export const NAV_ITEM_IDS = [
   'timeline',
   'search',
+  'notifications',
   'explore',
   'messages',
   'drafts',
@@ -19,7 +20,6 @@ export const NAV_ITEM_IDS = [
   'lists',
   'fitness',
   'gallery',
-  'notifications',
   'admin',
   'profile',
   'settings'

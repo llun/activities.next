@@ -58,7 +58,6 @@ const NAV_ITEM_DEFINITIONS: Record<NavItemId, NavItemDefinition> = {
   timeline: {
     href: '/',
     label: 'Timeline',
-    shortLabel: 'Home',
     icon: Home,
     blurb: 'Posts from accounts you follow'
   },
@@ -84,7 +83,7 @@ const NAV_ITEM_DEFINITIONS: Record<NavItemId, NavItemDefinition> = {
     href: '/drafts',
     label: 'Drafts',
     icon: FileText,
-    blurb: 'Posts saved on this device'
+    blurb: 'Unsent posts kept on this device'
   },
   favorites: {
     href: '/liked',

@@ -4,7 +4,8 @@ import {
   addFeaturedTag,
   getFeaturedTagSuggestions,
   getFeaturedTags,
-  removeFeaturedTag
+  removeFeaturedTag,
+  setHashtagFollowed
 } from './tags'
 
 enableFetchMocks()
@@ -155,6 +156,31 @@ describe('client tags module', () => {
 
       const res = await getFeaturedTagSuggestions()
       expect(res).toEqual([])
+    })
+  })
+
+  describe('setHashtagFollowed', () => {
+    it('follows and unfollows by name', async () => {
+      fetchMock.mockResponse('{}')
+
+      await expect(setHashtagFollowed('café', true)).resolves.toBe(true)
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/v1/tags/caf%C3%A9/follow',
+        expect.objectContaining({ method: 'POST' })
+      )
+      await expect(setHashtagFollowed('café', false)).resolves.toBe(true)
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/v1/tags/caf%C3%A9/unfollow',
+        expect.objectContaining({ method: 'POST' })
+      )
+    })
+
+    it('resolves false when the server refuses or cannot be reached', async () => {
+      fetchMock.mockResponseOnce('{}', { status: 500 })
+      await expect(setHashtagFollowed('gravel', true)).resolves.toBe(false)
+
+      fetchMock.mockRejectOnce(new Error('offline'))
+      await expect(setHashtagFollowed('gravel', true)).resolves.toBe(false)
     })
   })
 })

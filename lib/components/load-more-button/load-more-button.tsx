@@ -31,8 +31,9 @@ export interface LoadMoreButtonProps extends Omit<
 export const LoadMoreButton: FC<LoadMoreButtonProps> = ({
   isLoading = false,
   loadingText = 'Loading more',
-  children = 'Load more',
   error,
+  // After a failure the same button tries again, and says so.
+  children = error ? 'Try again' : 'Load more',
   disabled,
   variant = 'pill',
   type = 'button',

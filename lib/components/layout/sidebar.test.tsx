@@ -269,6 +269,12 @@ describe('Sidebar', () => {
       ['/@alice/followers', true],
       ['/@alice@llun.test', true],
       ['/@alice@llun.test/followers', true],
+      ['/@alice@llun.test/following', true],
+      ['/@alice@llun.test/111', false],
+      ['/@alice/111', false],
+      ['/@alice@llun.test/albums/abc', false],
+      ['/@alice@llun.test/fitness', false],
+      ['/@alice@llun.test/111/compare', false],
       ['/@alice2', false],
       ['/@alice2/followers', false],
       ['/@bob', false],
@@ -464,19 +470,20 @@ describe('Sidebar', () => {
     it('moves a row down past a hidden item, to the next row on screen', async () => {
       renderSidebar(<Sidebar lists={[]} />, { hidden: ['explore'] })
 
-      openRowMenu('Search')
+      openRowMenu('Notifications')
       fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }))
 
       await waitFor(() =>
         expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
       )
       const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
-      // Search and Messages trade places; hidden Explore keeps its slot.
-      expect(navOrder.slice(0, 4)).toEqual([
+      // Notifications and Messages trade places; hidden Explore keeps its slot.
+      expect(navOrder.slice(0, 5)).toEqual([
         'timeline',
+        'search',
         'messages',
         'explore',
-        'search'
+        'notifications'
       ])
     })
 
@@ -525,8 +532,8 @@ describe('Sidebar', () => {
 
         expect(navLabels().slice(0, 4)).toEqual([
           'Timeline',
+          'Notifications',
           'Explore',
-          'Messages',
           'Search'
         ])
         await waitFor(() =>
@@ -535,8 +542,8 @@ describe('Sidebar', () => {
         const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
         expect(navOrder.slice(0, 4)).toEqual([
           'timeline',
+          'notifications',
           'explore',
-          'messages',
           'search'
         ])
       })
@@ -545,18 +552,19 @@ describe('Sidebar', () => {
         renderSidebar(<Sidebar lists={[]} />, { hidden: ['explore'] })
 
         // Explore is not on screen, so one row down is past Messages.
-        dragRows(gripFor('Search'), 1)
+        dragRows(gripFor('Notifications'), 1)
 
         await waitFor(() =>
           expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
         )
         const [{ navOrder, navHidden }] =
           mockUpdateNavigationPreferences.mock.calls[0]
-        expect(navOrder.slice(0, 4)).toEqual([
+        expect(navOrder.slice(0, 5)).toEqual([
           'timeline',
+          'search',
           'messages',
           'explore',
-          'search'
+          'notifications'
         ])
         expect(navHidden).toEqual(['explore'])
       })
@@ -576,7 +584,7 @@ describe('Sidebar', () => {
         expect(navLabels().slice(0, 3)).toEqual([
           'Timeline',
           'Search',
-          'Explore'
+          'Notifications'
         ])
       })
 
@@ -617,7 +625,7 @@ describe('Sidebar', () => {
           expect(mockUpdateNavigationPreferences).toHaveBeenCalledTimes(1)
         )
         const [{ navOrder }] = mockUpdateNavigationPreferences.mock.calls[0]
-        expect(navOrder.slice(6, 8)).toEqual(['lists', 'bookmarks'])
+        expect(navOrder.slice(7, 9)).toEqual(['lists', 'bookmarks'])
       })
 
       // A click only ever opens the menu. One that follows the key which
@@ -1240,6 +1248,68 @@ describe('Sidebar', () => {
         { name: 'Admin' }
       )
       expect(link.querySelector('[data-slot], span')).toBeNull()
+    })
+
+    it('keeps the Admin count on the row when Admin is hidden under More', async () => {
+      renderSidebar(<Sidebar lists={[]} isAdmin openReportCount={3} />, {
+        hidden: ['admin']
+      })
+
+      const nav = screen.getAllByRole('navigation')[0]
+      fireEvent.click(within(nav).getByRole('button', { name: /^More/ }))
+      const link = within(nav).getByRole('link', {
+        name: /^Admin\s*\(3 unresolved reports\)$/
+      })
+      expect(within(link).getByText('3')).toHaveAttribute('aria-hidden', 'true')
+
+      const rail = screen.getAllByRole('navigation')[1]
+      fireEvent.keyDown(
+        within(rail).getByRole('button', { name: 'More navigation' }),
+        { key: 'ArrowDown' }
+      )
+      const flyoutLink = await screen.findByRole('menuitem', {
+        name: /^Admin\s*\(3 unresolved reports\)$/
+      })
+      expect(within(flyoutLink).getByText('3')).toBeInTheDocument()
+    })
+  })
+
+  describe('tablet rail', () => {
+    it('names the unread count on the Notifications rail link and badges it', () => {
+      renderSidebar(<Sidebar lists={[]} unreadCount={5} />)
+
+      const rail = screen.getAllByRole('navigation')[1]
+      const link = within(rail).getByRole('link', {
+        name: 'Notifications (5 unread)'
+      })
+      expect(within(link).getByText('5')).toHaveClass('absolute')
+    })
+
+    it('brings the current item into view on mount and on each route change', () => {
+      const scrollIntoView = vi.fn()
+      const original = HTMLElement.prototype.scrollIntoView
+      HTMLElement.prototype.scrollIntoView = scrollIntoView
+      try {
+        mockPathname.mockReturnValue('/settings')
+        const { rerender } = renderSidebar(<Sidebar lists={[]} />)
+        const rail = screen.getAllByRole('navigation')[1]
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+          within(rail).getByRole('link', { name: 'Settings' })
+        )
+
+        mockPathname.mockReturnValue('/notifications')
+        rerender(
+          <NavPreferencesProvider>
+            <Sidebar lists={[]} />
+          </NavPreferencesProvider>
+        )
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+          within(rail).getByRole('link', { name: 'Notifications' })
+        )
+      } finally {
+        HTMLElement.prototype.scrollIntoView = original
+      }
     })
   })
 

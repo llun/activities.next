@@ -4,6 +4,7 @@ import { FC, useMemo, useState } from 'react'
 
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import type { Attachment } from '@/lib/types/domain/attachment'
+import { cn } from '@/lib/utils'
 
 interface Props {
   actorId: string
@@ -54,7 +55,16 @@ export const ProfileHeaderImage: FC<Props> = ({
   }, [actorId, imageUrl, mediaType])
 
   return (
-    <div className="relative h-36 bg-muted md:h-52">
+    // Without an image the cover is a short strip, not a tall grey block: just
+    // tall enough, below `md`, to keep the avatar clear of the floating menu
+    // button (16px inset + 44px) that sits over it signed in.
+    <div
+      data-cover={imageUrl ? 'image' : 'none'}
+      className={cn(
+        'relative bg-muted',
+        imageUrl ? 'h-36 md:h-52' : 'h-32 md:h-24'
+      )}
+    >
       {imageUrl && (
         <button
           type="button"

@@ -1,17 +1,22 @@
 'use client'
 
-import { Compass } from 'lucide-react'
+import { Compass, Users } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
+  getPeopleToFollow,
+  getRelationships,
   getTrendingLinks,
   getTrendingStatuses,
   getTrendingTags
 } from '@/lib/client'
+import { AccountRow } from '@/lib/components/account-row/AccountRow'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
 import { Posts } from '@/lib/components/posts/posts'
+import { RefreshButton } from '@/lib/components/refresh-button'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -20,13 +25,16 @@ import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { TrendLinkCard } from '@/lib/components/trends/trend-link-card'
 import { TrendTagRow } from '@/lib/components/trends/trend-tag-row'
+import { Button } from '@/lib/components/ui/button'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
+import type { Account } from '@/lib/types/mastodon/account'
+import type { Relationship } from '@/lib/types/mastodon/account/relationship'
 import type { PreviewCard } from '@/lib/types/mastodon/previewCard'
 import type { Tag } from '@/lib/types/mastodon/tag'
 
-type ExploreTab = 'tags' | 'posts' | 'news'
+type ExploreTab = 'tags' | 'posts' | 'news' | 'people'
 
 interface ExplorePageClientProps {
   host: string
@@ -41,11 +49,12 @@ const EXPLORE_LIMIT = 20
 const tabs: { value: ExploreTab; label: string }[] = [
   { value: 'tags', label: 'Hashtags' },
   { value: 'posts', label: 'Posts' },
-  { value: 'news', label: 'News' }
+  { value: 'news', label: 'News' },
+  { value: 'people', label: 'People' }
 ]
 
 const getExploreTab = (value: string | null): ExploreTab =>
-  value === 'posts' || value === 'news' ? value : 'tags'
+  value === 'posts' || value === 'news' || value === 'people' ? value : 'tags'
 
 // Tag-shaped rows (a name over a "people" line, and a sparkline) in a frame,
 // for the Hashtags and News tabs; the Posts tab draws `PostListSkeleton`.
@@ -76,8 +85,10 @@ interface ListState<T> {
 const initialState = <T,>(): ListState<T> => ({ status: 'idle', items: [] })
 
 // The /explore page body — a segmented control over three trend lists
-// (hashtags, posts, news). Each list is fetched lazily the first time its tab
-// is shown and cached for the rest of the session.
+// (hashtags, posts, news) and People, who to follow (suggestions, then this
+// server's recently active accounts). Each list is fetched lazily the first
+// time its tab is shown and cached for the rest of the session; Refresh in the
+// header fetches the open one again.
 export const ExplorePageClient = ({
   host,
   currentActor,
@@ -93,6 +104,13 @@ export const ExplorePageClient = ({
   const [postsState, setPostsState] = useState<ListState<Status>>(initialState)
   const [linksState, setLinksState] =
     useState<ListState<PreviewCard>>(initialState)
+  const [peopleState, setPeopleState] =
+    useState<ListState<Account>>(initialState)
+  // The viewer's relationship with each person listed, so each row's Follow
+  // starts in the right state; a row without one shows no Follow.
+  const [relationships, setRelationships] = useState<Map<string, Relationship>>(
+    () => new Map()
+  )
 
   const loadTags = useCallback(() => {
     setTagsState({ status: 'loading', items: [] })
@@ -115,6 +133,22 @@ export const ExplorePageClient = ({
       .catch(() => setLinksState({ status: 'error', items: [] }))
   }, [])
 
+  const viewerId = currentActor.id
+  const loadPeople = useCallback(() => {
+    setPeopleState({ status: 'loading', items: [] })
+    getPeopleToFollow(EXPLORE_LIMIT, viewerId)
+      .then((items) => {
+        setPeopleState({ status: 'loaded', items })
+        if (items.length === 0) return
+        getRelationships({ targetActorIds: items.map((item) => item.id) })
+          .then((loaded) =>
+            setRelationships((previous) => new Map([...previous, ...loaded]))
+          )
+          .catch(() => {})
+      })
+      .catch(() => setPeopleState({ status: 'error', items: [] }))
+  }, [viewerId])
+
   // Fetch the active tab once, lazily. The loaders are stable (memoized with
   // empty deps), so depending on them keeps the effect honest without re-running
   // on every render.
@@ -128,14 +162,19 @@ export const ExplorePageClient = ({
     if (tab === 'news' && linksState.status === 'idle') {
       loadLinks()
     }
+    if (tab === 'people' && peopleState.status === 'idle') {
+      loadPeople()
+    }
   }, [
     tab,
     tagsState.status,
     postsState.status,
     linksState.status,
+    peopleState.status,
     loadTags,
     loadPosts,
-    loadLinks
+    loadLinks,
+    loadPeople
   ])
 
   const onTabChange = (value: string) => {
@@ -151,10 +190,24 @@ export const ExplorePageClient = ({
     router.replace(query ? `/explore?${query}` : '/explore', { scroll: false })
   }
 
-  const activeState =
-    tab === 'tags' ? tagsState : tab === 'posts' ? postsState : linksState
+  const activeState: ListState<unknown> =
+    tab === 'tags'
+      ? tagsState
+      : tab === 'posts'
+        ? postsState
+        : tab === 'people'
+          ? peopleState
+          : linksState
   const reloadActiveTab =
-    tab === 'tags' ? loadTags : tab === 'posts' ? loadPosts : loadLinks
+    tab === 'tags'
+      ? loadTags
+      : tab === 'posts'
+        ? loadPosts
+        : tab === 'people'
+          ? loadPeople
+          : loadLinks
+  const isActiveTabLoading =
+    activeState.status === 'loading' || activeState.status === 'idle'
 
   const handlePostUpdated = useCallback(
     (updated: Status) =>
@@ -172,7 +225,11 @@ export const ExplorePageClient = ({
       return (
         <div role="status">
           <span className="sr-only">
-            {tab === 'posts' ? 'Loading posts' : 'Loading trends'}
+            {tab === 'posts'
+              ? 'Loading posts'
+              : tab === 'people'
+                ? 'Loading people'
+                : 'Loading trends'}
           </span>
           {tab === 'posts' ? (
             <PostListSkeleton />
@@ -186,9 +243,45 @@ export const ExplorePageClient = ({
       // The loader flips the tab back to 'loading' immediately, so the Retry
       // button unmounts on click — no separate in-flight guard is needed.
       return (
-        <Alert title="Couldn't load trends right now" onRetry={reloadActiveTab}>
+        <Alert
+          title={
+            tab === 'people'
+              ? "Couldn't load people right now"
+              : "Couldn't load trends right now"
+          }
+          onRetry={reloadActiveTab}
+        >
           Try again in a moment.
         </Alert>
+      )
+    }
+    if (tab === 'people') {
+      if (peopleState.items.length === 0) {
+        return (
+          <EmptyState
+            icon={Users}
+            title="No one to suggest yet"
+            action={
+              <Button asChild variant="outline">
+                <Link href="/search?type=accounts">Search for people</Link>
+              </Button>
+            }
+          >
+            Search by name or handle to find someone on any server.
+          </EmptyState>
+        )
+      }
+      return (
+        <FramedList aria-label="People to follow">
+          {peopleState.items.map((account) => (
+            <AccountRow
+              key={account.id}
+              account={account}
+              host={host}
+              relationship={relationships.get(account.id)}
+            />
+          ))}
+        </FramedList>
       )
     }
     if (tab === 'tags') {
@@ -257,7 +350,15 @@ export const ExplorePageClient = ({
     <div className="space-y-6">
       <PageHeader
         title="Explore"
-        description="What's gaining traction across the fediverse right now."
+        description="What's gaining traction across the fediverse right now, and people to follow."
+        actionsInMobileBar
+        actions={
+          <RefreshButton
+            onRefresh={reloadActiveTab}
+            refreshing={isActiveTabLoading}
+            accessibleName="Refresh explore"
+          />
+        }
       />
 
       <SegmentedControl

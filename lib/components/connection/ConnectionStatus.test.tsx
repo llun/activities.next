@@ -158,15 +158,15 @@ describe('ConnectionStatusBar and ConnectionStatusStrip', () => {
     expect(container.querySelectorAll('svg.lucide-wifi-off')).toHaveLength(2)
     expect(container.querySelector('svg.lucide-triangle-alert')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText('Showing saved posts')).toBeNull()
+    expect(screen.queryByText('Showing posts kept offline')).toBeNull()
   })
 
-  it('add "Showing saved posts" on Home only', async () => {
+  it('add "Showing posts kept offline" on Home only', async () => {
     mockPathname = '/'
     render(<ConnectionStatusBar />)
     await goOffline()
 
-    expect(screen.getByText('Showing saved posts')).toBeInTheDocument()
+    expect(screen.getByText('Showing posts kept offline')).toBeInTheDocument()
   })
 
   it('show the host, a countdown and Retry with the AlertTriangle icon when unreachable', async () => {
@@ -364,7 +364,7 @@ describe('ConnectionStatusHeaderStrip', () => {
     await goOffline()
 
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing posts kept offline · updated 5m ago')
     ).toBeInTheDocument()
   })
 
@@ -389,7 +389,7 @@ describe('ConnectionStatusHeaderStrip', () => {
     render(<ConnectionStatusHeaderStrip />)
     await goOffline()
 
-    const detail = getDetail('Showing saved posts · updated 5m ago')
+    const detail = getDetail('Showing posts kept offline · updated 5m ago')
     expect(detail).not.toHaveClass('font-mono')
     expect(
       Array.from(
@@ -518,14 +518,14 @@ describe('ConnectionStatusHeaderStrip', () => {
     render(<ConnectionStatusHeaderStrip />)
     await goOffline()
     expect(
-      getDetail('Showing saved posts · updated 4m ago')
+      getDetail('Showing posts kept offline · updated 4m ago')
     ).toBeInTheDocument()
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing posts kept offline · updated 5m ago')
     ).toBeInTheDocument()
   })
 
@@ -539,7 +539,7 @@ describe('ConnectionStatusHeaderStrip', () => {
     await goOffline()
 
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing posts kept offline · updated 5m ago')
     ).toBeInTheDocument()
   })
 
@@ -550,7 +550,7 @@ describe('ConnectionStatusHeaderStrip', () => {
     await goOffline()
 
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing posts kept offline · updated 5m ago')
     ).toBeInTheDocument()
   })
 
@@ -565,7 +565,7 @@ describe('ConnectionStatusHeaderStrip', () => {
     })
 
     expect(
-      getDetail('Showing saved posts · updated 5m ago')
+      getDetail('Showing posts kept offline · updated 5m ago')
     ).toBeInTheDocument()
   })
 })

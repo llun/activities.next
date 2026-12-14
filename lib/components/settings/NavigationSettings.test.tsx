@@ -231,19 +231,22 @@ describe('NavigationSettings', () => {
     renderSettings(<NavigationSettings />, { hidden: ['explore'] })
 
     fireEvent.keyDown(
-      within(rowFor('Search')).getByRole('button', { name: /Reorder Search/ }),
+      within(rowFor('Notifications')).getByRole('button', {
+        name: /Reorder Notifications/
+      }),
       { key: 'ArrowDown' }
     )
 
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled())
     const [{ navOrder }] = mockUpdate.mock.calls[0]
-    // Explore is listed here — hidden or not — so Search swaps with it, which
-    // is what dragging the same row does. (The sidebar's own menu skips over
-    // hidden items instead: they are not on screen there.)
-    expect(navOrder.slice(0, 4)).toEqual([
+    // Explore is listed here — hidden or not — so Notifications swaps with
+    // it, which is what dragging the same row does. (The sidebar's own menu
+    // skips over hidden items instead: they are not on screen there.)
+    expect(navOrder.slice(0, 5)).toEqual([
       'timeline',
-      'explore',
       'search',
+      'explore',
+      'notifications',
       'messages'
     ])
   })
@@ -260,7 +263,12 @@ describe('NavigationSettings', () => {
 
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled())
     const [{ navOrder }] = mockUpdate.mock.calls[0]
-    expect(navOrder.slice(0, 3)).toEqual(['timeline', 'explore', 'search'])
+    expect(navOrder.slice(0, 4)).toEqual([
+      'timeline',
+      'search',
+      'explore',
+      'notifications'
+    ])
   })
 
   it('says nothing moved at the end of the list', async () => {
@@ -489,11 +497,16 @@ describe('NavigationSettings', () => {
     it('moves past a hidden row, because this list shows it', async () => {
       renderSettings(<NavigationSettings />, { hidden: ['explore'] })
 
-      dragRows(rowFor('Search'), 1)
+      dragRows(rowFor('Notifications'), 1)
 
       await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
       const [{ navOrder }] = mockUpdate.mock.calls[0]
-      expect(navOrder.slice(0, 3)).toEqual(['timeline', 'explore', 'search'])
+      expect(navOrder.slice(0, 4)).toEqual([
+        'timeline',
+        'search',
+        'explore',
+        'notifications'
+      ])
     })
 
     it('reorders a row dragged by its grip with a finger', async () => {
@@ -523,7 +536,11 @@ describe('NavigationSettings', () => {
 
       dragRows(gripFor('Search'), 1, { pointerType: 'touch' })
 
-      expect(rowLabels().slice(0, 3)).toEqual(['Timeline', 'Explore', 'Search'])
+      expect(rowLabels().slice(0, 3)).toEqual([
+        'Timeline',
+        'Notifications',
+        'Search'
+      ])
       await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
     })
 
@@ -621,18 +638,18 @@ describe('NavigationSettings', () => {
         />
       )
       expect(rowLabels().slice(-4)).toEqual([
+        'Saved posts',
         'Custom feeds',
         'Fitness',
-        'Notifications',
         'Settings'
       ])
 
-      dragRows(rowFor('Notifications'), -2)
+      dragRows(rowFor('Saved posts'), 2)
 
       expect(rowLabels().slice(-4)).toEqual([
-        'Notifications',
         'Custom feeds',
         'Fitness',
+        'Saved posts',
         'Settings'
       ])
       await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))

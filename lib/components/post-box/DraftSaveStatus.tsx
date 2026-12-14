@@ -50,7 +50,7 @@ export const DraftSaveStatus: FC<Props> = ({ saveState, text }) => {
       {saveState === 'saved' ? (
         <>
           <Check className="size-3" aria-hidden="true" />
-          Saved on this device
+          Kept on this device
         </>
       ) : (
         'Saving…'

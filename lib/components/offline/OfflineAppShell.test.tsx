@@ -516,14 +516,14 @@ describe('OfflineAppShell', () => {
     const timeline = await screen.findByTestId('main-timeline')
     expect(timeline).toHaveAttribute('data-network', 'all')
     expect(timeline).toHaveAttribute('data-statuses', '1')
-    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/posts not kept offline/)).not.toBeInTheDocument()
   })
 
   it.each([
     ['bluesky', 'Bluesky'],
     ['activitypub', 'Fediverse']
   ])(
-    'offline, offers the %s feed a "not saved" panel with a way back to all networks',
+    'offline, offers the %s feed a "not kept" panel with a way back to all networks',
     async (network, name) => {
       mockPathname = '/'
       mockSearch = `network=${network}`
@@ -542,10 +542,12 @@ describe('OfflineAppShell', () => {
       render(<OfflineAppShell />)
 
       expect(
-        await screen.findByRole('heading', { name: `${name} posts not saved` })
+        await screen.findByRole('heading', {
+          name: `${name} posts not kept offline`
+        })
       ).toBeInTheDocument()
       expect(
-        screen.getByText(new RegExp(`Your ${name} feed isn.t saved`))
+        screen.getByText(new RegExp(`Your ${name} feed isn.t kept`))
       ).toBeInTheDocument()
       expect(
         screen.getByRole('link', { name: 'Show all networks' })
@@ -570,7 +572,7 @@ describe('OfflineAppShell', () => {
     render(<OfflineAppShell />)
 
     await screen.findByTestId('main-timeline')
-    expect(screen.queryByText(/posts not saved/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/posts not kept offline/)).not.toBeInTheDocument()
   })
 
   it('mounts the drafts provider, the status bar and the announcer once the shell is ready', async () => {
@@ -921,7 +923,7 @@ describe('OfflineAppShell', () => {
           screen.getAllByRole('heading', { name: 'Drafts' }).length
         ).toBeGreaterThan(0)
         // DraftsPage's own header, not a copy of it.
-        expect(screen.getByText('Saved on this device')).toBeVisible()
+        expect(screen.getByText('Kept on this device')).toBeVisible()
         // Measured against now, not the cached bootstrap's server time.
         expect(screen.getByTestId('drafts-list')).toHaveTextContent(
           `llun.social|alice|${openedAt}|true`
@@ -930,12 +932,12 @@ describe('OfflineAppShell', () => {
       }
     )
 
-    it('renders Not saved for offline with an Open drafts link on any other path', async () => {
+    it('renders Not kept for offline with an Open drafts link on any other path', async () => {
       mockPathname = '/notifications'
       await renderReady()
 
       expect(
-        screen.getByRole('heading', { name: 'Not saved for offline' })
+        screen.getByRole('heading', { name: 'Not kept for offline' })
       ).toBeVisible()
       expect(screen.getByRole('link', { name: 'Open drafts' })).toHaveAttribute(
         'href',
@@ -978,7 +980,7 @@ describe('OfflineAppShell', () => {
         mockGetOfflineTimeline.mockResolvedValueOnce(dummyTimeline)
         mockGetAccountBootstrap.mockResolvedValueOnce(null)
         const { unmount } = render(<OfflineAppShell />)
-        await screen.findByRole('heading', { name: 'Not saved for offline' })
+        await screen.findByRole('heading', { name: 'Not kept for offline' })
 
         // Checked once, so a server down while the device says online is seen.
         expect(mockProbeNow).toHaveBeenCalledTimes(1)

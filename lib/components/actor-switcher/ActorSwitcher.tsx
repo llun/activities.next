@@ -4,6 +4,7 @@ import {
   ChevronsUpDown,
   Clock,
   LogOut,
+  type LucideIcon,
   Plus,
   ShieldCheck,
   SquarePen,
@@ -63,6 +64,24 @@ const { Component: SignOutDialog, preload: preloadSignOutDialog } =
 const preloadMenuDialogs = () => {
   void preloadSignOutDialog()
   void preloadAddActorDialog()
+}
+
+// Every row of the menu starts with the same 32px slot (an avatar, the dashed
+// plus, or an icon centred in it), so the labels line up in one column.
+const menuRowClassName = cn(
+  'flex items-center gap-3 cursor-pointer',
+  'pointer-coarse:min-h-[44px]'
+)
+
+function MenuRowIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-8 w-8 shrink-0 items-center justify-center"
+    >
+      <Icon className="h-4 w-4 text-muted-foreground" />
+    </span>
+  )
 }
 
 export interface ActorInfo {
@@ -233,6 +252,17 @@ export function ActorSwitcher({
     </Avatar>
   )
 
+  // The menu's header shows the same avatar at the 32px every row's leading
+  // slot has, so names, handles and labels all start on one column.
+  const avatar32 = (
+    <Avatar className="h-8 w-8 shrink-0">
+      {avatarUrl && <AvatarImage src={avatarUrl} />}
+      <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface text-xs">
+        {getAvatarInitial(username)}
+      </AvatarFallback>
+    </Avatar>
+  )
+
   const isRail = variant === 'rail'
   // Spoken, so custom emoji shortcodes are dropped (as for Back labels).
   const spokenName =
@@ -329,7 +359,12 @@ export function ActorSwitcher({
           side={isRail ? 'right' : 'top'}
           align={isRail ? 'end' : 'start'}
           sideOffset={isRail ? 12 : undefined}
-          className="w-[280px]"
+          // No wider than the sidebar: in the row it is the trigger's width
+          // (the sidebar less its padding); the rail's flyout has the room of
+          // the narrower sidebar beside it.
+          className={
+            isRail ? 'w-64' : 'w-(--radix-dropdown-menu-trigger-width)'
+          }
           onCloseAutoFocus={(event) => {
             const deferred = deferredSelectRef.current
             if (!deferred) return
@@ -343,7 +378,7 @@ export function ActorSwitcher({
         >
           {/* 1. Non-interactive header */}
           <DropdownMenuLabel className="flex items-center gap-3 p-2 min-w-0 font-normal">
-            {avatar40}
+            {avatar32}
             <div className="flex-1 overflow-hidden min-w-0">
               <p className="text-sm font-semibold truncate">
                 {currentActor ? (
@@ -380,10 +415,7 @@ export function ActorSwitcher({
                 }}
                 aria-label={`Cancel deletion of ${spokenName}`}
                 disabled={isCancelling || isSwitching}
-                className={cn(
-                  'flex items-center gap-3 cursor-pointer',
-                  'pointer-coarse:min-h-[44px]'
-                )}
+                className={menuRowClassName}
               >
                 <span
                   aria-hidden="true"
@@ -430,10 +462,7 @@ export function ActorSwitcher({
                       : undefined
                   }
                   disabled={isDisabled}
-                  className={cn(
-                    'flex items-center gap-3 cursor-pointer',
-                    'pointer-coarse:min-h-[44px]'
-                  )}
+                  className={menuRowClassName}
                 >
                   <Avatar
                     className={cn(
@@ -494,10 +523,7 @@ export function ActorSwitcher({
                   })
                 }
               }}
-              className={cn(
-                'flex items-center gap-3 cursor-pointer',
-                'pointer-coarse:min-h-[44px]'
-              )}
+              className={menuRowClassName}
             >
               <span
                 aria-hidden="true"
@@ -513,27 +539,21 @@ export function ActorSwitcher({
           <DropdownMenuSeparator />
 
           {/* 6. View profile */}
-          <DropdownMenuItem
-            asChild
-            className={cn('cursor-pointer', 'pointer-coarse:min-h-[44px]')}
-          >
+          <DropdownMenuItem asChild className={menuRowClassName}>
             <Link href={profileHref} prefetch={false} onClick={onNavigate}>
-              <UserRound className="h-4 w-4 mr-2" />
+              <MenuRowIcon icon={UserRound} />
               View profile
             </Link>
           </DropdownMenuItem>
 
           {/* 7. Edit profile */}
-          <DropdownMenuItem
-            asChild
-            className={cn('cursor-pointer', 'pointer-coarse:min-h-[44px]')}
-          >
+          <DropdownMenuItem asChild className={menuRowClassName}>
             <Link
               href="/settings/profile"
               prefetch={false}
               onClick={onNavigate}
             >
-              <SquarePen className="h-4 w-4 mr-2" />
+              <MenuRowIcon icon={SquarePen} />
               Edit profile
             </Link>
           </DropdownMenuItem>
@@ -542,12 +562,9 @@ export function ActorSwitcher({
           <DropdownMenuSeparator />
 
           {/* 9. Account & security */}
-          <DropdownMenuItem
-            asChild
-            className={cn('cursor-pointer', 'pointer-coarse:min-h-[44px]')}
-          >
+          <DropdownMenuItem asChild className={menuRowClassName}>
             <Link href="/account" prefetch={false} onClick={onNavigate}>
-              <ShieldCheck className="h-4 w-4 mr-2" />
+              <MenuRowIcon icon={ShieldCheck} />
               Account & security
             </Link>
           </DropdownMenuItem>
@@ -562,9 +579,9 @@ export function ActorSwitcher({
                 })
               }
             }}
-            className={cn('cursor-pointer', 'pointer-coarse:min-h-[44px]')}
+            className={menuRowClassName}
           >
-            <LogOut className="h-4 w-4 mr-2" />
+            <MenuRowIcon icon={LogOut} />
             Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>

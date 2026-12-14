@@ -2,8 +2,18 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render as rtlRender,
+  screen
+} from '@testing-library/react'
+import { type ReactElement } from 'react'
 
+import {
+  NotificationFailureAlert,
+  NotificationFailuresProvider
+} from '@/app/(timeline)/notifications/NotificationFailures'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import { MarkAllReadButton } from './MarkAllReadButton'
@@ -18,6 +28,15 @@ vi.mock('@/lib/client', () => ({
   markNotificationsRead: (params: { notificationIds: string[] }) =>
     mockMarkNotificationsRead(params)
 }))
+
+// Failures are said in the page's one Alert, as on the Notifications page.
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <NotificationFailuresProvider>
+      <NotificationFailureAlert />
+      {ui}
+    </NotificationFailuresProvider>
+  )
 
 describe('MarkAllReadButton', () => {
   beforeEach(() => {
@@ -74,7 +93,7 @@ describe('MarkAllReadButton', () => {
     fireEvent.click(screen.getByRole('button', { name: /mark all read/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't mark read"
+      "Couldn't mark all notifications read."
     )
     expect(mockRefresh).not.toHaveBeenCalled()
     // The button is usable again so the user can retry.
@@ -90,10 +109,9 @@ describe('MarkAllReadButton', () => {
     await screen.findByRole('alert')
     fireEvent.click(button)
 
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    )
-    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    // The Alert clears as the retry starts; the refresh follows its answer.
+    await vi.waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('hides the badge when nothing is unread', () => {
@@ -109,6 +127,10 @@ describe('MarkAllReadButton', () => {
   ])('shows unread count %s as badge %s', (unreadCount, badge) => {
     render(<MarkAllReadButton unreadIds={['a']} unreadCount={unreadCount} />)
 
-    expect(screen.getByText(badge)).toBeInTheDocument()
+    // The kit's Badge, not a hand-made pill, with the noun for a reader.
+    const count = screen.getByText(badge)
+    expect(count).toHaveAttribute('data-slot', 'badge')
+    expect(count).toHaveAttribute('data-tone', 'primary')
+    expect(count).toHaveTextContent(`${badge} unread`)
   })
 })

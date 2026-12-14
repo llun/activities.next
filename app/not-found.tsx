@@ -8,12 +8,10 @@ export const metadata: Metadata = {
 }
 
 export default function NotFound() {
-  // Wrap in <main> for the page landmark. Signed out, and for an unmatched
-  // URL, this is the page's only main; the (nosidebar) group has its own
-  // not-found inside its layout's main. A notFound() inside the signed-in app
-  // shell still renders this page within the shell's <main>, so that page
-  // nests two (both with the id; the skip link reaches the outer one): a
-  // known gap left for the navigation and shell work.
+  // Wrap in <main> for the page landmark: this is the page's only main for
+  // an unmatched URL. The (nosidebar) and (timeline) groups have their own
+  // not-found pages, which render inside their layouts and add a main only
+  // where the layout has none.
   return (
     <main id={MAIN_CONTENT_ID} className="outline-none">
       <ErrorPage code="404" actions={<BackToHomeButton />} />

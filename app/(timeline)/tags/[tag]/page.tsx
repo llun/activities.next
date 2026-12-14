@@ -61,9 +61,12 @@ const Page = async ({ params }: PageProps) => {
 
   const postCount = await database.getHashtagCounter({ hashtag: tag })
 
-  const settings = actor
-    ? await database.getActorSettings({ actorId: actor.id })
-    : null
+  const [settings, isFollowing] = actor
+    ? await Promise.all([
+        database.getActorSettings({ actorId: actor.id }),
+        database.isFollowingTag({ actorId: actor.id, name: tag })
+      ])
+    : [null, false]
 
   return (
     <HashtagTimeline
@@ -78,6 +81,7 @@ const Page = async ({ params }: PageProps) => {
       currentActor={actor ? getActorProfile(actor) : undefined}
       isMediaUploadEnabled={Boolean(mediaStorage)}
       postLineLimit={settings?.postLineLimit}
+      isFollowing={isFollowing}
     />
   )
 }
