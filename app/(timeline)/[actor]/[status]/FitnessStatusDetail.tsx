@@ -881,8 +881,13 @@ export const FitnessStatusDetail: FC<Props> = ({
           reserveWhenLoading: hasSummaryPower && durationSeconds > 0
         },
         {
-          // Time at 0 W: a power figure, so it sits with power.
-          label: 'Coasting time',
+          // Time at 0 W: a power figure, so it sits with power. On a ride
+          // that is coasting; a run with a power meter can't coast, so it
+          // keeps the literal name.
+          label:
+            getActivityLabel(activityType ?? undefined) === 'Ride'
+              ? 'Coasting time'
+              : 'Time at 0 W',
           value:
             typeof analysis?.timeAtZeroPowerSeconds === 'number'
               ? formatDuration(Math.round(analysis.timeAtZeroPowerSeconds))

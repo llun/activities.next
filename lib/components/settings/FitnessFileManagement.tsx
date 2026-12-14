@@ -461,7 +461,7 @@ export function FitnessFileManagement({
       setCopyFailedId(fitnessFile.id)
       setCopyMessage({
         section,
-        text: `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}`
+        text: `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}.`
       })
     }
   }

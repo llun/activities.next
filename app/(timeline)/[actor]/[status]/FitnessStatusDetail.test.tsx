@@ -616,7 +616,8 @@ describe('FitnessStatusDetail', () => {
         maxHeartRate: 172
       },
       ride: ['Max speed', 'Calories', 'Laps'],
-      power: ['Weighted', 'Variability', 'Coasting time', 'L / R balance'],
+      // Not a ride, so time at 0 W keeps its literal name.
+      power: ['Weighted', 'Variability', 'Time at 0 W', 'L / R balance'],
       heartRate: ['Time in Z3–Z4', 'Decoupling'],
       cadence: null,
       chips: ['elevation', 'speed', 'power', 'heart-rate', 'grade'],

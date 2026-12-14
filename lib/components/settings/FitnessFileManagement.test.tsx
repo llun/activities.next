@@ -235,7 +235,7 @@ describe('FitnessFileManagement', () => {
 
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent(
-          'Couldn’t copy. The ID of tempo.fit is fitness-7'
+          'Couldn’t copy. The ID of tempo.fit is fitness-7.'
         )
       )
       // The row shows it too: the status line may be scrolled out of view.
