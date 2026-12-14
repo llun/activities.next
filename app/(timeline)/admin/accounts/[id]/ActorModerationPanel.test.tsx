@@ -301,6 +301,10 @@ describe('ActorModerationPanel', () => {
     expect(removed!.nextElementSibling).toHaveAttribute('data-slot', 'frame')
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(mockGetAdminAccount).toHaveBeenCalledTimes(1)
+    // The Reject button went with the controls: focus lands on the notice.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(removed!.parentElement)
+    )
   })
 
   it('treats a local actor on a secondary domain as local (login actions shown)', async () => {

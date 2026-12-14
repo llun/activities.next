@@ -124,6 +124,27 @@ describe('ReportDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('reopens on a blank form, never on the last "Report sent"', async () => {
+    vi.mocked(createReport).mockResolvedValue(true)
+    const props = {
+      onOpenChange: vi.fn(),
+      targetActorId,
+      statusId
+    }
+    const { rerender } = render(<ReportDialog open {...props} />)
+    await submit()
+    expect(screen.getByRole('heading', { name: 'Report sent' })).toBeVisible()
+
+    rerender(<ReportDialog open={false} {...props} />)
+    rerender(<ReportDialog open {...props} />)
+    // Reset while rendering the opening: the form is there at once.
+    expect(screen.getByRole('heading', { name: 'Report post' })).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { name: 'Report post' })
+    ).toBeVisible()
+    expect(screen.queryByText('Report sent')).not.toBeInTheDocument()
+  })
+
   it('closes and hands over to onReported when the caller confirms it', async () => {
     vi.mocked(createReport).mockResolvedValue(true)
     const onReported = vi.fn()

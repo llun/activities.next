@@ -1,7 +1,7 @@
 'use client'
 
 import { Loader2 } from 'lucide-react'
-import { FC, RefObject, useEffect, useState } from 'react'
+import { FC, RefObject, useState } from 'react'
 
 import {
   type ReportCategory,
@@ -83,7 +83,12 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   // Loaded once, the first time "violates server rules" is picked.
   const [rules, setRules] = useState<RulesState>({ status: 'idle' })
 
-  useEffect(() => {
+  // Each opening starts on a blank form. Reset while rendering the opening,
+  // not in an effect, so a reopened dialog never paints the last "Report
+  // sent" view (whose autofocused Done would take focus and then vanish).
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) {
       setError(null)
       setCategory('spam')
@@ -92,7 +97,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
       setForward(false)
       setSent(null)
     }
-  }, [open])
+  }
 
   const loadRules = async () => {
     setRules({ status: 'loading' })

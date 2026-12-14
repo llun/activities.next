@@ -13,6 +13,11 @@ interface Props {
   onUndo: () => Promise<void>
   /** Said in the row when Undo fails: "Couldn’t like it again." */
   failureMessage: string
+  /**
+   * The restored post's button that takes focus after a successful Undo (the
+   * heart or the bookmark, by its `data-post-action`), since Undo itself goes.
+   */
+  restoreFocusTo: 'like' | 'bookmark'
   className?: string
 }
 
@@ -26,8 +31,10 @@ export const RemovedPostRow: FC<Props> = ({
   message,
   onUndo,
   failureMessage,
+  restoreFocusTo,
   className
 }) => {
+  const rowRef = useRef<HTMLDivElement>(null)
   const undoRef = useRef<HTMLButtonElement>(null)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -43,8 +50,20 @@ export const RemovedPostRow: FC<Props> = ({
     if (pending) return
     setPending(true)
     setFailed(false)
+    // The post comes back in this row's place in the list, and Undo goes with
+    // the row: note the place now, then move focus to the restored post's
+    // button once it has rendered, so focus does not fall to the page.
+    const row = rowRef.current
+    const list = row?.parentElement ?? null
+    const index = list && row ? Array.from(list.children).indexOf(row) : -1
     try {
       await onUndo()
+      requestAnimationFrame(() => {
+        const restored = list?.children[index]
+        restored
+          ?.querySelector<HTMLElement>(`[data-post-action="${restoreFocusTo}"]`)
+          ?.focus()
+      })
     } catch {
       setFailed(true)
       setPending(false)
@@ -53,6 +72,7 @@ export const RemovedPostRow: FC<Props> = ({
 
   return (
     <div
+      ref={rowRef}
       data-slot="removed-post-row"
       className={cn(
         'flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm text-muted-foreground',

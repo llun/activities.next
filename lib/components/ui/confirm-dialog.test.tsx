@@ -150,6 +150,25 @@ describe('ConfirmDialog', () => {
     ).not.toHaveAttribute('aria-busy')
   })
 
+  it('reopens without the last failure', async () => {
+    render(
+      <Harness
+        onConfirm={async () => {
+          throw new Error('The server said no.')
+        }}
+      />
+    )
+    openDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    openDialog()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('uses errorTitle for the Alert when given', async () => {
     render(
       <Harness

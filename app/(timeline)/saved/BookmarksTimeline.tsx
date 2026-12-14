@@ -205,9 +205,14 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   // Saves it again, into the folder it was in.
   const undoUnsave = useCallback(
     async (statusId: string, folderId: string | null) => {
-      const ok = folderId
-        ? await setStatusBookmarkFolder({ statusId, folderId })
-        : await bookmarkStatus({ statusId })
+      // Back into the folder it was in; when that folder is gone since (or
+      // filing fails), it is still saved, unfiled.
+      const ok =
+        (folderId
+          ? await setStatusBookmarkFolder({ statusId, folderId }).catch(
+              () => false
+            )
+          : false) || (await bookmarkStatus({ statusId }))
       if (!ok) throw new Error('Could not save the post again')
       setUnsaved((previous) => {
         const next = new Map(previous)
@@ -225,6 +230,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
       const folderId = unsaved.get(statusId) ?? null
       return (
         <RemovedPostRow
+          restoreFocusTo="bookmark"
           message="Removed from saved posts."
           failureMessage="Couldn’t save it again."
           onUndo={() => undoUnsave(statusId, folderId)}

@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 
 import { createDeferred } from '@/lib/testing/deferred'
 
@@ -14,6 +15,7 @@ describe('RemovedPostRow', () => {
     const onUndo = vi.fn(() => deferred.promise)
     render(
       <RemovedPostRow
+        restoreFocusTo="like"
         message="Removed from liked posts."
         failureMessage="Couldn’t like it again."
         onUndo={onUndo}
@@ -34,6 +36,7 @@ describe('RemovedPostRow', () => {
   it('takes focus that fell back to the page, so the keyboard is not lost', () => {
     render(
       <RemovedPostRow
+        restoreFocusTo="bookmark"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={vi.fn()}
@@ -48,6 +51,7 @@ describe('RemovedPostRow', () => {
     other.focus()
     render(
       <RemovedPostRow
+        restoreFocusTo="bookmark"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={vi.fn()}
@@ -61,6 +65,7 @@ describe('RemovedPostRow', () => {
     const onUndo = vi.fn().mockRejectedValueOnce(new Error('offline'))
     render(
       <RemovedPostRow
+        restoreFocusTo="bookmark"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={onUndo}
@@ -72,6 +77,37 @@ describe('RemovedPostRow', () => {
     )
     expect(screen.getByRole('button', { name: 'Undo' })).not.toHaveAttribute(
       'aria-busy'
+    )
+  })
+
+  it("moves focus to the restored post's button after Undo", async () => {
+    const Harness = () => {
+      const [removed, setRemoved] = useState(true)
+      return (
+        <ul>
+          <li>first</li>
+          {removed ? (
+            <RemovedPostRow
+              restoreFocusTo="like"
+              message="Removed from liked posts."
+              failureMessage="Couldn’t like it again."
+              onUndo={async () => setRemoved(false)}
+            />
+          ) : (
+            <li>
+              <button type="button">Reply</button>
+              <button type="button" data-post-action="like">
+                Unlike
+              </button>
+            </li>
+          )}
+        </ul>
+      )
+    }
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Unlike' })).toHaveFocus()
     )
   })
 })

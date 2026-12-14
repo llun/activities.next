@@ -163,16 +163,24 @@ export const ProfileEditor: FC<Props> = ({
   }, [dirty])
 
   useEffect(() => {
+    // A question still open when the editor goes answers "keep", so the
+    // switcher waiting on it is never left hanging.
+    let pending: ((discard: boolean) => void) | null = null
     setDiscardProfileChangesPrompt(
       () =>
         new Promise<boolean>((resolve) => {
+          pending = resolve
           setSwitchQuestion(() => (discard: boolean) => {
+            pending = null
             setSwitchQuestion(null)
             resolve(discard)
           })
         })
     )
-    return () => setDiscardProfileChangesPrompt(null)
+    return () => {
+      setDiscardProfileChangesPrompt(null)
+      pending?.(false)
+    }
   }, [])
   const uploading = uploads.avatar || uploads.header
   const hasError = Object.keys(errors).length > 0

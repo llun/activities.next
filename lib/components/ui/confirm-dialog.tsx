@@ -4,7 +4,6 @@ import { Loader2 } from 'lucide-react'
 import {
   type ReactNode,
   type RefObject,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState
@@ -90,13 +89,16 @@ export const ConfirmDialog = ({
     }
   }, [open])
 
-  // Each opening starts clean.
-  useEffect(() => {
+  // Each opening starts clean. Reset while rendering the opening, not in an
+  // effect, so a reopened dialog never paints the last error first.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) {
       setPending(false)
       setError(null)
     }
-  }, [open])
+  }
 
   const runConfirm = async () => {
     if (pending) return

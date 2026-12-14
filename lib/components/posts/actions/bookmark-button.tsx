@@ -25,6 +25,7 @@ export const BookmarkButton: FC<BookmarkButtonProps> = ({
   return (
     <span className="relative inline-flex items-center justify-center">
       <button
+        data-post-action="bookmark"
         title={label}
         aria-label={label}
         disabled={isLoading}

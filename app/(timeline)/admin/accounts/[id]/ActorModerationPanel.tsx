@@ -1,6 +1,13 @@
 'use client'
 
-import { ReactNode, useCallback, useEffect, useId, useState } from 'react'
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState
+} from 'react'
 
 import {
   adminApproveAccount,
@@ -193,9 +200,13 @@ export const ActorModerationPanel = ({
   }
   const asked = questions[question]
 
+  // After Reject the controls (and the button that opened the dialog) are
+  // gone: focus goes to the removed notice instead of falling to the page.
+  const removedRef = useRef<HTMLDivElement>(null)
   const dialog = (
     <ConfirmDialog
       open={asking}
+      returnFocusRef={removed ? removedRef : undefined}
       title={asked.title}
       description={asked.description}
       confirmLabel={asked.confirmLabel}
@@ -234,12 +245,18 @@ export const ActorModerationPanel = ({
 
   if (removed) {
     return (
-      <div className="space-y-3">
+      <div
+        ref={removedRef}
+        tabIndex={-1}
+        className="space-y-3 focus:outline-none"
+      >
         <Alert tone="success" title="Account rejected and removed." />
         {box()}
+        {dialog}
       </div>
     )
   }
+
   const retry = () => {
     setLoading(true)
     void load()
@@ -398,8 +415,8 @@ export const ActorModerationPanel = ({
           </div>
           {isOwnAccount ? (
             <p className="text-sm text-muted-foreground">
-              This is your own account, so you can’t suspend, silence, disable
-              or delete it here.
+              This is your own account, so you can’t restrict, reject or delete
+              it here.
             </p>
           ) : null}
         </div>

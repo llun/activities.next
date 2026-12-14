@@ -319,7 +319,8 @@ describe('ActorSwitcher', () => {
         setDiscardProfileChangesPrompt(confirm)
         await pickBob()
 
-        expect(confirm).toHaveBeenCalled()
+        // Asked once the menu has closed, not from inside it.
+        await waitFor(() => expect(confirm).toHaveBeenCalled())
         expect(switchActor).not.toHaveBeenCalled()
       })
 

@@ -245,6 +245,32 @@ describe('BookmarksTimeline', () => {
     expect(bookmarkStatus).not.toHaveBeenCalled()
   })
 
+  it('still saves the post on Undo when its folder is gone', async () => {
+    ;(setStatusBookmarkFolder as jest.Mock).mockResolvedValue(false)
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[{ ...bookmarkedStatus, bookmarkFolderId: 'folder-1' }]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() =>
+      expect(bookmarkStatus).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    )
+  })
+
   it('continues loading when a bookmark page has no readable statuses', async () => {
     ;(getBookmarks as jest.Mock)
       .mockResolvedValueOnce({

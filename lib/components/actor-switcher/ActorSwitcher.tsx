@@ -405,7 +405,15 @@ export function ActorSwitcher({
                     if (isPendingDeletion) {
                       handleCancelDeletion(actor.id)
                     } else if (!isDeleting) {
-                      handleSwitchActor(actor.id)
+                      if (hasUnsavedProfileChanges()) {
+                        // The switch asks "Discard changes?" first: open that
+                        // dialog once the menu has closed and given focus
+                        // back, as the menu's other dialogs do.
+                        deferredSelectRef.current = () =>
+                          void handleSwitchActor(actor.id)
+                      } else {
+                        handleSwitchActor(actor.id)
+                      }
                     }
                   }}
                   disabled={isDisabled}

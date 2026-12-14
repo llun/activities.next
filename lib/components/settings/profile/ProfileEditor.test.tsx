@@ -1394,6 +1394,16 @@ describe('ProfileEditor', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
       expect(await answer).toBe(true)
     })
+
+    it('answers keep when the editor goes while the switcher is asking', async () => {
+      const { unmount } = renderEditor()
+      type(bio(), 'Changed')
+
+      const answer = confirmDiscardProfileChanges()
+      await screen.findByRole('button', { name: 'Keep editing' })
+      unmount()
+      expect(await answer).toBe(false)
+    })
   })
 
   describe('Cancel question', () => {
