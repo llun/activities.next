@@ -155,7 +155,7 @@ export function MediaManagement({
                 className="mt-0 border-t-0 pt-0"
                 currentPage={currentPage}
                 itemsPerPage={itemsPerPage}
-                totalItems={totalItems}
+                totalItems={listTotal}
                 onPageChange={goToPage}
               />
             }

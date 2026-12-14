@@ -172,6 +172,30 @@ describe('SavedToDraftsNote', () => {
     )
   })
 
+  it('still hides by itself after Discard finds the draft changed while focused', async () => {
+    const onDismiss = renderNote()
+    vi.mocked(getDraft).mockResolvedValue({
+      ...record,
+      revision: 2
+    } as DraftRecord)
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    act(() => {
+      discard.focus()
+    })
+
+    await act(async () => {
+      fireEvent.click(discard)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Changed in another tab'
+    )
+
+    act(() => {
+      vi.advanceTimersByTime(SAVED_NOTE_MS)
+    })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   it('the dismiss button closes without deleting', () => {
     const onDismiss = renderNote()
 

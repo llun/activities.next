@@ -296,6 +296,7 @@ describe('MediaManagement', () => {
     expect(
       await screen.findByRole('button', { name: 'Delete image 1 of 1' })
     ).toBeInTheDocument()
+    expect(screen.getByText(/Showing 1–1 of 1$/)).toBeInTheDocument()
   })
 
   describe('a failed deletion', () => {

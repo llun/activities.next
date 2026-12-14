@@ -59,7 +59,10 @@ export function SavedToDraftsNote({
   return (
     <Toast
       role="status"
-      resetKey={`${draftId}:${revision}`}
+      // A new status restarts the wait: Discard unmounts on 'changed', and
+      // Firefox and Safari fire no blur for a removed button, so the toast
+      // would stay paused until dismissed.
+      resetKey={`${draftId}:${revision}:${status ?? ''}`}
       durationMs={SAVED_NOTE_MS}
       onDismiss={onDismiss}
       dismissLabel="Dismiss notification"
