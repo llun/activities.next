@@ -25,6 +25,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import {
@@ -53,6 +54,9 @@ export interface PrivacyLocationsCopy {
   saved: string
   /** Shown after "Clear all" saved an empty list. */
   cleared: string
+  /** "Clear all" asks first: the title and its one sentence of consequence. */
+  clearTitle: string
+  clearConsequence: string
   /** Shown when a save fails without a server message. */
   saveFailed: string
   saveButton: string
@@ -429,6 +433,9 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
   const mapRef = useRef<MapboxMap | null>(null)
   const markerCoordinatesRef = useRef<[number, number] | null>(null)
   const isHydratingSettingsRef = useRef(true)
+  // How many locations are stored (last load or save), whatever the list on
+  // screen shows.
+  const savedCountRef = useRef(0)
 
   const [latitudeInput, setLatitudeInput] = useState('')
   const [longitudeInput, setLongitudeInput] = useState('')
@@ -585,6 +592,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
 
         const firstLocation = locations[0]
 
+        savedCountRef.current = locations.length
         setPrivacyLocations(locations)
         setLatitudeInput(formatCoordinate(firstLocation?.latitude ?? null))
         setLongitudeInput(formatCoordinate(firstLocation?.longitude ?? null))
@@ -900,6 +908,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
       const savedLocations = await saveRef.current(locations)
       const firstLocation = savedLocations[0]
 
+      savedCountRef.current = savedLocations.length
       setPrivacyLocations(savedLocations)
       setLatitudeInput(formatCoordinate(firstLocation?.latitude ?? null))
       setLongitudeInput(formatCoordinate(firstLocation?.longitude ?? null))
@@ -1025,6 +1034,8 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
     }
   }
 
+  const [confirmingClear, setConfirmingClear] = useState(false)
+
   const handleClear = async () => {
     setError(null)
     setFieldError(null)
@@ -1126,11 +1137,33 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               <Button
                 variant="outline"
-                onClick={handleClear}
+                onClick={() => {
+                  // Rows removed but not saved are still stored: ask unless
+                  // nothing is stored and nothing is listed.
+                  if (
+                    privacyLocations.length === 0 &&
+                    savedCountRef.current === 0
+                  ) {
+                    void handleClear()
+                  } else setConfirmingClear(true)
+                }}
                 disabled={actionsDisabled}
               >
                 Clear all
               </Button>
+              <ConfirmDialog
+                open={confirmingClear}
+                title={copy.clearTitle}
+                description={copy.clearConsequence}
+                confirmLabel="Clear all"
+                destructive
+                onCancel={() => setConfirmingClear(false)}
+                onConfirm={async () => {
+                  // A failure shows in the editor's own Alert, like Save's.
+                  await handleClear()
+                  setConfirmingClear(false)
+                }}
+              />
               <Button onClick={handleSave} disabled={actionsDisabled}>
                 {isSaving ? (
                   <Loader2

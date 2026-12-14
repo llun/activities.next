@@ -2,7 +2,14 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import {
   addListAccounts,
@@ -542,42 +549,49 @@ describe('ListEditor', () => {
     afterEach(() => vi.restoreAllMocks())
 
     it('asks first, then deletes and returns to the lists', async () => {
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
 
-      expect(confirm).toHaveBeenCalledWith(
-        expect.stringContaining('Delete “Running club”?')
+      const dialog = screen.getByRole('dialog', {
+        name: 'Delete feed “Running club”?'
+      })
+      expect(deleteList).not.toHaveBeenCalled()
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete feed' })
       )
       await waitFor(() => expect(deleteList).toHaveBeenCalledWith('list-1'))
-      expect(mockPush).toHaveBeenCalledWith('/feeds')
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/feeds'))
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
 
-    it('does nothing when the owner declines', () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(false)
+    it('does nothing when the owner cancels', () => {
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
       expect(deleteList).not.toHaveBeenCalled()
     })
 
-    it('reports a failed delete next to the button and keeps it usable', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
+    it('reports a failed delete in the question and keeps it open', async () => {
       ;(deleteList as jest.Mock).mockResolvedValue(false)
       render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete feed' }))
+      const dialog = screen.getByRole('dialog')
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete feed' })
+      )
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
+      const alert = await within(dialog).findByRole('alert')
+      expect(alert).toHaveTextContent(
         'Could not delete the feed. Please try again.'
       )
       // The danger zone is the Alert itself, not a row of a box.
       expect(
         screen.getByText('Delete this feed').closest('[data-slot=frame]')
       ).toBeNull()
-      expect(screen.getByRole('button', { name: 'Delete feed' })).toBeEnabled()
       expect(mockPush).not.toHaveBeenCalled()
     })
 

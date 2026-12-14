@@ -39,14 +39,18 @@ vi.mock('next/navigation', () => ({
 vi.mock('./ActorModerationPanel', () => ({
   ActorModerationPanel: ({
     username,
+    isOwnAccount,
     children
   }: {
     username: string
+    isOwnAccount?: boolean
     children: ReactNode
   }) => (
     <div>
       {children}
-      <div data-testid="moderation">{username}</div>
+      <div data-testid="moderation" data-own={String(Boolean(isOwnAccount))}>
+        {username}
+      </div>
     </div>
   )
 }))
@@ -90,6 +94,23 @@ describe('/admin/accounts/[id]', () => {
       within(screen.getByRole('heading', { level: 1 })).getByText('Admin')
     ).toBeInTheDocument()
   })
+
+  it.each([
+    ['admin', 'true'],
+    ['acct-1', 'false']
+  ])(
+    'tells the moderation panel whether account %s is the admin’s own',
+    async (accountId, own) => {
+      getAccountWithActors.mockResolvedValue({
+        account: account({ id: accountId }),
+        actors: [actor({})]
+      })
+
+      await renderPage()
+
+      expect(screen.getByTestId('moderation')).toHaveAttribute('data-own', own)
+    }
+  )
 
   it('leaves a regular account without a header badge', async () => {
     getAccountWithActors.mockResolvedValue({

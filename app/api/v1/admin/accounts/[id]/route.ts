@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server'
 
 import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
 import {
+  OWN_ACCOUNT_MODERATION_ERROR,
+  isOwnAccountRestriction
+} from '@/lib/services/admin/applyAdminAccountAction'
+import {
   hydrateAdminAccounts,
   resolveAdminAccountRecord
 } from '@/lib/services/admin/serializeAdminAccounts'
@@ -65,6 +69,15 @@ export const DELETE = traceApiRoute(
           allowedMethods: CORS_HEADERS,
           data: ERROR_404,
           responseStatusCode: HTTP_STATUS.NOT_FOUND
+        })
+      }
+
+      if (isOwnAccountRestriction(record, moderator, 'destroy')) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { error: OWN_ACCOUNT_MODERATION_ERROR },
+          responseStatusCode: HTTP_STATUS.FORBIDDEN
         })
       }
 

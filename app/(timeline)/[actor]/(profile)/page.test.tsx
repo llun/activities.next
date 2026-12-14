@@ -170,6 +170,10 @@ describe('[actor] page header handle link', () => {
     expect(mockActorTimelines).toHaveBeenCalledWith(
       expect.objectContaining({ isInternalAccount: false })
     )
+    // A remote account's report can go to its own server too.
+    expect(mockRelationshipActionsProps).toHaveBeenCalledWith(
+      expect.objectContaining({ reportForwardDomain: 'pouet.chapril.org' })
+    )
   })
 
   it('renders handle link for remote user with object url', async () => {
@@ -273,6 +277,9 @@ describe('[actor] page header handle link', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     expect(mockActorTimelines).toHaveBeenCalledWith(
       expect.objectContaining({ isInternalAccount: true })
+    )
+    expect(mockRelationshipActionsProps).toHaveBeenCalledWith(
+      expect.objectContaining({ reportForwardDomain: undefined })
     )
   })
 

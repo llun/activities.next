@@ -26,15 +26,27 @@ export const revokeProfileUnloadAllowance = () => {
   unloadAllowed = false
 }
 
+type DiscardPrompt = () => Promise<boolean>
+// The editor's own "Discard changes?" dialog, registered while it is mounted.
+let discardPrompt: DiscardPrompt | null = null
+
+/**
+ * The Edit profile page registers the question it asks (its `ConfirmDialog`),
+ * resolving true for Discard; null when it unmounts.
+ */
+export const setDiscardProfileChangesPrompt = (
+  prompt: DiscardPrompt | null
+) => {
+  discardPrompt = prompt
+}
+
 /**
  * Asks "Discard changes?" when the Edit profile page has unsaved changes.
  * True when the switch may go ahead.
  */
-export const confirmDiscardProfileChanges = (): boolean => {
-  if (!unsaved) return true
-  const confirmed = window.confirm(
-    'Discard changes? You have unsaved changes to your profile, and they will be lost.'
-  )
+export const confirmDiscardProfileChanges = async (): Promise<boolean> => {
+  if (!unsaved || !discardPrompt) return true
+  const confirmed = await discardPrompt()
   // No time limit: creating a profile and switching to it can take a while,
   // and the reload that follows must not ask again.
   if (confirmed) unloadAllowed = true

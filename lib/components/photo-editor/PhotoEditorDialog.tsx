@@ -15,6 +15,7 @@ import {
 } from '@/lib/client/mediaEdit'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/lib/components/ui/dialog'
 import { Tabs } from '@/lib/components/ui/tabs'
 import { ANIMATED_MEDIA_NOT_EDITABLE_ERROR } from '@/lib/services/medias/edit/editable'
@@ -39,7 +40,6 @@ import type {
   MediaStorageSaveFileOutput
 } from '@/lib/services/medias/types'
 
-import { ConfirmDialog } from './ConfirmDialog'
 import { EditorPanel } from './EditorPanel'
 import { EditorPhoneControls } from './EditorPhoneControls'
 import { EditorStage } from './EditorStage'

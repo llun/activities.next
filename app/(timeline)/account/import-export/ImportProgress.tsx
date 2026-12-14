@@ -4,9 +4,9 @@ import { formatDistance } from 'date-fns/formatDistance'
 import { useEffect, useRef, useState } from 'react'
 
 import type { AccountImportResponse } from '@/lib/client/accountImports'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Progress } from '@/lib/components/ui/progress'
 import { useHasHydrated } from '@/lib/hooks/useHasHydrated'
 

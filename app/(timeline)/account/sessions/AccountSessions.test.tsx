@@ -112,6 +112,16 @@ const renderSessions = (
     />
   )
 
+// Presses "Revoke all others" and answers its question.
+const revokeAllOthers = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke all others' }))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'Revoke all others'
+    })
+  )
+}
+
 describe('AccountSessions', () => {
   beforeEach(() => {
     deleteSession.mockResolvedValue(true)
@@ -194,7 +204,7 @@ describe('AccountSessions', () => {
 
   it('revokes all other sessions and keeps the current one', async () => {
     renderSessions()
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all others' }))
+    revokeAllOthers()
 
     await waitFor(() => expect(revokeOtherSessions).toHaveBeenCalledTimes(1))
     await waitFor(() =>
@@ -203,6 +213,20 @@ describe('AccountSessions', () => {
     // Only the current session row remains (the other two are gone), so there is
     // exactly one "Web session" left.
     expect(screen.getAllByText('Web session')).toHaveLength(1)
+  })
+
+  it('asks before revoking every other session, and Cancel keeps them', async () => {
+    renderSessions()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke all others' }))
+
+    expect(
+      screen.getByRole('dialog', { name: 'Sign out of 2 other sessions?' })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(revokeOtherSessions).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Web session')).toHaveLength(3)
   })
 
   it('revokes a connected app scoped to its actor', async () => {
@@ -293,7 +317,7 @@ describe('AccountSessions', () => {
     revokeOtherSessions.mockResolvedValueOnce(false)
     renderSessions({ sessions: oneOther, apps: [] })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all others' }))
+    revokeAllOthers()
 
     await waitFor(() =>
       expect(
@@ -329,7 +353,7 @@ describe('AccountSessions', () => {
     // whose Revoke button stays mounted while the revoke-all is in flight.
     renderSessions({ sessions: oneOther, apps: [apps[0]] })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all others' }))
+    revokeAllOthers()
 
     const appRevoke = () =>
       within(

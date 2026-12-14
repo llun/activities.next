@@ -354,6 +354,11 @@ describe('RoutePlanner', () => {
     expect(screen.getByRole('button', { name: 'Save route' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Clear route'
+      })
+    )
     expect(screen.queryByText(/Remove some to save it/)).toBeNull()
   })
 
@@ -565,10 +570,34 @@ describe('RoutePlanner', () => {
     await tap(B)
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+    const dialog = screen.getByRole('dialog', { name: 'Clear all 2 points?' })
+    expect(map.props?.markers).toHaveLength(2)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear route' }))
 
     expect(screen.queryByRole('list', { name: 'Waypoints' })).toBeNull()
     expect(map.props?.markers).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(waypoints()).toEqual(['Start', 'End'])
+  })
+
+  it('clears a single point without asking', async () => {
+    renderPlanner({ routingEnabled: false })
+    await tap(A)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Waypoints' })).toBeNull()
+  })
+
+  it('keeps the route when the clear question is cancelled', async () => {
+    renderPlanner({ routingEnabled: false })
+    await tap(A)
+    await tap(B)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear route' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
     expect(waypoints()).toEqual(['Start', 'End'])
   })
 

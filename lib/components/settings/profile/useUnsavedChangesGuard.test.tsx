@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
   confirmDiscardProfileChanges,
   revokeProfileUnloadAllowance,
+  setDiscardProfileChangesPrompt,
   setUnsavedProfileChanges
 } from './unsavedProfileChanges'
 import { useUnsavedChangesGuard } from './useUnsavedChangesGuard'
@@ -93,16 +94,17 @@ describe('useUnsavedChangesGuard', () => {
     afterEach(() => {
       cleanup()
       setUnsavedProfileChanges(false)
+      setDiscardProfileChangesPrompt(null)
       vi.restoreAllMocks()
     })
 
-    it('does not ask again on the reload that follows, however long it takes', () => {
+    it('does not ask again on the reload that follows, however long it takes', async () => {
       vi.useFakeTimers()
       try {
         render(<Harness dirty />)
         setUnsavedProfileChanges(true)
-        vi.spyOn(window, 'confirm').mockReturnValue(true)
-        expect(confirmDiscardProfileChanges()).toBe(true)
+        setDiscardProfileChangesPrompt(async () => true)
+        expect(await confirmDiscardProfileChanges()).toBe(true)
 
         vi.advanceTimersByTime(60_000)
         expect(unload()).toBe(false)
@@ -111,21 +113,21 @@ describe('useUnsavedChangesGuard', () => {
       }
     })
 
-    it('asks again once the switch failed and the confirmation was taken back', () => {
+    it('asks again once the switch failed and the confirmation was taken back', async () => {
       render(<Harness dirty />)
       setUnsavedProfileChanges(true)
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
-      confirmDiscardProfileChanges()
+      setDiscardProfileChangesPrompt(async () => true)
+      await confirmDiscardProfileChanges()
       revokeProfileUnloadAllowance()
 
       expect(unload()).toBe(true)
     })
 
-    it('does not stand down when the person kept editing', () => {
+    it('does not stand down when the person kept editing', async () => {
       render(<Harness dirty />)
       setUnsavedProfileChanges(true)
-      vi.spyOn(window, 'confirm').mockReturnValue(false)
-      expect(confirmDiscardProfileChanges()).toBe(false)
+      setDiscardProfileChangesPrompt(async () => false)
+      expect(await confirmDiscardProfileChanges()).toBe(false)
 
       expect(unload()).toBe(true)
     })

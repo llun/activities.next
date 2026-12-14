@@ -4,15 +4,8 @@ import { Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { FC, RefObject, useEffect, useState } from 'react'
 
-import {
-  type ReportCategory,
-  block,
-  createReport,
-  deleteStatus,
-  mute
-} from '@/lib/client'
+import { block, deleteStatus, mute } from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
-import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
 import {
@@ -24,17 +17,8 @@ import {
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { Label } from '@/lib/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group'
-import { Textarea } from '@/lib/components/ui/textarea'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
-
-const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
-  { value: 'spam', label: "It's spam" },
-  { value: 'violation', label: 'It violates server rules' },
-  { value: 'legal', label: "It's illegal" },
-  { value: 'other', label: "It's something else" }
-]
 
 // A dialog opened by a plain button (no DialogTrigger) sends focus back to
 // that button when it closes, instead of to the page.
@@ -231,154 +215,6 @@ export const BlockDialog: FC<BlockDialogProps> = ({
             Block
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-interface ReportDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  targetActorId: string
-  /** The post being reported; without it the report is about the account. */
-  statusId?: string
-  /** Names the account when no post is reported: "Report Maya". */
-  actorName?: string
-  /** Called once the report is sent. */
-  onReported?: () => void
-  /** Where focus goes when it closes, for a dialog opened by a plain button. */
-  returnFocusRef?: RefObject<HTMLElement | null>
-}
-
-export const ReportDialog: FC<ReportDialogProps> = ({
-  open,
-  onOpenChange,
-  targetActorId,
-  statusId,
-  actorName,
-  onReported,
-  returnFocusRef
-}) => {
-  const subject = statusId ? 'post' : 'account'
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [category, setCategory] = useState<ReportCategory>('spam')
-  const [comment, setComment] = useState('')
-
-  useEffect(() => {
-    if (open) {
-      setError(null)
-      setCategory('spam')
-      setComment('')
-    }
-  }, [open])
-
-  const onReport = async () => {
-    setSubmitting(true)
-    setError(null)
-    try {
-      const success = await createReport({
-        targetActorId,
-        statusId,
-        category,
-        comment: comment.trim() || undefined
-      })
-      if (!success) {
-        setError('Failed to submit report. Please try again.')
-        return
-      }
-      onOpenChange(false)
-      onReported?.()
-    } catch {
-      setError('Failed to submit report. Please try again.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (submitting) return
-        onOpenChange(next)
-      }}
-    >
-      <DialogContent onCloseAutoFocus={returnFocusTo(returnFocusRef)}>
-        <DialogHeader>
-          <DialogTitle>
-            {statusId ? 'Report post' : `Report ${actorName ?? 'account'}`}
-          </DialogTitle>
-          <DialogDescription>
-            Let the moderators know what&apos;s wrong with this {subject}. Your
-            report is sent to the moderators of your server.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!submitting) void onReport()
-          }}
-        >
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">
-              Why are you reporting this {subject}?
-            </legend>
-            <RadioGroup
-              value={category}
-              onValueChange={(value) => setCategory(value as ReportCategory)}
-            >
-              {REPORT_CATEGORIES.map((option) => (
-                <div key={option.value} className="flex items-center gap-2">
-                  <RadioGroupItem
-                    value={option.value}
-                    id={`report-category-${option.value}`}
-                  />
-                  <Label
-                    htmlFor={`report-category-${option.value}`}
-                    className="text-sm font-normal"
-                  >
-                    {option.label}
-                  </Label>
-                </div>
-              ))}
-            </RadioGroup>
-          </fieldset>
-          <FormRow
-            stacked
-            className="p-0"
-            label="Additional comments"
-            htmlFor="report-comment"
-            hint="Optional."
-          >
-            {({ describedBy }) => (
-              <Textarea
-                id="report-comment"
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                maxLength={1000}
-                rows={3}
-                aria-describedby={describedBy}
-              />
-            )}
-          </FormRow>
-          {errorAlert(error)}
-          <DialogFooter separated>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="destructive" disabled={submitting}>
-              {submitting ? <Loader2 className="animate-spin" /> : null}
-              Submit report
-            </Button>
-          </DialogFooter>
-        </form>
       </DialogContent>
     </Dialog>
   )

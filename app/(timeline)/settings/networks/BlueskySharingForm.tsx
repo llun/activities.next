@@ -4,11 +4,11 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
 import { updateBlueskySharing } from '@/lib/client'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { SavedIndicator } from '@/lib/components/surface/SaveBar'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Switch } from '@/lib/components/ui/switch'
 import type { BlueskySharingState } from '@/lib/utils/blueskySharing'
 

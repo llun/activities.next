@@ -92,6 +92,7 @@ const Page = async ({ params }: Props) => {
                 <ActorModerationPanel
                   actorId={getClientActorId(actor)}
                   username={actor.username}
+                  isOwnAccount={account.id === admin.id}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                     <div className="min-w-0 flex-1">

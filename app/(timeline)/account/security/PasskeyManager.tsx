@@ -14,6 +14,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -248,20 +249,36 @@ export const PasskeyManager: FC<PasskeyManagerProps> = ({
     setAdding(false)
   }
 
-  const handleDelete = async (id: string) => {
+  // The passkey the open "Remove passkey" question is about; it stays set
+  // while the dialog animates closed.
+  const [removing, setRemoving] = useState<Passkey | null>(null)
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const askRemove = (id: string) => {
+    const passkey = passkeys.find((item) => item.id === id)
+    if (!passkey) return
+    setRemoving(passkey)
+    setRemoveOpen(true)
+  }
+
+  // Runs from the ConfirmDialog: a failure throws and shows inside it.
+  const handleDelete = async () => {
+    if (!removing) return
     setError(undefined)
     setSuccess(undefined)
+    let result: Awaited<ReturnType<typeof authClient.passkey.deletePasskey>>
     try {
-      const result = await authClient.passkey.deletePasskey({ id })
-      if (result?.error) {
-        setError(getErrorMessage(result.error) ?? 'Failed to delete passkey')
-      } else {
-        setSuccess('Passkey removed')
-        await loadPasskeys()
-      }
+      result = await authClient.passkey.deletePasskey({ id: removing.id })
     } catch {
-      setError('Failed to remove passkey. Please try again.')
+      throw new Error('Failed to remove passkey. Please try again.')
     }
+    if (result?.error) {
+      throw new Error(
+        getErrorMessage(result.error) ?? 'Failed to delete passkey'
+      )
+    }
+    setRemoveOpen(false)
+    setSuccess('Passkey removed')
+    await loadPasskeys()
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -320,7 +337,7 @@ export const PasskeyManager: FC<PasskeyManagerProps> = ({
                 passkey={passkey}
                 showDomain={multiDomain}
                 isPrimary={primaryDomains.has(passkey.domain)}
-                onRemove={handleDelete}
+                onRemove={askRemove}
               />
             ))}
           </FramedList>
@@ -416,6 +433,16 @@ export const PasskeyManager: FC<PasskeyManagerProps> = ({
           </form>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={removeOpen}
+        title={`Remove passkey “${removing?.name || 'Unnamed passkey'}”?`}
+        description={`You won’t be able to sign in with it${removing?.domain ? ` on ${removing.domain}` : ''} any more.`}
+        confirmLabel="Remove passkey"
+        errorTitle="Couldn’t remove the passkey"
+        destructive
+        onCancel={() => setRemoveOpen(false)}
+        onConfirm={handleDelete}
+      />
     </>
   )
 }

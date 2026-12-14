@@ -13,6 +13,7 @@ import {
 } from '@/lib/client/mediaEdit'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import {
   Tooltip,
   TooltipContent,
@@ -24,7 +25,6 @@ import type {
   MediaStorageSaveFileOutput
 } from '@/lib/services/medias/types'
 
-import { ConfirmDialog } from './ConfirmDialog'
 import { EditedTime } from './EditedTime'
 import type { EditedPosts } from './PhotoEditorDialog'
 import { SavePrompt } from './SavePrompt'

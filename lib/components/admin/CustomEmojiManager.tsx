@@ -18,6 +18,7 @@ import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { ACCEPTED_IMAGE_TYPES } from '@/lib/services/medias/constants'
 import type { AdminCustomEmoji } from '@/lib/types/domain/customEmoji'
@@ -102,22 +103,35 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
     }
   }
 
-  const onDelete = async (emoji: AdminCustomEmoji) => {
+  // The emoji the open "Delete" question is about; it stays set while the
+  // dialog animates closed.
+  const [deleting, setDeleting] = useState<AdminCustomEmoji | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
+  // Runs from the ConfirmDialog: a failure throws and shows inside it.
+  const onDelete = async () => {
+    if (!deleting) return
     setError(null)
     setNotice(null)
-    try {
-      await adminDeleteCustomEmoji(emoji.id)
-      setEmojis((current) => current.filter((item) => item.id !== emoji.id))
-      setNotice(`Deleted :${emoji.shortcode}:`)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Delete failed')
-    }
+    await adminDeleteCustomEmoji(deleting.id)
+    setEmojis((current) => current.filter((item) => item.id !== deleting.id))
+    setDeleteOpen(false)
+    setNotice(`Deleted :${deleting.shortcode}:`)
   }
 
   return (
     <div className="space-y-6">
       {error ? <Alert title={error} /> : null}
       {notice ? <Alert tone="success" title={notice} /> : null}
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete :${deleting?.shortcode ?? ''}:?`}
+        description="Posts that use it show the shortcode as text instead."
+        confirmLabel="Delete emoji"
+        destructive
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={onDelete}
+      />
 
       {/* Upload form — mirrors the design system's "Add a sticker" section. */}
       <Section
@@ -278,7 +292,10 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
                     size="sm"
                     aria-label={`Delete :${emoji.shortcode}:`}
                     className="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-                    onClick={() => onDelete(emoji)}
+                    onClick={() => {
+                      setDeleting(emoji)
+                      setDeleteOpen(true)
+                    }}
                   >
                     <Trash2 />
                     Delete

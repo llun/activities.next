@@ -22,6 +22,7 @@ import { createPreloadable } from '@/lib/components/lazy/createPreloadable'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import {
   confirmDiscardProfileChanges,
+  hasUnsavedProfileChanges,
   revokeProfileUnloadAllowance
 } from '@/lib/components/settings/profile/unsavedProfileChanges'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -166,7 +167,9 @@ export function ActorSwitcher({
     if (actor?.deletionStatus) return
 
     // Before the session changes, so Keep editing leaves everything as it was.
-    if (!confirmDiscardProfileChanges()) return
+    if (hasUnsavedProfileChanges() && !(await confirmDiscardProfileChanges())) {
+      return
+    }
 
     setIsSwitching(true)
     setError(null)
@@ -332,6 +335,9 @@ export function ActorSwitcher({
             if (!deferred) return
             deferredSelectRef.current = null
             event.preventDefault()
+            // Focus the trigger first, so a dialog the deferred action opens
+            // (the editor's "Discard changes?") returns focus there.
+            triggerRef.current?.focus()
             deferred()
           }}
         >
@@ -402,7 +408,15 @@ export function ActorSwitcher({
                     if (isPendingDeletion) {
                       handleCancelDeletion(actor.id)
                     } else if (!isDeleting) {
-                      handleSwitchActor(actor.id)
+                      if (hasUnsavedProfileChanges()) {
+                        // The switch asks "Discard changes?" first: open that
+                        // dialog once the menu has closed and given focus
+                        // back, as the menu's other dialogs do.
+                        deferredSelectRef.current = () =>
+                          void handleSwitchActor(actor.id)
+                      } else {
+                        handleSwitchActor(actor.id)
+                      }
                     }
                   }}
                   disabled={isDisabled}

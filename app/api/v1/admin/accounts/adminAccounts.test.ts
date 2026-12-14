@@ -414,4 +414,32 @@ describe('admin accounts API', () => {
       expect.objectContaining({ name: 'DeleteActorJob' })
     )
   })
+
+  it('refuses to restrict or delete the admin’s own account', async () => {
+    const ownId = urlToId(ADMIN_ACTOR_ID)
+    for (const type of ['suspend', 'silence', 'disable', 'sensitive']) {
+      const response = await actionRoute.POST(
+        adminRequest(`/api/v1/admin/accounts/${ownId}/action`, {
+          method: 'POST',
+          body: { type }
+        }),
+        { params: Promise.resolve({ id: ownId }) }
+      )
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({
+        error: 'You cannot moderate your own account'
+      })
+    }
+    const own = await database.getAdminAccount({ actorId: ADMIN_ACTOR_ID })
+    expect(own?.actor.suspendedAt).toBeFalsy()
+    expect(own?.actor.silencedAt).toBeFalsy()
+
+    // Refused before the suspension check, which would answer 422.
+    const deleted = await idRoute.DELETE(
+      adminRequest(`/api/v1/admin/accounts/${ownId}`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: ownId }) }
+    )
+    expect(deleted.status).toBe(403)
+    expect(mockPublish).not.toHaveBeenCalled()
+  })
 })

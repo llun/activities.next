@@ -15,11 +15,11 @@ import { BackLink } from '@/lib/components/back-link'
 import { DownloadRouteGpxButton } from '@/lib/components/fitness/DownloadRouteGpxButton'
 import { PlannedRouteOverview } from '@/lib/components/fitness/PlannedRouteOverview'
 import { PageHeader } from '@/lib/components/page-header'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,

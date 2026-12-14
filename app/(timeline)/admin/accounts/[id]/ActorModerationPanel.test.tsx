@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 
 import {
   adminApproveAccount,
@@ -63,6 +69,12 @@ const account = (overrides: Partial<AdminAccount>): AdminAccount =>
     approved: true,
     ...overrides
   }) as AdminAccount
+
+// Presses a button inside the open confirmation.
+const confirmWith = (name: string) =>
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name })
+  )
 
 describe('ActorModerationPanel', () => {
   beforeEach(() => {
@@ -208,6 +220,7 @@ describe('ActorModerationPanel', () => {
       },
       async () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+        confirmWith('Reject')
         await screen.findByText('Account rejected and removed.')
       }
     ]
@@ -244,17 +257,32 @@ describe('ActorModerationPanel', () => {
   })
 
   it('keeps the actions and shows an alert when an action fails', async () => {
-    mockGetAdminAccount.mockResolvedValue(account({}))
-    mockAction.mockRejectedValue(new Error('Not allowed'))
+    mockGetAdminAccount.mockResolvedValue(account({ suspended: true }))
+    mockUnsuspend.mockRejectedValue(new Error('Not allowed'))
 
     render(<ActorModerationPanel actorId="acct-1" username="target" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Silence' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Unsuspend' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Not allowed')
     expect(alert.closest('[data-slot=frame]')).toBeNull()
     expect(alert.nextElementSibling).toHaveAttribute('data-slot', 'frame')
-    expect(screen.getByRole('button', { name: 'Silence' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unsuspend' })).toBeEnabled()
+  })
+
+  it('shows a refused confirmed action inside its question, which stays open', async () => {
+    mockGetAdminAccount.mockResolvedValue(account({}))
+    mockAction.mockRejectedValue(new Error('Not allowed'))
+
+    render(<ActorModerationPanel actorId="acct-1" username="target" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Silence' }))
+    confirmWith('Silence')
+
+    const dialog = screen.getByRole('dialog', { name: 'Silence @target?' })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Not allowed'
+    )
+    expect(mockGetAdminAccount).toHaveBeenCalledTimes(1)
   })
 
   it('says the account is gone after rejecting it, without refetching', async () => {
@@ -263,6 +291,7 @@ describe('ActorModerationPanel', () => {
 
     render(<ActorModerationPanel actorId="acct-1" username="target" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+    confirmWith('Reject')
 
     const removed = (
       await screen.findByText('Account rejected and removed.')
@@ -272,6 +301,10 @@ describe('ActorModerationPanel', () => {
     expect(removed!.nextElementSibling).toHaveAttribute('data-slot', 'frame')
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(mockGetAdminAccount).toHaveBeenCalledTimes(1)
+    // The Reject button went with the controls: focus lands on the notice.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(removed!.parentElement)
+    )
   })
 
   it('treats a local actor on a secondary domain as local (login actions shown)', async () => {
@@ -300,6 +333,8 @@ describe('ActorModerationPanel', () => {
     await waitFor(() => expect(mockApprove).toHaveBeenCalledWith('acct-1'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(mockReject).not.toHaveBeenCalled()
+    confirmWith('Reject')
     await waitFor(() => expect(mockReject).toHaveBeenCalledWith('acct-1'))
   })
 
@@ -309,7 +344,7 @@ describe('ActorModerationPanel', () => {
     { label: 'Mark sensitive', type: 'sensitive' },
     { label: 'Disable login', type: 'disable' }
   ])(
-    'routes the $label primary action through performAdminAccountAction',
+    'asks, then routes $label through performAdminAccountAction',
     async ({ label, type }) => {
       mockGetAdminAccount.mockResolvedValue(account({ domain: null }))
       mockAction.mockResolvedValue(undefined)
@@ -320,33 +355,68 @@ describe('ActorModerationPanel', () => {
         expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
       )
       fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(
+        expect.stringContaining('@target')
+      )
+      expect(mockAction).not.toHaveBeenCalled()
+      confirmWith(label)
       await waitFor(() =>
         expect(mockAction).toHaveBeenCalledWith({ id: 'acct-1', type })
       )
     }
   )
 
-  it('confirms before deleting a suspended account', async () => {
+  it('asks for the username before deleting a suspended account', async () => {
     mockGetAdminAccount.mockResolvedValue(account({ suspended: true }))
     mockDelete.mockResolvedValue(account({ suspended: true }))
-    const confirmSpy = vi.spyOn(window, 'confirm')
 
     render(<ActorModerationPanel actorId="acct-1" username="target" />)
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Delete permanently' })
-      ).toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete permanently' })
     )
 
-    // Declining the confirm dialog does not call the API.
-    confirmSpy.mockReturnValueOnce(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    // Cancelling does not call the API.
+    confirmWith('Cancel')
     expect(mockDelete).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    // Accepting it does.
-    confirmSpy.mockReturnValueOnce(true)
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    const dialog = screen.getByRole('dialog', {
+      name: 'Delete @target permanently?'
+    })
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Delete permanently'
+    })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText('Type target to confirm'), {
+      target: { value: 'target' }
+    })
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('acct-1'))
-    confirmSpy.mockRestore()
+  })
+
+  it('offers no restricting action on the admin’s own account, and says why', async () => {
+    mockGetAdminAccount.mockResolvedValue(
+      account({ suspended: true, approved: false })
+    )
+
+    render(
+      <ActorModerationPanel actorId="acct-1" username="target" isOwnAccount />
+    )
+
+    expect(
+      await screen.findByRole('button', { name: 'Unsuspend' })
+    ).toBeInTheDocument()
+    for (const name of [
+      'Silence',
+      'Mark sensitive',
+      'Disable login',
+      'Reject',
+      'Delete permanently'
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByText(/This is your own account/)).toBeInTheDocument()
   })
 })

@@ -201,9 +201,23 @@ describe('CustomEmojiManager', () => {
     render(<CustomEmojiManager initialEmojis={[emoji({})]} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete :blobcheer:' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete :blobcheer:?' })
+    expect(mockDelete).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete emoji' })
+    )
 
     expect(await screen.findByText('Deleted :blobcheer:')).toBeInTheDocument()
     expect(mockDelete).toHaveBeenCalledWith('e1')
     expect(screen.queryByRole('list', { name: 'Custom emojis' })).toBeNull()
+  })
+
+  it('keeps the emoji when the delete question is cancelled', () => {
+    render(<CustomEmojiManager initialEmojis={[emoji({})]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete :blobcheer:' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(mockDelete).not.toHaveBeenCalled()
   })
 })

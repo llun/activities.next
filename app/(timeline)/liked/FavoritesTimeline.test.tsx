@@ -11,7 +11,7 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { getFavourites, undoLikeStatus } from '@/lib/client'
+import { getFavourites, likeStatus, undoLikeStatus } from '@/lib/client'
 import {
   StatusAnnounce,
   StatusNote,
@@ -183,7 +183,55 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from liked posts.').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('likes an unliked post again from its Undo row', async () => {
+    ;(likeStatus as jest.Mock).mockResolvedValue(true)
+    render(
+      <FavoritesTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[favouritedStatus]}
+        initialNextMaxFavouriteId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlike/ }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByText('Removed from liked posts.')).toBeInTheDocument()
+    fireEvent.click(undo)
+
+    await waitFor(() =>
+      expect(likeStatus).toHaveBeenCalledWith({ statusId: favouritedStatus.id })
+    )
+    expect(await screen.findByText('Favourited post')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Unlike/ })).toBeInTheDocument()
+  })
+
+  it('keeps the Undo row and says so when liking again fails', async () => {
+    ;(likeStatus as jest.Mock).mockResolvedValue(false)
+    render(
+      <FavoritesTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[favouritedStatus]}
+        initialNextMaxFavouriteId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlike/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t like it again. Try again.'
+    )
+    expect(screen.queryByText('Favourited post')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
   })
 
   it('continues loading when a favourite page has no readable statuses', async () => {
@@ -274,7 +322,9 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from liked posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes a nested boosted post when unliking its root original', async () => {
@@ -297,7 +347,9 @@ describe('FavoritesTimeline', () => {
     expect(undoLikeStatus).toHaveBeenCalledWith({
       statusId: favouritedStatus.id
     })
-    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from liked posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes both direct and boosted representations when post is unfavourited', async () => {
@@ -319,7 +371,9 @@ describe('FavoritesTimeline', () => {
     await waitFor(() => {
       expect(screen.queryByText('Favourited post')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('No liked posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from liked posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('preserves server-provided cursor for next-page loading after a post is removed', async () => {

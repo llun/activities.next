@@ -8,7 +8,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -157,6 +158,45 @@ describe('CsvImportForm', () => {
     expect(copies[0]).toContain('Replace what you have with the file.')
     expect(copies[0]).toContain('Overwrite replaces your current list')
     expect(copies[0]).toContain('Anything not in the file is removed.')
+  })
+
+  it('asks before an Overwrite import, naming the list and the file', async () => {
+    render(csvElement(csvFile(), vi.fn(), vi.fn()))
+    fireEvent.click(screen.getByRole('radio', { name: /Overwrite/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Import following' }))
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Replace your following with following_accounts.csv?'
+    })
+    expect(bulkImports.createBulkImport).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(bulkImports.createBulkImport).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import following' }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Replace following'
+      })
+    )
+    await waitFor(() =>
+      expect(bulkImports.createBulkImport).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'overwrite', type: 'following' })
+      )
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('starts a Merge import without asking', async () => {
+    render(csvElement(csvFile(), vi.fn(), vi.fn()))
+    fireEvent.click(screen.getByRole('button', { name: 'Import following' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() =>
+      expect(bulkImports.createBulkImport).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'merge' })
+      )
+    )
   })
 
   it('submits, polls every three seconds and shows the finished counts and failed rows', async () => {

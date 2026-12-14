@@ -36,6 +36,7 @@ vi.mock('@/lib/services/auth/auth-client', () => ({
 
 const mockGetPasskeys = getPasskeys as jest.Mock
 const mockAddPasskey = authClient.passkey.addPasskey as jest.Mock
+const mockDeletePasskey = authClient.passkey.deletePasskey as jest.Mock
 
 const MULTI_DOMAINS = [
   { domain: 'llun.social', primary: true },
@@ -97,6 +98,76 @@ describe('PasskeyManager', () => {
     expect(await screen.findByText('Old key')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
     expect(screen.queryByText(/Added/)).not.toBeInTheDocument()
+  })
+
+  describe('removing a passkey', () => {
+    const macbook = {
+      id: 'pk1',
+      name: 'MacBook',
+      domain: 'llun.social',
+      deviceType: 'multiDevice',
+      backedUp: true,
+      createdAt: '2026-04-12T00:00:00.000Z',
+      aaguid: null
+    }
+
+    const openRemove = async () => {
+      render(
+        <PasskeyManager
+          domains={MULTI_DOMAINS}
+          currentDomain="llun.social"
+          handlePrefix="anna"
+        />
+      )
+      await screen.findByText('MacBook')
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      return screen.getByRole('dialog', {
+        name: 'Remove passkey “MacBook”?'
+      })
+    }
+
+    it('asks first and removes only after confirming', async () => {
+      mockGetPasskeys.mockResolvedValueOnce([macbook]).mockResolvedValue([])
+      mockDeletePasskey.mockResolvedValue({ data: {} })
+
+      const dialog = await openRemove()
+      expect(dialog).toHaveAccessibleDescription(
+        'You won’t be able to sign in with it on llun.social any more.'
+      )
+      expect(mockDeletePasskey).not.toHaveBeenCalled()
+
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Remove passkey' })
+      )
+      await waitFor(() =>
+        expect(mockDeletePasskey).toHaveBeenCalledWith({ id: 'pk1' })
+      )
+      expect(await screen.findByText('Passkey removed')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('keeps the passkey when cancelled', async () => {
+      mockGetPasskeys.mockResolvedValue([macbook])
+
+      const dialog = await openRemove()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      expect(mockDeletePasskey).not.toHaveBeenCalled()
+    })
+
+    it('shows a refused removal inside the question', async () => {
+      mockGetPasskeys.mockResolvedValue([macbook])
+      mockDeletePasskey.mockRejectedValue(new Error('offline'))
+
+      const dialog = await openRemove()
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Remove passkey' })
+      )
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Failed to remove passkey. Please try again.'
+      )
+    })
   })
 
   it('shows the domain chooser in the add dialog when multi-domain', async () => {

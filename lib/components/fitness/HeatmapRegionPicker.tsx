@@ -19,6 +19,7 @@ import { GlModule, RegionMap } from '@/lib/components/fitness/RegionMap'
 import { RegionMapKit } from '@/lib/components/fitness/RegionMapKit'
 import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import {
   HeatmapRegion,
@@ -60,6 +61,17 @@ export interface RegionDisplayStatus {
   /** Pre-formatted relative time (e.g. "2h ago") for completed/partial rows. */
   generatedLabel?: string | null
 }
+
+const regionTitle = (region: PickerRegion) =>
+  region.type === 'world' ? 'Whole world' : region.name || 'Map area'
+
+// The states in which a region has, or is making, a heatmap.
+const HEATMAP_STATES: ReadonlySet<RegionDisplayState> = new Set([
+  'pending',
+  'generating',
+  'completed',
+  'partial'
+])
 
 let regionUid = 0
 const createRegionId = (): string =>
@@ -473,7 +485,7 @@ const RegionRow: FC<RegionRowProps> = ({
 }) => {
   const isWorld = region.type === 'world'
   const clickable = Boolean(onOpen)
-  const title = isWorld ? 'Whole world' : region.name || 'Map area'
+  const title = regionTitle(region)
   const subtitle = isWorld
     ? 'Entire globe — every recorded activity'
     : formatRectRegion(region)
@@ -591,6 +603,25 @@ export const HeatmapRegionPicker: FC<HeatmapRegionPickerProps> = ({
     onChange(value.filter((region) => region.id !== id))
     if (removed) onRegionRemoved?.(removed)
   }
+  // A region with a heatmap (made, partly made or on its way) asks first:
+  // removing it deletes the heatmap, which takes a full regeneration to get
+  // back. One with nothing generated goes at once.
+  const [confirmingRemove, setConfirmingRemove] = useState<PickerRegion | null>(
+    null
+  )
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const requestRemove = (region: PickerRegion) => {
+    const state = getRegionStatus?.(region)?.state
+    if (state && HEATMAP_STATES.has(state)) {
+      setConfirmingRemove(region)
+      setRemoveOpen(true)
+      return
+    }
+    removeRegion(region.id)
+  }
+  const removeTitle = confirmingRemove ? regionTitle(confirmingRemove) : ''
+  const removeNoun =
+    confirmingRemove?.type === 'world' ? 'Remove region' : 'Remove area'
 
   const saveRect = (rect: RectRegion) => {
     const savedRegion: PickerRegion = composer?.editId
@@ -625,6 +656,18 @@ export const HeatmapRegionPicker: FC<HeatmapRegionPickerProps> = ({
 
   return (
     <div className="space-y-2.5">
+      <ConfirmDialog
+        open={removeOpen}
+        title={`Remove “${removeTitle}”?`}
+        description="Its heatmap is deleted, and getting it back means generating it again from all your activities."
+        confirmLabel={removeNoun}
+        destructive
+        onCancel={() => setRemoveOpen(false)}
+        onConfirm={() => {
+          setRemoveOpen(false)
+          if (confirmingRemove) removeRegion(confirmingRemove.id)
+        }}
+      />
       {value.length > 0 && (
         <div className="space-y-1.5">
           {value.map((region) => (
@@ -634,7 +677,7 @@ export const HeatmapRegionPicker: FC<HeatmapRegionPickerProps> = ({
               status={getRegionStatus?.(region)}
               onOpen={onOpen}
               onEdit={() => setComposer({ editId: region.id })}
-              onRemove={() => removeRegion(region.id)}
+              onRemove={() => requestRemove(region)}
             />
           ))}
         </div>

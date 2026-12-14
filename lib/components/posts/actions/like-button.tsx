@@ -83,6 +83,7 @@ export const LikeButton: FC<LikeButtonProps> = ({
     <span className="relative inline-flex items-center justify-center">
       <OfflineTooltip offline={offline}>
         <button
+          data-post-action="like"
           title={offline ? undefined : likeLabel}
           aria-label={likeLabel}
           disabled={isLoading}

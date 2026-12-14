@@ -24,6 +24,7 @@ import {
   Users,
   VolumeX
 } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import {
   ElementType,
@@ -59,6 +60,7 @@ import {
   useBookmarkFolders
 } from '@/lib/components/bookmarks/bookmarkFolderStore'
 import { getActorIdMention } from '@/lib/components/posts/actor'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { useTranslationContext } from '@/lib/components/posts/translation-context'
 import {
   DropdownMenu,
@@ -91,12 +93,22 @@ import {
   getStatusVisibility
 } from '@/lib/utils/getVisibility'
 
-import {
-  BlockDialog,
-  DeleteDialog,
-  MuteDialog,
-  ReportDialog
-} from './post-menu-dialogs'
+import { BlockDialog, DeleteDialog, MuteDialog } from './post-menu-dialogs'
+
+// The report dialog and its rule picker load the first time a post is
+// reported, so they stay out of every post list's first-load bundle.
+const ReportDialog = dynamic(
+  () => import('./report-dialog').then((module) => module.ReportDialog),
+  { ssr: false }
+)
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname || undefined
+  } catch {
+    return undefined
+  }
+}
 
 const VISIBILITY_OPTIONS: {
   value: MastodonVisibility
@@ -288,6 +300,8 @@ export const PostMenu: FC<Props> = ({
   const [menuOpen, setMenuOpen] = useState(false)
   const deferredSelectRef = useRef<(() => void) | null>(null)
   const [dialog, setDialog] = useState<ActiveDialog>(null)
+  // Mounted from the first report on, so it can animate closed.
+  const [reportMounted, setReportMounted] = useState(false)
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
     null
   )
@@ -314,6 +328,11 @@ export const PostMenu: FC<Props> = ({
   const mention = getActorIdMention(status.actorId, status.url)
   const statusUrl = status.url || status.id
   const showOpenOriginal = !status.isLocalActor && Boolean(statusUrl)
+  // A post from another fediverse server can be reported there too.
+  const reportForwardDomain =
+    status.isLocalActor || isBluesky
+      ? undefined
+      : status.actor?.domain || hostOf(status.actorId)
 
   const [visibility, setVisibility] = useState<MastodonVisibility>(
     getStatusVisibility(status)
@@ -1035,7 +1054,10 @@ export const PostMenu: FC<Props> = ({
             ) : (
               <DropdownMenuItem
                 variant="destructive"
-                onSelect={() => setDialog('report')}
+                onSelect={() => {
+                  setReportMounted(true)
+                  setDialog('report')
+                }}
               >
                 <TriangleAlert className="size-4" />
                 Report post
@@ -1059,12 +1081,22 @@ export const PostMenu: FC<Props> = ({
         targetActorId={targetActorId}
         onBlocked={setRelationship}
       />
-      <ReportDialog
-        open={dialog === 'report'}
-        onOpenChange={(open) => setDialog(open ? 'report' : null)}
-        targetActorId={targetActorId}
-        statusId={status.id}
-      />
+      {reportMounted ? (
+        // A chunk that fails to load (deploy skew) shows under the ⋯ button,
+        // like an action error, instead of replacing the page.
+        <LazyChunkBoundary
+          data-row-overlay
+          className="absolute right-0 top-full z-10 mt-1 w-72 max-w-[calc(100vw-2rem)] bg-background"
+        >
+          <ReportDialog
+            open={dialog === 'report'}
+            onOpenChange={(open) => setDialog(open ? 'report' : null)}
+            targetActorId={targetActorId}
+            statusId={status.id}
+            forwardDomain={reportForwardDomain}
+          />
+        </LazyChunkBoundary>
+      ) : null}
       <NewBookmarkFolderDialog
         actorId={viewerId}
         open={dialog === 'new-bookmark-folder'}

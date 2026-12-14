@@ -10,8 +10,10 @@ import {
   useRef,
   useState
 } from 'react'
+import { flushSync } from 'react-dom'
 
-import { getBookmarks } from '@/lib/client'
+import { bookmarkStatus, getBookmarks } from '@/lib/client'
+import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
 import {
   seedBookmarkFolders,
   useBookmarkFolders
@@ -20,6 +22,7 @@ import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-butt
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
 import { Posts } from '@/lib/components/posts/posts'
+import { RemovedPostRow } from '@/lib/components/posts/removed-post-row'
 import {
   removeOriginalStatus,
   updateMatchingStatus,
@@ -43,7 +46,7 @@ import { resolveBookmarkView } from '@/lib/services/bookmarks/resolveBookmarkVie
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
-import { StatusType } from '@/lib/types/domain/statusHelpers'
+import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 import { BookmarkFoldersDialog } from './BookmarkFoldersDialog'
@@ -165,17 +168,27 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     )
   }, [])
 
+  // Posts unsaved on this page, with the folder each was filed in: each stays
+  // as a "Removed · Undo" row in its place until the view changes, so a
+  // mis-tap is one tap to put right.
+  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, string | null>>(
+    () => new Map()
+  )
   const onBookmarkChanged = useCallback(
     (
       status: StatusNote | StatusPoll,
       isBookmarked: boolean,
       folderId?: string | null
     ) => {
-      // Unbookmarked, or filed out of the folder on screen: it leaves the view.
-      if (
-        !isBookmarked ||
-        (folderId !== undefined && !isInView(viewRef.current, folderId))
-      ) {
+      if (!isBookmarked) {
+        // `status` is the row's post as listed, so it still names its folder.
+        setUnsaved((previous) =>
+          new Map(previous).set(status.id, status.bookmarkFolderId ?? null)
+        )
+        return
+      }
+      // Filed out of the folder on screen: it leaves the view.
+      if (folderId !== undefined && !isInView(viewRef.current, folderId)) {
         setCurrentStatuses((previousStatuses) =>
           removeOriginalStatus(previousStatuses, status.id)
         )
@@ -188,6 +201,63 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
       }
     },
     []
+  )
+
+  // Saves it again, into the folder it was in. When that folder was deleted
+  // since (404), it is saved unfiled instead, and the row and the view follow;
+  // any other failure is shown in the row.
+  const undoUnsave = useCallback(
+    async (statusId: string, folderId: string | null) => {
+      let savedIn = folderId
+      if (folderId) {
+        const status = await fileStatusInBookmarkFolder({ statusId, folderId })
+        if (status === 404) {
+          if (!(await bookmarkStatus({ statusId }))) {
+            throw new Error('Could not save the post again')
+          }
+          savedIn = null
+        } else if (status < 200 || status >= 300) {
+          throw new Error('Could not save the post again')
+        }
+      } else if (!(await bookmarkStatus({ statusId }))) {
+        throw new Error('Could not save the post again')
+      }
+      flushSync(() => {
+        if (savedIn !== folderId) {
+          setCurrentStatuses((previousStatuses) =>
+            isInView(viewRef.current, savedIn)
+              ? updateMatchingStatus(previousStatuses, statusId, (target) =>
+                  withBookmarkChange(target, true, savedIn)
+                )
+              : removeOriginalStatus(previousStatuses, statusId)
+          )
+        }
+        setUnsaved((previous) => {
+          const next = new Map(previous)
+          next.delete(statusId)
+          return next
+        })
+      })
+    },
+    []
+  )
+
+  const renderReplacement = useCallback(
+    (status: Status) => {
+      const statusId = getOriginalStatus(status).id
+      if (!unsaved.has(statusId)) return null
+      const folderId = unsaved.get(statusId) ?? null
+      return (
+        <RemovedPostRow
+          rowStatusId={status.id}
+          restoreFocusTo="bookmark"
+          message="Removed from saved posts."
+          failureMessage="Couldn’t save it again."
+          onUndo={() => undoUnsave(statusId, folderId)}
+        />
+      )
+    },
+    [unsaved, undoUnsave]
   )
 
   const onLikeChanged = useCallback(
@@ -279,6 +349,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     setSwitching(true)
     setSwitchError(false)
     setCurrentStatuses([])
+    setUnsaved(new Map())
     setHasMoreStatuses(false)
     lastBookmarkIdRef.current = null
     try {
@@ -436,6 +507,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
           onBookmarkChanged={onBookmarkChanged}
           onLikeChanged={onLikeChanged}
           onReactionsChanged={onReactionsChanged}
+          renderReplacement={renderReplacement}
         />
       ) : (
         <EmptyState

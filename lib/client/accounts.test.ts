@@ -18,6 +18,7 @@ import {
   getActorStatuses,
   getBlocks,
   getFollowStatus,
+  getInstanceRules,
   getMutes,
   getRelationship,
   getRelationships,
@@ -72,6 +73,62 @@ describe('client accounts module', () => {
 
       const res = await createReport({ targetActorId: 'actor-123' })
       expect(res).toBe(false)
+    })
+
+    it('sends the cited rules and the forward flag', async () => {
+      fetchMock.mockResponse('', { status: 200 })
+
+      await createReport({
+        targetActorId: 'actor-123',
+        category: 'violation',
+        ruleIds: ['1', '3'],
+        forward: true
+      })
+
+      expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
+        account_id: 'actor-123',
+        category: 'violation',
+        rule_ids: ['1', '3'],
+        forward: true
+      })
+    })
+
+    it('leaves out an empty rule list and forward when off', async () => {
+      fetchMock.mockResponse('', { status: 200 })
+
+      await createReport({
+        targetActorId: 'actor-123',
+        ruleIds: [],
+        forward: false
+      })
+
+      expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
+        account_id: 'actor-123'
+      })
+    })
+  })
+
+  describe('getInstanceRules', () => {
+    it('returns the rules', async () => {
+      const rules = [{ id: '1', text: 'Be kind', hint: '' }]
+      fetchMock.mockResponse(JSON.stringify(rules), { status: 200 })
+
+      await expect(getInstanceRules()).resolves.toEqual(rules)
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/instance/rules',
+        expect.objectContaining({ headers: { Accept: 'application/json' } })
+      )
+    })
+
+    it('throws the server error', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({ error: 'Failed to load rules' }),
+        {
+          status: 500
+        }
+      )
+
+      await expect(getInstanceRules()).rejects.toThrow('Failed to load rules')
     })
   })
 

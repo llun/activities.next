@@ -340,6 +340,32 @@ describe('PostMenu', () => {
     )
   })
 
+  it('confirms a sent report and offers a copy to a remote server', async () => {
+    ;(createReport as jest.Mock).mockResolvedValue(true)
+
+    render(<PostMenu status={otherStatus} isOwner={false} canEdit={false} />)
+
+    const menu = await openMenu()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Report post' }))
+
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(
+      within(dialog).getByRole('checkbox', {
+        name: 'Also send a copy to remote.example'
+      })
+    )
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Submit report' })
+    )
+
+    expect(
+      await within(dialog).findByRole('heading', { name: 'Report sent' })
+    ).toBeInTheDocument()
+    expect(createReport).toHaveBeenCalledWith(
+      expect.objectContaining({ forward: true })
+    )
+  })
+
   it('opens a mute confirmation that calls the mute client', async () => {
     ;(mute as jest.Mock).mockResolvedValue(relationship({ muting: true }))
 

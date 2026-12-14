@@ -11,7 +11,9 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { getBookmarks, undoBookmarkStatus } from '@/lib/client'
+import { bookmarkStatus, getBookmarks, undoBookmarkStatus } from '@/lib/client'
+import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
+import { setBookmarkFolders } from '@/lib/components/bookmarks/bookmarkFolderStore'
 import {
   StatusAnnounce,
   StatusNote,
@@ -34,6 +36,12 @@ vi.mock('@/lib/client', async (importOriginal) => ({
     defaultLanguage: null
   }),
   getTranslationLanguages: vi.fn().mockResolvedValue({})
+}))
+
+vi.mock('@/lib/client/bookmarkFolders', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/client/bookmarkFolders')>()),
+  setStatusBookmarkFolder: vi.fn(),
+  fileStatusInBookmarkFolder: vi.fn()
 }))
 
 vi.mock('next/navigation', () => ({
@@ -161,6 +169,7 @@ describe('BookmarksTimeline', () => {
 
   afterEach(() => {
     cleanup()
+    window.history.replaceState(null, '', '/')
     Reflect.deleteProperty(globalThis, 'IntersectionObserver')
     Reflect.deleteProperty(globalThis, 'ResizeObserver')
   })
@@ -184,7 +193,159 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('saves an unsaved post again from its Undo row', async () => {
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[bookmarkedStatus]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByText('Removed from saved posts.')).toBeInTheDocument()
+    fireEvent.click(undo)
+
+    await waitFor(() =>
+      expect(bookmarkStatus).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id
+      })
+    )
+    expect(await screen.findByText('Bookmarked post')).toBeInTheDocument()
+    expect(screen.queryByText('Removed from saved posts.')).toBeNull()
+  })
+
+  it('files an unsaved post back into its folder on Undo', async () => {
+    ;(fileStatusInBookmarkFolder as jest.Mock).mockResolvedValue(200)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[{ ...bookmarkedStatus, bookmarkFolderId: 'folder-1' }]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() =>
+      expect(fileStatusInBookmarkFolder).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id,
+        folderId: 'folder-1'
+      })
+    )
+    expect(bookmarkStatus).not.toHaveBeenCalled()
+  })
+
+  it('still saves the post on Undo when its folder is gone', async () => {
+    ;(fileStatusInBookmarkFolder as jest.Mock).mockResolvedValue(404)
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[{ ...bookmarkedStatus, bookmarkFolderId: 'folder-1' }]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() =>
+      expect(bookmarkStatus).toHaveBeenCalledWith({
+        statusId: bookmarkedStatus.id
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    )
+    // All saved posts still lists it, now unfiled.
+    expect(
+      document.querySelector(`[data-status-id="${bookmarkedStatus.id}"]`)
+    ).not.toBeNull()
+  })
+
+  it("drops a post saved unfiled from the gone folder's view, focusing no other post", async () => {
+    ;(fileStatusInBookmarkFolder as jest.Mock).mockResolvedValue(404)
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    const other: StatusNote = {
+      ...bookmarkedStatus,
+      id: 'https://remote.example/users/author/statuses/other',
+      bookmarkFolderId: 'folder-1'
+    }
+    const recipes = {
+      id: 'folder-1',
+      name: 'Recipes',
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z'
+    }
+    // An earlier test may have loaded this actor's store with no folders.
+    setBookmarkFolders(actor.id, [recipes])
+    window.history.replaceState(null, '', '/saved?folder=folder-1')
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[
+          { ...bookmarkedStatus, bookmarkFolderId: 'folder-1' },
+          other
+        ]}
+        folders={[recipes]}
+        initialFolder="folder-1"
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Remove from saved' })[0]
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-status-id="${bookmarkedStatus.id}"]`)
+      ).toBeNull()
+    )
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(
+      screen.getByRole('button', { name: 'Remove from saved' })
+    ).not.toHaveFocus()
+  })
+
+  it('shows a failed re-filing in the row, without saving it unfiled', async () => {
+    ;(fileStatusInBookmarkFolder as jest.Mock).mockResolvedValue(503)
+    render(
+      <BookmarksTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[{ ...bookmarkedStatus, bookmarkFolderId: 'folder-1' }]}
+        initialNextMaxBookmarkId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t save it again.'
+    )
+    expect(bookmarkStatus).not.toHaveBeenCalled()
   })
 
   it('continues loading when a bookmark page has no readable statuses', async () => {
@@ -275,7 +436,9 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes a nested boosted post when unbookmarking its root original', async () => {
@@ -298,7 +461,9 @@ describe('BookmarksTimeline', () => {
     expect(undoBookmarkStatus).toHaveBeenCalledWith({
       statusId: bookmarkedStatus.id
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('removes both direct and boosted representations when post is unbookmarked', async () => {
@@ -322,7 +487,9 @@ describe('BookmarksTimeline', () => {
     await waitFor(() => {
       expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
     })
-    expect(screen.getByText('No saved posts yet')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('Removed from saved posts.').length
+    ).toBeGreaterThan(0)
   })
 
   it('preserves server-provided cursor for next-page loading after a post is removed', async () => {

@@ -55,6 +55,9 @@ const GALLERY_DEFAULT_LABELS: Record<GalleryDefault, string> = {
 const HIDDEN_LOCATIONS_COPY: PrivacyLocationsCopy = {
   saved: 'Hidden locations saved.',
   cleared: 'Hidden locations cleared.',
+  clearTitle: 'Clear all hidden locations?',
+  clearConsequence:
+    'Every place is removed, so photos and videos taken there can show where they were taken again.',
   saveFailed: 'Failed to save hidden locations',
   saveButton: 'Save hidden locations',
   hideRadiusHelp:

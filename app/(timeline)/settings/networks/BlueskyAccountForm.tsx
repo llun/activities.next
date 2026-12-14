@@ -13,12 +13,12 @@ import {
   unlinkBlueskyAccount
 } from '@/lib/client'
 import { updateLinkedBlueskyAccount } from '@/lib/components/bluesky/blueskyAccountStore'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow, formRowHintId } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Switch } from '@/lib/components/ui/switch'
 import {

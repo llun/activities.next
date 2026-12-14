@@ -18,7 +18,6 @@ import type { CustomEmojiTextProps } from '@/lib/components/actors/ActorDisplayN
 import { BackLink } from '@/lib/components/back-link'
 import { breakoutStyle } from '@/lib/components/layout/chromeLayout'
 import { PageHeader } from '@/lib/components/page-header'
-import { ConfirmDialog } from '@/lib/components/photo-editor/ConfirmDialog'
 import { ProfileFieldsField } from '@/lib/components/settings/ProfileFieldsField'
 import { PROFILE_FIELDS_FIRST_CONTROL_ID } from '@/lib/components/settings/profileFieldsFieldIds'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -27,6 +26,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Section } from '@/lib/components/surface/Section'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Switch } from '@/lib/components/ui/switch'
 import { Textarea } from '@/lib/components/ui/textarea'
@@ -56,7 +56,10 @@ import {
   reconcileDraft,
   toDraft
 } from './profileDraft'
-import { setUnsavedProfileChanges } from './unsavedProfileChanges'
+import {
+  setDiscardProfileChangesPrompt,
+  setUnsavedProfileChanges
+} from './unsavedProfileChanges'
 import { useUnsavedChangesGuard } from './useUnsavedChangesGuard'
 
 interface Props {
@@ -142,6 +145,10 @@ export const ProfileEditor: FC<Props> = ({
     useState<ProfileFieldName | null>(null)
   const [toastId, setToastId] = useState<number | null>(null)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
+  // The profile switcher's question, answered through this page's dialog.
+  const [switchQuestion, setSwitchQuestion] = useState<
+    ((discard: boolean) => void) | null
+  >(null)
   // The session moved to another profile while this page stayed open.
   const [actorChanged, setActorChanged] = useState(false)
 
@@ -154,6 +161,27 @@ export const ProfileEditor: FC<Props> = ({
     setUnsavedProfileChanges(dirty)
     return () => setUnsavedProfileChanges(false)
   }, [dirty])
+
+  useEffect(() => {
+    // A question still open when the editor goes answers "keep", so the
+    // switcher waiting on it is never left hanging.
+    let pending: ((discard: boolean) => void) | null = null
+    setDiscardProfileChangesPrompt(
+      () =>
+        new Promise<boolean>((resolve) => {
+          pending = resolve
+          setSwitchQuestion(() => (discard: boolean) => {
+            pending = null
+            setSwitchQuestion(null)
+            resolve(discard)
+          })
+        })
+    )
+    return () => {
+      setDiscardProfileChangesPrompt(null)
+      pending?.(false)
+    }
+  }, [])
   const uploading = uploads.avatar || uploads.header
   const hasError = Object.keys(errors).length > 0
 
@@ -288,7 +316,7 @@ export const ProfileEditor: FC<Props> = ({
       })),
     [saved.fields]
   )
-  const question = confirmingCancel || guard.pending
+  const question = confirmingCancel || guard.pending || switchQuestion !== null
 
   const saveBar = (
     <SaveBar
@@ -643,11 +671,17 @@ export const ProfileEditor: FC<Props> = ({
         confirmLabel="Discard"
         destructive
         onCancel={() => {
+          if (switchQuestion) {
+            switchQuestion(false)
+            return
+          }
           setConfirmingCancel(false)
           guard.keepEditing()
         }}
         onConfirm={() => {
-          if (guard.pending) {
+          if (switchQuestion) {
+            switchQuestion(true)
+          } else if (guard.pending) {
             guard.discard()
           } else {
             setConfirmingCancel(false)

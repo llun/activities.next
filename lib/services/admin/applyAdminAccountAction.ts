@@ -19,7 +19,41 @@ export type ApplyAdminAccountActionParams = {
 }
 
 export type ApplyAdminAccountActionResult =
-  { ok: true } | { ok: false; status: 422; error: string }
+  { ok: true } | { ok: false; status: 403 | 422; error: string }
+
+// The actions that take something away from an account. Undoing one (unsuspend,
+// enable, …), approving or a plain warning stays open to the account's own
+// admin, so an admin who was moderated by another can still be put right.
+const RESTRICTING_ACTIONS: ReadonlySet<ModerationActionType> = new Set([
+  'disable',
+  'sensitive',
+  'silence',
+  'suspend',
+  'reject',
+  'destroy'
+])
+
+export const OWN_ACCOUNT_MODERATION_ERROR =
+  'You cannot moderate your own account'
+
+/**
+ * Whether the target is the moderator's own account or one of its profiles:
+ * an admin who suspended, disabled or deleted it would lock themselves out.
+ */
+export const isModeratorsOwnAccount = (
+  record: AdminAccountRecord,
+  moderator: AdminModerator
+) =>
+  (moderator.actorId !== null && record.actor.id === moderator.actorId) ||
+  (moderator.accountId !== null && record.account?.id === moderator.accountId)
+
+/** Whether `action` may not be applied to the moderator's own account. */
+export const isOwnAccountRestriction = (
+  record: AdminAccountRecord,
+  moderator: AdminModerator,
+  action: ModerationActionType
+) =>
+  RESTRICTING_ACTIONS.has(action) && isModeratorsOwnAccount(record, moderator)
 
 // Applies a moderation action to an account/actor per the local-vs-remote
 // matrix (Decision 2): suspend/silence/sensitize work on remote actors too;
@@ -38,6 +72,10 @@ export const applyAdminAccountAction = async ({
 }: ApplyAdminAccountActionParams): Promise<ApplyAdminAccountActionResult> => {
   const { actor, account } = record
   const isLocal = Boolean(account)
+
+  if (isOwnAccountRestriction(record, moderator, action)) {
+    return { ok: false, status: 403, error: OWN_ACCOUNT_MODERATION_ERROR }
+  }
 
   if (!isLocal && (action === 'disable' || action === 'enable')) {
     return { ok: false, status: 422, error: 'Cannot disable a remote account' }
