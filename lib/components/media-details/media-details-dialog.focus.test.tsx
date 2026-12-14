@@ -142,9 +142,9 @@ describe('MediaDetailsDialog focal point', () => {
         mediaAttributes: [{ id: 'a', focus: '0,-0.05' }]
       })
     )
-    expect(updateMediaDetailsMock).toHaveBeenCalledWith('a', {
-      focus: '0,-0.05'
-    })
+    // The status route writes it to the media row when the post shows the
+    // live file, and keeps it off when the post shows an earlier one.
+    expect(updateMediaDetailsMock).not.toHaveBeenCalled()
   })
 
   it('keeps a focal point off a post that shows an earlier file of the photo', async () => {

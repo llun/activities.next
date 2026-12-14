@@ -7,7 +7,6 @@ import {
   deleteUnpostedMedia,
   getGallerySettings,
   getMedia,
-  getMediaAlbums,
   suggestMediaSubjects,
   uploadAttachment
 } from '@/lib/client'
@@ -72,24 +71,14 @@ const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
 /**
- * Removes uploads that were never added. An upload whose albums were changed
- * here is removed only when the albums route says no album holds it, and kept
- * when it cannot tell: media an album (or a post) uses is never deleted from
- * here. The server refuses media a post uses on its own (422).
+ * Removes uploads that were never added. `DELETE /api/v1/media/:id` also takes
+ * them out of any album the dialog put them in: an upload with no post and no
+ * gallery addition is shown nowhere, not even to its owner, so keeping it for
+ * an album would leave a file nobody can reach. The server refuses media a
+ * post uses on its own (422).
  */
-const discardUploads = (mediaIds: string[], albumsChanged: Set<string>) => {
-  for (const id of mediaIds) {
-    if (!albumsChanged.has(id)) {
-      deleteUnpostedMedia(id).catch(() => undefined)
-      continue
-    }
-    getMediaAlbums(id)
-      .then((albums) => {
-        if (albums && albums.albumIds.length > 0) return
-        return deleteUnpostedMedia(id)
-      })
-      .catch(() => undefined)
-  }
+const discardUploads = (mediaIds: string[]) => {
+  for (const id of mediaIds) deleteUnpostedMedia(id).catch(() => undefined)
 }
 
 /**
@@ -121,8 +110,6 @@ export const AddToGalleryDialog: FC<Props> = ({
   // nothing either, so the request never races a delete of what it adds. At
   // worst an upload stays behind unposted, which nobody else can see.
   const addingRef = useRef(false)
-  // Uploads whose albums were changed in the dialog.
-  const albumsChangedRef = useRef(new Set<string>())
   const entriesRef = useRef<Entry[]>([])
   const settingsPromiseRef = useRef<Promise<GallerySettingsEntity | null>>(
     Promise.resolve(null)
@@ -328,8 +315,7 @@ export const AddToGalleryDialog: FC<Props> = ({
       discardUploads(
         entriesRef.current.flatMap((entry) =>
           entry.media ? [entry.media.id] : []
-        ),
-        albumsChangedRef.current
+        )
       )
     }
     const onPageHide = (event: PageTransitionEvent) => {
@@ -339,9 +325,7 @@ export const AddToGalleryDialog: FC<Props> = ({
       cancelledRef.current = true
       for (const entry of entriesRef.current) {
         const id = entry.media?.id
-        // Only what needs no question first: an upload put in an album is
-        // checked before it is removed, which a closing page cannot wait for.
-        if (!id || albumsChangedRef.current.has(id)) continue
+        if (!id) continue
         deleteUnpostedMedia(id, { keepalive: true }).catch(() => undefined)
       }
     }
@@ -395,7 +379,7 @@ export const AddToGalleryDialog: FC<Props> = ({
     )
     finish()
     // Best effort: what stays behind is an unposted upload nobody can see.
-    discardUploads(uploaded, albumsChangedRef.current)
+    discardUploads(uploaded)
     onClose()
   }
 
@@ -442,7 +426,6 @@ export const AddToGalleryDialog: FC<Props> = ({
       }}
       onDiscard={handleDiscard}
       ownerId={ownerId}
-      onAlbumsChange={(id) => albumsChangedRef.current.add(id)}
       onRemoveItem={(id) => {
         const gone = entriesRef.current.find((entry) => entry.key === id)
         if (gone) releasePreview(gone)

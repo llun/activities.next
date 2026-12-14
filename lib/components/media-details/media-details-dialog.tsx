@@ -238,8 +238,7 @@ interface Props {
   onRemoveItem?: (id: string) => void
   /**
    * The Albums section changed what an album holds for this item (saved on
-   * the spot). Add to gallery keeps an upload that is still in an album when
-   * the dialog is cancelled.
+   * the spot).
    */
   onAlbumsChange?: (mediaId: string) => void
   /** Edit details of an unposted photo: Post… (saves the details first). */
@@ -664,6 +663,26 @@ export const MediaDetailsDialog: FC<Props> = ({
   // `items` is recomputed by the parent while the dialog is open (uploads
   // finish, attachments are removed), so items we have not edited yet fall back
   // to a seed derived from the current `items` instead of a one-time snapshot.
+  // Photos saved from the editor show their new file at once, even before the
+  // parent hands over updated items, with the focal point the server chose
+  // for that file.
+  const [editedFiles, setEditedFiles] = useState<
+    Record<
+      string,
+      Pick<MediaDetailsDialogItem, 'url' | 'width' | 'height' | 'focus'>
+    >
+  >({})
+  // A posted photo edited here: whether its post now shows an earlier file
+  // (the edit was kept out of it, "Gallery only") or the new one.
+  const [postFileAfterEdit, setPostFileAfterEdit] = useState<
+    Record<string, 'earlier' | 'live'>
+  >({})
+  const showsEarlierFileOf = (entry: MediaDetailsDialogItem) =>
+    entry.post
+      ? postFileAfterEdit[entry.id]
+        ? postFileAfterEdit[entry.id] === 'earlier'
+        : Boolean(entry.post.showsEarlierFile)
+      : false
   const seeds = useMemo<Record<string, MediaDetailsDraft>>(
     () =>
       Object.fromEntries(
@@ -673,11 +692,13 @@ export const MediaDetailsDialog: FC<Props> = ({
             entry.description,
             entry.decorative,
             resolveDetails(entry, fetched),
-            entry.focus ?? null
+            (editedFiles[entry.id]
+              ? editedFiles[entry.id].focus
+              : entry.focus) ?? null
           )
         ])
       ),
-    [items, fetched]
+    [items, fetched, editedFiles]
   )
   const [savedOriginals, setOriginals] = useState<
     Record<string, MediaDetailsDraft>
@@ -711,8 +732,8 @@ export const MediaDetailsDialog: FC<Props> = ({
   })
   const isAdd = context === 'add'
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
-  // Add to gallery: an album was changed from here, so cancelling keeps the
-  // uploads still in an album (and asks first).
+  // Add to gallery: an album was changed from here, so cancelling asks first
+  // (the uploads leave those albums too).
   const [albumsChanged, setAlbumsChanged] = useState(false)
   const [gears, setGears] = useState<GalleryGearEntity[]>([])
   const [gearError, setGearError] = useState<string | null>(null)
@@ -747,11 +768,6 @@ export const MediaDetailsDialog: FC<Props> = ({
   // The selected item can disappear (removed or failed upload); clamp.
   const foundIndex = items.findIndex((entry) => entry.id === selectedId)
   const index = Math.max(0, foundIndex)
-  // Photos saved from the editor show their new file at once, even before the
-  // parent hands over updated items.
-  const [editedFiles, setEditedFiles] = useState<
-    Record<string, Pick<MediaDetailsDialogItem, 'url' | 'width' | 'height'>>
-  >({})
   const listedItem: MediaDetailsDialogItem | undefined = items[index]
   const item = useMemo(
     () =>
@@ -799,9 +815,18 @@ export const MediaDetailsDialog: FC<Props> = ({
       [id]: {
         url: media.url,
         width: media.meta.original.width,
-        height: media.meta.original.height
+        height: media.meta.original.height,
+        focus: media.meta.focus ?? null
       }
     }))
+    const statusId = itemsRef.current.find((entry) => entry.id === id)?.post
+      ?.statusId
+    if (statusId !== undefined) {
+      setPostFileAfterEdit((current) => ({
+        ...current,
+        [id]: posts.updated.includes(statusId) ? 'live' : 'earlier'
+      }))
+    }
     if (media.details) {
       const fresh = media.details
       const base = itemsRef.current.find((entry) => entry.id === id)
@@ -1137,13 +1162,29 @@ export const MediaDetailsDialog: FC<Props> = ({
       // A focal point goes through the post only when the post shows the file
       // it was measured on.
       const focusViaPost =
-        fields.focus !== undefined && !target.post?.showsEarlierFile
+        fields.focus !== undefined && !showsEarlierFileOf(target)
       const postStatusId =
         fields.description !== undefined || focusViaPost
           ? target.post?.statusId
           : undefined
-      const { description: postedDescription, ...localFields } = fields
-      const mediaFields = postStatusId === undefined ? fields : localFields
+      // The post edit carries what goes through the post. A focal point sent
+      // there reaches the media row too when the post shows the live file
+      // (the status route writes it), and must not when the post shows an
+      // earlier file (the point was measured on that file, not the row's).
+      const {
+        description: postedDescription,
+        focus: postedFocus,
+        ...localFields
+      } = fields
+      const mediaFields =
+        postStatusId === undefined
+          ? fields
+          : {
+              ...localFields,
+              ...(focusViaPost || postedFocus === undefined
+                ? {}
+                : { focus: postedFocus })
+            }
       let updated: Awaited<ReturnType<typeof updateMediaDetails>> | null = null
       try {
         if (Object.keys(mediaFields).length > 0) {
@@ -1840,7 +1881,7 @@ export const MediaDetailsDialog: FC<Props> = ({
                           className="mt-0.5 size-3.5 shrink-0"
                           aria-hidden="true"
                         />
-                        {item.post.showsEarlierFile
+                        {showsEarlierFileOf(item)
                           ? 'It changes the gallery only. The post still shows the photo as it was posted, with its own focal point.'
                           : 'Moving it also updates the post, like alt text, so followers see the post as edited.'}
                       </p>
@@ -2111,7 +2152,7 @@ export const MediaDetailsDialog: FC<Props> = ({
               <p className="min-w-0 flex-1 text-sm">
                 Discard {addable.length === 1 ? 'this photo' : 'these photos'}?
                 {albumsChanged
-                  ? ' What you changed is lost. A photo you put in an album stays there; the other uploads are removed.'
+                  ? ' What you changed is lost and the uploads are removed, also from the albums you put them in.'
                   : ' What you changed is lost and the uploads are removed.'}
               </p>
               <Button

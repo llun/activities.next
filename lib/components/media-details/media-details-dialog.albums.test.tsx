@@ -183,7 +183,7 @@ describe('MediaDetailsDialog albums', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     const ask = screen.getByRole('group', { name: 'Discard photos' })
     expect(ask).toHaveTextContent(
-      'Discard this photo? What you changed is lost. A photo you put in an album stays there; the other uploads are removed.'
+      'Discard this photo? What you changed is lost and the uploads are removed, also from the albums you put them in.'
     )
     expect(onDiscard).not.toHaveBeenCalled()
   })

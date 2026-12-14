@@ -1184,6 +1184,9 @@ export const PostBox: FC<Props> = ({
     }
     const edited = media.details
     if (edited) setDetailsById((all) => ({ ...all, [id]: edited }))
+    // The new file comes with its own focal point.
+    const focus = media.meta?.focus ?? null
+    setFocusById((all) => ({ ...all, [id]: focus }))
   }
 
   const onDetailsSaved = (saved: MediaDetailsSavedItem[]) => {
