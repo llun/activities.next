@@ -227,7 +227,7 @@ export function ActorSwitcher({
   const avatar40 = (
     <Avatar className="h-10 w-10 shrink-0">
       {avatarUrl && <AvatarImage src={avatarUrl} />}
-      <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
+      <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface">
         {getAvatarInitial(username)}
       </AvatarFallback>
     </Avatar>
@@ -419,6 +419,16 @@ export function ActorSwitcher({
                       }
                     }
                   }}
+                  aria-label={
+                    isPendingDeletion
+                      ? `Cancel deletion of ${
+                          actorName
+                            .replaceAll(EMOJI_SHORTCODE_REGEX, ' ')
+                            .replace(/\s+/g, ' ')
+                            .trim() || actor.username
+                        }`
+                      : undefined
+                  }
                   disabled={isDisabled}
                   className={cn(
                     'flex items-center gap-3 cursor-pointer',
@@ -432,7 +442,7 @@ export function ActorSwitcher({
                     )}
                   >
                     {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-                    <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface text-xs">
+                    <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface text-xs">
                       {getAvatarInitial(actor.username)}
                     </AvatarFallback>
                   </Avatar>
@@ -458,18 +468,15 @@ export function ActorSwitcher({
                       )}
                     </p>
                   </div>
+                  {/* The row itself cancels the deletion (a menu item holds
+                      no buttons of its own); this only says so. */}
                   {isPendingDeletion && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        handleCancelDeletion(actor.id, e)
-                      }}
-                      disabled={isCancelling}
-                      className="text-xs text-primary-text hover:text-primary-text px-2 py-1 rounded-sm hover:bg-muted cursor-pointer shrink-0"
-                      title="Cancel deletion"
+                    <span
+                      aria-hidden="true"
+                      className="text-xs font-medium text-primary-text shrink-0"
                     >
                       Cancel
-                    </button>
+                    </span>
                   )}
                 </DropdownMenuItem>
               )

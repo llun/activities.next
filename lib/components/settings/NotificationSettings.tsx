@@ -1,6 +1,5 @@
 'use client'
 
-import { Bell, Mail } from 'lucide-react'
 import Link from 'next/link'
 import { FC, useCallback, useEffect, useState } from 'react'
 
@@ -82,6 +81,11 @@ export const NotificationSettings: FC<Props> = ({
   const [emailStatusMessage, setEmailStatusMessage] = useState<string | null>(
     null
   )
+  // Which box the last email save came from, so its "Saved" shows on that
+  // section: the Email switch under Channels, a row under Event preferences.
+  const [emailSavedFrom, setEmailSavedFrom] = useState<'channels' | 'events'>(
+    'events'
+  )
 
   // --- Push state ---
   const [pushState, setPushState] = useState<PushState>('loading')
@@ -158,6 +162,7 @@ export const NotificationSettings: FC<Props> = ({
   const handleEmailMasterToggle = useCallback(
     async (enabled: boolean) => {
       setEmailMasterEnabled(enabled)
+      setEmailSavedFrom('channels')
       if (!enabled) {
         // Turn off all email notification types
         const allOff: Record<string, boolean> = {}
@@ -177,6 +182,7 @@ export const NotificationSettings: FC<Props> = ({
     async (key: string, enabled: boolean) => {
       const updated = { ...emailSettings, [key]: enabled }
       setEmailSettings(updated)
+      setEmailSavedFrom('events')
       await saveEmailSettings(updated)
     },
     [emailSettings, saveEmailSettings]
@@ -259,7 +265,13 @@ export const NotificationSettings: FC<Props> = ({
 
   const pushEnabled = pushState === 'enabled'
   const pushConfigured = pushState === 'enabled' || pushState === 'disabled'
-  const statusMessage = emailStatusMessage || pushStatusMessage
+  const channelsMessage =
+    emailSavedFrom === 'channels' ? emailStatusMessage : null
+  const statusMessage =
+    (emailSavedFrom === 'events' ? emailStatusMessage : null) ||
+    pushStatusMessage
+  const channelsSaveFailed =
+    channelsMessage !== null && channelsMessage !== 'Saved'
   const saveFailed = statusMessage !== null && statusMessage !== 'Saved'
 
   return (
@@ -281,20 +293,19 @@ export const NotificationSettings: FC<Props> = ({
 
       {/* Channel master toggles */}
       <Section
-        icon={Bell}
         title="Channels"
-        description="Enable or disable notification delivery channels."
+        description="Turn each way of sending notifications on or off."
+        actions={<SavedIndicator saved={channelsMessage === 'Saved'} />}
       >
+        {channelsSaveFailed ? (
+          <Alert title="Failed to save">
+            Your last change may not have been saved. Try the switch again.
+          </Alert>
+        ) : null}
         {pushState === 'unsupported' && (
           <Alert
             tone="info"
-            title="Push notifications are not supported by your browser."
-          />
-        )}
-        {pushState === 'not_configured' && (
-          <Alert
-            tone="info"
-            title="Push notifications are not configured on this server."
+            title="This browser can't receive push notifications."
           />
         )}
         {pushState === 'permission_denied' && (
@@ -311,13 +322,9 @@ export const NotificationSettings: FC<Props> = ({
         <Frame form>
           {/* Email master toggle */}
           <FormRow
-            label={`Email (${accountEmail})`}
+            label="Email"
             htmlFor="email-master"
-            hint={
-              emailMasterEnabled
-                ? 'Email notifications are enabled.'
-                : 'Email notifications are disabled.'
-            }
+            hint={`Sent to ${accountEmail}.`}
             inline
           >
             {({ describedBy }) => (
@@ -373,7 +380,6 @@ export const NotificationSettings: FC<Props> = ({
 
       {/* Event preferences table */}
       <Section
-        icon={Mail}
         title="Event preferences"
         description="Choose which events trigger notifications for each channel."
         actions={<SavedIndicator saved={statusMessage === 'Saved'} />}
@@ -397,14 +403,16 @@ export const NotificationSettings: FC<Props> = ({
               >
                 Email
               </th>
-              <th
-                className={cn(
-                  TABLE_CELL_CLASS,
-                  'min-w-[80px] text-center font-medium'
-                )}
-              >
-                Push
-              </th>
+              {pushConfigured && (
+                <th
+                  className={cn(
+                    TABLE_CELL_CLASS,
+                    'min-w-[80px] text-center font-medium'
+                  )}
+                >
+                  Push
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -431,17 +439,22 @@ export const NotificationSettings: FC<Props> = ({
                     }
                   />
                 </td>
-                <td className={cn(TABLE_CELL_CLASS, 'text-center')}>
-                  <Switch
-                    id={`push-${nt.key}`}
-                    aria-label={`${nt.label} push notifications`}
-                    checked={pushEnabled && pushSettings[nt.key] !== false}
-                    disabled={!pushEnabled || pushSaving}
-                    onCheckedChange={(checked) =>
-                      handlePushTypeToggle(nt.key, checked)
-                    }
-                  />
-                </td>
+                {/* Only when this server sends push and this browser can
+                    take it: a column of switches that can never turn on is
+                    noise. */}
+                {pushConfigured && (
+                  <td className={cn(TABLE_CELL_CLASS, 'text-center')}>
+                    <Switch
+                      id={`push-${nt.key}`}
+                      aria-label={`${nt.label} push notifications`}
+                      checked={pushEnabled && pushSettings[nt.key] !== false}
+                      disabled={!pushEnabled || pushSaving}
+                      onCheckedChange={(checked) =>
+                        handlePushTypeToggle(nt.key, checked)
+                      }
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

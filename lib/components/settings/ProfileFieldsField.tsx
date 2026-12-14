@@ -22,6 +22,15 @@ import {
   getProfileFieldHttpsUrl
 } from '@/lib/utils/text/formatProfileFieldValue'
 
+// The snippet is pasted into someone else's HTML: a server name with `<` or
+// `"` must not break it.
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
 export const PROFILE_FIELD_ERROR =
   'Fill in both the label and the content, or clear both.'
 
@@ -30,6 +39,12 @@ interface Props {
   fields: { name: string; value: string; verifiedAt?: number | null }[]
   /** The public profile URL, shown in the `rel="me"` snippet. */
   profileUrl: string
+  /**
+   * The link text in the `rel="me"` snippet: the profile's server name
+   * (Admin › Server settings or its served domain's name), never this
+   * software's name.
+   */
+  linkText?: string
   /** The row's hint id (the `FormRow` render prop), read by every input. */
   describedBy?: string
   /** The row's label id (the `FormRow` render prop), naming the group. */
@@ -103,6 +118,7 @@ const TOUCH_HEIGHT = 'max-sm:h-11 pointer-coarse:h-11'
 export const ProfileFieldsField: FC<Props> = ({
   fields,
   profileUrl,
+  linkText,
   describedBy,
   labelledBy,
   tags,
@@ -598,7 +614,7 @@ export const ProfileFieldsField: FC<Props> = ({
         {'rel="me"'} on that page.
       </p>
       <code className="block rounded-md bg-muted px-2 py-1.5 font-mono text-xs break-all">
-        {`<a rel="me" href="${profileUrl}">Activities.next</a>`}
+        {`<a rel="me" href="${escapeHtml(profileUrl)}">${escapeHtml(linkText || 'My profile')}</a>`}
       </code>
     </div>
   )

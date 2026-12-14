@@ -1,24 +1,7 @@
 'use client'
 
-import { X } from 'lucide-react'
-
+import { TOAST_ACTION_CLASS, Toast } from '@/lib/components/surface/Toast'
 import { useCopyToClipboard } from '@/lib/hooks/useCopyToClipboard'
-
-export const NOTE_CLASS =
-  'fixed right-5 bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))] z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg'
-export const ACTION_CLASS =
-  'rounded-sm font-semibold text-primary-text hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring'
-
-export const DismissButton = ({ onDismiss }: { onDismiss: () => void }) => (
-  <button
-    type="button"
-    onClick={onDismiss}
-    aria-label="Dismiss notification"
-    className="ml-1 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-  >
-    <X className="size-4" />
-  </button>
-)
 
 /**
  * Shown instead when a closed reply or quote could not be kept: storage full or
@@ -37,18 +20,21 @@ export function NotSavedToDraftsNote({
 }) {
   const { copied, copy } = useCopyToClipboard()
   return (
-    <div role="alert" className={NOTE_CLASS}>
+    <Toast
+      role="alert"
+      onDismiss={onDismiss}
+      dismissLabel="Dismiss notification"
+    >
       <span className="font-medium">Couldn’t save to Drafts</span>
       {text ? (
         <button
           type="button"
           onClick={() => void copy(text)}
-          className={ACTION_CLASS}
+          className={TOAST_ACTION_CLASS}
         >
           {copied ? 'Copied' : 'Copy text'}
         </button>
       ) : null}
-      <DismissButton onDismiss={onDismiss} />
-    </div>
+    </Toast>
   )
 }

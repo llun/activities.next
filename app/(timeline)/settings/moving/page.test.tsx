@@ -116,12 +116,10 @@ describe('/settings/moving', () => {
     })
   })
 
-  it('opens with the handle this page is about', async () => {
+  it('opens on the page title, with no notice repeating the profile', async () => {
     render(await Page())
 
-    expect(
-      screen.getByText('These settings are for @anna@llun.test')
-    ).toBeInTheDocument()
+    expect(screen.queryByText(/These settings are for/)).toBeNull()
     expect(
       screen.getByRole('heading', { level: 1, name: 'Moving' })
     ).toBeInTheDocument()

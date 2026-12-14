@@ -63,7 +63,7 @@ export function ActorSelectionList({ actors }: ActorSelectionListProps) {
         >
           <Avatar className="h-12 w-12">
             {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-            <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
+            <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface">
               {getAvatarInitial(actor.username)}
             </AvatarFallback>
           </Avatar>

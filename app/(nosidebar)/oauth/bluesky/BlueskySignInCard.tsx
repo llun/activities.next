@@ -53,7 +53,7 @@ const AppTile: FC<{ name: string }> = ({ name }) => (
 const AccountLine: FC<{ account: BlueskySignInAccount }> = ({ account }) => (
   <span className="flex min-w-0 items-center gap-3">
     <Avatar className="size-10" aria-hidden="true">
-      <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
+      <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface">
         {initial(account.name)}
       </AvatarFallback>
     </Avatar>

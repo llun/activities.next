@@ -16,6 +16,7 @@ import { updateLinkedBlueskyAccount } from '@/lib/components/bluesky/blueskyAcco
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow, formRowHintId } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
+import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
@@ -148,34 +149,37 @@ export const BlueskyAccountForm = ({
     return (
       <div className="space-y-4">
         {alerts}
-        <Frame form>
-          <form onSubmit={submitLink}>
+        <form onSubmit={submitLink}>
+          <Frame
+            form
+            footer={
+              <SaveBar
+                variant="create"
+                submit
+                actionLabel={
+                  useAppPassword ? 'Link account' : 'Sign in with Bluesky'
+                }
+                saving={busy === 'link'}
+                disabled={busy !== null}
+              />
+            }
+          >
             <FormRow
               label="Handle"
               htmlFor="bluesky-handle"
               hint="Your Bluesky handle, on bsky.social or any other server."
             >
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  id="bluesky-handle"
-                  aria-describedby={formRowHintId('bluesky-handle')}
-                  className="min-w-0 flex-1 basis-48"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="alice.bsky.social"
-                  value={handle}
-                  onChange={(event) => setHandle(event.target.value)}
-                  required
-                />
-                {useAppPassword ? null : (
-                  <Button type="submit" disabled={busy !== null}>
-                    {busy === 'link'
-                      ? 'Opening Bluesky…'
-                      : 'Sign in with Bluesky'}
-                  </Button>
-                )}
-              </div>
+              <Input
+                id="bluesky-handle"
+                aria-describedby={formRowHintId('bluesky-handle')}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="alice.bsky.social"
+                value={handle}
+                onChange={(event) => setHandle(event.target.value)}
+                required
+              />
             </FormRow>
             {useAppPassword ? (
               <FormRow
@@ -183,22 +187,17 @@ export const BlueskyAccountForm = ({
                 htmlFor="bluesky-app-password"
                 hint="Create one in Bluesky under Settings › Privacy and security › App passwords. Never your main password."
               >
-                <div className="flex flex-wrap gap-2">
-                  <Input
-                    id="bluesky-app-password"
-                    aria-describedby={formRowHintId('bluesky-app-password')}
-                    className="min-w-0 flex-1 basis-48 font-mono"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="xxxx-xxxx-xxxx-xxxx"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    required
-                  />
-                  <Button type="submit" disabled={busy !== null}>
-                    {busy === 'link' ? 'Linking…' : 'Link account'}
-                  </Button>
-                </div>
+                <Input
+                  id="bluesky-app-password"
+                  aria-describedby={formRowHintId('bluesky-app-password')}
+                  className="font-mono"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="xxxx-xxxx-xxxx-xxxx"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
               </FormRow>
             ) : null}
             {state.oauthAvailable ? (
@@ -222,8 +221,8 @@ export const BlueskyAccountForm = ({
                 </Button>
               </FormRow>
             ) : null}
-          </form>
-        </Frame>
+          </Frame>
+        </form>
       </div>
     )
   }

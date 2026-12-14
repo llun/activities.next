@@ -72,6 +72,8 @@ interface Props {
   handle: string
   /** The public profile URL, for the `rel="me"` snippet. */
   profileUrl: string
+  /** The profile's server name, the `rel="me"` snippet's link text. */
+  serverName?: string
   /** The profile page in this app, where Back and Cancel lead. */
   profilePath: string
   /** The actor's custom emoji, so link values show shortcodes as images. */
@@ -124,6 +126,7 @@ export const ProfileEditor: FC<Props> = ({
   username,
   handle,
   profileUrl,
+  serverName,
   profilePath,
   tags,
   tabContent,
@@ -324,7 +327,6 @@ export const ProfileEditor: FC<Props> = ({
       saving={saving}
       saved={false}
       dirtyLabel="You have unsaved changes"
-      actionLabel="Save changes"
       submit
       formId={formId}
       disabledReason={uploading ? 'Uploading a picture…' : undefined}
@@ -556,7 +558,18 @@ export const ProfileEditor: FC<Props> = ({
             <FormRow
               label="Handle"
               htmlFor="profileHandleInput"
-              hint="Your address on the fediverse. It can’t be changed."
+              hint={
+                <>
+                  Your address on the fediverse. Change it in{' '}
+                  <Link
+                    href="/settings/moving"
+                    className="text-primary-text underline underline-offset-2"
+                  >
+                    Moving
+                  </Link>
+                  .
+                </>
+              }
             >
               {({ describedBy }) => (
                 <Input
@@ -580,6 +593,7 @@ export const ProfileEditor: FC<Props> = ({
               <ProfileFieldsField
                 fields={savedFields}
                 profileUrl={profileUrl}
+                linkText={serverName}
                 labelledBy="profileFieldsHeading"
                 tags={tags}
                 showPreview={false}
@@ -655,9 +669,16 @@ export const ProfileEditor: FC<Props> = ({
         </Frame>
       </Section>
 
-      <Frame className="sticky bottom-0 z-10 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-md:hidden">
-        {saveBar}
-      </Frame>
+      {/* The page-wide sticky Save: the saved toast floats above it
+          (`data-toast-clearance`, see the shared Toast). */}
+      <div
+        data-toast-clearance=""
+        className="sticky bottom-0 z-10 max-md:hidden"
+      >
+        <Frame className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {saveBar}
+        </Frame>
+      </div>
 
       {toastId !== null ? (
         <ProfileSavedToast id={toastId} onDismiss={dismissToast} />

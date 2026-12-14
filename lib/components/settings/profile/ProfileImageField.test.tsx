@@ -62,7 +62,9 @@ describe('ProfileImageField', () => {
     expect(
       screen.getByRole('button', { name: 'Change header' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Alt text' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('textbox', { name: 'Header alt text' })
+    ).toBeInTheDocument()
   })
 
   it('offers Remove only with an image', () => {
@@ -210,49 +212,26 @@ describe('ProfileImageField', () => {
     expect(onUrlChange).not.toHaveBeenCalled()
   })
 
-  it('keeps alt text behind its button, open when there already is some', () => {
-    const closed = renderField()
-    expect(closed.container.querySelector('textarea')).not.toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Avatar alt text' }))
-    expect(closed.container.querySelector('textarea')).toBeVisible()
-    closed.unmount()
+  it('puts the alt text in its own row, with an input under the photo row', () => {
+    const { container } = renderField({ alt: 'A smiling woman' })
 
-    const open = renderField({ alt: 'A smiling woman' })
-    expect(open.container.querySelector('textarea')).toBeVisible()
+    const rows = container.querySelectorAll('[data-slot="form-row"]')
+    expect(rows).toHaveLength(2)
+    const input = screen.getByLabelText('Avatar alt text')
+    expect(input.tagName).toBe('INPUT')
+    expect(rows[1]).toContainElement(input)
+    expect(input).toHaveValue('A smiling woman')
+    expect(screen.queryByRole('button', { name: 'Avatar alt text' })).toBeNull()
   })
 
   it('reports alt text edits and limits them to 1500 characters', () => {
-    const { onAltChange, container } = renderField({ alt: 'x' })
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    const { onAltChange } = renderField({ alt: 'x' })
+    const input = screen.getByLabelText('Avatar alt text')
 
-    fireEvent.change(textarea, { target: { value: 'xy' } })
+    fireEvent.change(input, { target: { value: 'xy' } })
 
     expect(onAltChange).toHaveBeenCalledWith('xy')
-    expect(textarea).toHaveAttribute('maxlength', '1500')
-  })
-
-  it('opens the alt text when an error for it arrives later', () => {
-    const { rerender } = renderField()
-    const panel = () =>
-      screen.getByLabelText('Avatar alt text', { selector: 'textarea' })
-        .parentElement as HTMLElement
-    expect(panel()).toHaveAttribute('hidden')
-
-    rerender(
-      <ProfileImageField
-        kind="avatar"
-        url={null}
-        alt=""
-        altError="Invalid avatarDescription"
-        onUrlChange={vi.fn()}
-        onAltChange={vi.fn()}
-      />
-    )
-
-    expect(panel()).not.toHaveAttribute('hidden')
-    expect(
-      screen.getByRole('button', { name: 'Avatar alt text' })
-    ).toHaveAttribute('aria-expanded', 'true')
+    expect(input).toHaveAttribute('maxlength', '1500')
   })
 
   it('tells the page while a file is uploading', async () => {
@@ -272,8 +251,9 @@ describe('ProfileImageField', () => {
   it('shows the save’s message for the alt text and marks the field', () => {
     const { container } = renderField({ altError: 'Invalid avatarDescription' })
 
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
-    expect(textarea).toHaveAttribute('aria-invalid', 'true')
-    expect(textarea).toHaveAccessibleDescription('Invalid avatarDescription')
+    void container
+    const input = screen.getByLabelText('Avatar alt text')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription(/^Invalid avatarDescription/)
   })
 })

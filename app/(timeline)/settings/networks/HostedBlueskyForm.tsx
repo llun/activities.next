@@ -21,6 +21,7 @@ import {
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
+import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
@@ -51,6 +52,11 @@ const handleItems = (state: HostedBlueskyAccountState) =>
     value: choice.handle,
     label: `@${choice.handle}`
   }))
+
+// Starting a move checks the profile's own password first; that refusal
+// belongs to the "Your password here" field, not the alert above the form.
+const isCurrentPasswordError = (message: string) =>
+  message.startsWith('Current password')
 
 const hostOf = (url: string) => {
   try {
@@ -151,6 +157,7 @@ export const HostedBlueskyForm = ({
   const cursorRef = useRef<string | undefined>(undefined)
   const autoStartedRef = useRef(false)
   const moveErrorRef = useRef<HTMLDivElement>(null)
+  const moveCurrentPasswordRef = useRef<HTMLInputElement>(null)
   const [switchOpen, setSwitchOpen] = useState(false)
   const [switchPassword, setSwitchPassword] = useState('')
   const [switchError, setSwitchError] = useState('')
@@ -457,6 +464,10 @@ export const HostedBlueskyForm = ({
   // so the owner sees why the button did nothing.
   useEffect(() => {
     if (moveFormOpen && !moving && !moved && error) {
+      if (isCurrentPasswordError(error)) {
+        moveCurrentPasswordRef.current?.focus()
+        return
+      }
       moveErrorRef.current?.scrollIntoView({ block: 'nearest' })
     }
   }, [error, moveFormOpen, moving, moved])
@@ -562,8 +573,19 @@ export const HostedBlueskyForm = ({
         )
       }
       return (
-        <Frame form>
-          <form onSubmit={submitCreate}>
+        <form onSubmit={submitCreate}>
+          <Frame
+            form
+            footer={
+              <SaveBar
+                variant="create"
+                submit
+                actionLabel="Create Bluesky account"
+                saving={busy === 'create'}
+                disabled={busy !== null || handle === ''}
+              />
+            }
+          >
             <FormRow label="Handle">
               {({ labelledBy }) => (
                 <SegmentedControl
@@ -575,13 +597,8 @@ export const HostedBlueskyForm = ({
                 />
               )}
             </FormRow>
-            <FormRow label="Account">
-              <Button type="submit" disabled={busy !== null || handle === ''}>
-                {busy === 'create' ? 'Creating…' : 'Create Bluesky account'}
-              </Button>
-            </FormRow>
-          </form>
-        </Frame>
+          </Frame>
+        </form>
       )
     }
 
@@ -933,7 +950,11 @@ export const HostedBlueskyForm = ({
             </Frame>
           </>
         ) : null}
-        {moveFormOpen && !moving && !moved && error ? (
+        {moveFormOpen &&
+        !moving &&
+        !moved &&
+        error &&
+        !isCurrentPasswordError(error) ? (
           // scroll-mt clears the sticky page header the alert scrolls under, and its
           // connection status strip while one shows (md+).
           <div
@@ -944,8 +965,36 @@ export const HostedBlueskyForm = ({
           </div>
         ) : null}
         {moveFormOpen && !moving && !moved ? (
-          <Frame form>
-            <form onSubmit={submitStart}>
+          <form onSubmit={submitStart}>
+            <Frame
+              form
+              footer={
+                <SaveBar
+                  variant="create"
+                  submit
+                  actionLabel="Start the move"
+                  saving={busy === 'move-start'}
+                  disabled={
+                    busy !== null ||
+                    movePdsUrl.trim() === '' ||
+                    moveHandle.trim() === '' ||
+                    moveEmail.trim() === '' ||
+                    movePassword === '' ||
+                    moveCurrentPassword === ''
+                  }
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy !== null}
+                      onClick={() => setMoveFormOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                  }
+                />
+              }
+            >
               <FormRow
                 label="New server"
                 htmlFor="hosted-bluesky-move-server"
@@ -1000,15 +1049,41 @@ export const HostedBlueskyForm = ({
                 htmlFor="hosted-bluesky-move-current-password"
                 hint="The password you sign in to this site with."
               >
-                <Input
-                  id="hosted-bluesky-move-current-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={moveCurrentPassword}
-                  onChange={(event) =>
-                    setMoveCurrentPassword(event.target.value)
-                  }
-                />
+                {({ describedBy }) => {
+                  const fieldError =
+                    error && isCurrentPasswordError(error) ? error : ''
+                  return (
+                    <div className="space-y-1">
+                      <Input
+                        id="hosted-bluesky-move-current-password"
+                        ref={moveCurrentPasswordRef}
+                        type="password"
+                        autoComplete="current-password"
+                        aria-invalid={fieldError ? true : undefined}
+                        aria-describedby={
+                          fieldError
+                            ? `hosted-bluesky-move-current-password-error ${describedBy ?? ''}`.trim()
+                            : describedBy
+                        }
+                        value={moveCurrentPassword}
+                        onChange={(event) => {
+                          setMoveCurrentPassword(event.target.value)
+                          if (fieldError) setError('')
+                        }}
+                      />
+                      {fieldError ? (
+                        // Announced: focus may already be on the field.
+                        <p
+                          id="hosted-bluesky-move-current-password-error"
+                          role="alert"
+                          className="text-xs text-destructive-text"
+                        >
+                          {fieldError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )
+                }}
               </FormRow>
               <FormRow
                 label="Invite code"
@@ -1023,33 +1098,8 @@ export const HostedBlueskyForm = ({
                   onChange={(event) => setMoveInviteCode(event.target.value)}
                 />
               </FormRow>
-              <FormRow label="Account">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="submit"
-                    disabled={
-                      busy !== null ||
-                      movePdsUrl.trim() === '' ||
-                      moveHandle.trim() === '' ||
-                      moveEmail.trim() === '' ||
-                      movePassword === '' ||
-                      moveCurrentPassword === ''
-                    }
-                  >
-                    {busy === 'move-start' ? 'Starting…' : 'Start the move'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => setMoveFormOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </FormRow>
-            </form>
-          </Frame>
+            </Frame>
+          </form>
         ) : null}
       </>
     )

@@ -31,6 +31,7 @@ describe('MediaManagement', () => {
       const firstPageMedias = [
         {
           id: 'media-1',
+          description: 'First photo',
           actorId: 'https://example.com/users/alice',
           bytes: 1024,
           mimeType: 'image/png',
@@ -43,6 +44,7 @@ describe('MediaManagement', () => {
       const secondPageMedias = [
         {
           id: 'media-2',
+          description: 'Second photo',
           actorId: 'https://example.com/users/alice',
           bytes: 2048,
           mimeType: 'image/png',
@@ -63,8 +65,10 @@ describe('MediaManagement', () => {
         />
       )
 
-      expect(screen.getByText('ID: media-1')).toBeInTheDocument()
-      expect(screen.queryByText('ID: media-2')).not.toBeInTheDocument()
+      expect(screen.getByText('First photo')).toBeInTheDocument()
+      expect(screen.queryByText('Second photo')).not.toBeInTheDocument()
+      // No database id in the row.
+      expect(screen.queryByText(/ID: /)).not.toBeInTheDocument()
 
       rerender(
         <MediaManagement
@@ -78,8 +82,8 @@ describe('MediaManagement', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('ID: media-2')).toBeInTheDocument()
-        expect(screen.queryByText('ID: media-1')).not.toBeInTheDocument()
+        expect(screen.getByText('Second photo')).toBeInTheDocument()
+        expect(screen.queryByText('First photo')).not.toBeInTheDocument()
       })
     })
   })
@@ -110,7 +114,7 @@ describe('MediaManagement', () => {
         />
       )
 
-      const link = screen.getByText('View in post →')
+      const link = screen.getByRole('link', { name: 'View post' })
       expect(link).toHaveAttribute(
         'href',
         '/@alice@example.com/https%3A%2F%2Fexample.com%2Fusers%2Falice%2Fstatuses%2F123'
@@ -142,7 +146,7 @@ describe('MediaManagement', () => {
         />
       )
 
-      const link = screen.getByText('View in post →')
+      const link = screen.getByRole('link', { name: 'View post' })
       expect(link).toHaveAttribute(
         'href',
         '/@bob@remote-instance.social/https%3A%2F%2Fremote-instance.social%2Fusers%2Fbob%2Fstatuses%2F456'
@@ -173,8 +177,8 @@ describe('MediaManagement', () => {
         />
       )
 
-      const link = screen.queryByText('View in post →')
-      expect(link).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'View post' })).toBeNull()
+      expect(screen.getByText('Not used in a post')).toBeInTheDocument()
     })
   })
 
@@ -183,6 +187,7 @@ describe('MediaManagement', () => {
       const medias = [
         {
           id: 'media-to-delete',
+          description: 'A heron',
           actorId: 'https://example.com/users/alice',
           bytes: 1024,
           mimeType: 'image/png',
@@ -205,12 +210,13 @@ describe('MediaManagement', () => {
         />
       )
 
-      expect(screen.getByText('ID: media-to-delete')).toBeInTheDocument()
+      expect(screen.getByText('A heron')).toBeInTheDocument()
 
       // The row action is a quiet icon button; only the dialog's is red.
       const deleteTrigger = screen.getByRole('button', {
-        name: 'Delete media media-to-delete'
+        name: 'Delete image 1 of 1'
       })
+      expect(deleteTrigger).toHaveAccessibleDescription(/^A heron/)
       expect(deleteTrigger).toHaveAttribute('data-variant', 'ghost')
       fireEvent.click(deleteTrigger)
 
@@ -228,11 +234,70 @@ describe('MediaManagement', () => {
       })
 
       await waitFor(() => {
-        expect(
-          screen.queryByText('ID: media-to-delete')
-        ).not.toBeInTheDocument()
+        expect(screen.queryByText('A heron')).not.toBeInTheDocument()
       })
     })
+  })
+
+  it('names each delete by its place in the list, so identical photos differ', () => {
+    const photo = (id: string) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      bytes: 2_400_000,
+      mimeType: 'image/jpeg',
+      width: 4032,
+      height: 3024,
+      url: `/api/v1/files/${id}.jpg`
+    })
+    render(
+      <MediaManagement
+        used={1024}
+        limit={10485760}
+        medias={[photo('a'), photo('b')]}
+        currentPage={2}
+        itemsPerPage={25}
+        totalItems={27}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Delete image 26 of 27' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Delete image 27 of 27' })
+    ).toBeInTheDocument()
+  })
+
+  it('counts a delete in the names of the rows left', async () => {
+    vi.mocked(deleteAccountMedia).mockResolvedValueOnce(true)
+    const photo = (id: string) => ({
+      id,
+      actorId: 'https://example.com/users/alice',
+      bytes: 1024,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      url: `/api/v1/files/${id}.jpg`
+    })
+    render(
+      <MediaManagement
+        used={2048}
+        limit={10485760}
+        medias={[photo('a'), photo('b')]}
+        currentPage={1}
+        itemsPerPage={25}
+        totalItems={2}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete image 1 of 2' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete this image?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Delete image 1 of 1' })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Showing 1–1 of 1$/)).toBeInTheDocument()
   })
 
   describe('a failed deletion', () => {
@@ -261,12 +326,51 @@ describe('MediaManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete media kept' }))
+      // Its place in the list tells rows apart; size, upload date and post
+      // come as its description.
+      const deleteButton = screen.getByRole('button', {
+        name: 'Delete video 1 of 1'
+      })
+      expect(deleteButton).toHaveAccessibleDescription(/Not used in a post/)
+      fireEvent.click(deleteButton)
       const dialog = screen.getByRole('dialog', { name: 'Delete this video?' })
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'Storage is offline'
+      )
+    })
+  })
+
+  describe('row caption', () => {
+    it('says when it was uploaded, in a square-edged tile', () => {
+      const { container } = render(
+        <MediaManagement
+          used={1024}
+          limit={10485760}
+          medias={[
+            {
+              id: 'm',
+              actorId: 'https://example.com/users/alice',
+              bytes: 1024,
+              mimeType: 'image/png',
+              width: 800,
+              height: 600,
+              url: '/api/v1/files/m.png',
+              uploadedAt: Date.parse('2026-12-01T12:00:00.000Z')
+            }
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={1}
+        />
+      )
+
+      expect(screen.getByText(/Uploaded/)).toHaveTextContent(
+        'Uploaded 1 Dec 2026 · Not used in a post'
+      )
+      expect(container.querySelector('img')?.parentElement).toHaveClass(
+        'rounded-none'
       )
     })
   })

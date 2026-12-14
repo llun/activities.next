@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 
 import Page from './page'
 
@@ -32,7 +32,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() })
 }))
 
-const actorWithAccount = (emailVerifiedAt: number | null) => ({
+const actorWithAccount = (
+  emailVerifiedAt: number | null,
+  emailVerified = false
+) => ({
   id: 'https://llun.test/users/anna',
   username: 'anna',
   domain: 'llun.test',
@@ -41,7 +44,8 @@ const actorWithAccount = (emailVerifiedAt: number | null) => ({
     email: 'anna@llun.test',
     name: 'Anna',
     iconUrl: null,
-    emailVerifiedAt
+    emailVerifiedAt,
+    emailVerified
   }
 })
 
@@ -60,11 +64,22 @@ describe('/account/email', () => {
     expect(
       screen.getByRole('heading', { name: 'Email address' })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText('Current email')).toHaveValue('anna@llun.test')
+    expect(screen.getByText('anna@llun.test')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Current email' })).toBeNull()
     expect(
-      screen.getByRole('heading', { name: 'Account name' })
+      screen.getByRole('heading', { name: 'Name and birthdate' })
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Account name')).toBeInTheDocument()
+    // Name and birthdate share one form and one Save.
+    const detailsForm = screen
+      .getByLabelText('Account name')
+      .closest('form') as HTMLFormElement
+    expect(detailsForm).toContainElement(
+      screen.getByLabelText('Birthdate', { selector: 'input' })
+    )
+    expect(
+      within(detailsForm).getAllByRole('button', { name: 'Save' })
+    ).toHaveLength(1)
     expect(
       screen.getByRole('heading', { name: 'Account photo' })
     ).toBeInTheDocument()
@@ -76,14 +91,11 @@ describe('/account/email', () => {
     ).toHaveAttribute('method', 'post')
   })
 
-  it('renders the birthdate section with the stored date', async () => {
+  it('renders the birthdate field with the stored date', async () => {
     mocks.getAccountBirthDate.mockResolvedValue('1990-02-28')
 
     render(await Page({ searchParams: Promise.resolve({}) }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Birthdate' })
-    ).toBeInTheDocument()
     expect(
       screen.getByLabelText('Birthdate', { selector: 'input' })
     ).toHaveValue('1990-02-28')
@@ -112,9 +124,17 @@ describe('/account/email', () => {
   it('shows the Verified badge only for a verified email', async () => {
     render(await Page({ searchParams: Promise.resolve({}) }))
     expect(screen.queryByText('Verified')).not.toBeInTheDocument()
+    expect(screen.getByText('Not verified')).toBeInTheDocument()
 
     getActorFromSession.mockResolvedValue(actorWithAccount(1))
     render(await Page({ searchParams: Promise.resolve({}) }))
     expect(screen.getByText('Verified')).toBeInTheDocument()
+  })
+
+  it('counts an account verified at creation, on a server that sends no mail, as verified', async () => {
+    getActorFromSession.mockResolvedValue(actorWithAccount(null, true))
+    render(await Page({ searchParams: Promise.resolve({}) }))
+    expect(screen.getByText('Verified')).toBeInTheDocument()
+    expect(screen.queryByText('Not verified')).not.toBeInTheDocument()
   })
 })

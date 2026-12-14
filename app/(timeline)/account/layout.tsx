@@ -23,26 +23,24 @@ const Layout: FC<Props> = async ({ children }) => {
       : []
   const handle = actor ? `@${actor.username}@${actor.domain}` : undefined
 
+  // Signed out (verify-email opened from the change-email mail on another
+  // device): the page is its own auth card, with no Account section header
+  // or dropdown around it.
+  if (!account) return <>{children}</>
+
   return (
     <SectionLayout
       label="Account & security"
       shortLabel="Account"
       title="Account & security"
-      description={
-        account
-          ? `Shared across your profiles · ${account.email}`
-          : 'Shared across your profiles'
-      }
-      // Signed out (verify-email from the change-email mail): no section chrome.
-      indexUrl={account ? '/account' : undefined}
-      groups={
-        account
-          ? getAccountGroups(
-              handle ? { handle, profileCount: actors.length } : null
-            )
-          : []
-      }
-      footer={account ? getAccountFooter(handle) : undefined}
+      // The email is not repeated here: the index's identity card and Email &
+      // name already show it.
+      description="Shared across your profiles."
+      indexUrl="/account"
+      groups={getAccountGroups(
+        handle ? { handle, profileCount: actors.length } : null
+      )}
+      footer={getAccountFooter(handle)}
     >
       {children}
     </SectionLayout>

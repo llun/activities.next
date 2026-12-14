@@ -70,7 +70,8 @@ const Page = async ({
           height: media.original.metaData.height,
           description: media.description,
           url,
-          statusId: media.statusId
+          statusId: media.statusId,
+          uploadedAt: media.uploadedAt
         }
       })}
       currentPage={page}

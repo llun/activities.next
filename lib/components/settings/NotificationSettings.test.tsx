@@ -2,11 +2,25 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { cleanup, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react'
+
+import { updateEmailNotifications } from '@/lib/client'
 
 import { NotificationSettings } from './NotificationSettings'
 
 const mockGetVapidKey = vi.fn()
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => '/settings/notifications',
+  useSearchParams: () => new URLSearchParams()
+}))
 
 vi.mock('@/lib/client', () => ({
   getVapidKey: () => mockGetVapidKey(),
@@ -52,7 +66,7 @@ describe('Notification settings', () => {
     })
   })
 
-  it('does not render environment variable names when push notifications are not configured', async () => {
+  it('leaves out the Push column when push is not configured, naming no environment variable', async () => {
     render(
       <NotificationSettings
         actorId="actor-1"
@@ -62,12 +76,62 @@ describe('Notification settings', () => {
       />
     )
 
-    const notice = await screen.findByText(
-      /Push notifications are not configured/i
-    )
-    expect(notice).toBeInTheDocument()
-    expect(notice.closest('[data-slot=frame]')).toBeNull()
+    await waitFor(() => expect(mockGetVapidKey).toHaveBeenCalled())
+    expect(
+      screen.getByRole('columnheader', { name: 'Email' })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Push' })).toBeNull()
+    expect(
+      screen.queryByRole('switch', { name: 'Mentions push notifications' })
+    ).toBeNull()
     expect(screen.queryByText(/ACTIVITIES_/)).not.toBeInTheDocument()
+  })
+
+  it('shows the Push column when the server sends push', async () => {
+    mockGetVapidKey.mockResolvedValue('vapid-key')
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      value: { permission: 'default' }
+    })
+    vi.mocked(navigator.serviceWorker.getRegistration).mockResolvedValue(
+      undefined
+    )
+
+    render(
+      <NotificationSettings
+        actorId="actor-1"
+        accountEmail="alice@llun.test"
+        actors={actors}
+        notificationTypes={notificationTypes}
+      />
+    )
+
+    expect(
+      await screen.findByRole('columnheader', { name: 'Push' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('switch', { name: 'Mentions push notifications' })
+    ).toBeDisabled()
+  })
+
+  it('shows Saved on Channels when the Email switch saves', async () => {
+    vi.mocked(updateEmailNotifications).mockResolvedValue(true)
+    render(
+      <NotificationSettings
+        actorId="actor-1"
+        accountEmail="alice@llun.test"
+        actors={actors}
+        notificationTypes={notificationTypes}
+      />
+    )
+
+    expect(screen.getByText('Sent to alice@llun.test.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Email' }))
+
+    const channels = screen
+      .getByRole('heading', { name: 'Channels' })
+      .closest('section') as HTMLElement
+    await waitFor(() => expect(channels).toHaveTextContent('Saved'))
   })
 
   it('renders a link to change email address pointing to /account', async () => {

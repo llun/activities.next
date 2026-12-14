@@ -53,7 +53,7 @@ const Page = async ({
     <div className="space-y-6">
       <PageHeader
         title="Other networks"
-        description="Link your Bluesky account, or share this profile’s public posts through Bridgy Fed."
+        description="Use a Bluesky account of your own here, or let Bridgy Fed copy this profile’s public posts to Bluesky."
       />
       <Section
         title="Your Bluesky account"
@@ -73,7 +73,8 @@ const Page = async ({
         <Section
           title="Host my Bluesky account here"
           description={
-            hostedState.available
+            // Once the account exists the creation pitch has done its job.
+            hostedState.available && !hostedState.repo
               ? `Create a Bluesky account on this server. Your posts reach Bluesky through ${hostedState.pdsHostname}.`
               : 'Your Bluesky account on this server.'
           }
@@ -93,7 +94,7 @@ const Page = async ({
       ) : null}
       <Section
         title="Share through Bridgy Fed"
-        description="Copies this profile’s public posts to a bridged Bluesky account."
+        description="A separate service, not your own Bluesky account: Bridgy Fed copies this profile’s public posts to a bridged account that people on Bluesky can follow."
       >
         <BlueskySharingForm key={actor.id} initialState={sharingState} />
       </Section>

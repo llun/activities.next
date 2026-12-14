@@ -150,9 +150,40 @@ describe('ProfileFieldsField', () => {
       screen.getByText(/add a link back to your profile with/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(`<a rel="me" href="${PROFILE_URL}">Activities.next</a>`)
+      screen.getByText(`<a rel="me" href="${PROFILE_URL}">My profile</a>`)
         .tagName
     ).toBe('CODE')
+  })
+
+  it('names the server in the rel me snippet, never the software', () => {
+    render(
+      <ProfileFieldsField
+        fields={[]}
+        profileUrl={PROFILE_URL}
+        linkText="Run Club"
+      />
+    )
+
+    expect(
+      screen.getByText(`<a rel="me" href="${PROFILE_URL}">Run Club</a>`)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Activities\.next/)).toBeNull()
+  })
+
+  it('escapes the server name in the snippet, which is pasted into HTML', () => {
+    render(
+      <ProfileFieldsField
+        fields={[]}
+        profileUrl={PROFILE_URL}
+        linkText={'Tom & "Jerry" <Club>'}
+      />
+    )
+
+    expect(
+      screen.getByText(
+        `<a rel="me" href="${PROFILE_URL}">Tom &amp; &quot;Jerry&quot; &lt;Club&gt;</a>`
+      )
+    ).toBeInTheDocument()
   })
 
   describe('suggestion chips', () => {

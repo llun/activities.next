@@ -54,19 +54,31 @@ describe('DeleteActorSection', () => {
     [
       'the default profile',
       { isDefaultActor: true },
-      'This is your default profile and cannot be deleted. Set another profile as default first.'
+      'This is your default profile',
+      'Choose another default'
     ],
     [
       'the only profile',
       { isOnlyActor: true },
-      'This is your only profile and cannot be deleted.'
+      'This is your only profile',
+      'Add a profile'
+    ],
+    [
+      'the only profile, also the default',
+      { isOnlyActor: true, isDefaultActor: true },
+      'This is your only profile',
+      'Add a profile'
     ]
   ])(
-    'says why %s cannot be deleted, without a button',
-    (_name, props, copy) => {
+    'says why %s cannot be deleted and where to fix it, without a button',
+    (_name, props, title, link) => {
       renderSection(props)
 
-      expect(screen.getByText(copy)).toBeInTheDocument()
+      expect(screen.getByText(title)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: link })).toHaveAttribute(
+        'href',
+        '/account/profiles'
+      )
       expect(
         screen.queryByRole('button', { name: 'Delete profile' })
       ).not.toBeInTheDocument()
@@ -89,9 +101,7 @@ describe('DeleteActorSection', () => {
   it('keeps the default-actor rule ahead of an in-progress deletion', () => {
     renderSection({ isDefaultActor: true, deletionStatus: 'scheduled' })
 
-    expect(
-      screen.getByText(/default profile and cannot be deleted/)
-    ).toBeVisible()
+    expect(screen.getByText('This is your default profile')).toBeVisible()
     expect(screen.queryByText('Deletion in progress')).not.toBeInTheDocument()
   })
 })

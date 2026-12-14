@@ -190,6 +190,13 @@ describe('/settings/networks', () => {
     expect(
       screen.getByText(/Bluesky apps ask for your age/)
     ).toBeInTheDocument()
+    // The account exists, so the creation pitch is gone.
+    expect(
+      screen.getByText('Your Bluesky account on this server.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/^Create a Bluesky account on this server/)
+    ).not.toBeInTheDocument()
     unmount()
 
     database.getAccountBirthDate.mockResolvedValue('1990-02-28')

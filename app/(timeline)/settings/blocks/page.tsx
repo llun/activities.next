@@ -45,7 +45,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Blocked accounts"
-        description="Manage the accounts you have blocked."
+        description="They can’t follow you or see your followers-only posts, and their posts stay out of your timelines. Your public posts stay visible to anyone."
       />
 
       <BlocksList

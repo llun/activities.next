@@ -309,7 +309,7 @@ export const AuthorizeCard: FC<Props> = ({
               <div className="flex w-full items-center gap-3">
                 <Avatar className="h-10 w-10" aria-hidden="true">
                   {account.iconUrl && <AvatarImage src={account.iconUrl} />}
-                  <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
+                  <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface">
                     {getAvatarInitial(accountDisplayName)}
                   </AvatarFallback>
                 </Avatar>
@@ -355,7 +355,7 @@ export const AuthorizeCard: FC<Props> = ({
                         {selectedActor?.iconUrl && (
                           <AvatarImage src={selectedActor.iconUrl} />
                         )}
-                        <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
+                        <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-avatar-initials dark:bg-input-surface">
                           {getAvatarInitial(selectedActor?.username || '')}
                         </AvatarFallback>
                       </Avatar>
@@ -391,7 +391,7 @@ export const AuthorizeCard: FC<Props> = ({
                       >
                         <Avatar className="size-6">
                           {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-                          <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
+                          <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-avatar-initials dark:bg-input-surface">
                             {getAvatarInitial(actor.username)}
                           </AvatarFallback>
                         </Avatar>

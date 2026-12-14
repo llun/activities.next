@@ -7,7 +7,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 
 import { cancelActorDeletion, setDefaultActor, switchActor } from '@/lib/client'
@@ -92,153 +93,102 @@ describe('ActorsSection', () => {
     deletionStatus: 'deleting' as const
   }
 
-  it('shows the current actor after reload even when default differs', () => {
+  const row = (name: string) => {
+    const item = screen
+      .getAllByRole('listitem')
+      .find((li) => within(li).queryByText(name))
+    if (!item) throw new Error(`No row for ${name}`)
+    return item
+  }
+
+  it('lists every profile, marking the current one and the default', () => {
     render(
       <ActorsSection
         currentActor={actors[1]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
-
-    expect(screen.getByText('Bob')).toBeInTheDocument()
-    expect(screen.getByText('(current)')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Profiles' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(within(row('Alice')).getByText('Default')).toBeInTheDocument()
+    expect(within(row('Alice')).queryByText('Current')).not.toBeInTheDocument()
+    expect(within(row('Bob')).getByText('Current')).toBeInTheDocument()
+    expect(
+      within(row('Bob')).getByText('@bob@activities.local')
+    ).toBeInTheDocument()
+    // The current profile cannot be switched to; the default not made default.
+    expect(
+      within(row('Bob')).queryByRole('button', { name: 'Switch' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(row('Alice')).queryByRole('button', { name: 'Set as default' })
+    ).not.toBeInTheDocument()
   })
 
-  it('falls back to the first actor when current actor is missing', () => {
+  it('shows one profile as a read-only row marked default', () => {
     render(
       <ActorsSection
-        currentActor={{
-          id: 'missing-actor',
-          username: 'charlie',
-          domain: 'activities.local',
-          name: 'Charlie'
-        }}
+        currentActor={actors[0]}
+        actors={[actors[0]]}
+        currentDefault={null}
+      />
+    )
+    const only = row('Alice')
+    expect(within(only).getByText('Default')).toBeInTheDocument()
+    expect(within(only).getByText('Current')).toBeInTheDocument()
+    expect(within(only).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add profile' })).toBeEnabled()
+  })
+
+  it('names each row action by its profile', () => {
+    render(
+      <ActorsSection
+        currentActor={actors[0]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
-
-    expect(screen.getByText('Alice')).toBeInTheDocument()
-    expect(screen.queryByText('(current)')).not.toBeInTheDocument()
+    const switchButton = within(row('Bob')).getByRole('button', {
+      name: 'Switch'
+    })
+    expect(switchButton).toHaveAccessibleDescription('Bob')
+    expect(switchButton).toHaveAttribute('type', 'button')
+    expect(
+      within(row('Bob')).getByRole('button', { name: 'Set as default' })
+    ).toHaveAttribute('type', 'button')
+    expect(screen.getByRole('button', { name: 'Add profile' })).toHaveAttribute(
+      'type',
+      'button'
+    )
   })
 
-  it('renders pending deletion status and an enabled cancel button in dropdown', async () => {
-    render(
-      <ActorsSection
-        currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
-      />
-    )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    expect(screen.getByText('Pending deletion')).toBeInTheDocument()
-
-    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
-    expect(cancelButton).toBeInTheDocument()
-    expect(cancelButton).not.toBeDisabled()
-
-    const menuItems = screen.getAllByRole('menuitem')
-    const scheduledItem = menuItems.find((item) =>
-      item.textContent?.includes('Charlie')
-    )
-    expect(scheduledItem).toBeDefined()
-    expect(scheduledItem).not.toHaveAttribute('aria-disabled', 'true')
-    expect(scheduledItem).not.toHaveAttribute('data-disabled')
-  })
-
-  it('cancels deletion and refreshes route on cancel button click', async () => {
+  it('offers to cancel a scheduled deletion, and never a switch', async () => {
     vi.mocked(cancelActorDeletion).mockResolvedValue({
       actorId: 'actor-3',
       status: 'cancelled'
     })
-
     render(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
+        actors={[...actors, scheduledActor]}
+        currentDefault="actor-1"
       />
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
-    fireEvent.click(cancelButton)
-
-    expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
-    await waitFor(() => {
-      expect(mockRefresh).toHaveBeenCalled()
+    const charlie = row('Charlie')
+    expect(within(charlie).getByText('Pending deletion')).toBeInTheDocument()
+    expect(
+      within(charlie).queryByRole('button', { name: 'Switch' })
+    ).not.toBeInTheDocument()
+    const cancel = within(charlie).getByRole('button', {
+      name: 'Cancel deletion'
     })
-  })
-
-  it('does not switch selected actor when clicking the scheduled item row and instead cancels deletion', async () => {
-    vi.mocked(cancelActorDeletion).mockResolvedValue({
-      actorId: 'actor-3',
-      status: 'cancelled'
-    })
-
-    render(
-      <ActorsSection
-        currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
-      />
+    expect(cancel).toHaveAttribute('type', 'button')
+    fireEvent.click(cancel)
+    await waitFor(() =>
+      expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const charlieText = screen.getByText('Charlie')
-    fireEvent.click(charlieText)
-
-    // Trigger still displays Alice (current actor not changed)
-    expect(trigger).toHaveTextContent('Alice')
-    expect(switchActor).not.toHaveBeenCalled()
-    expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
-    await waitFor(() => {
-      expect(mockRefresh).toHaveBeenCalled()
-    })
-  })
-
-  it('cancels deletion via keyboard selection of scheduled actor row', async () => {
-    vi.mocked(cancelActorDeletion).mockResolvedValue({
-      actorId: 'actor-3',
-      status: 'cancelled'
-    })
-
-    render(
-      <ActorsSection
-        currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
-      />
-    )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const menuItems = screen.getAllByRole('menuitem')
-    const scheduledItem = menuItems.find((item) =>
-      item.textContent?.includes('Charlie')
-    )
-    expect(scheduledItem).toBeDefined()
-
-    fireEvent.keyDown(scheduledItem!, { key: 'Enter' })
-
-    expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
-    expect(switchActor).not.toHaveBeenCalled()
-    await waitFor(() => {
-      expect(mockRefresh).toHaveBeenCalled()
-    })
+    expect(mockRefresh).toHaveBeenCalled()
   })
 
   it('prevents duplicate cancel requests until refreshed state arrives', async () => {
@@ -246,138 +196,103 @@ describe('ActorsSection', () => {
       actorId: 'actor-3',
       status: 'cancelled'
     })
-
     const { rerender } = render(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
+        actors={[...actors, scheduledActor]}
+        currentDefault="actor-1"
       />
     )
+    const cancel = within(row('Charlie')).getByRole('button', {
+      name: 'Cancel deletion'
+    })
+    fireEvent.click(cancel)
+    fireEvent.click(cancel)
+    await waitFor(() => expect(cancelActorDeletion).toHaveBeenCalledTimes(1))
+    expect(
+      within(row('Charlie')).getByRole('button', { name: 'Cancelling…' })
+    ).toBeDisabled()
 
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
-    expect(cancelButton).toHaveAttribute('type', 'button')
-
-    // First cancel click
-    fireEvent.click(cancelButton)
-
-    expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
-    expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
-
-    // Duplicate cancel click before refreshed state arrives
-    fireEvent.click(cancelButton)
-    expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
-
-    // Selecting row also does not send duplicate cancel
-    const charlieText = screen.getByText('Charlie')
-    fireEvent.click(charlieText)
-    expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
-
-    // Refreshed state arrives from server
     rerender(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], { ...scheduledActor, deletionStatus: null }]}
-        currentDefault={actors[0].id}
+        actors={actors}
+        currentDefault="actor-1"
       />
     )
-
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
+    expect(screen.queryByText('Charlie')).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Cancel' })
-    ).not.toBeInTheDocument()
+      within(row('Bob')).getByRole('button', { name: 'Switch' })
+    ).toBeEnabled()
   })
 
-  it('sets explicit type="button" on all action buttons and cancel button', async () => {
-    render(
+  it("moves focus to the restored row's first action after Cancel deletion", async () => {
+    vi.mocked(cancelActorDeletion).mockResolvedValue({
+      actorId: 'actor-3',
+      status: 'cancelled'
+    })
+    const { rerender } = render(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
+        actors={[...actors, scheduledActor]}
+        currentDefault="actor-1"
       />
     )
+    const cancel = within(row('Charlie')).getByRole('button', {
+      name: 'Cancel deletion'
+    })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(cancelActorDeletion).toHaveBeenCalledTimes(1))
+    // Chrome drops focus to body once the focused button goes disabled.
+    cancel.blur()
 
-    expect(
-      screen.getByRole('button', { name: 'Switch to profile' })
-    ).toHaveAttribute('type', 'button')
-    expect(
-      screen.getByRole('button', { name: 'Set as default' })
-    ).toHaveAttribute('type', 'button')
-    expect(screen.getByRole('button', { name: 'Add profile' })).toHaveAttribute(
-      'type',
-      'button'
+    // The refreshed list: Charlie is no longer scheduled for deletion.
+    rerender(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={[...actors, { ...scheduledActor, deletionStatus: undefined }]}
+        currentDefault="actor-1"
+      />
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    expect(trigger).toHaveAttribute('type', 'button')
-
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute(
-      'type',
-      'button'
+    await waitFor(() =>
+      expect(
+        within(row('Charlie')).getByRole('button', { name: 'Set as default' })
+      ).toHaveFocus()
     )
   })
 
   it('surfaces error message when cancelActorDeletion fails', async () => {
-    vi.mocked(cancelActorDeletion).mockRejectedValueOnce(
+    vi.mocked(cancelActorDeletion).mockRejectedValue(
       new Error('Cancellation failed')
     )
-
     render(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], scheduledActor]}
-        currentDefault={actors[0].id}
+        actors={[...actors, scheduledActor]}
+        currentDefault="actor-1"
       />
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
-    fireEvent.click(cancelButton)
-
-    expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
-    expect(mockRefresh).not.toHaveBeenCalled()
-
-    await waitFor(() => {
-      expect(screen.getByText('Cancellation failed')).toBeInTheDocument()
-    })
+    fireEvent.click(
+      within(row('Charlie')).getByRole('button', { name: 'Cancel deletion' })
+    )
+    expect(await screen.findByText('Cancellation failed')).toBeInTheDocument()
+    expect(
+      within(row('Charlie')).getByRole('button', { name: 'Cancel deletion' })
+    ).toBeEnabled()
   })
 
-  it('disables menu item for actor with deleting status', async () => {
+  it('shows a deleting profile with no actions', () => {
     render(
       <ActorsSection
         currentActor={actors[0]}
-        actors={[actors[0], deletingActor]}
-        currentDefault={actors[0].id}
+        actors={[...actors, deletingActor]}
+        currentDefault="actor-1"
       />
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    expect(screen.getByText('Deleting…')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Cancel' })
-    ).not.toBeInTheDocument()
-
-    const menuItems = screen.getAllByRole('menuitem')
-    const deletingItem = menuItems.find((item) =>
-      item.textContent?.includes('Dave')
-    )
-    expect(deletingItem).toBeDefined()
-    expect(deletingItem).toHaveAttribute('data-disabled')
-    expect(deletingItem).toHaveAttribute('aria-disabled', 'true')
+    const dave = row('Dave')
+    expect(within(dave).getByText('Deleting…')).toBeInTheDocument()
+    expect(within(dave).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('updates default actor via setDefaultActor and refreshes', async () => {
@@ -387,149 +302,124 @@ describe('ActorsSection', () => {
       username: 'bob',
       domain: 'activities.local'
     })
-
     render(
       <ActorsSection
         currentActor={actors[0]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
+    fireEvent.click(
+      within(row('Bob')).getByRole('button', { name: 'Set as default' })
+    )
+    await waitFor(() =>
+      expect(setDefaultActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
+    )
+    expect(
+      await screen.findByText('Default profile updated')
+    ).toBeInTheDocument()
+    expect(mockRefresh).toHaveBeenCalled()
+  })
 
-    // Select Bob from dropdown
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const bobItem = screen.getByText('Bob')
-    fireEvent.click(bobItem)
-
-    const saveDefaultButton = screen.getByRole('button', {
+  it('keeps focus in the row once its Set as default button goes', async () => {
+    vi.mocked(setDefaultActor).mockResolvedValue(undefined as never)
+    const { rerender } = render(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={actors}
+        currentDefault="actor-1"
+      />
+    )
+    const button = within(row('Bob')).getByRole('button', {
       name: 'Set as default'
     })
-    expect(saveDefaultButton).not.toBeDisabled()
-    fireEvent.click(saveDefaultButton)
+    button.focus()
+    fireEvent.click(button)
+    // Chrome drops focus to body once the focused button goes disabled.
+    await waitFor(() => expect(button).toBeDisabled())
+    button.blur()
+    await screen.findByText('Default profile updated')
+    // The refresh has not landed: the old button is back, but focus waits.
+    expect(button).not.toHaveFocus()
 
-    expect(setDefaultActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
-    await waitFor(() => {
-      expect(screen.getByText('Default profile updated')).toBeInTheDocument()
-      expect(mockRefresh).toHaveBeenCalled()
-    })
+    // The refreshed page makes Bob the default, which removes the button.
+    rerender(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={actors}
+        currentDefault="actor-2"
+      />
+    )
+    expect(
+      within(row('Bob')).getByRole('button', { name: 'Switch' })
+    ).toHaveFocus()
   })
 
   it('displays error message when setDefaultActor fails', async () => {
-    vi.mocked(setDefaultActor).mockRejectedValueOnce(
-      new Error('Failed to update')
-    )
-
+    vi.mocked(setDefaultActor).mockRejectedValue(new Error('nope'))
     render(
       <ActorsSection
         currentActor={actors[0]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
-
-    // Select Bob from dropdown
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const bobItem = screen.getByText('Bob')
-    fireEvent.click(bobItem)
-
-    const saveDefaultButton = screen.getByRole('button', {
-      name: 'Set as default'
-    })
-    fireEvent.click(saveDefaultButton)
-
-    expect(setDefaultActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
-    await waitFor(() => {
-      expect(
-        screen.getByText('Failed to update default profile')
-      ).toBeInTheDocument()
-    })
-  })
-
-  it('names the profile menu by its row and describes it with the row hint', () => {
-    render(
-      <ActorsSection
-        currentActor={actors[0]}
-        actors={actors}
-        currentDefault={actors[0].id}
-      />
+    fireEvent.click(
+      within(row('Bob')).getByRole('button', { name: 'Set as default' })
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    expect(trigger).toHaveAccessibleName(/^Profile\b.*alice/i)
-    expect(trigger).toHaveAccessibleDescription(/Pick a profile to switch to/)
+    expect(
+      await screen.findByText('Failed to update default profile')
+    ).toBeInTheDocument()
   })
 
-  it('switches to selected actor, sets active offline session, and reloads page', async () => {
+  it('switches to the profile, sets the active offline session, and reloads', async () => {
     vi.mocked(switchActor).mockResolvedValue(true)
-
     render(
       <ActorsSection
         currentActor={actors[0]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
-
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const bobItem = screen.getByText('Bob')
-    fireEvent.click(bobItem)
-
-    const switchButton = screen.getByRole('button', {
-      name: 'Switch to profile'
-    })
-    expect(switchButton).not.toBeDisabled()
-    fireEvent.click(switchButton)
-
-    expect(switchActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
-    await waitFor(() => {
+    fireEvent.click(within(row('Bob')).getByRole('button', { name: 'Switch' }))
+    await waitFor(() =>
+      expect(switchActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
+    )
+    await waitFor(() =>
       expect(setActiveOfflineSession).toHaveBeenCalledWith({
         actorId: 'actor-2'
       })
-      expect(window.location.reload).toHaveBeenCalled()
-    })
+    )
+    expect(window.location.reload).toHaveBeenCalled()
   })
 
   it('reloads even if setActiveOfflineSession fails during actor switch', async () => {
     vi.mocked(switchActor).mockResolvedValue(true)
-    vi.mocked(setActiveOfflineSession).mockRejectedValueOnce(
-      new Error('Storage failure')
-    )
-
+    vi.mocked(setActiveOfflineSession).mockRejectedValue(new Error('idb'))
     render(
       <ActorsSection
         currentActor={actors[0]}
         actors={actors}
-        currentDefault={actors[0].id}
+        currentDefault="actor-1"
       />
     )
+    fireEvent.click(within(row('Bob')).getByRole('button', { name: 'Switch' }))
+    await waitFor(() => expect(window.location.reload).toHaveBeenCalled())
+  })
 
-    const trigger = screen.getByRole('button', { name: /alice/i })
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-    await screen.findByRole('menu')
-
-    const bobItem = screen.getByText('Bob')
-    fireEvent.click(bobItem)
-
-    const switchButton = screen.getByRole('button', {
-      name: 'Switch to profile'
-    })
-    fireEvent.click(switchButton)
-
-    expect(switchActor).toHaveBeenCalledWith({ actorId: 'actor-2' })
-    await waitFor(() => {
-      expect(setActiveOfflineSession).toHaveBeenCalledWith({
-        actorId: 'actor-2'
-      })
-      expect(window.location.reload).toHaveBeenCalled()
-    })
+  it('says so when the switch is refused', async () => {
+    vi.mocked(switchActor).mockResolvedValue(false)
+    render(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={actors}
+        currentDefault="actor-1"
+      />
+    )
+    fireEvent.click(within(row('Bob')).getByRole('button', { name: 'Switch' }))
+    expect(
+      await screen.findByText('Failed to switch profile')
+    ).toBeInTheDocument()
+    expect(window.location.reload).not.toHaveBeenCalled()
   })
 })

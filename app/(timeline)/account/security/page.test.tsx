@@ -1,5 +1,8 @@
+import Link from 'next/link'
 import type { ReactElement, ReactNode } from 'react'
 
+import { FormRow } from '@/lib/components/surface/FormRow'
+import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
 import { resolveAuthServiceName } from '@/lib/services/auth/authServiceName'
@@ -11,6 +14,7 @@ import {
 } from '@/lib/services/domains/servedDomainSnapshot'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
+import { ChangePasswordForm } from './ChangePasswordForm'
 import { PasskeyManager } from './PasskeyManager'
 import { TwoFactorManager } from './TwoFactorManager'
 import Page from './page'
@@ -73,7 +77,11 @@ describe('/account/security', () => {
     vi.mocked(getActorFromSession).mockResolvedValue({
       id: 'https://run.example/users/ana',
       username: 'ana',
-      account: { id: 'account-id', twoFactorEnabled: false }
+      account: {
+        id: 'account-id',
+        twoFactorEnabled: false,
+        passwordHash: 'hash'
+      }
     } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
     vi.mocked(resolveAuthServiceName).mockReset()
     vi.mocked(resolveAuthServiceName).mockResolvedValue('Activities.next')
@@ -120,5 +128,80 @@ describe('/account/security', () => {
       'https://test.llun.dev'
     )
     expect(manager?.props.issuer).toBe('Run Club')
+  })
+
+  it('shows the change-password form for an account with a password', async () => {
+    const page = await Page()
+    expect(findElement(page, ChangePasswordForm)).not.toBeNull()
+    expect(
+      findElement<{ hasPassword: boolean }>(page, TwoFactorManager)?.props
+        .hasPassword
+    ).toBe(true)
+  })
+
+  it('offers to set a password instead of change fields when there is none', async () => {
+    vi.mocked(getActorFromSession).mockResolvedValue({
+      id: 'https://run.example/users/ana',
+      username: 'ana',
+      account: { id: 'account-id', twoFactorEnabled: false, passwordHash: null }
+    } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
+
+    const page = await Page()
+    expect(findElement(page, ChangePasswordForm)).toBeNull()
+    expect(
+      findElement<{ hasPassword: boolean }>(page, TwoFactorManager)?.props
+        .hasPassword
+    ).toBe(false)
+  })
+
+  describe('setting a first password by the emailed link', () => {
+    const passwordRow = async () => {
+      vi.mocked(getActorFromSession).mockResolvedValue({
+        id: 'https://run.example/users/ana',
+        username: 'ana',
+        account: {
+          id: 'account-id',
+          twoFactorEnabled: false,
+          passwordHash: null
+        }
+      } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
+      const page = await Page()
+      const row = findElement<{
+        hint: string
+        children: (ids: { describedBy: string }) => ReactNode
+      }>(page, FormRow)
+      return {
+        hint: row?.props.hint ?? '',
+        control: row?.props.children({ describedBy: 'hint' }) ?? null
+      }
+    }
+
+    afterEach(() => {
+      vi.mocked(getConfig).mockReturnValue(baseConfig)
+    })
+
+    const baseConfig = getConfig()
+
+    it('links to the reset page and says it signs out everywhere', async () => {
+      vi.mocked(getConfig).mockReturnValue({
+        ...baseConfig,
+        email: { type: 'smtp' }
+      } as unknown as ReturnType<typeof getConfig>)
+      const { hint, control } = await passwordRow()
+      expect(findElement<{ href: string }>(control, Link)?.props.href).toBe(
+        '/auth/forgot-password'
+      )
+      expect(hint).toContain('signs you out on every device')
+    })
+
+    it('offers no link a server without email could not honour', async () => {
+      vi.mocked(getConfig).mockReturnValue({
+        ...baseConfig,
+        email: undefined
+      } as unknown as ReturnType<typeof getConfig>)
+      const { hint, control } = await passwordRow()
+      expect(findElement(control, Link)).toBeNull()
+      expect(hint).toContain('can’t send email')
+    })
   })
 })

@@ -34,6 +34,7 @@ export {
   type StatStripColumns,
   type StatStripVariant
 } from './StatStrip'
+export { TOAST_ACTION_CLASS, Toast } from './Toast'
 export {
   TABLE_CELL_CLASS,
   TABLE_HEAD_ROW_CLASS,

@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Fingerprint, Globe, Plus } from 'lucide-react'
+import { Fingerprint, Globe, Plus } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { FC, FormEvent, useCallback, useEffect, useState } from 'react'
 
@@ -10,6 +10,7 @@ import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
+import { RadioCard } from '@/lib/components/surface/RadioCard'
 import { Section } from '@/lib/components/surface/Section'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Badge } from '@/lib/components/ui/badge'
@@ -24,6 +25,7 @@ import {
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { Input } from '@/lib/components/ui/input'
+import { RadioGroup } from '@/lib/components/ui/radio-group'
 import { authClient } from '@/lib/services/auth/auth-client'
 import type { ServedDomain } from '@/lib/services/auth/servedDomains'
 import { formatDate } from '@/lib/utils/formatDate'
@@ -102,45 +104,6 @@ const PasskeyRow: FC<{
     </FramedListItem>
   )
 }
-
-const DomainOption: FC<{
-  domain: ServedDomain
-  handlePrefix: string
-  selected: boolean
-  onSelect: (domain: string) => void
-}> = ({ domain, handlePrefix, selected, onSelect }) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={selected}
-    onClick={() => onSelect(domain.domain)}
-    className={`flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors ${
-      selected ? 'border-primary bg-primary/5 ring-primary ring-1' : ''
-    }`}
-  >
-    <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
-      <Globe className="size-[18px]" />
-    </span>
-    <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <span className="truncate">{domain.domain}</span>
-        {domain.primary && <Badge tone="gray">Primary</Badge>}
-      </div>
-      <div className="text-muted-foreground truncate text-xs">
-        {handlePrefix}@{domain.domain}
-      </div>
-    </div>
-    <span
-      className={`shrink-0 ${selected ? 'text-primary' : 'text-muted-foreground/40'}`}
-    >
-      {selected ? (
-        <Check className="size-[18px]" />
-      ) : (
-        <span className="inline-block size-[18px] rounded-full border" />
-      )}
-    </span>
-  </button>
-)
 
 export const PasskeyManager: FC<PasskeyManagerProps> = ({
   domains,
@@ -305,7 +268,6 @@ export const PasskeyManager: FC<PasskeyManagerProps> = ({
   return (
     <>
       <Section
-        icon={Fingerprint}
         title="Passkeys"
         description="Use biometrics or a hardware key to sign in without a password. Each passkey works only on the domain it was created for."
         actions={loading || passkeys.length > 0 ? addPasskeyButton : undefined}
@@ -371,22 +333,30 @@ export const PasskeyManager: FC<PasskeyManagerProps> = ({
                 hint="Passkeys only work on the domain they were created for."
               >
                 {({ labelledBy, describedBy }) => (
-                  <div
-                    role="radiogroup"
+                  <RadioGroup
                     aria-labelledby={labelledBy}
                     aria-describedby={describedBy}
-                    className="space-y-2"
+                    value={selectedDomain}
+                    onValueChange={handleSelectDomain}
                   >
                     {domains.map((domain) => (
-                      <DomainOption
+                      <RadioCard
                         key={domain.domain}
-                        domain={domain}
-                        handlePrefix={handlePrefix}
-                        selected={selectedDomain === domain.domain}
-                        onSelect={handleSelectDomain}
+                        id={`passkey-domain-${domain.domain}`}
+                        value={domain.domain}
+                        icon={Globe}
+                        title={
+                          <span className="flex items-center gap-2">
+                            <span className="truncate">{domain.domain}</span>
+                            {domain.primary && (
+                              <Badge tone="gray">Primary</Badge>
+                            )}
+                          </span>
+                        }
+                        hint={`${handlePrefix}@${domain.domain}`}
                       />
                     ))}
-                  </div>
+                  </RadioGroup>
                 )}
               </FormRow>
             )}

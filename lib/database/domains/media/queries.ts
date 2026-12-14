@@ -46,6 +46,7 @@ import { timestampValue } from '@/lib/database/kysely/dialect'
 import { selectInChunks } from '@/lib/database/kysely/inList'
 import { actorVisibleStatusIds } from '@/lib/database/kysely/visibility/actorVisible'
 import { CounterKey } from '@/lib/database/utils/counter'
+import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { Attachment } from '@/lib/types/domain/attachment'
 
 // The media reads. The writes (create, upload verification, updates, the
@@ -292,6 +293,8 @@ export const getMediasWithStatusForAccount = async (
       .selectFrom('medias')
       .innerJoin('actors', 'medias.actorId', 'actors.id')
       .select(MEDIA_SELECT)
+      // The upload date, the caption of a row on Settings › Media.
+      .select('medias.createdAt as uploadedAt')
       .where('actors.accountId', '=', accountId)
       .$if(Boolean(maxCreatedAt), (qb) =>
         qb.where('medias.createdAt', '<', timestampValue(maxCreatedAt!))
@@ -339,7 +342,13 @@ export const getMediasWithStatusForAccount = async (
   const items = rows.map((row) => {
     const media = parseMediaRow(asMediaRow(row))
     const statusId = statusIdByMediaId.get(media.id)
-    return { ...media, ...(statusId ? { statusId } : {}) }
+    return {
+      ...media,
+      ...(statusId ? { statusId } : {}),
+      ...(row.uploadedAt
+        ? { uploadedAt: getCompatibleTime(row.uploadedAt) }
+        : {})
+    }
   })
   return { items, total }
 }

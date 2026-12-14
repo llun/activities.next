@@ -55,18 +55,14 @@ describe('SavedToDraftsNote', () => {
     vi.useRealTimers()
   })
 
-  it('is a polite status fixed bottom-right at a 20px inset', () => {
+  it('is a polite status in the shared floating toast', () => {
     renderNote()
 
     const note = screen.getByRole('status')
     expect(note).toHaveAttribute('aria-live', 'polite')
     expect(note).toHaveTextContent('Saved to Drafts')
-    // 20px up, plus the phone's floating New post button when it shows.
-    expect(note).toHaveClass(
-      'fixed',
-      'right-5',
-      'bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))]'
-    )
+    expect(note).toHaveAttribute('data-slot', 'toast')
+    expect(note.parentElement).toHaveAttribute('data-slot', 'toast-viewport')
   })
 
   it("titles a queued post 'Will send when you're back online' and Discard still deletes it", async () => {
@@ -174,6 +170,52 @@ describe('SavedToDraftsNote', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Changed in another tab'
     )
+  })
+
+  it('still hides by itself after Discard finds the draft changed while focused', async () => {
+    const onDismiss = renderNote()
+    vi.mocked(getDraft).mockResolvedValue({
+      ...record,
+      revision: 2
+    } as DraftRecord)
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    act(() => {
+      discard.focus()
+    })
+
+    await act(async () => {
+      fireEvent.click(discard)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Changed in another tab'
+    )
+
+    act(() => {
+      vi.advanceTimersByTime(SAVED_NOTE_MS)
+    })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays while focus is on Discard after a failed discard', async () => {
+    vi.mocked(deleteDraftAndOwnedMedia).mockRejectedValue(new Error('nope'))
+    const onDismiss = renderNote()
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    act(() => {
+      discard.focus()
+    })
+
+    await act(async () => {
+      fireEvent.click(discard)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Couldn’t discard. Try again.'
+    )
+    expect(discard).toHaveFocus()
+
+    act(() => {
+      vi.advanceTimersByTime(SAVED_NOTE_MS * 2)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
   })
 
   it('the dismiss button closes without deleting', () => {

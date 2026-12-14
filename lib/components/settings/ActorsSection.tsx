@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ChevronDown, Clock, Plus } from 'lucide-react'
+import { Clock, Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
@@ -9,16 +9,10 @@ import { setActiveOfflineSession } from '@/lib/client/offline/offlineDb'
 import { ActorInfo, AddActorDialog } from '@/lib/components/actor-switcher'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { Alert } from '@/lib/components/surface/Alert'
-import { FormRow } from '@/lib/components/surface/FormRow'
-import { Frame } from '@/lib/components/surface/Frame'
+import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
+import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/lib/components/ui/dropdown-menu'
 
 interface ActorsSectionProps {
   currentActor: ActorInfo
@@ -26,6 +20,17 @@ interface ActorsSectionProps {
   currentDefault: string | null
 }
 
+const getAvatarInitial = (username: string) =>
+  username ? username[0].toUpperCase() : '?'
+
+const getHandle = (actor: ActorInfo) => `@${actor.username}@${actor.domain}`
+
+/**
+ * The account's profiles as one list: each row names the profile, marks the
+ * one in use and the default, and offers what can be done with it (switch,
+ * make default, cancel a scheduled deletion). An account with one profile gets
+ * one read-only row, since there is nothing to pick between.
+ */
 export function ActorsSection({
   currentActor,
   actors,
@@ -33,17 +38,12 @@ export function ActorsSection({
 }: ActorsSectionProps) {
   const router = useRouter()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-
-  const [selectedActorId, setSelectedActorId] = useState<string>(
-    () =>
-      actors.find((actor) => actor.id === currentActor.id)?.id ??
-      actors[0]?.id ??
-      currentActor.id
-  )
-  const [isSwitching, setIsSwitching] = useState(false)
-  const [isSavingDefault, setIsSavingDefault] = useState(false)
+  // Which row's action is running, so only that button shows its progress.
+  const [busy, setBusy] = useState<{
+    actorId: string
+    action: 'switch' | 'default' | 'cancel'
+  } | null>(null)
   const isCancellingRef = useRef(false)
-  const [isCancelling, setIsCancelling] = useState(false)
   const [message, setMessage] = useState<{
     type: 'success' | 'error'
     text: string
@@ -51,34 +51,51 @@ export function ActorsSection({
 
   useEffect(() => {
     isCancellingRef.current = false
-    setIsCancelling(false)
+    setBusy((current) => (current?.action === 'cancel' ? null : current))
   }, [actors])
 
-  const selectedActor =
-    actors.find((actor) => actor.id === selectedActorId) || actors[0]
+  // "Set as default" and "Cancel deletion" leave their row once the refreshed
+  // list arrives, taking focus with them: focus then moves to the row's next
+  // action, or its name. It waits for the refreshed data itself, not for the
+  // request: Chrome drops focus to body as soon as the buttons go disabled, so
+  // the old button would be focused again and then removed.
+  const focusRowRef = useRef<{
+    actorId: string
+    action: 'default' | 'cancel'
+  } | null>(null)
+  useEffect(() => {
+    const pending = focusRowRef.current
+    if (!pending || busy) return
+    const { actorId, action } = pending
+    const refreshed =
+      action === 'default'
+        ? currentDefault === actorId
+        : actors.find((actor) => actor.id === actorId)?.deletionStatus !==
+          'scheduled'
+    if (!refreshed) return
+    focusRowRef.current = null
+    const name = document.getElementById(`profile-${actorId}-name`)
+    const row = name?.closest('li')
+    // Only when focus was lost (or is still in the row), never taking it
+    // from somewhere the user moved to meanwhile.
+    const active = document.activeElement
+    if (active && active !== document.body && !row?.contains(active)) return
+    if (!name) return
+    const next = row?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    ;(next ?? name).focus()
+  }, [actors, currentDefault, busy])
 
-  const getAvatarInitial = (username: string) => {
-    if (!username) return '?'
-    return username[0].toUpperCase()
-  }
+  const single = actors.length <= 1
 
-  const getHandle = (actor: ActorInfo) => `@${actor.username}@${actor.domain}`
-
-  const handleSwitchActor = async () => {
-    if (selectedActorId === currentActor.id || isSwitching) return
-
-    // Check if actor is pending deletion
-    const actor = actors.find((a) => a.id === selectedActorId)
-    if (actor?.deletionStatus) return
-
-    setIsSwitching(true)
+  const handleSwitchActor = async (actorId: string) => {
+    if (actorId === currentActor.id || busy) return
+    setBusy({ actorId, action: 'switch' })
     setMessage(null)
     try {
-      const didSwitch = await switchActor({ actorId: selectedActorId })
-
+      const didSwitch = await switchActor({ actorId })
       if (didSwitch) {
         try {
-          await setActiveOfflineSession({ actorId: selectedActorId })
+          await setActiveOfflineSession({ actorId })
         } catch {
           // safe ignore
         }
@@ -89,43 +106,39 @@ export function ActorsSection({
     } catch {
       setMessage({ type: 'error', text: 'An error occurred' })
     } finally {
-      setIsSwitching(false)
+      setBusy(null)
     }
   }
 
-  const handleSaveDefault = async () => {
-    if (!selectedActorId) return
-
-    setIsSavingDefault(true)
+  const handleSaveDefault = async (actorId: string) => {
+    if (busy) return
+    setBusy({ actorId, action: 'default' })
     setMessage(null)
-
     try {
-      await setDefaultActor({ actorId: selectedActorId })
+      await setDefaultActor({ actorId })
+      focusRowRef.current = { actorId, action: 'default' }
       setMessage({ type: 'success', text: 'Default profile updated' })
       router.refresh()
     } catch {
       setMessage({ type: 'error', text: 'Failed to update default profile' })
     } finally {
-      setIsSavingDefault(false)
+      setBusy(null)
     }
   }
 
-  const handleCancelDeletion = async (
-    actorId: string,
-    e?: React.MouseEvent | React.SyntheticEvent
-  ) => {
-    e?.stopPropagation()
-    if (isCancellingRef.current || isCancelling) return
-
+  const handleCancelDeletion = async (actorId: string) => {
+    if (isCancellingRef.current || busy) return
     isCancellingRef.current = true
-    setIsCancelling(true)
+    setBusy({ actorId, action: 'cancel' })
     setMessage(null)
     try {
       await cancelActorDeletion({ actorId })
+      focusRowRef.current = { actorId, action: 'cancel' }
+      // Stays busy until the refreshed list arrives (the effect above).
       router.refresh()
     } catch (err) {
       isCancellingRef.current = false
-      setIsCancelling(false)
+      setBusy(null)
       setMessage({
         type: 'error',
         text:
@@ -141,12 +154,6 @@ export function ActorsSection({
     window.location.reload()
   }
 
-  const hasChanges = selectedActorId !== currentDefault
-  const canSwitch =
-    selectedActorId !== currentActor.id &&
-    !actors.find((a) => a.id === selectedActorId)?.deletionStatus
-  const hasMultipleActors = actors.length > 1
-
   return (
     <>
       {message && (
@@ -156,187 +163,121 @@ export function ActorsSection({
         />
       )}
 
-      <Frame
-        form
+      <FramedList
+        aria-label="Profiles"
         footer={
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              onClick={handleSwitchActor}
-              disabled={
-                isSwitching ||
-                !canSwitch ||
-                isSavingDefault ||
-                !hasMultipleActors ||
-                isCancelling
-              }
-              className="w-full sm:w-auto"
-            >
-              {isSwitching ? 'Switching…' : 'Switch to profile'}
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSaveDefault}
-              disabled={
-                isSavingDefault ||
-                !hasChanges ||
-                isSwitching ||
-                !hasMultipleActors ||
-                isCancelling
-              }
-              variant="outline"
-              className="w-full sm:w-auto"
-            >
-              {isSavingDefault ? 'Saving…' : 'Set as default'}
-            </Button>
+          <div className="flex justify-end">
             <Button
               type="button"
               variant="outline"
               onClick={() => setIsDialogOpen(true)}
-              disabled={isSwitching || isSavingDefault || isCancelling}
+              disabled={busy !== null}
               className="w-full sm:w-auto"
             >
-              <Plus className="h-4 w-4 mr-2" />
+              <Plus aria-hidden="true" />
               Add profile
             </Button>
           </div>
         }
       >
-        <FormRow
-          label="Profile"
-          htmlFor="actorSectionTrigger"
-          hint="Pick a profile to switch to, or the one you sign in as by default."
-        >
-          {({ describedBy, labelledBy }) => (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  id="actorSectionTrigger"
-                  // The row's label and the actor shown, so the button reads
-                  // "Actor Alice @alice@…" rather than only the actor.
-                  aria-labelledby={`${labelledBy} actorSectionTriggerValue`}
-                  aria-describedby={describedBy}
-                  className="border-input bg-background hover:bg-muted flex h-(--control-h) w-full cursor-pointer items-center gap-2 rounded-md border px-3 py-1 text-left text-base shadow-[inset_0_1px_0_hsl(0_0%_0%/0.04)] transition-[color,box-shadow] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm outline-none focus-visible:outline-none focus-visible:border-ring focus-visible:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] forced-colors:focus-visible:[outline-style:solid] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]"
-                  disabled={isSwitching || isSavingDefault || isCancelling}
-                >
-                  <Avatar className="size-6">
-                    {selectedActor?.iconUrl && (
-                      <AvatarImage src={selectedActor.iconUrl} />
-                    )}
-                    <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
-                      {getAvatarInitial(selectedActor?.username || '')}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span
-                    id="actorSectionTriggerValue"
-                    className="flex min-w-0 flex-1 items-baseline gap-1.5"
-                  >
-                    <span className="min-w-0 truncate">
-                      <ActorDisplayName
-                        name={selectedActor?.name || selectedActor?.username}
-                        tags={selectedActor?.tags}
-                      />
-                    </span>
-                    <span className="text-muted-foreground min-w-0 shrink-[999] truncate text-xs">
-                      {selectedActor ? getHandle(selectedActor) : ''}
-                    </span>
-                    {selectedActorId === currentActor.id && (
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        (current)
-                      </span>
-                    )}
-                  </span>
-                  <ChevronDown className="size-3.5 text-muted-foreground shrink-0" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                className="w-[var(--radix-dropdown-menu-trigger-width)]"
-              >
-                {actors.map((actor) => {
-                  const isPendingDeletion = actor.deletionStatus === 'scheduled'
-                  const isDeleting = actor.deletionStatus === 'deleting'
-                  const reducedOpacity = isPendingDeletion || isDeleting
-                  const isCurrent = actor.id === currentActor.id
-                  const isDisabled =
-                    isSwitching || isSavingDefault || isDeleting || isCancelling
+        {actors.map((actor) => {
+          const isPendingDeletion = actor.deletionStatus === 'scheduled'
+          const isDeleting = actor.deletionStatus === 'deleting'
+          const isCurrent = actor.id === currentActor.id
+          // One profile is the default whether or not the account says so.
+          const isDefault = single || actor.id === currentDefault
+          const nameId = `profile-${actor.id}-name`
+          const rowBusy = busy?.actorId === actor.id ? busy.action : null
 
-                  return (
-                    <DropdownMenuItem
-                      key={actor.id}
-                      onSelect={() => {
-                        if (isPendingDeletion) {
-                          handleCancelDeletion(actor.id)
-                        } else if (!isDeleting) {
-                          setSelectedActorId(actor.id)
-                        }
-                      }}
-                      // Keep the row clickable for cancellation when deletion is scheduled.
-                      disabled={isDisabled}
-                      className="flex items-center gap-3"
+          return (
+            <FramedListItem
+              key={actor.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2"
+            >
+              <Avatar
+                className={`size-10 ${isPendingDeletion || isDeleting ? 'opacity-60' : ''}`}
+              >
+                {actor.iconUrl && <AvatarImage src={actor.iconUrl} alt="" />}
+                <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-avatar-initials dark:bg-input-surface">
+                  {getAvatarInitial(actor.username)}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                  {/* Focusable from script only: where focus lands when
+                      the row's action goes away. */}
+                  <span
+                    id={nameId}
+                    tabIndex={-1}
+                    className="min-w-0 truncate rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
+                    <ActorDisplayName
+                      name={actor.name || actor.username}
+                      tags={actor.tags}
+                    />
+                  </span>
+                  {isCurrent ? <Badge tone="primary">Current</Badge> : null}
+                  {isDefault ? <Badge>Default</Badge> : null}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {isPendingDeletion ? (
+                    <span className="text-warning-text inline-flex items-center gap-1">
+                      <Clock aria-hidden="true" className="size-3" />
+                      Pending deletion
+                    </span>
+                  ) : isDeleting ? (
+                    <span className="text-destructive-text">Deleting…</span>
+                  ) : (
+                    getHandle(actor)
+                  )}
+                </p>
+              </div>
+              {single || isDeleting ? null : (
+                <div className="ms-auto flex shrink-0 flex-wrap justify-end gap-2">
+                  {isPendingDeletion ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-describedby={nameId}
+                      onClick={() => void handleCancelDeletion(actor.id)}
+                      disabled={busy !== null}
                     >
-                      <Avatar
-                        className={`h-8 w-8 ${reducedOpacity ? 'opacity-60' : ''}`}
-                      >
-                        {actor.iconUrl && <AvatarImage src={actor.iconUrl} />}
-                        <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-muted-foreground dark:bg-input-surface">
-                          {getAvatarInitial(actor.username)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div
-                        className={`flex-1 overflow-hidden ${reducedOpacity ? 'opacity-60' : ''}`}
-                      >
-                        <p className="text-sm font-medium truncate">
-                          <ActorDisplayName
-                            name={actor.name || actor.username}
-                            tags={actor.tags}
-                          />
-                        </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {isPendingDeletion ? (
-                            <span className="text-warning-text flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              Pending deletion
-                            </span>
-                          ) : isDeleting ? (
-                            <span className="text-destructive-text">
-                              Deleting…
-                            </span>
-                          ) : (
-                            getHandle(actor)
-                          )}
-                        </p>
-                      </div>
-                      {isCurrent && !isPendingDeletion && !isDeleting && (
-                        <span className="text-xs text-muted-foreground shrink-0">
-                          (current)
-                        </span>
-                      )}
-                      {actor.id === selectedActorId && (
-                        <Check className="h-4 w-4 text-primary" />
-                      )}
-                      {isPendingDeletion && (
+                      {rowBusy === 'cancel' ? 'Cancelling…' : 'Cancel deletion'}
+                    </Button>
+                  ) : (
+                    <>
+                      {isDefault ? null : (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={(e) => {
-                            handleCancelDeletion(actor.id, e)
-                          }}
-                          disabled={isCancelling}
+                          aria-describedby={nameId}
+                          onClick={() => void handleSaveDefault(actor.id)}
+                          disabled={busy !== null}
                         >
-                          Cancel
+                          {rowBusy === 'default' ? 'Saving…' : 'Set as default'}
                         </Button>
                       )}
-                    </DropdownMenuItem>
-                  )
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </FormRow>
-      </Frame>
+                      {isCurrent ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          aria-describedby={nameId}
+                          onClick={() => void handleSwitchActor(actor.id)}
+                          disabled={busy !== null}
+                        >
+                          {rowBusy === 'switch' ? 'Switching…' : 'Switch'}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </FramedListItem>
+          )
+        })}
+      </FramedList>
 
       <AddActorDialog
         open={isDialogOpen}

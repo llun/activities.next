@@ -104,7 +104,18 @@ const renderEditor = (
     />
   )
 
-const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
+// The page-wide sticky bar's Save (the phone bar carries a second one).
+const saveButton = () =>
+  within(
+    document.querySelector('[data-toast-clearance]') as HTMLElement
+  ).getByRole('button', { name: 'Save' })
+// The phone bar's Save.
+const phoneSaveButton = () =>
+  within(
+    document.querySelector(
+      '[data-slot="profile-editor-phone-bar"]'
+    ) as HTMLElement
+  ).getByRole('button', { name: 'Save' })
 const bio = () => screen.getByLabelText('Bio') as HTMLTextAreaElement
 const name = () => screen.getByLabelText('Display name') as HTMLInputElement
 const type = (element: HTMLElement, value: string) =>
@@ -188,15 +199,20 @@ describe('ProfileEditor', () => {
       }
     })
 
-    it('shows the handle read-only with its note', () => {
+    it('shows the handle read-only, pointing at Moving to change it', () => {
       renderEditor()
 
       const handle = screen.getByLabelText('Handle')
       expect(handle).toHaveValue('@anna@llun.test')
       expect(handle).toBeDisabled()
-      expect(
-        screen.getByText('Your address on the fediverse. It can’t be changed.')
-      ).toBeInTheDocument()
+      expect(handle).toHaveAccessibleDescription(
+        'Your address on the fediverse. Change it in Moving.'
+      )
+      expect(screen.queryByText(/can’t be changed/)).toBeNull()
+      expect(screen.getByRole('link', { name: 'Moving' })).toHaveAttribute(
+        'href',
+        '/settings/moving'
+      )
     })
 
     it('anchors Featured hashtags outside the page form, since its add bar is a form', () => {
@@ -736,15 +752,14 @@ describe('ProfileEditor', () => {
       expect(saveButton()).toBeDisabled()
     })
 
-    it('sends alt texts from behind their buttons', async () => {
+    it('sends alt texts from their own rows', async () => {
       mockUpdateProfile.mockResolvedValue(
         buildProfile({ avatarDescription: 'A smiling woman' })
       )
       renderEditor()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Avatar alt text' }))
       type(
-        screen.getByLabelText('Avatar alt text', { selector: 'textarea' }),
+        screen.getByLabelText('Avatar alt text', { selector: 'input' }),
         'A smiling woman'
       )
       fireEvent.click(saveButton())
@@ -800,9 +815,8 @@ describe('ProfileEditor', () => {
       )
       renderEditor()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Avatar alt text' }))
       const alt = screen.getByLabelText('Avatar alt text', {
-        selector: 'textarea'
+        selector: 'input'
       })
       type(alt, 'A smiling woman  ')
       fireEvent.click(saveButton())
@@ -815,9 +829,8 @@ describe('ProfileEditor', () => {
       const pending = createDeferred<SavedProfile>()
       mockUpdateProfile.mockReturnValue(pending.promise)
       renderEditor()
-      fireEvent.click(screen.getByRole('button', { name: 'Avatar alt text' }))
       const alt = screen.getByLabelText('Avatar alt text', {
-        selector: 'textarea'
+        selector: 'input'
       })
       type(alt, 'A smiling woman  ')
       type(bio(), 'Sent bio')
@@ -872,7 +885,7 @@ describe('ProfileEditor', () => {
       })
 
       await waitFor(() => expect(saveButton()).toBeDisabled())
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+      expect(phoneSaveButton()).toBeDisabled()
       expect(screen.getByText(/Uploading a picture/)).toBeInTheDocument()
       fireEvent.submit(name().closest('form') as HTMLFormElement)
       expect(mockUpdateProfile).not.toHaveBeenCalled()
@@ -880,7 +893,7 @@ describe('ProfileEditor', () => {
       mockUpdateProfile.mockResolvedValue(buildProfile())
       await act(async () => pending.resolve({ url: MEDIA_URL }))
       await waitFor(() => expect(saveButton()).toBeEnabled())
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+      expect(phoneSaveButton()).toBeEnabled()
     })
   })
 
@@ -889,10 +902,7 @@ describe('ProfileEditor', () => {
       renderEditor()
       const form = name().closest('form') as HTMLFormElement
 
-      for (const button of [
-        saveButton(),
-        screen.getByRole('button', { name: 'Save' })
-      ]) {
+      for (const button of [saveButton(), phoneSaveButton()]) {
         expect(button).toHaveAttribute('type', 'submit')
         expect(button).toHaveAttribute('form', form.id)
         expect(form.contains(button)).toBe(false)
@@ -1030,13 +1040,13 @@ describe('ProfileEditor', () => {
       )
     })
 
-    it('opens and focuses the alt text for a rejected description', async () => {
+    it('focuses the alt text for a rejected description', async () => {
       renderEditor()
 
       await fail('Invalid headerDescription')
 
       const alt = screen.getByLabelText('Header alt text', {
-        selector: 'textarea'
+        selector: 'input'
       })
       await waitFor(() => expect(alt).toHaveFocus())
       expect(alt.parentElement).not.toHaveAttribute('hidden')

@@ -116,11 +116,22 @@ export const FilterEditor: FC<FilterEditorProps> = ({
         }))
       : [{ key: nextKey(), keyword: '', wholeWord: true }]
   )
+  // Whether the keywords were edited, so a new filter's empty first row is
+  // not flagged before anything was typed.
+  const [keywordsTouched, setKeywordsTouched] = useState(false)
   // Existing keywords removed from the editor — sent as `_destroy` on save.
   const [removedKeywordIds, setRemovedKeywordIds] = useState<string[]>([])
 
-  // A filter needs at least one non-empty keyword to match anything.
+  // A filter needs at least one non-empty keyword to match anything, and at
+  // least one place to apply; Save says which is missing, and the group itself
+  // says it again where the fix is.
   const hasKeyword = keywords.some((k) => k.keyword.trim().length > 0)
+  const hasContext = context.length > 0
+  const disabledReason = !hasKeyword
+    ? 'Add a keyword to save'
+    : !hasContext
+      ? 'Choose where the filter applies to save'
+      : undefined
 
   // Everything the user can edit, so Save knows whether there is anything to
   // save. A filter being created always has something to save.
@@ -143,12 +154,14 @@ export const FilterEditor: FC<FilterEditorProps> = ({
         : [...current, id]
     )
 
-  const patchKeyword = (key: string, patch: Partial<KeywordDraft>) =>
+  const patchKeyword = (key: string, patch: Partial<KeywordDraft>) => {
+    setKeywordsTouched(true)
     setKeywords((current) =>
       current.map((keyword) =>
         keyword.key === key ? { ...keyword, ...patch } : keyword
       )
     )
+  }
 
   const addKeyword = () =>
     setKeywords((current) => [
@@ -159,6 +172,7 @@ export const FilterEditor: FC<FilterEditorProps> = ({
   const removeKeyword = (key: string) => {
     // Keep both state updates in the event handler — a state updater must be
     // pure, so the `_destroy` bookkeeping can't live inside setKeywords.
+    setKeywordsTouched(true)
     const target = keywords.find((keyword) => keyword.key === key)
     if (target?.id) {
       setRemovedKeywordIds((ids) => [...ids, target.id as string])
@@ -193,7 +207,7 @@ export const FilterEditor: FC<FilterEditorProps> = ({
 
     onSave({
       title: title.trim() || 'Untitled filter',
-      context: context.length ? context : ['home'],
+      context,
       filterAction: action,
       expiresIn: expiresInFromValue(expiryValue),
       keywords: keywordInputs
@@ -232,7 +246,7 @@ export const FilterEditor: FC<FilterEditorProps> = ({
             // saving until at least one keyword has text, and say so rather
             // than claim there is nothing to save.
             dirty={dirty}
-            disabledReason={hasKeyword ? undefined : 'Add a keyword to save'}
+            disabledReason={disabledReason}
             saving={saving}
             saved={false}
             error={error}
@@ -282,73 +296,12 @@ export const FilterEditor: FC<FilterEditorProps> = ({
         </FormGroup>
 
         <FormGroup
-          title="Filter contexts"
-          description="Choose where this filter applies."
-        >
-          {FILTER_CONTEXTS.map((option) => (
-            <FormRow
-              key={option.id}
-              label={option.label}
-              htmlFor={`filterContext-${option.id}`}
-              hint={option.hint}
-              inline
-            >
-              {({ describedBy }) => (
-                <Switch
-                  id={`filterContext-${option.id}`}
-                  aria-describedby={describedBy}
-                  checked={context.includes(option.id)}
-                  onCheckedChange={() => toggleContext(option.id)}
-                />
-              )}
-            </FormRow>
-          ))}
-        </FormGroup>
-
-        <FormGroup
-          title="Filter action"
-          headingId="filter-action-heading"
-          description="What happens when a post matches."
-        >
-          <RadioGroup
-            aria-labelledby="filter-action-heading"
-            value={action}
-            onValueChange={(value) => setAction(value as FilterAction)}
-            className="gap-2 px-4 pt-2"
-          >
-            {ACTION_CARDS.map((card) => (
-              <RadioCard
-                key={card.id}
-                id={`filter-action-${card.id}`}
-                value={card.id}
-                title={card.label}
-                hint={card.hint(scope)}
-              />
-            ))}
-          </RadioGroup>
-          {action === 'warn' && (
-            // The bare bar a warned post collapses to, as the Filter management
-            // board draws it: no dashed frame, no caption.
-            <div className="px-4 pt-1.5 pb-1">
-              <div className="bg-muted flex items-center justify-between gap-3 rounded-md px-3 py-2">
-                <span className="text-muted-foreground text-sm">
-                  Filtered: {title.trim() || 'Untitled filter'}
-                </span>
-                <span className="text-primary-text text-sm font-medium">
-                  Show anyway
-                </span>
-              </div>
-            </div>
-          )}
-        </FormGroup>
-
-        <FormGroup
           title="Keywords"
           description="Matched against post text, content warnings, media descriptions, and poll options."
         >
           {keywords.length === 0 ? (
             <p className="text-muted-foreground px-4 py-4 text-sm">
-              No keywords yet — add at least one.
+              No keywords yet. Add at least one for the filter to match.
             </p>
           ) : (
             <div className="mx-4 mt-2 mb-1 overflow-hidden rounded-md border">
@@ -402,6 +355,15 @@ export const FilterEditor: FC<FilterEditorProps> = ({
                   </div>
                 ))}
               </div>
+              {hasKeyword || !keywordsTouched ? null : (
+                // A group-level rule: announced when it appears.
+                <p
+                  role="alert"
+                  className="text-destructive-text border-t px-4 py-2.5 text-xs"
+                >
+                  Type a keyword or phrase for the filter to match.
+                </p>
+              )}
               <p className="text-muted-foreground border-t px-4 py-3 text-xs">
                 Whole word only matches when the keyword is surrounded by spaces
                 or punctuation — off, it matches anywhere, even inside other
@@ -410,11 +372,84 @@ export const FilterEditor: FC<FilterEditorProps> = ({
             </div>
           )}
           <div className="px-4 py-2.5">
-            <Button variant="outline" size="sm" onClick={addKeyword}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addKeyword}
+            >
               <Plus className="size-3.5" />
               Add keyword
             </Button>
           </div>
+        </FormGroup>
+        <FormGroup
+          title="Filter contexts"
+          description="Choose where this filter applies."
+        >
+          {FILTER_CONTEXTS.map((option) => (
+            <FormRow
+              key={option.id}
+              label={option.label}
+              htmlFor={`filterContext-${option.id}`}
+              hint={option.hint}
+              inline
+            >
+              {({ describedBy }) => (
+                <Switch
+                  id={`filterContext-${option.id}`}
+                  aria-describedby={describedBy}
+                  checked={context.includes(option.id)}
+                  onCheckedChange={() => toggleContext(option.id)}
+                />
+              )}
+            </FormRow>
+          ))}
+          {hasContext ? null : (
+            <p
+              role="alert"
+              className="text-destructive-text px-4 pt-1 pb-2.5 text-xs"
+            >
+              Turn on at least one place for the filter to apply.
+            </p>
+          )}
+        </FormGroup>
+
+        <FormGroup
+          title="Filter action"
+          headingId="filter-action-heading"
+          description="What happens when a post matches."
+        >
+          <RadioGroup
+            aria-labelledby="filter-action-heading"
+            value={action}
+            onValueChange={(value) => setAction(value as FilterAction)}
+            className="gap-2 px-4 pt-2"
+          >
+            {ACTION_CARDS.map((card) => (
+              <RadioCard
+                key={card.id}
+                id={`filter-action-${card.id}`}
+                value={card.id}
+                title={card.label}
+                hint={card.hint(scope)}
+              />
+            ))}
+          </RadioGroup>
+          {action === 'warn' && (
+            // The bare bar a warned post collapses to, as the Filter management
+            // board draws it: no dashed frame, no caption.
+            <div className="px-4 pt-1.5 pb-1">
+              <div className="bg-muted flex items-center justify-between gap-3 rounded-md px-3 py-2">
+                <span className="text-muted-foreground text-sm">
+                  Filtered: {title.trim() || 'Untitled filter'}
+                </span>
+                <span className="text-primary-text text-sm font-medium">
+                  Show anyway
+                </span>
+              </div>
+            </div>
+          )}
         </FormGroup>
       </Frame>
     </div>

@@ -12,6 +12,7 @@ import {
   typeIcon
 } from './blocks'
 import {
+  BUTTON_TEXT,
   INSET_BACKGROUND,
   MONOGRAM_PALETTE,
   MONO_STACK,
@@ -392,6 +393,13 @@ describe('quote', () => {
       (anchor) => {
         const html = bodyOf(`<p>${anchor}</p>`)
         expect(html).toContain('style="color:#0272AC;text-decoration:none;"')
+      }
+    )
+
+    it.each([...MONOGRAM_PALETTE])(
+      'keeps the white monogram initials at 4.5:1 or more on %s',
+      (fill) => {
+        expect(contrastRatio(BUTTON_TEXT, fill)).toBeGreaterThanOrEqual(4.5)
       }
     )
 

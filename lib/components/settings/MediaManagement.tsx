@@ -1,11 +1,12 @@
 'use client'
 
-import { HardDrive, Image as ImageIcon, Music, Trash2 } from 'lucide-react'
+import { Image as ImageIcon, Music, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ReactNode, useEffect, useState } from 'react'
 
 import { deleteAccountMedia } from '@/lib/client'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { PageHeader } from '@/lib/components/page-header'
 import {
   FileListPagination,
@@ -31,6 +32,8 @@ interface MediaItem {
   description?: string
   url: string
   statusId?: string
+  /** When it was uploaded (epoch ms), the row's caption. */
+  uploadedAt?: number
 }
 
 interface Props {
@@ -65,10 +68,15 @@ export function MediaManagement({
   const [currentUsed, setCurrentUsed] = useState(used)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [mediaToDelete, setMediaToDelete] = useState<MediaItem | null>(null)
+  // Deleted here since the page loaded, so "of N" in the delete buttons'
+  // names stays true.
+  const [deletedCount, setDeletedCount] = useState(0)
+  const listTotal = Math.max(0, totalItems - deletedCount)
 
   useEffect(() => {
     setMedias(initialMedias)
     setCurrentUsed(used)
+    setDeletedCount(0)
   }, [initialMedias, used])
 
   const handleDeleteClick = (media: MediaItem) => {
@@ -84,6 +92,7 @@ export function MediaManagement({
       current.filter((media) => media.id !== mediaToDelete.id)
     )
     setCurrentUsed((current) => current - mediaToDelete.bytes)
+    setDeletedCount((count) => count + 1)
     setDeleteDialogOpen(false)
   }
 
@@ -107,7 +116,6 @@ export function MediaManagement({
       {settings}
 
       <Section
-        icon={HardDrive}
         title="Storage usage"
         description="Your current storage usage across all media."
       >
@@ -125,7 +133,6 @@ export function MediaManagement({
       </Section>
 
       <Section
-        icon={ImageIcon}
         title="Your media"
         description="All media files you have uploaded."
         actions={
@@ -148,12 +155,15 @@ export function MediaManagement({
                 className="mt-0 border-t-0 pt-0"
                 currentPage={currentPage}
                 itemsPerPage={itemsPerPage}
-                totalItems={totalItems}
+                totalItems={listTotal}
                 onPageChange={goToPage}
               />
             }
           >
-            {medias.map((media) => {
+            {medias.map((media, index) => {
+              // Its place in the whole list: the one part of the delete
+              // button's name no two rows share.
+              const position = (currentPage - 1) * itemsPerPage + index + 1
               const isVideo = media.mimeType.startsWith('video')
               const isAudio = media.mimeType.startsWith('audio')
               const postLink = media.statusId
@@ -165,8 +175,8 @@ export function MediaManagement({
                   key={media.id}
                   className="flex items-center gap-4"
                 >
-                  {/* Square Preview */}
-                  <div className="bg-muted size-20 flex-shrink-0 overflow-hidden rounded-md border">
+                  {/* Square-edged preview, like every media tile. */}
+                  <div className="bg-muted size-20 flex-shrink-0 overflow-hidden rounded-none border">
                     {isVideo ? (
                       <video
                         src={media.url}
@@ -183,39 +193,45 @@ export function MediaManagement({
                     ) : (
                       <img
                         src={media.url}
-                        alt={media.description || 'Media'}
+                        alt={media.description || ''}
                         className="h-full w-full object-cover"
                       />
                     )}
                   </div>
 
-                  {/* Media Info */}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-muted-foreground font-mono text-xs break-all">
-                        ID: {media.id}
-                      </span>
-                      <span className="bg-muted rounded-md px-2 py-0.5 text-xs">
-                        {media.mimeType}
-                      </span>
-                    </div>
-                    <div className="text-muted-foreground text-sm">
-                      {media.width} × {media.height} •{' '}
+                  {/* Media Info: what it is, then when it was uploaded and
+                      the post it belongs to. */}
+                  <div
+                    id={`media-info-${media.id}`}
+                    className="min-w-0 flex-1 space-y-1"
+                  >
+                    {media.description ? (
+                      <div className="line-clamp-2 text-sm">
+                        {media.description}
+                      </div>
+                    ) : null}
+                    <div className="text-muted-foreground font-mono text-xs tabular-nums">
+                      {media.width} × {media.height} ·{' '}
                       {formatFileSize(media.bytes)}
                     </div>
-                    {media.description && (
-                      <div className="text-sm">{media.description}</div>
-                    )}
-                    {postLink && (
-                      <div className="pt-1">
+                    <div className="text-muted-foreground text-xs">
+                      {media.uploadedAt ? (
+                        <>
+                          Uploaded <FormattedTime value={media.uploadedAt} />
+                          {' · '}
+                        </>
+                      ) : null}
+                      {postLink ? (
                         <Link
                           href={postLink}
-                          className="text-primary-text text-xs hover:underline"
+                          className="text-primary-text hover:underline"
                         >
-                          View in post →
+                          View post
                         </Link>
-                      </div>
-                    )}
+                      ) : (
+                        'Not used in a post'
+                      )}
+                    </div>
                   </div>
 
                   {/* A quiet row action: the destructive fill is the
@@ -223,7 +239,11 @@ export function MediaManagement({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Delete media ${media.id}`}
+                    // Unique per row by its place in the list; the row's own
+                    // text (description, size, upload date, post) comes as
+                    // its description, so the label does not repeat it.
+                    aria-label={`Delete ${mediaKind(media)} ${position} of ${listTotal}`}
+                    aria-describedby={`media-info-${media.id}`}
                     className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}
                   >
@@ -247,12 +267,13 @@ export function MediaManagement({
         onConfirm={handleDeleteConfirm}
       >
         {mediaToDelete && (
-          <div className="rounded-lg border p-4">
-            <div className="text-sm">
-              <div className="font-medium">Media ID: {mediaToDelete.id}</div>
-              <div className="text-muted-foreground">
-                {mediaToDelete.mimeType} • {formatFileSize(mediaToDelete.bytes)}
-              </div>
+          <div className="rounded-lg border p-4 text-sm">
+            {mediaToDelete.description ? (
+              <div className="font-medium">{mediaToDelete.description}</div>
+            ) : null}
+            <div className="text-muted-foreground font-mono text-xs tabular-nums">
+              {mediaToDelete.width} × {mediaToDelete.height} ·{' '}
+              {formatFileSize(mediaToDelete.bytes)}
             </div>
           </div>
         )}

@@ -169,8 +169,8 @@ export const HandleRenameForm: FC<Props> = ({
       // The cooldown the rename started replaces the form with the cooldown
       // Frame, which takes focus (see the effect above).
       if (next.cooldownUntil !== null) setCooldownArrived(true)
-      // The page's "These settings are for @handle" and the MoveForm's
-      // currentHandle follow the rename, like MoveForm and MovedNotice do.
+      // The MoveForm's currentHandle and the section's "For @handle"
+      // follow the rename, like MoveForm and MovedNotice do.
       router.refresh()
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 429) {

@@ -7,7 +7,7 @@ import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { uploadProfileImage } from '@/lib/components/settings/uploadProfileImage'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
-import { Textarea } from '@/lib/components/ui/textarea'
+import { Input } from '@/lib/components/ui/input'
 import { ACCEPTED_IMAGE_TYPES } from '@/lib/services/medias/constants'
 
 import { DESCRIPTION_MAX_LENGTH } from './profileDraft'
@@ -33,7 +33,6 @@ const COPY = {
     hint: 'Shown next to your name everywhere.',
     change: 'Change avatar',
     remove: 'Remove avatar',
-    altButton: 'Avatar alt text',
     altLabel: 'Avatar alt text',
     set: 'Avatar set',
     unset: 'No avatar'
@@ -43,7 +42,6 @@ const COPY = {
     hint: 'The picture across the top of your profile.',
     change: 'Change header',
     remove: 'Remove header',
-    altButton: 'Alt text',
     altLabel: 'Header alt text',
     set: 'Header image set',
     unset: 'No header image'
@@ -51,8 +49,9 @@ const COPY = {
 } as const
 
 /**
- * One profile picture in the Photos box: Change (a file picker, the same upload
- * the composer uses), Remove, and the alt text behind its own button. The live
+ * One profile picture in the Photos box: a row with Change (a file picker, the
+ * same upload the composer uses) and Remove, then its alt text as a row of its
+ * own with an input. The live
  * header above the form shows the picture itself. Uploading puts the new media
  * URL in the editor's draft; nothing is saved until the page's Save, and the
  * file stays unattached until then.
@@ -79,14 +78,6 @@ export const ProfileImageField: FC<Props> = ({
   const changeButtonRef = useRef<HTMLButtonElement>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  const [altOpen, setAltOpen] = useState(alt !== '' || Boolean(altError))
-  // An alt text error that arrives with the panel shut opens it, so the message
-  // and the field it is about can be seen (and focused).
-  const [seenAltError, setSeenAltError] = useState(altError)
-  if (altError !== seenAltError) {
-    setSeenAltError(altError)
-    if (altError) setAltOpen(true)
-  }
   const shownImageError = uploadError ?? imageError ?? null
 
   const handleFile = async (file: File | undefined) => {
@@ -106,101 +97,102 @@ export const ProfileImageField: FC<Props> = ({
   }
 
   return (
-    <FormRow label={copy.label} hint={copy.hint}>
-      {({ labelledBy }) => (
-        <div
-          role="group"
-          aria-labelledby={labelledBy}
-          aria-describedby={statusId}
-          className="space-y-3"
-        >
-          {/* The preview above the form is inert, so this is where a screen
+    <>
+      <FormRow label={copy.label} hint={copy.hint}>
+        {({ labelledBy }) => (
+          <div
+            role="group"
+            aria-labelledby={labelledBy}
+            aria-describedby={statusId}
+            className="space-y-3"
+          >
+            {/* The preview above the form is inert, so this is where a screen
               reader learns whether the picture is set. */}
-          <p id={statusId} className="sr-only">
-            {url ? copy.set : copy.unset}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              ref={changeButtonRef}
-              id={changeId}
-              data-focus-target={
-                kind === 'avatar' ? 'iconUrl' : 'headerImageUrl'
-              }
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={uploading}
-              aria-describedby={shownImageError ? imageErrorId : undefined}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2 aria-hidden="true" className="animate-spin" />
-              ) : (
-                <ImagePlus aria-hidden="true" />
-              )}
-              {uploading ? 'Uploading…' : copy.change}
-            </Button>
-            {url ? (
+            <p id={statusId} className="sr-only">
+              {url ? copy.set : copy.unset}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
+                ref={changeButtonRef}
+                id={changeId}
+                data-focus-target={
+                  kind === 'avatar' ? 'iconUrl' : 'headerImageUrl'
+                }
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 disabled={uploading}
-                aria-label={copy.remove}
-                onClick={() => {
-                  // Remove unmounts with the image, so hand focus on first.
-                  changeButtonRef.current?.focus()
-                  setUploadError(null)
-                  onUrlChange(null)
-                }}
+                aria-describedby={shownImageError ? imageErrorId : undefined}
+                onClick={() => fileInputRef.current?.click()}
               >
-                <Trash2 aria-hidden="true" />
-                Remove
+                {uploading ? (
+                  <Loader2 aria-hidden="true" className="animate-spin" />
+                ) : (
+                  <ImagePlus aria-hidden="true" />
+                )}
+                {uploading ? 'Uploading…' : copy.change}
               </Button>
+              {url ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={uploading}
+                  aria-label={copy.remove}
+                  onClick={() => {
+                    // Remove unmounts with the image, so hand focus on first.
+                    changeButtonRef.current?.focus()
+                    setUploadError(null)
+                    onUrlChange(null)
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Remove
+                </Button>
+              ) : null}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES.join(',')}
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => handleFile(event.currentTarget.files?.[0])}
+              />
+            </div>
+
+            {shownImageError ? (
+              <p
+                id={imageErrorId}
+                role="alert"
+                className="text-destructive-text text-xs"
+              >
+                {shownImageError}
+              </p>
             ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-expanded={altOpen}
-              aria-controls={altId}
-              onClick={() => setAltOpen((open) => !open)}
-            >
-              {copy.altButton}
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={ACCEPTED_IMAGE_TYPES.join(',')}
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(event) => handleFile(event.currentTarget.files?.[0])}
-            />
           </div>
-
-          {shownImageError ? (
-            <p
-              id={imageErrorId}
-              role="alert"
-              className="text-destructive-text text-xs"
-            >
-              {shownImageError}
-            </p>
-          ) : null}
-
-          <div id={altId} hidden={!altOpen}>
-            <Textarea
-              rows={2}
+        )}
+      </FormRow>
+      <FormRow
+        label={copy.altLabel}
+        htmlFor={altId}
+        hint="Describe the picture for people who can’t see it."
+      >
+        {({ describedBy }) => (
+          <>
+            <Input
+              id={altId}
               data-focus-target={
                 kind === 'avatar' ? 'avatarDescription' : 'headerDescription'
               }
               value={alt}
               maxLength={DESCRIPTION_MAX_LENGTH}
-              aria-label={copy.altLabel}
               aria-invalid={altError ? true : undefined}
-              aria-describedby={altError ? altErrorId : undefined}
-              placeholder="Describe the picture for people who can’t see it"
+              aria-describedby={
+                altError
+                  ? `${altErrorId} ${describedBy ?? ''}`.trim()
+                  : describedBy
+              }
               onChange={(event) => onAltChange(event.target.value)}
             />
             {altError ? (
@@ -212,9 +204,9 @@ export const ProfileImageField: FC<Props> = ({
                 {altError}
               </p>
             ) : null}
-          </div>
-        </div>
-      )}
-    </FormRow>
+          </>
+        )}
+      </FormRow>
+    </>
   )
 }

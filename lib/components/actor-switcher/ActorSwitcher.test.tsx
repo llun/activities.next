@@ -622,7 +622,7 @@ describe('ActorSwitcher', () => {
       })
     })
 
-    it('prevents duplicate cancel requests until refreshed state arrives and sets type="button"', async () => {
+    it('prevents duplicate cancel requests until refreshed state arrives', async () => {
       vi.mocked(cancelActorDeletion).mockResolvedValue({
         actorId: 'actor-3',
         status: 'cancelled'
@@ -638,22 +638,23 @@ describe('ActorSwitcher', () => {
       fireEvent.keyDown(trigger, { key: 'ArrowDown' })
       await screen.findByRole('menu')
 
-      const cancelButton = screen.getByTitle('Cancel deletion')
-      expect(cancelButton).toHaveAttribute('type', 'button')
+      const cancelItem = screen.getByRole('menuitem', {
+        name: 'Cancel deletion of Charlie'
+      })
+      // The row is the control: no button nested inside a menu item.
+      expect(cancelItem.querySelector('button')).toBeNull()
 
-      // First cancel click
-      fireEvent.click(cancelButton)
-
+      fireEvent.click(cancelItem)
       expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
       expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
 
-      // Duplicate cancel click before refreshed state arrives
-      fireEvent.click(cancelButton)
-      expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
-
-      // Also selecting the row while cancellation is in progress does not send duplicate cancel
-      const scheduledItem = screen.getByText('Charlie')
-      fireEvent.click(scheduledItem)
+      // Reopened before the refreshed state arrives, the row is still there
+      // but selecting it again sends nothing.
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+      await screen.findByRole('menu')
+      fireEvent.click(
+        screen.getByRole('menuitem', { name: 'Cancel deletion of Charlie' })
+      )
       expect(cancelActorDeletion).toHaveBeenCalledTimes(1)
 
       // Refreshed state arrives from server
@@ -667,7 +668,9 @@ describe('ActorSwitcher', () => {
       // Reopen menu: Charlie is no longer pending deletion
       fireEvent.keyDown(trigger, { key: 'ArrowDown' })
       await screen.findByRole('menu')
-      expect(screen.queryByTitle('Cancel deletion')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('menuitem', { name: /Cancel deletion/ })
+      ).not.toBeInTheDocument()
     })
 
     it('does not switch actor if actor is deleting', async () => {
@@ -702,7 +705,9 @@ describe('ActorSwitcher', () => {
       fireEvent.keyDown(trigger, { key: 'ArrowDown' })
       await screen.findByRole('menu')
 
-      const cancelButton = screen.getByTitle('Cancel deletion')
+      const cancelButton = screen.getByRole('menuitem', {
+        name: 'Cancel deletion of Charlie'
+      })
       fireEvent.click(cancelButton)
 
       expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
@@ -727,7 +732,9 @@ describe('ActorSwitcher', () => {
       fireEvent.keyDown(trigger, { key: 'ArrowDown' })
       const menu = await screen.findByRole('menu')
 
-      const cancelButton = screen.getByTitle('Cancel deletion')
+      const cancelButton = screen.getByRole('menuitem', {
+        name: 'Cancel deletion of Charlie'
+      })
       fireEvent.click(cancelButton)
 
       expect(cancelActorDeletion).toHaveBeenCalledWith({ actorId: 'actor-3' })
@@ -755,7 +762,9 @@ describe('ActorSwitcher', () => {
       fireEvent.keyDown(trigger, { key: 'ArrowDown' })
       await screen.findByRole('menu')
 
-      const retryCancelButton = screen.getByTitle('Cancel deletion')
+      const retryCancelButton = screen.getByRole('menuitem', {
+        name: 'Cancel deletion of Charlie'
+      })
       expect(retryCancelButton).not.toBeDisabled()
       fireEvent.click(retryCancelButton)
 

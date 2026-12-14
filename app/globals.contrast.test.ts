@@ -140,6 +140,28 @@ describe('muted-foreground contrast (WCAG 2.1 AA SC 1.4.3)', () => {
   })
 })
 
+describe('avatar-initials contrast (WCAG 2.1 AA SC 1.4.3)', () => {
+  // An avatar with no photo draws its initials on --skeleton in light and
+  // --input-surface in dark (and on --muted, the shared fallback's default).
+  it.each([
+    { theme: 'light', surface: '--skeleton' },
+    { theme: 'light', surface: '--muted' },
+    { theme: 'dark', surface: '--input-surface' },
+    { theme: 'dark', surface: '--skeleton' },
+    { theme: 'dark', surface: '--muted' }
+  ] as const)(
+    '$theme --avatar-initials on $surface meets 4.5:1',
+    ({ theme, surface }) => {
+      const tokens = themes[theme]
+      const ratio = contrastRatio(
+        rgbOf(tokens, '--avatar-initials'),
+        rgbOf(tokens, surface)
+      )
+      expect(ratio).toBeGreaterThanOrEqual(AA_NORMAL)
+    }
+  )
+})
+
 describe('primary-text contrast (WCAG 2.1 AA SC 1.4.3)', () => {
   // Orange link text — the retired-gear toggle, the gear product-page link —
   // renders on the card and, while its row is hovered, on --muted. --primary

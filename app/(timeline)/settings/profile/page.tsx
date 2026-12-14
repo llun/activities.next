@@ -7,6 +7,8 @@ import { ProfileEditor } from '@/lib/components/settings/profile/ProfileEditor'
 import { SwitchedNotice } from '@/lib/components/settings/profile/SwitchedNotice'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import type { SavedProfile } from '@/lib/types/domain/savedProfile'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -45,9 +47,11 @@ const Page = async ({ searchParams }: Props) => {
   }
 
   const profile = getActorProfile(actor)
-  const [settings, tabContent] = await Promise.all([
+  const [settings, tabContent, identity] = await Promise.all([
     database.getActorSettings({ actorId: actor.id }),
-    getOwnProfileTabContent(database, actor)
+    getOwnProfileTabContent(database, actor),
+    // The profile's own server, named in the rel="me" snippet.
+    resolveDomainIdentity(database, actor.domain)
   ])
   const handle = `@${actor.username}@${actor.domain}`
   const switched = (await searchParams)?.switched === '1'
@@ -85,6 +89,7 @@ const Page = async ({ searchParams }: Props) => {
         username={actor.username}
         handle={handle}
         profileUrl={getActorProfileUrl(actor)}
+        serverName={getDomainDisplayName(identity)}
         profilePath={`/@${actor.username}@${actor.domain}`}
         tags={getActorEmojiTags(getPersonFromActor(actor))}
         tabContent={tabContent}

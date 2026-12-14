@@ -7,6 +7,7 @@ import {
   AccountSessions,
   SessionActor
 } from '@/app/(timeline)/account/sessions/AccountSessions'
+import { describeUserAgent } from '@/app/(timeline)/account/sessions/sessionDevice'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -67,7 +68,11 @@ const Page = async () => {
     .map((session) => ({
       id: session.id,
       actor: session.actorId ? (actorMap.get(session.actorId) ?? null) : null,
+      // Named here so the user agent itself never reaches the client bundle's
+      // parser: the row only needs "Firefox on macOS".
+      device: describeUserAgent(session.userAgent),
       createdAt: session.createdAt,
+      lastActiveAt: session.updatedAt,
       expireAt: session.expireAt,
       current: currentToken !== null && session.token === currentToken
     }))

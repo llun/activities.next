@@ -189,6 +189,20 @@ describe('NavigationSettings', () => {
     expect(within(row).queryByRole('switch')).not.toBeInTheDocument()
   })
 
+  it('puts the switch and the captions that replace it in one fixed-width cell', () => {
+    renderSettings(<NavigationSettings />)
+
+    const pinned = within(rowFor('Settings'))
+      .getByText('Pinned')
+      .closest('[data-slot="sidebar-item-status"]')
+    const toggled = rowFor('Liked posts').querySelector(
+      '[data-slot="sidebar-item-status"]'
+    )
+    expect(pinned).toHaveClass('w-16', 'shrink-0')
+    expect(toggled).toHaveClass('w-16', 'shrink-0')
+    expect(within(toggled as HTMLElement).getByRole('switch')).toBeVisible()
+  })
+
   it('explains an item the admin turned off and takes the toggle away', () => {
     renderSettings(
       <NavigationSettings fitnessUrl="/fitness" features={{ fitness: false }} />

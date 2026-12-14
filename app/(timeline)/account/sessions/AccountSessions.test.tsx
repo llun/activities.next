@@ -11,11 +11,14 @@ import {
 } from '@testing-library/react'
 
 import {
+  APP_COLORS,
   AccountAppRow,
   AccountSessionRow,
   AccountSessions,
-  SessionActor
+  SessionActor,
+  describeLastActive
 } from '@/app/(timeline)/account/sessions/AccountSessions'
+import { contrastRatio } from '@/lib/testing/contrast'
 import { createDeferred } from '@/lib/testing/deferred'
 import { hydrateServerHtml } from '@/lib/testing/hydrateServerHtml'
 import { withTimeZone } from '@/lib/testing/withTimeZone'
@@ -57,21 +60,27 @@ const sessions: AccountSessionRow[] = [
   {
     id: 'ben-1',
     actor: ben,
+    device: 'Firefox on macOS',
     createdAt: NOW - DAY,
+    lastActiveAt: NOW - DAY,
     expireAt: NOW + 3 * DAY,
     current: false
   },
   {
     id: 'anna-current',
     actor: anna,
+    device: 'Web session',
     createdAt: NOW - HOUR,
+    lastActiveAt: NOW - HOUR,
     expireAt: NOW + 7 * DAY,
     current: true
   },
   {
     id: 'anna-soon',
     actor: anna,
+    device: 'Web session',
     createdAt: NOW - 2 * HOUR,
+    lastActiveAt: NOW - 2 * HOUR,
     expireAt: NOW + HOUR,
     current: false
   }
@@ -122,6 +131,13 @@ const revokeAllOthers = () => {
   )
 }
 
+describe('connected app monograms', () => {
+  // The fill is fixed, the same in light and dark, so one check covers both.
+  it.each(APP_COLORS)('keeps white initials at 4.5:1 or more on %s', (fill) => {
+    expect(contrastRatio('#ffffff', fill)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
 describe('AccountSessions', () => {
   beforeEach(() => {
     deleteSession.mockResolvedValue(true)
@@ -140,6 +156,44 @@ describe('AccountSessions', () => {
         '3 active sessions and 2 connected apps across 2 profiles.'
       )
     ).toBeInTheDocument()
+  })
+
+  it('leaves the unassigned group and absent apps out of the summary', () => {
+    renderSessions({
+      sessions: [
+        { ...sessions[1], actor: null },
+        { ...sessions[2], actor: anna }
+      ],
+      apps: []
+    })
+    expect(
+      screen.getByText('2 active sessions across 1 profile.')
+    ).toBeInTheDocument()
+  })
+
+  it('names a session from its device and says when it was last active', () => {
+    renderSessions()
+    const name = screen.getByText('Firefox on macOS')
+    const row = name.closest('li') as HTMLElement
+    expect(row).toHaveTextContent('last active 1 day ago')
+  })
+
+  it('dates the last use no closer than a day, as better-auth refreshes it', () => {
+    const now = Date.UTC(2026, 0, 10)
+    const hour = 60 * 60 * 1000
+    expect(describeLastActive({ current: true, lastActiveAt: 0 }, now)).toBe(
+      'now'
+    )
+    // Refreshed 23 hours ago: it may have been used five minutes ago.
+    expect(
+      describeLastActive({ current: false, lastActiveAt: now - 23 * hour }, now)
+    ).toBe('in the last day')
+    expect(
+      describeLastActive(
+        { current: false, lastActiveAt: now - 3 * 24 * hour },
+        now
+      )
+    ).toBe('3 days ago')
   })
 
   it('floats the actor holding the current session to the top', () => {
@@ -172,14 +226,18 @@ describe('AccountSessions', () => {
         {
           id: 'cur',
           actor: anna,
+          device: 'Web session',
           createdAt: NOW - HOUR,
+          lastActiveAt: NOW - HOUR,
           expireAt: NOW + 7 * DAY,
           current: true
         },
         {
           id: 'expired',
           actor: anna,
+          device: 'Web session',
           createdAt: NOW - 3 * DAY,
+          lastActiveAt: NOW - 3 * DAY,
           expireAt: NOW - DAY,
           current: false
         }
@@ -226,7 +284,9 @@ describe('AccountSessions', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(revokeOtherSessions).not.toHaveBeenCalled()
-    expect(screen.getAllByText('Web session')).toHaveLength(3)
+    expect(
+      screen.getAllByText(/^(Web session|Firefox on macOS)$/)
+    ).toHaveLength(3)
   })
 
   it('revokes a connected app scoped to its actor', async () => {
@@ -254,14 +314,18 @@ describe('AccountSessions', () => {
     {
       id: 'cur',
       actor: anna,
+      device: 'Web session',
       createdAt: NOW - HOUR,
+      lastActiveAt: NOW - HOUR,
       expireAt: NOW + 7 * DAY,
       current: true
     },
     {
       id: 'other',
       actor: anna,
+      device: 'Web session',
       createdAt: NOW - 2 * HOUR,
+      lastActiveAt: NOW - 2 * HOUR,
       expireAt: NOW + 3 * DAY,
       current: false
     }
@@ -381,7 +445,9 @@ describe('AccountSessions', () => {
         {
           id: 'orphan',
           actor: null,
+          device: 'Web session',
           createdAt: NOW - HOUR,
+          lastActiveAt: NOW - HOUR,
           expireAt: NOW + 3 * DAY,
           current: false
         }
@@ -430,7 +496,9 @@ describe('AccountSessions', () => {
           {
             id: 'anna-current',
             actor: anna,
+            device: 'Web session',
             createdAt: Date.parse('2026-06-28T02:30:00.000Z'),
+            lastActiveAt: Date.parse('2026-06-28T02:30:00.000Z'),
             expireAt: NOW + 7 * DAY,
             current: true
           }

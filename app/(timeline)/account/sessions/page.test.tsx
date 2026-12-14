@@ -53,7 +53,9 @@ describe('/account/sessions', () => {
           actorId: null,
           expireAt: now + 60_000,
           createdAt: now - 2_000,
-          updatedAt: now - 2_000
+          updatedAt: now - 2_000,
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'
         }
       ]),
       getActorsForAccount: vi.fn().mockResolvedValue([]),
@@ -65,6 +67,18 @@ describe('/account/sessions', () => {
   // the RSC payload. A session token is the credential behind the session
   // cookie: sending it would hand every session's credential to any script on
   // the page. The current-device marker is decided server-side instead.
+  it('names each session from its user agent on the server', async () => {
+    const element = (await Page()) as ReactElement
+    const props = element.props as {
+      sessions: Array<{ id: string; device: string }>
+    }
+    expect(props.sessions.map(({ device }) => device)).toEqual([
+      'Web session',
+      'Firefox on macOS'
+    ])
+    expect(JSON.stringify(props)).not.toContain('Gecko/20100101')
+  })
+
   it('sends session ids and a server-computed current flag, never tokens', async () => {
     const element = (await Page()) as ReactElement
     const props = element.props as {

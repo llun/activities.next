@@ -49,7 +49,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Muted accounts"
-        description="Manage accounts hidden from your timelines and notifications."
+        description="Hidden from your timelines and notifications. They aren’t told, and can still follow you and see your posts."
       />
 
       <MutesList

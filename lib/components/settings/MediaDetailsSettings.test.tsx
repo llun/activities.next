@@ -335,7 +335,7 @@ describe('MediaDetailsSettings', () => {
       expect(toggle).not.toBeChecked()
     })
 
-    it('is disabled, off and says why when the server has no model', async () => {
+    it('is not listed when the server has no model', async () => {
       mockGetGallerySettings.mockResolvedValue({
         ...baseSettings,
         photoEnhanceAvailable: false,
@@ -344,10 +344,9 @@ describe('MediaDetailsSettings', () => {
 
       render(<MediaDetailsSettings />)
 
-      const toggle = await screen.findByRole('switch', { name: AI_ENHANCE })
-      expect(toggle).toBeDisabled()
-      expect(toggle).not.toBeChecked()
-      expect(screen.getByText('Not set up on this server')).toBeInTheDocument()
+      await screen.findByRole('switch', { name: AUTO_DESCRIBE })
+      expect(screen.queryByRole('switch', { name: AI_ENHANCE })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Photo editor' })).toBeNull()
     })
 
     it('shows the switch off when the person turned it off', async () => {
