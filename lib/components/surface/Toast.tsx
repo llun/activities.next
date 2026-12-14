@@ -92,7 +92,7 @@ export const Toast: FC<ToastProps> = ({
 
   const cardRef = useRef<HTMLDivElement>(null)
   // A touch leaves :hover stuck on the toast after the tap, so only a mouse
-  // counts as being on it when a new message arrives.
+  // or a hovering pen counts as being on it when a new message arrives.
   const pointerTypeRef = useRef('mouse')
   useEffect(() => {
     // A new message can remove the control the pointer or focus was on, and
@@ -101,7 +101,7 @@ export const Toast: FC<ToastProps> = ({
     // paused.
     const card = cardRef.current
     setHovered(
-      pointerTypeRef.current === 'mouse' && Boolean(card?.matches(':hover'))
+      pointerTypeRef.current !== 'touch' && Boolean(card?.matches(':hover'))
     )
     setFocusWithin(Boolean(card?.contains(document.activeElement)))
   }, [resetKey])
