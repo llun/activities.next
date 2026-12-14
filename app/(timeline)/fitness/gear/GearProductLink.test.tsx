@@ -2,17 +2,14 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 
-import { GearProductLink } from './GearProductLink'
+import { GearProductLink, hasGearProductPage } from './GearProductLink'
 
 describe('GearProductLink', () => {
   it('shows the hostname rather than the whole URL', () => {
     render(
-      <GearProductLink
-        productUrl="https://www.moots.com/pages/vamoots-rsl?ref=1"
-        onEdit={vi.fn()}
-      />
+      <GearProductLink productUrl="https://www.moots.com/pages/vamoots-rsl?ref=1" />
     )
 
     const link = screen.getByRole('link', { name: 'Product page: moots.com' })
@@ -31,30 +28,27 @@ describe('GearProductLink', () => {
     // hostname would render as a link back to this origin.
     { description: 'a javascript: URL', productUrl: 'javascript:alert(1)' },
     { description: 'a bare hostname', productUrl: 'moots.com' }
-  ])('offers to add one for $description', ({ productUrl }) => {
-    const onEdit = vi.fn()
-    render(<GearProductLink productUrl={productUrl} onEdit={onEdit} />)
+  ])(
+    'is a quiet dash for $description, with no add prompt',
+    ({ productUrl }) => {
+      render(<GearProductLink productUrl={productUrl} />)
 
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole('button', { name: 'No product page — add one' })
-    )
-    expect(onEdit).toHaveBeenCalled()
-  })
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      expect(screen.getByText('—')).toBeInTheDocument()
+      expect(screen.getByText('No product page')).toHaveClass('sr-only')
+      expect(hasGearProductPage(productUrl)).toBe(false)
+    }
+  )
 
-  it('falls back to an em dash where there is no form to open', () => {
-    // A surface with no edit dialog to prompt toward (such as
-    // GearComponentsCard) renders it without `onEdit`.
-    render(<GearProductLink productUrl={null} />)
-
-    expect(screen.getByText('—')).toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  it('knows a real page', () => {
+    expect(hasGearProductPage('https://moots.com')).toBe(true)
   })
 
   it('uses the accessible orange for the link text', () => {
     // `text-primary` is 3.37:1 on the card and fails AA as a foreground;
     // `--primary-text` is the hue tuned per theme to clear it.
-    render(<GearProductLink productUrl="https://moots.com" onEdit={vi.fn()} />)
+    render(<GearProductLink productUrl="https://moots.com" />)
 
     expect(screen.getByRole('link')).toHaveClass('text-primary-text')
   })

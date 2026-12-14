@@ -54,8 +54,12 @@ describe('GalleryLifeListTable', () => {
     expect(rows).toHaveLength(3)
     expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('1')
     expect(within(rows[0]).getByText('Common Kingfisher')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('Alcedo atthis')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('14 Mar 2025')).toBeInTheDocument()
+    // In its column, and as a subline under the name on a phone.
+    expect(within(rows[0]).getAllByText('Alcedo atthis')).toHaveLength(2)
+    // Dates are mono, in the column and in the phone subline alike.
+    for (const date of within(rows[0]).getAllByText('14 Mar 2025')) {
+      expect(date).toHaveClass('font-mono', 'tabular-nums')
+    }
     expect(within(rows[1]).getByText('9')).toBeInTheDocument()
     expect(within(rows[2]).getAllByRole('cell')[0]).toHaveTextContent('–')
     expect(within(rows[2]).getByText('Unconfirmed')).toBeInTheDocument()
@@ -113,6 +117,25 @@ describe('GalleryLifeListTable', () => {
     )
   })
 
+  it('makes the whole row the link, with a hover tint and a chevron', () => {
+    render(<GalleryLifeListTable data={data} linkSubjects />)
+    const row = screen.getAllByTestId('life-list-row')[1]
+    expect(row).toHaveClass('relative', 'hover:bg-muted/60')
+    // The name's link stretches over the row.
+    expect(within(row).getByRole('link', { name: 'Red Fox' })).toHaveClass(
+      'after:absolute',
+      'after:inset-0'
+    )
+    expect(row.querySelector('svg.lucide-chevron-right')).not.toBeNull()
+  })
+
+  it('draws no chevron when rows lead nowhere', () => {
+    render(<GalleryLifeListTable data={data} />)
+    const row = screen.getAllByTestId('life-list-row')[0]
+    expect(row).not.toHaveClass('relative')
+    expect(row.querySelector('svg.lucide-chevron-right')).toBeNull()
+  })
+
   it('filters in place from the profile tab', () => {
     const onSelectSubject = vi.fn()
     render(
@@ -160,7 +183,7 @@ describe('GalleryLifeListTable', () => {
     expect(within(rows[1]).getByText('Genus')).toBeInTheDocument()
     expect(within(rows[3]).getByText('Family')).toBeInTheDocument()
     expect(
-      screen.getByText('Groups', { selector: 'dt' }).closest('dl')
+      screen.getByText('Not to species', { selector: 'dt' }).closest('dl')
     ).toHaveTextContent('2')
     expect(
       screen.getByText('Unconfirmed', { selector: 'dt' }).closest('dl')

@@ -236,7 +236,7 @@ export const WahooSettingsForm = () => {
                         className="animate-spin"
                       />
                     ) : null}
-                    Save settings
+                    Save
                   </Button>
                 </div>
               </div>
@@ -319,6 +319,7 @@ export const WahooSettingsForm = () => {
                   aria-describedby={describedBy}
                 >
                   <VisibilitySelector
+                    appearance="field"
                     visibility={defaultVisibility}
                     onVisibilityChange={setDefaultVisibility}
                   />

@@ -139,7 +139,7 @@ describe('GalleryGearDetailView', () => {
     expect(screen.getByRole('heading', { name: 'Sony α1' })).toBeVisible()
     expect(
       screen.getByText(
-        'Sony ILCE-1 · camera · added 12 Mar 2024 · first photo 14 Mar 2024 · last photo 7 Oct 2026'
+        'Sony ILCE-1 · Camera · added 12 Mar 2024 · first photo 14 Mar 2024 · last photo 7 Oct 2026'
       )
     ).toBeVisible()
     expect(
@@ -176,7 +176,7 @@ describe('GalleryGearDetailView', () => {
   it('omits the brand and model from the meta line when they are the name', () => {
     renderView({ gear: createGear({ name: 'Sony ILCE-1' }) })
 
-    expect(screen.getByText(/^camera · added/)).toBeVisible()
+    expect(screen.getByText(/^Camera · added/)).toBeVisible()
   })
 
   it('says so when the gear has never been used', () => {
@@ -197,7 +197,7 @@ describe('GalleryGearDetailView', () => {
       )
     ).toBeVisible()
     expect(
-      screen.getByText('Sony ILCE-1 · camera · added 12 Mar 2024')
+      screen.getByText('Sony ILCE-1 · Camera · added 12 Mar 2024')
     ).toBeVisible()
   })
 
@@ -313,7 +313,7 @@ describe('GalleryGearDetailView', () => {
       mockRetire.mockResolvedValue({} as never)
       renderView({ gear: createGear({ retiredAt: Date.UTC(2025, 0, 1) }) })
 
-      expect(screen.getByText('retired')).toBeVisible()
+      expect(screen.getByText('Retired')).toBeVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Unretire' }))
 
       expect(mockRetire).toHaveBeenCalledWith('cam-1', false)

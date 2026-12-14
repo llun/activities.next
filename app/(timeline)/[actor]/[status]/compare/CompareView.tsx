@@ -11,8 +11,12 @@ import {
   useState
 } from 'react'
 
+import { SeriesToggle } from '@/app/(timeline)/[actor]/[status]/FitnessAnalysisCharts'
 import { getFitnessCompareStreams } from '@/lib/client/fitnessRoutes'
-import { COMPARE_FILE_COLOURS } from '@/lib/components/fitness/palette'
+import {
+  type AnalysisSeriesKey,
+  COMPARE_FILE_COLOURS
+} from '@/lib/components/fitness/palette'
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -45,7 +49,6 @@ import {
   summariseStreams
 } from '@/lib/fitness/compareStreams'
 import type { ComparePageData } from '@/lib/services/fitness-files/compareFiles'
-import { cn } from '@/lib/utils'
 
 import { AddRecordingDialog } from './AddRecordingDialog'
 import { CompareFiles } from './CompareFiles'
@@ -61,6 +64,16 @@ import {
   FileTile
 } from './CompareSummary'
 import { formatMetricValue, formatOffset } from './compareFormat'
+
+// A stream's toggle wears the colour Analysis gives the same series, so a
+// reader who knows the power line is violet there finds Power here.
+const COMPARE_METRIC_SERIES: Record<CompareMetric, AnalysisSeriesKey> = {
+  power: 'power',
+  heartRate: 'heart-rate',
+  cadence: 'cadence',
+  speed: 'speed',
+  altitude: 'elevation'
+}
 
 const AXIS_LABELS: Record<CompareAxis, string> = {
   clock: 'Synced clock',
@@ -606,43 +619,35 @@ export const CompareView: FC<Props> = ({
                         const count = loaded.filter((item) =>
                           hasMetric(item, metric)
                         ).length
-                        const pressed = metrics.includes(metric)
+                        // Said only when it is a real limit: some recordings
+                        // have no such stream, so their lines are missing.
+                        const isPartial =
+                          loaded.length > 1 && count < loaded.length
                         return (
-                          <Button
+                          <SeriesToggle
                             key={metric}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-pressed={pressed}
-                            className={cn(
-                              'font-mono',
-                              !pressed && 'text-muted-foreground'
-                            )}
-                            onClick={() => toggleMetric(metric)}
+                            series={COMPARE_METRIC_SERIES[metric]}
+                            pressed={metrics.includes(metric)}
+                            onToggle={() => toggleMetric(metric)}
                           >
                             {COMPARE_METRIC_LABELS[metric]}
-                            {loaded.length > 1 ? (
+                            {isPartial ? (
                               <span className="text-muted-foreground">
-                                {count}/{loaded.length}
+                                {`${count} of ${loaded.length}`}
+                                <span className="sr-only"> recordings</span>
                               </span>
                             ) : null}
-                          </Button>
+                          </SeriesToggle>
                         )
                       })}
                       {canShowDifference ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-pressed={showDifference}
-                          className={cn(
-                            'font-mono',
-                            !showDifference && 'text-muted-foreground'
-                          )}
-                          onClick={() => setDifferenceChoice(!showDifference)}
+                        <SeriesToggle
+                          series="power"
+                          pressed={showDifference}
+                          onToggle={() => setDifferenceChoice(!showDifference)}
                         >
                           Power difference
-                        </Button>
+                        </SeriesToggle>
                       ) : null}
                     </div>
                   </div>

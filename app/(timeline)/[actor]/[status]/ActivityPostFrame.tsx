@@ -22,6 +22,7 @@ import {
   StatStrip,
   type StatStripColumns
 } from '@/lib/components/surface/StatStrip'
+import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { getGearKindForActivityType } from '@/lib/services/fitness-files/sportTypes'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -167,12 +168,19 @@ export interface ActivityPostFrameProps {
   /** The post's warnings (`useActivityContentWarnings`), shared with the map. */
   contentWarnings: ActivityContentWarnings
   onShowAttachment: (allMedias: Attachment[], selectedIndex: number) => void
+  /**
+   * The sections that read the recording (map, analysis, splits). They sit
+   * directly under the post's headline figures and action row, and the thread
+   * (follow-ups and replies) comes after them.
+   */
+  sections?: ReactNode
 }
 
 /**
  * The activity's post: who and when, the recording it is drawn from, the
  * caption, the photos (the status media strip), the headline figures, the
- * reactions and action row, and the replies under them.
+ * reactions and action row, then the recording's sections (`sections`), and the
+ * replies after them.
  *
  * It is laid out like the focused post on the post page, not as a box inside
  * the page card: flush under the page header, no border or radius of its own,
@@ -205,7 +213,8 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
   tiles,
   statePanel,
   contentWarnings,
-  onShowAttachment
+  onShowAttachment,
+  sections
 }) => {
   const router = useRouter()
   const { fitness, fitnessFiles, setSelectedFitnessFileId } = files
@@ -308,9 +317,8 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
           // only an `sr-only` heading), so the post is what meets the card's top
           // corners, and its background would paint over them if square. Signed
           // in, the header's own clipped wrapper takes them. The bottom corners
-          // are always round: if the sections column below is empty and hidden,
-          // the post is the card's last child. Otherwise the matching
-          // backgrounds hide it.
+          // are always round: this article, which holds the sections and the
+          // replies, is the card's last child.
           'rounded-b-lg',
           !currentActor && 'rounded-t-lg'
         )}
@@ -331,6 +339,7 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
           isMediaUploadEnabled={isMediaUploadEnabled}
           composer={composer}
           onShowAttachment={onShowAttachment}
+          afterPost={sections}
         >
           <div
             // What "Load earlier posts" keeps still while posts land above it.
@@ -370,9 +379,10 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
                   </div>
                 ) : null}
               </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-primary/10 px-2.5 py-1 font-mono text-xs font-medium tabular-nums text-primary-text">
-                <Activity className="size-3.5 text-primary" /> {activityLabel}
-              </span>
+              <Badge tone="primary" className="shrink-0 gap-1.5 py-1">
+                <Activity className="size-3.5" aria-hidden="true" />{' '}
+                {activityLabel}
+              </Badge>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -380,12 +390,16 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
                 <Calendar className="size-3.5" />{' '}
                 <ActivityStartTime timestamp={activityStartTime} />
               </span>
-              <span aria-hidden="true">·</span>
-              <span
-                className="inline-flex items-center gap-1.5"
-                title={visibilityMeta.label}
-              >
-                <VisibilityIcon className="size-3.5" /> {visibilityMeta.label}
+              {/* Each "·" wraps with the item after it, never alone at the
+              end of a line. */}
+              <span className="inline-flex items-center gap-x-2">
+                <span aria-hidden="true">·</span>
+                <span
+                  className="inline-flex items-center gap-1.5"
+                  title={visibilityMeta.label}
+                >
+                  <VisibilityIcon className="size-3.5" /> {visibilityMeta.label}
+                </span>
               </span>
               <ActivityGearMeta
                 isOwner={isOwner}
@@ -400,13 +414,12 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
             </div>
 
             {gear.gearErrorMessage ? (
-              <p
+              <Alert
+                compact
                 id="activity-gear-error"
-                className="mt-1 text-xs text-destructive-text"
-                role="alert"
-              >
-                {gear.gearErrorMessage}
-              </p>
+                className="mt-2"
+                title={gear.gearErrorMessage}
+              />
             ) : null}
 
             <RecordingLine

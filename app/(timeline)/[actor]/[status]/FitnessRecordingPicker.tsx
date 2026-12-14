@@ -74,8 +74,10 @@ const getRecordingSummary = (file: StatusFitnessFileItem): string =>
     .filter(Boolean)
     .join(' · ')
 
+// 30px beside the 30px picker trigger, 40px under a coarse pointer (the touch
+// band every small control gets, see `buttonVariants`).
 const OUTLINE_SQUARE_BUTTON =
-  'inline-flex size-[30px] shrink-0 items-center justify-center rounded-sm border border-input bg-card text-muted-foreground shadow-[inset_0_-2px_0_var(--control-edge)] transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:border-input dark:bg-input-surface/30 dark:hover:bg-input-surface/50'
+  'inline-flex size-[30px] pointer-coarse:size-10 shrink-0 items-center justify-center rounded-sm border border-input bg-card text-muted-foreground shadow-[inset_0_-2px_0_var(--control-edge)] transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:border-input dark:bg-input-surface/30 dark:hover:bg-input-surface/50'
 
 /**
  * The selected recording's download. `href` is set only for the owner:
@@ -97,7 +99,8 @@ const DownloadRecordingButton: FC<{
       aria-label={label ? undefined : name}
       className={cn(
         OUTLINE_SQUARE_BUTTON,
-        label && 'w-auto gap-1.5 px-2.5 text-sm font-medium'
+        label &&
+          'w-auto gap-1.5 px-2.5 text-sm font-medium pointer-coarse:w-auto'
       )}
     >
       <Download className="size-3.5" aria-hidden="true" />
@@ -142,7 +145,8 @@ export interface AddRecordingControl {
 /**
  * Opens the file picker for another recording of this activity. Beside the
  * download, where the owner's other recording controls are; the server decides
- * whether the file matches.
+ * whether the file matches. It says what it does in words: an icon alone did
+ * not tell a reader it adds a second device's file to this activity.
  */
 const AddRecordingButton: FC<{ control: AddRecordingControl }> = ({
   control
@@ -151,16 +155,16 @@ const AddRecordingButton: FC<{ control: AddRecordingControl }> = ({
     <button
       ref={control.buttonRef}
       type="button"
-      title="Add recording"
-      aria-label="Add recording"
       disabled={control.busy}
       onClick={control.onChoose}
       className={cn(
         OUTLINE_SQUARE_BUTTON,
+        'w-auto gap-1.5 px-2.5 text-sm font-medium pointer-coarse:w-auto',
         'disabled:pointer-events-none disabled:opacity-50'
       )}
     >
       <FilePlus className="size-3.5" aria-hidden="true" />
+      <span>Add recording</span>
     </button>
     <input
       ref={control.inputRef}
@@ -259,7 +263,7 @@ const RecordingPicker: FC<{
         // `shrink` over the button's own `shrink-0`: next to the download
         // button the trigger is what gives, truncating its label, so the two
         // stay on one line on a phone.
-        className="h-[30px] min-w-0 max-w-[min(100%,18rem)] shrink gap-1.5 px-2.5 text-sm font-medium"
+        className="h-[30px] min-w-0 max-w-[min(100%,18rem)] shrink gap-1.5 px-2.5 text-sm font-medium pointer-coarse:h-10"
       >
         <Watch className="size-3.5 text-primary" aria-hidden="true" />
         <span className="truncate">{getRecordingLabel(selected)}</span>
@@ -438,8 +442,10 @@ export const RecordingLine: FC<{
             <CompareRecordingsLink href={compareHref} />
           ) : null}
           {download}
-          {add}
         </div>
+        {/* Its own item, with words: it wraps under the picker on a phone
+            rather than squeezing the device name. */}
+        {add}
       </div>
     )
   }

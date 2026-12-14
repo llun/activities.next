@@ -5,10 +5,15 @@ import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 import { AnchorHTMLAttributes, ReactNode } from 'react'
 
+import { MOBILE_FEED_SURFACE_CLASS } from '@/lib/components/posts/feedLayout'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusType } from '@/lib/types/domain/status'
+import { cn } from '@/lib/utils'
 
-import { RecentFitnessActivities } from './RecentFitnessActivities'
+import {
+  RECENT_LIST_INSET_CLASS,
+  RecentFitnessActivities
+} from './RecentFitnessActivities'
 
 const mockReplace = vi.fn()
 const mockSearchParams = { current: new URLSearchParams() }
@@ -51,9 +56,11 @@ vi.mock('@/lib/components/posts/posts', () => ({
     statuses: Status[]
     currentActor?: ActorProfile
     showActions?: boolean
+    className?: string
   }) => (
     <div
       data-testid="posts"
+      data-class-name={props.className ?? ''}
       data-current-time={props.currentTime}
       data-current-actor={props.currentActor?.id ?? ''}
       data-show-actions={String(Boolean(props.showActions))}
@@ -254,7 +261,7 @@ describe('RecentFitnessActivities', () => {
       />
     )
 
-    const chip = screen.getByRole('link', { name: 'Clear Gravel Ride filter' })
+    const chip = screen.getByRole('link', { name: 'Gravel Ride Clear filter' })
     expect(chip).toHaveAttribute('href', '/fitness')
     expect(chip).toHaveTextContent('Gravel Ride')
     // Both are load-bearing and neither is visible to a functional assertion:
@@ -300,17 +307,16 @@ describe('RecentFitnessActivities', () => {
     )
 
     expect(
-      screen.getByRole('link', { name: 'Clear Swimming filter' })
+      screen.getByRole('link', { name: 'Swimming Clear filter' })
     ).toBeInTheDocument()
     // Twice on purpose: the sr-only region announces it, and the visible
-    // paragraph below states it for everyone else. Assert the visible one
-    // specifically, so this keeps testing what a sighted reader sees.
-    const copies = screen.getAllByText(
-      'No recent Swimming activities have been posted.'
+    // empty state below states it for everyone else (as a title, so without
+    // the sentence's period). Assert the visible one specifically, so this
+    // keeps testing what a sighted reader sees.
+    const visible = screen.getByText(
+      'No recent Swimming activities have been posted'
     )
-    expect(
-      copies.filter((element) => element.getAttribute('role') !== 'status')
-    ).toHaveLength(1)
+    expect(visible.closest('[data-slot="empty-state"]')).not.toBeNull()
     expect(screen.queryByTestId('posts')).not.toBeInTheDocument()
   })
 
@@ -413,10 +419,50 @@ describe('RecentFitnessActivities', () => {
       '/fitness?activity=gravel_ride'
     )
     expect(
-      screen.getByRole('link', { name: 'Clear Gravel Ride filter' })
+      screen.getByRole('link', { name: 'Gravel Ride Clear filter' })
     ).toHaveAttribute('href', '/fitness?q=canyon')
     expect(screen.getByRole('status')).toHaveTextContent(
       'No matching Gravel Ride activities.'
     )
+  })
+
+  it('keeps the list in the page gutter on a phone, not full-bleed', () => {
+    render(
+      <RecentFitnessActivities
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        currentActor={profile}
+        statuses={[createStatus('s1')]}
+      />
+    )
+
+    expect(screen.getByTestId('posts')).toHaveAttribute(
+      'data-class-name',
+      RECENT_LIST_INSET_CLASS
+    )
+    // It must win over the feed frame's own phone classes when merged.
+    const merged = cn(MOBILE_FEED_SURFACE_CLASS, RECENT_LIST_INSET_CLASS)
+    expect(merged).not.toMatch(
+      /max-md:mx-\[|max-md:rounded-none|max-md:border-0|max-md:w-auto/
+    )
+  })
+
+  it('says Clear on the active filter chip and offers a way out of an empty filter', () => {
+    render(
+      <RecentFitnessActivities
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        currentActor={profile}
+        statuses={[]}
+        activityType="swimming"
+      />
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'Swimming Clear filter' })
+    ).toHaveTextContent('Clear')
+    expect(
+      screen.getByRole('link', { name: 'Show every activity' })
+    ).toHaveAttribute('href', '/fitness')
   })
 })

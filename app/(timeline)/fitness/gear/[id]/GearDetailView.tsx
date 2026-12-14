@@ -3,7 +3,6 @@
 import {
   Activity,
   Archive,
-  ArrowLeft,
   History,
   MapPin,
   Pencil,
@@ -11,13 +10,16 @@ import {
   Trash2,
   Wrench
 } from 'lucide-react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FC, ReactNode, useEffect, useState } from 'react'
 
 import { GearFormDialog } from '@/app/(timeline)/fitness/gear/GearFormDialog'
-import { GearProductLink } from '@/app/(timeline)/fitness/gear/GearProductLink'
 import {
+  GearProductLink,
+  hasGearProductPage
+} from '@/app/(timeline)/fitness/gear/GearProductLink'
+import {
+  formatBikeTypeLabel,
   formatGearDate,
   formatGearDistanceKm,
   formatWeightKg,
@@ -29,6 +31,7 @@ import {
   getFitnessGearList,
   setFitnessGearRetired
 } from '@/lib/client'
+import { BackLink } from '@/lib/components/back-link'
 import { PageHeader } from '@/lib/components/page-header'
 import {
   SectionNavSelect,
@@ -75,13 +78,7 @@ const GEAR_VIEW_TABS: SectionNavSelectTab<GearView>[] = [
 ]
 
 const GearBackLink: FC = () => (
-  <Link
-    href="/fitness/gear"
-    className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-  >
-    <ArrowLeft className="size-4" />
-    Gear
-  </Link>
+  <BackLink href="/fitness/gear" accessibleName="Back to gear" />
 )
 
 /**
@@ -135,7 +132,7 @@ const getMetaLine = (gear: GearEntity): string =>
     getBrandModel(gear) === getGearDisplayName(gear)
       ? null
       : getBrandModel(gear),
-    gear.bikeType,
+    formatBikeTypeLabel(gear.bikeType),
     gear.weightKilograms === null ? null : formatWeightKg(gear.weightKilograms),
     `added ${formatGearDate(gear.createdAt)}`
   ]
@@ -347,7 +344,7 @@ export const GearDetailView: FC<Props> = ({ gearId, feed }) => {
         title={
           <span className="flex flex-wrap items-center gap-2">
             {getGearDisplayName(gear)}
-            {isRetired && <Badge tone="gray">retired</Badge>}
+            {isRetired && <Badge tone="gray">Retired</Badge>}
           </span>
         }
         description={
@@ -370,12 +367,14 @@ export const GearDetailView: FC<Props> = ({ gearId, feed }) => {
                 {gear.defaultSports.length > 0
                   ? `Default for ${gear.defaultSports.map(getSportLabel).join(', ')}`
                   : 'No default sports'}
-              </span>{' '}
-              <span aria-hidden="true"> · </span>
-              <GearProductLink
-                productUrl={gear.productUrl}
-                onEdit={() => setIsEditOpen(true)}
-              />
+              </span>
+              {hasGearProductPage(gear.productUrl) ? (
+                <>
+                  {' '}
+                  <span aria-hidden="true"> · </span>
+                  <GearProductLink productUrl={gear.productUrl} />
+                </>
+              ) : null}
             </div>
             {gear.retiredAt && (
               <div>
@@ -432,20 +431,27 @@ export const GearDetailView: FC<Props> = ({ gearId, feed }) => {
             {isRetired ? <History /> : <Archive />}
             {isRetired ? 'Unretire' : 'Retire'}
           </Button>
-          {isRetired && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-              onClick={() => {
-                setDeleteError(null)
-                setIsDeleteDialogOpen(true)
-              }}
-              disabled={isRetiring || isDeleting}
-            >
-              <Trash2 />
-              Delete
-            </Button>
+          {/* Deleting is for retired gear only: an active bike still carries
+              its totals and default sports. The button stays in the row,
+              disabled with the reason, so the way to it is visible. */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
+            onClick={() => {
+              setDeleteError(null)
+              setIsDeleteDialogOpen(true)
+            }}
+            disabled={!isRetired || isRetiring || isDeleting}
+            aria-describedby={isRetired ? undefined : 'gear-delete-hint'}
+          >
+            <Trash2 />
+            Delete
+          </Button>
+          {!isRetired && (
+            <p id="gear-delete-hint" className="text-xs text-muted-foreground">
+              Retire it first to delete it.
+            </p>
           )}
         </div>
       </div>

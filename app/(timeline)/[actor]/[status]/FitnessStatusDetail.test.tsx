@@ -232,7 +232,7 @@ describe('FitnessStatusDetail', () => {
       within(powerGroup)
         .getAllByTestId('overview-placeholder-row')
         .map((row) => row.getAttribute('data-metric'))
-    ).toEqual(['Weighted', 'Variability', 'L / R balance'])
+    ).toEqual(['Weighted', 'Variability', 'Coasting time', 'L / R balance'])
     const heartRateGroup = within(overview).getByTestId(
       'overview-group-heart-rate'
     )
@@ -246,7 +246,7 @@ describe('FitnessStatusDetail', () => {
       within(cadenceGroup)
         .getAllByTestId('overview-placeholder-row')
         .map((row) => row.getAttribute('data-metric'))
-    ).toEqual(['Avg cadence', 'Time at 0 W'])
+    ).toEqual(['Avg cadence'])
     expect(
       within(screen.getByRole('region', { name: 'Analysis' }))
         .getAllByTestId('analysis-series-chip-placeholder')
@@ -566,9 +566,9 @@ describe('FitnessStatusDetail', () => {
         maxPower: 580
       },
       ride: ['Max speed'],
-      power: ['Weighted', 'Variability'],
+      power: ['Weighted', 'Variability', 'Coasting time'],
       heartRate: null,
-      cadence: ['Time at 0 W'],
+      cadence: null,
       chips: ['elevation', 'speed', 'power', 'grade'],
       hasLapBand: false
     },
@@ -583,9 +583,9 @@ describe('FitnessStatusDetail', () => {
         maxHeartRate: 172
       },
       ride: ['Max speed'],
-      power: ['Weighted', 'Variability', 'L / R balance'],
+      power: ['Weighted', 'Variability', 'Coasting time', 'L / R balance'],
       heartRate: ['Time in Z3–Z4'],
-      cadence: ['Avg cadence', 'Time at 0 W'],
+      cadence: ['Avg cadence'],
       chips: ['power', 'heart-rate', 'cadence'],
       hasLapBand: false
     },
@@ -599,9 +599,9 @@ describe('FitnessStatusDetail', () => {
         maxHeartRate: 172
       },
       ride: ['Max speed', 'Calories', 'Laps'],
-      power: ['Weighted', 'Variability', 'L / R balance'],
+      power: ['Weighted', 'Variability', 'Coasting time', 'L / R balance'],
       heartRate: ['Time in Z3–Z4'],
-      cadence: ['Avg cadence', 'Time at 0 W'],
+      cadence: ['Avg cadence'],
       chips: ['elevation', 'speed', 'power', 'heart-rate', 'cadence', 'grade'],
       hasLapBand: true
     },
@@ -616,9 +616,10 @@ describe('FitnessStatusDetail', () => {
         maxHeartRate: 172
       },
       ride: ['Max speed', 'Calories', 'Laps'],
-      power: ['Weighted', 'Variability', 'L / R balance'],
+      // Not a ride, so time at 0 W keeps its literal name.
+      power: ['Weighted', 'Variability', 'Time at 0 W', 'L / R balance'],
       heartRate: ['Time in Z3–Z4', 'Decoupling'],
-      cadence: ['Time at 0 W'],
+      cadence: null,
       chips: ['elevation', 'speed', 'power', 'heart-rate', 'grade'],
       hasLapBand: true
     }
@@ -673,8 +674,14 @@ describe('FitnessStatusDetail', () => {
     expect(
       within(overview).queryByText('Avg temperature')
     ).not.toBeInTheDocument()
-    // Time at 0 W comes from the power series, which the fixture has.
-    expect(within(overview).getByText('Time at 0 W')).toBeInTheDocument()
+    // Coasting time comes from the power series, which the fixture has, and
+    // sits with the other power figures.
+    expect(
+      within(within(overview).getByTestId('overview-group-power')).getByText(
+        'Coasting time'
+      )
+    ).toBeInTheDocument()
+    expect(within(overview).queryByText('Time at 0 W')).not.toBeInTheDocument()
   })
 
   it('falls back to the static preview when the interactive map never finishes loading', async () => {
@@ -768,9 +775,10 @@ describe('FitnessStatusDetail', () => {
   it('renders the activity header with the type badge and the headline figures', async () => {
     renderDetail()
 
+    // The post body: the sections under it name the type too.
     const post = screen
       .getByText('Athlete Runner')
-      .closest('[data-slot="fitness-card"]') as HTMLElement
+      .closest('[data-activity-post]') as HTMLElement
     expect(
       within(post).getByText('@athlete@activities.local')
     ).toBeInTheDocument()
@@ -1039,7 +1047,7 @@ describe('FitnessStatusDetail', () => {
       ).not.toBeInTheDocument()
       const post = screen
         .getByText('Athlete Runner')
-        .closest('[data-slot="fitness-card"]') as HTMLElement
+        .closest('[data-activity-post]') as HTMLElement
       expect(within(post).getByText('Ride')).toBeInTheDocument()
     }
   )

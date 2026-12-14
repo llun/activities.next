@@ -355,7 +355,7 @@ describe('GearListView', () => {
     fireEvent.click(bikes.getByRole('button', { name: 'Show 1 retired bike' }))
 
     expect(bikes.getByRole('link', { name: 'Old racer' })).toBeInTheDocument()
-    expect(bikes.getByText('retired')).toBeInTheDocument()
+    expect(bikes.getByText('Retired')).toBeInTheDocument()
     expect(
       bikes.getByRole('button', { name: 'Hide retired bikes' })
     ).toBeInTheDocument()
@@ -493,16 +493,17 @@ describe('GearListView', () => {
       expect(productLink).toHaveAttribute('target', '_blank')
     })
 
-    it('offers to add a product page when a device has none', async () => {
+    it('shows a quiet dash, not an add prompt, when a device has no product page', async () => {
       mockGetFitnessGearList.mockResolvedValue([
         createDevice({ productUrl: null })
       ])
       render(<GearListView />)
 
       const section = await getSection('Devices')
+      expect(section.getByText('No product page')).toHaveClass('sr-only')
       expect(
-        section.getByRole('button', { name: 'No product page — add one' })
-      ).toBeInTheDocument()
+        section.queryByRole('button', { name: /No product page/ })
+      ).not.toBeInTheDocument()
     })
 
     it('hides the card entirely when the actor has no devices', async () => {
@@ -701,7 +702,7 @@ describe('GearListView', () => {
       )
     })
 
-    it('does not navigate the row when Edit or No product page is clicked', async () => {
+    it('does not navigate the row when Edit is clicked, and offers the product page there', async () => {
       mockGetFitnessGearList.mockResolvedValue([
         createGear({ productUrl: null })
       ])
@@ -709,18 +710,12 @@ describe('GearListView', () => {
 
       const section = await getSection('Bikes')
 
-      fireEvent.click(
-        section.getByRole('button', { name: 'No product page — add one' })
-      )
+      fireEvent.click(section.getByRole('button', { name: 'Edit Rocket' }))
       expect(mockPush).not.toHaveBeenCalled()
       expect(
         await screen.findByRole('heading', { name: 'Edit bike' })
       ).toBeInTheDocument()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-
-      fireEvent.click(section.getByRole('button', { name: 'Edit Rocket' }))
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Product page')).toHaveValue('')
     })
   })
 })

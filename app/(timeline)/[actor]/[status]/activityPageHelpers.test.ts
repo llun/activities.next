@@ -60,10 +60,10 @@ describe('getVisibleOverviewGroups', () => {
   it('keeps a zero reading, which is data', () => {
     const groups = getVisibleOverviewGroups([
       {
-        key: 'weather',
-        title: 'Cadence and weather',
-        colour: 'cadence',
-        rows: [{ label: 'Time at 0 W', value: '0:00' }]
+        key: 'power',
+        title: 'Power',
+        colour: 'power',
+        rows: [{ label: 'Coasting time', value: '0:00' }]
       }
     ])
 

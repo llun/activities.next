@@ -58,7 +58,9 @@ const OverviewGroupFrame: FC<{
   reserve?: OverviewReserve
 }> = ({ group, reserve }) => (
   <div data-testid={`overview-group-${group.key}`}>
-    <Frame className="h-full overflow-hidden">
+    {/* As tall as its rows: a group beside a longer one does not stretch into
+        an empty block under its last row. */}
+    <Frame className="overflow-hidden">
       <div className="flex items-center gap-1.5 border-b bg-muted/40 px-3 py-2 font-mono text-xs font-medium tracking-wide text-muted-foreground uppercase">
         <span
           aria-hidden="true"
@@ -72,14 +74,21 @@ const OverviewGroupFrame: FC<{
       <dl className="divide-y">
         {group.rows.map((row) =>
           row.value !== null ? (
+            // The label never wraps; a long value gives way instead, truncated
+            // with its full text in the title.
             <div
               key={row.label}
-              className="flex justify-between gap-2 px-3 py-[7px] tabular-nums"
+              className="flex items-baseline justify-between gap-2 px-3 py-[7px] tabular-nums"
             >
-              <dt className="min-w-0 font-mono text-xs tracking-wide text-muted-foreground uppercase">
+              <dt className="shrink-0 font-mono text-xs tracking-wide whitespace-nowrap text-muted-foreground uppercase">
                 {row.label}
               </dt>
-              <dd className="font-semibold whitespace-nowrap">{row.value}</dd>
+              <dd
+                className="min-w-0 truncate text-right font-semibold"
+                title={row.value}
+              >
+                {row.value}
+              </dd>
             </div>
           ) : reserve && row.reserveWhenLoading ? (
             <div
@@ -133,7 +142,7 @@ export const ActivityOverviewSection: FC<ActivityOverviewSectionProps> = ({
       >
         {map ? <div className="min-w-0">{map}</div> : null}
         {visibleGroups.length > 0 ? (
-          <div className="grid min-w-0 gap-3 @min-[520px]:grid-cols-2">
+          <div className="grid min-w-0 items-start gap-3 @min-[520px]:grid-cols-2">
             {visibleGroups.map((group) => (
               <OverviewGroupFrame
                 key={group.key}

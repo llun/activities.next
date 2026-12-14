@@ -71,8 +71,13 @@ export const ActivityGearMeta: FC<{
     </>
   )
 
+  // The separator and the gear are one unit: when the line wraps they move
+  // to the next line together, so no "·" is left stranded at a line's end.
   return (
-    <>
+    <span
+      data-testid="activity-gear-meta"
+      className="inline-flex min-w-0 max-w-full items-center gap-x-2"
+    >
       <span aria-hidden="true">·</span>
       {isOwner && gearId ? (
         <Link
@@ -82,7 +87,9 @@ export const ActivityGearMeta: FC<{
           prefetch={false}
           href={`/fitness/gear/${encodeURIComponent(gearId)}`}
           title={title}
-          className="inline-flex min-w-0 items-center gap-1.5 rounded-md underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          // Underlined at rest, so it reads as a link without a hover (a
+          // touch screen has none).
+          className="inline-flex min-w-0 items-center gap-1.5 rounded-md text-foreground underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           {content}
         </Link>
@@ -94,6 +101,6 @@ export const ActivityGearMeta: FC<{
           {content}
         </span>
       )}
-    </>
+    </span>
   )
 }

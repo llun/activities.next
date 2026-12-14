@@ -77,10 +77,9 @@ describe('trainingZones', () => {
       'VO2 max',
       'Anaerobic'
     ])
-    expect(zones?.map((zone) => zone.color)).toEqual([
-      ...ZONE_COLORS,
-      ZONE_COLORS[ZONE_COLORS.length - 1]
-    ])
+    expect(zones?.map((zone) => zone.color)).toEqual(ZONE_COLORS)
+    // Each zone its own colour: the top two never share one.
+    expect(new Set(zones?.map((zone) => zone.color)).size).toBe(6)
   })
 
   it('formats a zone range', () => {

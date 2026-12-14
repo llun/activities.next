@@ -248,9 +248,12 @@ describe('StravaArchiveImportSection', () => {
       expect(
         screen.getByText('A Strava archive import is currently running.')
       ).toBeInTheDocument()
-      expect(screen.getByText('Batch: batch-1')).toBeInTheDocument()
+      // Progress in words, never the raw batch id.
+      expect(screen.queryByText(/batch-1/)).not.toBeInTheDocument()
       expect(mockGetBatch).toHaveBeenCalledWith('batch-1')
-      expect(screen.getByText(/Completed 1\/10/)).toBeInTheDocument()
+      expect(screen.getByTestId('archive-import-progress')).toHaveTextContent(
+        'Importing: 3 of 10 activities imported so far. 1 activity failed. 6 activities still to go.'
+      )
       // The chosen file was consumed by the upload.
       expect(screen.queryByText('export.zip')).not.toBeInTheDocument()
     })
@@ -272,7 +275,7 @@ describe('StravaArchiveImportSection', () => {
           'Strava archive uploaded. Import started in the background.'
         )
       ).toBeInTheDocument()
-      expect(screen.getByText('Batch: batch-1')).toBeInTheDocument()
+      expect(screen.queryByText(/batch-1/)).not.toBeInTheDocument()
       expect(mockGetBatch).not.toHaveBeenCalled()
     })
 
@@ -331,9 +334,13 @@ describe('StravaArchiveImportSection', () => {
           .getByText('A Strava archive import is currently running.')
           .closest('[data-tone]')
       ).toHaveAttribute('data-tone', 'info')
-      expect(screen.getByText('batch-1')).toBeInTheDocument()
-      expect(screen.getByText(/Imported 3\/10/)).toHaveTextContent(
-        'Imported 3/10 • Failed 1'
+      expect(screen.queryByText(/batch-1/)).not.toBeInTheDocument()
+      const progress = screen.getByTestId('archive-import-progress')
+      expect(progress).toHaveTextContent(
+        'Importing: 3 of 10 activities imported so far. 1 activity failed. 6 activities still to go.'
+      )
+      expect(progress).toHaveTextContent(
+        'Failed activities whose file was saved are listed with the reason in Files.'
       )
       expect(fileInput()).toBeDisabled()
       expect(importButton()).toBeDisabled()
@@ -349,8 +356,8 @@ describe('StravaArchiveImportSection', () => {
 
       await renderSection()
 
-      expect(screen.getByText(/Imported 2/)).toHaveTextContent(
-        'Imported 2 • Failed 1'
+      expect(screen.getByTestId('archive-import-progress')).toHaveTextContent(
+        'Importing: 2 activities imported so far. 1 activity failed.'
       )
     })
 
@@ -358,7 +365,7 @@ describe('StravaArchiveImportSection', () => {
       await renderSection()
       expect(mockGetBatch).toHaveBeenCalledTimes(1)
       expect(mockGetBatch).toHaveBeenCalledWith('batch-1')
-      expect(screen.getByText(/Completed 3\/10/)).toBeInTheDocument()
+      expect(screen.getByTestId('archive-import-progress')).toBeInTheDocument()
 
       await advance(1_999)
       expect(mockGetBatch).toHaveBeenCalledTimes(1)
@@ -409,7 +416,9 @@ describe('StravaArchiveImportSection', () => {
           .getByText('Strava archive import finished with partial failures.')
           .closest('[data-tone]')
       ).toHaveAttribute('data-tone', 'warning')
-      expect(screen.getByText(/Failed 2/)).toBeInTheDocument()
+      expect(screen.getByTestId('archive-import-progress')).toHaveTextContent(
+        '8 of 10 activities imported. 2 activities failed.'
+      )
     })
 
     it('shows the failure instead of "completed" when the import is marked failed afterwards', async () => {
@@ -447,7 +456,7 @@ describe('StravaArchiveImportSection', () => {
 
       expect(mockGetBatch).toHaveBeenCalledTimes(3)
       expect(screen.queryByText('Not found')).not.toBeInTheDocument()
-      expect(screen.getByText(/Completed 10\/10/)).toBeInTheDocument()
+      expect(screen.getByTestId('archive-import-progress')).toBeInTheDocument()
     })
 
     it('gives up with the error after 90 consecutive 404s', async () => {
@@ -517,6 +526,45 @@ describe('StravaArchiveImportSection', () => {
       expect(mockGetBatch).not.toHaveBeenCalled()
     })
 
+    it('says it stopped, not that nothing was found, when it failed before counting', async () => {
+      mockGetActive.mockResolvedValue({
+        activeImport: failed({
+          lastError: 'Archive is not a zip',
+          totalActivitiesCount: null,
+          completedActivitiesCount: 0,
+          failedActivitiesCount: 0
+        })
+      })
+
+      await renderSection()
+
+      const progress = screen.getByTestId('archive-import-progress')
+      expect(progress).toHaveTextContent(
+        'The import stopped before any activities were imported.'
+      )
+      expect(progress).not.toHaveTextContent(/found to import|listed in/)
+      expect(screen.getByText('Archive is not a zip')).toBeInTheDocument()
+    })
+
+    it('says how far it got when it failed part way', async () => {
+      mockGetActive.mockResolvedValue({
+        activeImport: failed({
+          lastError: 'Disk full',
+          failedActivitiesCount: 0
+        })
+      })
+
+      await renderSection()
+
+      const progress = screen.getByTestId('archive-import-progress')
+      expect(progress).toHaveTextContent(
+        'The import stopped after 3 of 10 activities were imported.'
+      )
+      expect(progress).toHaveTextContent(
+        'Imported activities are listed in Files.'
+      )
+    })
+
     it('retries and resumes polling the batch', async () => {
       mockGetActive.mockResolvedValue({ activeImport: failed() })
       mockRetry.mockResolvedValue({
@@ -536,7 +584,7 @@ describe('StravaArchiveImportSection', () => {
         screen.getByText('Retrying Strava archive import…')
       ).toBeInTheDocument()
       expect(mockGetBatch).toHaveBeenCalledWith('batch-2')
-      expect(screen.getByText('Batch: batch-2')).toBeInTheDocument()
+      expect(screen.queryByText(/batch-2/)).not.toBeInTheDocument()
       // The stale failure message is gone and the failed-only actions are hidden.
       expect(
         screen.queryByText(
@@ -605,7 +653,9 @@ describe('StravaArchiveImportSection', () => {
           'Cancelled remaining archive import. Already imported activities were kept.'
         )
       ).toBeInTheDocument()
-      expect(screen.queryByText('Batch: batch-1')).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('archive-import-progress')
+      ).not.toBeInTheDocument()
       expect(screen.queryByText('Disk full')).not.toBeInTheDocument()
       // The controls unlock so a new archive can be imported.
       expect(fileInput()).toBeEnabled()

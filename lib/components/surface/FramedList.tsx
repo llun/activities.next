@@ -1,5 +1,6 @@
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
-import { FC, ReactNode } from 'react'
+import { FC, HTMLAttributes, ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -47,6 +48,16 @@ interface FramedListItemProps {
   href?: string
   /** Passed to the link; `false` for a row repeated per item (see architecture). */
   prefetch?: boolean
+  /**
+   * With `href`: a trailing chevron, so the row reads as a way in without a
+   * hover (a touch screen has none). The content goes in a flex row before it.
+   */
+  chevron?: boolean
+  /** With `href`: handlers for the link, such as a chunk preload on hover. */
+  linkProps?: Pick<
+    HTMLAttributes<HTMLAnchorElement>,
+    'onPointerEnter' | 'onPointerDown' | 'onFocus'
+  >
   className?: string
   children: ReactNode
 }
@@ -55,6 +66,8 @@ interface FramedListItemProps {
 export const FramedListItem: FC<FramedListItemProps> = ({
   href,
   prefetch,
+  chevron = false,
+  linkProps,
   className,
   children
 }) => (
@@ -63,13 +76,26 @@ export const FramedListItem: FC<FramedListItemProps> = ({
       <Link
         href={href}
         prefetch={prefetch}
+        {...linkProps}
         className={cn(
           'hover:bg-muted focus-visible:ring-ring/50 block outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-inset',
           FRAMED_LIST_ITEM_CLASS,
-          className
+          chevron && 'flex items-center gap-3',
+          !chevron && className
         )}
       >
-        {children}
+        {chevron ? (
+          <>
+            <div className={cn('min-w-0 flex-1', className)}>{children}</div>
+            <ChevronRight
+              data-slot="row-chevron"
+              className="text-muted-foreground size-4 shrink-0"
+              aria-hidden="true"
+            />
+          </>
+        ) : (
+          children
+        )}
       </Link>
     ) : (
       <div className={cn(FRAMED_LIST_ITEM_CLASS, className)}>{children}</div>

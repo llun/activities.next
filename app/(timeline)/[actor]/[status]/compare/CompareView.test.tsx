@@ -156,6 +156,30 @@ describe('CompareView', () => {
     expect(mockGetFitnessCompareStreams).toHaveBeenCalledTimes(2)
   })
 
+  it('counts a stream only when some recordings lack it', async () => {
+    mockGetFitnessCompareStreams.mockImplementation(async (id: string) =>
+      id === 'a'
+        ? streams(200, { cadence: Array.from({ length: 600 }, () => 90) })
+        : streams(220)
+    )
+    renderView([info('a'), info('b')])
+
+    const group = await screen.findByRole('group', { name: 'Streams to show' })
+    // Both have power: no "2 of 2" counter.
+    const power = within(group).getByRole('button', { name: 'Power' })
+    expect(power).toHaveTextContent(/^Power$/)
+    // Only one has cadence: the count explains a missing line.
+    const cadence = within(group).getByRole('button', { name: /^Cadence/ })
+    expect(cadence).toHaveTextContent('Cadence1 of 2 recordings')
+    // A pressed stream has a filled swatch, an unpressed one an empty one.
+    for (const button of within(group).getAllByRole('button')) {
+      expect(button.querySelector('[data-swatch]')).toHaveAttribute(
+        'data-swatch',
+        button.getAttribute('aria-pressed') === 'true' ? 'filled' : 'empty'
+      )
+    }
+  })
+
   it('offers a retry when a file’s streams fail to load', async () => {
     mockGetFitnessCompareStreams
       .mockRejectedValueOnce(new Error('nope'))

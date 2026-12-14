@@ -52,6 +52,17 @@ describe('FitnessTrainingZonesSettings', () => {
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled()
   })
 
+  it('draws the preview with the activity page zone rows, and no "Optional." hint', () => {
+    render(<FitnessTrainingZonesSettings initialZones={null} />)
+
+    const list = screen.getByRole('list', { name: 'Heart rate zones preview' })
+    expect(within(list).getAllByTestId('zone-row')).toHaveLength(5)
+    expect(
+      screen.getByText('With it, zones use your heart-rate reserve.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^Optional\./)).not.toBeInTheDocument()
+  })
+
   it('updates the previews as the numbers are typed', () => {
     render(<FitnessTrainingZonesSettings initialZones={null} />)
 

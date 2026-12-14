@@ -161,12 +161,18 @@ describe('FitnessStatusDetail "Add recording"', () => {
     mockAddFitnessRecording.mockReset()
   })
 
-  it('gives the owner an icon button beside the download', async () => {
+  it('gives the owner a labelled button beside the download, 40px under touch', async () => {
     mockGetFitnessFilesByStatus.mockResolvedValue([watch()])
     renderDetail()
 
     const button = await screen.findByRole('button', { name: 'Add recording' })
-    expect(button).toHaveAttribute('title', 'Add recording')
+    // The words are on the button, not only in a tooltip.
+    expect(button).toHaveTextContent('Add recording')
+    expect(button).not.toHaveAttribute('aria-label')
+    expect(button).toHaveClass(
+      'pointer-coarse:size-10',
+      'pointer-coarse:w-auto'
+    )
     expect(
       document.querySelector('input[type="file"][data-add-recording]')
     ).toHaveAttribute('accept', '.fit,.gpx,.tcx')

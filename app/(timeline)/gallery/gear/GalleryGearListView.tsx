@@ -192,7 +192,7 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                           >
                             {gear.name}
                           </Link>
-                          {gear.retiredAt && <Badge tone="gray">retired</Badge>}
+                          {gear.retiredAt && <Badge tone="gray">Retired</Badge>}
                         </div>
                         {subline && (
                           <div className="text-xs text-muted-foreground">
@@ -212,7 +212,6 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                     >
                       <GearProductLink
                         productUrl={gear.productUrl}
-                        onEdit={() => onEdit(gear)}
                         onClick={(event) => event.stopPropagation()}
                       />
                     </td>

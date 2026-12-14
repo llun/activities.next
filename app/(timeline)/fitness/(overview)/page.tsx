@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { FC } from 'react'
 
 import { ActorFitnessDashboard } from '@/app/(timeline)/fitness/ActorFitnessDashboard'
+import { FitnessOverviewActions } from '@/app/(timeline)/fitness/FitnessOverviewActions'
 import { OverviewHeaderSlot } from '@/app/(timeline)/fitness/FitnessOverviewHeader'
 import { RecentFitnessActivities } from '@/app/(timeline)/fitness/RecentFitnessActivities'
 import {
@@ -213,9 +214,23 @@ const Page: FC<Props> = async ({ searchParams }) => {
           "Overview" and one unused gap in the row. Accepted; hiding them
           would need the client's width on the server. */}
       <PageHeader
-        title="Overview"
+        // Below `md` the section bar already names the page, and the
+        // dashboard's own period heading follows, so "Overview" stays in the
+        // outline only: one visible heading on a phone.
+        title={<span className="max-md:sr-only">Overview</span>}
         description={<OverviewHeaderSlot slot="dates" />}
-        actions={<OverviewHeaderSlot slot="range" />}
+        actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <FitnessOverviewActions
+              canSearch={
+                statuses.length > 0 ||
+                Boolean(activityType) ||
+                Boolean(activityQuery?.trim())
+              }
+            />
+            <OverviewHeaderSlot slot="range" />
+          </div>
+        }
       />
 
       <UnfinishedActivitiesNotice

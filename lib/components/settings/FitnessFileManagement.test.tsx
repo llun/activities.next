@@ -26,6 +26,19 @@ import {
 // A row's Retry, named with its file; not the group's "Retry all failed".
 const ROW_RETRY = /^Retry (?!all failed$)/
 
+/** Opens a row's ⋯ menu and picks one of its actions. */
+const chooseRowAction = async (
+  fileName: string,
+  action: 'Download' | 'Copy ID' | 'Delete',
+  scope: HTMLElement = document.body
+) => {
+  fireEvent.keyDown(
+    within(scope).getByRole('button', { name: `Actions for ${fileName}` }),
+    { key: 'ArrowDown' }
+  )
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }))
+}
+
 /** A file as the Files page hands it to "Not processed". */
 const asUnfinished = (
   file: FitnessFileItem & {
@@ -98,8 +111,8 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      expect(screen.getByText('ID: fitness-1')).toBeInTheDocument()
-      expect(screen.queryByText('ID: fitness-2')).not.toBeInTheDocument()
+      expect(screen.getByText('run.fit')).toBeInTheDocument()
+      expect(screen.queryByText('ride.gpx')).not.toBeInTheDocument()
 
       rerender(
         <FitnessFileManagement
@@ -113,9 +126,133 @@ describe('FitnessFileManagement', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('ID: fitness-2')).toBeInTheDocument()
-        expect(screen.queryByText('ID: fitness-1')).not.toBeInTheDocument()
+        expect(screen.getByText('ride.gpx')).toBeInTheDocument()
+        expect(screen.queryByText('run.fit')).not.toBeInTheDocument()
       })
+    })
+  })
+
+  describe('processed file rows', () => {
+    const files = [
+      {
+        id: 'fitness-7',
+        actorId: 'https://example.com/users/alice',
+        fileName: 'tempo.fit',
+        fileType: 'fit' as const,
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 2048,
+        createdAt: Date.UTC(2026, 9, 4, 9, 22),
+        url: '/api/v1/fitness-files/fitness-7',
+        statusId: 'https://example.com/users/alice/statuses/7'
+      }
+    ]
+    const renderFiles = () =>
+      render(
+        <FitnessFileManagement
+          used={2048}
+          limit={10485760}
+          fitnessFiles={files}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={60}
+        />
+      )
+
+    it('lists them under "Processed files", one row of facts with the actions in a menu', async () => {
+      renderFiles()
+
+      expect(
+        screen.getByRole('heading', { name: 'Processed files' })
+      ).toBeInTheDocument()
+      const row = screen.getByTestId('fitness-file-row')
+      expect(row).toHaveTextContent('tempo.fit')
+      expect(row).toHaveTextContent('fit')
+      expect(row).toHaveTextContent('2 KB')
+      expect(within(row).getByRole('link', { name: 'View post' })).toBeVisible()
+      // The raw id is not printed on the row; Download and Delete are in the
+      // menu, not buttons of their own.
+      expect(row).not.toHaveTextContent('fitness-7')
+      expect(
+        within(row).queryByRole('button', { name: 'Delete' })
+      ).not.toBeInTheDocument()
+
+      fireEvent.keyDown(
+        within(row).getByRole('button', { name: 'Actions for tempo.fit' }),
+        { key: 'ArrowDown' }
+      )
+      const menu = await screen.findByRole('menu')
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent)
+      ).toEqual(['Download', 'Copy ID', 'Delete'])
+      expect(
+        within(menu).getByRole('menuitem', { name: 'Download' })
+      ).toHaveAttribute('href', '/api/v1/fitness-files/fitness-7')
+    })
+
+    it('says before deleting that the post loses what came from the file', async () => {
+      renderFiles()
+
+      await chooseRowAction('tempo.fit', 'Delete')
+
+      expect(await screen.findByRole('dialog')).toHaveTextContent(
+        'its post loses the map and figures that came from it'
+      )
+    })
+
+    it('copies the raw file id for the maintenance scripts', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText }
+      })
+      renderFiles()
+
+      await chooseRowAction('tempo.fit', 'Copy ID')
+
+      expect(writeText).toHaveBeenCalledWith('fitness-7')
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Copied the ID of tempo.fit.'
+        )
+      )
+      // It goes again with the row's mark, so the next copy is announced.
+      await waitFor(
+        () => expect(screen.getByRole('status')).toBeEmptyDOMElement(),
+        { timeout: 3000 }
+      )
+    })
+
+    it('shows the id when the clipboard refuses', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }
+      })
+      renderFiles()
+
+      await chooseRowAction('tempo.fit', 'Copy ID')
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Couldn’t copy. The ID of tempo.fit is fitness-7.'
+        )
+      )
+      // The row shows it too: the status line may be scrolled out of view.
+      const row = screen
+        .getAllByTestId('fitness-file-row')
+        .find((item) => within(item).queryByText('tempo.fit'))!
+      expect(row).toHaveTextContent('Couldn’t copy. ID: fitness-7')
+    })
+
+    it('marks the page size as a list and punctuates the footer', () => {
+      renderFiles()
+
+      const pageSize = screen.getByRole('button', { name: '25 per page' })
+      expect(pageSize.querySelector('svg.lucide-chevron-down')).not.toBeNull()
+      expect(
+        screen.getByText('Page 1 of 3 · Showing 1–25 of 60')
+      ).toBeInTheDocument()
     })
   })
 
@@ -146,7 +283,7 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      const link = screen.getByText('View in post →')
+      const link = screen.getByRole('link', { name: 'View post' })
       expect(link).toHaveAttribute(
         'href',
         '/@alice@example.com/https%3A%2F%2Fexample.com%2Fusers%2Falice%2Fstatuses%2F123'
@@ -643,11 +780,12 @@ describe('FitnessFileManagement', () => {
       )
 
       expect(screen.getByText('2 files')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-      const deleteButtons = await screen.findAllByRole('button', {
-        name: /^Delete$/
-      })
-      fireEvent.click(deleteButtons[deleteButtons.length - 1])
+      await chooseRowAction('swim.fit', 'Delete')
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Delete'
+        })
+      )
 
       await waitFor(() => {
         expect(screen.getByText('1 file')).toBeInTheDocument()
@@ -656,6 +794,61 @@ describe('FitnessFileManagement', () => {
         .getByText('Fitness files', { selector: 'dt' })
         .parentElement?.querySelector('dd')
       expect(filesValue).toHaveTextContent('1')
+    })
+  })
+
+  describe('focus after a delete', () => {
+    it('moves to the next row’s menu button, or the one before for the last row', async () => {
+      vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({})
+      } as Response)
+      const row = (id: string, fileName: string) => ({
+        id,
+        actorId: 'https://example.com/users/alice',
+        fileName,
+        fileType: 'fit' as const,
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1024,
+        createdAt: Date.now(),
+        url: `/api/v1/fitness-files/${id}`
+      })
+      render(
+        <FitnessFileManagement
+          used={3072}
+          limit={10485760}
+          fitnessFiles={[
+            row('fitness-1', 'one.fit'),
+            row('fitness-2', 'two.fit'),
+            row('fitness-3', 'three.fit')
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={3}
+        />
+      )
+      const confirmDelete = async () =>
+        fireEvent.click(
+          within(await screen.findByRole('dialog')).getByRole('button', {
+            name: 'Delete'
+          })
+        )
+
+      await chooseRowAction('one.fit', 'Delete')
+      await confirmDelete()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Actions for two.fit' })
+        ).toHaveFocus()
+      )
+
+      await chooseRowAction('three.fit', 'Delete')
+      await confirmDelete()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Actions for two.fit' })
+        ).toHaveFocus()
+      )
     })
   })
 
@@ -691,19 +884,22 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      await chooseRowAction('ride.fit', 'Delete')
 
-      await waitFor(() => {
-        expect(screen.getByText('Delete Fitness File')).toBeInTheDocument()
-      })
+      const dialog = await screen.findByRole('dialog')
+      // Sentence case, naming the file.
+      expect(
+        within(dialog).getByRole('heading', { name: 'Delete “ride.fit”?' })
+      ).toBeInTheDocument()
 
-      const deleteButtons = screen.getAllByRole('button', { name: /^Delete$/ })
-      fireEvent.click(deleteButtons[deleteButtons.length - 1])
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
       await waitFor(() => {
         expect(screen.getByText('Delete failed')).toBeInTheDocument()
       })
-      expect(screen.getByText('ID: fitness-4')).toBeInTheDocument()
+      // The dialog stays open with the error, and the row stays.
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(screen.getAllByText('ride.fit').length).toBeGreaterThan(0)
     })
 
     it('parses API JSON errors into readable delete messages', async () => {
@@ -737,12 +933,12 @@ describe('FitnessFileManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-      await waitFor(() => {
-        expect(screen.getByText('Delete Fitness File')).toBeInTheDocument()
-      })
-      const deleteButtons = screen.getAllByRole('button', { name: /^Delete$/ })
-      fireEvent.click(deleteButtons[deleteButtons.length - 1])
+      await chooseRowAction('race.gpx', 'Delete')
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Delete'
+        })
+      )
 
       await waitFor(() => {
         expect(screen.getByText('Not Found')).toBeInTheDocument()
@@ -971,7 +1167,7 @@ describe('FitnessFileManagement', () => {
       )
 
       const brokenRow = screen.getByText('broken.fit').closest('li')!
-      fireEvent.click(within(brokenRow).getByRole('button', { name: 'Delete' }))
+      await chooseRowAction('broken.fit', 'Delete', brokenRow)
       fireEvent.click(
         within(screen.getByRole('dialog')).getByRole('button', {
           name: 'Delete'

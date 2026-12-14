@@ -101,6 +101,11 @@ export interface ActivityRepliesProps {
   onShowAttachment: (allMedias: Attachment[], selectedIndex: number) => void
   /** The activity's own post, rendered between the ancestors and the replies. */
   children?: ReactNode
+  /**
+   * What reads the post's recording (map, analysis, splits): directly under
+   * the post's headline figures, before the follow-ups and replies.
+   */
+  afterPost?: ReactNode
 }
 
 const EMPTY_STATUSES: Status[] = []
@@ -108,7 +113,8 @@ const EMPTY_STATUSES: Status[] = []
 /**
  * The activity's conversation, inside the post frame: the posts above it (the
  * post page's ancestor rows, with "Load earlier posts"), the activity itself
- * (`children`), then its replies under the action row the way the post page
+ * (`children`), the sections that read its recording (`afterPost`), then its
+ * replies under the action row the way the post page
  * lists them: a "Replies (N)" header that hides and shows the list
  * (remembered per site), the first few replies with "Load more replies" for
  * the rest (and then for replies the page has not loaded), and "No replies
@@ -132,7 +138,8 @@ export const ActivityReplies: FC<ActivityRepliesProps> = ({
   isMediaUploadEnabled,
   composer,
   onShowAttachment,
-  children
+  children,
+  afterPost
 }) => {
   const router = useRouter()
   const openStatusPath = useOpenStatusPath()
@@ -568,6 +575,7 @@ export const ActivityReplies: FC<ActivityRepliesProps> = ({
         <>
           {ancestorsBlock}
           {children}
+          {afterPost}
           {hasContent ? (
             <div data-testid="activity-replies">
               {followUpRail}
@@ -585,6 +593,7 @@ export const ActivityReplies: FC<ActivityRepliesProps> = ({
       <>
         {ancestorsBlock}
         {children}
+        {afterPost}
         <div data-testid="activity-replies" className="border-t">
           {replyComposer ?? (
             <div className="p-4">
@@ -604,6 +613,7 @@ export const ActivityReplies: FC<ActivityRepliesProps> = ({
     <>
       {ancestorsBlock}
       {children}
+      {afterPost}
       <div
         data-testid="activity-replies"
         className={cn(!hasFollowUps && 'border-t')}

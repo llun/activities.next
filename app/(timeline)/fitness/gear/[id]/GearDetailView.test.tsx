@@ -168,7 +168,7 @@ describe('GearDetailView', () => {
     expect(
       await screen.findByRole('heading', { name: 'Rocket' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Gear' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to gear' })).toHaveAttribute(
       'href',
       '/fitness/gear'
     )
@@ -279,17 +279,14 @@ describe('GearDetailView', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
-  it('opens the edit dialog from the prompt when there is no product page', async () => {
+  it('leaves the product page out of the header when there is none: it is added in Edit', async () => {
     render(<GearDetailView gearId="gear-1" feed={feed} />)
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'No product page — add one' })
-    )
-
+    await screen.findByRole('button', { name: /Edit/ })
+    expect(screen.queryByText(/No product page/)).not.toBeInTheDocument()
     expect(
-      await screen.findByRole('heading', { name: 'Edit bike' })
-    ).toBeInTheDocument()
-    expect(screen.getByLabelText('Product page')).toHaveValue('')
+      screen.queryByRole('link', { name: /Product page/ })
+    ).not.toBeInTheDocument()
   })
 
   it('renders three stat tiles for a bike including the installed component count', async () => {
@@ -456,7 +453,7 @@ describe('GearDetailView', () => {
     ])
     render(<GearDetailView gearId="gear-1" feed={feed} />)
 
-    expect(await screen.findByText('retired')).toBeInTheDocument()
+    expect(await screen.findByText('Retired')).toBeInTheDocument()
     expect(
       screen.getByText(
         'Retired 9 Mar 2025 — total frozen, excluded from auto-assign and pickers.'
@@ -625,7 +622,7 @@ describe('GearDetailView', () => {
   })
 
   describe('Gear deletion', () => {
-    it('does not display Delete button for active gear', async () => {
+    it('disables Delete for active gear and says to retire it first', async () => {
       mockGetFitnessGearList.mockResolvedValue([
         createGear({ retiredAt: null })
       ])
@@ -634,9 +631,11 @@ describe('GearDetailView', () => {
       expect(
         await screen.findByRole('button', { name: 'Retire' })
       ).toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'Delete' })
-      ).not.toBeInTheDocument()
+      const deleteButton = screen.getByRole('button', { name: 'Delete' })
+      expect(deleteButton).toBeDisabled()
+      expect(deleteButton).toHaveAccessibleDescription(
+        'Retire it first to delete it.'
+      )
     })
 
     it('displays Delete button for retired gear and opens confirmation dialog', async () => {

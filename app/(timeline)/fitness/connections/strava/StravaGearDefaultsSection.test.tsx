@@ -137,6 +137,23 @@ describe('StravaGearDefaultsSection', () => {
     ).toHaveTextContent('Moots')
   })
 
+  it('lets a long gear name give way while the distance stays whole', async () => {
+    mockGetFitnessGearList.mockResolvedValue([
+      createGear({ defaultSports: ['ride'] })
+    ])
+
+    render(<StravaGearDefaultsSection />)
+
+    const trigger = await screen.findByRole('button', {
+      name: gearTriggerFor('Ride')
+    })
+    const name = within(trigger).getByText('Moots')
+    expect(name).toHaveClass('truncate')
+    const distance = within(trigger).getByText(/km$/)
+    expect(distance).toHaveClass('shrink-0')
+    expect(distance).not.toHaveClass('truncate')
+  })
+
   it('points at the gear page when the shed is empty', async () => {
     mockGetFitnessGearList.mockResolvedValue([])
 

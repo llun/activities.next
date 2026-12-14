@@ -1,7 +1,6 @@
 'use client'
 
 import { Trophy } from 'lucide-react'
-import Link from 'next/link'
 import { FC, useEffect, useState } from 'react'
 
 import { formatEffortDuration } from '@/app/(timeline)/[actor]/[status]/ActivityBestEfforts'
@@ -19,7 +18,7 @@ import type {
   FitnessRecordsRange
 } from '@/lib/fitness/bestEfforts'
 import { cn } from '@/lib/utils'
-import { formatFitnessDuration } from '@/lib/utils/fitness'
+import { formatFitnessDuration, formatFitnessPace } from '@/lib/utils/fitness'
 import { formatDate, toDateTimeAttribute } from '@/lib/utils/formatDate'
 
 const RANGE_ITEMS: Array<{ value: FitnessRecordsRange; label: string }> = [
@@ -40,45 +39,58 @@ const RecordRow: FC<{
   label: string
   entry: FitnessRecordEntry
   formatValue: (value: number) => string
+  /** A second, muted figure after the value (a run's pace). */
+  formatDetail?: (value: number) => string | null
   missingText: string
-}> = ({ label, entry, formatValue, missingText }) => (
-  // One line from `sm` (label, value, title, date). On a phone the label and
-  // value share the first line and the title and date take the whole second
-  // one, so a long title is not squeezed down to its first letter.
-  <FramedListItem className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-0.5 text-sm sm:grid-cols-[7rem_5rem_minmax(0,1fr)]">
-    <span className="text-muted-foreground">{label}</span>
-    {entry.value !== null && entry.activity ? (
-      <>
-        <span className="font-semibold font-mono tabular-nums">
-          {formatValue(entry.value)}
+}> = ({ label, entry, formatValue, formatDetail, missingText }) => {
+  if (entry.value === null || !entry.activity) {
+    return (
+      <FramedListItem className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4 text-sm">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="text-muted-foreground">
+          <span aria-hidden="true">—</span>
+          <span className="ml-3">{missingText}</span>
         </span>
-        <span className="col-span-2 flex min-w-0 items-baseline gap-3 sm:col-span-1">
-          <Link
-            href={entry.activity.statusPath}
-            prefetch={false}
-            {...fitnessActivityLinkPreloadProps}
-            className="min-w-0 flex-1 truncate hover:underline"
-          >
-            {entry.activity.title}
-          </Link>
-          {/* Rendered only after the client fetch, so the viewer's own zone
-              is safe here. */}
-          <time
-            dateTime={toDateTimeAttribute(entry.activity.activityDate)}
-            className="shrink-0 text-xs text-muted-foreground font-mono tabular-nums"
-          >
-            {formatDate(entry.activity.activityDate)}
-          </time>
-        </span>
-      </>
-    ) : (
-      <span className="text-muted-foreground sm:col-span-2">
-        <span aria-hidden="true">—</span>
-        <span className="ml-3">{missingText}</span>
+      </FramedListItem>
+    )
+  }
+  const detail = formatDetail?.(entry.value) ?? null
+  return (
+    // The whole row opens the activity, ending in a chevron. One line from
+    // `sm` (label, value, date, activity); on a phone the label and value
+    // share the first line and the date and activity take the second, so a
+    // long title is not squeezed down to its first letter. The date leads:
+    // it is what tells one record from the next; the activity name is muted.
+    <FramedListItem
+      href={entry.activity.statusPath}
+      prefetch={false}
+      chevron
+      linkProps={fitnessActivityLinkPreloadProps}
+      className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-0.5 text-sm sm:grid-cols-[7rem_9rem_minmax(0,1fr)]"
+    >
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono tabular-nums">
+        <span className="font-semibold">{formatValue(entry.value)}</span>
+        {detail ? (
+          <span className="text-muted-foreground ml-2 text-xs">{detail}</span>
+        ) : null}
       </span>
-    )}
-  </FramedListItem>
-)
+      <span className="col-span-2 flex min-w-0 items-baseline gap-3 sm:col-span-1">
+        {/* Rendered only after the client fetch, so the viewer's own zone
+            is safe here. */}
+        <time
+          dateTime={toDateTimeAttribute(entry.activity.activityDate)}
+          className="shrink-0 font-mono text-xs tabular-nums"
+        >
+          {formatDate(entry.activity.activityDate)}
+        </time>
+        <span className="text-muted-foreground min-w-0 flex-1 truncate">
+          {entry.activity.title}
+        </span>
+      </span>
+    </FramedListItem>
+  )
+}
 
 export const RecordsSkeleton: FC = () => (
   <div className="space-y-6">
@@ -199,7 +211,7 @@ export const PersonalRecordsView: FC = () => {
                   ))}
                 </FramedList>
               </Section>
-              <Section title="Run · fastest">
+              <Section title="Fastest runs">
                 <FramedList aria-label="Fastest runs">
                   {records.distance.map((entry) => (
                     <RecordRow
@@ -208,6 +220,9 @@ export const PersonalRecordsView: FC = () => {
                       entry={entry}
                       formatValue={(seconds) =>
                         formatFitnessDuration(seconds) ?? '—'
+                      }
+                      formatDetail={(seconds) =>
+                        formatFitnessPace(seconds / (entry.key / 1000))
                       }
                       missingText="No run long enough yet"
                     />

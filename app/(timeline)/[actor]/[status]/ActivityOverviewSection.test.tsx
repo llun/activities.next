@@ -61,13 +61,26 @@ describe('ActivityOverviewSection', () => {
     ])
   })
 
-  it('stretches each group frame to fill its grid cell so paired cards stay equal height', () => {
+  it('keeps each group frame as tall as its rows, with no empty block under a shorter group', () => {
     render(<ActivityOverviewSection map={null} groups={sampleGroups} />)
 
     const frame = screen
       .getByTestId('overview-group-ride')
       .querySelector('[data-slot="frame"]')
-    expect(frame).toHaveClass('h-full')
+    expect(frame).not.toHaveClass('h-full')
+    expect(screen.getByTestId('overview-group-ride').parentElement).toHaveClass(
+      'items-start'
+    )
+  })
+
+  it('never wraps a row label: the value gives way, truncated with a title', () => {
+    render(<ActivityOverviewSection map={null} groups={sampleGroups} />)
+
+    const label = screen.getByText('Elapsed time')
+    expect(label).toHaveClass('whitespace-nowrap', 'shrink-0')
+    const value = label.nextElementSibling as HTMLElement
+    expect(value).toHaveClass('min-w-0', 'truncate')
+    expect(value).toHaveAttribute('title', value.textContent)
   })
 
   it('renders only populated rows without forced min-height once loading completes', () => {

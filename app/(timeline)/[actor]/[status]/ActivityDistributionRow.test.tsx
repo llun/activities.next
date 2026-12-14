@@ -4,7 +4,10 @@
 import '@testing-library/jest-dom'
 import { render } from '@testing-library/react'
 
-import { ActivityDistributionRow } from '@/app/(timeline)/[actor]/[status]/ActivityDistributionRow'
+import {
+  ActivityDistributionRow,
+  getPowerCurveTicks
+} from '@/app/(timeline)/[actor]/[status]/ActivityDistributionRow'
 import { computeZoneTimes } from '@/app/(timeline)/[actor]/[status]/fitnessChartData'
 import {
   DEFAULT_HEART_RATE_ZONES,
@@ -62,5 +65,36 @@ describe('ActivityDistributionRow layout', () => {
     expect(grid?.children).toHaveLength(4)
     expect(grid?.className).not.toContain('@min-[820px]:grid-cols-3')
     expect(grid?.className).toContain('@min-[600px]:grid-cols-2')
+  })
+})
+
+describe('getPowerCurveTicks', () => {
+  const labels = (lastSeconds: number) =>
+    getPowerCurveTicks(lastSeconds).map(([, label]) => label)
+
+  it('keeps 5 min off a 45 min end label', () => {
+    // 5 min sits at 72% of a 45 min log axis, where its label ran into the
+    // right-aligned "45 min" on a narrow chart.
+    expect(labels(45 * 60)).toEqual(['1 min'])
+  })
+
+  it('keeps 5 min off a 14 min end label', () => {
+    expect(labels(14 * 60)).toEqual(['1 min'])
+  })
+
+  it('shows the ticks that fit on a long ride', () => {
+    expect(labels(4 * 3600)).toEqual(['1 min', '5 min'])
+  })
+
+  it('keeps every tick in the first 70% and 15% apart', () => {
+    for (const last of [120, 600, 1800, 2700, 3600, 7200, 14400]) {
+      const ticks = getPowerCurveTicks(last)
+      for (const [, , share] of ticks) expect(share).toBeLessThanOrEqual(0.7)
+      for (let index = 1; index < ticks.length; index += 1) {
+        expect(ticks[index][2] - ticks[index - 1][2]).toBeGreaterThanOrEqual(
+          0.15
+        )
+      }
+    }
   })
 })

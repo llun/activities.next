@@ -18,6 +18,25 @@ describe('VisibilitySelector', () => {
     ).toBeInTheDocument()
   })
 
+  it('draws an outlined, select-like trigger in a form row', () => {
+    const { rerender } = render(
+      <VisibilitySelector visibility="private" onVisibilityChange={vi.fn()} />
+    )
+    const trigger = screen.getByRole('button', { name: /set visibility/i })
+    expect(trigger).toHaveAttribute('data-appearance', 'chip')
+    expect(trigger).toHaveAttribute('data-variant', 'ghost')
+
+    rerender(
+      <VisibilitySelector
+        appearance="field"
+        visibility="private"
+        onVisibilityChange={vi.fn()}
+      />
+    )
+    expect(trigger).toHaveAttribute('data-appearance', 'field')
+    expect(trigger).toHaveAttribute('data-variant', 'outline')
+  })
+
   it('invokes onVisibilityChange with the picked visibility', async () => {
     const onVisibilityChange = vi.fn()
     render(

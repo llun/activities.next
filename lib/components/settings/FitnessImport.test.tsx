@@ -7,7 +7,8 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -359,10 +360,63 @@ describe('FitnessImport "Add to a matching post"', () => {
     chooseWorkout(container)
     fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
 
-    expect(await screen.findByText(/Batch b4/)).toBeInTheDocument()
+    expect(
+      await screen.findByText('The file was imported.')
+    ).toBeInTheDocument()
     expect(
       screen.queryByText('Added to an existing post')
     ).not.toBeInTheDocument()
+  })
+
+  it('reports a mixed result in words, with each failure and its reason', async () => {
+    vi.mocked(startFitnessImport).mockResolvedValue({ batchId: 'b6' } as never)
+    vi.mocked(getFitnessImportBatch).mockResolvedValue({
+      batchId: 'b6',
+      status: 'partially_failed',
+      summary: { total: 2, pending: 0, completed: 1, failed: 1, retriable: 1 },
+      files: [
+        {
+          id: 'f1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          importStatus: 'completed',
+          processingStatus: 'completed',
+          isPrimary: true,
+          statusId: null
+        },
+        {
+          id: 'f2',
+          fileName: 'broken.gpx',
+          fileType: 'gpx',
+          importStatus: 'failed',
+          importError: 'Invalid GPX data',
+          processingStatus: 'pending',
+          isPrimary: false,
+          statusId: null
+        }
+      ]
+    } as never)
+    const { container } = render(<FitnessImport />)
+
+    chooseWorkout(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+
+    const alert = await screen.findByText('1 of 2 files imported.')
+    expect(alert.closest('[data-slot="alert"]')).toHaveAttribute(
+      'data-tone',
+      'warning'
+    )
+    expect(screen.getByText('1 file failed.')).toBeInTheDocument()
+    // No raw batch id or status enum.
+    expect(screen.queryByText(/b6/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/partially_failed/)).not.toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Imported files' })
+    const failedRow = within(list).getByText('broken.gpx').closest('li')!
+    expect(failedRow).toHaveTextContent('Failed')
+    expect(failedRow).toHaveTextContent('Why it failed: Invalid GPX data')
+    expect(within(list).getByText('ride.fit').closest('li')).toHaveTextContent(
+      'Imported'
+    )
   })
 
   it('offers no retry when the only failure is a refused duplicate', async () => {
@@ -396,7 +450,7 @@ describe('FitnessImport "Add to a matching post"', () => {
       await screen.findByText('This recording is already on this activity.')
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /Retry failed/ })
+      screen.queryByRole('button', { name: /^Retry/ })
     ).not.toBeInTheDocument()
   })
 
@@ -430,7 +484,7 @@ describe('FitnessImport "Add to a matching post"', () => {
     chooseWorkout(container)
     fireEvent.click(screen.getByRole('button', { name: 'Import 1' }))
     const retry = await screen.findByRole('button', {
-      name: 'Retry failed (1)'
+      name: 'Retry the failed file'
     })
     fireEvent.click(checkbox)
     expect(checkbox).not.toBeChecked()

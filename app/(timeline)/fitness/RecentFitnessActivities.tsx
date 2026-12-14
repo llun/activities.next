@@ -1,8 +1,7 @@
-import { Search, X } from 'lucide-react'
+import { Activity, Search, X } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
-import { MOBILE_FEED_SURFACE_CLASS } from '@/lib/components/posts/feedLayout'
 import { Posts } from '@/lib/components/posts/posts'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
@@ -32,6 +31,13 @@ interface Props {
   // The `?q=` words the list was narrowed by, if any.
   query?: string
 }
+
+/**
+ * Undoes the feed frame's full-bleed phone layout (`MOBILE_FEED_SURFACE_CLASS`)
+ * so the list sits in the page gutter like the rest of the overview.
+ */
+export const RECENT_LIST_INSET_CLASS =
+  'max-md:mx-0 max-md:w-full max-md:rounded-lg max-md:border'
 
 export const RecentFitnessActivities: FC<Props> = ({
   host,
@@ -100,11 +106,24 @@ export const RecentFitnessActivities: FC<Props> = ({
                 href={clearActivityHref}
                 prefetch={false}
                 scroll={false}
-                aria-label={`Clear ${label} filter`}
-                className="inline-flex max-w-full items-center gap-1 rounded-sm border px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums break-words text-primary-text transition-colors hover:bg-muted"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-xs font-medium break-words transition-colors hover:bg-muted pointer-coarse:min-h-10"
               >
-                {label}
-                <X className="size-3 shrink-0" aria-hidden="true" />
+                <span className="font-mono tabular-nums text-primary-text">
+                  {label}
+                </span>
+                {/* The way out, in words: the X alone reads as decoration
+                    on a phone. */}
+                {/* The name is the visible words, "<label> Clear", then
+                    " filter" (WCAG 2.5.3 Label in Name), so voice control
+                    finds it. A flex item ignores the space between. */}{' '}
+                <span className="border-l pl-1.5 text-muted-foreground">
+                  Clear
+                </span>{' '}
+                <span className="sr-only">filter</span>
+                <X
+                  className="size-3 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
               </Link>
             )}
           </div>
@@ -130,11 +149,21 @@ export const RecentFitnessActivities: FC<Props> = ({
                 {activeQuery}”.
               </EmptyState>
             ) : (
-              <p
-                className={`rounded-lg border border-dashed p-6 text-center text-sm break-words text-muted-foreground ${MOBILE_FEED_SURFACE_CLASS}`}
-              >
-                No recent {label} activities have been posted.
-              </p>
+              <EmptyState
+                icon={Activity}
+                title={`No recent ${label} activities have been posted`}
+                action={
+                  <Button asChild variant="outline" size="sm">
+                    <Link
+                      href={clearActivityHref}
+                      prefetch={false}
+                      scroll={false}
+                    >
+                      Show every activity
+                    </Link>
+                  </Button>
+                }
+              />
             )
           ) : (
             /* `currentActor` without `showActions` deliberately: this stays a
@@ -149,6 +178,10 @@ export const RecentFitnessActivities: FC<Props> = ({
               currentTime={currentTime}
               currentActor={currentActor}
               statuses={statuses}
+              // A dashboard section, not a feed page: on a phone the list
+              // keeps its frame inside the page gutter, level with the
+              // heading and the search field above it.
+              className={RECENT_LIST_INSET_CLASS}
             />
           )}
         </>

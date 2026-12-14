@@ -67,6 +67,14 @@ interface Props {
    */
   live?: boolean
   /**
+   * A one-line notice tucked under the control it is about (an inline
+   * failure on a post's metadata line): tighter padding and a smaller icon.
+   * Still the same standalone card, never inside a `Frame`.
+   */
+  compact?: boolean
+  /** For `aria-describedby` from the control the notice is about. */
+  id?: string
+  /**
    * Extra classes for layout (margin, width). Do not override the fill with a
    * `bg-*` class: the tone's opaque surface is part of the component.
    */
@@ -93,6 +101,8 @@ export const Alert: FC<Props> = ({
   action,
   onRetry,
   live = true,
+  compact = false,
+  id,
   className
 }) => {
   const {
@@ -106,11 +116,14 @@ export const Alert: FC<Props> = ({
   const Icon = icon ?? ToneIcon
   return (
     <div
+      id={id}
       role={live ? role : undefined}
       data-slot="alert"
       data-tone={tone}
+      data-compact={compact ? '' : undefined}
       className={cn(
-        'flex flex-wrap items-center gap-3 p-4',
+        'flex flex-wrap items-center',
+        compact ? 'gap-2 px-3 py-2' : 'gap-3 p-4',
         surface,
         'rounded-lg border border-l-4',
         outline,
@@ -121,8 +134,16 @@ export const Alert: FC<Props> = ({
       {/* The icon and the words wrap as one unit, so in a narrow container
           (the sidebar) the action drops below the row instead of the icon
           dropping above the title. */}
-      <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3">
-        <Icon className={cn('size-5 shrink-0', iconClass)} aria-hidden="true" />
+      <div
+        className={cn(
+          'flex min-w-0 flex-[1_1_18rem] items-center',
+          compact ? 'gap-2' : 'gap-3'
+        )}
+      >
+        <Icon
+          className={cn(compact ? 'size-4' : 'size-5', 'shrink-0', iconClass)}
+          aria-hidden="true"
+        />
         <div className="min-w-0 flex-1 text-sm">
           <p className="font-semibold break-words">{title}</p>
           {children ? (
