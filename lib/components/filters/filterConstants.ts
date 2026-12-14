@@ -35,12 +35,12 @@ export const FILTER_CONTEXTS: FilterContextOption[] = [
   {
     id: 'thread',
     label: 'Conversations',
-    hint: 'Hidden in threads and on a post’s own page.'
+    hint: 'Applies to threads and a post’s own page.'
   },
   {
     id: 'account',
     label: 'Profiles',
-    hint: 'Hidden on profile pages.'
+    hint: 'Applies to profile pages.'
   }
 ]
 

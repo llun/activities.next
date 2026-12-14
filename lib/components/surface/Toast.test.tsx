@@ -115,6 +115,37 @@ describe('Toast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('a new message keeps a mouse hover, but not the hover a tap leaves stuck', () => {
+    const onDismiss = vi.fn()
+    const toast = (key: number) => (
+      <Toast durationMs={1000} resetKey={key} onDismiss={onDismiss}>
+        <span>Saved</span>
+      </Toast>
+    )
+    const { rerender } = render(toast(1))
+    const card = document.querySelector('[data-slot="toast"]') as HTMLElement
+    // jsdom has no real :hover; stand in for a pointer resting on the card.
+    const matches = card.matches.bind(card)
+    vi.spyOn(card, 'matches').mockImplementation(
+      (selector) => selector === ':hover' || matches(selector)
+    )
+
+    fireEvent.pointerEnter(card, { pointerType: 'mouse' })
+    fireEvent.mouseEnter(card)
+    rerender(toast(2))
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(card, { pointerType: 'touch' })
+    rerender(toast(3))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   it('stays until dismissed without a duration, with a touch-sized close', () => {
     const onDismiss = vi.fn()
     render(

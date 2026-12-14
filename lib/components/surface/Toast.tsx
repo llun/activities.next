@@ -74,6 +74,8 @@ export const Toast: FC<ToastProps> = ({
   onMouseLeave,
   onFocus,
   onBlur,
+  onPointerEnter,
+  onPointerDown,
   ...rest
 }) => {
   // Pointer and focus pause it separately: the pointer leaving must not
@@ -89,13 +91,18 @@ export const Toast: FC<ToastProps> = ({
   }, [onDismiss])
 
   const cardRef = useRef<HTMLDivElement>(null)
+  // A touch leaves :hover stuck on the toast after the tap, so only a mouse
+  // counts as being on it when a new message arrives.
+  const pointerTypeRef = useRef('mouse')
   useEffect(() => {
     // A new message can remove the control the pointer or focus was on, and
     // the browser fires no leave or blur for a removed node, so read where
     // they are now: still on a control that stayed ("Try again") keeps it
     // paused.
     const card = cardRef.current
-    setHovered(Boolean(card?.matches(':hover')))
+    setHovered(
+      pointerTypeRef.current === 'mouse' && Boolean(card?.matches(':hover'))
+    )
     setFocusWithin(Boolean(card?.contains(document.activeElement)))
   }, [resetKey])
 
@@ -116,6 +123,14 @@ export const Toast: FC<ToastProps> = ({
         tone === 'dark' && 'dark',
         className
       )}
+      onPointerEnter={(event) => {
+        pointerTypeRef.current = event.pointerType
+        onPointerEnter?.(event)
+      }}
+      onPointerDown={(event) => {
+        pointerTypeRef.current = event.pointerType
+        onPointerDown?.(event)
+      }}
       onMouseEnter={(event) => {
         setHovered(true)
         onMouseEnter?.(event)

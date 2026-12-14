@@ -239,10 +239,10 @@ export function MediaManagement({
                   <Button
                     variant="ghost"
                     size="icon"
-                    // Unique per row by its place in the list, then its
-                    // description; the row's size, upload date and post come
-                    // as its description.
-                    aria-label={`Delete ${mediaKind(media)} ${position} of ${listTotal}${media.description ? `: ${media.description}` : ''}`}
+                    // Unique per row by its place in the list; the row's own
+                    // text (description, size, upload date, post) comes as
+                    // its description, so the label does not repeat it.
+                    aria-label={`Delete ${mediaKind(media)} ${position} of ${listTotal}`}
                     aria-describedby={`media-info-${media.id}`}
                     className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}

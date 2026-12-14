@@ -214,8 +214,9 @@ describe('MediaManagement', () => {
 
       // The row action is a quiet icon button; only the dialog's is red.
       const deleteTrigger = screen.getByRole('button', {
-        name: 'Delete image 1 of 1: A heron'
+        name: 'Delete image 1 of 1'
       })
+      expect(deleteTrigger).toHaveAccessibleDescription(/^A heron/)
       expect(deleteTrigger).toHaveAttribute('data-variant', 'ghost')
       fireEvent.click(deleteTrigger)
 
