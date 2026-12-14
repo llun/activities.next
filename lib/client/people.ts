@@ -35,10 +35,20 @@ export const getPeopleToFollow = async (
   limit: number,
   excludeId?: string
 ): Promise<Account[]> => {
-  const [suggested, local] = await Promise.all([
+  // One source failing still lists the other; only both failing is an error.
+  const [suggestedResult, localResult] = await Promise.allSettled([
     getFollowSuggestions(limit),
     getLocalDirectory(limit)
   ])
+  if (
+    suggestedResult.status === 'rejected' &&
+    localResult.status === 'rejected'
+  ) {
+    throw suggestedResult.reason
+  }
+  const suggested =
+    suggestedResult.status === 'fulfilled' ? suggestedResult.value : []
+  const local = localResult.status === 'fulfilled' ? localResult.value : []
   const seen = new Set<string>()
   const people: Account[] = []
   for (const account of [...suggested, ...local]) {

@@ -42,7 +42,8 @@ export const FollowRequestNotification: FC<Props> = ({
     useState<FollowRequestInitialStatus>(initialStatus)
   const [isLoading, setIsLoading] = useState(false)
   // A failure is said in the page's one Alert, above the list.
-  const reportFailure = useReportNotificationFailure()
+  const report = useReportNotificationFailure()
+  const failureKey = `follow-request:${account.id}`
   // Synchronous re-entrancy lock. Accept and Reject are mutually exclusive, and
   // `disabled={isLoading}` already blocks the buttons once React re-renders;
   // this ref additionally rejects a second call dispatched in the same tick
@@ -54,7 +55,7 @@ export const FollowRequestNotification: FC<Props> = ({
     if (pendingRef.current) return
     pendingRef.current = true
     setIsLoading(true)
-    reportFailure(null)
+    report(failureKey, null)
     try {
       // Send the Mastodon Account id verbatim (a publicId, or the legacy
       // `urlToId` form on a pre-backfill row), matching what a Mastodon client
@@ -67,7 +68,7 @@ export const FollowRequestNotification: FC<Props> = ({
       setStatus(action === 'accept' ? 'accepted' : 'rejected')
       router.refresh()
     } catch {
-      reportFailure({
+      report(failureKey, {
         message: `Couldn't ${action === 'accept' ? 'approve' : 'reject'} @${account.acct}'s follow request.`,
         onRetry: () => void respond(action)
       })

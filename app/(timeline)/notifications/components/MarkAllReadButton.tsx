@@ -23,12 +23,12 @@ export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
   // A failure is said in the page's one Alert, above the list.
-  const reportFailure = useReportNotificationFailure()
+  const report = useReportNotificationFailure()
 
   const handleClick = async () => {
     if (unreadIds.length === 0) return
     setIsLoading(true)
-    reportFailure(null)
+    report('mark-all-read', null)
     const ok = await (async () => {
       try {
         return await markNotificationsRead({ notificationIds: unreadIds })
@@ -41,7 +41,7 @@ export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
       router.refresh()
       return
     }
-    reportFailure({
+    report('mark-all-read', {
       message: "Couldn't mark all notifications read.",
       onRetry: () => void handleClick()
     })

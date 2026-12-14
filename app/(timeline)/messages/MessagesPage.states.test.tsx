@@ -92,6 +92,19 @@ describe('MessagesPage empty, loading and failed states', () => {
       ).toBeDisabled()
     })
 
+    it('lets a reply go to a conversation that lists nobody else', async () => {
+      renderMessagesPage([
+        { ...conversation({ id: 'self', participantName: 'Me' }), accounts: [] }
+      ])
+      expect(
+        await screen.findByRole('heading', { name: 'You' })
+      ).toBeInTheDocument()
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message text' }), {
+        target: { value: 'Note to self' }
+      })
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+    })
+
     it('lists the conversations as list items once there are some', () => {
       renderMessagesPage([
         conversation({ id: 'a', participantName: 'Ada' }),

@@ -1175,7 +1175,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                     disabled={
                       isSending ||
                       !message.trim() ||
-                      composerRecipients.length === 0
+                      // A reply goes to the conversation even when it lists
+                      // nobody else (the "You" conversation).
+                      (!selectedConversation && composerRecipients.length === 0)
                     }
                     aria-label="Send message"
                     title="Send message"

@@ -13,6 +13,8 @@ import {
 import { Alert } from '@/lib/components/surface/Alert'
 
 export interface NotificationFailure {
+  /** Who reported it (`mark-read`, `follow-back:<id>`): only they clear it. */
+  key: string
   /** What failed, as the Alert's title: "Couldn't follow back @ada." */
   message: string
   /** Repeats the request; the Alert then offers Retry. */
@@ -21,8 +23,15 @@ export interface NotificationFailure {
 
 interface NotificationFailuresValue {
   failure: NotificationFailure | null
-  /** Says a failure (replacing any shown), or clears it with `null`. */
-  report: (failure: NotificationFailure | null) => void
+  /**
+   * Says `key`'s failure (replacing any shown), or with `null` clears it, but
+   * only while the failure shown is `key`'s own: one action's success or new
+   * attempt never hides another's failure.
+   */
+  report: (
+    key: string,
+    failure: Omit<NotificationFailure, 'key'> | null
+  ) => void
 }
 
 const NotificationFailuresContext =
@@ -41,7 +50,11 @@ export const NotificationFailuresProvider: FC<{ children: ReactNode }> = ({
   const outer = useContext(NotificationFailuresContext)
   const [failure, setFailure] = useState<NotificationFailure | null>(null)
   const report = useCallback(
-    (next: NotificationFailure | null) => setFailure(next),
+    (key: string, next: Omit<NotificationFailure, 'key'> | null) =>
+      setFailure((current) => {
+        if (next) return { ...next, key }
+        return current?.key === key ? null : current
+      }),
     []
   )
   const value = useMemo(() => ({ failure, report }), [failure, report])
@@ -63,14 +76,14 @@ export const NotificationFailureAlert: FC = () => {
   const context = useContext(NotificationFailuresContext)
   const failure = context?.failure
   if (!context || !failure) return null
-  const { onRetry } = failure
+  const { key, onRetry } = failure
   return (
     <Alert
       title={failure.message}
       onRetry={
         onRetry
           ? () => {
-              context.report(null)
+              context.report(key, null)
               onRetry()
             }
           : undefined

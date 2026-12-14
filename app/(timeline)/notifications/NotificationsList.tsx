@@ -36,6 +36,7 @@ interface Props {
   currentTime: number
 }
 
+const MARK_READ_KEY = 'mark-read'
 const MARK_READ_FAILURE = 'Notifications could not be marked as read.'
 
 export const NotificationsList = (props: Props) => (
@@ -85,7 +86,7 @@ const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
     if (!didMark) {
       if (ids.some((id) => pendingReadsRef.current.has(id))) {
         markReadFailedRef.current = true
-        reportFailure({
+        reportFailure(MARK_READ_KEY, {
           message: MARK_READ_FAILURE,
           onRetry: () => retryRef.current()
         })
@@ -95,7 +96,7 @@ const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
     ids.forEach((id) => pendingReadsRef.current.delete(id))
     if (pendingReadsRef.current.size === 0 && markReadFailedRef.current) {
       markReadFailedRef.current = false
-      reportFailure(null)
+      reportFailure(MARK_READ_KEY, null)
     }
     // Refresh the layout to update the notification badge count
     router.refresh()

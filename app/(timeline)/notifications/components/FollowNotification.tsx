@@ -40,9 +40,10 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
   // the button's place, never to the page.
   const statusRef = useRef<HTMLSpanElement>(null)
   // A failure is said in the page's one Alert, above the list.
-  const reportFailure = useReportNotificationFailure()
+  const report = useReportNotificationFailure()
+  const failureKey = `follow-back:${account.id}`
   const reportFollowBackFailure = () =>
-    reportFailure({
+    report(failureKey, {
       message: `Couldn't follow back @${account.acct}.`,
       onRetry: () => void handleFollowBack()
     })
@@ -61,7 +62,7 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
       return
     }
     setState('loading')
-    reportFailure(null)
+    report(failureKey, null)
     try {
       const ok = await follow({ targetActorId: account.id })
       if (!ok) {

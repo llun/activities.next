@@ -65,4 +65,17 @@ describe('client people module', () => {
 
     expect(people.map((person) => person.id)).toEqual(['a', 'b'])
   })
+
+  it('lists the local accounts when suggestions fail, and fails only when both do', async () => {
+    fetchMock.mockResponses(
+      ['', { status: 500 }],
+      [JSON.stringify([account('c')]), { status: 200 }]
+    )
+    expect((await getPeopleToFollow(10)).map((person) => person.id)).toEqual([
+      'c'
+    ])
+
+    fetchMock.mockResponses(['', { status: 500 }], ['', { status: 500 }])
+    await expect(getPeopleToFollow(10)).rejects.toThrow()
+  })
 })

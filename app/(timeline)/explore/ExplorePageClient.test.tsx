@@ -332,6 +332,48 @@ describe('ExplorePageClient', () => {
       })
     })
 
+    it('leaves out people already followed, requested, muted or blocked', async () => {
+      const relationship = (
+        id: string,
+        flags: Record<string, boolean> = {}
+      ) => [
+        id,
+        {
+          id,
+          following: false,
+          requested: false,
+          followed_by: false,
+          blocking: false,
+          blocked_by: false,
+          muting: false,
+          ...flags
+        }
+      ]
+      mockGetPeopleToFollow.mockResolvedValue([
+        person('ann', 'Ann'),
+        person('fol', 'Fol'),
+        person('req', 'Req'),
+        person('mut', 'Mut'),
+        person('blk', 'Blk'),
+        person('byb', 'Byb')
+      ])
+      mockGetRelationships.mockResolvedValue(
+        new Map([
+          relationship('ann'),
+          relationship('fol', { following: true }),
+          relationship('req', { requested: true }),
+          relationship('mut', { muting: true }),
+          relationship('blk', { blocking: true }),
+          relationship('byb', { blocked_by: true })
+        ] as [string, object][])
+      )
+      renderExplore('people', Date.now())
+
+      const list = await screen.findByRole('list', { name: 'People to follow' })
+      expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+      expect(within(list).getByText('Ann')).toBeInTheDocument()
+    })
+
     it('points at Search when there is no one to suggest', async () => {
       renderExplore('people', Date.now())
 

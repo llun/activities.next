@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
+  type FollowStatusType,
   getPeopleToFollow,
   getRelationships,
   getTrendingLinks,
@@ -55,6 +56,17 @@ const tabs: { value: ExploreTab; label: string }[] = [
 
 const getExploreTab = (value: string | null): ExploreTab =>
   value === 'posts' || value === 'news' || value === 'people' ? value : 'tags'
+
+// Whether People may offer this account to follow.
+const isSuggestable = (relationship?: Relationship) =>
+  !relationship ||
+  !(
+    relationship.following ||
+    relationship.requested ||
+    relationship.muting ||
+    relationship.blocking ||
+    relationship.blocked_by
+  )
 
 // Tag-shaped rows (a name over a "people" line, and a sparkline) in a frame,
 // for the Hashtags and News tabs; the Posts tab draws `PostListSkeleton`.
@@ -137,17 +149,44 @@ export const ExplorePageClient = ({
   const loadPeople = useCallback(() => {
     setPeopleState({ status: 'loading', items: [] })
     getPeopleToFollow(EXPLORE_LIMIT, viewerId)
-      .then((items) => {
-        setPeopleState({ status: 'loaded', items })
-        if (items.length === 0) return
-        getRelationships({ targetActorIds: items.map((item) => item.id) })
-          .then((loaded) =>
-            setRelationships((previous) => new Map([...previous, ...loaded]))
-          )
-          .catch(() => {})
+      .then(async (items) => {
+        const loaded =
+          items.length > 0
+            ? await getRelationships({
+                targetActorIds: items.map((item) => item.id)
+              }).catch(() => null)
+            : null
+        if (loaded) {
+          setRelationships((previous) => new Map([...previous, ...loaded]))
+        }
+        // Nobody the viewer already follows or asked to follow, muted, or
+        // blocks either way. Without relationships the list shows as it came,
+        // each row with no Follow.
+        const listed = loaded
+          ? items.filter((item) => isSuggestable(loaded.get(item.id)))
+          : items
+        setPeopleState({ status: 'loaded', items: listed })
       })
       .catch(() => setPeopleState({ status: 'error', items: [] }))
   }, [viewerId])
+
+  // A follow made on a row survives the list remounting (another tab and
+  // back), as on Search.
+  const onFollowChange = useCallback(
+    (accountId: string, status: FollowStatusType) =>
+      setRelationships((previous) => {
+        const known = previous.get(accountId)
+        if (!known) return previous
+        const next = new Map(previous)
+        next.set(accountId, {
+          ...known,
+          following: status === 'following',
+          requested: status === 'requested'
+        })
+        return next
+      }),
+    []
+  )
 
   // Fetch the active tab once, lazily. The loaders are stable (memoized with
   // empty deps), so depending on them keeps the effect honest without re-running
@@ -279,6 +318,7 @@ export const ExplorePageClient = ({
               account={account}
               host={host}
               relationship={relationships.get(account.id)}
+              onFollowChange={onFollowChange}
             />
           ))}
         </FramedList>
