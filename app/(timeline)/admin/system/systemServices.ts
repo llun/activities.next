@@ -33,7 +33,12 @@ const SEARCH_PROVIDERS: Record<string, string> = {
 
 // What the server knows about each service it can use: only whether it is set
 // up and the kind of provider, never an address, key or variable name.
-export const getSystemServices = (config: Config): SystemService[] => [
+// `semanticReady`: the database can serve semantic search (pgvector and its
+// tables), which configuring a provider alone does not make so.
+export const getSystemServices = (
+  config: Config,
+  { semanticReady = false }: { semanticReady?: boolean } = {}
+): SystemService[] => [
   {
     name: 'Push notifications',
     on: Boolean(config.push),
@@ -46,7 +51,7 @@ export const getSystemServices = (config: Config): SystemService[] => [
     on: Boolean(config.email),
     hint: config.email
       ? `Sent with ${EMAIL_PROVIDERS[config.email.type] ?? config.email.type}.`
-      : 'Not configured, so no sign-up or password emails are sent.'
+      : 'Not configured, so no account or notification emails are sent.'
   },
   {
     name: 'Media storage',
@@ -64,9 +69,11 @@ export const getSystemServices = (config: Config): SystemService[] => [
   },
   {
     name: 'Semantic search',
-    on: Boolean(config.searchEmbeddings),
-    hint: config.searchEmbeddings
-      ? `Posts are matched by meaning with ${SEARCH_PROVIDERS[config.searchEmbeddings.provider] ?? config.searchEmbeddings.provider}.`
-      : 'Not configured: search matches words only.'
+    on: Boolean(config.searchEmbeddings) && semanticReady,
+    hint: !config.searchEmbeddings
+      ? 'Not configured: search matches words only.'
+      : semanticReady
+        ? `Posts are matched by meaning with ${SEARCH_PROVIDERS[config.searchEmbeddings.provider] ?? config.searchEmbeddings.provider}.`
+        : 'Configured, but the database is not set up for it (PostgreSQL with pgvector, then yarn search:semantic:setup), so search matches words only.'
   }
 ]

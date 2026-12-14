@@ -257,7 +257,7 @@ const Page = async ({ searchParams }: Props) => {
                 <tr key={account.id} className="hover:bg-muted/60">
                   <td className={`${TABLE_CELL_CLASS} sm:max-w-56`}>
                     {/* Named by the account, else by its handle, else its
-                        email, so no two rows' links read the same. */}
+                        email, so an unnamed account's link is not just "No name". */}
                     <Link
                       href={`/admin/accounts/${account.id}`}
                       className="block truncate font-medium hover:underline"

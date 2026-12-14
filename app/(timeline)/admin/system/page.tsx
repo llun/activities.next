@@ -6,8 +6,9 @@ import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
 import { getConfig } from '@/lib/config'
-import { getDatabase } from '@/lib/database'
+import { getDatabase, getKysely } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getSemanticLayer } from '@/lib/services/search/semantic/semanticSearch'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import packageJson from '@/package.json'
 
@@ -28,7 +29,17 @@ const Page = async () => {
   if (!admin) return redirect('/')
 
   const version = packageJson.version
-  const services = getSystemServices(getConfig())
+  const config = getConfig()
+  // A provider alone does not turn semantic search on: the database needs
+  // pgvector and its tables. A failed check reads as not ready.
+  const semanticReady = config.searchEmbeddings
+    ? Boolean(
+        await Promise.resolve()
+          .then(() => getSemanticLayer(getKysely()))
+          .catch(() => null)
+      )
+    : false
+  const services = getSystemServices(config, { semanticReady })
 
   return (
     <div className="space-y-6">

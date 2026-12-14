@@ -10,7 +10,8 @@ import Page from './page'
 const mockDatabase = {}
 
 vi.mock('@/lib/database', () => ({
-  getDatabase: vi.fn(() => mockDatabase)
+  getDatabase: vi.fn(() => mockDatabase),
+  getKysely: vi.fn(() => ({}))
 }))
 
 vi.mock('@/lib/services/auth/getSession', () => ({
@@ -32,6 +33,11 @@ const mockConfig = vi.hoisted(
 
 vi.mock('@/lib/config', () => ({
   getConfig: () => mockConfig
+}))
+
+const mockGetSemanticLayer = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/services/search/semantic/semanticSearch', () => ({
+  getSemanticLayer: mockGetSemanticLayer
 }))
 
 vi.mock('@/package.json', () => ({ default: { version: '9.8.7' } }))
@@ -100,6 +106,7 @@ describe('/admin/system', () => {
       queue: { type: 'database' },
       searchEmbeddings: { provider: 'gemini', apiKey: 'secret-key' }
     })
+    mockGetSemanticLayer.mockResolvedValue({ provider: {} })
     const markup = renderToStaticMarkup(await Page())
     render(await Page())
 
@@ -120,5 +127,22 @@ describe('/admin/system', () => {
       queue: undefined,
       searchEmbeddings: undefined
     })
+  })
+
+  it('keeps semantic search off until the database is set up for it', async () => {
+    Object.assign(mockConfig, {
+      searchEmbeddings: { provider: 'gemini', apiKey: 'secret-key' }
+    })
+    mockGetSemanticLayer.mockResolvedValue(null)
+    render(await Page())
+
+    const row = within(screen.getByRole('list', { name: 'Services' }))
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.startsWith('Semantic search'))
+    expect(row).toHaveTextContent(/Off$/)
+    expect(row).toHaveTextContent(
+      'Configured, but the database is not set up for it'
+    )
+    Object.assign(mockConfig, { searchEmbeddings: undefined })
   })
 })
