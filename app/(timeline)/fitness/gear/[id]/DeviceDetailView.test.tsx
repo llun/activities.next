@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 
 import type { GearEntity } from '@/lib/services/fitness-gears/gearEntities'
 import { ActorProfile } from '@/lib/types/domain/actor'
@@ -136,14 +136,11 @@ describe('DeviceDetailView', () => {
     expect(link).toHaveAttribute('target', '_blank')
   })
 
-  it('offers to add a product page when there is none', () => {
-    const onEdit = vi.fn()
-    renderView({ gear: createDevice({ productUrl: null }), onEdit })
+  it('leaves the product page out when there is none: Edit adds it', () => {
+    renderView({ gear: createDevice({ productUrl: null }) })
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'No product page — add one' })
-    )
-    expect(onEdit).toHaveBeenCalled()
+    expect(screen.queryByText(/No product page/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
 
   it('renders the shared activities feed for this device, with no view switcher', () => {

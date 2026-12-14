@@ -170,7 +170,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
 
       setMessage({
         tone: 'success',
-        text: data.message || 'Strava settings saved successfully!'
+        text: data.message || 'Strava settings saved.'
       })
     } catch (err) {
       setError(
@@ -193,7 +193,9 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
 
       setMessage({
         tone: 'success',
-        text: data.message || 'Settings removed successfully!'
+        text:
+          data.message ||
+          'Strava disconnected. Activities already imported here remain available.'
       })
       setIsConfigured(false)
       setIsConnected(false)
@@ -206,7 +208,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
       setError(
         err instanceof Error && err.message
           ? err.message
-          : 'Failed to remove settings'
+          : 'Failed to disconnect Strava'
       )
     } finally {
       setIsLoading(false)
@@ -281,14 +283,17 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
                   </p>
                 )}
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={!isConfigured || isLoading}
-                    onClick={() => setShowUnlinkDialog(true)}
-                  >
-                    Unlink
-                  </Button>
+                  {/* Only once there is something to remove, as on Wahoo. */}
+                  {isConfigured && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={isLoading}
+                      onClick={() => setShowUnlinkDialog(true)}
+                    >
+                      Disconnect
+                    </Button>
+                  )}
                   <Button type="submit" disabled={isSaveDisabled}>
                     {isLoading && !showUnlinkDialog ? (
                       <Loader2
@@ -297,7 +302,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
                         className="animate-spin"
                       />
                     ) : null}
-                    {isConfigured ? 'Save visibility' : 'Save and connect'}
+                    {isConfigured ? 'Save' : 'Save and connect'}
                   </Button>
                 </div>
               </div>
@@ -379,6 +384,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
                   aria-describedby={describedBy}
                 >
                   <VisibilitySelector
+                    appearance="field"
                     visibility={defaultVisibility}
                     onVisibilityChange={setDefaultVisibility}
                   />
@@ -411,11 +417,11 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
       <Dialog open={showUnlinkDialog} onOpenChange={setShowUnlinkDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Unlink Strava Integration</DialogTitle>
+            <DialogTitle>Disconnect Strava?</DialogTitle>
             <DialogDescription>
-              Are you sure you want to remove your Strava integration? This will
-              clear your Client ID and Client Secret. You will need to enter
-              them again to reconnect.
+              This removes the connection and saved client ID and secret, which
+              you will need to enter again to reconnect. Activities already
+              imported here remain available.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -431,7 +437,7 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
               onClick={handleUnlink}
               disabled={isLoading}
             >
-              {isLoading ? 'Unlinking…' : 'Unlink'}
+              {isLoading ? 'Disconnecting…' : 'Disconnect'}
             </Button>
           </DialogFooter>
         </DialogContent>

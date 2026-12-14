@@ -134,7 +134,7 @@ describe('GalleryGearListView', () => {
     )
 
     const row = cameras.getByRole('link', { name: 'Sony α7 IV' }).closest('tr')!
-    expect(within(row).getByText('retired')).toBeVisible()
+    expect(within(row).getByText('Retired')).toBeVisible()
     expect(within(row).getByText('Mar 2022 to Feb 2024')).toBeVisible()
     expect(within(row).getByText('188')).toBeVisible()
 

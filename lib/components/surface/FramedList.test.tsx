@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import { FramedList, FramedListItem } from './FramedList'
 
@@ -28,6 +28,32 @@ describe('FramedList', () => {
       'href',
       '/people/1'
     )
+  })
+
+  it('ends a link row in a chevron, the content laid out before it', () => {
+    const onPointerEnter = vi.fn()
+    render(
+      <FramedList>
+        <FramedListItem
+          href="/people/1"
+          chevron
+          className="grid grid-cols-2"
+          linkProps={{ onPointerEnter }}
+        >
+          One
+        </FramedListItem>
+      </FramedList>
+    )
+    const link = screen.getByRole('link', { name: 'One' })
+    expect(link).toHaveClass('flex', 'hover:bg-muted')
+    expect(link).not.toHaveClass('grid')
+    expect(link.firstElementChild).toHaveClass('grid', 'grid-cols-2')
+    expect(link.querySelector('[data-slot="row-chevron"]')).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+    fireEvent.pointerEnter(link)
+    expect(onPointerEnter).toHaveBeenCalled()
   })
 
   it('renders a footer after the rows', () => {

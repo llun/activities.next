@@ -1,13 +1,14 @@
-import { type FC } from 'react'
+import { type FC, type ReactNode } from 'react'
 
+import { ZoneRow } from '@/lib/components/fitness/ZoneRow'
 import {
   ANALYSIS_SERIES_COLOURS,
   type AnalysisSeriesKey
 } from '@/lib/components/fitness/palette'
 import { Frame } from '@/lib/components/surface/Frame'
+import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { Label } from '@/lib/components/ui/label'
 import { Switch } from '@/lib/components/ui/switch'
-import { formatZoneRange } from '@/lib/fitness/trainingZones'
 import { cn } from '@/lib/utils'
 
 import { type HeartRateZone, formatDuration } from './fitnessChartData'
@@ -89,6 +90,49 @@ export const ChartTimeLabels: FC<{
   )
 }
 
+/**
+ * One stream's on/off toggle, shared by Analysis and Compare. On: the swatch
+ * is filled and the border takes the series colour. Off: the label stays at
+ * full contrast (it is still a choice to read) and the swatch is an empty
+ * ring, so the state never rests on a faded colour alone. `aria-pressed`
+ * carries it for assistive tech.
+ */
+export const SeriesToggle: FC<{
+  series: AnalysisSeriesKey
+  pressed: boolean
+  onToggle: () => void
+  children: ReactNode
+  className?: string
+}> = ({ series, pressed, onToggle, children, className }) => {
+  const colours = ANALYSIS_GRAPH_STYLES[series]
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onToggle}
+      data-series={series}
+      className={cn(
+        'inline-flex h-8 items-center gap-2 rounded-md border bg-background px-3 font-mono text-sm font-medium tabular-nums text-foreground transition-colors pointer-coarse:min-h-10',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        pressed ? colours.chipBorder : 'border-input hover:bg-accent',
+        className
+      )}
+    >
+      <span
+        aria-hidden="true"
+        data-swatch={pressed ? 'filled' : 'empty'}
+        className={cn(
+          'size-2.5 shrink-0 rounded-full border-2',
+          pressed
+            ? cn(colours.dot, colours.chipBorder)
+            : 'border-muted-foreground bg-transparent'
+        )}
+      />
+      {children}
+    </button>
+  )
+}
+
 export interface GraphDisplayCardProps {
   mode: GraphDisplayMode
   onModeChange: (mode: GraphDisplayMode) => void
@@ -105,10 +149,15 @@ export interface GraphDisplayCardProps {
   onShowPausesChange?: (show: boolean) => void
 }
 
+const GRAPH_DISPLAY_MODE_ITEMS = GRAPH_DISPLAY_MODES.map((entry) => ({
+  value: entry.id,
+  label: entry.label
+}))
+
 /**
- * The "Graph display" card: the Separate/Combined switch, one chip per
- * series, and under them the hint and, when the activity paused, a "Show
- * pauses" switch. A chip is a toggle; a selected chip takes its series colour.
+ * The "Graph display" card: the Separate/Combined `SegmentedControl`, one
+ * `SeriesToggle` per series, and under them the hint and, when the activity
+ * paused, a "Show pauses" switch.
  */
 export const GraphDisplayCard: FC<GraphDisplayCardProps> = ({
   mode,
@@ -125,60 +174,25 @@ export const GraphDisplayCard: FC<GraphDisplayCardProps> = ({
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         Graph display
       </p>
-      <div
-        role="group"
+      <SegmentedControl
+        size="sm"
         aria-label="Graph display mode"
-        className="inline-flex rounded-lg border bg-muted p-0.5 font-mono text-xs font-medium"
-      >
-        {GRAPH_DISPLAY_MODES.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            aria-pressed={mode === entry.id}
-            onClick={() => onModeChange(entry.id)}
-            className={cn(
-              'rounded-sm px-3 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-              mode === entry.id
-                ? 'bg-background text-primary-text shadow-[inset_0_-2px_0_var(--control-edge)]'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
+        items={GRAPH_DISPLAY_MODE_ITEMS}
+        value={mode}
+        onValueChange={(value) => onModeChange(value as GraphDisplayMode)}
+      />
     </div>
     <div className="flex flex-wrap gap-2">
-      {options.map((option) => {
-        const isSelected = selectedKeys.includes(option.key)
-        return (
-          <button
-            key={option.key}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() => onToggle(option.key)}
-            className={cn(
-              'flex items-center gap-2 rounded-sm border bg-background px-3 py-1 font-mono text-sm font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-              isSelected
-                ? cn(
-                    ANALYSIS_GRAPH_STYLES[option.key].chipBorder,
-                    'text-foreground'
-                  )
-                : 'border-border text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                'size-2 shrink-0 rounded-full',
-                ANALYSIS_GRAPH_STYLES[option.key].dot,
-                !isSelected && 'opacity-40'
-              )}
-            />
-            {option.label}
-          </button>
-        )
-      })}
+      {options.map((option) => (
+        <SeriesToggle
+          key={option.key}
+          series={option.key}
+          pressed={selectedKeys.includes(option.key)}
+          onToggle={() => onToggle(option.key)}
+        >
+          {option.label}
+        </SeriesToggle>
+      ))}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
@@ -234,38 +248,13 @@ export const HeartRateZonesPanel: FC<HeartRateZonesPanelProps> = ({
       </div>
       <ul className="space-y-2">
         {zones.map((zone) => (
-          <li
+          <ZoneRow
             key={zone.name}
-            className="grid grid-cols-[12px_22px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-xs tabular-nums"
-          >
-            <span
-              className="size-3 rounded-sm"
-              style={{ background: zone.color }}
-              aria-hidden="true"
-            />
-            <span className="font-semibold">{zone.name}</span>
-            <span className="flex min-w-0 justify-between gap-1.5 text-muted-foreground">
-              <span className="truncate">{zone.label}</span>
-              <span className="whitespace-nowrap">
-                {formatZoneRange(zone, unit)}
-              </span>
-            </span>
-            <span className="min-w-10 text-right font-medium">
-              {formatDuration(zone.seconds)}
-            </span>
-            <span
-              aria-hidden="true"
-              className="col-span-2 col-start-3 h-1.5 overflow-hidden rounded-full bg-muted"
-            >
-              <span
-                className="block h-full rounded-full"
-                style={{
-                  width: `${(zone.seconds / longest) * 100}%`,
-                  background: zone.color
-                }}
-              />
-            </span>
-          </li>
+            zone={zone}
+            unit={unit}
+            trailing={formatDuration(zone.seconds)}
+            barPercent={(zone.seconds / longest) * 100}
+          />
         ))}
       </ul>
     </div>

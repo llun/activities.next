@@ -165,6 +165,29 @@ const POWER_CURVE_TICKS: Array<[number, string]> = [
   [1200, '20 min']
 ]
 
+/**
+ * The power curve's duration ticks, as `[seconds, label, share of the width]`,
+ * that stay clear of the axis's two end labels ("1 s" and the longest effort,
+ * right-aligned) and of each other at the narrowest chart (a phone, or a third
+ * of the logged-out column, about 200px): a tick's centre is kept within the
+ * first 70% of the width, which leaves room for a "45 min" end label, and
+ * ticks are at least 15% apart.
+ */
+export const getPowerCurveTicks = (
+  lastSeconds: number
+): Array<[number, string, number]> => {
+  const logLast = Math.log(Math.max(2, lastSeconds))
+  const ticks: Array<[number, string, number]> = []
+  for (const [seconds, text] of POWER_CURVE_TICKS) {
+    const share = Math.log(seconds) / logLast
+    if (seconds >= lastSeconds || share > 0.7) continue
+    const previous = ticks[ticks.length - 1]
+    if (previous && share - previous[2] < 0.15) continue
+    ticks.push([seconds, text, share])
+  }
+  return ticks
+}
+
 const PowerCurveChart: FC<{ curve: PowerEffort[] }> = ({ curve }) => {
   const last = curve[curve.length - 1].durationSeconds
   const top = Math.max(50, Math.ceil(curve[0].watts / 50) * 50)
@@ -179,10 +202,7 @@ const PowerCurveChart: FC<{ curve: PowerEffort[] }> = ({ curve }) => {
     .join('')
   const area = `${line}L${toX(last).toFixed(1)} ${VIEW_HEIGHT}L0 ${VIEW_HEIGHT}Z`
   const gridStep = top / 4
-  // Ticks that sit clear of both ends (the end label is right-aligned).
-  const ticks = POWER_CURVE_TICKS.filter(
-    ([seconds]) => seconds < last && toX(seconds) / VIEW_WIDTH < 0.85
-  )
+  const ticks = getPowerCurveTicks(last)
   const hint = [300, 1200]
     .map((seconds) => curve.find((point) => point.durationSeconds === seconds))
     .filter((point): point is PowerEffort => Boolean(point))
@@ -200,11 +220,11 @@ const PowerCurveChart: FC<{ curve: PowerEffort[] }> = ({ curve }) => {
         xAxis={
           <>
             <span className="absolute left-0">1 s</span>
-            {ticks.map(([seconds, text]) => (
+            {ticks.map(([seconds, text, share]) => (
               <span
                 key={seconds}
                 className="absolute -translate-x-1/2 whitespace-nowrap"
-                style={{ left: `${(toX(seconds) / VIEW_WIDTH) * 100}%` }}
+                style={{ left: `${share * 100}%` }}
               >
                 {text}
               </span>

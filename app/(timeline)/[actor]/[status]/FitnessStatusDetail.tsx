@@ -349,9 +349,10 @@ const formatKm = (meters: number) => {
 }
 
 /**
- * A fitness post's own page: the post (with its photos, figures
- * and replies), then the route and figures, the analysis charts, best efforts,
- * the zone and power charts, and the laps and climbs. Every section below the
+ * A fitness post's own page: the post (with its photos and headline figures),
+ * then directly under it the route and figures, the analysis charts, best
+ * efforts, the zone and power charts, and the laps and climbs, and the thread
+ * (follow-ups and replies) after them. Every section below the
  * post reads the recording's route data and is left out when the file has
  * nothing for it.
  */
@@ -880,6 +881,15 @@ export const FitnessStatusDetail: FC<Props> = ({
           reserveWhenLoading: hasSummaryPower && durationSeconds > 0
         },
         {
+          // Time at 0 W: a power figure, so it sits with power.
+          label: 'Coasting time',
+          value:
+            typeof analysis?.timeAtZeroPowerSeconds === 'number'
+              ? formatDuration(Math.round(analysis.timeAtZeroPowerSeconds))
+              : null,
+          reserveWhenLoading: hasSummaryPower
+        },
+        {
           label: 'L / R balance',
           value: analysis?.leftRightBalance
             ? `${analysis.leftRightBalance.left} / ${analysis.leftRightBalance.right}`
@@ -955,14 +965,6 @@ export const FitnessStatusDetail: FC<Props> = ({
           value: analysis?.temperature
             ? `${analysis.temperature.avg.toFixed(1)} °C`
             : null
-        },
-        {
-          label: 'Time at 0 W',
-          value:
-            typeof analysis?.timeAtZeroPowerSeconds === 'number'
-              ? formatDuration(Math.round(analysis.timeAtZeroPowerSeconds))
-              : null,
-          reserveWhenLoading: hasSummaryPower
         }
       ]
     }
@@ -1062,8 +1064,8 @@ export const FitnessStatusDetail: FC<Props> = ({
   const analysisMeta = `${graphCount} ${graphCount === 1 ? 'graph' : 'graphs'} from the ${fileLabel ? `${fileLabel} ` : ''}file`
   const graphHint =
     graphDisplayMode === 'combined'
-      ? `Pick the graphs to overlay in one chart.${map && !isMapHidden ? ' Hover it to follow that time point on the map.' : ''}`
-      : `Pick the graphs to show.${map && !isMapHidden ? ' Hover any graph to follow that time point on the map.' : ''}`
+      ? `Pick the graphs to overlay in one chart.${map && !isMapHidden ? ' Point at or tap it to follow that time point on the map.' : ''}`
+      : `Pick the graphs to show.${map && !isMapHidden ? ' Point at or tap any graph to follow that time point on the map.' : ''}`
 
   const overviewMeta =
     distanceMeters > 0 && durationSeconds > 0
@@ -1076,6 +1078,162 @@ export const FitnessStatusDetail: FC<Props> = ({
     if (!pattern || !pattern.includes('×')) return `${laps.length}`
     return `${laps.length} · every ${pattern.split('× ')[1]}`
   })()
+
+  const sections = isReady ? (
+    <div className="@container space-y-6 border-t p-4 empty:hidden">
+      {/* This page replaces `Post` for an activity, so the retry `Post`
+          offers for a missing route map has to exist here too, as a standing
+          Alert at the top of the section stack. Read from `status.fitness`
+          (the primary file), not the recording on screen: the retry endpoint
+          only acts on the primary. */}
+      {status.fitness?.mapFailure && isOwner ? (
+        <RetryFitnessButton
+          statusId={status.id}
+          variant={`map-${status.fitness.mapFailure}`}
+          layout="alert"
+        />
+      ) : null}
+
+      {route.error ? (
+        <RouteFailureAlert
+          message={route.error}
+          onRetry={
+            route.error === ROUTE_DATA_UNAVAILABLE_MESSAGE
+              ? undefined
+              : route.retry
+          }
+          takeFocus={routeRetried}
+          heldFocusRef={loadingHeldFocusRef}
+        />
+      ) : null}
+
+      <ActivityOverviewSection
+        meta={overviewMeta}
+        map={map}
+        groups={overviewGroups}
+        reserve={isRouteLoading ? 'loading' : undefined}
+      />
+
+      {isRouteLoading || (analysis && availableSeries.length > 0) ? (
+        <Section
+          id="analysis"
+          title="Analysis"
+          icon={Activity}
+          meta={!isRouteLoading && analysis ? analysisMeta : undefined}
+          actions={
+            compareHref ? (
+              <Button variant="ghost" size="sm" asChild>
+                <Link href={compareHref} prefetch={false}>
+                  <GitCompareArrows aria-hidden="true" />
+                  Compare
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        >
+          {isRouteLoading ? (
+            <ActivityAnalysisLoadingState
+              series={expectedAnalysisSeries}
+              hasLikelyLaps={likelyHasLaps}
+              hasMap={shouldRenderMap && !isMapHidden}
+              takeFocus={routeRetried}
+              heldFocusRef={loadingHeldFocusRef}
+            />
+          ) : analysis ? (
+            <>
+              <GraphDisplayCard
+                mode={graphDisplayMode}
+                onModeChange={setGraphDisplayMode}
+                options={availableSeries.map((entry) => ({
+                  key: entry.key,
+                  label: entry.label
+                }))}
+                selectedKeys={shownSeries.map((entry) => entry.key)}
+                onToggle={toggleGraph}
+                hint={graphHint}
+                showPauses={analysis.pauses.length > 0 ? showPauses : undefined}
+                onShowPausesChange={setShowPauses}
+              />
+              <div ref={chartRef}>
+                <ScrubbedAnalysisChart
+                  scrubStore={scrubStore}
+                  series={shownSeries}
+                  mode={graphDisplayMode}
+                  durationSeconds={analysis.durationSeconds}
+                  chartAxis={analysis.chartAxis}
+                  pauses={analysis.pauses}
+                  laps={laps}
+                  climbs={climbs}
+                  selectedKey={selectedSplitKey}
+                  onToggleSplit={toggleSplit}
+                  describePosition={describePosition}
+                />
+              </div>
+            </>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {isRouteLoading ? (
+        <>
+          {hasSummaryPower && durationSeconds >= 5 ? (
+            <Section
+              id="best-efforts"
+              title="Best efforts"
+              icon={Trophy}
+              meta="power"
+            >
+              <Frame className="p-3">
+                <SkeletonBar className="h-12 w-full rounded-md" />
+              </Frame>
+            </Section>
+          ) : null}
+          {expectedDistributionCount > 0 ? (
+            <div
+              data-testid="analysis-distribution-skeleton"
+              className={distributionGridClass(expectedDistributionCount)}
+            >
+              {Array.from({ length: expectedDistributionCount }, (_, index) => (
+                <Frame key={index} className="h-44 space-y-2 p-4">
+                  <SkeletonBar className="h-4 w-28" />
+                  <SkeletonBar className="h-28 w-full" />
+                </Frame>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : analysis ? (
+        <>
+          <ActivityBestEfforts
+            efforts={analysis.bestEfforts}
+            recordDurations={
+              isOwner && fitness
+                ? personalRecordDurations?.[fitness.id]
+                : undefined
+            }
+          />
+          <ActivityDistributionRow
+            heartRateZones={heartRateZones}
+            isDefaultHeartRateZones={!personalHeartRateZones}
+            powerZones={analysis.powerZones}
+            heartRateStats={heartRateStats}
+            powerDistribution={analysis.powerDistribution}
+            avgPower={avgPower}
+            maxPower={maxPower}
+            powerCurve={analysis.powerCurve}
+          />
+          <ActivitySplitsTables
+            laps={laps}
+            climbs={climbs}
+            lapsMeta={lapsMeta}
+            usesPace={usesPace}
+            selectedKey={selectedSplitKey}
+            onSelect={selectSplitFromTable}
+          />
+        </>
+      ) : null}
+    </div>
+  ) : null
 
   return (
     <div>
@@ -1093,8 +1251,8 @@ export const FitnessStatusDetail: FC<Props> = ({
         </p>
       ) : null}
       {/* The post is flush in the page card, directly under its header, like
-          the focused post on the post page; the sections after it sit in the
-          padded column. */}
+          the focused post on the post page; the sections sit in the padded
+          column directly under its figures, and the thread follows them. */}
       <ActivityPostFrame
         host={host}
         currentTime={currentTime}
@@ -1126,168 +1284,8 @@ export const FitnessStatusDetail: FC<Props> = ({
         }
         contentWarnings={contentWarnings}
         onShowAttachment={onShowAttachment}
+        sections={sections}
       />
-
-      {isReady ? (
-        <div className="@container space-y-6 border-t p-4 empty:hidden">
-          {/* This page replaces `Post` for an activity, so the retry `Post`
-          offers for a missing route map has to exist here too, as a standing
-          Alert at the top of the section stack. Read from `status.fitness`
-          (the primary file), not the recording on screen: the retry endpoint
-          only acts on the primary. */}
-          {status.fitness?.mapFailure && isOwner ? (
-            <RetryFitnessButton
-              statusId={status.id}
-              variant={`map-${status.fitness.mapFailure}`}
-              layout="alert"
-            />
-          ) : null}
-
-          {route.error ? (
-            <RouteFailureAlert
-              message={route.error}
-              onRetry={
-                route.error === ROUTE_DATA_UNAVAILABLE_MESSAGE
-                  ? undefined
-                  : route.retry
-              }
-              takeFocus={routeRetried}
-              heldFocusRef={loadingHeldFocusRef}
-            />
-          ) : null}
-
-          <ActivityOverviewSection
-            meta={overviewMeta}
-            map={map}
-            groups={overviewGroups}
-            reserve={isRouteLoading ? 'loading' : undefined}
-          />
-
-          {isRouteLoading || (analysis && availableSeries.length > 0) ? (
-            <Section
-              id="analysis"
-              title="Analysis"
-              icon={Activity}
-              meta={!isRouteLoading && analysis ? analysisMeta : undefined}
-              actions={
-                compareHref ? (
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href={compareHref} prefetch={false}>
-                      <GitCompareArrows aria-hidden="true" />
-                      Compare
-                    </Link>
-                  </Button>
-                ) : undefined
-              }
-            >
-              {isRouteLoading ? (
-                <ActivityAnalysisLoadingState
-                  series={expectedAnalysisSeries}
-                  hasLikelyLaps={likelyHasLaps}
-                  hasMap={shouldRenderMap && !isMapHidden}
-                  takeFocus={routeRetried}
-                  heldFocusRef={loadingHeldFocusRef}
-                />
-              ) : analysis ? (
-                <>
-                  <GraphDisplayCard
-                    mode={graphDisplayMode}
-                    onModeChange={setGraphDisplayMode}
-                    options={availableSeries.map((entry) => ({
-                      key: entry.key,
-                      label: entry.label
-                    }))}
-                    selectedKeys={shownSeries.map((entry) => entry.key)}
-                    onToggle={toggleGraph}
-                    hint={graphHint}
-                    showPauses={
-                      analysis.pauses.length > 0 ? showPauses : undefined
-                    }
-                    onShowPausesChange={setShowPauses}
-                  />
-                  <div ref={chartRef}>
-                    <ScrubbedAnalysisChart
-                      scrubStore={scrubStore}
-                      series={shownSeries}
-                      mode={graphDisplayMode}
-                      durationSeconds={analysis.durationSeconds}
-                      chartAxis={analysis.chartAxis}
-                      pauses={analysis.pauses}
-                      laps={laps}
-                      climbs={climbs}
-                      selectedKey={selectedSplitKey}
-                      onToggleSplit={toggleSplit}
-                      describePosition={describePosition}
-                    />
-                  </div>
-                </>
-              ) : null}
-            </Section>
-          ) : null}
-
-          {isRouteLoading ? (
-            <>
-              {hasSummaryPower && durationSeconds >= 5 ? (
-                <Section
-                  id="best-efforts"
-                  title="Best efforts"
-                  icon={Trophy}
-                  meta="power"
-                >
-                  <Frame className="p-3">
-                    <SkeletonBar className="h-12 w-full rounded-md" />
-                  </Frame>
-                </Section>
-              ) : null}
-              {expectedDistributionCount > 0 ? (
-                <div
-                  data-testid="analysis-distribution-skeleton"
-                  className={distributionGridClass(expectedDistributionCount)}
-                >
-                  {Array.from(
-                    { length: expectedDistributionCount },
-                    (_, index) => (
-                      <Frame key={index} className="h-44 space-y-2 p-4">
-                        <SkeletonBar className="h-4 w-28" />
-                        <SkeletonBar className="h-28 w-full" />
-                      </Frame>
-                    )
-                  )}
-                </div>
-              ) : null}
-            </>
-          ) : analysis ? (
-            <>
-              <ActivityBestEfforts
-                efforts={analysis.bestEfforts}
-                recordDurations={
-                  isOwner && fitness
-                    ? personalRecordDurations?.[fitness.id]
-                    : undefined
-                }
-              />
-              <ActivityDistributionRow
-                heartRateZones={heartRateZones}
-                isDefaultHeartRateZones={!personalHeartRateZones}
-                powerZones={analysis.powerZones}
-                heartRateStats={heartRateStats}
-                powerDistribution={analysis.powerDistribution}
-                avgPower={avgPower}
-                maxPower={maxPower}
-                powerCurve={analysis.powerCurve}
-              />
-              <ActivitySplitsTables
-                laps={laps}
-                climbs={climbs}
-                lapsMeta={lapsMeta}
-                usesPace={usesPace}
-                selectedKey={selectedSplitKey}
-                onSelect={selectSplitFromTable}
-              />
-            </>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   )
 }

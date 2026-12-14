@@ -71,15 +71,29 @@ describe('PersonalRecordsView', () => {
     render(<PersonalRecordsView />)
 
     const power = await screen.findByRole('list', { name: 'Best power' })
-    const sprint = within(power).getByRole('link', { name: 'Sprint session' })
+    // The whole row is the link: its name carries the label, value, date and
+    // activity, and it ends in a chevron with a hover tint.
+    const sprint = within(power).getByRole('link', { name: /Sprint session/ })
     expect(sprint).toHaveAttribute('href', '/@test1@llun.test/status-5')
-    expect(within(power).getByText('1012 W')).toBeInTheDocument()
-    expect(within(power).getByText('14 Jun 2026')).toBeInTheDocument()
+    expect(sprint).toHaveClass('hover:bg-muted')
+    expect(sprint.querySelector('[data-slot="row-chevron"]')).not.toBeNull()
+    expect(within(sprint).getByText('1012 W')).toBeInTheDocument()
+    // The date leads, mono; the activity name follows, muted.
+    const date = within(sprint).getByText('14 Jun 2026')
+    expect(date).toHaveClass('font-mono')
+    const title = within(sprint).getByText('Sprint session')
+    expect(title).toHaveClass('text-muted-foreground')
+    expect(
+      date.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(within(power).getAllByText('No power data yet')).toHaveLength(4)
 
     const runs = screen.getByRole('list', { name: 'Fastest runs' })
     expect(within(runs).getByText('3:35')).toBeInTheDocument()
     expect(within(runs).getByText('21:30')).toBeInTheDocument()
+    // A run record carries its pace.
+    expect(within(runs).getByText('3:35 /km')).toBeInTheDocument()
+    expect(within(runs).getByText('4:18 /km')).toBeInTheDocument()
     expect(within(runs).getByText('Half marathon')).toBeInTheDocument()
     expect(within(runs).getAllByText('No run long enough yet')).toHaveLength(3)
 
@@ -87,7 +101,7 @@ describe('PersonalRecordsView', () => {
       screen.getByRole('heading', { name: 'Best power' })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Run · fastest' })
+      screen.getByRole('heading', { name: 'Fastest runs' })
     ).toBeInTheDocument()
   })
 

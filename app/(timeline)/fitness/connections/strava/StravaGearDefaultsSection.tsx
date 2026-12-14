@@ -390,14 +390,22 @@ export const StravaGearDefaultsSection: FC = () => {
                           ref={(element) => {
                             triggerRefs.current.set(sportKey, element)
                           }}
-                          className="min-w-0 flex-1 justify-between font-normal sm:w-56 sm:flex-none"
+                          title={getOptionLabel(gear)}
+                          className="min-w-0 flex-1 justify-between font-normal sm:w-72 sm:flex-none"
                         >
                           {/* Named from its content, so the accessible name carries
                         the value too — "Ride: Moots · 42.6 km", not a bare
                         "Ride" that says nothing about what is assigned. */}
                           <span className="sr-only">{sportLabel}: </span>
-                          <span className="truncate">
-                            {getOptionLabel(gear)}
+                          {/* The name gives way, never the distance: that is
+                              what tells two similar bikes apart. */}
+                          <span className="min-w-0 flex-1 truncate text-left">
+                            {getGearDisplayName(gear)}
+                          </span>
+                          <span className="sr-only"> · </span>
+                          <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                            {formatGearDistanceKm(gear.distanceMeters)}
+                            {gear.retiredAt ? ' (retired)' : ''}
                           </span>
                           <ChevronDown
                             className="size-3.5 shrink-0 opacity-50"
@@ -405,7 +413,10 @@ export const StravaGearDefaultsSection: FC = () => {
                           />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
+                      <DropdownMenuContent
+                        align="start"
+                        className="max-w-[min(28rem,90vw)]"
+                      >
                         {options.map((option) => {
                           const isActive = option.id === gear.id
                           return (
@@ -440,11 +451,14 @@ export const StravaGearDefaultsSection: FC = () => {
                                 )}
                                 aria-hidden="true"
                               />
-                              <span className="truncate">
+                              <span
+                                className="min-w-0 truncate"
+                                title={getGearDisplayName(option)}
+                              >
                                 {getGearDisplayName(option)}
                                 {option.retiredAt ? ' (retired)' : ''}
                               </span>
-                              <span className="ml-auto pl-3 text-xs font-mono tabular-nums text-muted-foreground">
+                              <span className="ml-auto shrink-0 pl-3 text-xs font-mono tabular-nums text-muted-foreground">
                                 {formatGearDistanceKm(option.distanceMeters)}
                               </span>
                             </DropdownMenuItem>

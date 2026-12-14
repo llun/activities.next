@@ -3,6 +3,7 @@
 import { FC, FormEvent, useState } from 'react'
 
 import { updateFitnessGeneralSettings } from '@/lib/client'
+import { ZoneRow } from '@/lib/components/fitness/ZoneRow'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
@@ -16,7 +17,6 @@ import {
   RESTING_HEART_RATE_RANGE,
   type TrainingZoneDefinition,
   type TrainingZoneSettings,
-  formatZoneRange,
   getHeartRateZones,
   getPowerZones
 } from '@/lib/fitness/trainingZones'
@@ -55,21 +55,9 @@ const ZonePreview: FC<{
   zones: TrainingZoneDefinition[]
   unit: string
 }> = ({ label, zones, unit }) => (
-  <ul aria-label={label} className="space-y-1.5 font-mono text-sm tabular-nums">
+  <ul aria-label={label} className="space-y-1.5">
     {zones.map((zone) => (
-      <li
-        key={zone.name}
-        className="grid grid-cols-[12px_28px_minmax(0,1fr)_auto] items-center gap-x-2"
-      >
-        <span
-          aria-hidden="true"
-          className="size-3 rounded-full"
-          style={{ background: zone.color }}
-        />
-        <span className="font-semibold">{zone.name}</span>
-        <span className="truncate text-muted-foreground">{zone.label}</span>
-        <span className="whitespace-nowrap">{formatZoneRange(zone, unit)}</span>
-      </li>
+      <ZoneRow key={zone.name} zone={zone} unit={unit} className="text-sm" />
     ))}
   </ul>
 )
@@ -237,7 +225,7 @@ export const FitnessTrainingZonesSettings: FC<Props> = ({ initialZones }) => {
           <FormRow
             label="Resting heart rate (optional)"
             htmlFor="zones-resting-heart-rate"
-            hint="Optional. With it, zones use your heart-rate reserve."
+            hint="With it, zones use your heart-rate reserve."
           >
             {({ describedBy }) =>
               numberField(

@@ -76,10 +76,11 @@ describe('FitnessStatusDetail post layout', () => {
     expect(post).not.toHaveClass('rounded-t-lg')
   })
 
-  it('renders the post outside the padded column, which keeps the sections', () => {
+  it('puts the padded sections column under the post body, before the replies', () => {
     renderDetail()
 
     const post = getPost()
+    const body = post.querySelector('[data-activity-post]') as HTMLElement
     const column = screen.getByRole('region', { name: 'Overview' })
       .parentElement as HTMLElement
     expect(column).toHaveClass(
@@ -89,8 +90,17 @@ describe('FitnessStatusDetail post layout', () => {
       'p-4',
       'empty:hidden'
     )
-    expect(column).not.toContainElement(post)
-    expect(post.parentElement).toBe(column.parentElement)
+    expect(post).toContainElement(column)
+    expect(column).not.toContainElement(body)
+    // Map and analysis come straight after the headline figures, and the
+    // thread after them.
+    expect(
+      body.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      column.compareDocumentPosition(screen.getByTestId('activity-replies')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 
   it('keeps the body padding, the band bleed and the media bleed in step', () => {

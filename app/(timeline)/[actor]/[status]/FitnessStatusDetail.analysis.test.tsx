@@ -243,9 +243,7 @@ describe('FitnessStatusDetail analysis', () => {
         within(analysis).getByTestId('chart-series-speed')
       ).toBeInTheDocument()
 
-      fireEvent.click(
-        within(analysis).getByRole('button', { name: 'Separate' })
-      )
+      fireEvent.click(within(analysis).getByRole('radio', { name: 'Separate' }))
 
       expect(
         within(analysis).queryByTestId('analysis-row-power')
@@ -255,7 +253,7 @@ describe('FitnessStatusDetail analysis', () => {
       ).toHaveTextContent(/Scale 0\.0 – \d+\.\d km\/h/)
       expect(
         within(analysis).getByText(
-          'Pick the graphs to show. Hover any graph to follow that time point on the map.',
+          'Pick the graphs to show. Point at or tap any graph to follow that time point on the map.',
           { exact: false }
         )
       ).toBeInTheDocument()
@@ -396,9 +394,7 @@ describe('FitnessStatusDetail analysis', () => {
 
     it('shows the value under the pointer beside each separate graph', async () => {
       const analysis = await renderAnalysis()
-      fireEvent.click(
-        within(analysis).getByRole('button', { name: 'Separate' })
-      )
+      fireEvent.click(within(analysis).getByRole('radio', { name: 'Separate' }))
 
       const row = within(analysis).getByTestId('analysis-row-power')
       const plot = row.querySelector('svg')?.parentElement as HTMLElement

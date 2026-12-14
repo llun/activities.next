@@ -476,7 +476,7 @@ describe('Post', () => {
     // Recording device footer links to the brand.
     expect(screen.getByRole('link', { name: 'Fenix 7' })).toBeInTheDocument()
     // Screen-reader label replaces the dropped visible "Fitness" text.
-    expect(screen.getByText('Fitness activity')).toBeInTheDocument()
+    expect(screen.getByText('Fitness activity:')).toBeInTheDocument()
     // The old inline "Distance: <value>" treatment is gone.
     expect(screen.queryByText(/Distance:/)).not.toBeInTheDocument()
   })
@@ -571,7 +571,7 @@ describe('Post', () => {
   })
 
   describe('fitness gear', () => {
-    it('appends the gear name to the distance value', () => {
+    const renderWithGear = (fitness: Record<string, unknown>) =>
       render(
         <Post
           host="activities.local"
@@ -579,22 +579,26 @@ describe('Post', () => {
           status={{
             ...status,
             summary: null,
-            fitness: {
-              ...fitnessBase,
-              totalDistanceMeters: 42600,
-              totalDurationSeconds: 3822,
-              activityType: 'ride',
-              gearId: 'gear-1',
-              gearName: 'Moots'
-            }
+            fitness: { ...fitnessBase, ...fitness }
           }}
           onShowAttachment={vi.fn()}
         />
       )
 
-      // Gear rides along with the distance rather than adding a cell or a row.
-      expect(screen.getByText('42.6 km · Moots')).toBeInTheDocument()
-      expect(screen.queryByText('Gear')).not.toBeInTheDocument()
+    it('puts the gear on the meta line beside the date, not in the Distance cell', () => {
+      renderWithGear({
+        totalDistanceMeters: 42600,
+        totalDurationSeconds: 3822,
+        activityType: 'ride',
+        gearId: 'gear-1',
+        gearName: 'Moots'
+      })
+
+      const meta = screen.getByTestId('fitness-card-meta')
+      expect(meta).toHaveTextContent('Gear: Moots')
+      expect(meta.querySelector('time')).not.toBeNull()
+      expect(screen.getByText('42.6 km')).toBeInTheDocument()
+      expect(screen.queryByText('42.6 km · Moots')).not.toBeInTheDocument()
     })
 
     it.each([
@@ -608,81 +612,63 @@ describe('Post', () => {
         gearId: 'gear-1',
         gearName: '   '
       }
-    ])(
-      'leaves the distance untouched when $description',
-      ({ gearId, gearName }) => {
-        render(
-          <Post
-            host="activities.local"
-            currentTime={currentTime}
-            status={{
-              ...status,
-              summary: null,
-              fitness: {
-                ...fitnessBase,
-                totalDistanceMeters: 42600,
-                activityType: 'ride',
-                gearId,
-                gearName
-              }
-            }}
-            onShowAttachment={vi.fn()}
-          />
-        )
+    ])('shows only the date when $description', ({ gearId, gearName }) => {
+      renderWithGear({
+        totalDistanceMeters: 42600,
+        activityType: 'ride',
+        gearId,
+        gearName
+      })
 
-        expect(screen.getByText('42.6 km')).toBeInTheDocument()
-      }
-    )
+      expect(screen.getByText('42.6 km')).toBeInTheDocument()
+      expect(screen.getByTestId('fitness-card-meta')).not.toHaveTextContent('·')
+    })
 
     it('keeps a long gear name whole in its text and title', () => {
       // fitness_gears.name is a varchar(255): the full name must stay in the
       // DOM (and in the title) however long it is.
       const longName = 'M'.repeat(200)
-      render(
-        <Post
-          host="activities.local"
-          currentTime={currentTime}
-          status={{
-            ...status,
-            summary: null,
-            fitness: {
-              ...fitnessBase,
-              totalDistanceMeters: 42600,
-              activityType: 'ride',
-              gearId: 'gear-1',
-              gearName: longName
-            }
-          }}
-          onShowAttachment={vi.fn()}
-        />
-      )
+      renderWithGear({
+        totalDistanceMeters: 42600,
+        activityType: 'ride',
+        gearId: 'gear-1',
+        gearName: longName
+      })
 
-      const value = screen.getByText(`42.6 km · ${longName}`)
-      expect(value).toHaveAttribute('title', `42.6 km · ${longName}`)
+      expect(screen.getByText(longName)).toHaveAttribute('title', longName)
     })
 
-    it('shows no gear when the activity has no distance to append it to', () => {
-      render(
-        <Post
-          host="activities.local"
-          currentTime={currentTime}
-          status={{
-            ...status,
-            summary: null,
-            fitness: {
-              ...fitnessBase,
-              totalDurationSeconds: 3822,
-              gearId: 'gear-1',
-              gearName: 'Moots'
-            }
-          }}
-          onShowAttachment={vi.fn()}
-        />
-      )
+    it('shows the gear even when the activity has no distance', () => {
+      renderWithGear({
+        totalDurationSeconds: 3822,
+        gearId: 'gear-1',
+        gearName: 'Moots'
+      })
 
-      expect(screen.queryByText(/Moots/)).not.toBeInTheDocument()
+      expect(screen.getByTestId('fitness-card-meta')).toHaveTextContent('Moots')
       expect(screen.queryByText('Distance')).not.toBeInTheDocument()
     })
+  })
+
+  it('heads the card with the activity type, the file name a muted second line', () => {
+    render(
+      <Post
+        host="activities.local"
+        currentTime={currentTime}
+        status={{
+          ...status,
+          summary: null,
+          fitness: { ...fitnessBase, activityType: 'ride' }
+        }}
+        onShowAttachment={vi.fn()}
+      />
+    )
+
+    const headline = screen.getByText('Ride', { selector: 'p' })
+    expect(headline).toHaveClass('font-semibold')
+    expect(headline).toHaveTextContent('Fitness activity: Ride')
+    const fileName = screen.getByText(fitnessBase.fileName as string)
+    expect(fileName).toHaveClass('text-muted-foreground', 'font-mono')
   })
 
   it('drops stat cells whose metric the file does not provide', () => {

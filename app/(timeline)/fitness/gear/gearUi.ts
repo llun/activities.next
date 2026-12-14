@@ -175,6 +175,20 @@ export const BIKE_TYPE_OPTIONS = [
   'Time trial'
 ] as const
 
+/**
+ * The bike type as the meta line shows it. The form stores one of the labels
+ * above, but the column is free-form, so an imported or older value may be a
+ * lowercase word ("road") or a placeholder ("other"): the first is capitalised,
+ * the second says nothing and is left out.
+ */
+export const formatBikeTypeLabel = (
+  bikeType: string | null | undefined
+): string | null => {
+  const trimmed = bikeType?.trim()
+  if (!trimmed || trimmed.toLowerCase() === 'other') return null
+  return `${trimmed[0].toUpperCase()}${trimmed.slice(1)}`
+}
+
 export const COMPONENT_TYPE_OPTIONS = [
   'Chain',
   'Cassette',

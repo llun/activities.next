@@ -34,6 +34,12 @@ interface Props {
   onQuotePolicyChange?: (policy: QuoteApprovalPolicy) => void
   /** Which edge of the trigger the menu lines up with. */
   align?: 'start' | 'end'
+  /**
+   * `chip` (default) is the composer's quiet ghost chip; `field` is the
+   * outlined, select-like control a settings form row uses, so it reads as an
+   * input beside the form's other fields.
+   */
+  appearance?: 'chip' | 'field'
   className?: string
   /**
    * When set, the chip only shows the current choice and cannot open: the
@@ -220,6 +226,7 @@ export const VisibilitySelector: FC<Props> = ({
   quotePolicy,
   onQuotePolicyChange,
   align = 'start',
+  appearance = 'chip',
   className,
   readOnlyReason
 }) => {
@@ -282,18 +289,25 @@ export const VisibilitySelector: FC<Props> = ({
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
+          variant={appearance === 'field' ? 'outline' : 'ghost'}
+          size={appearance === 'field' ? 'default' : 'sm'}
           disabled={disabled}
           title={currentOption.description}
           aria-label={triggerLabel}
+          data-appearance={appearance}
           className={cn(
-            'gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground',
+            appearance === 'field'
+              ? 'min-w-44 justify-start gap-2 bg-background px-3 text-sm font-normal text-foreground'
+              : 'gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground',
             className
           )}
         >
           <CurrentIcon className="size-4" aria-hidden="true" />
-          <span>{currentOption.label}</span>
+          <span
+            className={appearance === 'field' ? 'flex-1 text-left' : undefined}
+          >
+            {currentOption.label}
+          </span>
           {RestrictedQuoteIcon ? (
             <RestrictedQuoteIcon
               aria-hidden="true"

@@ -99,7 +99,7 @@ describe('StravaSettingsForm', () => {
         .closest('form') as HTMLFormElement
 
       // Not nested in the credentials form (where it sat as a bordered box under
-      // Save / Unlink)…
+      // Save / Disconnect)…
       expect(form).toContainElement(screen.getByLabelText(/^client secret/i))
       expect(form).not.toContainElement(archive)
       // …but a sibling of the settings section, not inside it.
@@ -136,6 +136,10 @@ describe('StravaSettingsForm', () => {
       expect(
         screen.getByRole('button', { name: /save and connect/i })
       ).toBeDisabled()
+      // Nothing to disconnect yet.
+      expect(
+        screen.queryByRole('button', { name: /^disconnect$/i })
+      ).not.toBeInTheDocument()
       expect(screen.queryByLabelText(/webhook url/i)).toBeNull()
       expect(screen.queryByText(/connected to strava/i)).toBeNull()
 
@@ -181,7 +185,7 @@ describe('StravaSettingsForm', () => {
 
       expect(screen.getByText('Connected to Strava')).toBeInTheDocument()
       expect(
-        screen.getByRole('button', { name: /save visibility/i })
+        screen.getByRole('button', { name: /^save$/i })
       ).toBeInTheDocument()
 
       const archiveSection = screen.getByTestId('archive-import-section')
@@ -407,7 +411,7 @@ describe('StravaSettingsForm', () => {
       fireEvent.click(unlistedOption)
 
       const saveButton = screen.getByRole('button', {
-        name: /save visibility/i
+        name: /^save$/i
       })
       fireEvent.click(saveButton)
 
@@ -532,23 +536,17 @@ describe('StravaSettingsForm', () => {
       render(<StravaSettingsForm />)
       await waitFor(() => expect(mockGetStravaSettings).toHaveBeenCalled())
 
-      fireEvent.click(screen.getByRole('button', { name: /^unlink$/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }))
 
+      expect(await screen.findByText('Disconnect Strava?')).toBeInTheDocument()
       expect(
-        await screen.findByText('Unlink Strava Integration')
-      ).toBeInTheDocument()
-      expect(
-        screen.getByText(
-          /are you sure you want to remove your strava integration\?/i
-        )
+        screen.getByText(/removes the connection and saved client id/i)
       ).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: /cancel/i }))
 
       await waitFor(() => {
-        expect(
-          screen.queryByText('Unlink Strava Integration')
-        ).not.toBeInTheDocument()
+        expect(screen.queryByText('Disconnect Strava?')).not.toBeInTheDocument()
       })
       expect(mockDeleteStravaSettings).not.toHaveBeenCalled()
     })
@@ -569,13 +567,13 @@ describe('StravaSettingsForm', () => {
       render(<StravaSettingsForm />)
       await waitFor(() => expect(mockGetStravaSettings).toHaveBeenCalled())
 
-      fireEvent.click(screen.getByRole('button', { name: /^unlink$/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }))
 
       expect(await screen.findByRole('dialog')).toBeInTheDocument()
 
-      // The confirm button in DialogFooter is the second Unlink button
+      // The confirm button in DialogFooter is the second Disconnect button
       const allUnlinkButtons = screen.getAllByRole('button', {
-        name: /^unlink$/i
+        name: /^disconnect$/i
       })
       const dialogUnlinkButton = allUnlinkButtons[allUnlinkButtons.length - 1]
       fireEvent.click(dialogUnlinkButton)
@@ -618,10 +616,10 @@ describe('StravaSettingsForm', () => {
       render(<StravaSettingsForm />)
       await waitFor(() => expect(mockGetStravaSettings).toHaveBeenCalled())
 
-      fireEvent.click(screen.getByRole('button', { name: /^unlink$/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }))
 
       const allUnlinkButtons = screen.getAllByRole('button', {
-        name: /^unlink$/i
+        name: /^disconnect$/i
       })
       fireEvent.click(allUnlinkButtons[allUnlinkButtons.length - 1])
 

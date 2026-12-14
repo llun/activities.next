@@ -14,12 +14,15 @@ import {
   startStravaArchiveImport
 } from '@/lib/client'
 import { VisibilitySelector } from '@/lib/components/post-box/visibility-selector'
+import { describeFitnessImportSummary } from '@/lib/components/settings/fitnessImportStatus'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { Button } from '@/lib/components/ui/button'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
+
+const ACTIVITY_NOUN = { singular: 'activity', plural: 'activities' }
 
 const MAX_ARCHIVE_BATCH_NOT_READY_POLLS = 90
 
@@ -325,6 +328,36 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
       ? 'Starting import…'
       : 'Import archive'
 
+  // The running (or failed) archive import counts activities; once it is
+  // gone, the finished batch counts its files.
+  const archiveProgress = activeArchiveImport
+    ? {
+        summary: describeFitnessImportSummary(
+          {
+            total: activeArchiveImport.totalActivitiesCount,
+            completed: activeArchiveImport.completedActivitiesCount,
+            failed: activeArchiveImport.failedActivitiesCount
+          },
+          activeArchiveImport.status === 'importing',
+          ACTIVITY_NOUN
+        ),
+        failed: activeArchiveImport.failedActivitiesCount
+      }
+    : archiveBatchResult
+      ? {
+          summary: describeFitnessImportSummary(
+            {
+              total: archiveBatchResult.summary.total,
+              completed: archiveBatchResult.summary.completed,
+              failed: archiveBatchResult.summary.failed
+            },
+            archiveBatchResult.status === 'pending',
+            ACTIVITY_NOUN
+          ),
+          failed: archiveBatchResult.summary.failed
+        }
+      : null
+
   return (
     <Section
       title="Import Strava archive"
@@ -339,11 +372,6 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
         form
         footer={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {archiveBatchId && (
-              <span className="text-muted-foreground mr-auto text-sm">
-                Batch: {archiveBatchId}
-              </span>
-            )}
             {activeArchiveImport?.status === 'failed' && (
               <>
                 <Button
@@ -415,6 +443,7 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
           {({ labelledBy }) => (
             <div role="group" aria-labelledby={labelledBy}>
               <VisibilitySelector
+                appearance="field"
                 visibility={archiveVisibility}
                 onVisibilityChange={setArchiveVisibility}
               />
@@ -428,50 +457,31 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
         archiveError ||
         archiveMessage) && (
         <div className="space-y-3">
-          {activeArchiveImport && (
-            <div className="text-muted-foreground rounded-md border p-3 text-xs">
+          {archiveProgress ? (
+            // How far it got in words, not the batch id and raw counters.
+            <div
+              data-testid="archive-import-progress"
+              className="text-muted-foreground space-y-1 text-sm"
+            >
               <p>
-                Active import batch:{' '}
-                <span className="font-medium">
-                  {activeArchiveImport.batchId}
+                <span className="text-foreground font-medium">
+                  {archiveProgress.summary.title}
                 </span>
+                {archiveProgress.summary.detail
+                  ? ` ${archiveProgress.summary.detail}`
+                  : null}
               </p>
               <p>
-                Status:{' '}
-                <span className="font-medium">
-                  {activeArchiveImport.status}
-                </span>
-              </p>
-              <p>
-                Imported {activeArchiveImport.completedActivitiesCount}
-                {activeArchiveImport.totalActivitiesCount
-                  ? `/${activeArchiveImport.totalActivitiesCount}`
-                  : ''}{' '}
-                • Failed {activeArchiveImport.failedActivitiesCount}
-              </p>
-            </div>
-          )}
-
-          {archiveBatchResult && (
-            <div className="text-muted-foreground rounded-md border p-3 text-xs">
-              <p>
-                Status:{' '}
-                <span className="font-medium">{archiveBatchResult.status}</span>
-              </p>
-              <p>
-                Completed {archiveBatchResult.summary.completed}/
-                {archiveBatchResult.summary.total} • Failed{' '}
-                {archiveBatchResult.summary.failed}
-              </p>
-              <p>
-                View details in the{' '}
+                {archiveProgress.failed > 0
+                  ? 'Each activity that failed is listed with the reason in '
+                  : 'Imported activities are listed in '}
                 <Link href="/fitness/files" className="underline">
                   Files
-                </Link>{' '}
-                page.
+                </Link>
+                .
               </p>
             </div>
-          )}
+          ) : null}
 
           {archiveError && <Alert title={archiveError} />}
           {archiveMessage && (

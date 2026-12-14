@@ -24,14 +24,16 @@ import { SHARE_PARAM } from '@/lib/client/share-target/useShareTargetIntake'
 import { VisibilitySelector } from '@/lib/components/post-box/visibility-selector'
 import { ActorInfoBanner } from '@/lib/components/settings/ActorInfoBanner'
 import {
+  describeFitnessImportSummary,
   getFitnessImportFileError,
-  getFitnessImportFileIcon,
+  getFitnessImportFileLabel,
   getFitnessImportFileState
 } from '@/lib/components/settings/fitnessImportStatus'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
+import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
 import {
@@ -86,6 +88,16 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
   // button counts only what a retry would retry.
   const failedCount =
     batchResult?.summary.retriable ?? batchResult?.summary.failed ?? 0
+  const batchSummary = batchResult
+    ? describeFitnessImportSummary(
+        {
+          total: batchResult.summary.total,
+          completed: batchResult.summary.completed,
+          failed: batchResult.summary.failed
+        },
+        batchResult.status === 'pending'
+      )
+    : null
   const selectedFileNames = useMemo(
     () => files.map((file) => file.name),
     [files]
@@ -392,6 +404,7 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
               aria-describedby={describedBy}
             >
               <VisibilitySelector
+                appearance="field"
                 visibility={visibility}
                 onVisibilityChange={setVisibility}
               />
@@ -440,34 +453,52 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
       </Frame>
 
       {(batchResult || error) && (
-        <div className="space-y-4">
-          {batchResult && (
-            <div className="space-y-3 rounded-lg border p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">
-                  Batch {batchResult.batchId} • {batchResult.status}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {batchResult.summary.completed}/{batchResult.summary.total}{' '}
-                  completed, {batchResult.summary.failed} failed
-                </p>
-              </div>
+        <div className="space-y-3">
+          {batchResult && batchSummary && (
+            <>
+              {/* How it went in words, as a standalone Alert above the list
+                  of files; each failed file says why on its own row. */}
+              <Alert
+                tone={batchSummary.tone}
+                title={batchSummary.title}
+                action={
+                  failedCount > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRetry}
+                      disabled={isRetrying}
+                    >
+                      {isRetrying
+                        ? 'Retrying…'
+                        : `Retry ${failedCount === 1 ? 'the failed file' : `${failedCount} failed files`}`}
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {batchSummary.detail}
+              </Alert>
 
-              <div className="divide-y rounded-lg border">
+              <ul
+                aria-label="Imported files"
+                className="divide-y rounded-lg border"
+              >
                 {batchResult.files.map((file) => {
                   const fileState = getFitnessImportFileState(file)
+                  const fileLabel = getFitnessImportFileLabel(fileState)
                   const fileError = getFitnessImportFileError(file)
                   const statusLink = file.statusId
                     ? getStatusLink(file.actorId, file.statusId)
                     : null
 
                   return (
-                    <div
+                    <li
                       key={file.id}
                       className="flex flex-col gap-1 px-3 py-2 text-sm"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span>{getFitnessImportFileIcon(fileState)}</span>
+                        <Badge tone={fileLabel.tone}>{fileLabel.label}</Badge>
                         <span className="min-w-0 break-all font-medium">
                           {file.fileName}
                         </span>
@@ -476,7 +507,7 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                         </span>
                         {file.isPrimary && (
                           <span className="text-xs text-muted-foreground">
-                            primary
+                            Primary recording
                           </span>
                         )}
                         {batchMatchesExistingPosts &&
@@ -490,31 +521,21 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
                             href={statusLink}
                             className="text-xs text-primary-text hover:underline"
                           >
-                            View post →
+                            View post
                           </Link>
                         )}
                       </div>
                       {fileError && (
                         <p className="text-destructive-text text-xs">
+                          <span className="sr-only">Why it failed: </span>
                           {fileError}
                         </p>
                       )}
-                    </div>
+                    </li>
                   )
                 })}
-              </div>
-
-              {failedCount > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleRetry}
-                  disabled={isRetrying}
-                >
-                  {isRetrying ? 'Retrying…' : `Retry failed (${failedCount})`}
-                </Button>
-              )}
-            </div>
+              </ul>
+            </>
           )}
 
           {error && (

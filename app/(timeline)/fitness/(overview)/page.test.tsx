@@ -1,6 +1,7 @@
 import { ReactElement, isValidElement } from 'react'
 
 import { ActorFitnessDashboard } from '@/app/(timeline)/fitness/ActorFitnessDashboard'
+import { FitnessOverviewActions } from '@/app/(timeline)/fitness/FitnessOverviewActions'
 import { OverviewHeaderSlot } from '@/app/(timeline)/fitness/FitnessOverviewHeader'
 import { RecentFitnessActivities } from '@/app/(timeline)/fitness/RecentFitnessActivities'
 import { UnfinishedActivitiesNotice } from '@/app/(timeline)/fitness/UnfinishedActivitiesNotice'
@@ -417,13 +418,35 @@ describe('fitness page', () => {
     const element = await Page({ searchParams: Promise.resolve({}) })
 
     const header = findElementByType(element, PageHeader)?.props as
-      | { title: string; description: ReactElement; actions: ReactElement }
+      | {
+          title: ReactElement
+          description: ReactElement
+          actions: ReactElement
+        }
       | undefined
-    expect(header?.title).toBe('Overview')
+    // One visible heading on a phone: the period heading below takes over.
+    expect(header?.title.props).toEqual({
+      className: 'max-md:sr-only',
+      children: 'Overview'
+    })
     expect(header?.description.type).toBe(OverviewHeaderSlot)
     expect(header?.description.props).toEqual({ slot: 'dates' })
-    expect(header?.actions.type).toBe(OverviewHeaderSlot)
-    expect(header?.actions.props).toEqual({ slot: 'range' })
+    expect(
+      findElementByType(header?.actions, OverviewHeaderSlot)?.props
+    ).toEqual({ slot: 'range' })
+  })
+
+  it('puts Search and Upload activity in the header, Search only with a list to search', async () => {
+    const database = createDatabase()
+    mockGetDatabase.mockReturnValue(database)
+
+    const element = await Page({ searchParams: Promise.resolve({}) })
+    const header = findElementByType(element, PageHeader)?.props as
+      { actions: ReactElement } | undefined
+    const actions = findElementByType(header?.actions, FitnessOverviewActions)
+    expect(actions).not.toBeNull()
+    // The default database has recent posts to search.
+    expect(actions?.props).toEqual({ canSearch: expect.any(Boolean) })
   })
 
   describe('activities not counted yet', () => {

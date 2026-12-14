@@ -104,13 +104,16 @@ describe('FitnessAnalysisCharts', () => {
         />
       )
 
-      const group = screen.getByRole('group', { name: 'Graph display mode' })
+      // The kit's SegmentedControl: a radio group, not hand-made buttons.
+      const group = screen.getByRole('radiogroup', {
+        name: 'Graph display mode'
+      })
       expect(group).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Combined' })).toHaveAttribute(
-        'aria-pressed',
+      expect(screen.getByRole('radio', { name: 'Combined' })).toHaveAttribute(
+        'aria-checked',
         'true'
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Separate' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Separate' }))
       expect(onModeChange).toHaveBeenCalledWith('separate')
       expect(
         screen.getByText('Pick the graphs to overlay in one chart.')
@@ -138,9 +141,24 @@ describe('FitnessAnalysisCharts', () => {
         'aria-pressed',
         'false'
       )
-      // A selected chip takes its series colour.
-      expect(screen.getByRole('button', { name: 'Power' })).toHaveClass(
-        'border-violet-600'
+      // On: the series colour on the border and a filled swatch. Off: full
+      // contrast text and an empty swatch.
+      const power = screen.getByRole('button', { name: 'Power' })
+      expect(power).toHaveClass('border-violet-600', 'text-foreground')
+      expect(power.querySelector('[data-swatch]')).toHaveAttribute(
+        'data-swatch',
+        'filled'
+      )
+      expect(power.querySelector('[data-swatch]')).toHaveClass('bg-violet-600')
+      const cadence = screen.getByRole('button', { name: 'Cadence' })
+      expect(cadence).toHaveClass('text-foreground', 'border-input')
+      expect(cadence).not.toHaveClass('text-muted-foreground')
+      expect(cadence.querySelector('[data-swatch]')).toHaveAttribute(
+        'data-swatch',
+        'empty'
+      )
+      expect(cadence.querySelector('[data-swatch]')).toHaveClass(
+        'bg-transparent'
       )
       fireEvent.click(screen.getByRole('button', { name: 'Cadence' }))
       expect(onToggle).toHaveBeenCalledWith('cadence')

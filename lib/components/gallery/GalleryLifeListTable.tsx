@@ -1,6 +1,12 @@
 'use client'
 
-import { CircleHelp, Images, Layers, ListChecks } from 'lucide-react'
+import {
+  ChevronRight,
+  CircleHelp,
+  Images,
+  Layers,
+  ListChecks
+} from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
@@ -28,7 +34,8 @@ interface Props {
 const numberFormat = new Intl.NumberFormat('en-US')
 
 /**
- * Confirmed species, groups and unconfirmed subjects, first sighting first.
+ * Confirmed species, subjects named only to a genus or family, and
+ * unconfirmed subjects, first sighting first.
  */
 export const GalleryLifeListTable: FC<Props> = ({
   data,
@@ -47,6 +54,11 @@ export const GalleryLifeListTable: FC<Props> = ({
     .slice(0, 2)
   let speciesNumber = 0
   const suffix = data.truncated ? '+' : ''
+  // The whole row is the way in: the name's link (or button) stretches over
+  // the row, which tints on hover and ends in a chevron.
+  const isRowAction = linkSubjects || Boolean(onSelectSubject)
+  const STRETCHED =
+    'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/50'
 
   return (
     <div className="space-y-4">
@@ -56,8 +68,10 @@ export const GalleryLifeListTable: FC<Props> = ({
           icon={ListChecks}
           value={`${numberFormat.format(counts.species)}${suffix}`}
         />
+        {/* Identified to a genus or family, never to a species: "Groups" read
+            as a count of categories. */}
         <StatCell
-          label="Groups"
+          label="Not to species"
           icon={Layers}
           value={`${numberFormat.format(counts.groups)}${suffix}`}
         />
@@ -122,6 +136,11 @@ export const GalleryLifeListTable: FC<Props> = ({
               <th scope="col" className="px-3 py-2 text-right font-medium">
                 Photos
               </th>
+              {isRowAction ? (
+                <th scope="col" className="w-8 px-0 py-2">
+                  <span className="sr-only">Open</span>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -136,7 +155,15 @@ export const GalleryLifeListTable: FC<Props> = ({
                   : 'Unconfirmed'
               const name = entry.name ?? entry.scientificName ?? 'Unnamed'
               return (
-                <tr key={entry.key}>
+                <tr
+                  key={entry.key}
+                  data-testid="life-list-row"
+                  className={
+                    isRowAction
+                      ? 'relative transition-colors hover:bg-muted/60'
+                      : undefined
+                  }
+                >
                   <td className="text-muted-foreground px-2 py-2 font-mono tabular-nums sm:px-3">
                     {ordinal ?? (
                       <>
@@ -150,14 +177,14 @@ export const GalleryLifeListTable: FC<Props> = ({
                       <Link
                         href={getGallerySubjectHref(entry.key)}
                         prefetch={false}
-                        className="hover:underline"
+                        className={STRETCHED}
                       >
                         {name}
                       </Link>
                     ) : onSelectSubject ? (
                       <button
                         type="button"
-                        className="text-left font-medium hover:underline"
+                        className={`text-left font-medium ${STRETCHED}`}
                         onClick={() => onSelectSubject(entry.key, name)}
                       >
                         {name}
@@ -168,18 +195,27 @@ export const GalleryLifeListTable: FC<Props> = ({
                     {level !== 'species' ? (
                       <Badge className="ml-2">{rankLabel}</Badge>
                     ) : null}
-                    {/* The First seen and Where columns are hidden below `sm`, so
-                        the date (and place) sit under the name and Photos stays
-                        on screen. */}
+                    {/* The Scientific name, First seen and Where columns are
+                        hidden below `sm`, so the scientific name, the date
+                        and place sit under the name and Photos stays on
+                        screen. */}
+                    {entry.name && entry.scientificName ? (
+                      <span className="text-muted-foreground block text-xs font-normal italic sm:hidden">
+                        {entry.scientificName}
+                      </span>
+                    ) : null}
                     <span className="text-muted-foreground block text-xs font-normal sm:hidden">
-                      First seen {formatGalleryDate(entry.firstSeenAt)}
+                      First seen{' '}
+                      <span className="font-mono tabular-nums">
+                        {formatGalleryDate(entry.firstSeenAt)}
+                      </span>
                       {entry.firstPlaceName ? ` · ${entry.firstPlaceName}` : ''}
                     </span>
                   </td>
                   <td className="text-muted-foreground hidden px-3 py-2 italic sm:table-cell">
                     {entry.name ? (entry.scientificName ?? '') : ''}
                   </td>
-                  <td className="text-muted-foreground hidden px-3 py-2 whitespace-nowrap sm:table-cell">
+                  <td className="text-muted-foreground hidden px-3 py-2 font-mono whitespace-nowrap tabular-nums sm:table-cell">
                     {formatGalleryDate(entry.firstSeenAt)}
                   </td>
                   <td className="text-muted-foreground hidden px-3 py-2 sm:table-cell">
@@ -193,6 +229,11 @@ export const GalleryLifeListTable: FC<Props> = ({
                   <td className="px-3 py-2 text-right font-mono tabular-nums">
                     {entry.count}
                   </td>
+                  {isRowAction ? (
+                    <td className="text-muted-foreground w-8 py-2 pr-3 pl-0">
+                      <ChevronRight className="size-4" aria-hidden="true" />
+                    </td>
+                  ) : null}
                 </tr>
               )
             })}

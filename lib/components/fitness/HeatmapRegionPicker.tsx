@@ -17,6 +17,7 @@ import { FC, useId, useMemo, useState } from 'react'
 
 import { GlModule, RegionMap } from '@/lib/components/fitness/RegionMap'
 import { RegionMapKit } from '@/lib/components/fitness/RegionMapKit'
+import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { useIsDarkTheme } from '@/lib/components/theme/useIsDarkTheme'
 import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
@@ -684,9 +685,9 @@ export const HeatmapRegionPicker: FC<HeatmapRegionPickerProps> = ({
       )}
 
       {value.length === 0 && !composer && (
-        <div className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-          No regions yet — add the whole world, or draw an area on the map.
-        </div>
+        <EmptyState icon={Globe} title="No regions yet">
+          Add the whole world, or draw an area on the map.
+        </EmptyState>
       )}
 
       {composer ? (

@@ -1,17 +1,19 @@
 'use client'
 
 import {
+  Copy,
   Download,
   FileUp,
   Files,
   Gauge,
   HardDrive,
+  MoreHorizontal,
   RefreshCw,
   Trash2
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { FC, ReactNode, useEffect, useState } from 'react'
+import { FC, ReactNode, useEffect, useRef, useState } from 'react'
 
 import { useViewerTimeZone } from '@/app/(timeline)/fitness/useViewerTimeZone'
 import {
@@ -32,14 +34,14 @@ import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/lib/components/ui/dialog'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/lib/components/ui/dropdown-menu'
 import { Progress } from '@/lib/components/ui/progress'
 import { formatInteger } from '@/lib/fitness/calendar/format'
 import type {
@@ -188,67 +190,115 @@ const describeUnfinished = (
   }
 }
 
-/** One file: its name and badges, a line of facts, notes, and its actions. */
+/**
+ * One file. On a wide screen one line: the name, its type, size, upload date
+ * and post link, then the row's own action (Retry) and its ⋯ menu (Download,
+ * Copy ID, Delete). On a phone the name and the menu share the first line and
+ * the facts take the second. Notes (why it is not counted, a route-map
+ * failure) and a description follow on lines of their own. The raw id is not
+ * printed: the maintenance scripts take it, so "Copy ID" puts it on the
+ * clipboard.
+ */
 const FileRow: FC<{
   file: FitnessFileItem
   timeZone: string
   badges?: ReactNode
   notes?: ReactNode
   actions?: ReactNode
-  onDelete: () => void
-}> = ({ file, timeZone, badges, notes, actions, onDelete }) => {
+  /** The row's "ID copied" mark, while it shows. */
+  idCopied?: boolean
+  onCopyId: () => void
+  onDelete: (trigger: HTMLElement | null) => void
+}> = ({
+  file,
+  timeZone,
+  badges,
+  notes,
+  actions,
+  idCopied = false,
+  onCopyId,
+  onDelete
+}) => {
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const postLink = file.statusId
     ? getFileStatusLink(file.actorId, file.statusId)
     : null
   return (
-    <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium break-all">{file.fileName}</span>
-          <Badge tone="gray" className="uppercase">
-            {file.fileType}
-          </Badge>
-          {badges}
-        </div>
-        {/* One muted line of facts. The ID stays: it is what the fitness
-            maintenance scripts take. */}
-        <div className="text-muted-foreground flex flex-wrap gap-x-2 text-xs font-mono tabular-nums">
-          <span>{formatFileSize(file.bytes)}</span>
-          <span aria-hidden="true">·</span>
-          <FileUploadedAt createdAt={file.createdAt} timeZone={timeZone} />
-          <span aria-hidden="true">·</span>
-          <span className="font-mono break-all">ID: {file.id}</span>
-        </div>
-        {notes}
-        {file.description && <div className="text-sm">{file.description}</div>}
-        {postLink && (
-          <Link
-            href={postLink}
-            className="text-primary-text inline-block text-xs hover:underline"
+    <li data-testid="fitness-file-row" className="space-y-1 px-4 py-2.5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+          <p
+            className="truncate text-sm font-medium sm:min-w-0 sm:flex-1"
+            title={file.fileName}
           >
-            View in post →
-          </Link>
-        )}
-      </div>
-
-      <div className="flex shrink-0 flex-wrap gap-2">
+            {file.fileName}
+          </p>
+          <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono tabular-nums sm:mt-0 sm:shrink-0 sm:flex-nowrap">
+            <Badge tone="gray" className="uppercase">
+              {file.fileType}
+            </Badge>
+            {badges}
+            <span>{formatFileSize(file.bytes)}</span>
+            <span aria-hidden="true">·</span>
+            <FileUploadedAt createdAt={file.createdAt} timeZone={timeZone} />
+            {postLink ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <Link
+                  href={postLink}
+                  prefetch={false}
+                  className="text-primary-text font-sans hover:underline"
+                >
+                  View post
+                </Link>
+              </>
+            ) : null}
+            {idCopied ? (
+              <span aria-hidden="true" className="font-sans">
+                · ID copied
+              </span>
+            ) : null}
+          </div>
+        </div>
         {actions}
-        <Button variant="outline" size="sm" asChild>
-          <a href={file.url} download>
-            <Download aria-hidden="true" />
-            Download
-          </a>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-          Delete
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={triggerRef}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${file.fileName}`}
+              className="shrink-0"
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem asChild>
+              <a href={file.url} download>
+                <Download aria-hidden="true" />
+                Download
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onCopyId}>
+              <Copy aria-hidden="true" />
+              Copy ID
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => onDelete(triggerRef.current)}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
+      {notes}
+      {file.description ? (
+        <div className="text-sm">{file.description}</div>
+      ) : null}
     </li>
   )
 }
@@ -275,10 +325,14 @@ export function FitnessFileManagement({
   const [unfinishedCount, setUnfinishedCount] = useState(unfinishedTotal)
   // Read once here rather than per row; see `FileUploadedAt`.
   const timeZone = useViewerTimeZone() ?? 'UTC'
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [fileToDelete, setFileToDelete] = useState<FitnessFileItem | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  // The row's ⋯ trigger: the menu item that opened the dialog is gone when it
+  // closes, so focus goes back to the row's menu button.
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null)
+  // One live region for Copy ID, mounted from the start so its change is
+  // announced; the row shows its own short mark.
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [copyMessage, setCopyMessage] = useState('')
   const [retryingKey, setRetryingKey] = useState<string | null>(null)
   const [queuedKeys, setQueuedKeys] = useState<Set<string>>(new Set())
   const [retryError, setRetryError] = useState<string | null>(null)
@@ -313,47 +367,70 @@ export function FitnessFileManagement({
     unfinishedTotal
   ])
 
-  const handleDeleteClick = (fitnessFile: FitnessFileItem) => {
+  const handleDeleteClick = (
+    fitnessFile: FitnessFileItem,
+    trigger: HTMLElement | null
+  ) => {
+    deleteReturnFocusRef.current = trigger
     setFileToDelete(fitnessFile)
-    setDeleteError(null)
-    setDeleteDialogOpen(true)
   }
 
+  // `ConfirmDialog` keeps itself open while this runs and shows a thrown
+  // error's message in its Alert.
   const handleDeleteConfirm = async () => {
     if (!fileToDelete) return
 
-    setDeleting(true)
-    setDeleteError(null)
     try {
       await deleteFitnessFile(fileToDelete.id)
-
-      const wasUnfinished = unfinishedFiles.some(
-        (file) => file.id === fileToDelete.id
-      )
-      if (wasUnfinished) {
-        setUnfinishedFiles((prev) =>
-          prev.filter((file) => file.id !== fileToDelete.id)
-        )
-        setUnfinishedCount((prev) => Math.max(0, prev - 1))
-      } else {
-        setFitnessFiles((prev) =>
-          prev.filter((file) => file.id !== fileToDelete.id)
-        )
-        setFinishedCount((prev) => Math.max(0, prev - 1))
-      }
-      setCurrentUsed((prev) => Math.max(0, prev - fileToDelete.bytes))
-      setDeleteDialogOpen(false)
-      setFileToDelete(null)
     } catch (error) {
-      const message =
-        error instanceof Error
+      throw new Error(
+        error instanceof Error && error.message
           ? error.message
-          : 'Failed to delete fitness file. Please check your connection and try again.'
-      setDeleteError(message)
-    } finally {
-      setDeleting(false)
+          : 'Failed to delete fitness file. Please check your connection and try again.',
+        { cause: error }
+      )
+    }
+
+    const wasUnfinished = unfinishedFiles.some(
+      (file) => file.id === fileToDelete.id
+    )
+    if (wasUnfinished) {
+      setUnfinishedFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id)
+      )
+      setUnfinishedCount((prev) => Math.max(0, prev - 1))
+    } else {
+      setFitnessFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id)
+      )
+      setFinishedCount((prev) => Math.max(0, prev - 1))
+    }
+    setCurrentUsed((prev) => Math.max(0, prev - fileToDelete.bytes))
+    // The row and its menu button are gone: focus goes to the page.
+    deleteReturnFocusRef.current = null
+    setFileToDelete(null)
+  }
+
+  const handleCopyId = async (fitnessFile: FitnessFileItem) => {
+    try {
+      await navigator.clipboard.writeText(fitnessFile.id)
+      setCopiedId(fitnessFile.id)
+      setCopyMessage(`Copied the ID of ${fitnessFile.fileName}.`)
+    } catch {
+      // No clipboard (an insecure origin, a denied permission): show the id
+      // so it can still be selected by hand.
+      setCopiedId(null)
+      setCopyMessage(
+        `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}`
+      )
     }
   }
+
+  useEffect(() => {
+    if (!copiedId) return
+    const timer = window.setTimeout(() => setCopiedId(null), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copiedId])
 
   const handleRetry = async (target: UnfinishedRetryTarget) => {
     if (retryingKey) return
@@ -499,7 +576,11 @@ export function FitnessFileManagement({
                       </Button>
                     ) : null
                   }
-                  onDelete={() => handleDeleteClick(fitnessFile)}
+                  idCopied={copiedId === fitnessFile.id}
+                  onCopyId={() => void handleCopyId(fitnessFile)}
+                  onDelete={(trigger) =>
+                    handleDeleteClick(fitnessFile, trigger)
+                  }
                 />
               )
             })}
@@ -548,7 +629,7 @@ export function FitnessFileManagement({
       {children}
 
       <Section
-        title="Files"
+        title="Processed files"
         meta={`${formatInteger(finishedCount)} ${finishedCount === 1 ? 'file' : 'files'}`}
         actions={
           <ItemsPerPageDropdown
@@ -558,6 +639,12 @@ export function FitnessFileManagement({
         }
       >
         {unfinishedFiles.length === 0 ? retryErrorAlert : null}
+        <p
+          role="status"
+          className="text-muted-foreground text-xs break-all empty:hidden"
+        >
+          {copyMessage}
+        </p>
         {fitnessFiles.length === 0 ? (
           unfinishedFiles.length > 0 ? (
             <EmptyState icon={FileUp} title="No processed files yet">
@@ -600,7 +687,11 @@ export function FitnessFileManagement({
                         </p>
                       ) : null
                     }
-                    onDelete={() => handleDeleteClick(fitnessFile)}
+                    idCopied={copiedId === fitnessFile.id}
+                    onCopyId={() => void handleCopyId(fitnessFile)}
+                    onDelete={(trigger) =>
+                      handleDeleteClick(fitnessFile, trigger)
+                    }
                   />
                 )
               })}
@@ -615,48 +706,28 @@ export function FitnessFileManagement({
           </>
         )}
       </Section>
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Fitness File</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete this fitness file? This action
-              cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          {fileToDelete && (
-            <div className="rounded-lg border p-4">
-              <div className="text-sm">
-                <div className="font-medium">{fileToDelete.fileName}</div>
-                <div className="text-muted-foreground">
-                  {fileToDelete.fileType.toUpperCase()} •{' '}
-                  {formatFileSize(fileToDelete.bytes)}
-                </div>
-              </div>
-            </div>
-          )}
-          {deleteError ? <Alert title={deleteError} /> : null}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDeleteDialogOpen(false)
-                setDeleteError(null)
-              }}
-              disabled={deleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteConfirm}
-              disabled={deleting}
-            >
-              {deleting ? 'Deleting…' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={fileToDelete !== null}
+        title={
+          fileToDelete
+            ? `Delete “${fileToDelete.fileName}”?`
+            : 'Delete fitness file?'
+        }
+        description="The file is removed from your storage. This can’t be undone."
+        confirmLabel="Delete"
+        destructive
+        errorTitle="Couldn’t delete the file"
+        onCancel={() => setFileToDelete(null)}
+        onConfirm={handleDeleteConfirm}
+        returnFocusRef={deleteReturnFocusRef}
+      >
+        {fileToDelete ? (
+          <p className="text-muted-foreground text-sm font-mono tabular-nums">
+            {fileToDelete.fileType.toUpperCase()} ·{' '}
+            {formatFileSize(fileToDelete.bytes)}
+          </p>
+        ) : null}
+      </ConfirmDialog>
     </div>
   )
 }

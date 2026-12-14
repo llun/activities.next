@@ -104,7 +104,7 @@ describe('WahooSettingsForm', () => {
     expect(screen.getByLabelText('Environment')).toHaveValue('production')
     expect(screen.queryByText(hint)).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(client.saveWahooSettings).toHaveBeenCalledWith({
         clientId: 'client-example',
@@ -122,7 +122,7 @@ describe('WahooSettingsForm', () => {
     await screen.findByDisplayValue('client-example')
     expect(screen.getByLabelText('Environment')).toBeEnabled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(screen.getByLabelText('Environment')).toBeDisabled()
     )
@@ -151,7 +151,7 @@ describe('WahooSettingsForm', () => {
       '/api/v1/settings/fitness/wahoo/authorize'
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(client.saveWahooSettings).toHaveBeenCalledWith({
@@ -234,9 +234,9 @@ describe('WahooSettingsForm', () => {
     render(<WahooSettingsForm />)
 
     await screen.findByDisplayValue('client-example')
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    const button = await screen.findByRole('button', { name: 'Save settings' })
+    const button = await screen.findByRole('button', { name: 'Save' })
     await waitFor(() => expect(button).toBeDisabled())
     expect(button.querySelector('[data-slot="spinner"]')).toBeInTheDocument()
 

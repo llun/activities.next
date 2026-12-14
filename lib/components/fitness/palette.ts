@@ -99,27 +99,37 @@ export interface CompareFileColour {
   bg: string
   /** The swatch's outline in a legend chip. */
   border: string
+  /**
+   * The letter on a `bg` tile, at least 4.5:1 against it in each theme
+   * (`palette.test.ts` checks): near-black on the lighter fills, white only
+   * where the fill is dark enough for it.
+   */
+  letter: string
 }
 
 export const COMPARE_FILE_COLOURS: readonly CompareFileColour[] = [
   {
     stroke: 'stroke-orange-600 dark:stroke-orange-400',
     bg: 'bg-orange-600 dark:bg-orange-400',
-    border: 'border-orange-600 dark:border-orange-400'
+    border: 'border-orange-600 dark:border-orange-400',
+    letter: 'text-neutral-950'
   },
   {
     stroke: 'stroke-sky-600 dark:stroke-sky-400',
     bg: 'bg-sky-600 dark:bg-sky-400',
-    border: 'border-sky-600 dark:border-sky-400'
+    border: 'border-sky-600 dark:border-sky-400',
+    letter: 'text-neutral-950'
   },
   {
     stroke: 'stroke-violet-600 dark:stroke-violet-400',
     bg: 'bg-violet-600 dark:bg-violet-400',
-    border: 'border-violet-600 dark:border-violet-400'
+    border: 'border-violet-600 dark:border-violet-400',
+    letter: 'text-white dark:text-neutral-950'
   },
   {
     stroke: 'stroke-emerald-600 dark:stroke-emerald-400',
     bg: 'bg-emerald-600 dark:bg-emerald-400',
-    border: 'border-emerald-600 dark:border-emerald-400'
+    border: 'border-emerald-600 dark:border-emerald-400',
+    letter: 'text-neutral-950'
   }
 ]

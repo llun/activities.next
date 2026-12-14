@@ -25,12 +25,16 @@ export interface TrainingZoneSettings {
   functionalThresholdPower?: number | null
 }
 
+// One colour per zone, the sixth only for power's Anaerobic zone. The top
+// zones step in lightness as well as hue (orange, then a darker crimson, then
+// violet), so neighbours never read as one colour.
 export const ZONE_COLORS = [
   'hsl(205 45% 62%)',
   'hsl(142 60% 45%)',
   'hsl(45 92% 50%)',
-  'hsl(24 95% 50%)',
-  'hsl(2 78% 55%)'
+  'hsl(24 95% 52%)',
+  'hsl(350 78% 44%)',
+  'hsl(275 55% 52%)'
 ]
 
 const HEART_RATE_LABELS = [
@@ -70,7 +74,6 @@ const buildZones = (
     label: labels[index],
     lo,
     hi: index + 1 < lowerBounds.length ? lowerBounds[index + 1] : null,
-    // The sixth power zone repeats the last colour.
     color: ZONE_COLORS[Math.min(index, ZONE_COLORS.length - 1)]
   }))
 

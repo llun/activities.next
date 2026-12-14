@@ -25,6 +25,8 @@ export interface DebouncedSearchInputProps {
   placeholder: string
   /** Bump to discard an un-debounced draft when an external Clear fires. */
   resetKey?: number
+  /** The input's id, for a control elsewhere that jumps to the field. */
+  id?: string
   disabled?: boolean
   className?: string
 }
@@ -35,6 +37,7 @@ export const DebouncedSearchInput: FC<DebouncedSearchInputProps> = ({
   ariaLabel,
   placeholder,
   resetKey = 0,
+  id,
   disabled = false,
   className
 }) => {
@@ -111,6 +114,7 @@ export const DebouncedSearchInput: FC<DebouncedSearchInputProps> = ({
       />
       <Input
         ref={inputRef}
+        id={id}
         type="search"
         aria-label={ariaLabel}
         value={inputValue}

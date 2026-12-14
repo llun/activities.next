@@ -13,7 +13,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 
-import { GearProductLink } from '@/app/(timeline)/fitness/gear/GearProductLink'
+import {
+  GearProductLink,
+  hasGearProductPage
+} from '@/app/(timeline)/fitness/gear/GearProductLink'
 import { GalleryGearFormDialog } from '@/app/(timeline)/gallery/gear/GalleryGearFormDialog'
 import {
   formatGearDay,
@@ -58,7 +61,7 @@ const getMetaParts = (gear: GalleryGearWithUsageEntity): string[] => {
   return [
     // The title already reads this when the gear has no nickname.
     brandModel && brandModel !== gear.name ? brandModel : null,
-    gear.kind,
+    gear.kind === 'camera' ? 'Camera' : 'Lens',
     `added ${formatGearDay(gear.createdAt)}`,
     gear.firstUsedAt === null
       ? null
@@ -134,13 +137,13 @@ export const GalleryGearDetailView: FC<Props> = ({
         title={
           <span className="flex flex-wrap items-center gap-2">
             {gear.name}
-            {isRetired && <Badge tone="gray">retired</Badge>}
+            {isRetired && <Badge tone="gray">Retired</Badge>}
           </span>
         }
         description={
           <div className="text-xs [&_a]:align-top">
             <span>{getMetaParts(gear).join(' · ')}</span>
-            {gear.productUrl && (
+            {hasGearProductPage(gear.productUrl) && (
               <>
                 <span aria-hidden="true"> · </span>
                 <GearProductLink productUrl={gear.productUrl} />

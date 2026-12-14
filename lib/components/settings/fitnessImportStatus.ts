@@ -30,20 +30,6 @@ export const getFitnessImportFileState = (
   return 'completed'
 }
 
-export const getFitnessImportFileIcon = (
-  state: FitnessImportFileState
-): string => {
-  if (state === 'failed') {
-    return '❌'
-  }
-
-  if (state === 'completed') {
-    return '✅'
-  }
-
-  return '⏳'
-}
-
 export const getFitnessImportFileError = (
   file: FitnessImportFileErrorInput
 ): string | null => {
@@ -54,4 +40,96 @@ export const getFitnessImportFileError = (
   }
 
   return file.importError ?? 'Processing failed during import'
+}
+
+/** How a file's row names its state, in words and a badge tone. */
+export const getFitnessImportFileLabel = (
+  state: FitnessImportFileState
+): { label: string; tone: 'success' | 'destructive' | 'info' } => {
+  if (state === 'failed') return { label: 'Failed', tone: 'destructive' }
+  if (state === 'completed') return { label: 'Imported', tone: 'success' }
+  return { label: 'Importing', tone: 'info' }
+}
+
+const count = (value: number, singular: string, plural: string) =>
+  `${value.toLocaleString('en')} ${value === 1 ? singular : plural}`
+
+export interface FitnessImportSummaryCounts {
+  total: number | null
+  completed: number
+  failed: number
+}
+
+export interface FitnessImportSummaryText {
+  /** The headline: how it went, in words. */
+  title: string
+  /** The counts that are not in the title, or what to do next. */
+  detail: string | null
+  tone: 'success' | 'warning' | 'error' | 'info'
+}
+
+/**
+ * An import's result as a sentence instead of raw counters ("3/10 •
+ * Failed 1"): how many imported out of how many, how many failed, and how
+ * many are still running. `noun` names what was imported ("file" or
+ * "activity"), with its plural.
+ */
+export const describeFitnessImportSummary = (
+  { total, completed, failed }: FitnessImportSummaryCounts,
+  running: boolean,
+  noun: { singular: string; plural: string } = {
+    singular: 'file',
+    plural: 'files'
+  }
+): FitnessImportSummaryText => {
+  const of = (value: number) =>
+    total !== null && total > 0
+      ? `${value.toLocaleString('en')} of ${count(total, noun.singular, noun.plural)}`
+      : count(value, noun.singular, noun.plural)
+  const failedText =
+    failed > 0 ? `${count(failed, noun.singular, noun.plural)} failed.` : null
+
+  if (running) {
+    const left = total !== null ? Math.max(0, total - completed - failed) : null
+    return {
+      title: `Importing: ${of(completed)} imported so far.`,
+      detail:
+        [
+          failedText,
+          left !== null && left > 0
+            ? `${count(left, noun.singular, noun.plural)} still to go.`
+            : null
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
+      tone: 'info'
+    }
+  }
+  if (failed === 0) {
+    return {
+      title:
+        total !== null && completed === total
+          ? total === 1
+            ? `The ${noun.singular} was imported.`
+            : `All ${count(total, noun.singular, noun.plural)} were imported.`
+          : `${of(completed)} imported.`,
+      detail: null,
+      tone: 'success'
+    }
+  }
+  if (completed === 0) {
+    return {
+      title:
+        failed === 1
+          ? `The ${noun.singular} couldn’t be imported.`
+          : `None of the ${count(failed, noun.singular, noun.plural)} could be imported.`,
+      detail: null,
+      tone: 'error'
+    }
+  }
+  return {
+    title: `${of(completed)} imported.`,
+    detail: failedText,
+    tone: 'warning'
+  }
 }

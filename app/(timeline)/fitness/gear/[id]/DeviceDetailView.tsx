@@ -3,7 +3,10 @@
 import { Activity, CalendarDays, Pencil } from 'lucide-react'
 import { FC } from 'react'
 
-import { GearProductLink } from '@/app/(timeline)/fitness/gear/GearProductLink'
+import {
+  GearProductLink,
+  hasGearProductPage
+} from '@/app/(timeline)/fitness/gear/GearProductLink'
 import {
   formatGearDate,
   getGearDisplayName
@@ -67,9 +70,11 @@ export const DeviceDetailView: FC<Props> = ({
         description={
           <div className="space-y-0.5">
             {metaLine && <div>{metaLine}</div>}
-            <div>
-              <GearProductLink productUrl={gear.productUrl} onEdit={onEdit} />
-            </div>
+            {hasGearProductPage(gear.productUrl) ? (
+              <div>
+                <GearProductLink productUrl={gear.productUrl} />
+              </div>
+            ) : null}
           </div>
         }
         actions={

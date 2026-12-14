@@ -44,6 +44,18 @@ describe('Alert', () => {
     expect(icons[0]).toHaveAttribute('aria-hidden', 'true')
   })
 
+  it('draws a compact card with a smaller icon, keeping its id and role', () => {
+    const { container } = render(
+      <Alert compact id="gear-error" title="Gear is retired." />
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveAttribute('id', 'gear-error')
+    expect(alert).toHaveAttribute('data-compact')
+    expect(alert).toHaveClass('px-3', 'py-2', 'border-l-4', 'rounded-lg')
+    expect(alert).not.toHaveClass('p-4')
+    expect(container.querySelector('svg')).toHaveClass('size-4')
+  })
+
   it('offers Retry when given onRetry', () => {
     const onRetry = vi.fn()
     render(<Alert title="Could not load" onRetry={onRetry} />)

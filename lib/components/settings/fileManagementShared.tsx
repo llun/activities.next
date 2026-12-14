@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import { FC } from 'react'
 
 import { Button } from '@/lib/components/ui/button'
@@ -41,8 +42,10 @@ export const ItemsPerPageDropdown: FC<ItemsPerPageDropdownProps> = ({
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
+      {/* The chevron says it opens a list, as a select's does. */}
       <Button variant="outline" size="sm">
         {itemsPerPage} per page
+        <ChevronDown className="text-muted-foreground" aria-hidden="true" />
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
@@ -65,7 +68,7 @@ interface FileListPaginationProps {
 }
 
 /**
- * "Page X of Y • Showing a-b of n" footer with Previous/Next controls, shared by
+ * "Page X of Y · Showing a–b of n" footer with Previous/Next controls, shared by
  * the file-management screens. Renders nothing when there are no items.
  */
 export const FileListPagination: FC<FileListPaginationProps> = ({
@@ -90,9 +93,8 @@ export const FileListPagination: FC<FileListPaginationProps> = ({
         className
       )}
     >
-      <div className="text-sm text-muted-foreground">
-        Page {currentPage} of {totalPages} • Showing {startItem}-{endItem} of{' '}
-        {totalItems} items
+      <div className="text-sm text-muted-foreground tabular-nums">
+        {`Page ${currentPage} of ${totalPages} · Showing ${startItem}–${endItem} of ${totalItems}`}
       </div>
       <div className="flex gap-2">
         <Button

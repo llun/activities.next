@@ -3,19 +3,21 @@
 import { Activity, ChevronRight, ExternalLink } from 'lucide-react'
 import { FC, useId, useState, useSyncExternalStore } from 'react'
 
+import { getActivityLabel } from '@/app/(timeline)/[actor]/[status]/activityLabels'
 import {
   getResolvedLinkPreviewEntry,
   subscribeStatusLinkPreview
 } from '@/lib/client/pendingLinkPreviews'
+import { FormattedTime } from '@/lib/components/formatted-time'
 import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
+import { Badge } from '@/lib/components/ui/badge'
 import type { Actor } from '@/lib/types/database'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import { isRenderableAttachment } from '@/lib/types/domain/attachmentHelpers'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
-import { cn } from '@/lib/utils'
 import {
   formatFitnessDistance,
   formatFitnessDuration,
@@ -192,18 +194,20 @@ export const PostBody: FC<PostBodyProps> = ({
       fitnessFile?.deviceName,
       fitnessFile?.deviceManufacturer
     )
-  // Gear rides along with the distance rather than taking a cell or a row of
-  // its own: the design shows "42.6 km · Moots". With no distance there is
-  // nothing to append it to, so it is simply not shown.
-  const fitnessGearName = fitnessFile?.gearName?.trim()
-  const fitnessDistanceWithGear =
-    fitnessDistance && fitnessGearName
-      ? `${fitnessDistance} · ${fitnessGearName}`
-      : fitnessDistance
+  // Gear sits on the card's meta line beside the activity date, on a row of
+  // its own, rather than crammed into the Distance cell.
+  const fitnessGearName = fitnessFile?.gearName?.trim() || null
+  const fitnessActivityLabel = getActivityLabel(
+    fitnessFile?.activityType ?? undefined
+  )
+  // The activity's own start (see Fitness Activity Dates); a file with none
+  // falls back to the post's time, as the activity page does.
+  const fitnessActivityTime =
+    fitnessFile?.activityStartTime ?? actualStatus.createdAt
   // Labeled stat cells for the 4-up grid, in the design's order, dropping any
   // metric the file doesn't provide.
   const fitnessStats = [
-    { label: 'Distance', value: fitnessDistanceWithGear },
+    { label: 'Distance', value: fitnessDistance },
     { label: 'Duration', value: fitnessDuration },
     fitnessPaceOrSpeed
       ? { label: fitnessPaceOrSpeed.label, value: fitnessPaceOrSpeed.value }
@@ -257,36 +261,60 @@ export const PostBody: FC<PostBodyProps> = ({
       </TranslateContent>
       {fitnessFile ? (
         <div className="mt-2 max-w-full rounded-lg border bg-background p-3 text-xs">
-          <div className="flex max-w-full items-center gap-2">
-            <Activity className="size-4 shrink-0 text-primary" />
-            {/* The visible "Fitness" label was dropped in the redesign; keep the
-                activity semantic for screen readers. */}
-            <span className="sr-only">Fitness activity</span>
-            {/* The download is owner-only: `fitnessFile.url` serves the ORIGINAL
-                upload, which still holds the ends a privacy location trims off
-                the route map and the route data, so the endpoint 404s for
-                everyone else and a link here would only ever 404. The name stays
-                for every viewer — it is this card's label, not the link's text. */}
-            {isOwner ? (
-              <a
-                href={fitnessFile.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                id={fitnessFileNameId}
-                className="truncate font-mono text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                title={fitnessFile.fileName}
+          <div className="flex max-w-full items-start gap-2">
+            <Activity
+              className="mt-0.5 size-4 shrink-0 text-primary"
+              aria-hidden="true"
+            />
+            {/* The headline is what the activity was and when; the file it
+                came from is a muted second line, not the card's title. */}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-foreground">
+                <span className="sr-only">Fitness activity: </span>
+                {fitnessActivityLabel}
+              </p>
+              <p
+                data-testid="fitness-card-meta"
+                className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
               >
-                {fitnessFile.fileName}
-              </a>
-            ) : (
-              <span
-                id={fitnessFileNameId}
-                className="truncate font-mono text-xs text-muted-foreground"
-                title={fitnessFile.fileName}
-              >
-                {fitnessFile.fileName}
-              </span>
-            )}
+                <FormattedTime value={fitnessActivityTime} format="dateTime" />
+                {fitnessGearName ? (
+                  // The "·" moves with the gear when the line wraps.
+                  <span className="inline-flex min-w-0 max-w-full items-center gap-x-1.5">
+                    <span aria-hidden="true">·</span>
+                    <span className="sr-only">Gear: </span>
+                    <span className="truncate" title={fitnessGearName}>
+                      {fitnessGearName}
+                    </span>
+                  </span>
+                ) : null}
+              </p>
+              {/* The download is owner-only: `fitnessFile.url` serves the
+                  ORIGINAL upload, which still holds the ends a privacy location
+                  trims off the route map and the route data, so the endpoint
+                  404s for everyone else and a link here would only ever 404.
+                  The name stays for every viewer. */}
+              {isOwner ? (
+                <a
+                  href={fitnessFile.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  id={fitnessFileNameId}
+                  className="block truncate font-mono text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  title={fitnessFile.fileName}
+                >
+                  {fitnessFile.fileName}
+                </a>
+              ) : (
+                <span
+                  id={fitnessFileNameId}
+                  className="block truncate font-mono text-[11px] text-muted-foreground"
+                  title={fitnessFile.fileName}
+                >
+                  {fitnessFile.fileName}
+                </span>
+              )}
+            </div>
             {/* In a feed the finished activity has its own way in, besides
                 the small timestamp. */}
             {onOpenStatus && isFitnessCompleted ? (
@@ -294,7 +322,7 @@ export const PostBody: FC<PostBodyProps> = ({
                 status={status}
                 onOpenStatus={onOpenStatus}
                 aria-describedby={fitnessFileNameId}
-                className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-2 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-1.5 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 View activity
                 <ChevronRight
@@ -303,14 +331,9 @@ export const PostBody: FC<PostBodyProps> = ({
                 />
               </StatusDetailLink>
             ) : null}
-            <span
-              className={cn(
-                'shrink-0 rounded-sm bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground',
-                !(onOpenStatus && isFitnessCompleted) && 'ml-auto'
-              )}
-            >
+            <Badge className="shrink-0 px-2 text-[11px]">
               {fitnessFile.fileType}
-            </span>
+            </Badge>
           </div>
 
           {ownerWaitedFrom !== 'none' ? (
@@ -349,10 +372,8 @@ export const PostBody: FC<PostBodyProps> = ({
           {isFitnessCompleted && fitnessStats.length > 0 ? (
             <StatStrip variant="chip" className="mt-2.5">
               {fitnessStats.map((stat) => (
-                // `min-w-0` + `truncate`: the Distance cell carries the gear
-                // name too, and `fitness_gears.name` is a varchar(255) whose
-                // one unbroken token would otherwise push this quarter-width
-                // grid column past the card. The full text stays in `title`.
+                // `min-w-0` + `truncate`: a quarter-width cell never pushes
+                // the grid past the card. The full text stays in `title`.
                 <div key={stat.label} className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-[11px] text-muted-foreground">
                     {stat.label}

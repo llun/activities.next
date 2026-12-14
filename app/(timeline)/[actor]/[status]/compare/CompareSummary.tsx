@@ -41,8 +41,9 @@ export const FileTile: FC<{ file: CompareChartFile; className?: string }> = ({
 }) => (
   <span
     className={cn(
-      'inline-flex size-5 shrink-0 items-center justify-center rounded-sm font-mono text-[11px] font-bold text-background',
+      'inline-flex size-5 shrink-0 items-center justify-center rounded-sm font-mono text-[11px] font-bold',
       file.colour.bg,
+      file.colour.letter,
       className
     )}
     aria-hidden="true"

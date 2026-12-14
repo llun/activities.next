@@ -71,7 +71,9 @@ describe('HeatmapRegionPicker', () => {
         mapProvider={{ type: 'osm' }}
       />
     )
-    expect(screen.getByText(/No regions yet/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/No regions yet/i).closest('[data-slot="empty-state"]')
+    ).not.toBeNull()
   })
 
   it('renders a whole-world region row and disables the world button', () => {

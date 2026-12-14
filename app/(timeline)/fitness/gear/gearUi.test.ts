@@ -1,4 +1,5 @@
 import {
+  formatBikeTypeLabel,
   formatGearDate,
   formatGearDistanceKm,
   formatKmInt,
@@ -272,5 +273,18 @@ describe('getProductUrlHostname', () => {
     { description: 'undefined', url: undefined, expected: null }
   ])('$description', ({ url, expected }) => {
     expect(getProductUrlHostname(url)).toBe(expected)
+  })
+})
+
+describe('formatBikeTypeLabel', () => {
+  it.each([
+    { bikeType: 'Road bike', expected: 'Road bike' },
+    { bikeType: 'road', expected: 'Road' },
+    { bikeType: 'other', expected: null },
+    { bikeType: ' Other ', expected: null },
+    { bikeType: '', expected: null },
+    { bikeType: null, expected: null }
+  ])('$bikeType → $expected', ({ bikeType, expected }) => {
+    expect(formatBikeTypeLabel(bikeType)).toBe(expected)
   })
 })
