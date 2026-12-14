@@ -499,7 +499,7 @@ export const CompareView: FC<Props> = ({
             <>
               <Section title="Streams" icon={Waves} meta={AXIS_META[axis]}>
                 <div className="space-y-3">
-                  <div className="space-y-3 rounded-lg border bg-muted/40 p-4">
+                  <div className="space-y-3 rounded-lg border bg-muted/40 p-3 sm:p-4">
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                       <span className={LABEL_CLASS} id="compare-axis-label">
                         X axis

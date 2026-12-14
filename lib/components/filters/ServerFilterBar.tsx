@@ -16,15 +16,22 @@ interface ServerFilterBarProps {
   selection: ServerFilterSelection
   onChange: (selection: ServerFilterSelection) => void
   onClear: () => void
+  /**
+   * `false` while nothing matches: the "No filters match" empty state below
+   * carries the one Clear filters button then.
+   */
+  showClear?: boolean
 }
 
 export const ServerFilterBar: FC<ServerFilterBarProps> = ({
   selection,
   onChange,
-  onClear
+  onClear,
+  showClear = true
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false)
   const activeCount = countActiveServerFilters(selection)
+  const clearable = showClear && activeCount > 0
 
   return (
     <div className="flex flex-col gap-2">
@@ -47,7 +54,7 @@ export const ServerFilterBar: FC<ServerFilterBarProps> = ({
           onChange={onChange}
           onClear={() => onChange({ ...selection, status: 'any' })}
         />
-        {activeCount > 0 ? (
+        {clearable ? (
           <Button
             type="button"
             variant="ghost"
@@ -72,7 +79,7 @@ export const ServerFilterBar: FC<ServerFilterBarProps> = ({
           <SlidersHorizontal className="size-4" aria-hidden="true" />
           {activeCount > 0 ? `Filters · ${activeCount}` : 'Filters'}
         </Button>
-        {activeCount > 0 ? (
+        {clearable ? (
           <Button
             type="button"
             variant="ghost"

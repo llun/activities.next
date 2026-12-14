@@ -41,6 +41,26 @@ describe('FilterRow', () => {
     expect(screen.queryByText('Everywhere')).not.toBeInTheDocument()
   })
 
+  // A 390px phone: the whole title on its own line (no truncation), the
+  // separators and the icon tile only from `sm` up, a 40px delete under touch.
+  it('stacks the row below sm without cutting the title', () => {
+    const { container } = renderRow(filterFor(['home', 'public']))
+
+    const title = screen.getByText('Spoilers')
+    expect(title).toHaveClass('w-full', 'break-words', 'sm:truncate')
+    expect(title).not.toHaveClass('truncate')
+    for (const dot of screen.getAllByText('·')) {
+      expect(dot).toHaveClass('hidden', 'sm:inline')
+    }
+    expect(container.querySelector('svg')?.parentElement).toHaveClass(
+      'hidden',
+      'sm:flex'
+    )
+    expect(
+      screen.getByRole('button', { name: 'Delete filter Spoilers' })
+    ).toHaveClass('size-8', 'pointer-coarse:size-10')
+  })
+
   it('collapses every context into a single Everywhere chip', () => {
     renderRow(
       filterFor(['home', 'notifications', 'public', 'thread', 'account'])

@@ -79,6 +79,14 @@ const KIND_ICON: Record<FitnessGearKind, typeof Bike> = {
 const getGearHref = (gearId: string) =>
   `/fitness/gear/${encodeURIComponent(gearId)}`
 
+/** "12 activities", the count in the figures' mono face. */
+const ActivityCount: FC<{ count: number }> = ({ count }) => (
+  <>
+    <span className="font-mono tabular-nums">{count}</span>
+    {count === 1 ? ' activity' : ' activities'}
+  </>
+)
+
 /**
  * The row's Actions cell: one Edit button, centred in the column in the
  * symmetric `px-2` the components table gives its own buttons.
@@ -152,8 +160,12 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
         </EmptyState>
       ) : (
         <div className={GEAR_TABLE_SCROLLER}>
-          <table className="w-full min-w-[560px] table-fixed text-sm">
-            {/* 33.5/22.5/14.5/19.5/10, sized from the widest content of each
+          {/* Below `sm` the table folds, as the gallery's gear list does:
+              Product page and Default sports drop out (the activity count and
+              the sports move under the name), so Distance and Edit stay on a
+              phone screen instead of scrolling away. */}
+          <table className="w-full table-fixed text-sm sm:min-w-[560px]">
+            {/* From `sm`, 33.5/22.5/14.5/19.5/10, sized from the widest content of each
                 column at the design's 590pt card: Distance needs ~112pt for a
                 five-digit lifetime total ("35,670.2 km"), a product host needs
                 ~125pt, and the first column ~195pt for a default "brand model"
@@ -164,11 +176,11 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                 as the design does. The design's 30% first column was not used: it
                 wraps those names and turns a 65pt row into 97. */}
             <colgroup>
-              <col className="w-[33.5%]" />
-              <col className="w-[22.5%]" />
-              <col className="w-[14.5%]" />
-              <col className="w-[19.5%]" />
-              <col className="w-[10%]" />
+              <col className="sm:w-[33.5%]" />
+              <col className="hidden sm:table-column sm:w-[22.5%]" />
+              <col className="hidden sm:table-column sm:w-[14.5%]" />
+              <col className="w-28 sm:w-[19.5%]" />
+              <col className="w-14 sm:w-[10%]" />
             </colgroup>
             <thead>
               <tr className={TABLE_HEAD_ROW_CLASS}>
@@ -176,13 +188,15 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                   className={cn(
                     STICKY_COLUMN,
                     STICKY_HEAD_CELL,
-                    'min-w-[150px] px-4 py-2.5 font-medium'
+                    'px-3 py-2.5 font-medium sm:min-w-[150px] sm:px-4'
                   )}
                 >
                   {copy.columnHeader}
                 </th>
-                <th className="px-3 py-2.5 font-medium">Product page</th>
-                <th className="px-3 py-2.5 font-medium whitespace-nowrap">
+                <th className="hidden px-3 py-2.5 font-medium sm:table-cell">
+                  Product page
+                </th>
+                <th className="hidden px-3 py-2.5 font-medium whitespace-nowrap sm:table-cell">
                   Default sports
                 </th>
                 <th className="px-3 py-2.5 text-right font-medium">Distance</th>
@@ -196,6 +210,7 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                 const subline = [gear.brand, gear.model]
                   .filter(Boolean)
                   .join(' · ')
+                const sports = gear.defaultSports.map(getSportLabel).join(', ')
                 return (
                   <tr
                     key={gear.id}
@@ -205,7 +220,7 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                     <td
                       className={cn(
                         STICKY_CLICKABLE_COLUMN,
-                        'min-w-[150px] px-4 py-3 align-top'
+                        'px-3 py-3 align-top sm:min-w-[150px] sm:px-4'
                       )}
                     >
                       {/* Retired gear dims its contents rather than the row:
@@ -230,11 +245,15 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                             {subline}
                           </div>
                         )}
+                        <div className="text-xs text-muted-foreground sm:hidden">
+                          <ActivityCount count={gear.activityCount} />
+                          {sports ? ` · ${sports}` : null}
+                        </div>
                       </div>
                     </td>
                     <td
                       className={cn(
-                        'px-3 py-3 align-middle text-xs text-muted-foreground truncate',
+                        'hidden px-3 py-3 align-middle text-xs text-muted-foreground truncate sm:table-cell',
                         gear.retiredAt && 'opacity-60'
                       )}
                     >
@@ -246,13 +265,11 @@ const GearSection: FC<SectionProps> = ({ kind, gears, onAdd, onEdit }) => {
                     </td>
                     <td
                       className={cn(
-                        'px-3 py-3 align-middle text-xs text-muted-foreground truncate',
+                        'hidden px-3 py-3 align-middle text-xs text-muted-foreground truncate sm:table-cell',
                         gear.retiredAt && 'opacity-60'
                       )}
                     >
-                      {gear.defaultSports.length > 0
-                        ? gear.defaultSports.map(getSportLabel).join(', ')
-                        : '—'}
+                      {sports || '—'}
                     </td>
                     <td
                       className={cn(
@@ -309,16 +326,17 @@ const DeviceSection: FC<{
   return (
     <Section title="Devices" icon={Watch} meta={`${gears.length} recording`}>
       <div className={GEAR_TABLE_SCROLLER}>
-        <table className="w-full min-w-[560px] table-fixed text-sm">
-          {/* 33.5/22.5/34/10: the first two columns and the Actions column are
+        {/* Below `sm` Product page drops out, as on the bikes and shoes. */}
+        <table className="w-full table-fixed text-sm sm:min-w-[560px]">
+          {/* From `sm`, 33.5/22.5/34/10: the first two columns and the Actions column are
               the bikes and shoes tables' own, so the three tables line up, and
               Activities takes the rest. Its right-aligned count then ends at 90%
               of the table, where Distance ends on the other two. */}
           <colgroup>
-            <col className="w-[33.5%]" />
-            <col className="w-[22.5%]" />
-            <col className="w-[34%]" />
-            <col className="w-[10%]" />
+            <col className="sm:w-[33.5%]" />
+            <col className="hidden sm:table-column sm:w-[22.5%]" />
+            <col className="w-28 sm:w-[34%]" />
+            <col className="w-14 sm:w-[10%]" />
           </colgroup>
           <thead>
             <tr className={TABLE_HEAD_ROW_CLASS}>
@@ -326,12 +344,14 @@ const DeviceSection: FC<{
                 className={cn(
                   STICKY_COLUMN,
                   STICKY_HEAD_CELL,
-                  'min-w-[150px] px-4 py-2.5 font-medium'
+                  'px-3 py-2.5 font-medium sm:min-w-[150px] sm:px-4'
                 )}
               >
                 Device
               </th>
-              <th className="px-3 py-2.5 font-medium">Product page</th>
+              <th className="hidden px-3 py-2.5 font-medium sm:table-cell">
+                Product page
+              </th>
               <th className="px-3 py-2.5 text-right font-medium">Activities</th>
               <th className="px-2 py-2.5 font-medium">
                 <span className="sr-only">Actions</span>
@@ -352,7 +372,7 @@ const DeviceSection: FC<{
                   <td
                     className={cn(
                       STICKY_CLICKABLE_COLUMN,
-                      'min-w-[150px] px-4 py-3 align-top'
+                      'px-3 py-3 align-top sm:min-w-[150px] sm:px-4'
                     )}
                   >
                     {/* A real link so the row is reachable by keyboard — the
@@ -370,7 +390,7 @@ const DeviceSection: FC<{
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-3 align-middle text-xs text-muted-foreground truncate">
+                  <td className="hidden px-3 py-3 align-middle text-xs text-muted-foreground truncate sm:table-cell">
                     <GearProductLink
                       productUrl={gear.productUrl}
                       onEdit={() => onEdit(gear)}

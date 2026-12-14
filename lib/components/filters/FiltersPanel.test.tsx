@@ -750,6 +750,10 @@ describe('FiltersPanel', () => {
           name: 'Clear filters'
         })
       ).toBeInTheDocument()
+      // The bar above gives up its own, so the page offers it once.
+      expect(
+        screen.getAllByRole('button', { name: 'Clear filters' })
+      ).toHaveLength(1)
       fireEvent.click(
         within(emptyState as HTMLElement).getByRole('button', {
           name: 'Clear filters'

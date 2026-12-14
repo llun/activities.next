@@ -1,6 +1,6 @@
 'use client'
 
-import { KeyboardEvent, useRef } from 'react'
+import { KeyboardEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -12,6 +12,7 @@ import {
   TRACK_CLASS,
   stateClass
 } from './SegmentedLinks'
+import { SegmentedTrack } from './SegmentedTrack'
 
 export type { SegmentedControlItem }
 
@@ -61,7 +62,8 @@ type Props = BaseProps &
  * brand colour. In-page state is a `radiogroup` (one tab stop, the arrow keys
  * move and choose, Home and End jump); `asLinks` makes it a `nav` of links for
  * navigation between pages. Too many segments for a phone scroll sideways
- * inside the track instead of overflowing the page.
+ * inside the track instead of overflowing the page, with an edge fade on the
+ * side that has more and the chosen segment kept in view.
  */
 export const SegmentedControl = ({
   items,
@@ -74,8 +76,6 @@ export const SegmentedControl = ({
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy
 }: Props) => {
-  const group = useRef<HTMLDivElement>(null)
-
   if (asLinks) {
     return (
       <SegmentedLinks
@@ -139,14 +139,14 @@ export const SegmentedControl = ({
     event.preventDefault()
     onValueChange?.(next.value)
     // The roving tab stop moves with the choice; focus follows it.
-    group.current
-      ?.querySelector<HTMLElement>(`[data-value="${CSS.escape(next.value)}"]`)
+    event.currentTarget
+      .querySelector<HTMLElement>(`[data-value="${CSS.escape(next.value)}"]`)
       ?.focus()
   }
 
   return (
-    <div
-      ref={group}
+    <SegmentedTrack
+      current={value}
       role="radiogroup"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
@@ -173,6 +173,6 @@ export const SegmentedControl = ({
           </button>
         )
       })}
-    </div>
+    </SegmentedTrack>
   )
 }

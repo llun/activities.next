@@ -167,6 +167,20 @@ describe('NavigationSettings', () => {
     ).not.toContain('hidden')
   })
 
+  // A 390px phone: the description wraps instead of cutting to two words,
+  // and the reorder buttons grow to 40px under touch.
+  it('wraps the description on a phone and sizes the reorder buttons for touch', () => {
+    renderSettings(<NavigationSettings />)
+
+    const row = rowFor('Notifications')
+    const blurb = row.querySelector('p')
+    expect(blurb).toHaveClass('text-xs', 'sm:truncate')
+    expect(blurb).not.toHaveClass('truncate')
+    expect(
+      within(row).getByRole('button', { name: 'Move Notifications down' })
+    ).toHaveClass('size-8', 'pointer-coarse:size-10')
+  })
+
   it('pins an item that navigation cannot do without', () => {
     renderSettings(<NavigationSettings />)
 

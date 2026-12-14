@@ -1,5 +1,5 @@
 import { Flag, Mountain } from 'lucide-react'
-import { FC } from 'react'
+import { CSSProperties, FC } from 'react'
 
 import {
   GEAR_TABLE_SCROLLER,
@@ -67,6 +67,11 @@ export const getSplitColumns = (
 
 const FIRST_COLUMN_WIDTH = 22
 
+// A column's `sm`-up width, as a variable the `sm:w-(--col-w)` class reads, so a
+// phone can size the column differently.
+const widthStyle = (percent: number) =>
+  ({ '--col-w': `${percent}%` }) as CSSProperties
+
 interface SplitsTableProps {
   id: string
   title: string
@@ -75,6 +80,11 @@ interface SplitsTableProps {
   firstHeader: string
   rows: ActivitySplit[]
   columns: SplitColumnKey[]
+  /**
+   * The figures that keep a column below `sm` (a 390px phone has room for
+   * the name and two); the rest fold into a line under the name.
+   */
+  phoneColumns: SplitColumnKey[]
   /** Pace (min/km) instead of speed, for runs and walks. */
   usesPace: boolean
   selectedKey: string | null
@@ -91,6 +101,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
   firstHeader,
   rows,
   columns,
+  phoneColumns,
   usesPace,
   selectedKey,
   onSelect,
@@ -107,9 +118,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
     gain: 'Gain',
     grade: 'Grade'
   }
-  const renderValue = (column: SplitColumnKey, split: ActivitySplit) => {
-    const value = COLUMN_VALUE[column](split)
-    if (value === null) return '–'
+  const formatValue = (column: SplitColumnKey, value: number) => {
     switch (column) {
       case 'time':
         return formatDuration(Math.round(value))
@@ -120,19 +129,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
           ? (formatFitnessPace(value > 0 ? 3600 / value : undefined) ?? '–')
           : `${value.toFixed(1)} km/h`
       case 'power':
-        return (
-          <>
-            <span
-              aria-hidden="true"
-              className={cn(
-                'mr-2 inline-block h-1.5 rounded-full align-middle opacity-80',
-                ANALYSIS_SERIES_COLOURS.power.dot
-              )}
-              style={{ width: Math.round((value / peakPower) * 24) }}
-            />
-            {Math.round(value)} W
-          </>
-        )
+        return `${Math.round(value)} W`
       case 'heartRate':
       case 'cadence':
         return `${Math.round(value)}`
@@ -142,15 +139,60 @@ const SplitsTable: FC<SplitsTableProps> = ({
         return `${value.toFixed(1)} %`
     }
   }
+  const renderValue = (column: SplitColumnKey, split: ActivitySplit) => {
+    const value = COLUMN_VALUE[column](split)
+    if (value === null) return '–'
+    if (column !== 'power') return formatValue(column, value)
+    return (
+      <>
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mr-2 inline-block h-1.5 rounded-full align-middle opacity-80',
+            ANALYSIS_SERIES_COLOURS.power.dot
+          )}
+          style={{ width: Math.round((value / peakPower) * 24) }}
+        />
+        {formatValue(column, value)}
+      </>
+    )
+  }
+  const onPhone = (column: SplitColumnKey) => phoneColumns.includes(column)
+  // "5:02 · 31.2 km/h · 245 W · HR 152": the columns a phone hides, under the
+  // name; a bare count says which figure it is.
+  const foldedLine = (split: ActivitySplit) =>
+    columns
+      .filter((column) => !onPhone(column))
+      .flatMap((column) => {
+        const value = COLUMN_VALUE[column](split)
+        if (value === null) return []
+        const text = formatValue(column, value)
+        return column === 'heartRate' || column === 'cadence'
+          ? `${headers[column]} ${text}`
+          : text
+      })
+      .join(' · ')
 
   return (
     <Section id={id} title={title} icon={icon} meta={meta}>
       <div className={GEAR_TABLE_SCROLLER}>
-        <table className="w-full min-w-[720px] table-fixed text-sm tabular-nums">
+        {/* Below `sm` the table folds, as the gear lists do: the name and two
+            figures keep their columns and the rest move under the name. */}
+        <table className="w-full table-fixed text-sm tabular-nums sm:min-w-[720px]">
           <colgroup>
-            <col style={{ width: `${FIRST_COLUMN_WIDTH}%` }} />
+            <col
+              className="sm:w-(--col-w)"
+              style={widthStyle(FIRST_COLUMN_WIDTH)}
+            />
             {columns.map((column) => (
-              <col key={column} style={{ width: `${columnWidth}%` }} />
+              <col
+                key={column}
+                className={cn(
+                  onPhone(column) ? 'w-20' : 'hidden sm:table-column',
+                  'sm:w-(--col-w)'
+                )}
+                style={widthStyle(columnWidth)}
+              />
             ))}
           </colgroup>
           <thead>
@@ -159,7 +201,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
                 className={cn(
                   STICKY_CLICKABLE_COLUMN,
                   STICKY_HEAD_CELL,
-                  'px-4 py-2.5 font-mono text-xs font-medium tracking-wide uppercase'
+                  'px-3 py-2.5 font-mono text-xs font-medium tracking-wide uppercase sm:px-4'
                 )}
               >
                 {firstHeader}
@@ -167,7 +209,10 @@ const SplitsTable: FC<SplitsTableProps> = ({
               {columns.map((column) => (
                 <th
                   key={column}
-                  className="px-3 py-2.5 text-right font-mono text-xs font-medium tracking-wide whitespace-nowrap uppercase"
+                  className={cn(
+                    'px-3 py-2.5 text-right font-mono text-xs font-medium tracking-wide whitespace-nowrap uppercase',
+                    !onPhone(column) && 'hidden sm:table-cell'
+                  )}
                 >
                   {headers[column]}
                 </th>
@@ -177,6 +222,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
           <tbody>
             {rows.map((split) => {
               const isSelected = split.key === selectedKey
+              const folded = foldedLine(split)
               return (
                 <tr
                   key={split.key}
@@ -190,7 +236,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
                   <td
                     className={cn(
                       STICKY_CLICKABLE_COLUMN,
-                      'truncate px-4 py-3 align-middle',
+                      'truncate px-3 py-3 align-middle sm:px-4',
                       isSelected && 'bg-muted'
                     )}
                   >
@@ -212,13 +258,19 @@ const SplitsTable: FC<SplitsTableProps> = ({
                         {split.subline}
                       </div>
                     ) : null}
+                    {folded ? (
+                      <div className="font-mono text-xs whitespace-normal text-muted-foreground sm:hidden">
+                        {folded}
+                      </div>
+                    ) : null}
                   </td>
                   {columns.map((column) => (
                     <td
                       key={column}
                       className={cn(
                         'px-3 py-3 text-right align-middle whitespace-nowrap',
-                        column === 'power' && 'font-semibold'
+                        column === 'power' && 'font-semibold',
+                        !onPhone(column) && 'hidden sm:table-cell'
                       )}
                     >
                       {renderValue(column, split)}
@@ -247,7 +299,9 @@ export interface ActivitySplitsTablesProps {
 /**
  * The Laps and Climbs tables, laid out like the gear page's: a scroller with a
  * sticky first column (the name over a muted subline), right-aligned figures,
- * and rows that pick that stretch on the chart and the map.
+ * and rows that pick that stretch on the chart and the map. Below `sm` each
+ * keeps the name, distance and time (Laps) or gain (Climbs) and folds the
+ * other figures into a mono line under the name.
  */
 export const ActivitySplitsTables: FC<ActivitySplitsTablesProps> = ({
   laps,
@@ -274,6 +328,7 @@ export const ActivitySplitsTables: FC<ActivitySplitsTablesProps> = ({
           meta={lapsMeta}
           firstHeader="Lap"
           rows={laps}
+          phoneColumns={['distance', 'time']}
           {...shared}
         />
       ) : null}
@@ -285,6 +340,7 @@ export const ActivitySplitsTables: FC<ActivitySplitsTablesProps> = ({
           meta={`${climbs.length} · found from elevation`}
           firstHeader="Climb"
           rows={climbs}
+          phoneColumns={['distance', 'gain']}
           {...shared}
         />
       ) : null}

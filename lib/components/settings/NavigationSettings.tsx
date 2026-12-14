@@ -233,7 +233,9 @@ export const NavigationSettings: FC<Props> = ({
                   {isHidden && !isFeatureOff && <Chip>under More</Chip>}
                   {isFeatureOff && <Chip>off for this server</Chip>}
                 </div>
-                <p className="truncate text-xs text-muted-foreground">
+                {/* Wraps on a phone, where one line holds two or three
+                    words; one truncated line from `sm`. */}
+                <p className="text-xs text-muted-foreground sm:truncate">
                   {item.blurb}
                 </p>
               </div>
@@ -253,7 +255,7 @@ export const NavigationSettings: FC<Props> = ({
                     aria-disabled={index === 0}
                     onClick={() => moveRow(item.id, item.label, -1)}
                     className={cn(
-                      'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+                      'grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:size-10',
                       index === 0 && 'opacity-40 hover:bg-transparent'
                     )}
                   >
@@ -265,7 +267,7 @@ export const NavigationSettings: FC<Props> = ({
                     aria-disabled={index === rows.length - 1}
                     onClick={() => moveRow(item.id, item.label, 1)}
                     className={cn(
-                      'grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+                      'grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:size-10',
                       index === rows.length - 1 &&
                         'opacity-40 hover:bg-transparent'
                     )}
