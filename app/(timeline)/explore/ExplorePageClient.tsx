@@ -46,6 +46,9 @@ interface ExplorePageClientProps {
 }
 
 const EXPLORE_LIMIT = 20
+// People asks for twice the rows it shows, so leaving out accounts the viewer
+// already follows still fills the list; 40 is one relationships request.
+const PEOPLE_CANDIDATES = EXPLORE_LIMIT * 2
 
 const tabs: { value: ExploreTab; label: string }[] = [
   { value: 'tags', label: 'Hashtags' },
@@ -148,7 +151,7 @@ export const ExplorePageClient = ({
   const viewerId = currentActor.id
   const loadPeople = useCallback(() => {
     setPeopleState({ status: 'loading', items: [] })
-    getPeopleToFollow(EXPLORE_LIMIT, viewerId)
+    getPeopleToFollow(PEOPLE_CANDIDATES, viewerId)
       .then(async (items) => {
         const loaded =
           items.length > 0
@@ -165,7 +168,10 @@ export const ExplorePageClient = ({
         const listed = loaded
           ? items.filter((item) => isSuggestable(loaded.get(item.id)))
           : items
-        setPeopleState({ status: 'loaded', items: listed })
+        setPeopleState({
+          status: 'loaded',
+          items: listed.slice(0, EXPLORE_LIMIT)
+        })
       })
       .catch(() => setPeopleState({ status: 'error', items: [] }))
   }, [viewerId])

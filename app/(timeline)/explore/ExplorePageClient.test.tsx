@@ -326,7 +326,7 @@ describe('ExplorePageClient', () => {
       expect(
         await within(list).findByRole('button', { name: /Follow/ })
       ).toBeInTheDocument()
-      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(20, viewer.id)
+      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(40, viewer.id)
       expect(mockGetRelationships).toHaveBeenCalledWith({
         targetActorIds: ['bob']
       })
@@ -372,6 +372,37 @@ describe('ExplorePageClient', () => {
       const list = await screen.findByRole('list', { name: 'People to follow' })
       expect(within(list).getAllByRole('listitem')).toHaveLength(1)
       expect(within(list).getByText('Ann')).toBeInTheDocument()
+    })
+
+    it('fills the list past followed people, showing at most 20', async () => {
+      const ids = Array.from({ length: 30 }, (_, index) => `p${index}`)
+      mockGetPeopleToFollow.mockResolvedValue(
+        ids.map((id) => person(id, `Name ${id}`))
+      )
+      mockGetRelationships.mockResolvedValue(
+        new Map(
+          ids.map((id, index) => [
+            id,
+            {
+              id,
+              following: index < 5,
+              requested: false,
+              followed_by: false,
+              blocking: false,
+              blocked_by: false,
+              muting: false
+            }
+          ])
+        )
+      )
+      renderExplore('people', Date.now())
+
+      const list = await screen.findByRole('list', { name: 'People to follow' })
+      const rows = within(list).getAllByRole('listitem')
+      expect(rows).toHaveLength(20)
+      expect(within(list).queryByText('Name p0')).not.toBeInTheDocument()
+      expect(within(list).getByText('Name p24')).toBeInTheDocument()
+      expect(within(list).queryByText('Name p25')).not.toBeInTheDocument()
     })
 
     it('points at Search when there is no one to suggest', async () => {
