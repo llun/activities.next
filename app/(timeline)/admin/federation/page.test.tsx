@@ -196,7 +196,7 @@ describe('/admin/federation', () => {
     expect(
       screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
     ).toHaveTextContent(
-      'This server federates with it again. If a block for *.example covers it, that block applies instead.'
+      'This server federates with it again. If a block for *.example or a wider wildcard covers it, that block applies instead.'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
@@ -224,7 +224,24 @@ describe('/admin/federation', () => {
     expect(
       describeRuleDelete({ kind: 'allow', domain: 'sub.example.com' })
     ).toContain(
-      'unless it is among the Allowed servers above or an allow for *.example.com covers it.'
+      'unless it is among the Allowed servers above or an allow for *.example.com or a wider wildcard covers it.'
+    )
+  })
+
+  it('names wider wildcards for a domain two labels down', () => {
+    // *.example.com covers a.b.example.com as well as *.b.example.com does.
+    expect(
+      describeRuleDelete({
+        kind: 'block',
+        domain: 'a.b.example.com',
+        severity: 'suspend'
+      })
+    ).toContain('a block for *.b.example.com or a wider wildcard covers it')
+    expect(
+      describeRuleDelete({ kind: 'block', domain: 'example', severity: 'noop' })
+    ).toContain('If a block for * covers it')
+    expect(describeRuleDelete({ kind: 'allow', domain: '*' })).toBe(
+      'While the server federates only with allowed domains, it stops federating with this one, unless it is among the Allowed servers above.'
     )
   })
 
@@ -257,7 +274,7 @@ describe('/admin/federation', () => {
       })
       expect(description).toContain(text)
       expect(description).toContain(
-        'If a block for *.example covers it, that block applies instead.'
+        'If a block for *.example or a wider wildcard covers it, that block applies instead.'
       )
       expect(description).not.toContain('federates with it again')
     }

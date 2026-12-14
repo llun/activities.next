@@ -22,8 +22,8 @@ interface Props {
 }
 
 // The nearest wildcard rule that could still cover a domain once its own rule
-// is gone: rules match the domain itself, then `*.parent` up to `*`, never the
-// bare parent. Nothing is broader than `*` itself.
+// is gone: rules match the domain itself, then every `*.ancestor` up to `*`,
+// never the bare parent. Nothing is broader than `*` itself.
 export const coveringWildcard = (domain: string) => {
   if (domain === '*') return null
   const labels = domain.replace(/^\*\./, '').split('.')
@@ -47,9 +47,11 @@ export const describeRuleDelete = ({
   federationMode?: string
 }) => {
   const wildcard = coveringWildcard(domain)
+  // Any wider wildcard covers the domain too, not only the nearest one.
+  const wildcards = wildcard === '*' ? '*' : `${wildcard} or a wider wildcard`
   if (kind === 'allow') {
     const exceptions = wildcard
-      ? `unless it is among the Allowed servers above or an allow for ${wildcard} covers it`
+      ? `unless it is among the Allowed servers above or an allow for ${wildcards} covers it`
       : 'unless it is among the Allowed servers above'
     return `While the server federates only with allowed domains, it stops federating with this one, ${exceptions}.`
   }
@@ -67,7 +69,7 @@ export const describeRuleDelete = ({
   if (effects.length === 0) effects.push('The block and its note are removed.')
   if (wildcard) {
     effects.push(
-      `If a block for ${wildcard} covers it, that block applies instead.`
+      `If a block for ${wildcards} covers it, that block applies instead.`
     )
   }
   return effects.join(' ')
