@@ -150,6 +150,28 @@ describe('fitnessImportStatus', () => {
         }
       },
       {
+        name: 'it failed before counting anything',
+        counts: { total: null, completed: 0, failed: 0 },
+        running: false,
+        stopped: true,
+        expected: {
+          title: 'The import stopped before any files were imported.',
+          detail: null,
+          tone: 'error'
+        }
+      },
+      {
+        name: 'it failed part way',
+        counts: { total: 10, completed: 3, failed: 1 },
+        running: false,
+        stopped: true,
+        expected: {
+          title: 'The import stopped after 3 of 10 files were imported.',
+          detail: '1 file failed.',
+          tone: 'warning'
+        }
+      },
+      {
         name: 'running with no known total',
         counts: { total: null, completed: 2, failed: 0 },
         running: true,
@@ -159,15 +181,20 @@ describe('fitnessImportStatus', () => {
           tone: 'info'
         }
       }
-    ])('says it in words when $name', ({ counts, running, expected }) => {
-      expect(describeFitnessImportSummary(counts, running)).toEqual(expected)
-    })
+    ])(
+      'says it in words when $name',
+      ({ counts, running, stopped, expected }) => {
+        expect(
+          describeFitnessImportSummary(counts, { running, stopped })
+        ).toEqual(expected)
+      }
+    )
 
     it('names what was imported', () => {
       expect(
         describeFitnessImportSummary(
           { total: 10, completed: 9, failed: 1 },
-          false,
+          {},
           { singular: 'activity', plural: 'activities' }
         )
       ).toEqual({

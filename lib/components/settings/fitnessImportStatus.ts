@@ -68,6 +68,17 @@ export interface FitnessImportSummaryText {
   tone: 'success' | 'warning' | 'error' | 'info'
 }
 
+export interface FitnessImportSummaryOptions {
+  /** Still running: counts so far. */
+  running?: boolean
+  /**
+   * Ended early (the job failed, possibly before it counted anything): it
+   * says it stopped, rather than "No … were found" or "3 of 10 imported."
+   * as if it had finished.
+   */
+  stopped?: boolean
+}
+
 /**
  * An import's result as a sentence instead of raw counters ("3/10 •
  * Failed 1"): how many imported out of how many, how many failed, and how
@@ -76,7 +87,7 @@ export interface FitnessImportSummaryText {
  */
 export const describeFitnessImportSummary = (
   { total, completed, failed }: FitnessImportSummaryCounts,
-  running: boolean,
+  { running = false, stopped = false }: FitnessImportSummaryOptions,
   noun: { singular: string; plural: string } = {
     singular: 'file',
     plural: 'files'
@@ -103,6 +114,16 @@ export const describeFitnessImportSummary = (
           .filter(Boolean)
           .join(' ') || null,
       tone: 'info'
+    }
+  }
+  if (stopped) {
+    return {
+      title:
+        completed === 0
+          ? `The import stopped before any ${noun.plural} were imported.`
+          : `The import stopped after ${of(completed)} ${completed === 1 && (total === null || total === 0) ? 'was' : 'were'} imported.`,
+      detail: failedText,
+      tone: completed === 0 ? 'error' : 'warning'
     }
   }
   // A finished import that had nothing in it (an archive with no activity

@@ -207,6 +207,8 @@ const FileRow: FC<{
   actions?: ReactNode
   /** The row's "ID copied" mark, while it shows. */
   idCopied?: boolean
+  /** The clipboard refused: the row shows the id to select by hand. */
+  copyFailed?: boolean
   onCopyId: () => void
   onDelete: (trigger: HTMLElement | null) => void
 }> = ({
@@ -216,6 +218,7 @@ const FileRow: FC<{
   notes,
   actions,
   idCopied = false,
+  copyFailed = false,
   onCopyId,
   onDelete
 }) => {
@@ -295,6 +298,16 @@ const FileRow: FC<{
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {copyFailed ? (
+        // Beside the row the copy was asked for, not only in the list's
+        // status line, which may be scrolled out of view.
+        <p className="text-muted-foreground text-xs break-all">
+          Couldn’t copy. ID:{' '}
+          <span className="text-foreground font-mono select-all">
+            {file.id}
+          </span>
+        </p>
+      ) : null}
       {notes}
       {file.description ? (
         <div className="text-sm">{file.description}</div>
@@ -334,7 +347,10 @@ export function FitnessFileManagement({
   const deleteReturnFocusRef = useRef<HTMLElement | null>(null)
   // One live region for Copy ID, mounted from the start so its change is
   // announced; the row shows its own short mark.
-  const [copiedId, setCopiedId] = useState<string | null>(null)
+  // `at` restarts the short-lived mark when the same file is copied again.
+  const [copied, setCopied] = useState<{ id: string; at: number } | null>(null)
+  const [copyFailedId, setCopyFailedId] = useState<string | null>(null)
+  const copiedId = copied?.id ?? null
   const [copyMessage, setCopyMessage] = useState<{
     section: CopySection
     text: string
@@ -432,7 +448,8 @@ export function FitnessFileManagement({
   ) => {
     try {
       await navigator.clipboard.writeText(fitnessFile.id)
-      setCopiedId(fitnessFile.id)
+      setCopyFailedId(null)
+      setCopied({ id: fitnessFile.id, at: Date.now() })
       setCopyMessage({
         section,
         text: `Copied the ID of ${fitnessFile.fileName}.`
@@ -440,7 +457,8 @@ export function FitnessFileManagement({
     } catch {
       // No clipboard (an insecure origin, a denied permission): show the id
       // so it can still be selected by hand, and keep it shown.
-      setCopiedId(null)
+      setCopied(null)
+      setCopyFailedId(fitnessFile.id)
       setCopyMessage({
         section,
         text: `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}`
@@ -451,13 +469,13 @@ export function FitnessFileManagement({
   // "Copied" is short-lived like the row's own "ID copied" mark, which also
   // lets the next copy be announced again.
   useEffect(() => {
-    if (!copiedId) return
+    if (!copied) return
     const timer = window.setTimeout(() => {
-      setCopiedId(null)
+      setCopied(null)
       setCopyMessage(null)
     }, 2000)
     return () => window.clearTimeout(timer)
-  }, [copiedId])
+  }, [copied])
 
   const copyStatus = (section: CopySection) => (
     <p
@@ -614,6 +632,7 @@ export function FitnessFileManagement({
                     ) : null
                   }
                   idCopied={copiedId === fitnessFile.id}
+                  copyFailed={copyFailedId === fitnessFile.id}
                   onCopyId={() => void handleCopyId(fitnessFile, 'unfinished')}
                   onDelete={(trigger) =>
                     handleDeleteClick(fitnessFile, trigger)
@@ -720,6 +739,7 @@ export function FitnessFileManagement({
                       ) : null
                     }
                     idCopied={copiedId === fitnessFile.id}
+                    copyFailed={copyFailedId === fitnessFile.id}
                     onCopyId={() => void handleCopyId(fitnessFile, 'processed')}
                     onDelete={(trigger) =>
                       handleDeleteClick(fitnessFile, trigger)

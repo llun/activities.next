@@ -526,6 +526,45 @@ describe('StravaArchiveImportSection', () => {
       expect(mockGetBatch).not.toHaveBeenCalled()
     })
 
+    it('says it stopped, not that nothing was found, when it failed before counting', async () => {
+      mockGetActive.mockResolvedValue({
+        activeImport: failed({
+          lastError: 'Archive is not a zip',
+          totalActivitiesCount: null,
+          completedActivitiesCount: 0,
+          failedActivitiesCount: 0
+        })
+      })
+
+      await renderSection()
+
+      const progress = screen.getByTestId('archive-import-progress')
+      expect(progress).toHaveTextContent(
+        'The import stopped before any activities were imported.'
+      )
+      expect(progress).not.toHaveTextContent(/found to import|listed in/)
+      expect(screen.getByText('Archive is not a zip')).toBeInTheDocument()
+    })
+
+    it('says how far it got when it failed part way', async () => {
+      mockGetActive.mockResolvedValue({
+        activeImport: failed({
+          lastError: 'Disk full',
+          failedActivitiesCount: 0
+        })
+      })
+
+      await renderSection()
+
+      const progress = screen.getByTestId('archive-import-progress')
+      expect(progress).toHaveTextContent(
+        'The import stopped after 3 of 10 activities were imported.'
+      )
+      expect(progress).toHaveTextContent(
+        'Imported activities are listed in Files.'
+      )
+    })
+
     it('retries and resumes polling the batch', async () => {
       mockGetActive.mockResolvedValue({ activeImport: failed() })
       mockRetry.mockResolvedValue({

@@ -95,7 +95,7 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
           completed: batchResult.summary.completed,
           failed: batchResult.summary.failed
         },
-        batchResult.status === 'pending'
+        { running: batchResult.status === 'pending' }
       )
     : null
   const selectedFileNames = useMemo(

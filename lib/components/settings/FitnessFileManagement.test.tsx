@@ -238,6 +238,11 @@ describe('FitnessFileManagement', () => {
           'Couldn’t copy. The ID of tempo.fit is fitness-7'
         )
       )
+      // The row shows it too: the status line may be scrolled out of view.
+      const row = screen
+        .getAllByTestId('fitness-file-row')
+        .find((item) => within(item).queryByText('tempo.fit'))!
+      expect(row).toHaveTextContent('Couldn’t copy. ID: fitness-7')
     })
 
     it('marks the page size as a list and punctuates the footer', () => {

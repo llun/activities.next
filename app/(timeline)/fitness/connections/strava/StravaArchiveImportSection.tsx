@@ -338,10 +338,14 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
             completed: activeArchiveImport.completedActivitiesCount,
             failed: activeArchiveImport.failedActivitiesCount
           },
-          activeArchiveImport.status === 'importing',
+          {
+            running: activeArchiveImport.status === 'importing',
+            stopped: activeArchiveImport.status === 'failed'
+          },
           ACTIVITY_NOUN
         ),
-        failed: activeArchiveImport.failedActivitiesCount
+        failed: activeArchiveImport.failedActivitiesCount,
+        completed: activeArchiveImport.completedActivitiesCount
       }
     : archiveBatchResult
       ? {
@@ -351,10 +355,11 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
               completed: archiveBatchResult.summary.completed,
               failed: archiveBatchResult.summary.failed
             },
-            archiveBatchResult.status === 'pending',
+            { running: archiveBatchResult.status === 'pending' },
             ACTIVITY_NOUN
           ),
-          failed: archiveBatchResult.summary.failed
+          failed: archiveBatchResult.summary.failed,
+          completed: archiveBatchResult.summary.completed
         }
       : null
 
@@ -471,17 +476,20 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
                   ? ` ${archiveProgress.summary.detail}`
                   : null}
               </p>
-              <p>
-                {archiveProgress.failed > 0
-                  ? // An activity that failed before its file was stored has no
-                    // row in Files, so this promises only what Files shows.
-                    'Failed activities whose file was saved are listed with the reason in '
-                  : 'Imported activities are listed in '}
-                <Link href="/fitness/files" className="underline">
-                  Files
-                </Link>
-                .
-              </p>
+              {/* Nothing imported and nothing failed: Files has nothing of it. */}
+              {archiveProgress.failed > 0 || archiveProgress.completed > 0 ? (
+                <p>
+                  {archiveProgress.failed > 0
+                    ? // An activity that failed before its file was stored has
+                      // no row in Files, so this promises only what Files shows.
+                      'Failed activities whose file was saved are listed with the reason in '
+                    : 'Imported activities are listed in '}
+                  <Link href="/fitness/files" className="underline">
+                    Files
+                  </Link>
+                  .
+                </p>
+              ) : null}
             </div>
           ) : null}
 
