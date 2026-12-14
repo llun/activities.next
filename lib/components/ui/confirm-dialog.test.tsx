@@ -249,6 +249,42 @@ describe('ConfirmDialog', () => {
     )
   })
 
+  it('runs a synchronous confirm once, even when pressed again while it animates out', () => {
+    // Radix keeps closing content mounted while an exit animation runs; jsdom
+    // has none, so report one for closed content.
+    const realGetComputedStyle = window.getComputedStyle
+    const spy = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((element, pseudo) => {
+        const style = realGetComputedStyle(element, pseudo)
+        // Read lazily: Radix keeps the style object from mount and reads it
+        // again once the state turns closed.
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === 'animationName') {
+              return (element as HTMLElement).dataset?.state === 'closed'
+                ? 'exit'
+                : 'none'
+            }
+            const value = Reflect.get(target, key, target)
+            return typeof value === 'function' ? value.bind(target) : value
+          }
+        })
+      })
+    try {
+      const onConfirm = vi.fn((close: () => void) => close())
+      render(<Harness onConfirm={onConfirm} />)
+      openDialog()
+      const confirm = screen.getByRole('button', { name: 'Delete filter' })
+      fireEvent.click(confirm)
+      expect(confirm).toBeInTheDocument()
+      fireEvent.click(confirm)
+      expect(onConfirm).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('renders extra content between the description and the buttons', () => {
     render(
       <Harness onConfirm={vi.fn()}>

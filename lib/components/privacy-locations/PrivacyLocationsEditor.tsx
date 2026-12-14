@@ -433,6 +433,9 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
   const mapRef = useRef<MapboxMap | null>(null)
   const markerCoordinatesRef = useRef<[number, number] | null>(null)
   const isHydratingSettingsRef = useRef(true)
+  // How many locations are stored (last load or save), whatever the list on
+  // screen shows.
+  const savedCountRef = useRef(0)
 
   const [latitudeInput, setLatitudeInput] = useState('')
   const [longitudeInput, setLongitudeInput] = useState('')
@@ -589,6 +592,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
 
         const firstLocation = locations[0]
 
+        savedCountRef.current = locations.length
         setPrivacyLocations(locations)
         setLatitudeInput(formatCoordinate(firstLocation?.latitude ?? null))
         setLongitudeInput(formatCoordinate(firstLocation?.longitude ?? null))
@@ -904,6 +908,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
       const savedLocations = await saveRef.current(locations)
       const firstLocation = savedLocations[0]
 
+      savedCountRef.current = savedLocations.length
       setPrivacyLocations(savedLocations)
       setLatitudeInput(formatCoordinate(firstLocation?.latitude ?? null))
       setLongitudeInput(formatCoordinate(firstLocation?.longitude ?? null))
@@ -1133,8 +1138,14 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
               <Button
                 variant="outline"
                 onClick={() => {
-                  if (privacyLocations.length === 0) void handleClear()
-                  else setConfirmingClear(true)
+                  // Rows removed but not saved are still stored: ask unless
+                  // nothing is stored and nothing is listed.
+                  if (
+                    privacyLocations.length === 0 &&
+                    savedCountRef.current === 0
+                  ) {
+                    void handleClear()
+                  } else setConfirmingClear(true)
                 }}
                 disabled={actionsDisabled}
               >

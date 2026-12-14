@@ -153,6 +153,23 @@ describe('PrivacyLocationsEditor', () => {
     expect(screen.getByText('No privacy locations added yet.')).toBeVisible()
   })
 
+  it('still asks before clearing when the stored rows were only removed from the list', async () => {
+    const save = vi.fn(async (locations: PrivacyLocationInput[]) => locations)
+    renderEditor({ save })
+    await screen.findByText('13.756300, 100.501800')
+
+    for (const remove of screen.getAllByRole('button', { name: 'Remove' })) {
+      fireEvent.click(remove)
+    }
+    expect(screen.getByText('No privacy locations added yet.')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+
+    expect(
+      screen.getByRole('dialog', { name: 'Clear custom places?' })
+    ).toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('shows the message of a PrivacyLocationsSaveError and the copy for any other failure', async () => {
     const save = vi
       .fn()

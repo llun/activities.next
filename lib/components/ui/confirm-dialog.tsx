@@ -132,7 +132,9 @@ export const ConfirmDialog = ({
   }
 
   const runConfirm = async () => {
-    if (pending) return
+    // Closed but still on screen for its exit animation: a second press must
+    // not run the action again.
+    if (pending || !open) return
     setError(null)
     let result: void | Promise<unknown>
     try {
