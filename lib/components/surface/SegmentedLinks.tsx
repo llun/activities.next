@@ -24,7 +24,7 @@ export interface SegmentedControlItem {
 // the side that has more, and the mask fades the last 24px there, so a cut
 // segment reads as "scroll for more".
 export const TRACK_CLASS =
-  'bg-muted flex max-w-full p-1 gap-1 items-center sm:w-fit overflow-x-auto rounded-lg shadow-[inset_0_0_0_1px_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden data-fade-start:[--fade-start:1.5rem] data-fade-end:[--fade-end:1.5rem] [&:is([data-fade-start],[data-fade-end])]:[mask-image:linear-gradient(to_right,transparent,#000_var(--fade-start,0px),#000_calc(100%_-_var(--fade-end,0px)),transparent)]'
+  'bg-muted flex max-w-full p-1 gap-1 items-center sm:w-fit overflow-x-auto scroll-px-6 rounded-lg shadow-[inset_0_0_0_1px_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden data-fade-start:[--fade-start:1.5rem] data-fade-end:[--fade-end:1.5rem] [&:is([data-fade-start],[data-fade-end])]:[mask-image:linear-gradient(to_right,transparent,#000_var(--fade-start,0px),#000_calc(100%_-_var(--fade-end,0px)),transparent)]'
 
 // Segments take less side padding below `sm` (10px, 8px at `sm` size) so more
 // of them fit a phone before the track scrolls.

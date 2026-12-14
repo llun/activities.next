@@ -6,6 +6,17 @@ import { type ComponentPropsWithoutRef, useEffect, useRef } from 'react'
 // 24px (`1.5rem`) edge fade in TRACK_CLASS.
 const FADE_PX = 24
 
+// Scrolls the track so `item` clears the edge fades.
+const scrollClear = (element: HTMLElement, item: Element) => {
+  const box = element.getBoundingClientRect()
+  const rect = item.getBoundingClientRect()
+  if (rect.left < box.left + FADE_PX) {
+    element.scrollLeft -= box.left + FADE_PX - rect.left
+  } else if (rect.right > box.right - FADE_PX) {
+    element.scrollLeft += rect.right - box.right + FADE_PX
+  }
+}
+
 type Props = ComponentPropsWithoutRef<'div'> & {
   /** `nav` for a set of links, `div` for a radio group. */
   as?: 'div' | 'nav'
@@ -17,8 +28,9 @@ type Props = ComponentPropsWithoutRef<'div'> & {
  * The segmented control's scrolling track. When the segments overflow (a
  * phone), it marks the side or sides that have more with `data-fade-start` /
  * `data-fade-end`, which TRACK_CLASS turns into an edge fade, and keeps the
- * chosen segment (`aria-checked` or `aria-current`) in view. It scrolls the
- * track itself, never the page, and jumps rather than animates.
+ * chosen segment (`aria-checked` or `aria-current`) and the focused one
+ * clear of the fades. It scrolls the track itself, never the page, and jumps
+ * rather than animates.
  */
 export const SegmentedTrack = ({
   as: Tag = 'div',
@@ -40,12 +52,34 @@ export const SegmentedTrack = ({
     }
     update()
     element.addEventListener('scroll', update, { passive: true })
-    const observer =
+    // A keyboard user tabbing through links moves focus, not the choice.
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target !== element) {
+        scrollClear(element, event.target)
+      }
+    }
+    element.addEventListener('focusin', onFocusIn)
+    // The track keeps its size on a phone when its segments change (a live
+    // count, a new item), so the segments are watched too.
+    const resize =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    observer?.observe(element)
+    const watch = () => {
+      resize?.disconnect()
+      resize?.observe(element)
+      for (const child of Array.from(element.children)) resize?.observe(child)
+      update()
+    }
+    watch()
+    const mutation =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(watch)
+    mutation?.observe(element, { childList: true })
     return () => {
       element.removeEventListener('scroll', update)
-      observer?.disconnect()
+      element.removeEventListener('focusin', onFocusIn)
+      resize?.disconnect()
+      mutation?.disconnect()
     }
   }, [])
 
@@ -55,13 +89,7 @@ export const SegmentedTrack = ({
       '[aria-checked="true"],[aria-current="page"]'
     )
     if (!element || !chosen) return
-    const box = element.getBoundingClientRect()
-    const item = chosen.getBoundingClientRect()
-    if (item.left < box.left + FADE_PX) {
-      element.scrollLeft -= box.left + FADE_PX - item.left
-    } else if (item.right > box.right - FADE_PX) {
-      element.scrollLeft += item.right - box.right + FADE_PX
-    }
+    scrollClear(element, chosen)
   }, [current])
 
   return (

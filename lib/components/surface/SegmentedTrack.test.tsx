@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { SegmentedControl } from './SegmentedControl'
 import { SegmentedLinks } from './SegmentedLinks'
@@ -121,6 +121,80 @@ describe('SegmentedTrack edge fade', () => {
       rect.mockRestore()
       pageScroll.mockRestore()
     }
+  })
+
+  it('scrolls a focused link clear of the fade without changing the current one', () => {
+    restore = mockTrackSize(CONTENT)
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'NAV') {
+          return DOMRect.fromRect({ x: 16, width: VIEWPORT, height: 44 })
+        }
+        // "Fitness", cut at the track's right edge.
+        if (this.textContent === 'Fitness') {
+          return DOMRect.fromRect({ x: 363, width: 80, height: 36 })
+        }
+        return DOMRect.fromRect({ x: 60, width: 60, height: 36 })
+      })
+    try {
+      render(
+        <SegmentedLinks
+          aria-label="Profile sections"
+          items={items.map((item) => ({ ...item, href: `/${item.value}` }))}
+          value="posts"
+        />
+      )
+      const nav = screen.getByRole('navigation')
+      expect(nav.scrollLeft).toBe(0)
+      screen.getByRole('link', { name: 'Fitness' }).focus()
+      // 443 (its right edge) - 374 (the track's) + 24 (the fade).
+      expect(nav.scrollLeft).toBe(93)
+      expect(screen.getByRole('link', { name: 'Posts' })).toHaveAttribute(
+        'aria-current',
+        'page'
+      )
+    } finally {
+      rect.mockRestore()
+    }
+  })
+
+  it('fades again when its segments grow while the track keeps its size', async () => {
+    let content = VIEWPORT
+    const spies = [
+      vi
+        .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.matches('[role=radiogroup]') ? content : 0
+        }),
+      vi
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.matches('[role=radiogroup]') ? VIEWPORT : 0
+        })
+    ]
+    restore = () => spies.forEach((spy) => spy.mockRestore())
+    const { rerender } = render(
+      <SegmentedControl
+        aria-label="Profile sections"
+        items={items.slice(0, 3)}
+        value="posts"
+        onValueChange={vi.fn()}
+      />
+    )
+    const track = screen.getByRole('radiogroup')
+    expect(track).not.toHaveAttribute('data-fade-end')
+
+    content = CONTENT
+    rerender(
+      <SegmentedControl
+        aria-label="Profile sections"
+        items={items}
+        value="posts"
+        onValueChange={vi.fn()}
+      />
+    )
+    await waitFor(() => expect(track).toHaveAttribute('data-fade-end'))
   })
 
   it('gives segments tighter side padding below sm and a visible hover', () => {
