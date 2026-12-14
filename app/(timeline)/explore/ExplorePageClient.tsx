@@ -40,6 +40,9 @@ type ExploreTab = 'tags' | 'posts' | 'news' | 'people'
 interface ExplorePageClientProps {
   host: string
   currentActor: ActorProfile
+  // Every actor of the viewer's account (the current one included), none of
+  // which People suggests.
+  ownActorIds?: string[]
   currentTime: number
   isMediaUploadEnabled: boolean
   postLineLimit?: PostLineLimit
@@ -107,6 +110,7 @@ const initialState = <T,>(): ListState<T> => ({ status: 'idle', items: [] })
 export const ExplorePageClient = ({
   host,
   currentActor,
+  ownActorIds,
   currentTime,
   isMediaUploadEnabled,
   postLineLimit
@@ -149,9 +153,12 @@ export const ExplorePageClient = ({
   }, [])
 
   const viewerId = currentActor.id
+  const ownActorKey = [...new Set([viewerId, ...(ownActorIds ?? [])])].join(
+    '\n'
+  )
   const loadPeople = useCallback(() => {
     setPeopleState({ status: 'loading', items: [] })
-    getPeopleToFollow(PEOPLE_CANDIDATES, viewerId)
+    getPeopleToFollow(PEOPLE_CANDIDATES, ownActorKey.split('\n'))
       .then(async (items) => {
         const loaded =
           items.length > 0
@@ -174,7 +181,7 @@ export const ExplorePageClient = ({
         })
       })
       .catch(() => setPeopleState({ status: 'error', items: [] }))
-  }, [viewerId])
+  }, [ownActorKey])
 
   // A follow made on a row survives the list remounting (another tab and
   // back), as on Search.

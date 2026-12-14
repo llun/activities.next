@@ -8,7 +8,11 @@ import {
 
 enableFetchMocks()
 
-const account = (id: string) => ({ id, url: `https://llun.test/users/${id}` })
+const account = (id: string, discoverable?: boolean) => ({
+  id,
+  url: `https://llun.test/users/${id}`,
+  ...(discoverable === undefined ? {} : { discoverable })
+})
 
 describe('client people module', () => {
   beforeEach(() => {
@@ -41,18 +45,40 @@ describe('client people module', () => {
     await expect(getFollowSuggestions(5)).rejects.toThrow()
   })
 
-  it('lists suggestions first, then local accounts, each once and never the viewer', async () => {
+  it("lists suggestions first, then local accounts, each once and never the viewer's own actors", async () => {
     fetchMock.mockResponses(
       [JSON.stringify([account('a'), account('b')]), { status: 200 }],
       [
-        JSON.stringify([account('b'), account('me'), account('c')]),
+        JSON.stringify([
+          account('b'),
+          account('me'),
+          account('alt'),
+          account('c')
+        ]),
         { status: 200 }
       ]
     )
 
-    const people = await getPeopleToFollow(10, 'https://llun.test/users/me')
+    const people = await getPeopleToFollow(10, [
+      'https://llun.test/users/me',
+      'https://llun.test/users/alt'
+    ])
 
     expect(people.map((person) => person.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('leaves out an account that opted out of discovery', async () => {
+    fetchMock.mockResponses(
+      [JSON.stringify([account('a', false)]), { status: 200 }],
+      [
+        JSON.stringify([account('b', true), account('c', false)]),
+        { status: 200 }
+      ]
+    )
+
+    const people = await getPeopleToFollow(10)
+
+    expect(people.map((person) => person.id)).toEqual(['b'])
   })
 
   it('stops at the limit', async () => {

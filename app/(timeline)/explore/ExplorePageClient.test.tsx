@@ -326,10 +326,32 @@ describe('ExplorePageClient', () => {
       expect(
         await within(list).findByRole('button', { name: /Follow/ })
       ).toBeInTheDocument()
-      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(40, viewer.id)
+      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(40, [viewer.id])
       expect(mockGetRelationships).toHaveBeenCalledWith({
         targetActorIds: ['bob']
       })
+    })
+
+    it("never suggests the viewer's other actors", async () => {
+      mockUseSearchParams.mockReturnValue(
+        new URLSearchParams({ tab: 'people' })
+      )
+      mockUseRouter.mockReturnValue({ replace: mockReplace, push: vi.fn() })
+      render(
+        <ExplorePageClient
+          host={HOST}
+          currentActor={viewer}
+          ownActorIds={[viewer.id, 'https://llun.test/users/alt']}
+          currentTime={Date.now()}
+          isMediaUploadEnabled={false}
+        />
+      )
+
+      await screen.findByText('No one to suggest yet')
+      expect(mockGetPeopleToFollow).toHaveBeenCalledWith(40, [
+        viewer.id,
+        'https://llun.test/users/alt'
+      ])
     })
 
     it('leaves out people already followed, requested, muted or blocked', async () => {

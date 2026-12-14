@@ -28,12 +28,13 @@ export const getLocalDirectory = (limit: number): Promise<Account[]> =>
 /**
  * Suggestions first, then this server's recently active accounts to fill the
  * list: an account that follows nobody yet (the one an empty Home sends here)
- * has no suggestions at all. Each account is listed once; `excludeId` (the
- * viewer) never is.
+ * has no suggestions at all. Each account is listed once; `excludeIds` (the
+ * viewer's own actors, by actor id) and an account that opted out of discovery
+ * (`discoverable: false`, as Mastodon's directory leaves out) never are.
  */
 export const getPeopleToFollow = async (
   limit: number,
-  excludeId?: string
+  excludeIds: readonly string[] = []
 ): Promise<Account[]> => {
   // One source failing still lists the other; only both failing is an error.
   const [suggestedResult, localResult] = await Promise.allSettled([
@@ -53,7 +54,8 @@ export const getPeopleToFollow = async (
   const people: Account[] = []
   for (const account of [...suggested, ...local]) {
     if (seen.has(account.id)) continue
-    if (excludeId && (account.id === excludeId || account.url === excludeId)) {
+    if (account.discoverable === false) continue
+    if (excludeIds.includes(account.id) || excludeIds.includes(account.url)) {
       continue
     }
     seen.add(account.id)
