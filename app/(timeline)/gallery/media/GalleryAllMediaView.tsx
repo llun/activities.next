@@ -1,6 +1,6 @@
 'use client'
 
-import { CheckSquare, ImagePlus, Images, Lock, X } from 'lucide-react'
+import { CheckSquare, ImagePlus, LayoutGrid, Lock, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -90,7 +90,9 @@ interface Props {
 type Filter = MediaSubjectCategory | 'all'
 
 const FILTER_TABS: SectionNavSelectTab<Filter>[] = [
-  { id: 'all', label: 'All photos and videos', icon: Images },
+  // Not the section dropdown's "All media" with its Images icon again: this
+  // select picks a category.
+  { id: 'all', label: 'All categories', icon: LayoutGrid },
   ...MEDIA_SUBJECT_CATEGORIES.map((category) => ({
     id: category,
     label: GALLERY_CATEGORY_LABELS[category],
@@ -789,13 +791,12 @@ export const GalleryAllMediaView: FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      {/* The visible top is the layout's Gallery dropdown row; from sm up
-          these actions sit on its line (the wrapper is the positioning
-          parent), below sm they keep their own row under the dropdown. */}
+      {/* A visible title like every other Gallery page, so the page says
+          what it lists below the section dropdown, with Add and Select on
+          its line. */}
       <PageHeader
         title="All media"
-        srOnlyTitle
-        className="sm:absolute sm:right-0 sm:top-0 md:top-4"
+        description="Every photo and video you’ve posted or added."
         actions={actions}
       />
       <div
@@ -1042,6 +1043,7 @@ export const GalleryAllMediaView: FC<Props> = ({
       {addFiles ? (
         <AddToGalleryDialog
           files={addFiles}
+          ownerId={actorId}
           onClose={() => {
             setAddFiles(null)
             // The dialog hands focus back to where it came from; Add is the

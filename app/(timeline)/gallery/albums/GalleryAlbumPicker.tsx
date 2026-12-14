@@ -545,16 +545,8 @@ export const GalleryAlbumPicker: FC<GalleryAlbumPickerProps> = ({
         >
           Select all shown
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="pointer-coarse:h-10"
-          onClick={() => onChange([])}
-          disabled={disabled || selected.length === 0}
-        >
-          Clear selection
-        </Button>
+        {/* No Clear here: the picks strip under the picker (the sheet on a
+            phone) has the dialog's one Clear selection, for both tabs. */}
       </div>
 
       <div role="status" className="sr-only">

@@ -135,6 +135,11 @@ export interface GalleryItemEntity {
   // Owner only: whether a post uses it. False for a photo added in Gallery
   // that only the owner can see.
   posted?: boolean
+  // Owner only, and only when true: the post behind `attachment` still shows
+  // an earlier file of a photo edited "Gallery only", while `attachment`
+  // carries the live file. A focal point measured on the live file then stays
+  // on the media row and never goes through that post.
+  postShowsEarlierFile?: true
   // Owner only (omitted for everyone else): when the media was uploaded
   // (`medias.createdAt`), ISO 8601. What a tile's date falls back to without
   // `takenAt`.

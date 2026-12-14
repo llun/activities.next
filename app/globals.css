@@ -123,8 +123,8 @@
 }
 
 /* Gallery section routes run a wider 1120px content column. The gallery
-   layout renders `data-gallery-wide` on every route under /gallery except
-   /gallery/privacy, and this route-scoped override of the same token widens
+   layout renders `data-gallery-wide` on every route under /gallery, and this
+   route-scoped override of the same token widens
    the shell column and the Gallery title band together; the app-wide value
    above is unchanged, so narrower viewports are unaffected. */
 html:has([data-gallery-wide]) {

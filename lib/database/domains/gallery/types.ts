@@ -173,6 +173,9 @@ export interface GalleryMediaRow {
   attachment: Attachment | null
   statusId: string | null
   statusPublicId: string | null
+  // True when `attachment` was switched to the media's live file because its
+  // post still shows an earlier file (`withLiveFile`).
+  postShowsEarlierFile?: boolean
   // When the media was uploaded (`medias.createdAt`, epoch ms); set by the
   // gallery reads, absent on rows built by hand.
   uploadedAt?: number | null

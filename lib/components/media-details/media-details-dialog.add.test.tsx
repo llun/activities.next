@@ -190,6 +190,53 @@ describe('MediaDetailsDialog adding to the gallery', () => {
     expect(add).toHaveBeenCalledWith(['a', 'b'])
   })
 
+  it('reports Add as running from the first detail saved until it is done', async () => {
+    const order: string[] = []
+    const onAddPending = vi.fn((pending: boolean) =>
+      order.push(`pending:${pending}`)
+    )
+    updateMediaDetailsMock.mockImplementation(async (id) => {
+      order.push(`save:${id}`)
+      return {
+        id,
+        description: 'A heron',
+        details: undefined
+      } as never
+    })
+    const add = vi.fn(async () => {
+      order.push('add')
+    })
+    const { onClose } = renderDialog([makeItem('a')], {
+      context: 'add',
+      onAdd: add,
+      onAddPending
+    })
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Description (alt text)' }),
+      { target: { value: 'A heron' } }
+    )
+
+    fireEvent.click(addButton(1))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(order).toEqual(['pending:true', 'save:a', 'add'])
+  })
+
+  it('reports Add as no longer running when saving or adding fails', async () => {
+    const onAddPending = vi.fn()
+    const add = vi.fn().mockRejectedValue(new Error('Offline'))
+    renderDialog([makeItem('a')], {
+      context: 'add',
+      onAdd: add,
+      onAddPending
+    })
+
+    fireEvent.click(addButton(1))
+
+    expect(await screen.findByText(/Offline/)).toBeVisible()
+    expect(onAddPending.mock.calls).toEqual([[true], [false]])
+  })
+
   it('adds photos nobody edited without saving anything', async () => {
     const add = onAdd()
     const { onClose } = renderDialog([makeItem('a')], {

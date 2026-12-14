@@ -36,7 +36,12 @@ const CardBody: FC<{ subject: GallerySubjectEntry }> = ({ subject }) => {
     <>
       <span className="bg-muted/20 relative block aspect-square overflow-hidden rounded-none">
         {isCovered ? (
-          <MediaCoverTile attachment={cover.attachment} />
+          // Named, with its icon: a blank dark square reads as a broken
+          // photo, not as one covered for a reason.
+          <MediaCoverTile
+            attachment={cover.attachment}
+            label={moderation.mediaCover?.label ?? 'Sensitive'}
+          />
         ) : (
           <Media
             attachment={attachment}

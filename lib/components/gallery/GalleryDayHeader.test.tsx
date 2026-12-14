@@ -272,8 +272,7 @@ describe('GalleryDayHeader', () => {
     const button = screen.getByRole('button', {
       name: 'Select 12 more, Sat 4 Oct 2025'
     })
-    expect(button).toHaveTextContent('Select 12 more')
-    expect(button).toHaveTextContent('Select 12')
+    expect(button).toHaveTextContent(/^Select 12 more$/)
     expect(button).toBeEnabled()
   })
 

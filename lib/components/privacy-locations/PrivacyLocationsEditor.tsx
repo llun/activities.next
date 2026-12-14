@@ -62,6 +62,8 @@ export interface PrivacyLocationsCopy {
   saveButton: string
   /** The paragraph under the Hide Radius select. */
   hideRadiusHelp: string
+  /** Under an empty list; "No privacy locations added yet." when left out. */
+  empty?: string
 }
 
 /**
@@ -1392,7 +1394,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
             </FramedList>
           ) : (
             <p className="text-sm text-muted-foreground">
-              No privacy locations added yet.
+              {copy.empty ?? 'No privacy locations added yet.'}
             </p>
           )}
         </div>

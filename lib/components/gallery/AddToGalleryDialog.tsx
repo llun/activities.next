@@ -19,6 +19,7 @@ import type { GallerySettingsEntity } from '@/lib/services/gallery/galleryEntiti
 import { MAX_HEIGHT, MAX_WIDTH } from '@/lib/services/medias/constants'
 import type { MediaDetailsEntity } from '@/lib/services/medias/types'
 import { extractVideoPoster } from '@/lib/utils/extractVideoPoster'
+import type { FocalPoint } from '@/lib/utils/focalPoint'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { resizeImage } from '@/lib/utils/resizeImage'
 
@@ -46,6 +47,8 @@ interface Entry {
     height: number
     pages?: number
     description: string
+    /** The focal point the server chose; absent until the media is read. */
+    focus?: FocalPoint | null
   }
   details: MediaDetailsEntity | null
 }
@@ -53,6 +56,11 @@ interface Entry {
 interface Props {
   /** The files to add, already limited to what the page takes. */
   files: File[]
+  /**
+   * The signed-in owner's actor id: with it each uploaded photo has the
+   * Albums section of the details dialog.
+   */
+  ownerId?: string
   /** The dialog is gone: photos added, or the upload cancelled. */
   onClose: () => void
   /** The photos are in the gallery now, newest first. */
@@ -63,6 +71,17 @@ const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
 /**
+ * Removes uploads that were never added. `DELETE /api/v1/media/:id` also takes
+ * them out of any album the dialog put them in: an upload with no post and no
+ * gallery addition is shown nowhere, not even to its owner, so keeping it for
+ * an album would leave a file nobody can reach. The server refuses media a
+ * post uses on its own (422).
+ */
+const discardUploads = (mediaIds: string[]) => {
+  for (const id of mediaIds) deleteUnpostedMedia(id).catch(() => undefined)
+}
+
+/**
  * Add to gallery: the media details dialog over files that upload as soon as
  * it opens (the way the composer uploads on attach). Each file's date, camera
  * and place are read by the server when it arrives, and subject suggestions
@@ -70,7 +89,12 @@ const errorMessage = (error: unknown, fallback: string) =>
  * every photo's details are saved and the photos are confirmed (only the owner
  * can see them until they post them). Cancelling deletes what was uploaded.
  */
-export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
+export const AddToGalleryDialog: FC<Props> = ({
+  files,
+  ownerId,
+  onClose,
+  onAdded
+}) => {
   const { maxMediaFileSize } = useInstanceLimits()
   const [entries, setEntries] = useState<Entry[]>([])
   const [settings, setSettings] = useState<GallerySettingsEntity | null>(null)
@@ -80,6 +104,12 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
 
   const cancelledRef = useRef(false)
   const startedRef = useRef(false)
+  // Added or discarded: past that, leaving the page removes nothing.
+  const settledRef = useRef(false)
+  // Add is saving the details or adding the photos: leaving then removes
+  // nothing either, so the request never races a delete of what it adds. At
+  // worst an upload stays behind unposted, which nobody else can see.
+  const addingRef = useRef(false)
   const entriesRef = useRef<Entry[]>([])
   const settingsPromiseRef = useRef<Promise<GallerySettingsEntity | null>>(
     Promise.resolve(null)
@@ -203,12 +233,20 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
         })
         try {
           const media = await getMedia(uploaded.id)
-          if (!cancelledRef.current && media.details) {
-            const details = media.details
+          if (!cancelledRef.current) {
+            const details = media.details ?? null
+            const focus = media.meta?.focus ?? null
             setEntries((current) =>
               current.map((candidate) =>
                 candidate.key === entry.key
-                  ? { ...candidate, details: candidate.details ?? details }
+                  ? {
+                      ...candidate,
+                      details: candidate.details ?? details,
+                      media: candidate.media && {
+                        ...candidate.media,
+                        focus: candidate.media.focus ?? focus
+                      }
+                    }
                   : candidate
               )
             )
@@ -267,6 +305,37 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
     entriesRef.current = entries
   }, [entries])
 
+  // Leaving without Add or Cancel (another page, a closed tab) abandons the
+  // uploads the same way Cancel does. A remount (React's development double
+  // mount) clears `cancelledRef` again in the effect above.
+  useEffect(() => {
+    const abandon = () => {
+      if (settledRef.current || addingRef.current) return
+      cancelledRef.current = true
+      discardUploads(
+        entriesRef.current.flatMap((entry) =>
+          entry.media ? [entry.media.id] : []
+        )
+      )
+    }
+    const onPageHide = (event: PageTransitionEvent) => {
+      // A page kept in the back/forward cache comes back with the dialog.
+      if (event.persisted || settledRef.current || addingRef.current) return
+      settledRef.current = true
+      cancelledRef.current = true
+      for (const entry of entriesRef.current) {
+        const id = entry.media?.id
+        if (!id) continue
+        deleteUnpostedMedia(id, { keepalive: true }).catch(() => undefined)
+      }
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      abandon()
+    }
+  }, [])
+
   const finish = useCallback(() => {
     for (const entry of entriesRef.current) releasePreview(entry)
   }, [])
@@ -287,6 +356,8 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
           pages: done ? entry.media!.pages : undefined,
           description: done ? entry.media!.description : '',
           decorative: false,
+          // The focal point the server already chose for the upload.
+          focus: done ? (entry.media!.focus ?? null) : null,
           details: entry.details,
           upload:
             entry.state === 'done'
@@ -301,18 +372,20 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
   )
 
   const handleDiscard = () => {
+    settledRef.current = true
     cancelledRef.current = true
     const uploaded = entriesRef.current.flatMap((entry) =>
       entry.media ? [entry.media.id] : []
     )
     finish()
     // Best effort: what stays behind is an unposted upload nobody can see.
-    for (const id of uploaded) deleteUnpostedMedia(id).catch(() => undefined)
+    discardUploads(uploaded)
     onClose()
   }
 
   const handleAdd = async (mediaIds: string[]) => {
     const added = await addMediaToGallery(mediaIds)
+    settledRef.current = true
     onAdded(added)
   }
 
@@ -348,13 +421,19 @@ export const AddToGalleryDialog: FC<Props> = ({ files, onClose, onAdded }) => {
       onDetailsRefreshed={handleDetailsRefreshed}
       onSaved={() => undefined}
       onAdd={handleAdd}
+      onAddPending={(pending) => {
+        addingRef.current = pending
+      }}
       onDiscard={handleDiscard}
+      ownerId={ownerId}
       onRemoveItem={(id) => {
         const gone = entriesRef.current.find((entry) => entry.key === id)
         if (gone) releasePreview(gone)
         setEntries((current) => current.filter((entry) => entry.key !== id))
       }}
       onClose={() => {
+        // Only after Add: Cancel goes through `onDiscard`.
+        settledRef.current = true
         finish()
         onClose()
       }}

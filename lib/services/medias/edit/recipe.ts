@@ -292,6 +292,15 @@ const isSameValue = (left: unknown, right: unknown): boolean => {
 }
 
 /**
+ * True when two recipes frame the source the same way: the same crop, turn,
+ * flip and straighten once normalized (the aspect preset is UI state). A
+ * point on one render then marks the same pixels on the other, whatever the
+ * adjustments and masks.
+ */
+export const isSameFrame = (left: Recipe, right: Recipe): boolean =>
+  isSameValue(getPixelRecipe(left).geometry, getPixelRecipe(right).geometry)
+
+/**
  * True when two recipes render the same pixels from the same source: they
  * are equal once normalized, ignoring `aspect` and `aspectPortrait`, which
  * only say which preset the crop box follows (choosing 1:1 and then Original

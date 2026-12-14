@@ -365,6 +365,67 @@ describe('GalleryEditDetailsDialog', () => {
     ])
   })
 
+  it('marks a posted tile whose post kept an earlier file, so a reopened dialog keeps its focal point off the post', () => {
+    const onSaved = vi.fn()
+    const posted = buildGalleryItem('1')
+    const unposted = buildGalleryItem('2', { statusId: null })
+    render(
+      <GalleryEditDetailsDialog
+        items={[posted, unposted]}
+        initialMediaId="1"
+        ownerId={OWNER}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />
+    )
+    const media = (id: string): MediaStorageSaveFileOutput => ({
+      id,
+      type: 'image',
+      mime_type: 'image/webp',
+      url: `https://activities.local/api/v1/files/medias/${id}-render.webp`,
+      preview_url: null,
+      text_url: null,
+      remote_url: null,
+      preview_remote_url: null,
+      meta: {
+        original: { width: 1200, height: 1200, size: '1200x1200', aspect: 1 }
+      },
+      description: null,
+      blurhash: null
+    })
+    const lastTile = () => onSaved.mock.lastCall?.[0][0] as GalleryItemEntity
+
+    // "Gallery only": no post was updated, so the post shows an earlier file.
+    act(() =>
+      latest().onMediaEdited('1', media('1'), { updated: [], skipped: [] })
+    )
+    expect(lastTile().postShowsEarlierFile).toBe(true)
+
+    // A later save that updated every post puts the new file in the post.
+    act(() =>
+      latest().onMediaEdited('1', media('1'), {
+        updated: ['https://activities.local/users/llun/statuses/1'],
+        skipped: []
+      })
+    )
+    expect(lastTile()).not.toHaveProperty('postShowsEarlierFile')
+
+    // One skipped post still shows the earlier file.
+    act(() =>
+      latest().onMediaEdited('1', media('1'), {
+        updated: ['https://activities.local/users/llun/statuses/1'],
+        skipped: ['https://activities.local/users/llun/statuses/9']
+      })
+    )
+    expect(lastTile().postShowsEarlierFile).toBe(true)
+
+    // A photo in no post has no post to show an earlier file.
+    act(() =>
+      latest().onMediaEdited('2', media('2'), { updated: [], skipped: [] })
+    )
+    expect(lastTile()).not.toHaveProperty('postShowsEarlierFile')
+  })
+
   it('passes close through', () => {
     const onClose = vi.fn()
     renderDialog({ onClose })

@@ -552,6 +552,54 @@ describe('/api/v1/media/[id]/edit', () => {
       expect(refreshPostsForEditedMedia).not.toHaveBeenCalled()
     })
 
+    it('keeps a focal point set after an edit when a re-edit frames the photo the same way', async () => {
+      const id = await createMediaFor(ACTOR1_ID)
+      expect((await save(id)).status).toBe(200)
+      // The owner moves the point in media details after the first edit.
+      await database.updateMedia({
+        mediaId: id,
+        accountId: await accountId(),
+        focus: { x: -0.4, y: 0.6 }
+      })
+      vi.mocked(saveEditedImage).mockClear()
+
+      const response = await save(id, {
+        base_version: '1',
+        recipe: JSON.stringify(NEXT_RECIPE)
+      })
+
+      expect(response.status).toBe(200)
+      expect(saveEditedImage).toHaveBeenCalledWith(
+        expect.objectContaining({ manualFocus: { x: -0.4, y: 0.6 } })
+      )
+    })
+
+    it('computes the focal point again when a re-edit turns the frame', async () => {
+      const id = await createMediaFor(ACTOR1_ID)
+      expect((await save(id)).status).toBe(200)
+      await database.updateMedia({
+        mediaId: id,
+        accountId: await accountId(),
+        focus: { x: -0.4, y: 0.6 }
+      })
+      vi.mocked(saveEditedImage).mockClear()
+
+      const turned: Recipe = {
+        ...RECIPE,
+        geometry: { ...RECIPE.geometry, rotate90: 1 }
+      }
+      const response = await save(id, {
+        base_version: '1',
+        recipe: JSON.stringify(turned),
+        file: await jpeg(SOURCE_HEIGHT, SOURCE_WIDTH)
+      })
+
+      expect(response.status).toBe(200)
+      expect(saveEditedImage).toHaveBeenCalledWith(
+        expect.objectContaining({ manualFocus: undefined })
+      )
+    })
+
     it('answers 409 stale with the save id that landed, and deletes nothing it did not store', async () => {
       const id = await createMediaFor(ACTOR1_ID)
       const saveId = crypto.randomUUID()

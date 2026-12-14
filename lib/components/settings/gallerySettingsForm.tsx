@@ -158,13 +158,26 @@ export const GallerySettingsStatus: FC<StatusProps> = ({
   savedStatus,
   onRetry,
   showSaved = true
-}) => (
-  <div className={showSaved ? 'min-h-5 space-y-3' : 'space-y-3 empty:hidden'}>
-    {loadError && <Alert title={loadError} onRetry={onRetry} />}
-    {saveError && <Alert title={saveError} />}
-    {showSaved ? <SavedIndicator saved={savedStatus !== null} /> : null}
-  </div>
-)
+}) => {
+  // An empty status box in the flow would still take the page's section gap,
+  // so a "Saved" shown elsewhere (per section) must not bring it back.
+  const hasContent = Boolean(
+    loadError || saveError || (showSaved && savedStatus !== null)
+  )
+  return (
+    // Out of the flow while it has nothing to say, so the page's first
+    // section is not pushed down by an empty band; the "Saved" live region
+    // stays in the page (visually hidden) so it is still announced.
+    <div
+      data-testid="gallery-settings-status"
+      className={hasContent ? 'space-y-3' : showSaved ? 'sr-only' : 'hidden'}
+    >
+      {loadError && <Alert title={loadError} onRetry={onRetry} />}
+      {saveError && <Alert title={saveError} />}
+      {showSaved ? <SavedIndicator saved={savedStatus !== null} /> : null}
+    </div>
+  )
+}
 
 interface ToggleRowProps {
   id: string

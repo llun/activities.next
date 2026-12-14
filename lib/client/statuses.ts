@@ -550,8 +550,11 @@ export interface UpdateNoteParams {
   message?: string
   contentWarning?: string
   attachments?: PostBoxAttachment[]
-  /** Description (alt text) edits for attached media (Mastodon `media_attributes`). */
-  mediaAttributes?: { id: string; description: string }[]
+  /**
+   * Alt text and focal point edits for attached media (Mastodon
+   * `media_attributes`); a key left out is left alone. `focus` is "x,y".
+   */
+  mediaAttributes?: { id: string; description?: string; focus?: string }[]
 }
 
 export interface UpdateNoteResult {
@@ -607,7 +610,12 @@ export const updateNote = async ({
           ? {
               media_attributes: mediaAttributes.map((attribute) => ({
                 id: attribute.id,
-                description: attribute.description
+                ...(attribute.description !== undefined
+                  ? { description: attribute.description }
+                  : {}),
+                ...(attribute.focus !== undefined
+                  ? { focus: attribute.focus }
+                  : {})
               }))
             }
           : {})

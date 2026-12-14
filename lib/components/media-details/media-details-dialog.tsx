@@ -42,6 +42,7 @@ import {
 import { MediaAlbumsControl } from '@/lib/components/gallery/MediaAlbumsControl'
 import { PhotoEditPreview } from '@/lib/components/photo-editor/PhotoEditPreview'
 import type { EditedPosts } from '@/lib/components/photo-editor/PhotoEditorDialog'
+import { postShowsEditedFile } from '@/lib/components/photo-editor/editedPosts'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
@@ -83,8 +84,10 @@ import {
   MediaSubjectCategory
 } from '@/lib/types/database/gallery'
 import { cn } from '@/lib/utils'
+import type { FocalPoint } from '@/lib/utils/focalPoint'
 import { formatDateTime } from '@/lib/utils/formatDate'
 
+import { FocalPointPicker } from './focal-point-picker'
 import {
   MediaDetailsDraft,
   PickedSubject,
@@ -114,6 +117,11 @@ export interface MediaDetailsDialogItem {
   /** Owner details from `GET /api/v1/media/:id`; null when not loaded. */
   details: MediaDetailsEntity | null
   /**
+   * The media's focal point (Mastodon `meta.focus`); null or absent is the
+   * centre. Media details sets it with the focal point picker.
+   */
+  focus?: FocalPoint | null
+  /**
    * The post the media is already published in. Its alt text is then saved as
    * an edit of that post (Mastodon's `media_attributes`), so it federates an
    * Update, instead of silently changing the media row behind it.
@@ -123,7 +131,18 @@ export interface MediaDetailsDialogItem {
     statusId: string
     /** The post's page, for the footer's "Open post" link; null when unknown. */
     href: string | null
+    /**
+     * The post still shows an earlier file of a photo edited "Gallery only".
+     * A focal point is then measured on another image than the post's, so it
+     * is saved on the media row only and never sent through the post.
+     */
+    showsEarlierFile?: boolean
   }
+  /**
+   * Why the focal point cannot be moved here, shown in place of the picker
+   * (the composer editing a published post); absent when it can.
+   */
+  focusUnavailable?: string
   /**
    * Edit details for a photo added in Gallery and not posted yet: the footer
    * offers Post… and Delete (when the caller handles them) instead of a link to
@@ -147,6 +166,8 @@ export interface MediaDetailsSavedItem {
   decorative: boolean
   /** Fresh details from the server; absent when nothing was sent. */
   details?: MediaDetailsEntity
+  /** The focal point now saved; absent when it was not changed. */
+  focus?: FocalPoint | null
 }
 
 interface Props {
@@ -203,6 +224,12 @@ interface Props {
    */
   onAdd?: (mediaIds: string[]) => Promise<void>
   /**
+   * Add to gallery: true from the moment Add starts saving the details until
+   * the photos are added, false again when saving or adding fails. While it is
+   * true, leaving must not discard the uploads being added.
+   */
+  onAddPending?: (pending: boolean) => void
+  /**
    * Add to gallery: the dialog was cancelled (after confirming, when anything
    * was edited). The caller removes what was uploaded; `onClose` is only for
    * after the photos were added.
@@ -210,6 +237,11 @@ interface Props {
   onDiscard?: () => void
   /** Add to gallery: drops an upload that failed from the batch. */
   onRemoveItem?: (id: string) => void
+  /**
+   * The Albums section changed what an album holds for this item (saved on
+   * the spot).
+   */
+  onAlbumsChange?: (mediaId: string) => void
   /** Edit details of an unposted photo: Post… (saves the details first). */
   onPostItem?: (id: string) => void
   /** Edit details of an unposted photo: Delete. */
@@ -618,7 +650,9 @@ export const MediaDetailsDialog: FC<Props> = ({
   onMediaEdited,
   context = 'composer',
   onAdd,
+  onAddPending,
   onDiscard,
+  onAlbumsChange,
   onRemoveItem,
   onPostItem,
   onDeleteItem
@@ -630,6 +664,26 @@ export const MediaDetailsDialog: FC<Props> = ({
   // `items` is recomputed by the parent while the dialog is open (uploads
   // finish, attachments are removed), so items we have not edited yet fall back
   // to a seed derived from the current `items` instead of a one-time snapshot.
+  // Photos saved from the editor show their new file at once, even before the
+  // parent hands over updated items, with the focal point the server chose
+  // for that file.
+  const [editedFiles, setEditedFiles] = useState<
+    Record<
+      string,
+      Pick<MediaDetailsDialogItem, 'url' | 'width' | 'height' | 'focus'>
+    >
+  >({})
+  // A posted photo edited here: whether its post now shows an earlier file
+  // (the edit was kept out of it, "Gallery only") or the new one.
+  const [postFileAfterEdit, setPostFileAfterEdit] = useState<
+    Record<string, 'earlier' | 'live'>
+  >({})
+  const showsEarlierFileOf = (entry: MediaDetailsDialogItem) =>
+    entry.post
+      ? postFileAfterEdit[entry.id]
+        ? postFileAfterEdit[entry.id] === 'earlier'
+        : Boolean(entry.post.showsEarlierFile)
+      : false
   const seeds = useMemo<Record<string, MediaDetailsDraft>>(
     () =>
       Object.fromEntries(
@@ -638,11 +692,14 @@ export const MediaDetailsDialog: FC<Props> = ({
           draftFromDetails(
             entry.description,
             entry.decorative,
-            resolveDetails(entry, fetched)
+            resolveDetails(entry, fetched),
+            (editedFiles[entry.id]
+              ? editedFiles[entry.id].focus
+              : entry.focus) ?? null
           )
         ])
       ),
-    [items, fetched]
+    [items, fetched, editedFiles]
   )
   const [savedOriginals, setOriginals] = useState<
     Record<string, MediaDetailsDraft>
@@ -676,6 +733,9 @@ export const MediaDetailsDialog: FC<Props> = ({
   })
   const isAdd = context === 'add'
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  // Add to gallery: an album was changed from here, so cancelling asks first
+  // (the uploads leave those albums too).
+  const [albumsChanged, setAlbumsChanged] = useState(false)
   const [gears, setGears] = useState<GalleryGearEntity[]>([])
   const [gearError, setGearError] = useState<string | null>(null)
   const [addingGear, setAddingGear] = useState<'camera' | 'lens' | null>(null)
@@ -709,11 +769,6 @@ export const MediaDetailsDialog: FC<Props> = ({
   // The selected item can disappear (removed or failed upload); clamp.
   const foundIndex = items.findIndex((entry) => entry.id === selectedId)
   const index = Math.max(0, foundIndex)
-  // Photos saved from the editor show their new file at once, even before the
-  // parent hands over updated items.
-  const [editedFiles, setEditedFiles] = useState<
-    Record<string, Pick<MediaDetailsDialogItem, 'url' | 'width' | 'height'>>
-  >({})
   const listedItem: MediaDetailsDialogItem | undefined = items[index]
   const item = useMemo(
     () =>
@@ -761,9 +816,31 @@ export const MediaDetailsDialog: FC<Props> = ({
       [id]: {
         url: media.url,
         width: media.meta.original.width,
-        height: media.meta.original.height
+        height: media.meta.original.height,
+        focus: media.meta.focus ?? null
       }
     }))
+    // The new file comes with its own focal point (a crop or turn moves it on
+    // the server): a point picked or saved on the frame it replaced is
+    // dropped, so the picker shows the new file's point and Save never sends
+    // one measured on another frame.
+    const fileFocus = media.meta.focus ?? null
+    setDrafts((current) => {
+      if (!current[id] || !('focus' in current[id])) return current
+      const { focus: _staleFocus, ...rest } = current[id]
+      return { ...current, [id]: rest }
+    })
+    setOriginals((current) =>
+      current[id]
+        ? { ...current, [id]: { ...current[id], focus: fileFocus } }
+        : current
+    )
+    if (itemsRef.current.find((entry) => entry.id === id)?.post) {
+      setPostFileAfterEdit((current) => ({
+        ...current,
+        [id]: postShowsEditedFile(posts) ? 'live' : 'earlier'
+      }))
+    }
     if (media.details) {
       const fresh = media.details
       const base = itemsRef.current.find((entry) => entry.id === id)
@@ -910,6 +987,7 @@ export const MediaDetailsDialog: FC<Props> = ({
     ) ||
     Object.keys(savedOriginals).length > 0 ||
     Object.keys(editedFiles).length > 0 ||
+    albumsChanged ||
     Boolean(shared.subject || shared.gear || shared.place)
   const requestClose = () => {
     if (!isAdd) {
@@ -1057,6 +1135,7 @@ export const MediaDetailsDialog: FC<Props> = ({
   const onSave = async (afterSave?: () => void) => {
     setSaving(true)
     setSaveError(null)
+    if (isAdd) onAddPending?.(true)
     const savedById = new Map<string, MediaDetailsSavedItem>()
     const savedNow: Record<string, MediaDetailsDraft> = {}
     const failures: string[] = []
@@ -1068,11 +1147,20 @@ export const MediaDetailsDialog: FC<Props> = ({
     // item stays local to the media row. Edits are sent once per post, after
     // the media rows, so several photos of one post are one edit and one
     // Update for followers, as in the composer.
+    // A focal point is the post's attachment as much as its alt text is: a
+    // posted item's new one goes to the media row (gallery tiles and album
+    // covers read it there) and through the same post edit, so the post's own
+    // crops follow.
     interface PostEdit {
       target: MediaDetailsDialogItem
       effective: MediaDetailsDraft
       original: MediaDetailsDraft
-      description: string
+      /** Absent when the alt text did not change. */
+      description?: string
+      /** Absent when the focal point is not sent through the post. */
+      focus?: string
+      /** The focal point changed (the media row took it in any case). */
+      focusChanged: boolean
       updated: Awaited<ReturnType<typeof updateMediaDetails>> | null
     }
     const postEdits = new Map<string, PostEdit[]>()
@@ -1085,10 +1173,32 @@ export const MediaDetailsDialog: FC<Props> = ({
       const fields = diffDraft(original, effective)
       const decorativeChanged = original.decorative !== effective.decorative
       if (Object.keys(fields).length === 0 && !decorativeChanged) continue
+      // A focal point goes through the post only when the post shows the file
+      // it was measured on.
+      const focusViaPost =
+        fields.focus !== undefined && !showsEarlierFileOf(target)
       const postStatusId =
-        fields.description !== undefined ? target.post?.statusId : undefined
-      const { description: postedDescription, ...localFields } = fields
-      const mediaFields = postStatusId === undefined ? fields : localFields
+        fields.description !== undefined || focusViaPost
+          ? target.post?.statusId
+          : undefined
+      // The post edit carries what goes through the post. A focal point sent
+      // there reaches the media row too when the post shows the live file
+      // (the status route writes it), and must not when the post shows an
+      // earlier file (the point was measured on that file, not the row's).
+      const {
+        description: postedDescription,
+        focus: postedFocus,
+        ...localFields
+      } = fields
+      const mediaFields =
+        postStatusId === undefined
+          ? fields
+          : {
+              ...localFields,
+              ...(focusViaPost || postedFocus === undefined
+                ? {}
+                : { focus: postedFocus })
+            }
       let updated: Awaited<ReturnType<typeof updateMediaDetails>> | null = null
       try {
         if (Object.keys(mediaFields).length > 0) {
@@ -1106,7 +1216,11 @@ export const MediaDetailsDialog: FC<Props> = ({
           target,
           effective,
           original,
-          description: postedDescription ?? '',
+          ...(fields.description !== undefined
+            ? { description: postedDescription ?? '' }
+            : {}),
+          ...(focusViaPost ? { focus: fields.focus } : {}),
+          focusChanged: fields.focus !== undefined,
           updated
         })
         postEdits.set(postStatusId, group)
@@ -1121,7 +1235,8 @@ export const MediaDetailsDialog: FC<Props> = ({
             ? (updated.description ?? '')
             : (effectiveDescription(effective) ?? ''),
         decorative: effective.decorative,
-        details: updated?.details
+        details: updated?.details,
+        ...(fields.focus !== undefined ? { focus: effective.focus } : {})
       })
       savedNow[target.id] = effective
     }
@@ -1131,7 +1246,10 @@ export const MediaDetailsDialog: FC<Props> = ({
           statusId,
           mediaAttributes: group.map((edit) => ({
             id: edit.target.id,
-            description: edit.description
+            ...(edit.description !== undefined
+              ? { description: edit.description }
+              : {}),
+            ...(edit.focus !== undefined ? { focus: edit.focus } : {})
           }))
         })
         for (const edit of group) {
@@ -1139,7 +1257,8 @@ export const MediaDetailsDialog: FC<Props> = ({
             id: edit.target.id,
             description: effectiveDescription(edit.effective) ?? '',
             decorative: edit.effective.decorative,
-            details: edit.updated?.details
+            details: edit.updated?.details,
+            ...(edit.focusChanged ? { focus: edit.effective.focus } : {})
           })
           savedNow[edit.target.id] = edit.effective
         }
@@ -1152,7 +1271,12 @@ export const MediaDetailsDialog: FC<Props> = ({
             id: edit.target.id,
             description: effectiveDescription(edit.original) ?? '',
             decorative: edit.original.decorative,
-            details: edit.updated.details
+            details: edit.updated.details,
+            // Only a focal point that went to the media row is saved; one
+            // sent through the failed post edit reached nothing.
+            ...(edit.focusChanged && edit.focus === undefined
+              ? { focus: edit.effective.focus }
+              : {})
           })
         }
         failures.push(
@@ -1180,6 +1304,7 @@ export const MediaDetailsDialog: FC<Props> = ({
         })
         setSaving(false)
         setSaveError(errorMessage(error, 'Could not add to your gallery.'))
+        onAddPending?.(false)
         return
       }
     }
@@ -1194,6 +1319,7 @@ export const MediaDetailsDialog: FC<Props> = ({
         return next
       })
       setSaveError(failure)
+      if (isAdd) onAddPending?.(false)
       return
     }
     if (afterSave) afterSave()
@@ -1734,10 +1860,51 @@ export const MediaDetailsDialog: FC<Props> = ({
                     mediaId={item.id}
                     ownerId={ownerId}
                     variant="row"
+                    pendingHint={
+                      isAdd
+                        ? 'Albums apply when you add the photos.'
+                        : undefined
+                    }
+                    onChange={() => {
+                      setAlbumsChanged(true)
+                      onAlbumsChange?.(item.id)
+                    }}
                     renderFrame={(content) => (
                       <Section title="Albums">{content}</Section>
                     )}
                   />
+                ) : null}
+
+                {/* A still image's focal point; a video's crops come from its
+                    poster frame, which has none of its own, and audio has
+                    none at all. */}
+                {item.mediaType.startsWith('image/') ? (
+                  <Section title="Focal point">
+                    {item.focusUnavailable ? (
+                      <p className="text-sm text-muted-foreground">
+                        {item.focusUnavailable}
+                      </p>
+                    ) : (
+                      <FocalPointPicker
+                        key={item.id}
+                        src={item.url}
+                        value={draft.focus}
+                        onChange={(focus) => patchDraft({ focus })}
+                        disabled={saving}
+                      />
+                    )}
+                    {item.post && !item.focusUnavailable ? (
+                      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                        <Info
+                          className="mt-0.5 size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        {showsEarlierFileOf(item)
+                          ? 'It changes the gallery only. The post still shows the photo as it was posted, with its own focal point.'
+                          : 'Moving it also updates the post, like alt text, so followers see the post as edited.'}
+                      </p>
+                    ) : null}
+                  </Section>
                 ) : null}
 
                 {video ? (
@@ -2002,7 +2169,9 @@ export const MediaDetailsDialog: FC<Props> = ({
             >
               <p className="min-w-0 flex-1 text-sm">
                 Discard {addable.length === 1 ? 'this photo' : 'these photos'}?
-                What you changed is lost and the uploads are removed.
+                {albumsChanged
+                  ? ' What you changed is lost and the uploads are removed, also from the albums you put them in.'
+                  : ' What you changed is lost and the uploads are removed.'}
               </p>
               <Button
                 type="button"

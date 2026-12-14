@@ -213,6 +213,23 @@ describe('PostBox media details', () => {
         />
       )
 
+    it('points a posted photo’s focal point to Gallery instead of moving it here', async () => {
+      getMediaMock.mockImplementation(async (id) => mediaEntity(id, null))
+      renderEdit()
+
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: /(details of|Add alt text for) /
+        })
+      )
+      await screen.findByRole('dialog')
+
+      expect(
+        screen.getByText(/This photo is already in the post/)
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId('focal-point-target')).not.toBeInTheDocument()
+    })
+
     it('opens an edit with several media at the first tile', async () => {
       const scrollTo = vi.fn()
       Object.defineProperty(HTMLElement.prototype, 'scrollTo', {

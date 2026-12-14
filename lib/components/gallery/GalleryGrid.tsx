@@ -5,7 +5,10 @@ import dynamic from 'next/dynamic'
 import { FC, ReactNode, useCallback, useMemo, useRef, useState } from 'react'
 
 import { formatGalleryDate } from '@/lib/components/gallery/galleryCategories'
-import { GALLERY_GRID_CLASSES } from '@/lib/components/gallery/galleryGridClasses'
+import {
+  GALLERY_GRID_CLASSES,
+  GALLERY_GRID_CONTAINER
+} from '@/lib/components/gallery/galleryGridClasses'
 import { useRovingGridFocus } from '@/lib/components/gallery/useRovingGridFocus'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { Media } from '@/lib/components/posts/media'
@@ -33,6 +36,12 @@ interface Props {
   items: GalleryItemEntity[]
   /** Show the subject and capture date under each tile. */
   showCaption?: boolean
+  /**
+   * Whether the caption names the subject. A subject's own page turns it off:
+   * every tile there is the same subject, so the caption gives the date and
+   * the place instead.
+   */
+  captionSubject?: boolean
   /** Select mode; absent when tiles open the viewer. */
   selection?: GalleryGridSelection
   /**
@@ -136,6 +145,7 @@ const EMPTY_EDITS: Record<string, GalleryItemEntity> = {}
 export const GalleryGrid: FC<Props> = ({
   items,
   showCaption = false,
+  captionSubject = true,
   selection,
   albumsOwnerId,
   onItemEdited,
@@ -254,8 +264,9 @@ export const GalleryGrid: FC<Props> = ({
     // A grouped tile drops the date from its caption (the day header carries
     // it) but keeps it in its accessible name.
     const caption = [
-      item.subject?.name,
-      groups ? '' : formatGalleryDate(item.takenAt)
+      captionSubject ? item.subject?.name : '',
+      groups ? '' : formatGalleryDate(item.takenAt),
+      captionSubject ? '' : item.place?.name
     ]
       .filter(Boolean)
       .join(' · ')
@@ -390,7 +401,7 @@ export const GalleryGrid: FC<Props> = ({
               {item.posted === false ? (
                 <span
                   data-testid="only-you-badge"
-                  title="Only you"
+                  title="Only you can see this"
                   className="grid size-5 place-items-center rounded-full bg-black/55 text-white"
                 >
                   <Lock className="size-3" aria-hidden="true" />
@@ -421,7 +432,7 @@ export const GalleryGrid: FC<Props> = ({
           ) : null}
         </button>
         {showCaption && caption ? (
-          <p className="text-muted-foreground mt-1 truncate text-xs">
+          <p className="text-muted-foreground mt-1 line-clamp-2 text-xs break-words">
             {caption}
           </p>
         ) : null}
@@ -432,7 +443,7 @@ export const GalleryGrid: FC<Props> = ({
   return (
     <>
       {shownGroups ? (
-        <div onKeyDown={roving.onKeyDown}>
+        <div className={GALLERY_GRID_CONTAINER} onKeyDown={roving.onKeyDown}>
           {shownGroups.map((group) => (
             <section key={group.key}>
               {group.header}
@@ -445,13 +456,15 @@ export const GalleryGrid: FC<Props> = ({
           ))}
         </div>
       ) : (
-        <ul
-          className={cn(GALLERY_GRID_CLASSES, className)}
-          data-grid={selection ? true : undefined}
-          onKeyDown={selection ? roving.onKeyDown : undefined}
-        >
-          {shownItems.map((item, index) => renderTile(item, index))}
-        </ul>
+        <div className={GALLERY_GRID_CONTAINER}>
+          <ul
+            className={cn(GALLERY_GRID_CLASSES, className)}
+            data-grid={selection ? true : undefined}
+            onKeyDown={selection ? roving.onKeyDown : undefined}
+          >
+            {shownItems.map((item, index) => renderTile(item, index))}
+          </ul>
+        </div>
       )}
 
       <MediasModal

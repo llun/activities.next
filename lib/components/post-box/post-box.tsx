@@ -475,6 +475,12 @@ export const PostBox: FC<Props> = ({
     Record<string, MediaDetailsEntity>
   >({})
   const [decorativeIds, setDecorativeIds] = useState<Record<string, true>>({})
+  // Focal points: the one the server chose for each upload (read with its
+  // details), replaced by what Media details saves, so the picker opens where
+  // the photo actually crops.
+  const [focusById, setFocusById] = useState<
+    Record<string, MediaDetailsSavedItem['focus']>
+  >({})
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
   // True once the lazy settings request has failed (and until a retry works).
@@ -879,6 +885,10 @@ export const PostBox: FC<Props> = ({
   const applyMedia = (id: string, media: MediaStorageSaveFileOutput) => {
     const { details } = media
     if (details) setDetailsById((current) => ({ ...current, [id]: details }))
+    const focus = media.meta?.focus ?? null
+    setFocusById((current) =>
+      id in current ? current : { ...current, [id]: focus }
+    )
     // An attachment of the status being edited keeps its own name: the media
     // row's description may be empty while the attachment carries alt text, and
     // only an explicit save in the dialog may change it.
@@ -1174,6 +1184,9 @@ export const PostBox: FC<Props> = ({
     }
     const edited = media.details
     if (edited) setDetailsById((all) => ({ ...all, [id]: edited }))
+    // The new file comes with its own focal point.
+    const focus = media.meta?.focus ?? null
+    setFocusById((all) => ({ ...all, [id]: focus }))
   }
 
   const onDetailsSaved = (saved: MediaDetailsSavedItem[]) => {
@@ -1204,6 +1217,13 @@ export const PostBox: FC<Props> = ({
         replaceAttachment(item.id, { ...current, name: item.description })
       }
     })
+    setFocusById((current) => {
+      const next = { ...current }
+      for (const item of saved) {
+        if (item.focus !== undefined) next[item.id] = item.focus
+      }
+      return next
+    })
     // In edit mode a description-only change makes the draft dirty (the
     // description is sent as media_attributes on Update).
     // Not mid-submit: that would re-enable Update while the request is in flight.
@@ -1224,6 +1244,7 @@ export const PostBox: FC<Props> = ({
     setUploadErrors({})
     setDetailsById({})
     setDecorativeIds({})
+    setFocusById({})
     setClientKeys({})
     setFileNames({})
     setDetailsPending({})
@@ -2458,7 +2479,16 @@ export const PostBox: FC<Props> = ({
       pages: item.pages,
       description: item.name ?? '',
       decorative: Boolean(decorativeIds[item.id]),
-      details: detailsById[item.id] ?? null
+      details: detailsById[item.id] ?? null,
+      focus: focusById[item.id],
+      // Update sends only alt text for a photo already in the post, so its
+      // focal point is moved where it goes through the post: Gallery.
+      ...(editStatus && originalMediaIdsRef.current.has(item.id)
+        ? {
+            focusUnavailable:
+              'This photo is already in the post. Move its focal point from Edit details in Gallery, which updates the post too.'
+          }
+        : {})
     }))
 
   // Offline a post cannot go out: Post gives way to Save draft and Send when

@@ -81,7 +81,7 @@ describe('GallerySubjectCard', () => {
     expect(screen.getAllByText('Ramphastos sulfuratus')).toHaveLength(1)
   })
 
-  it('blurs a covered subject cover without showing label text', () => {
+  it('blurs a covered subject cover and names why, with its icon', () => {
     const base = buildGallerySubject('a')
     const covered = {
       ...base,
@@ -109,7 +109,7 @@ describe('GallerySubjectCard', () => {
 
     const img = document.querySelector('img')
     expect(img).toHaveClass('blur-[36px]')
-    expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
+    expect(screen.getByText('Sensitive media')).toBeInTheDocument()
     expect(screen.getByRole('link')).toHaveAttribute('href', '/x')
   })
 })

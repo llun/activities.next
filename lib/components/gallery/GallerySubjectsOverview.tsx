@@ -1,6 +1,6 @@
 'use client'
 
-import { Images, ListChecks, MapPin, Shapes } from 'lucide-react'
+import { ImagePlus, Images, ListChecks, MapPin, Shapes } from 'lucide-react'
 import Link from 'next/link'
 import { FC, useMemo, useState } from 'react'
 
@@ -9,7 +9,11 @@ import { GALLERY_CATEGORY_LABELS } from '@/lib/components/gallery/galleryCategor
 import { formatCountryCount } from '@/lib/components/gallery/galleryTaxonomy'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { StatCell } from '@/lib/components/surface/StatCell'
-import { StatStrip } from '@/lib/components/surface/StatStrip'
+import {
+  StatStrip,
+  type StatStripColumns
+} from '@/lib/components/surface/StatStrip'
+import { Button } from '@/lib/components/ui/button'
 import type {
   GallerySubjectGroupCategory,
   GallerySubjectsResponse
@@ -30,6 +34,12 @@ interface Props {
   mapHref?: string
   /** Profile tab: "Open map" switches to the Map subview instead. */
   onOpenMap?: () => void
+  /**
+   * The gallery's owner is looking: the "Without a subject" count (a to-do
+   * for the owner, nothing a visitor can act on) and the empty state's way to
+   * add photos are theirs alone.
+   */
+  isOwner?: boolean
 }
 
 const numberFormat = new Intl.NumberFormat('en-US')
@@ -48,7 +58,8 @@ export const GallerySubjectsOverview: FC<Props> = ({
   getSeeAllHref,
   onSeeAll,
   mapHref,
-  onOpenMap
+  onOpenMap,
+  isOwner = false
 }) => {
   const [filter, setFilter] = useState<GallerySubjectGroupCategory | 'all'>(
     'all'
@@ -70,9 +81,32 @@ export const GallerySubjectsOverview: FC<Props> = ({
   const groups = data.groups
 
   if (data.groups.length === 0 && data.unidentifiedCount === 0) {
+    if (!isOwner) {
+      return <EmptyState icon={Images} title="No photos in this gallery yet" />
+    }
     return (
-      <EmptyState icon={Images} title="No photos in your gallery yet">
-        Photos and videos you post with “Add to gallery” on will appear here.
+      <EmptyState
+        icon={Images}
+        title="No photos in your gallery yet"
+        action={
+          <Button asChild>
+            <Link href="/gallery/media" prefetch={false}>
+              <ImagePlus aria-hidden="true" />
+              Add photos
+            </Link>
+          </Button>
+        }
+      >
+        Add photos and videos from All media. A photo you post shows here too
+        when “Add new photos and videos to my gallery” is on in{' '}
+        <Link
+          href="/gallery/privacy"
+          prefetch={false}
+          className="text-primary-text hover:underline"
+        >
+          Gallery privacy
+        </Link>
+        .
       </EmptyState>
     )
   }
@@ -80,6 +114,13 @@ export const GallerySubjectsOverview: FC<Props> = ({
   const suffix = data.truncated ? '+' : ''
   // Left out, not 0, when no place the viewer may see has a country.
   const showPlaces = data.countryCount !== null
+  const statColumns: StatStripColumns = isOwner
+    ? showPlaces
+      ? 4
+      : 3
+    : showPlaces
+      ? 3
+      : 2
   const openMapClass =
     'text-primary-text block text-sm font-medium whitespace-nowrap hover:underline'
   const visibleGroups =
@@ -87,7 +128,7 @@ export const GallerySubjectsOverview: FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      <StatStrip variant="summary" columns={showPlaces ? 4 : 3}>
+      <StatStrip variant="summary" columns={statColumns}>
         <StatCell
           label="Photos and videos"
           icon={Images}
@@ -98,11 +139,13 @@ export const GallerySubjectsOverview: FC<Props> = ({
           icon={ListChecks}
           value={`${numberFormat.format(totals.species)}${suffix}`}
         />
-        <StatCell
-          label="Without a subject"
-          icon={Shapes}
-          value={numberFormat.format(data.unidentifiedCount)}
-        />
+        {isOwner ? (
+          <StatCell
+            label="Without a subject"
+            icon={Shapes}
+            value={numberFormat.format(data.unidentifiedCount)}
+          />
+        ) : null}
         {data.countryCount !== null ? (
           <StatCell
             label="Places"

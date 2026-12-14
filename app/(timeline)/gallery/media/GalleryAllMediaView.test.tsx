@@ -493,9 +493,9 @@ describe('GalleryAllMediaView', () => {
     )
   })
 
-  it('titles the page All media', () => {
+  it('titles the page All media, visibly, like every other Gallery page', () => {
     // The gallery layout provides section mode; the view's PageHeader is the
-    // sr-only outline heading and the actions row only.
+    // page's h2 with its description and the Add and Select actions.
     render(
       <PageHeaderSectionProvider>
         <GalleryAllMediaView
@@ -506,14 +506,37 @@ describe('GalleryAllMediaView', () => {
         />
       </PageHeaderSectionProvider>
     )
-    expect(screen.getByRole('heading', { name: 'All media' })).toHaveClass(
-      'sr-only'
-    )
-    // No visible description either: the compact top is the section
-    // dropdown row, nothing else.
+    const heading = screen.getByRole('heading', { name: 'All media' })
+    expect(heading).not.toHaveClass('sr-only')
     expect(
-      screen.queryByText("Every photo and video you've posted or added")
-    ).not.toBeInTheDocument()
+      screen.getByText('Every photo and video you’ve posted or added.')
+    ).toBeInTheDocument()
+    const header = heading.closest('.mb-6') as HTMLElement
+    expect(header).not.toHaveClass('sm:absolute')
+    expect(
+      within(header).getByRole('button', { name: 'Add' })
+    ).toBeInTheDocument()
+    expect(
+      within(header).getByRole('button', { name: 'Select' })
+    ).toBeInTheDocument()
+  })
+
+  it('names the category filter apart from the section’s All media', () => {
+    render(
+      <GalleryAllMediaView
+        actorId="actor-1"
+        initialCategory={null}
+        initialShow="all"
+        initialPage={{ items: [buildGalleryItem('5')], nextMaxId: null }}
+      />
+    )
+    const filterBar = screen.getByTestId('filter-bar')
+    expect(
+      within(filterBar).getByRole('navigation', { name: 'Category' })
+    ).toHaveTextContent('All categories')
+    expect(
+      within(filterBar).getByRole('group', { name: 'Show' })
+    ).toHaveTextContent('Show: Everything')
   })
 
   it('collapses the desktop filters into the shared sheet', () => {
@@ -536,36 +559,6 @@ describe('GalleryAllMediaView', () => {
     expect(within(filterBar).getByRole('group', { name: 'Show' })).toHaveClass(
       'sm:max-w-[240px]'
     )
-  })
-
-  it('rides the section dropdown row with the actions from sm up', () => {
-    render(
-      <PageHeaderSectionProvider>
-        <GalleryAllMediaView
-          actorId="actor-1"
-          initialCategory={null}
-          initialShow="all"
-          initialPage={{ items: [buildGalleryItem('5')], nextMaxId: null }}
-        />
-      </PageHeaderSectionProvider>
-    )
-    // The header's outer div carries the absolute placement on the layout's
-    // wrapper; the h2's sr-only title keeps the outline.
-    const header = screen
-      .getByRole('heading', { name: 'All media' })
-      .closest('.mb-6') as HTMLElement
-    expect(header).toHaveClass('sm:absolute', 'sm:right-0', 'sm:top-0')
-    expect(
-      within(header).getByRole('button', { name: 'Add' })
-    ).toBeInTheDocument()
-    expect(
-      within(header).getByRole('button', { name: 'Select' })
-    ).toBeInTheDocument()
-    // The actions row keeps the dropdown line's 40px height from sm up, so
-    // the absolutely placed row never grows past the trigger's line.
-    const actions = within(header).getByRole('button', { name: 'Add' })
-      .parentElement as HTMLElement
-    expect(actions).toHaveClass('sm:h-10', 'sm:items-center')
   })
 
   it('renders the day headers on the page surface', () => {
@@ -621,7 +614,7 @@ describe('GalleryAllMediaView', () => {
         />
       )
       expect(screen.getByRole('group', { name: 'Show' })).toHaveTextContent(
-        'Show Everything'
+        'Show: Everything'
       )
       unmount()
 
@@ -634,7 +627,7 @@ describe('GalleryAllMediaView', () => {
         />
       )
       expect(screen.getByRole('group', { name: 'Show' })).toHaveTextContent(
-        'Show Hidden from gallery'
+        'Show: Hidden from gallery'
       )
     })
 
@@ -1031,7 +1024,7 @@ describe('GalleryAllMediaView', () => {
       await act(async () => addDialog.current?.onAdded(['9']))
 
       expect(screen.getByRole('group', { name: 'Show' })).toHaveTextContent(
-        'Show Everything'
+        'Show: Everything'
       )
       expect(getGalleryMediaMock).toHaveBeenCalledWith(
         'actor-1',
@@ -1182,12 +1175,12 @@ describe('GalleryAllMediaView', () => {
       startSelecting()
       fireEvent.click(screen.getByRole('button', { name: 'Select 2' }))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
       const bar = screen.getByRole('region', { name: 'Selection' })
       expect(bar).toHaveTextContent('3 selected')
       // Spent, but still the focused button: it is not natively disabled.
       const selectAll = within(bar).getByRole('button', {
-        name: 'Select all loaded'
+        name: 'Select all shown'
       })
       expect(selectAll).toHaveAttribute('aria-disabled', 'true')
       fireEvent.click(selectAll)
@@ -1324,7 +1317,7 @@ describe('GalleryAllMediaView', () => {
       })
       renderAllMedia(250)
       startSelecting()
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
       expect(
         screen.getByRole('region', { name: 'Selection' })
       ).toHaveTextContent('250 selected')
@@ -1347,7 +1340,7 @@ describe('GalleryAllMediaView', () => {
       })
       renderAllMedia(250)
       startSelecting()
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
 
       fireEvent.click(screen.getByRole('button', { name: 'Add to album' }))
       fireEvent.click(await screen.findByRole('radio', { name: /^Kruger/ }))
@@ -1372,7 +1365,7 @@ describe('GalleryAllMediaView', () => {
       })
       renderAllMedia(250)
       startSelecting()
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
 
       fireEvent.click(screen.getByRole('button', { name: 'Add to album' }))
       fireEvent.click(await screen.findByRole('radio', { name: /^Kruger/ }))
@@ -1419,7 +1412,7 @@ describe('GalleryAllMediaView', () => {
       }))
       renderAllMedia()
       startSelecting()
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
 
       fireEvent.click(screen.getByRole('button', { name: 'Add to album' }))
       fireEvent.click(await screen.findByRole('radio', { name: /^Kruger/ }))
@@ -1889,7 +1882,7 @@ describe('GalleryAllMediaView', () => {
         />
       )
       startSelecting()
-      fireEvent.click(screen.getByRole('button', { name: 'Select all loaded' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
 
       const bar = screen.getByRole('region', { name: 'Selection' })
       const edit = within(bar).getByRole('button', { name: 'Edit details' })

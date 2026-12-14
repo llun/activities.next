@@ -125,7 +125,7 @@ describe('GalleryAlbumPicksStrip', () => {
 
   it('clears the selection from the Clear button', () => {
     const { onClear } = renderStrip()
-    const clear = screen.getByRole('button', { name: 'Clear' })
+    const clear = screen.getByRole('button', { name: 'Clear selection' })
     expect(clear).toHaveClass('pointer-coarse:h-11')
     fireEvent.click(clear)
     expect(onClear).toHaveBeenCalledTimes(1)
@@ -133,7 +133,9 @@ describe('GalleryAlbumPicksStrip', () => {
 
   it('disables Clear at zero picks', () => {
     renderStrip({ selected: [] })
-    expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Clear selection' })
+    ).toBeDisabled()
   })
 
   it('shows the last five picks and a button to open the overflow picks', () => {

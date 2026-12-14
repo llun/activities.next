@@ -76,6 +76,7 @@ interface PickedAttachment {
   attachment: Attachment
   statusId: string
   statusPublicId: string | null
+  postShowsEarlierFile?: boolean
 }
 
 /**
@@ -132,8 +133,9 @@ const pickAttachments = async (
     for (const row of rows) {
       const parsed = parseGalleryAttachmentRow(row)
       if (!parsed) continue
+      const live = withLiveFile(parsed, row)
       const attachment: Attachment = {
-        ...withLiveFile(parsed, row),
+        ...live,
         ...storedPostModerationInputs({
           content: row.galleryStatusContent,
           network: row.galleryStatusNetwork,
@@ -153,7 +155,8 @@ const pickAttachments = async (
       picked.set(mediaId, {
         attachment,
         statusId: attachment.statusId,
-        statusPublicId: row.galleryStatusPublicId ?? null
+        statusPublicId: row.galleryStatusPublicId ?? null,
+        ...(live.url !== parsed.url ? { postShowsEarlierFile: true } : {})
       })
     }
   }

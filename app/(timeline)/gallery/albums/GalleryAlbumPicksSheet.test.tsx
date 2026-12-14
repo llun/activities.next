@@ -59,7 +59,7 @@ const renderSheet = (
 describe('GalleryAlbumPicksSheet', () => {
   it('renders the header row for the picks', () => {
     renderSheet()
-    const clear = screen.getByRole('button', { name: 'Clear' })
+    const clear = screen.getByRole('button', { name: 'Clear selection' })
     const done = screen.getByRole('button', { name: 'Done' })
     expect(clear).toBeInTheDocument()
     expect(clear).toHaveClass('pointer-coarse:h-11')
@@ -159,7 +159,7 @@ describe('GalleryAlbumPicksSheet', () => {
 
   it('clears the selection from the header', () => {
     const { onClear } = renderSheet()
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
     expect(onClear).toHaveBeenCalledTimes(1)
   })
 

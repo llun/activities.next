@@ -864,6 +864,23 @@ describe('/api/v1/media/[id]', () => {
       expect(await detailsOf(id)).toMatchObject(expected)
     })
 
+    it('PUT saves a focal point sent with details, as Media details does, and keeps it on a later details save', async () => {
+      const id = await createMediaFor(ACTOR1_ID, 'details-focus')
+
+      const response = await put(id, {
+        subject_name: 'Grey Heron',
+        focus: '-0.3,0.42'
+      })
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.meta.focus).toEqual({ x: -0.3, y: 0.42 })
+      expect(data.details.subject.name).toBe('Grey Heron')
+
+      const later = await put(id, { place_name: 'Marsh' })
+      expect((await later.json()).meta.focus).toEqual({ x: -0.3, y: 0.42 })
+    })
+
     it('PATCH accepts the same fields', async () => {
       const id = await createMediaFor(ACTOR1_ID, 'details-patch')
 

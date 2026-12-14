@@ -16,6 +16,7 @@ import {
 } from '@/lib/components/settings/gallerySettingsForm'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
+import { SavedIndicator } from '@/lib/components/surface/SaveBar'
 import { Section } from '@/lib/components/surface/Section'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
@@ -61,7 +62,8 @@ const HIDDEN_LOCATIONS_COPY: PrivacyLocationsCopy = {
   saveFailed: 'Failed to save hidden locations',
   saveButton: 'Save hidden locations',
   hideRadiusHelp:
-    'Photos and videos taken inside this area never show a place to other people, at any precision. You still see them with their place.'
+    'Photos and videos taken inside this area never show a place to other people, at any precision. You still see them with their place.',
+  empty: 'No hidden locations yet.'
 }
 
 const loadHiddenLocations = async (): Promise<PrivacyLocationInput[]> =>
@@ -186,6 +188,7 @@ export const GalleryPrivacySettings: FC<Props> = ({ mapProvider }) => {
     loadError,
     saveError,
     savedStatus,
+    savedKey,
     savingKeys,
     loadSettings,
     save
@@ -195,18 +198,30 @@ export const GalleryPrivacySettings: FC<Props> = ({ mapProvider }) => {
   })
 
   return (
-    <div className="space-y-6">
+    // A settings form reads best narrow, inside the Gallery's wide column.
+    <div className="max-w-3xl space-y-6">
       <GallerySettingsStatus
         loadError={loadError}
         saveError={saveError}
         savedStatus={savedStatus}
         onRetry={loadSettings}
+        // "Saved" shows on the section that saved, so the page does not move
+        // under the control just pressed.
+        showSaved={false}
       />
 
       <Section
         icon={MapPin}
         title="Place"
         description="How precisely a photo’s place is shown to others. Only you ever see the exact coordinates."
+        actions={
+          <SavedIndicator
+            saved={
+              savedKey === 'defaultPlacePrecision' ||
+              savedKey === 'hideThreatenedPlaces'
+            }
+          />
+        }
       >
         <Frame form>
           <SelectRow
@@ -270,7 +285,11 @@ export const GalleryPrivacySettings: FC<Props> = ({ mapProvider }) => {
         />
       </Section>
 
-      <Section icon={Camera} title="Gear and exposure">
+      <Section
+        icon={Camera}
+        title="Gear and exposure"
+        actions={<SavedIndicator saved={savedKey === 'showGear'} />}
+      >
         <Frame form>
           <ToggleRow
             id="gallery-show-gear"
@@ -284,7 +303,19 @@ export const GalleryPrivacySettings: FC<Props> = ({ mapProvider }) => {
         </Frame>
       </Section>
 
-      <Section icon={Images} title="Gallery">
+      <Section
+        icon={Images}
+        title="Gallery"
+        actions={
+          <SavedIndicator
+            saved={
+              savedKey === 'galleryDefault' ||
+              savedKey === 'mapPublic' ||
+              savedKey === 'lifeListPublic'
+            }
+          />
+        }
+      >
         <Frame form>
           <SelectRow
             id="gallery-default"

@@ -531,10 +531,10 @@ describe('GalleryAlbumPicker', () => {
     expect(screen.getByTestId('selected')).toHaveTextContent('1,3')
     expect(selectAllBtn).toBeDisabled()
 
-    const clearBtn = screen.getByRole('button', { name: 'Clear selection' })
-    fireEvent.click(clearBtn)
-    expect(screen.getByTestId('selected')).toHaveTextContent('')
-    expect(selectAllBtn).toBeEnabled()
+    // The dialog's one Clear selection is on the picks strip, not here.
+    expect(
+      screen.queryByRole('button', { name: /Clear selection/ })
+    ).not.toBeInTheDocument()
   })
 
   it('countDraft calls countGalleryMedia with current filters and albumId', async () => {

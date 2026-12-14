@@ -91,10 +91,23 @@ describe('toMediaDetailsDialogItem', () => {
       description: 'A heron',
       decorative: false,
       details,
+      focus: null,
       post: {
         statusId: PUBLIC_ID,
         href: `/@llun@activities.local/${PUBLIC_ID}`
       }
+    })
+  })
+
+  it('marks a post that still shows an earlier file of the photo', () => {
+    const item = buildGalleryItem('m1', {
+      statusId: PUBLIC_ID,
+      postShowsEarlierFile: true
+    })
+    expect(toMediaDetailsDialogItem(item, details, OWNER).post).toEqual({
+      statusId: PUBLIC_ID,
+      href: `/@llun@activities.local/${PUBLIC_ID}`,
+      showsEarlierFile: true
     })
   })
 })

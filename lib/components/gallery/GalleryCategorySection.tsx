@@ -12,6 +12,10 @@ import {
   GALLERY_CATEGORY_LABELS,
   pluralize
 } from '@/lib/components/gallery/galleryCategories'
+import {
+  GALLERY_GRID_CONTAINER,
+  GALLERY_SUBJECT_GRID_CLASSES
+} from '@/lib/components/gallery/galleryGridClasses'
 import { Section } from '@/lib/components/surface/Section'
 import type {
   GallerySubjectEntry,
@@ -65,19 +69,21 @@ export const GalleryCategorySection: FC<Props> = ({
         ) : undefined
       }
     >
-      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
-        {subjects.map((subject) => (
-          <li key={subject.key} className="min-w-0">
-            <GallerySubjectCard
-              subject={subject}
-              href={
-                linkSubjects ? getGallerySubjectHref(subject.key) : undefined
-              }
-              onSelect={onSelectSubject}
-            />
-          </li>
-        ))}
-      </ul>
+      <div className={GALLERY_GRID_CONTAINER}>
+        <ul className={GALLERY_SUBJECT_GRID_CLASSES}>
+          {subjects.map((subject) => (
+            <li key={subject.key} className="min-w-0">
+              <GallerySubjectCard
+                subject={subject}
+                href={
+                  linkSubjects ? getGallerySubjectHref(subject.key) : undefined
+                }
+                onSelect={onSelectSubject}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
     </Section>
   )
 }

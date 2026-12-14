@@ -97,11 +97,20 @@ export const getAlbumFactsParts = (facts: GalleryAlbumFacts): string[] => {
 export const getHiddenPlacesLabel = (count: number): string =>
   `${pluralize(count, 'place')} hidden (threatened species)`
 
+// The same words as All media's Sort menu (`GALLERY_SORT_OPTIONS`); an album
+// sorts by when a photo joined it where All media sorts by upload.
 export const ALBUM_SORT_LABELS: Record<GalleryAlbumSort, string> = {
-  taken_desc: 'Taken: newest first',
-  taken_asc: 'Taken: oldest first',
-  added_desc: 'Recently added'
+  taken_desc: 'Date taken, newest first',
+  taken_asc: 'Date taken, oldest first',
+  added_desc: 'Recently added to the album'
 }
+
+/**
+ * The album card grid: one card per row on a phone, so a title, its dates and
+ * its badges are never cut; two from sm, three from md.
+ */
+export const ALBUM_CARD_GRID_CLASSES =
+  'grid grid-cols-1 gap-x-3 gap-y-5 sm:grid-cols-2 md:grid-cols-3 md:gap-x-4'
 
 /**
  * Widens a small control's touch target to 40px without changing how big it

@@ -1,12 +1,23 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import '@testing-library/jest-dom'
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react'
 
 import type { GallerySettingsEntity } from '@/lib/services/gallery/galleryEntities'
 import { DEFAULT_GALLERY_SETTINGS } from '@/lib/types/database/gallery'
 
-import { useGallerySettingsForm } from './gallerySettingsForm'
+import {
+  GallerySettingsStatus,
+  useGallerySettingsForm
+} from './gallerySettingsForm'
 
 const mockGetGallerySettings = vi.fn()
 const mockUpdateGallerySettings = vi.fn()
@@ -97,5 +108,50 @@ describe('useGallerySettingsForm saved-status timer', () => {
     expect(vi.getTimerCount()).toBe(1)
     unmount()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('GallerySettingsStatus', () => {
+  afterEach(() => cleanup())
+
+  it('takes no room while it has nothing to say, and keeps the Saved live region', () => {
+    render(
+      <GallerySettingsStatus
+        loadError={null}
+        saveError={null}
+        savedStatus={null}
+        onRetry={() => {}}
+      />
+    )
+    const status = screen.getByTestId('gallery-settings-status')
+    expect(status).toHaveClass('sr-only')
+    expect(screen.getByRole('status')).toBeInTheDocument()
+  })
+
+  it('stays out of the flow after a save when Saved shows per section', () => {
+    render(
+      <GallerySettingsStatus
+        loadError={null}
+        saveError={null}
+        savedStatus="Saved"
+        onRetry={() => {}}
+        showSaved={false}
+      />
+    )
+    expect(screen.getByTestId('gallery-settings-status')).toHaveClass('hidden')
+  })
+
+  it('shows itself with an error', () => {
+    render(
+      <GallerySettingsStatus
+        loadError="Failed to load privacy settings."
+        saveError={null}
+        savedStatus={null}
+        onRetry={() => {}}
+      />
+    )
+    const status = screen.getByTestId('gallery-settings-status')
+    expect(status).not.toHaveClass('sr-only')
+    expect(status).toHaveTextContent('Failed to load privacy settings.')
   })
 })

@@ -2,12 +2,12 @@
 
 import {
   Bird,
-  Camera,
   FolderOpen,
   Images,
   ListChecks,
   MapPin,
   Search,
+  Settings2,
   X
 } from 'lucide-react'
 import Link from 'next/link'
@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation'
 import { FC, useEffect, useState } from 'react'
 
 import { GalleryAlbumCard } from '@/app/(timeline)/gallery/albums/GalleryAlbumCard'
+import { ALBUM_CARD_GRID_CLASSES } from '@/app/(timeline)/gallery/albums/galleryAlbumsUi'
 import {
   getAccountGalleryAlbums,
   getGalleryLifeList,
@@ -27,6 +28,10 @@ import { GalleryMap } from '@/lib/components/gallery/GalleryMap'
 import { GalleryPagedGrid } from '@/lib/components/gallery/GalleryPagedGrid'
 import { GallerySubjectsOverview } from '@/lib/components/gallery/GallerySubjectsOverview'
 import { GALLERY_CATEGORY_LABELS } from '@/lib/components/gallery/galleryCategories'
+import {
+  GALLERY_GRID_CONTAINER,
+  GALLERY_SUBJECT_GRID_CLASSES
+} from '@/lib/components/gallery/galleryGridClasses'
 import { formatGalleryMapSummary } from '@/lib/components/gallery/galleryTaxonomy'
 import {
   SectionNavSelect,
@@ -122,13 +127,12 @@ const PanelSkeleton: FC = () => (
   <div aria-busy="true" className="space-y-3">
     <span className="sr-only">Loading gallery</span>
     <div aria-hidden="true" className="skeleton h-16 w-full rounded-lg" />
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3"
-    >
-      {Array.from({ length: 12 }, (_, index) => (
-        <div key={index} className="skeleton aspect-square rounded-none" />
-      ))}
+    <div aria-hidden="true" className={GALLERY_GRID_CONTAINER}>
+      <div className={GALLERY_SUBJECT_GRID_CLASSES}>
+        {Array.from({ length: 12 }, (_, index) => (
+          <div key={index} className="skeleton aspect-square rounded-none" />
+        ))}
+      </div>
     </div>
   </div>
 )
@@ -168,7 +172,8 @@ const SubjectsPanel: FC<{
   onSelectSubject: (key: string, label: string) => void
   onSeeAll: (category: GallerySubjectGroupCategory) => void
   onOpenMap?: () => void
-}> = ({ actorId, onSelectSubject, onSeeAll, onOpenMap }) => {
+  isOwner: boolean
+}> = ({ actorId, onSelectSubject, onSeeAll, onOpenMap, isOwner }) => {
   const result = useGalleryLoad<GallerySubjectsResponse>(
     () => getGallerySubjects(actorId),
     'Failed to load subjects.'
@@ -185,6 +190,7 @@ const SubjectsPanel: FC<{
   return (
     <GallerySubjectsOverview
       data={result.data}
+      isOwner={isOwner}
       onSelectSubject={onSelectSubject}
       onSeeAll={onSeeAll}
       onOpenMap={onOpenMap}
@@ -246,7 +252,7 @@ const AlbumsPanel: FC<{
     return <EmptyState icon={FolderOpen} title="No albums to show" />
   }
   return (
-    <ul className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-3 md:gap-x-4">
+    <ul className={ALBUM_CARD_GRID_CLASSES}>
       {result.data.albums.map((album) => (
         <li key={album.id} className="min-w-0">
           <GalleryAlbumCard
@@ -443,6 +449,7 @@ export const ProfileGalleryTab: FC<Props> = ({
         return (
           <SubjectsPanel
             actorId={actorId}
+            isOwner={isCurrentUser}
             onSelectSubject={selectSubject}
             onSeeAll={seeAll}
             onOpenMap={
@@ -504,10 +511,13 @@ export const ProfileGalleryTab: FC<Props> = ({
           <span />
         )}
         {isCurrentUser ? (
+          // The owner's way into the Gallery section, where the photos are
+          // edited: named for that, so it never reads as a second Gallery
+          // tab (and without Gear's camera icon).
           <Button variant="outline" asChild>
             <Link href="/gallery">
-              <Camera className="size-4" aria-hidden="true" />
-              Gallery
+              <Settings2 className="size-4" aria-hidden="true" />
+              Manage gallery
             </Link>
           </Button>
         ) : null}

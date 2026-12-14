@@ -80,7 +80,7 @@ export const GalleryShowSelect: FC<Props> = ({
         <DropdownMenuTrigger asChild>
           <Button variant="outline" className="h-10 w-full justify-between">
             <span>
-              <span className="text-muted-foreground font-normal">Show</span>{' '}
+              <span className="text-muted-foreground font-normal">Show:</span>{' '}
               {active.label}
             </span>
             <ChevronDown className="text-muted-foreground size-4" />

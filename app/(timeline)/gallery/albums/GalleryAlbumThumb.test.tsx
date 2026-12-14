@@ -55,6 +55,23 @@ describe('GalleryAlbumThumb', () => {
     expect(screen.queryByText('Sensitive media')).not.toBeInTheDocument()
   })
 
+  it('names a covered item on request, for a cover large enough to read it', () => {
+    const base = buildGalleryItem('1')
+    const item = {
+      ...base,
+      attachment: { ...base.attachment, statusSensitive: true }
+    }
+
+    render(
+      <PostModerationContext.Provider value={moderationValue()}>
+        <GalleryAlbumThumb item={item} showCoverLabel />
+      </PostModerationContext.Provider>
+    )
+
+    expect(screen.queryByTestId('plain-media')).not.toBeInTheDocument()
+    expect(screen.getByText(/sensitive/i)).toBeInTheDocument()
+  })
+
   it('renders the plain Media for the viewer’s own sensitive item', () => {
     const base = buildGalleryItem('1')
     const item = {

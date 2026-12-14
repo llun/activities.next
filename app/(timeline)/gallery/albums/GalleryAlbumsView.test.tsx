@@ -73,12 +73,21 @@ describe('GalleryAlbumsView', () => {
     expect(screen.getByText('0 photos')).toBeInTheDocument()
   })
 
-  it('marks a private album with a badge and filters by visibility', () => {
+  it('marks a private album with a lock on its cover and filters by visibility', () => {
     render(
       <GalleryAlbumsView ownerId="owner" data={{ albums, photoCount: 5 }} />
     )
-    const berlin = screen.getByRole('link', { name: /Berlin Marathon/ })
-    expect(within(berlin).getByText('Private')).toBeInTheDocument()
+    const berlin = screen.getByRole('link', {
+      name: /Berlin Marathon, private/
+    })
+    expect(
+      within(berlin).getByTestId('album-private-marker')
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('link', { name: /Kruger/ })).queryByTestId(
+        'album-private-marker'
+      )
+    ).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Private\s*1/ }))
     expect(screen.getByRole('button', { name: /Private\s*1/ })).toHaveAttribute(
@@ -91,7 +100,6 @@ describe('GalleryAlbumsView', () => {
     expect(
       screen.queryByRole('link', { name: /Kruger/ })
     ).not.toBeInTheDocument()
-    // Only the header's New album remains: the dashed card is for the full list.
     expect(screen.getAllByRole('button', { name: 'New album' })).toHaveLength(1)
 
     fireEvent.click(screen.getByRole('button', { name: /Public\s*2/ }))
@@ -113,25 +121,35 @@ describe('GalleryAlbumsView', () => {
     )
     expect(
       within(screen.getByRole('link', { name: /Hides places/ })).getByText(
-        'Places hidden from visitors'
+        'Places hidden'
       )
     ).toBeInTheDocument()
     expect(
       within(screen.getByRole('link', { name: /Shows places/ })).queryByText(
-        'Places hidden from visitors'
+        'Places hidden'
       )
     ).not.toBeInTheDocument()
-    expect(screen.getAllByText('Places hidden from visitors')).toHaveLength(1)
+    expect(screen.getAllByText('Places hidden')).toHaveLength(1)
   })
 
-  it('opens the create dialog from the header and the dashed card, then opens the new album', () => {
+  it('lays the cards out one per row on a phone', () => {
+    render(
+      <GalleryAlbumsView ownerId="owner" data={{ albums, photoCount: 5 }} />
+    )
+    const list = screen
+      .getByRole('link', { name: /Kruger/ })
+      .closest('ul') as HTMLElement
+    expect(list).toHaveClass('grid-cols-1', 'sm:grid-cols-2', 'md:grid-cols-3')
+  })
+
+  it('opens the create dialog from the header’s one New album, then opens the new album', () => {
     render(
       <GalleryAlbumsView ownerId="owner" data={{ albums, photoCount: 5 }} />
     )
     const newButtons = screen.getAllByRole('button', { name: 'New album' })
-    expect(newButtons).toHaveLength(2)
+    expect(newButtons).toHaveLength(1)
 
-    fireEvent.click(newButtons[1])
+    fireEvent.click(newButtons[0])
     expect(
       screen.getByRole('dialog', { name: 'dialog create' })
     ).toBeInTheDocument()

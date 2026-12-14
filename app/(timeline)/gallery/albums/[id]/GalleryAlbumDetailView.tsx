@@ -45,7 +45,10 @@ import {
 } from '@/lib/client'
 import { BackLink } from '@/lib/components/back-link'
 import { GalleryGrid } from '@/lib/components/gallery/GalleryGrid'
-import { GALLERY_GRID_CLASSES } from '@/lib/components/gallery/galleryGridClasses'
+import {
+  GALLERY_GRID_CLASSES,
+  GALLERY_GRID_CONTAINER
+} from '@/lib/components/gallery/galleryGridClasses'
 import {
   LOAD_MORE_CONTAINER_CLASS,
   LoadMoreButton
@@ -374,6 +377,8 @@ export const GalleryAlbumDetailView: FC<Props> = ({
         cover={album.cover}
         dateRange={dateRange}
         countryName={facts.countryName}
+        // The Gallery layout's header is the page's h1.
+        titleAs="h2"
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -534,7 +539,11 @@ export const GalleryAlbumDetailView: FC<Props> = ({
             ref={gridRef}
             tabIndex={-1}
             aria-busy={isLoading}
-            className={cn('outline-none', isLoading && 'opacity-70')}
+            className={cn(
+              GALLERY_GRID_CONTAINER,
+              'outline-none',
+              isLoading && 'opacity-70'
+            )}
           >
             {items.length === 0 && !isLoading && !loadError ? (
               <p className="text-muted-foreground py-6 text-center text-sm">

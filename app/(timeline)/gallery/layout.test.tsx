@@ -108,32 +108,15 @@ describe('Gallery Layout', () => {
       '/gallery/map',
       '/gallery/life-list',
       '/gallery/gear',
-      '/gallery/gear/abc123'
+      '/gallery/gear/abc123',
+      // Privacy too: its form stays narrow inside the wide column, so the
+      // header and dropdown do not shift when switching to it.
+      '/gallery/privacy'
     ])('renders data-gallery-wide on %s', (path) => {
       ;(usePathname as jest.Mock).mockReturnValue(path)
       const { container } = renderLayout()
 
       expect(container.querySelector('[data-gallery-wide]')).toBeInTheDocument()
     })
-
-    it('leaves the marker off /gallery/privacy', () => {
-      ;(usePathname as jest.Mock).mockReturnValue('/gallery/privacy')
-      const { container } = renderLayout()
-
-      expect(
-        container.querySelector('[data-gallery-wide]')
-      ).not.toBeInTheDocument()
-    })
-  })
-
-  it('positions the wrapper so a page can absolutely place its header row', () => {
-    // All media's actions ride the dropdown's line from sm up: the wrapper
-    // must be the positioning parent for that absolute row.
-    ;(usePathname as jest.Mock).mockReturnValue('/gallery/media')
-    const { container } = renderLayout()
-
-    expect(container.querySelector('[data-gallery-wide]')).toHaveClass(
-      'relative'
-    )
   })
 })

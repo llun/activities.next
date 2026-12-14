@@ -448,6 +448,26 @@ describe('PostBox media details', () => {
     expect(screen.getByText('2 of 2')).toBeInTheDocument()
   })
 
+  it('opens the focal point where the server put it for the upload', async () => {
+    getMediaMock.mockImplementation(
+      async (id) =>
+        ({
+          ...mediaEntity(id, null),
+          meta: { original: {}, focus: { x: 0.4, y: -0.2 } }
+        }) as never
+    )
+    renderPostBox()
+    attach('a.png')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Add alt text for a.png' })
+    )
+
+    await screen.findByRole('dialog', { name: 'Media details' })
+    expect(screen.getByTestId('focal-point-target')).toHaveAccessibleName(
+      'Focal point, 70% from the left and 60% from the top'
+    )
+  })
+
   it('gives the details dialog the signed-in actor, so it offers that actor’s albums', async () => {
     renderPostBox()
     attach('a.png')
