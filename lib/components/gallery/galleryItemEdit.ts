@@ -56,6 +56,7 @@ export const toMediaDetailsDialogItem = (
   description: item.attachment.name ?? '',
   decorative: false,
   details,
+  focus: item.attachment.focus ?? null,
   unposted: item.posted === false || undefined,
   post:
     item.statusId === null
@@ -76,7 +77,12 @@ export const applySavedToItem = (
 ): GalleryItemEntity => {
   const next: GalleryItemEntity = {
     ...item,
-    attachment: { ...item.attachment, name: saved.description }
+    attachment: {
+      ...item.attachment,
+      name: saved.description,
+      // A new focal point re-crops the tile at once.
+      ...(saved.focus !== undefined ? { focus: saved.focus } : {})
+    }
   }
   const { details } = saved
   if (!details) return next

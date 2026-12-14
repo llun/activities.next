@@ -18,6 +18,7 @@ export const GallerySubjectsView: FC<Props> = ({ data }) => (
     />
     <GallerySubjectsOverview
       data={data}
+      isOwner
       linkSubjects
       mapHref="/gallery/map"
       getSeeAllHref={(category) =>

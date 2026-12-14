@@ -9,6 +9,7 @@ import {
   deleteUnpostedMedia,
   getGallerySettings,
   getMedia,
+  getMediaAlbums,
   suggestMediaSubjects,
   uploadAttachment
 } from '@/lib/client'
@@ -24,6 +25,7 @@ vi.mock('@/lib/client', () => ({
   deleteUnpostedMedia: vi.fn(),
   getGallerySettings: vi.fn(),
   getMedia: vi.fn(),
+  getMediaAlbums: vi.fn(),
   suggestMediaSubjects: vi.fn(),
   uploadAttachment: vi.fn()
 }))
@@ -45,6 +47,8 @@ interface DialogProps {
   onDiscard: () => void
   onClose: () => void
   onRemoveItem: (id: string) => void
+  onAlbumsChange: (mediaId: string) => void
+  ownerId?: string
   onDetailsRefreshed: (id: string, patch: object, value: object) => void
 }
 const dialog = vi.hoisted(() => ({ props: null as unknown }))
@@ -63,6 +67,7 @@ const suggestMock = vi.mocked(suggestMediaSubjects)
 const settingsMock = vi.mocked(getGallerySettings)
 const addMock = vi.mocked(addMediaToGallery)
 const deleteMock = vi.mocked(deleteUnpostedMedia)
+const albumsMock = vi.mocked(getMediaAlbums)
 
 const uploaded = (id: string, name: string): UploadedAttachment => ({
   type: 'upload',
@@ -94,13 +99,18 @@ const entity = (id: string, takenAt: string | null = null) =>
 
 const renderDialog = (
   files: File[],
-  props: { onClose?: () => void; onAdded?: (ids: string[]) => void } = {},
+  props: {
+    onClose?: () => void
+    onAdded?: (ids: string[]) => void
+    ownerId?: string
+  } = {},
   maxMediaFileSize?: number
 ) =>
   render(
     <InstanceLimitsProvider maxMediaFileSize={maxMediaFileSize}>
       <AddToGalleryDialog
         files={files}
+        ownerId={props.ownerId}
         onClose={props.onClose ?? vi.fn()}
         onAdded={props.onAdded ?? vi.fn()}
       />
@@ -357,5 +367,130 @@ describe('AddToGalleryDialog', () => {
     act(() => latest().onRemoveItem('temp-0'))
 
     expect(latest().items.map((item) => item.id)).toEqual(['id-good.jpg'])
+  })
+
+  describe('albums', () => {
+    const inAlbums = (albumIds: string[]) =>
+      ({ albums: [], albumIds, addable: true, pending: true }) as Awaited<
+        ReturnType<typeof getMediaAlbums>
+      >
+
+    it('gives the details dialog the owner, so each upload has its Albums section', async () => {
+      renderDialog([file('a.jpg')], { ownerId: 'actor-1' })
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      expect(latest().ownerId).toBe('actor-1')
+    })
+
+    it('keeps an upload that is still in an album when cancelled, and deletes the rest', async () => {
+      albumsMock.mockResolvedValue(inAlbums(['album-1']))
+      renderDialog([file('a.jpg'), file('b.jpg')], { ownerId: 'actor-1' })
+      await waitFor(() => expect(states()).toEqual(['done', 'done']))
+
+      act(() => latest().onAlbumsChange('id-a.jpg'))
+      act(() => latest().onDiscard())
+
+      await waitFor(() => expect(albumsMock).toHaveBeenCalledWith('id-a.jpg'))
+      await act(async () => undefined)
+      expect(deleteMock.mock.calls.map((call) => call[0])).toEqual(['id-b.jpg'])
+    })
+
+    it('deletes an upload taken out of its album again', async () => {
+      albumsMock.mockResolvedValue(inAlbums([]))
+      renderDialog([file('a.jpg')], { ownerId: 'actor-1' })
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      act(() => latest().onAlbumsChange('id-a.jpg'))
+      act(() => latest().onDiscard())
+
+      await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('id-a.jpg'))
+    })
+
+    it('keeps an upload whose albums cannot be read', async () => {
+      albumsMock.mockRejectedValue(new Error('offline'))
+      renderDialog([file('a.jpg')], { ownerId: 'actor-1' })
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      act(() => latest().onAlbumsChange('id-a.jpg'))
+      act(() => latest().onDiscard())
+
+      await waitFor(() => expect(albumsMock).toHaveBeenCalled())
+      await act(async () => undefined)
+      expect(deleteMock).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('leaving without Add or Cancel', () => {
+    it('deletes the uploads when the dialog goes away unsettled', async () => {
+      const view = renderDialog([file('a.jpg'), file('b.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done', 'done']))
+
+      view.unmount()
+
+      expect(deleteMock.mock.calls.map((call) => call[0])).toEqual([
+        'id-a.jpg',
+        'id-b.jpg'
+      ])
+    })
+
+    it('deletes nothing when the dialog goes away after Add', async () => {
+      const view = renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      await act(async () => latest().onAdd(['id-a.jpg']))
+      view.unmount()
+
+      expect(deleteMock).not.toHaveBeenCalled()
+    })
+
+    it('deletes nothing twice when the dialog goes away after Cancel', async () => {
+      const view = renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      act(() => latest().onDiscard())
+      view.unmount()
+
+      expect(deleteMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('deletes a later upload once the dialog is gone', async () => {
+      const pending = createDeferred<UploadedAttachment>()
+      uploadMock.mockReturnValue(pending.promise)
+      const view = renderDialog([file('a.jpg')])
+      await waitFor(() => expect(uploadMock).toHaveBeenCalled())
+
+      view.unmount()
+      await act(async () => pending.resolve(uploaded('late', 'a.jpg')))
+
+      await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('late'))
+    })
+
+    it('asks a closing page to delete the uploads with keepalive, but not one put in an album', async () => {
+      renderDialog([file('a.jpg'), file('b.jpg')], { ownerId: 'actor-1' })
+      await waitFor(() => expect(states()).toEqual(['done', 'done']))
+      act(() => latest().onAlbumsChange('id-b.jpg'))
+
+      const event = new Event('pagehide') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: false })
+      act(() => {
+        window.dispatchEvent(event)
+      })
+
+      expect(deleteMock.mock.calls).toEqual([['id-a.jpg', { keepalive: true }]])
+      expect(albumsMock).not.toHaveBeenCalled()
+    })
+
+    it('leaves the uploads alone when the page is kept for Back', async () => {
+      renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      const event = new Event('pagehide') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      act(() => {
+        window.dispatchEvent(event)
+      })
+
+      expect(deleteMock).not.toHaveBeenCalled()
+    })
   })
 })

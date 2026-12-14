@@ -475,6 +475,10 @@ export const PostBox: FC<Props> = ({
     Record<string, MediaDetailsEntity>
   >({})
   const [decorativeIds, setDecorativeIds] = useState<Record<string, true>>({})
+  // Focal points Media details saved this session, so reopening it shows them.
+  const [focusById, setFocusById] = useState<
+    Record<string, MediaDetailsSavedItem['focus']>
+  >({})
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
   // True once the lazy settings request has failed (and until a retry works).
@@ -1203,6 +1207,13 @@ export const PostBox: FC<Props> = ({
       if (current) {
         replaceAttachment(item.id, { ...current, name: item.description })
       }
+    })
+    setFocusById((current) => {
+      const next = { ...current }
+      for (const item of saved) {
+        if (item.focus !== undefined) next[item.id] = item.focus
+      }
+      return next
     })
     // In edit mode a description-only change makes the draft dirty (the
     // description is sent as media_attributes on Update).
@@ -2458,7 +2469,8 @@ export const PostBox: FC<Props> = ({
       pages: item.pages,
       description: item.name ?? '',
       decorative: Boolean(decorativeIds[item.id]),
-      details: detailsById[item.id] ?? null
+      details: detailsById[item.id] ?? null,
+      focus: focusById[item.id]
     }))
 
   // Offline a post cannot go out: Post gives way to Save draft and Send when

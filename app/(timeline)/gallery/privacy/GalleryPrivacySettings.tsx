@@ -61,7 +61,8 @@ const HIDDEN_LOCATIONS_COPY: PrivacyLocationsCopy = {
   saveFailed: 'Failed to save hidden locations',
   saveButton: 'Save hidden locations',
   hideRadiusHelp:
-    'Photos and videos taken inside this area never show a place to other people, at any precision. You still see them with their place.'
+    'Photos and videos taken inside this area never show a place to other people, at any precision. You still see them with their place.',
+  empty: 'No hidden locations yet.'
 }
 
 const loadHiddenLocations = async (): Promise<PrivacyLocationInput[]> =>
@@ -195,7 +196,8 @@ export const GalleryPrivacySettings: FC<Props> = ({ mapProvider }) => {
   })
 
   return (
-    <div className="space-y-6">
+    // A settings form reads best narrow, inside the Gallery's wide column.
+    <div className="max-w-3xl space-y-6">
       <GallerySettingsStatus
         loadError={loadError}
         saveError={saveError}

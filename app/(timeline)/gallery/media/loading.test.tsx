@@ -9,50 +9,28 @@ import { PageHeaderSectionProvider } from '@/lib/components/page-header'
 
 import Loading from './loading'
 
-// The gallery layout wraps this route in the section provider (and the
-// `relative` dropdown wrapper that the actions' absolute placement counts
-// on); the provider is the part jsdom needs.
+// The gallery layout wraps this route in the section provider.
 const render = (ui: ReactElement) =>
   baseRender(<PageHeaderSectionProvider>{ui}</PageHeaderSectionProvider>)
 
-// All media's loading screen draws the page's own geometry: no visible
-// title or description (the layout's dropdown row is the top of the
-// screen), the actions on its line from sm up, the filter row and the
-// grid — so nothing moves when the page hydrates.
+// All media's loading screen draws the page's own geometry: its title and
+// description with the actions on their line, the filter row and the grid —
+// so nothing moves when the page hydrates.
 describe('gallery all media loading', () => {
-  it('draws no visible title or description of its own', () => {
+  it('draws the title, description and action bars the page draws', () => {
     const { container } = render(<Loading />)
 
-    // The outline heading the hydrated page brings is already here,
-    // screen-reader only.
-    expect(screen.getByRole('heading', { name: 'All media' })).toHaveClass(
-      'sr-only'
-    )
+    const heading = screen.getByRole('heading', { name: 'All media' })
+    expect(heading).not.toHaveClass('sr-only')
     expect(container.querySelector('h1')).not.toBeInTheDocument()
-    // The header row carries nothing but the two action bars.
-    const header = screen
-      .getByRole('heading', { name: 'All media' })
-      .closest('.mb-6') as HTMLElement
+    expect(
+      screen.getByText('Every photo and video you’ve posted or added.')
+    ).toBeInTheDocument()
+    const header = heading.closest('.mb-6') as HTMLElement
+    expect(header).not.toHaveClass('sm:absolute')
     expect(header.querySelectorAll('[data-slot="skeleton-bar"]')).toHaveLength(
       2
     )
-  })
-
-  it('places the actions skeleton like the page places its actions', () => {
-    render(<Loading />)
-
-    const header = screen
-      .getByRole('heading', { name: 'All media' })
-      .closest('.mb-6') as HTMLElement
-    expect(header).toHaveClass(
-      'sm:absolute',
-      'sm:right-0',
-      'sm:top-0',
-      'md:top-4'
-    )
-    const actions = header.querySelector('[data-slot="skeleton-bar"]')
-      ?.parentElement as HTMLElement
-    expect(actions).toHaveClass('sm:h-10', 'sm:items-center')
   })
 
   it('mirrors the filter row at sm+ and keeps the phone bars stacked', () => {

@@ -106,7 +106,7 @@ export const GalleryAlbumPicksStrip: FC<Props> = ({
             disabled={disabled || count === 0}
             className="text-muted-foreground hover:text-foreground h-8 px-2 text-sm font-normal pointer-coarse:h-11"
           >
-            Clear
+            Clear selection
           </Button>
         </div>
         <div className="flex items-center gap-1.5">

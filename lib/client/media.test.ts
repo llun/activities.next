@@ -772,6 +772,18 @@ describe('client media module', () => {
       })
     })
 
+    it('asks for a request that outlives a closing page with keepalive', async () => {
+      fetchMock.mockResponseOnce('', { status: 200 })
+
+      await deleteUnpostedMedia('m1', { keepalive: true })
+
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/media/m1', {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+        keepalive: true
+      })
+    })
+
     it('says a photo in a post cannot be deleted', async () => {
       fetchMock.mockResponseOnce(JSON.stringify({ error: 'Media in use' }), {
         status: 422

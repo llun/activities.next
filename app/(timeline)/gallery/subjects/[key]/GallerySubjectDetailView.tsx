@@ -98,7 +98,7 @@ export const GallerySubjectDetailView: FC<Props> = ({
               prefetch={false}
               className="text-primary-text font-medium hover:underline"
             >
-              Follow #{scientificTag}
+              View #{scientificTag}
             </Link>
           ) : null}
           {gbifHref ? (
@@ -140,6 +140,8 @@ export const GallerySubjectDetailView: FC<Props> = ({
         subject={subject.key}
         initialPage={initialPage}
         albumsOwnerId={actorId}
+        // Every photo here is this subject: date and place say more.
+        captionSubject={false}
       />
 
       {browseTag ? (

@@ -83,7 +83,7 @@ export const GalleryAlbumPicksSheet: FC<GalleryAlbumPicksSheetProps> = ({
               disabled={selected.length === 0}
               className="text-muted-foreground hover:text-foreground h-8 px-2 text-sm font-normal pointer-coarse:h-11"
             >
-              Clear
+              Clear selection
             </Button>
             <DialogTitle className="text-base font-semibold">
               {formatCount(selected.length)} selected

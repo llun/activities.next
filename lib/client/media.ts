@@ -407,6 +407,8 @@ export interface UpdateMediaDetailsFields {
   place_longitude?: number | null
   place_precision?: MediaPlacePrecision | null
   in_gallery?: boolean
+  /** Mastodon's focal point, "x,y" in -1..1 with y up. */
+  focus?: string
 }
 
 /** Owner's own media entity (Mastodon `MediaAttachment` plus `details`). */
@@ -449,12 +451,16 @@ export const updateMediaDetails = async (
  * Deletes a photo or video that no post uses (Mastodon's media destroy): its
  * row, its album places and its files. A media a post already uses is refused,
  * so this can never take a photo out of a post. Rejects with the server's
- * message.
+ * message. `keepalive` lets the request outlive a page that is closing.
  */
-export const deleteUnpostedMedia = async (mediaId: string): Promise<void> => {
+export const deleteUnpostedMedia = async (
+  mediaId: string,
+  { keepalive = false }: { keepalive?: boolean } = {}
+): Promise<void> => {
   const response = await fetch(`/api/v1/media/${encodeURIComponent(mediaId)}`, {
     method: 'DELETE',
-    headers: { Accept: 'application/json' }
+    headers: { Accept: 'application/json' },
+    ...(keepalive ? { keepalive: true } : {})
   })
   if (response.status === 422) {
     throw new Error('This photo is in a post, so it can’t be deleted.')

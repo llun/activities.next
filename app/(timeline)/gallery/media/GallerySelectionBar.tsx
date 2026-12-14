@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 export const GALLERY_SELECTION_BAR_ID = 'gallery-selection-bar'
 
 // A button that has nothing to do is `aria-disabled` rather than `disabled`:
-// the one just pressed (Select all loaded, Clear) keeps focus instead of
+// the one just pressed (Select all shown, Clear) keeps focus instead of
 // dropping it to the page.
 const DISABLED_CLASS =
   'aria-disabled:pointer-events-none aria-disabled:opacity-50'
@@ -154,7 +154,7 @@ export const GallerySelectionBar: FC<Props> = ({
           }}
           aria-disabled={allSelected || undefined}
         >
-          Select all loaded
+          Select all shown
         </Button>
         <Button
           type="button"

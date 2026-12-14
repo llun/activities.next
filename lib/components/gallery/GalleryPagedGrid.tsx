@@ -73,6 +73,8 @@ export interface GalleryPagedGridProps {
   emptyTitle?: string
   emptyState?: ReactNode
   showCaption?: boolean
+  /** Whether captions name the subject (see `GalleryGrid`). */
+  captionSubject?: boolean
   /** Select mode (owner views): tiles toggle instead of opening the viewer. */
   selection?: GalleryGridSelection
   /**
@@ -171,6 +173,7 @@ export const GalleryPagedGrid: FC<GalleryPagedGridProps> = ({
   emptyTitle = 'No photos in your gallery yet',
   emptyState,
   showCaption = true,
+  captionSubject,
   selection,
   showHiddenBadge,
   includeDays = false,
@@ -499,6 +502,7 @@ export const GalleryPagedGrid: FC<GalleryPagedGridProps> = ({
           items={gridItems}
           groups={groups}
           showCaption={showCaption}
+          captionSubject={captionSubject}
           selection={selection}
           showHiddenBadge={showHiddenBadge}
           albumsOwnerId={albumsOwnerId}

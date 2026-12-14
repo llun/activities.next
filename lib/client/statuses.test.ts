@@ -82,6 +82,22 @@ describe('client statuses module', () => {
       )
     })
 
+    it('sends a focal point alone, leaving the alt text untouched', async () => {
+      await updateNote({
+        statusId: '123',
+        mediaAttributes: [{ id: 'media-1', focus: '0.25,-0.5' }]
+      })
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/statuses/123',
+        expect.objectContaining({
+          body: JSON.stringify({
+            media_attributes: [{ id: 'media-1', focus: '0.25,-0.5' }]
+          })
+        })
+      )
+    })
+
     it('omits empty status text for content-warning-only edits', async () => {
       await updateNote({
         statusId: '123',

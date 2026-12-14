@@ -91,6 +91,7 @@ describe('toMediaDetailsDialogItem', () => {
       description: 'A heron',
       decorative: false,
       details,
+      focus: null,
       post: {
         statusId: PUBLIC_ID,
         href: `/@llun@activities.local/${PUBLIC_ID}`

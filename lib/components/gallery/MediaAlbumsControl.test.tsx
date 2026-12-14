@@ -659,6 +659,17 @@ describe('MediaAlbumsControl', () => {
     })
   })
 
+  it('takes the host’s hint for a pending upload', async () => {
+    getMediaAlbumsMock.mockResolvedValue(response({ pending: true }))
+    renderControl('row', {
+      pendingHint: 'Albums apply when you add the photos.'
+    })
+    const menu = await openMenu()
+
+    expect(menu).toHaveTextContent('Albums apply when you add the photos.')
+    expect(menu).not.toHaveTextContent('post is published')
+  })
+
   describe('New album with this photo', () => {
     it('closes the menu and opens the create dialog with the photo chosen', async () => {
       renderControl()

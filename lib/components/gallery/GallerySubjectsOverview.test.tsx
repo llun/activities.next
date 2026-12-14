@@ -45,7 +45,7 @@ const data: GallerySubjectsResponse = {
 
 describe('GallerySubjectsOverview', () => {
   it('totals photos and species (landscapes are not species) and the unidentified', () => {
-    render(<GallerySubjectsOverview data={data} />)
+    render(<GallerySubjectsOverview data={data} isOwner />)
 
     const photos = screen
       .getByText('Photos and videos', { selector: 'dt' })
@@ -182,20 +182,47 @@ describe('GallerySubjectsOverview', () => {
     expect(screen.queryByText('See all')).not.toBeInTheDocument()
   })
 
-  it('explains an empty gallery', () => {
-    render(
-      <GallerySubjectsOverview
-        data={{
-          groups: [],
-          unidentifiedCount: 0,
-          countryCount: null,
-          truncated: false
-        }}
-      />
-    )
+  it('keeps the owner-only Without a subject count from visitors', () => {
+    render(<GallerySubjectsOverview data={data} />)
+
+    expect(
+      screen.queryByText('Without a subject', { selector: 'dt' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Photos and videos', { selector: 'dt' }).closest('dl')
+    ).toHaveTextContent('18')
+  })
+
+  const empty: GallerySubjectsResponse = {
+    groups: [],
+    unidentifiedCount: 0,
+    countryCount: null,
+    truncated: false
+  }
+
+  it('gives the owner of an empty gallery one way to add photos', () => {
+    render(<GallerySubjectsOverview data={empty} isOwner />)
+
     expect(
       screen.getByText('No photos in your gallery yet')
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add photos' })).toHaveAttribute(
+      'href',
+      '/gallery/media'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Gallery privacy' })
+    ).toHaveAttribute('href', '/gallery/privacy')
+    expect(screen.getAllByRole('link')).toHaveLength(2)
+  })
+
+  it('tells a visitor the gallery is empty, with nothing to act on', () => {
+    render(<GallerySubjectsOverview data={empty} />)
+
+    expect(
+      screen.getByText('No photos in this gallery yet')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('says counts are a lower bound when truncated', () => {

@@ -132,7 +132,7 @@ describe('GallerySubjectDetailView', () => {
       expect(gbif).toHaveAttribute('rel', 'noopener noreferrer')
       expect(gbif).toHaveAttribute('target', '_blank')
       expect(
-        screen.getByRole('link', { name: 'Follow #RamphastosSulfuratus' })
+        screen.getByRole('link', { name: 'View #RamphastosSulfuratus' })
       ).toHaveAttribute('href', '/tags/RamphastosSulfuratus')
     })
 
@@ -205,7 +205,7 @@ describe('GallerySubjectDetailView', () => {
       expect(
         screen.getByRole('link', { name: 'Browse posts' })
       ).toHaveAttribute('href', '/tags/KeelBilledToucan')
-      expect(screen.queryByText(/Follow #/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/View #/)).not.toBeInTheDocument()
       expect(
         screen.queryByRole('link', { name: /GBIF/ })
       ).not.toBeInTheDocument()

@@ -40,7 +40,7 @@ const Loading: FC = () => (
           stay out; the subtitle is the common case (a dated album). */}
       <div
         aria-hidden="true"
-        className="skeleton relative aspect-[4/3] w-full overflow-hidden rounded-lg border sm:aspect-[16/7]"
+        className="skeleton relative aspect-video w-full overflow-hidden rounded-lg border"
       >
         <div className="absolute inset-x-0 bottom-0 p-4 text-white sm:p-6">
           <div className="skeleton h-8 w-2/3 rounded-sm sm:h-9" />

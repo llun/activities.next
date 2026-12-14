@@ -9,20 +9,21 @@ import { GALLERY_GRID_CLASSES } from '@/lib/components/gallery/galleryGridClasse
 import { GalleryGridSkeleton } from './GalleryGridSkeleton'
 
 describe('GalleryGridSkeleton', () => {
-  it('runs 3 columns on narrow screens, 4 from sm and 6 from lg, like the grid', () => {
+  it('takes its columns from its container, like the grid', () => {
     const { container } = render(<GalleryGridSkeleton />)
 
-    expect(container.firstElementChild).toHaveClass(
+    expect(container.firstElementChild).toHaveClass('@container')
+    expect(container.querySelector('[data-grid-skeleton]')).toHaveClass(
       'grid-cols-3',
-      'sm:grid-cols-4',
-      'lg:grid-cols-6'
+      '@lg:grid-cols-4',
+      '@4xl:grid-cols-6'
     )
   })
 
   it('renders the grid classes GalleryGrid shares, so nothing reflows on load', () => {
     const { container } = render(<GalleryGridSkeleton />)
 
-    expect(container.firstElementChild).toHaveClass(
+    expect(container.querySelector('[data-grid-skeleton]')).toHaveClass(
       ...GALLERY_GRID_CLASSES.split(' ')
     )
   })

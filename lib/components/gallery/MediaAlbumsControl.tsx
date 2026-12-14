@@ -52,6 +52,12 @@ interface Props {
   renderFrame?: (content: ReactNode) => ReactNode
   /** Called with the album's id after a change to what an album holds. */
   onChange?: (albumId: string) => void
+  /**
+   * What the hint says for a photo that is only uploaded so far: the composer
+   * applies albums when the post is published, Add to gallery when the
+   * photos are added.
+   */
+  pendingHint?: string
   className?: string
 }
 
@@ -99,6 +105,7 @@ export const MediaAlbumsControl: FC<Props> = ({
   variant,
   renderFrame,
   onChange,
+  pendingHint = 'Albums apply when the post is published.',
   className
 }) => {
   const uid = useId()
@@ -126,9 +133,7 @@ export const MediaAlbumsControl: FC<Props> = ({
   const isAddable = pending || addable
 
   const getHint = () => {
-    if (pending) {
-      return 'Albums apply when the post is published.'
-    }
+    if (pending) return pendingHint
     return NOT_ADDABLE_HINT
   }
   const hint = getHint()

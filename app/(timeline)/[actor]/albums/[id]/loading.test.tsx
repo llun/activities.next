@@ -17,7 +17,7 @@ const backRow = (container: HTMLElement) =>
     '[aria-busy] > .flex.items-center.justify-between.gap-3'
   )
 const cover = (container: HTMLElement) =>
-  container.querySelector('[aria-busy] > div.aspect-\\[4\\/3\\]')
+  container.querySelector('[aria-busy] > div.aspect-video')
 const facts = (container: HTMLElement) =>
   container.querySelector('[aria-busy] > .space-y-1')
 const sortRow = (container: HTMLElement) =>
@@ -85,11 +85,10 @@ describe('album loading', () => {
     const hero = cover(container)
     expect(hero).toHaveClass(
       'relative',
-      'aspect-[4/3]',
+      'aspect-video',
       'w-full',
       'rounded-lg',
-      'border',
-      'sm:aspect-[16/7]'
+      'border'
     )
 
     // The hero's overlay: the title (text-2xl, sm:text-3xl) and the date
@@ -135,9 +134,11 @@ describe('album loading', () => {
     const { container } = render(<Loading />)
 
     // The album arrives into a GalleryGrid, so its placeholder must already
-    // run that grid's columns (3-up, 4-up from sm, 6-up from lg).
-    const tiles = grid(container)
-    expect(tiles).toBeInTheDocument()
+    // run that grid's columns, which follow the width of the column it is in
+    // (a container query on the skeleton's root).
+    const root = grid(container)
+    expect(root).toHaveClass('@container')
+    const tiles = root?.querySelector('[data-grid-skeleton]')
     expect(tiles).toHaveClass(...GALLERY_GRID_CLASSES.split(' '))
   })
 

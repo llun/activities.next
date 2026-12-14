@@ -5,6 +5,8 @@ import {
   applySharedSections,
   diffDraft,
   draftFromDetails,
+  formatFocalPoint,
+  isSameFocalPoint,
   isSubjectPicked,
   subjectPatch
 } from './mediaDetailsDraft'
@@ -55,7 +57,8 @@ describe('draftFromDetails', () => {
       cameraGearId: '',
       lensGearId: '',
       placeName: '',
-      placePrecision: ''
+      placePrecision: '',
+      focus: null
     })
   })
 
@@ -69,6 +72,32 @@ describe('draftFromDetails', () => {
       placeName: 'Marsh',
       placePrecision: 'area'
     })
+  })
+})
+
+describe('focal point', () => {
+  const base = draftFromDetails('', false, null)
+
+  it('sends a moved focal point as Mastodon’s "x,y", rounded to hundredths', () => {
+    expect(
+      diffDraft(base, { ...base, focus: { x: 0.123, y: -0.456 } })
+    ).toEqual({ focus: '0.12,-0.46' })
+  })
+
+  it('treats no focal point and the centre as the same crop', () => {
+    expect(diffDraft(base, { ...base, focus: { x: 0, y: 0 } })).toEqual({})
+    expect(isSameFocalPoint({ x: 0.001, y: 0 }, null)).toBe(true)
+  })
+
+  it('sends the centre when a set focal point is reset', () => {
+    const set = draftFromDetails('', false, null, { x: 0.5, y: 0.5 })
+    expect(diffDraft(set, { ...set, focus: { x: 0, y: 0 } })).toEqual({
+      focus: '0,0'
+    })
+  })
+
+  it('formats the wire form the media route parses', () => {
+    expect(formatFocalPoint({ x: -1, y: 1 })).toBe('-1,1')
   })
 })
 

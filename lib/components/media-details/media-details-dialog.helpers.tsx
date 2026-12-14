@@ -122,6 +122,7 @@ export const renderDialog = (
     onRemoveItem: (id: string) => void
     onPostItem: (id: string) => void
     onDeleteItem: (id: string) => void
+    onAlbumsChange: (mediaId: string) => void
   }> = {}
 ) => {
   const onClose = vi.fn()
@@ -144,6 +145,7 @@ export const renderDialog = (
       onRemoveItem={props.onRemoveItem}
       onPostItem={props.onPostItem}
       onDeleteItem={props.onDeleteItem}
+      onAlbumsChange={props.onAlbumsChange}
     />
   )
   return { onClose, onSaved, onDetailsRefreshed, onDiscard, unmount }

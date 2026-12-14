@@ -195,10 +195,10 @@ describe('GallerySelectionBar', () => {
     expect(handlers.onRetryLoading).toHaveBeenCalledOnce()
   })
 
-  describe('Select all loaded', () => {
+  describe('Select all shown', () => {
     it('is aria-disabled only when every loaded photo is selected', () => {
       renderBar({ count: 5, loadedCount: 3, loadedSelectedCount: 3 })
-      expect(button('Select all loaded')).toHaveAttribute(
+      expect(button('Select all shown')).toHaveAttribute(
         'aria-disabled',
         'true'
       )
@@ -210,9 +210,9 @@ describe('GallerySelectionBar', () => {
         loadedCount: 3,
         loadedSelectedCount: 2
       })
-      expect(button('Select all loaded')).not.toHaveAttribute('aria-disabled')
+      expect(button('Select all shown')).not.toHaveAttribute('aria-disabled')
 
-      fireEvent.click(button('Select all loaded'))
+      fireEvent.click(button('Select all shown'))
       expect(handlers.onSelectAllLoaded).toHaveBeenCalledTimes(1)
     })
   })

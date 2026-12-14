@@ -36,11 +36,7 @@ export const GalleryAlbumCard: FC<Props> = ({ album, href }) => {
       prefetch={false}
       className="group focus-visible:outline-primary block min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      <div
-        className={cn(
-          'bg-muted/40 grid aspect-[3/2] grid-cols-3 grid-rows-2 gap-0.5 overflow-hidden rounded-lg border'
-        )}
-      >
+      <div className="bg-muted/40 relative grid aspect-[3/2] grid-cols-3 grid-rows-2 gap-0.5 overflow-hidden rounded-lg border">
         {tiles.length === 0 ? (
           <span
             aria-hidden="true"
@@ -61,26 +57,36 @@ export const GalleryAlbumCard: FC<Props> = ({ album, href }) => {
             </span>
           ))
         )}
+        {/* Private is a lock on the cover's corner, so the title keeps the
+            card's whole width. */}
+        {album.visibility === 'private' ? (
+          <span
+            data-testid="album-private-marker"
+            title="Private: only you can see it"
+            className="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full bg-black/60 text-white"
+          >
+            <Lock className="size-3.5" aria-hidden="true" />
+          </span>
+        ) : null}
       </div>
       <div className="mt-2 min-w-0">
-        <div className="flex items-center gap-2">
-          <h3 className="truncate text-sm font-semibold group-hover:underline">
-            {album.title}
-          </h3>
+        <h3 className="line-clamp-2 text-sm font-semibold break-words group-hover:underline">
+          {album.title}
           {album.visibility === 'private' ? (
-            <Badge tone="gray" className="shrink-0">
-              <Lock className="size-3" aria-hidden="true" />
-              Private
-            </Badge>
+            <span className="sr-only">, private</span>
           ) : null}
-        </div>
-        <p className="text-muted-foreground truncate text-xs">
+        </h3>
+        <p className="text-muted-foreground text-xs">
           {getAlbumCardMeta(album)}
         </p>
         {album.hiddenPlaceCount > 0 ? (
-          <Badge tone="success" className="mt-1 max-w-full">
+          <Badge
+            tone="success"
+            className="mt-1 max-w-full"
+            title="Places are hidden from visitors"
+          >
             <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">Places hidden from visitors</span>
+            <span className="truncate">Places hidden</span>
           </Badge>
         ) : null}
       </div>

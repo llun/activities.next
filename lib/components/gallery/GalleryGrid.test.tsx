@@ -118,14 +118,18 @@ const items = [
 ]
 
 describe('GalleryGrid', () => {
-  it('runs 3 columns on narrow screens, 4 from sm and 6 from lg', () => {
+  it('takes its columns from the width of the column it sits in, not the viewport', () => {
     render(<GalleryGrid items={items} />)
 
-    expect(screen.getByRole('list')).toHaveClass(
+    const list = screen.getByRole('list')
+    // 4-up in the 680px public column, 6-up only in the wide Gallery one.
+    expect(list).toHaveClass(
       'grid-cols-3',
-      'sm:grid-cols-4',
-      'lg:grid-cols-6'
+      '@lg:grid-cols-4',
+      '@4xl:grid-cols-6'
     )
+    expect(list).not.toHaveClass('lg:grid-cols-6')
+    expect(list.parentElement).toHaveClass('@container')
   })
 
   it('renders the shared grid classes on the flat and the grouped grids', () => {
@@ -369,7 +373,7 @@ describe('GalleryGrid', () => {
       )
 
       const badge = screen.getByTestId('only-you-badge')
-      expect(badge).toHaveAttribute('title', 'Only you')
+      expect(badge).toHaveAttribute('title', 'Only you can see this')
       expect(badge).toHaveClass('size-5', 'rounded-full', 'bg-black/55')
       // No visible text pill: the state is spoken in the tile's name instead.
       expect(badge).toHaveTextContent('')
@@ -740,6 +744,27 @@ describe('GalleryGrid', () => {
         '4 Oct 2025',
         '3 Oct 2025'
       ])
+    })
+
+    it('gives the date and place instead of the subject on a subject’s own page', () => {
+      const withPlace = [
+        {
+          ...flatItems[0],
+          place: {
+            name: 'Box Hill',
+            precision: 'area' as const,
+            countryCode: 'GB'
+          }
+        }
+      ]
+      const { container } = render(
+        <GalleryGrid items={withPlace} showCaption captionSubject={false} />
+      )
+      const caption = container.querySelector('li > p')
+      expect(caption).toHaveTextContent('4 Oct 2025 · Box Hill')
+      expect(caption).not.toHaveTextContent('Red Fox')
+      // Two lines before it is cut, so the date is never the part that goes.
+      expect(caption).toHaveClass('line-clamp-2')
     })
 
     it('keeps the date in the accessible name of a grouped tile', () => {

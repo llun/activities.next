@@ -152,6 +152,42 @@ describe('MediaDetailsDialog albums', () => {
     expect(onSaved).not.toHaveBeenCalled()
   })
 
+  it('in Add to gallery, says albums apply on add, reports the change, and asks before Cancel', async () => {
+    getMediaAlbumsMock.mockResolvedValue({ ...albumsFor([]), pending: true })
+    addAlbumItemsMock.mockResolvedValue({
+      added: ['a'],
+      existing: [],
+      skipped: [],
+      album: { id: 'a2', title: 'Garden birds', itemCount: 2 } as Awaited<
+        ReturnType<typeof addGalleryAlbumItems>
+      >['album']
+    })
+    const onAlbumsChange = vi.fn()
+    const { onDiscard } = renderDialog([makeItem('a')], {
+      ownerId: 'owner',
+      context: 'add',
+      onAdd: vi.fn().mockResolvedValue(undefined),
+      withDiscard: true,
+      onAlbumsChange
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to album' }))
+    const menu = await screen.findByRole('dialog', { name: 'Add to album' })
+    expect(menu).toHaveTextContent('Albums apply when you add the photos.')
+    fireEvent.click(
+      within(menu).getByRole('checkbox', { name: /^Garden birds/ })
+    )
+    await waitFor(() => expect(onAlbumsChange).toHaveBeenCalledWith('a'))
+    fireEvent.keyDown(menu, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const ask = screen.getByRole('group', { name: 'Discard photos' })
+    expect(ask).toHaveTextContent(
+      'Discard this photo? What you changed is lost. A photo you put in an album stays there; the other uploads are removed.'
+    )
+    expect(onDiscard).not.toHaveBeenCalled()
+  })
+
   it('keeps the details edits apart from the album change when saving', async () => {
     addAlbumItemsMock.mockResolvedValue({
       added: ['a'],

@@ -4,6 +4,7 @@ import type {
   MediaPlacePrecision,
   MediaSubjectCategory
 } from '@/lib/types/database/gallery'
+import type { FocalPoint } from '@/lib/utils/focalPoint'
 
 /** What the dialog edits for one item. Strings are never null: '' means unset. */
 export interface MediaDetailsDraft {
@@ -22,12 +23,33 @@ export interface MediaDetailsDraft {
   lensGearId: string
   placeName: string
   placePrecision: MediaPlacePrecision | ''
+  /**
+   * The Mastodon focal point (-1..1, y up) the crops centre on; null is the
+   * centre, which the server stores the same way.
+   */
+  focus: FocalPoint | null
 }
+
+/** Two decimals: a hundredth of the frame is finer than a tap can place. */
+const roundFocus = (value: number): number => Math.round(value * 100) / 100
+
+/** Mastodon's `focus` wire form, "x,y". */
+export const formatFocalPoint = (focus: FocalPoint): string =>
+  `${roundFocus(focus.x)},${roundFocus(focus.y)}`
+
+/** Whether two focal points crop the same; no focal point is the centre. */
+export const isSameFocalPoint = (
+  a: FocalPoint | null,
+  b: FocalPoint | null
+): boolean =>
+  roundFocus(a?.x ?? 0) === roundFocus(b?.x ?? 0) &&
+  roundFocus(a?.y ?? 0) === roundFocus(b?.y ?? 0)
 
 export const draftFromDetails = (
   description: string,
   decorative: boolean,
-  details: MediaDetailsEntity | null | undefined
+  details: MediaDetailsEntity | null | undefined,
+  focus: FocalPoint | null = null
 ): MediaDetailsDraft => ({
   description,
   decorative,
@@ -40,7 +62,8 @@ export const draftFromDetails = (
   cameraGearId: details?.camera?.id ?? '',
   lensGearId: details?.lens?.id ?? '',
   placeName: details?.place?.name ?? '',
-  placePrecision: details?.place?.precision ?? ''
+  placePrecision: details?.place?.precision ?? '',
+  focus
 })
 
 export type SharedSections = {
@@ -184,6 +207,9 @@ export const diffDraft = (
   }
   if (original.inGallery !== draft.inGallery) {
     fields.in_gallery = draft.inGallery
+  }
+  if (!isSameFocalPoint(original.focus, draft.focus)) {
+    fields.focus = formatFocalPoint(draft.focus ?? { x: 0, y: 0 })
   }
   return fields
 }

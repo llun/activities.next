@@ -63,7 +63,9 @@ describe('GalleryAlbumsView suggestions', () => {
       name: '2 suggested albums'
     })
     expect(chip).toBeInTheDocument()
-    expect(screen.getByText('Suggested').closest('dl')).toHaveTextContent('2')
+    expect(
+      screen.getByText('Suggested albums').closest('dl')
+    ).toHaveTextContent('2')
   })
 
   it('says "1 suggested album" for one', async () => {
@@ -75,11 +77,11 @@ describe('GalleryAlbumsView suggestions', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows a dash for the stat while loading, with no chip', () => {
+  it('leaves the stat out while loading, with no chip', () => {
     suggestionsRead.mockReturnValue(new Promise(() => {}))
     renderView()
 
-    expect(screen.getByText('Suggested').closest('dl')).toHaveTextContent('–')
+    expect(screen.queryByText('Suggested albums')).not.toBeInTheDocument()
     expect(screen.queryByText(/suggested album/)).not.toBeInTheDocument()
     // A placeholder holds the chip's place, hidden from assistive technology.
     const placeholder = document.querySelector('.skeleton')
@@ -93,13 +95,13 @@ describe('GalleryAlbumsView suggestions', () => {
     await waitFor(() => expect(document.querySelector('.skeleton')).toBeNull())
   })
 
-  it('hides the chip and shows 0 when there is nothing to suggest', async () => {
+  it('hides the chip and the stat when there is nothing to suggest', async () => {
     answer([])
     renderView()
 
-    await waitFor(() =>
-      expect(screen.getByText('Suggested').closest('dl')).toHaveTextContent('0')
-    )
+    await waitFor(() => expect(suggestionsRead).toHaveBeenCalled())
+    await waitFor(() => expect(document.querySelector('.skeleton')).toBeNull())
+    expect(screen.queryByText('Suggested albums')).not.toBeInTheDocument()
     expect(screen.queryByText(/suggested album/)).not.toBeInTheDocument()
   })
 
@@ -108,7 +110,7 @@ describe('GalleryAlbumsView suggestions', () => {
     renderView()
 
     await waitFor(() => expect(suggestionsRead).toHaveBeenCalled())
-    expect(screen.getByText('Suggested').closest('dl')).toHaveTextContent('–')
+    expect(screen.queryByText('Suggested albums')).not.toBeInTheDocument()
     expect(screen.queryByText(/suggested album/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Kruger/ })).toBeInTheDocument()
   })

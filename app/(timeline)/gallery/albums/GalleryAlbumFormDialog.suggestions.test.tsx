@@ -232,7 +232,7 @@ describe('GalleryAlbumFormDialog suggestions', () => {
     ).toBeInTheDocument()
   })
 
-  it('selects the photos and fills the title, saving nothing', () => {
+  it('selects the photos and fills the title, saving nothing', async () => {
     renderDialog({ initialTab: 'suggestions' })
 
     fireEvent.click(
@@ -242,9 +242,7 @@ describe('GalleryAlbumFormDialog suggestions', () => {
     )
 
     expect(screen.getByLabelText('Title')).toHaveValue('Kruger, September 2026')
-    expect(screen.getByTestId('album-selection-count')).toHaveTextContent(
-      '3 selected'
-    )
+    expect(await screen.findByText(/^3 selected · max/)).toBeInTheDocument()
     // The picker and the review grid share one selection.
     expect(screen.getByTestId('picker')).toHaveTextContent(
       'trip:2026-09-12-1,trip:2026-09-12-2,trip:2026-09-12-3'
@@ -267,9 +265,7 @@ describe('GalleryAlbumFormDialog suggestions', () => {
       screen.getByRole('button', { name: /^Use 3 photos from Kruger/ })
     )
     fireEvent.click(screen.getByText('untick first'))
-    expect(screen.getByTestId('album-selection-count')).toHaveTextContent(
-      '2 selected'
-    )
+    expect(await screen.findByText(/^2 selected · max/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Create album' }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('new'))
@@ -283,7 +279,7 @@ describe('GalleryAlbumFormDialog suggestions', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('keeps a title the owner typed', () => {
+  it('keeps a title the owner typed', async () => {
     renderDialog({ initialTab: 'suggestions' })
 
     fireEvent.change(screen.getByLabelText('Title'), {
@@ -294,9 +290,7 @@ describe('GalleryAlbumFormDialog suggestions', () => {
     )
 
     expect(screen.getByLabelText('Title')).toHaveValue('My trip')
-    expect(screen.getByTestId('album-selection-count')).toHaveTextContent(
-      '3 selected'
-    )
+    expect(await screen.findByText(/^3 selected · max/)).toBeInTheDocument()
   })
 
   it('replaces the title of an earlier suggestion with the next one and appends its photos', () => {

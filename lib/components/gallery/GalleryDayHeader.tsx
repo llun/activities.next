@@ -360,18 +360,13 @@ export const GalleryDayHeader: FC<GalleryDayHeaderProps> = ({
             else onSelectDay(dayKey, action.take)
           }}
         >
-          {busy ? (
-            busyCount > 0 ? (
-              `${busyLabel} ${busyCount.toLocaleString('en-US')}`
-            ) : (
-              busyLabel
-            )
-          ) : (
-            <>
-              <span className="hidden sm:inline">{action.label}</span>
-              <span className="sm:hidden">{action.short}</span>
-            </>
-          )}
+          {busy
+            ? busyCount > 0
+              ? `${busyLabel} ${busyCount.toLocaleString('en-US')}`
+              : busyLabel
+            : // The whole label on a phone too: "Select 3" without "more"
+              // reads as the day's size, not what is left to pick.
+              action.label}
         </Button>
       ) : null}
     </>

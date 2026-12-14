@@ -228,9 +228,7 @@ describe('GalleryAlbumFormDialog', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Private' }))
     fireEvent.click(await screen.findByText('pick three'))
     expect(create).not.toHaveBeenCalled()
-    expect(screen.getByTestId('album-selection-count')).toHaveTextContent(
-      '3 selected'
-    )
+    expect(await screen.findByText(/^3 selected · max/)).toBeInTheDocument()
     await waitFor(() =>
       expect(
         within(screen.getByTestId('album-picks-strip')).getByRole('status')
@@ -739,13 +737,11 @@ describe('GalleryAlbumFormDialog', () => {
   })
 
   describe('started with photos', () => {
-    it('starts with the photos already picked and says so', () => {
+    it('starts with the photos already picked and says so', async () => {
       renderDialog({ initialMediaIds: ['p1', 'p2'] })
 
       expect(screen.getByTestId('picked')).toHaveTextContent('p1,p2')
-      expect(screen.getByTestId('album-selection-count')).toHaveTextContent(
-        '2 selected'
-      )
+      expect(await screen.findByText(/^2 selected · max/)).toBeInTheDocument()
       expect(
         screen.getByText(/The 2 photos you chose are already selected\./)
       ).toBeVisible()
@@ -1239,7 +1235,7 @@ describe('GalleryAlbumFormDialog', () => {
     it('hints at the star on the cover field', () => {
       renderDialog()
       expect(
-        screen.getByText('Tap ☆ on a pick to change it.')
+        screen.getByText('Select ☆ on a photo to make it the cover.')
       ).toBeInTheDocument()
     })
 
@@ -1283,11 +1279,12 @@ describe('GalleryAlbumFormDialog', () => {
           within(screen.getByTestId('album-picks-strip')).getByRole('status')
         ).toHaveTextContent('3 selected · max 2,000 per album')
       )
-      expect(screen.getByTestId('album-selection-count')).not.toHaveAttribute(
-        'aria-live'
-      )
+      // The strip is the one count: Create's footer does not repeat it.
+      expect(
+        screen.queryByTestId('album-selection-count')
+      ).not.toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
 
       expect(screen.getByTestId('picked')).toHaveTextContent('')
       await waitFor(() =>
@@ -1313,7 +1310,7 @@ describe('GalleryAlbumFormDialog', () => {
       })
       fireEvent.click(await screen.findByText('pick three'))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
 
       expect(screen.getByTestId('picked')).toHaveTextContent('')
       expect(add).not.toHaveBeenCalled()

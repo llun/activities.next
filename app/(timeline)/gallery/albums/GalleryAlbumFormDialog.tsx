@@ -70,6 +70,7 @@ import { GalleryAlbumSuggestionReview } from './GalleryAlbumSuggestionReview'
 import { GalleryAlbumThumb } from './GalleryAlbumThumb'
 import { formatAlbumDateRange } from './galleryAlbumsUi'
 import type { GalleryAlbumSuggestionsState } from './useGalleryAlbumSuggestions'
+import { useIsBelowMd } from './useIsBelowMd'
 
 /**
  * `create` is the whole form with the picker; `edit` is the details alone and
@@ -185,6 +186,13 @@ const TABS: {
 const formatCount = (count: number) => count.toLocaleString('en-US')
 
 /**
+ * Creating an album below `md` is two steps, so neither is crushed under the
+ * other: the details first, then the photos with the picker taking the
+ * dialog's whole height. From `md` up it is one dialog with both side by side.
+ */
+export type GalleryAlbumCreateStep = 'details' | 'photos'
+
+/**
  * The seeded Date taken chip's label: the album's range in the mockup's
  * unspaced form ("Album dates · 4–12 Oct 2025") for a same-month range, and
  * the hero's spelling everywhere else.
@@ -255,6 +263,9 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
   // while they have not.
   const titleEdited = useRef(false)
   const titleInputRef = useRef<HTMLInputElement>(null)
+  const isBelowMd = useIsBelowMd()
+  const stepped = intent === 'create' && isBelowMd
+  const [step, setStep] = useState<GalleryAlbumCreateStep>('details')
 
   // Seed the fields whenever the dialog opens so a cancelled edit never leaks
   // into the next one.
@@ -278,6 +289,7 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
       new Map((initialItems ?? []).map((item) => [item.mediaId, item]))
     )
     setToast(null)
+    setStep('details')
     titleEdited.current = false
     // `initialMediaIds` seeds the picker once per opening (the effect runs on
     // open or a new album only): a parent that builds a new array on every
@@ -315,6 +327,10 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
   const showPicker = intent !== 'edit'
   const showSuggestions =
     (intent === 'create' || intent === 'add') && suggestions !== undefined
+  // On a phone, the step that is not open stays mounted but hidden, so the
+  // picker keeps its filters and loaded pages across Back and Next.
+  const hideFields = stepped && step === 'photos'
+  const hidePicker = stepped && step === 'details'
   const capacity =
     intent === 'add'
       ? Math.max(
@@ -409,8 +425,26 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
     setPhotosError(null)
   }
 
+  // A title is all the first step needs; the error is the same one Create
+  // gives, on the field it is about.
+  const goToPhotos = () => {
+    if (!title.trim()) {
+      setTitleError('Give the album a title.')
+      titleInputRef.current?.focus()
+      return
+    }
+    setTitleError(null)
+    setStep('photos')
+  }
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    // Enter in the title on the details step moves on; it never creates an
+    // album the owner has not chosen photos for yet.
+    if (stepped && step === 'details' && !createdId) {
+      goToPhotos()
+      return
+    }
     if (createdId) {
       onSaved(createdId)
       onOpenChange(false)
@@ -660,13 +694,25 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
       <DialogContent
         className={cn(
           'flex max-h-[90dvh] flex-col gap-4 overflow-hidden p-4 sm:p-6',
-          showPicker ? 'sm:max-w-4xl' : 'sm:max-w-xl'
+          showPicker ? 'sm:max-w-4xl' : 'sm:max-w-xl',
+          // The photos step is the picker: it takes the dialog's full height.
+          stepped && step === 'photos' && 'h-[90dvh]'
         )}
         showCloseButton={!isSaving}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>{TITLES[intent]}</DialogTitle>
+          {stepped ? (
+            <p
+              className="text-muted-foreground font-mono text-xs tabular-nums"
+              data-testid="album-create-step"
+            >
+              {step === 'details'
+                ? 'Step 1 of 2 · Details'
+                : 'Step 2 of 2 · Photos'}
+            </p>
+          ) : null}
           <DialogDescription className="sr-only">
             {intent === 'create'
               ? 'Name the album and choose its first photos. Nothing is saved until you create it.'
@@ -690,7 +736,10 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             )}
           >
             {showFields ? (
-              <div className="space-y-4">
+              <div
+                className={cn('space-y-4', hideFields && 'hidden')}
+                data-testid="album-details-fields"
+              >
                 <FormRow
                   stacked
                   className="p-0"
@@ -783,12 +832,14 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
                     </RadioGroup>
                   )}
                 </FormRow>
-                {intent === 'create' ? (
+                {/* On a phone the cover is starred on the photos step (in the
+                    picks sheet), so the details step has no Cover row. */}
+                {intent === 'create' && !stepped ? (
                   <FormRow
                     stacked
                     className="p-0"
                     label="Cover"
-                    hint="Tap ☆ on a pick to change it."
+                    hint="Select ☆ on a photo to make it the cover."
                   >
                     {({ labelledBy, describedBy }) => (
                       <div
@@ -814,7 +865,10 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             ) : null}
 
             {showPicker ? (
-              <div className="min-w-0 space-y-2">
+              <div
+                className={cn('min-w-0 space-y-2', hidePicker && 'hidden')}
+                data-testid="album-photos-step"
+              >
                 {showSuggestions && suggestions ? (
                   <Tabs
                     value={tab}
@@ -913,7 +967,7 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             ) : null}
           </div>
 
-          {showPicker ? (
+          {showPicker && !hidePicker ? (
             <GalleryAlbumPicksStrip
               selected={selected}
               items={knownItems}
@@ -946,43 +1000,55 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             separated
             className="-mx-4 -mb-4 flex-col px-4 sm:-mx-6 sm:-mb-6 sm:flex-row sm:items-center sm:justify-between sm:px-6"
           >
-            {showPicker ? (
+            {/* The picks strip above carries the count: Create's footer
+                does not repeat it. */}
+            {showPicker && intent === 'add' ? (
               <p
                 className="text-muted-foreground text-sm"
                 data-testid="album-selection-count"
               >
-                {intent === 'add' ? (
-                  <>
-                    <span className="hidden sm:inline">
-                      {starId && starName
-                        ? `★ ${starName} becomes the cover`
-                        : ''}
-                    </span>
-                    <span className="sm:hidden">
-                      Room for {formatCount(room)}
-                    </span>
-                  </>
-                ) : (
-                  `${formatCount(selected.length)} selected`
-                )}
+                <span className="hidden sm:inline">
+                  {starId && starName ? `★ ${starName} becomes the cover` : ''}
+                </span>
+                <span className="sm:hidden">Room for {formatCount(room)}</span>
               </p>
             ) : (
               <span />
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleOpenChange(false)}
-                disabled={isSaving}
-              >
-                {createdId ? 'Close' : 'Cancel'}
-              </Button>
+              {stepped && step === 'photos' && !createdId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setStep('details')}
+                  disabled={isSaving}
+                >
+                  Back
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleOpenChange(false)}
+                  disabled={isSaving}
+                >
+                  {createdId ? 'Close' : 'Cancel'}
+                </Button>
+              )}
               <Button
                 type="submit"
-                disabled={isSaving || (createdId === null && overCapCount > 0)}
+                disabled={
+                  isSaving ||
+                  // The details step can always move on: the photos step is
+                  // where an over-full selection is trimmed.
+                  (createdId === null &&
+                    overCapCount > 0 &&
+                    !(stepped && step === 'details'))
+                }
               >
-                {createdId ? (
+                {stepped && step === 'details' && !createdId ? (
+                  'Next: choose photos'
+                ) : createdId ? (
                   'Open album'
                 ) : isSaving ? (
                   'Saving…'

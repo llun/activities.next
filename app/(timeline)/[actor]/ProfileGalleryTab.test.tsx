@@ -317,15 +317,14 @@ describe('ProfileGalleryTab', () => {
   it('gives the owner a button to the full gallery', async () => {
     const { unmount } = renderTab({ isCurrentUser: true })
     await screen.findByRole('region', { name: 'Birds' })
-    expect(screen.getByRole('link', { name: 'Gallery' })).toHaveAttribute(
-      'href',
-      '/gallery'
-    )
+    expect(
+      screen.getByRole('link', { name: 'Manage gallery' })
+    ).toHaveAttribute('href', '/gallery')
     unmount()
 
     renderTab({ isCurrentUser: false })
     await screen.findByRole('region', { name: 'Birds' })
-    expect(screen.queryByRole('link', { name: 'Gallery' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Manage gallery' })).toBeNull()
   })
   describe('Albums', () => {
     const withAlbums = ['subjects', 'recent', 'albums', 'map'] as const
@@ -405,10 +404,12 @@ describe('ProfileGalleryTab', () => {
       ).toHaveAttribute('href', '/gallery/albums/a1')
       const secret = screen.getByRole('link', { name: /Secret/ })
       expect(secret).toHaveAttribute('href', '/gallery/albums/b%2F2')
-      expect(within(secret).getByText('Private')).toBeInTheDocument()
       expect(
-        within(screen.getByRole('link', { name: /Kruger/ })).queryByText(
-          'Private'
+        within(secret).getByTestId('album-private-marker')
+      ).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('link', { name: /Kruger/ })).queryByTestId(
+          'album-private-marker'
         )
       ).toBeNull()
     })

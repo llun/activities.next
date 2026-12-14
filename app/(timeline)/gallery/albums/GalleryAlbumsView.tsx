@@ -20,7 +20,11 @@ import {
   type GalleryAlbumPickerTab
 } from './GalleryAlbumFormDialog'
 import { getSuggestedAlbumsLabel } from './galleryAlbumSuggestionsUi'
-import { TOUCH_BAND_CLASS, getAlbumChipClassName } from './galleryAlbumsUi'
+import {
+  ALBUM_CARD_GRID_CLASSES,
+  TOUCH_BAND_CLASS,
+  getAlbumChipClassName
+} from './galleryAlbumsUi'
 import { useGalleryAlbumSuggestions } from './useGalleryAlbumSuggestions'
 
 interface Props {
@@ -125,7 +129,7 @@ export const GalleryAlbumsView: FC<Props> = ({ ownerId, data }) => {
         </EmptyState>
       ) : (
         <>
-          <StatStrip variant="summary" columns={3}>
+          <StatStrip variant="summary" columns={hasSuggestions ? 3 : 2}>
             <StatCell
               label="Albums"
               icon={FolderOpen}
@@ -136,15 +140,15 @@ export const GalleryAlbumsView: FC<Props> = ({ ownerId, data }) => {
               icon={Images}
               value={formatInteger(photoCount)}
             />
-            <StatCell
-              label="Suggested"
-              icon={Sparkles}
-              // A dash while the suggestions are being worked out, and when
-              // they could not be.
-              value={
-                suggestionCount === null ? '–' : formatInteger(suggestionCount)
-              }
-            />
+            {/* Only when there is something to suggest: a 0 (or a dash
+                while they are worked out) reads as a broken figure. */}
+            {hasSuggestions ? (
+              <StatCell
+                label="Suggested albums"
+                icon={Sparkles}
+                value={formatInteger(suggestionCount ?? 0)}
+              />
+            ) : null}
           </StatStrip>
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -197,24 +201,14 @@ export const GalleryAlbumsView: FC<Props> = ({ ownerId, data }) => {
             ) : null}
           </div>
 
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-3 md:gap-x-4">
+          {/* The header's New album is the one way to make another: a
+              dashed "New album" card is only the empty state's. */}
+          <ul className={ALBUM_CARD_GRID_CLASSES}>
             {shown.map((album) => (
               <li key={album.id} className="min-w-0">
                 <GalleryAlbumCard album={album} />
               </li>
             ))}
-            {filter === 'all' && !isAtLimit ? (
-              <li className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => openCreate()}
-                  className="text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-primary flex aspect-[3/2] w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  <Plus className="size-5" aria-hidden="true" />
-                  New album
-                </button>
-              </li>
-            ) : null}
           </ul>
           {shown.length === 0 ? (
             <p className="text-muted-foreground text-sm">No {filter} albums.</p>

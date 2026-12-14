@@ -20,6 +20,16 @@ interface Props {
   quality?: 'thumbnail' | 'full'
   /** Skip the blurhash paint gate for the page's likely LCP image. */
   revealImmediately?: boolean
+  /**
+   * Where the crop centres when the photo has no focal point of its own (a
+   * Mastodon focus, -1..1 with y up). Left out, the centre.
+   */
+  defaultFocus?: { x: number; y: number }
+  /**
+   * A covered (sensitive) photo names why on its blurred stand-in, with an
+   * icon. Off for small thumbnails, where the label cannot fit.
+   */
+  showCoverLabel?: boolean
 }
 
 const FULL_SIZE_TYPES = /^image\/(?!gif$)/
@@ -30,7 +40,9 @@ export const GalleryAlbumThumb: FC<Props> = ({
   className,
   loading = 'lazy',
   quality = 'thumbnail',
-  revealImmediately
+  revealImmediately,
+  defaultFocus,
+  showCoverLabel = false
 }) => {
   const getAttachmentModeration = useAttachmentModeration()
   const moderation = getAttachmentModeration(item.attachment)
@@ -42,21 +54,32 @@ export const GalleryAlbumThumb: FC<Props> = ({
           className
         )}
       >
-        <MediaCoverTile attachment={item.attachment} />
+        <MediaCoverTile
+          attachment={item.attachment}
+          label={
+            showCoverLabel
+              ? (moderation.mediaCover?.label ?? 'Sensitive')
+              : undefined
+          }
+        />
       </span>
     )
   }
+  const attachment =
+    item.attachment.thumbnailUrl &&
+    !(quality === 'full' && FULL_SIZE_TYPES.test(item.attachment.mediaType))
+      ? {
+          ...item.attachment,
+          mediaType: 'image/jpeg',
+          url: item.attachment.thumbnailUrl
+        }
+      : item.attachment
   return (
     <Media
       attachment={
-        item.attachment.thumbnailUrl &&
-        !(quality === 'full' && FULL_SIZE_TYPES.test(item.attachment.mediaType))
-          ? {
-              ...item.attachment,
-              mediaType: 'image/jpeg',
-              url: item.attachment.thumbnailUrl
-            }
-          : item.attachment
+        defaultFocus && !attachment.focus
+          ? { ...attachment, focus: defaultFocus }
+          : attachment
       }
       loading={loading}
       revealImmediately={revealImmediately}

@@ -4,20 +4,15 @@ import { GalleryGridSkeleton } from '@/lib/components/gallery/GalleryGridSkeleto
 import { PageHeader } from '@/lib/components/page-header'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 
-// All media: no visible title of its own (the layout's Gallery dropdown row
-// is the top of the screen), the Add and Select actions on its line from sm
-// up, the category, show, filters, count and sort row, the first day header
-// and the first photos with their caption lines — the shape
-// GalleryAllMediaView draws, so nothing moves when it hydrates. The layout
-// wrapper around this file is the same `relative` one the page renders in,
-// so the actions' absolute placement lands on the dropdown's line exactly as
-// the page's do.
+// All media: its title and description with the Add and Select actions on
+// their line, the category, show, filters, count and sort row, the first day
+// header and the first photos with their caption lines — the shape
+// GalleryAllMediaView draws, so nothing moves when it hydrates.
 const Loading: FC = () => (
   <div aria-busy="true" className="space-y-6">
     <PageHeader
       title="All media"
-      srOnlyTitle
-      className="sm:absolute sm:right-0 sm:top-0 md:top-4"
+      description="Every photo and video you’ve posted or added."
       actions={
         <div className="flex gap-2 sm:h-10 sm:items-center">
           <SkeletonBar className="pointer-coarse:h-10 h-9 w-20" />
