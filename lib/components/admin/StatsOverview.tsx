@@ -33,11 +33,22 @@ import { MiniChart } from './MiniChart'
 
 type Range = '24h' | '7d' | '30d' | '90d'
 
-const RANGES: { label: string; value: Range; ms: number }[] = [
-  { label: '24h', value: '24h', ms: 24 * 60 * 60 * 1000 },
-  { label: '7d', value: '7d', ms: 7 * 24 * 60 * 60 * 1000 },
-  { label: '30d', value: '30d', ms: 30 * 24 * 60 * 60 * 1000 },
-  { label: '90d', value: '90d', ms: 90 * 24 * 60 * 60 * 1000 }
+// `spoken` is the range in words, for the chart's name ("7d" reads "7 d").
+const RANGES: { label: string; spoken: string; value: Range; ms: number }[] = [
+  { label: '24h', spoken: '24 hours', value: '24h', ms: 24 * 60 * 60 * 1000 },
+  { label: '7d', spoken: '7 days', value: '7d', ms: 7 * 24 * 60 * 60 * 1000 },
+  {
+    label: '30d',
+    spoken: '30 days',
+    value: '30d',
+    ms: 30 * 24 * 60 * 60 * 1000
+  },
+  {
+    label: '90d',
+    spoken: '90 days',
+    value: '90d',
+    ms: 90 * 24 * 60 * 60 * 1000
+  }
 ]
 
 const HOUR_MS = 60 * 60 * 1000
@@ -218,7 +229,8 @@ export const StatsOverview: FC<Props> = ({ stats, initialBuckets }) => {
     bucketSums[selectedCounter],
     selectedCounter
   )
-  const rangeLabel = RANGES.find((r) => r.value === range)!.label
+  const rangeOption = RANGES.find((r) => r.value === range)!
+  const rangeLabel = rangeOption.label
 
   // The chart's caption and per-point titles: when each point is, and the
   // busiest one.
@@ -232,7 +244,7 @@ export const StatsOverview: FC<Props> = ({ stats, initialBuckets }) => {
   const firstBucket = selectedBuckets[0]
   const lastBucket = selectedBuckets[selectedBuckets.length - 1]
   const chartLabel = peak
-    ? `${selectedCard.label} added in the last ${rangeLabel}: ${rangeSumFormatted} in total, peaking at ${formatValue(peak.value, selectedCounter)} on ${pointTime(peak)}.`
+    ? `${selectedCard.label} added in the last ${rangeOption.spoken}: ${rangeSumFormatted} in total, peaking at ${formatValue(peak.value, selectedCounter)} on ${pointTime(peak)}.`
     : undefined
 
   const renderCell = (card: StatCard) => (

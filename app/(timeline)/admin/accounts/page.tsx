@@ -42,8 +42,12 @@ const ITEMS_PER_PAGE = 20
 const MAX_QUERY_LENGTH = 200
 
 interface Props {
-  searchParams: Promise<Record<string, string | undefined>>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
+
+// A repeated parameter (`?q=a&q=b`) arrives as a list: the first one counts.
+const firstParam = (value: string | string[] | undefined) =>
+  Array.isArray(value) ? value[0] : value
 
 const HEAD_CELL_CLASS = 'px-3 py-2.5 font-medium'
 
@@ -117,10 +121,11 @@ const Page = async ({ searchParams }: Props) => {
   if (!admin) return redirect('/')
 
   const params = await searchParams
-  const page = Math.max(1, parseInt(params.page ?? '1', 10) || 1)
+  const page = Math.max(1, parseInt(firstParam(params.page) ?? '1', 10) || 1)
   const offset = Math.min((page - 1) * ITEMS_PER_PAGE, Number.MAX_SAFE_INTEGER)
-  const query = (params.q ?? '').trim().slice(0, MAX_QUERY_LENGTH)
-  const status = isAccountStatus(params.status) ? params.status : undefined
+  const query = (firstParam(params.q) ?? '').trim().slice(0, MAX_QUERY_LENGTH)
+  const statusParam = firstParam(params.status)
+  const status = isAccountStatus(statusParam) ? statusParam : undefined
   const filtered = Boolean(query || status)
 
   const { accounts, total } = await database.getAllAccounts({
@@ -176,7 +181,22 @@ const Page = async ({ searchParams }: Props) => {
       </form>
 
       {accounts.length === 0 ? (
-        filtered ? (
+        total > 0 ? (
+          // A page past the end (the last rows moved on, then Back).
+          <EmptyState
+            icon={ADMIN_ICONS.accounts}
+            title="This page is past the end"
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={listHref({ query, status, page: 1 })}>
+                  Go to the first page
+                </Link>
+              </Button>
+            }
+          >
+            The list is shorter now.
+          </EmptyState>
+        ) : filtered ? (
           <EmptyState
             icon={ADMIN_ICONS.accounts}
             title="No matching accounts"
@@ -230,24 +250,28 @@ const Page = async ({ searchParams }: Props) => {
             {accounts.map((account) => {
               const profile = account.firstProfile
               const name = account.name || profile?.name
+              const handle = profile
+                ? `@${profile.username}@${profile.domain}`
+                : null
               return (
                 <tr key={account.id} className="hover:bg-muted/60">
                   <td className={`${TABLE_CELL_CLASS} sm:max-w-56`}>
+                    {/* Named by the account, else by its handle, else its
+                        email, so no two rows' links read the same. */}
                     <Link
                       href={`/admin/accounts/${account.id}`}
                       className="block truncate font-medium hover:underline"
                     >
-                      {name || (
-                        <span className="text-muted-foreground font-normal">
-                          No name
-                        </span>
-                      )}
+                      {name || handle || account.email}
                     </Link>
-                    {profile ? (
+                    {name && handle ? (
                       <p className="text-muted-foreground truncate text-xs">
-                        @{profile.username}@{profile.domain}
+                        {handle}
                       </p>
                     ) : null}
+                    {name ? null : (
+                      <p className="text-muted-foreground text-xs">No name</p>
+                    )}
                     <div className={PHONE_DETAIL_CLASS}>
                       <span className="min-w-0 break-all">{account.email}</span>
                       <Role role={account.role} />

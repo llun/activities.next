@@ -845,6 +845,7 @@ describe('AdminDatabase queries over seeded rows', () => {
         })
         await insertAccount('acct-disabled', {
           email: 'dis@mail.test',
+          name: 'Émile',
           approvedAt: at(1),
           disabledAt: at(2),
           createdAt: at(2)
@@ -896,6 +897,15 @@ describe('AdminDatabase queries over seeded rows', () => {
             'acct-suspended'
           ]
         },
+        // A handle as the rows show it, with or without its leading @.
+        { query: '@alice', expected: ['acct-active'] },
+        {
+          query: `@alice@${TEST_DOMAIN.toUpperCase()}`,
+          expected: ['acct-active']
+        },
+        { query: `bob_100%@${TEST_DOMAIN}`, expected: ['acct-suspended'] },
+        // Typed as stored, a non-ASCII name matches on every backend.
+        { query: 'Émile', expected: ['acct-disabled'] },
         // LIKE wildcards are matched literally.
         { query: '100%', expected: ['acct-suspended'] },
         { query: '_', expected: ['acct-suspended'] },

@@ -1,5 +1,12 @@
-import { Download, Layers, ShieldBan, ShieldCheck } from 'lucide-react'
+import {
+  Download,
+  Layers,
+  type LucideIcon,
+  ShieldBan,
+  ShieldCheck
+} from 'lucide-react'
 import { Metadata } from 'next'
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import { DeleteRuleForm } from '@/app/(timeline)/admin/federation/DeleteRuleForm'
@@ -116,6 +123,21 @@ const getPaginationLabel = (
   if (count === 0) return `Showing 0 of ${total} ${noun}`
   return `Showing ${offset + 1}-${offset + count} of ${total} ${noun}`
 }
+
+// A list offset past its end (the last rows were deleted, then Back).
+const PastTheEnd = ({ href, icon }: { href: string; icon: LucideIcon }) => (
+  <EmptyState
+    icon={icon}
+    title="This page is past the end"
+    action={
+      <Button asChild variant="outline" size="sm">
+        <Link href={href}>Go to the first page</Link>
+      </Button>
+    }
+  >
+    The list is shorter now.
+  </EmptyState>
+)
 
 const Page = async ({ searchParams }: Props) => {
   const database = getDatabase()
@@ -308,7 +330,12 @@ const Page = async ({ searchParams }: Props) => {
 
       <Section title="Domain blocks" meta={stats.blocks.toLocaleString()}>
         <div className="space-y-3">
-          {blocks.length === 0 ? (
+          {blocks.length === 0 && stats.blocks > 0 ? (
+            <PastTheEnd
+              icon={ShieldBan}
+              href={getPaginationHref({ blockOffset: 0, allowOffset })}
+            />
+          ) : blocks.length === 0 ? (
             <EmptyState icon={ShieldBan} title="No domains blocked">
               Blocked domains are listed here once you add one.
             </EmptyState>
@@ -331,6 +358,7 @@ const Page = async ({ searchParams }: Props) => {
                     id={block.id}
                     domain={block.domain}
                     kind="block"
+                    severity={block.severity}
                   />
                 </FramedListItem>
               ))}
@@ -368,7 +396,12 @@ const Page = async ({ searchParams }: Props) => {
 
       <Section title="Domain allows" meta={stats.allows.toLocaleString()}>
         <div className="space-y-3">
-          {allows.length === 0 ? (
+          {allows.length === 0 && stats.allows > 0 ? (
+            <PastTheEnd
+              icon={ShieldCheck}
+              href={getPaginationHref({ blockOffset, allowOffset: 0 })}
+            />
+          ) : allows.length === 0 ? (
             <EmptyState icon={ShieldCheck} title="No domains allowed">
               Allowed domains are listed here once you add one.
             </EmptyState>

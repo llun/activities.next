@@ -530,10 +530,12 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
+                    {/* Spaces around the text are not a change: it saves
+                        trimmed. */}
                     {textDrafts[announcement.id] !== undefined &&
-                    textDrafts[announcement.id] !== announcement.text ? (
+                    textDrafts[announcement.id].trim() !== announcement.text ? (
                       <span className="text-muted-foreground mr-auto text-xs">
-                        {textToSave(announcement) === null
+                        {textDrafts[announcement.id].trim() === ''
                           ? 'Enter the announcement’s text to save it.'
                           : 'Unsaved changes'}
                       </span>

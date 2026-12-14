@@ -143,7 +143,7 @@ describe('StatsOverview', () => {
 
     const chart = screen.getByTestId('mini-chart')
     expect(chart.getAttribute('data-label')).toMatch(
-      /^Posts added in the last 7d: 40 in total, peaking at 40 on .+\.$/
+      /^Posts added in the last 7 days: 40 in total, peaking at 40 on .+\.$/
     )
     // A title for every hour of the week.
     expect(Number(chart.getAttribute('data-titles'))).toBeGreaterThan(160)

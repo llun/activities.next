@@ -218,7 +218,9 @@ describe('AdminReportDetail', () => {
     expect(within(statuses).getByText('Buy now')).toBeInTheDocument()
     expect(within(statuses).getByText('2 attachments')).toBeInTheDocument()
     expect(
-      within(statuses).getByRole('link', { name: 'Open post' })
+      within(statuses).getByRole('link', {
+        name: 'Open post (opens in a new tab)'
+      })
     ).toHaveAttribute('href', 'https://llun.test/@troll/1')
     expect(
       within(statuses).queryByText('https://llun.test/@troll/1')

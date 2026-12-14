@@ -132,7 +132,20 @@ export const AdminHashtagsContent: FC<Props> = ({
           label="Loading hashtags"
         />
       ) : hashtags.length === 0 ? (
-        query ? (
+        totalPages > 0 ? (
+          // A page past the end (the list got shorter, then Back).
+          <EmptyState
+            icon={ADMIN_ICONS.tags}
+            title="This page is past the end"
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={buildHref({ page: 1 })}>Go to the first page</Link>
+              </Button>
+            }
+          >
+            The list is shorter now.
+          </EmptyState>
+        ) : query ? (
           <EmptyState
             icon={ADMIN_ICONS.tags}
             title={`No hashtags match “${query}”`}

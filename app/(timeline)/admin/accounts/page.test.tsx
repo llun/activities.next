@@ -45,8 +45,9 @@ const account = (overrides: Record<string, unknown>) => ({
   ...overrides
 })
 
-const renderPage = async (searchParams: Record<string, string> = {}) =>
-  render(await Page({ searchParams: Promise.resolve(searchParams) }))
+const renderPage = async (
+  searchParams: Record<string, string | string[]> = {}
+) => render(await Page({ searchParams: Promise.resolve(searchParams) }))
 
 describe('/admin/accounts', () => {
   beforeEach(() => {
@@ -131,7 +132,7 @@ describe('/admin/accounts', () => {
     expect(within(member).queryByText('Admin')).not.toBeInTheDocument()
   })
 
-  it('shows the first profile handle and a muted "No name", never the email twice', async () => {
+  it('names a row with no name by its handle, with a muted "No name"', async () => {
     getAllAccounts.mockResolvedValue({
       accounts: [
         account({
@@ -146,11 +147,10 @@ describe('/admin/accounts', () => {
 
     await renderPage()
 
-    expect(screen.getByRole('link', { name: 'No name' })).toHaveAttribute(
-      'href',
-      '/admin/accounts/a3'
-    )
-    expect(screen.getByText('@anon@llun.test')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: '@anon@llun.test' })
+    ).toHaveAttribute('href', '/admin/accounts/a3')
+    expect(screen.getByText('No name')).toBeInTheDocument()
     // Once in the Email column and once in the phone line, which are never
     // shown together.
     expect(screen.getAllByText('anon@llun.test')).toHaveLength(2)
@@ -171,6 +171,30 @@ describe('/admin/accounts', () => {
     await renderPage()
 
     expect(screen.getByRole('link', { name: 'Pat' })).toBeInTheDocument()
+  })
+
+  it('offers the first page, search and status kept, on a page past the end', async () => {
+    getAllAccounts.mockResolvedValue({ accounts: [], total: 45 })
+
+    await renderPage({ q: 'pat', status: 'pending', page: '9' })
+
+    expect(screen.getByText('This page is past the end')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Go to the first page' })
+    ).toHaveAttribute('href', '/admin/accounts?q=pat&status=pending')
+  })
+
+  it('reads the first of a repeated parameter', async () => {
+    getAllAccounts.mockResolvedValue({ accounts: [], total: 0 })
+
+    await renderPage({ q: ['pat', 'lee'], status: ['pending', 'active'] })
+
+    expect(getAllAccounts).toHaveBeenCalledWith({
+      limit: 20,
+      offset: 0,
+      query: 'pat',
+      status: 'pending'
+    })
   })
 
   it('searches and filters on the server, keeping both while paging', async () => {

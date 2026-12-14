@@ -114,8 +114,17 @@ const toDomainActor = (row: ActorRow): Actor => {
 }
 
 // A LIKE pattern matching `text` anywhere, `%`, `_` and `\` in it literal.
-const containsPattern = (text: string) =>
-  `%${escapeLikePattern(text.toLowerCase())}%`
+// Its case is folded by the database, like the column's (below), so what
+// SQLite cannot fold (non-ASCII capitals) still matches when typed as stored.
+const containsPattern = (text: string) => `%${escapeLikePattern(text)}%`
+
+// `@user@domain` (or `user@domain`) as the rows show a profile, split at the
+// last `@`; null for anything that is not a handle.
+const parseHandle = (text: string) => {
+  const at = text.lastIndexOf('@')
+  if (at <= 0 || at === text.length - 1) return null
+  return { username: text.slice(0, at), domain: text.slice(at + 1) }
+}
 
 type AccountsEb = ExpressionBuilder<DB, 'accounts'>
 
@@ -128,15 +137,31 @@ const localProfilesOf = (eb: AccountsEb) =>
     .where(isLocalActor)
 
 const accountMatches = (eb: AccountsEb, query: string) => {
-  const pattern = containsPattern(query)
+  // A handle is shown as `@user@domain`, so a leading `@` is not part of it.
+  const text = query.replace(/^@/, '')
+  const pattern = containsPattern(text)
   const like = (column: string) =>
-    sql<SqlBool>`lower(${sql.ref(column)}) like ${pattern} escape '\\'`
+    sql<SqlBool>`lower(${sql.ref(column)}) like lower(${pattern}) escape '\\'`
+  const same = (column: string, value: string) =>
+    sql<SqlBool>`lower(${sql.ref(column)}) = lower(${value})`
+  const handle = parseHandle(text)
   return eb.or([
     like('accounts.email'),
     like('accounts.name'),
     eb.exists(
       localProfilesOf(eb).where((actor) =>
-        actor.or([like('actors.username'), like('actors.name')])
+        actor.or([
+          like('actors.username'),
+          like('actors.name'),
+          ...(handle
+            ? [
+                actor.and([
+                  same('actors.username', handle.username),
+                  same('actors.domain', handle.domain)
+                ])
+              ]
+            : [])
+        ])
       )
     )
   ])

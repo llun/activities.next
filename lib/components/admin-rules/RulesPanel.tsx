@@ -424,14 +424,19 @@ export const RulesPanel: FC = () => {
                 {!isEditing && (
                   <div className="flex shrink-0 gap-1">
                     {/* Up and down work by touch, where dragging a row does
-                        not. */}
+                        not. While a move saves, or at the end of the list,
+                        they are aria-disabled rather than disabled, so the
+                        pressed button keeps keyboard focus. */}
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Move rule ${index + 1} up`}
-                      disabled={busy || editing || index === 0}
-                      onClick={() => moveRule(index, index - 1)}
+                      aria-disabled={busy || index === 0 || undefined}
+                      disabled={editing}
+                      onClick={() => {
+                        if (index > 0) moveRule(index, index - 1)
+                      }}
                       className="text-muted-foreground"
                     >
                       <ArrowUp />
@@ -441,8 +446,15 @@ export const RulesPanel: FC = () => {
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Move rule ${index + 1} down`}
-                      disabled={busy || editing || index === rules.length - 1}
-                      onClick={() => moveRule(index, index + 1)}
+                      aria-disabled={
+                        busy || index === rules.length - 1 || undefined
+                      }
+                      disabled={editing}
+                      onClick={() => {
+                        if (index < rules.length - 1) {
+                          moveRule(index, index + 1)
+                        }
+                      }}
                       className="text-muted-foreground"
                     >
                       <ArrowDown />

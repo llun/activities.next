@@ -65,7 +65,7 @@ export const NetworkSettingsForm: FC<NetworkSettingsFormProps> = ({
 
       <Section
         title="Lookups"
-        description="What this server may ask other services for. The services it asks can be changed in the environment."
+        description="What this server may fetch from other services and sites."
       >
         <Frame
           form

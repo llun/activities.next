@@ -184,7 +184,35 @@ describe('/admin/federation', () => {
     )
     expect(
       screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
-    ).toBeInTheDocument()
+    ).toHaveTextContent('federates with it again')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // A Silence block never stopped federation, so deleting it does not
+    // resume it.
+    fireEvent.click(
+      within(list).getByRole('button', { name: 'Delete block for meh.example' })
+    )
+    const dialog = screen.getByRole('dialog', {
+      name: 'Delete the block for meh.example?'
+    })
+    expect(dialog).toHaveTextContent('Only its note is removed')
+    expect(dialog).not.toHaveTextContent('federates with it again')
+  })
+
+  it('offers the first page when an offset is past the end of the list', async () => {
+    getDomainFederationRuleStats.mockResolvedValue({
+      blocks: 3,
+      allows: 0,
+      sourceBlocks: 0,
+      sourceCounts: {}
+    })
+    await renderPage({ blockOffset: '100', allowOffset: '50' })
+
+    expect(screen.getByText('This page is past the end')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Go to the first page' })
+    ).toHaveAttribute('href', '/admin/federation?allowOffset=50')
+    expect(screen.queryByText('No domains blocked')).not.toBeInTheDocument()
   })
 
   it('shows no pagination for a single page or an empty list', async () => {

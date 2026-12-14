@@ -1,5 +1,6 @@
 'use client'
 
+import { ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
@@ -73,9 +74,12 @@ const ReportedPost = ({ status }: { status: ReportStatus }) => {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-primary-text inline-flex min-h-6 items-center hover:underline"
+          // Its visible words first, then that it leaves the page.
+          aria-label="Open post (opens in a new tab)"
+          className="text-primary-text inline-flex min-h-6 items-center gap-1 hover:underline"
         >
           Open post
+          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
         </a>
       </p>
     </div>
