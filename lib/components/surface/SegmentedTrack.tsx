@@ -17,6 +17,15 @@ const scrollClear = (element: HTMLElement, item: Element) => {
   }
 }
 
+const isFocusVisible = (element: Element) => {
+  try {
+    return element.matches(':focus-visible')
+  } catch {
+    // An engine without the selector: treat focus as keyboard focus.
+    return true
+  }
+}
+
 type Props = ComponentPropsWithoutRef<'div'> & {
   /** `nav` for a set of links, `div` for a radio group. */
   as?: 'div' | 'nav'
@@ -53,9 +62,17 @@ export const SegmentedTrack = ({
     update()
     element.addEventListener('scroll', update, { passive: true })
     // A keyboard user tabbing through links moves focus, not the choice.
+    // Keyboard focus only: a press focuses on pointer-down, and scrolling
+    // then would move the segment from under the pointer and lose the click
+    // (a pressed segment scrolls clear once chosen, below).
     const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target !== element) {
-        scrollClear(element, event.target)
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target !== element &&
+        isFocusVisible(target)
+      ) {
+        scrollClear(element, target)
       }
     }
     element.addEventListener('focusin', onFocusIn)

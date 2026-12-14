@@ -123,8 +123,58 @@ describe('SegmentedTrack edge fade', () => {
     }
   })
 
+  // Whether focus counts as keyboard focus (`:focus-visible`).
+  const mockFocusVisible = (visible: boolean) => {
+    const matches = Element.prototype.matches
+    return vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      return selector === ':focus-visible'
+        ? visible
+        : matches.call(this, selector)
+    })
+  }
+
+  const renderCutLinks = () => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'NAV') {
+          return DOMRect.fromRect({ x: 16, width: VIEWPORT, height: 44 })
+        }
+        // "Fitness", cut at the track's right edge.
+        if (this.textContent === 'Fitness') {
+          return DOMRect.fromRect({ x: 363, width: 80, height: 36 })
+        }
+        return DOMRect.fromRect({ x: 60, width: 60, height: 36 })
+      })
+    render(
+      <SegmentedLinks
+        aria-label="Profile sections"
+        items={items.map((item) => ({ ...item, href: `/${item.value}` }))}
+        value="posts"
+      />
+    )
+    return rect
+  }
+
+  it('leaves a segment focused by a press where it is, so the press lands', () => {
+    restore = mockTrackSize(CONTENT)
+    const visible = mockFocusVisible(false)
+    const rect = renderCutLinks()
+    try {
+      screen.getByRole('link', { name: 'Fitness' }).focus()
+      expect(screen.getByRole('navigation').scrollLeft).toBe(0)
+    } finally {
+      rect.mockRestore()
+      visible.mockRestore()
+    }
+  })
+
   it('scrolls a focused link clear of the fade without changing the current one', () => {
     restore = mockTrackSize(CONTENT)
+    const visible = mockFocusVisible(true)
     const rect = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
@@ -156,6 +206,7 @@ describe('SegmentedTrack edge fade', () => {
       )
     } finally {
       rect.mockRestore()
+      visible.mockRestore()
     }
   })
 
