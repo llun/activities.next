@@ -219,6 +219,27 @@ describe('GalleryAlbumFormDialog on a phone', () => {
     expect(screen.getByTestId('album-create-step')).toHaveTextContent(
       'Step 2 of 2 · Photos'
     )
+    // The title it was typed in is hidden now: focus moves to the step line.
+    expect(screen.getByTestId('album-create-step')).toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByLabelText('Title')).toHaveFocus()
+  })
+
+  it('creates nothing from the photos step until a photo is chosen', () => {
+    stubViewport(true)
+    renderDialog()
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Kruger' }
+    })
+    // A double tap: the second lands on Create, which replaced Next.
+    fireEvent.click(screen.getByRole('button', { name: 'Next: choose photos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create album' }))
+
+    expect(create).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Choose at least one photo.'
+    )
   })
 
   it('gives the photos step the whole dialog, with Back to the details', async () => {

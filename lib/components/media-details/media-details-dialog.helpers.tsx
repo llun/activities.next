@@ -118,6 +118,7 @@ export const renderDialog = (
     ownerId: string
     context: 'composer' | 'gallery' | 'add'
     onAdd: (mediaIds: string[]) => Promise<void>
+    onAddPending: (pending: boolean) => void
     withDiscard: boolean
     onRemoveItem: (id: string) => void
     onPostItem: (id: string) => void
@@ -141,6 +142,7 @@ export const renderDialog = (
       ownerId={props.ownerId}
       context={props.context}
       onAdd={props.onAdd}
+      onAddPending={props.onAddPending}
       onDiscard={props.withDiscard ? onDiscard : undefined}
       onRemoveItem={props.onRemoveItem}
       onPostItem={props.onPostItem}

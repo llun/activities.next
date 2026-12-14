@@ -146,4 +146,75 @@ describe('MediaDetailsDialog focal point', () => {
       focus: '0,-0.05'
     })
   })
+
+  it('keeps a focal point off a post that shows an earlier file of the photo', async () => {
+    const { onSaved } = renderDialog(
+      [
+        makeItem('a', {
+          post: { ...POST, showsEarlierFile: true },
+          description: 'A heron'
+        })
+      ],
+      { context: 'gallery' }
+    )
+    expect(
+      screen.getByText(/The post still shows the photo as it was posted/)
+    ).toBeInTheDocument()
+
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    save()
+
+    await waitFor(() =>
+      expect(updateMediaDetailsMock).toHaveBeenCalledWith('a', {
+        focus: '0,-0.05'
+      })
+    )
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'a', focus: { x: 0, y: -0.05 } })
+      ])
+    )
+    expect(updateNoteMock).not.toHaveBeenCalled()
+  })
+
+  it('sends only the alt text through a post that shows an earlier file', async () => {
+    renderDialog(
+      [
+        makeItem('a', {
+          post: { ...POST, showsEarlierFile: true },
+          description: 'A heron'
+        })
+      ],
+      { context: 'gallery' }
+    )
+
+    fireEvent.change(screen.getByLabelText('Description (alt text)'), {
+      target: { value: 'A grey heron' }
+    })
+    fireEvent.keyDown(target(), { key: 'ArrowDown' })
+    save()
+
+    await waitFor(() =>
+      expect(updateNoteMock).toHaveBeenCalledWith({
+        statusId: 'status-1',
+        mediaAttributes: [{ id: 'a', description: 'A grey heron' }]
+      })
+    )
+    expect(updateMediaDetailsMock).toHaveBeenCalledWith('a', {
+      focus: '0,-0.05'
+    })
+  })
+
+  it('explains instead of offering the picker when the focal point cannot move here', () => {
+    renderDialog([
+      makeItem('a', {
+        focusUnavailable: 'This photo is already in the post.'
+      })
+    ])
+
+    expect(
+      screen.getByText('This photo is already in the post.')
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('focal-point-target')).not.toBeInTheDocument()
+  })
 })

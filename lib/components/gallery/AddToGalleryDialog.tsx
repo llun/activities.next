@@ -20,6 +20,7 @@ import type { GallerySettingsEntity } from '@/lib/services/gallery/galleryEntiti
 import { MAX_HEIGHT, MAX_WIDTH } from '@/lib/services/medias/constants'
 import type { MediaDetailsEntity } from '@/lib/services/medias/types'
 import { extractVideoPoster } from '@/lib/utils/extractVideoPoster'
+import type { FocalPoint } from '@/lib/utils/focalPoint'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { resizeImage } from '@/lib/utils/resizeImage'
 
@@ -47,6 +48,8 @@ interface Entry {
     height: number
     pages?: number
     description: string
+    /** The focal point the server chose; absent until the media is read. */
+    focus?: FocalPoint | null
   }
   details: MediaDetailsEntity | null
 }
@@ -114,6 +117,10 @@ export const AddToGalleryDialog: FC<Props> = ({
   const startedRef = useRef(false)
   // Added or discarded: past that, leaving the page removes nothing.
   const settledRef = useRef(false)
+  // Add is saving the details or adding the photos: leaving then removes
+  // nothing either, so the request never races a delete of what it adds. At
+  // worst an upload stays behind unposted, which nobody else can see.
+  const addingRef = useRef(false)
   // Uploads whose albums were changed in the dialog.
   const albumsChangedRef = useRef(new Set<string>())
   const entriesRef = useRef<Entry[]>([])
@@ -239,12 +246,20 @@ export const AddToGalleryDialog: FC<Props> = ({
         })
         try {
           const media = await getMedia(uploaded.id)
-          if (!cancelledRef.current && media.details) {
-            const details = media.details
+          if (!cancelledRef.current) {
+            const details = media.details ?? null
+            const focus = media.meta?.focus ?? null
             setEntries((current) =>
               current.map((candidate) =>
                 candidate.key === entry.key
-                  ? { ...candidate, details: candidate.details ?? details }
+                  ? {
+                      ...candidate,
+                      details: candidate.details ?? details,
+                      media: candidate.media && {
+                        ...candidate.media,
+                        focus: candidate.media.focus ?? focus
+                      }
+                    }
                   : candidate
               )
             )
@@ -308,7 +323,7 @@ export const AddToGalleryDialog: FC<Props> = ({
   // mount) clears `cancelledRef` again in the effect above.
   useEffect(() => {
     const abandon = () => {
-      if (settledRef.current) return
+      if (settledRef.current || addingRef.current) return
       cancelledRef.current = true
       discardUploads(
         entriesRef.current.flatMap((entry) =>
@@ -319,7 +334,7 @@ export const AddToGalleryDialog: FC<Props> = ({
     }
     const onPageHide = (event: PageTransitionEvent) => {
       // A page kept in the back/forward cache comes back with the dialog.
-      if (event.persisted || settledRef.current) return
+      if (event.persisted || settledRef.current || addingRef.current) return
       settledRef.current = true
       cancelledRef.current = true
       for (const entry of entriesRef.current) {
@@ -357,6 +372,8 @@ export const AddToGalleryDialog: FC<Props> = ({
           pages: done ? entry.media!.pages : undefined,
           description: done ? entry.media!.description : '',
           decorative: false,
+          // The focal point the server already chose for the upload.
+          focus: done ? (entry.media!.focus ?? null) : null,
           details: entry.details,
           upload:
             entry.state === 'done'
@@ -420,6 +437,9 @@ export const AddToGalleryDialog: FC<Props> = ({
       onDetailsRefreshed={handleDetailsRefreshed}
       onSaved={() => undefined}
       onAdd={handleAdd}
+      onAddPending={(pending) => {
+        addingRef.current = pending
+      }}
       onDiscard={handleDiscard}
       ownerId={ownerId}
       onAlbumsChange={(id) => albumsChangedRef.current.add(id)}

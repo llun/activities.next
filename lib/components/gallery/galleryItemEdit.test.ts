@@ -98,6 +98,18 @@ describe('toMediaDetailsDialogItem', () => {
       }
     })
   })
+
+  it('marks a post that still shows an earlier file of the photo', () => {
+    const item = buildGalleryItem('m1', {
+      statusId: PUBLIC_ID,
+      postShowsEarlierFile: true
+    })
+    expect(toMediaDetailsDialogItem(item, details, OWNER).post).toEqual({
+      statusId: PUBLIC_ID,
+      href: `/@llun@activities.local/${PUBLIC_ID}`,
+      showsEarlierFile: true
+    })
+  })
 })
 
 describe('toMediaDetailsDialogItem for a photo added in Gallery', () => {

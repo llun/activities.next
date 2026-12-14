@@ -187,6 +187,9 @@ export const toGalleryItemEntity = (
       ? {
           inGallery: details.inGallery,
           posted: row.statusId !== null,
+          ...(row.postShowsEarlierFile
+            ? { postShowsEarlierFile: true as const }
+            : {}),
           uploadedAt:
             row.uploadedAt == null || !Number.isFinite(row.uploadedAt)
               ? null

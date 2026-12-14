@@ -266,6 +266,21 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
   const isBelowMd = useIsBelowMd()
   const stepped = intent === 'create' && isBelowMd
   const [step, setStep] = useState<GalleryAlbumCreateStep>('details')
+  // A step change hides the control that had focus (the title on Enter, Next
+  // or Back), so focus moves on with it: to the step line on the photos step,
+  // read out as "Step 2 of 2", and back to the title on the details step.
+  const stepLabelRef = useRef<HTMLParagraphElement>(null)
+  const stepFocusRef = useRef<GalleryAlbumCreateStep | null>(null)
+  const moveToStep = (next: GalleryAlbumCreateStep) => {
+    stepFocusRef.current = next
+    setStep(next)
+  }
+  useEffect(() => {
+    const target = stepFocusRef.current
+    stepFocusRef.current = null
+    if (target === 'photos') stepLabelRef.current?.focus()
+    else if (target === 'details') titleInputRef.current?.focus()
+  }, [step])
 
   // Seed the fields whenever the dialog opens so a cancelled edit never leaks
   // into the next one.
@@ -434,7 +449,7 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
       return
     }
     setTitleError(null)
-    setStep('photos')
+    moveToStep('photos')
   }
 
   const handleSubmit = async (event: FormEvent) => {
@@ -461,7 +476,9 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
       titleInputRef.current?.focus()
       return
     }
-    if (intent === 'add' && selected.length === 0) {
+    // The phone's photos step is there to choose them: Create needs one, so a
+    // double tap on Next (which Create replaces) never makes an empty album.
+    if ((intent === 'add' || stepped) && selected.length === 0) {
       setPhotosError('Choose at least one photo.')
       return
     }
@@ -705,7 +722,9 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
           <DialogTitle>{TITLES[intent]}</DialogTitle>
           {stepped ? (
             <p
-              className="text-muted-foreground font-mono text-xs tabular-nums"
+              ref={stepLabelRef}
+              tabIndex={-1}
+              className="text-muted-foreground font-mono text-xs tabular-nums outline-none"
               data-testid="album-create-step"
             >
               {step === 'details'
@@ -1018,15 +1037,17 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               {stepped && step === 'photos' && !createdId ? (
                 <Button
+                  key="back"
                   type="button"
                   variant="outline"
-                  onClick={() => setStep('details')}
+                  onClick={() => moveToStep('details')}
                   disabled={isSaving}
                 >
                   Back
                 </Button>
               ) : (
                 <Button
+                  key="cancel"
                   type="button"
                   variant="outline"
                   onClick={() => handleOpenChange(false)}
@@ -1036,6 +1057,7 @@ export const GalleryAlbumFormDialog: FC<Props> = ({
                 </Button>
               )}
               <Button
+                key={stepped ? step : 'submit'}
                 type="submit"
                 disabled={
                   isSaving ||

@@ -191,6 +191,30 @@ describe('toGalleryItemEntity gallery membership', () => {
   })
 })
 
+describe('toGalleryItemEntity postShowsEarlierFile', () => {
+  const ctx = (viewer: 'owner' | 'public') => ({
+    viewer,
+    settings: settingsWith(),
+    gearNames: {}
+  })
+
+  it('tells the owner a post still shows an earlier file of the photo', () => {
+    const row = { ...mediaRow(), postShowsEarlierFile: true }
+    expect(toGalleryItemEntity(row, ctx('owner')).postShowsEarlierFile).toBe(
+      true
+    )
+    expect(toGalleryItemEntity(row, ctx('public'))).not.toHaveProperty(
+      'postShowsEarlierFile'
+    )
+  })
+
+  it('leaves it out when the post shows the live file', () => {
+    expect(toGalleryItemEntity(mediaRow(), ctx('owner'))).not.toHaveProperty(
+      'postShowsEarlierFile'
+    )
+  })
+})
+
 describe('toGalleryItemEntity uploadedAt', () => {
   it('gives the owner an ISO uploadedAt from the row timestamp', () => {
     const row = {

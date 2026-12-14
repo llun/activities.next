@@ -1643,6 +1643,8 @@ describe('GalleryMediaDatabase', () => {
           focus: { x: 0.5, y: 0 },
           thumbnailUrl: null
         })
+        // The post still shows the file it was published with.
+        expect(row.postShowsEarlierFile).toBe(true)
 
         const [point] = await database.getGalleryMapRows({
           actorId: editorId,

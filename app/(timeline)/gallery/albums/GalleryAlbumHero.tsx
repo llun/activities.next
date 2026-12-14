@@ -61,8 +61,8 @@ export const GalleryAlbumHero: FC<Props> = ({
   }
 
   return (
-    // 4:3 on a phone, 16:9 from sm: a wide hero any shorter cuts through the
-    // subject of most covers. The crop follows the cover's focal point.
+    // 16:9 at every width. The crop follows the cover's focal point, or the
+    // upper third without one, so the subject stays in the frame.
     <div className="bg-muted/40 relative aspect-video w-full overflow-hidden rounded-lg border">
       <GalleryAlbumThumb
         item={cover}

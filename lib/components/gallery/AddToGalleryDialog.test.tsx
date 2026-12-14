@@ -44,6 +44,7 @@ interface DialogProps {
   settings: { subjectSuggestionsAvailable?: boolean } | null
   suggestionsPending?: Record<string, true>
   onAdd: (mediaIds: string[]) => Promise<void>
+  onAddPending: (pending: boolean) => void
   onDiscard: () => void
   onClose: () => void
   onRemoveItem: (id: string) => void
@@ -174,6 +175,21 @@ describe('AddToGalleryDialog', () => {
       })
     )
     expect(getMediaMock).toHaveBeenCalledWith('id-a.jpg')
+  })
+
+  it('opens the focal point where the server put it', async () => {
+    getMediaMock.mockImplementation(
+      async (id) =>
+        ({
+          ...entity(id),
+          meta: { original: {}, focus: { x: 0.4, y: -0.2 } }
+        }) as never
+    )
+    renderDialog([file('a.jpg')])
+
+    await waitFor(() =>
+      expect(latest().items[0].focus).toEqual({ x: 0.4, y: -0.2 })
+    )
   })
 
   it('uploads three files at a time, in order', async () => {
@@ -463,6 +479,50 @@ describe('AddToGalleryDialog', () => {
       await act(async () => pending.resolve(uploaded('late', 'a.jpg')))
 
       await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('late'))
+    })
+
+    it('deletes nothing when the dialog goes away while Add is running', async () => {
+      const adding = createDeferred<string[]>()
+      addMock.mockReturnValue(adding.promise)
+      const view = renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+
+      // The dialog reports Add from the moment it starts saving the details.
+      act(() => latest().onAddPending(true))
+      const add = latest().onAdd(['id-a.jpg'])
+      view.unmount()
+      await act(async () => {
+        adding.resolve(['id-a.jpg'])
+        await add
+      })
+
+      expect(addMock).toHaveBeenCalledWith(['id-a.jpg'])
+      expect(deleteMock).not.toHaveBeenCalled()
+    })
+
+    it('keeps the uploads of a running Add when the page closes', async () => {
+      renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+      act(() => latest().onAddPending(true))
+
+      const event = new Event('pagehide') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: false })
+      act(() => {
+        window.dispatchEvent(event)
+      })
+
+      expect(deleteMock).not.toHaveBeenCalled()
+    })
+
+    it('deletes the uploads again once a failed Add is left', async () => {
+      const view = renderDialog([file('a.jpg')])
+      await waitFor(() => expect(states()).toEqual(['done']))
+      act(() => latest().onAddPending(true))
+      act(() => latest().onAddPending(false))
+
+      view.unmount()
+
+      expect(deleteMock.mock.calls.map((call) => call[0])).toEqual(['id-a.jpg'])
     })
 
     it('asks a closing page to delete the uploads with keepalive, but not one put in an album', async () => {

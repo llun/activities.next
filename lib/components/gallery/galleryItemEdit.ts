@@ -63,7 +63,8 @@ export const toMediaDetailsDialogItem = (
       ? undefined
       : {
           statusId: item.statusId,
-          href: getGalleryPostHref(ownerActorId, item.statusId)
+          href: getGalleryPostHref(ownerActorId, item.statusId),
+          ...(item.postShowsEarlierFile ? { showsEarlierFile: true } : {})
         }
 })
 
