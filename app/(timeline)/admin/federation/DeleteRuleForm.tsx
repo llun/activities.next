@@ -21,23 +21,43 @@ interface Props {
   federationMode?: string
 }
 
+// The nearest wildcard rule that could still cover a domain once its own rule
+// is gone: rules match the domain itself, then `*.parent` up to `*`, never the
+// bare parent. Nothing is broader than `*` itself.
+export const coveringWildcard = (domain: string) => {
+  if (domain === '*') return null
+  const labels = domain.replace(/^\*\./, '').split('.')
+  return labels.length > 1 ? `*.${labels.slice(1).join('.')}` : '*'
+}
+
 // What deleting the rule changes, for the confirm step. The most specific rule
-// for a domain wins, so a broader rule (`*.parent`) may apply once this one is
-// gone: the text never promises more than this rule's own effect.
-export const describeRuleDelete = (
-  kind: 'block' | 'allow',
-  severity?: string,
-  rejectReports?: boolean,
+// for a domain wins, so a wildcard rule may apply once this one is gone: the
+// text never promises more than this rule's own effect.
+export const describeRuleDelete = ({
+  kind,
+  domain,
+  severity,
+  rejectReports,
+  federationMode
+}: {
+  kind: 'block' | 'allow'
+  domain: string
+  severity?: string
+  rejectReports?: boolean
   federationMode?: string
-) => {
+}) => {
+  const wildcard = coveringWildcard(domain)
   if (kind === 'allow') {
-    return 'While the server federates only with allowed domains, it stops federating with this one. If a broader allow (such as one for its parent domain) covers it, that allow still applies.'
+    const exceptions = wildcard
+      ? `unless it is among the Allowed servers above or an allow for ${wildcard} covers it`
+      : 'unless it is among the Allowed servers above'
+    return `While the server federates only with allowed domains, it stops federating with this one, ${exceptions}.`
   }
   const effects: string[] = []
   if (severity === 'suspend') {
     effects.push(
       federationMode === 'allowlist'
-        ? 'This server federates with it again only if it is on the allowed list.'
+        ? 'This server federates with it again only if it is allowed.'
         : 'This server federates with it again.'
     )
   } else if (severity === 'silence') {
@@ -45,7 +65,12 @@ export const describeRuleDelete = (
   }
   if (rejectReports) effects.push('Its reports reach you again.')
   if (effects.length === 0) effects.push('The block and its note are removed.')
-  return `${effects.join(' ')} If a broader rule (such as one for its parent domain) covers it, that rule applies instead.`
+  if (wildcard) {
+    effects.push(
+      `If a block for ${wildcard} covers it, that block applies instead.`
+    )
+  }
+  return effects.join(' ')
 }
 
 const DeleteButton = ({
@@ -100,12 +125,13 @@ export const DeleteRuleForm = ({
       <ConfirmDialog
         open={open}
         title={`Delete the ${kind} for ${domain}?`}
-        description={describeRuleDelete(
+        description={describeRuleDelete({
           kind,
+          domain,
           severity,
           rejectReports,
           federationMode
-        )}
+        })}
         confirmLabel={`Delete ${kind}`}
         destructive
         onCancel={() => setOpen(false)}

@@ -4,7 +4,10 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
-import { describeRuleDelete } from '@/app/(timeline)/admin/federation/DeleteRuleForm'
+import {
+  coveringWildcard,
+  describeRuleDelete
+} from '@/app/(timeline)/admin/federation/DeleteRuleForm'
 
 import Page from './page'
 
@@ -193,7 +196,7 @@ describe('/admin/federation', () => {
     expect(
       screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
     ).toHaveTextContent(
-      'This server federates with it again. If a broader rule (such as one for its parent domain) covers it, that rule applies instead.'
+      'This server federates with it again. If a block for *.example covers it, that block applies instead.'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
@@ -209,13 +212,30 @@ describe('/admin/federation', () => {
     expect(dialog).not.toHaveTextContent('federates with it again')
   })
 
-  it('qualifies resumed federation in limited mode and broader allows', () => {
+  it('qualifies resumed federation in limited mode and covering allows', () => {
     expect(
-      describeRuleDelete('block', 'suspend', false, 'allowlist')
-    ).toContain('federates with it again only if it is on the allowed list')
-    expect(describeRuleDelete('allow')).toContain(
-      'If a broader allow (such as one for its parent domain) covers it, that allow still applies.'
+      describeRuleDelete({
+        kind: 'block',
+        domain: 'bad.example',
+        severity: 'suspend',
+        federationMode: 'allowlist'
+      })
+    ).toContain('federates with it again only if it is allowed.')
+    expect(
+      describeRuleDelete({ kind: 'allow', domain: 'sub.example.com' })
+    ).toContain(
+      'unless it is among the Allowed servers above or an allow for *.example.com covers it.'
     )
+  })
+
+  it.each([
+    ['sub.example.com', '*.example.com'],
+    ['*.example.com', '*.com'],
+    ['example.com', '*.com'],
+    ['localhost', '*'],
+    ['*', null]
+  ])('names the wildcard that may cover %s', (domain, wildcard) => {
+    expect(coveringWildcard(domain)).toBe(wildcard)
   })
 
   it.each([
@@ -229,9 +249,16 @@ describe('/admin/federation', () => {
   ])(
     'describes deleting a %s block (reject reports: %s)',
     (severity, rejectReports, text) => {
-      const description = describeRuleDelete('block', severity, rejectReports)
+      const description = describeRuleDelete({
+        kind: 'block',
+        domain: 'meh.example',
+        severity,
+        rejectReports
+      })
       expect(description).toContain(text)
-      expect(description).toContain('that rule applies instead')
+      expect(description).toContain(
+        'If a block for *.example covers it, that block applies instead.'
+      )
       expect(description).not.toContain('federates with it again')
     }
   )
