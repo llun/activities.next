@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import {
   type ServerRule,
@@ -293,6 +293,38 @@ describe('RulesPanel', () => {
       await screen.findByText('Failed to reorder rules. Please try again.')
     ).toBeInTheDocument()
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2))
+  })
+
+  it('moves a rule with its up and down buttons, which work by touch', async () => {
+    mockUpdate.mockImplementation(async (id, input) =>
+      rule({ id, position: input.position })
+    )
+    await renderPanel()
+    // At the ends they are aria-disabled, not disabled, so a button the
+    // keyboard just moved to the top keeps focus; pressing one does nothing.
+    const firstUp = screen.getByRole('button', { name: 'Move rule 1 up' })
+    expect(firstUp).toHaveAttribute('aria-disabled', 'true')
+    expect(firstUp).toBeEnabled()
+    // …and look it: the ghost variant dims only :disabled.
+    expect(firstUp).toHaveClass('aria-disabled:opacity-50')
+    expect(
+      screen.getByRole('button', { name: 'Move rule 2 down' })
+    ).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(firstUp)
+    expect(mockUpdate).not.toHaveBeenCalled()
+
+    const up = screen.getByRole('button', { name: 'Move rule 2 up' })
+    act(() => up.focus())
+    fireEvent.click(up)
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith('2', { position: 0 })
+      expect(mockUpdate).toHaveBeenCalledWith('1', { position: 1 })
+    })
+    // The same button, now the first rule's, still has focus.
+    expect(up).toHaveFocus()
+    expect(up).toHaveAccessibleName('Move rule 1 up')
+    expect(up).toBeEnabled()
   })
 
   it('does not persist when reordering past the list boundary', async () => {

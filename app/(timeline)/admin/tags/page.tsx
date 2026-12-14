@@ -16,10 +16,15 @@ export const metadata: Metadata = {
 }
 
 const ITEMS_PER_PAGE = 20
+const MAX_QUERY_LENGTH = 100
 
 interface Props {
-  searchParams: Promise<Record<string, string | undefined>>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
+
+// A repeated parameter (`?q=a&q=b`) arrives as a list: the first one counts.
+const firstParam = (value: string | string[] | undefined) =>
+  Array.isArray(value) ? value[0] : value
 
 const Page = async ({ searchParams }: Props) => {
   const database = getDatabase()
@@ -30,17 +35,18 @@ const Page = async ({ searchParams }: Props) => {
   if (!admin) return redirect('/')
 
   const params = await searchParams
-  const page = Math.max(1, parseInt(params.page ?? '1', 10) || 1)
+  const page = Math.max(1, parseInt(firstParam(params.page) ?? '1', 10) || 1)
+  const sortParam = firstParam(params.sort)
   const sort: HashtagSortOrder =
-    params.sort === 'recent' || params.sort === 'count'
-      ? params.sort
-      : 'alphabetical'
+    sortParam === 'recent' || sortParam === 'count' ? sortParam : 'alphabetical'
   const offset = Math.min((page - 1) * ITEMS_PER_PAGE, Number.MAX_SAFE_INTEGER)
+  const query = (firstParam(params.q) ?? '').trim().slice(0, MAX_QUERY_LENGTH)
 
   const { hashtags, total } = await database.getAllHashtags({
     limit: ITEMS_PER_PAGE,
     offset,
-    sort
+    sort,
+    ...(query ? { query } : null)
   })
 
   const totalPages = Math.ceil(total / ITEMS_PER_PAGE)
@@ -49,11 +55,12 @@ const Page = async ({ searchParams }: Props) => {
     <div className="space-y-6">
       <PageHeader
         title="Hashtags"
-        description={`${total} hashtag${total !== 1 ? 's' : ''} in the system.`}
+        description={`${total} hashtag${total !== 1 ? 's' : ''} ${query ? 'found' : 'in public posts'}.`}
       />
       <AdminHashtagsContent
         hashtags={hashtags}
         sort={sort}
+        query={query}
         page={page}
         totalPages={totalPages}
       />

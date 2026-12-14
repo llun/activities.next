@@ -39,28 +39,18 @@ const Page = async ({ params }: Props) => {
 
   return (
     <div className="space-y-6">
-      {/* Below md the Back is its own "Back" row above the heading; from md
-          up it is the icon beside the heading it always was. */}
-      <div className="flex items-start gap-3 max-md:flex-col max-md:gap-1">
-        <BackLink
-          href="/admin/accounts"
-          accessibleName="Back to accounts list"
-          iconOnlyFrom="md"
-          className="md:rounded-lg md:p-2 md:hover:bg-muted"
-        />
-        <PageHeader
-          className="flex-1"
-          title={
-            <span className="flex flex-wrap items-center gap-3">
-              {account.name || account.email}
-              {account.role === 'admin' ? (
-                <Badge tone="primary">Admin</Badge>
-              ) : undefined}
-            </span>
-          }
-          description={account.name ? account.email : undefined}
-        />
-      </div>
+      <BackLink href="/admin/accounts" accessibleName="Back to accounts list" />
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {account.name || account.email}
+            {account.role === 'admin' ? (
+              <Badge tone="primary">Admin</Badge>
+            ) : undefined}
+          </span>
+        }
+        description={account.name ? account.email : undefined}
+      />
 
       <Section title="Account details">
         <DetailList

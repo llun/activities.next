@@ -72,18 +72,18 @@ describe('AdminReportsList', () => {
 
     const [, first, second] = within(table).getAllByRole('row')
     expect(
-      within(first).getByRole('link', { name: 'reporter' })
+      within(first).getByRole('link', { name: '@reporter' })
     ).toHaveAttribute('href', '/admin/reports/report-1')
     // Each value is a cell of its own column (the phone folds them into a
     // second line under the reporter, which is hidden from `sm`).
     const cells = within(first).getAllByRole('cell')
-    expect(cells[1]).toHaveTextContent('troll@evil.example')
+    expect(cells[1]).toHaveTextContent('@troll@evil.example')
     expect(cells[3]).toHaveTextContent('Open')
     expect(
-      within(second).getByRole('link', { name: 'ana@far.example' })
+      within(second).getByRole('link', { name: '@ana@far.example' })
     ).toHaveAttribute('href', '/admin/reports/report-2')
     expect(within(second).getAllByRole('cell')[2]).toHaveTextContent(
-      /legal · 2 posts/
+      /Legal · 2 posts/
     )
   })
 
@@ -236,13 +236,13 @@ describe('AdminReportsList', () => {
       )
 
       second.resolve([report({ id: 'new', account: { username: 'newer' } })])
-      expect(await screen.findByText('newer')).toBeInTheDocument()
+      expect(await screen.findByText('@newer')).toBeInTheDocument()
       first.resolve([report({ id: 'old', account: { username: 'older' } })])
       await Promise.resolve()
       await Promise.resolve()
 
-      expect(screen.getByText('newer')).toBeInTheDocument()
-      expect(screen.queryByText('older')).not.toBeInTheDocument()
+      expect(screen.getByText('@newer')).toBeInTheDocument()
+      expect(screen.queryByText('@older')).not.toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: 'Refresh reports' })
       ).not.toHaveAttribute('aria-disabled')

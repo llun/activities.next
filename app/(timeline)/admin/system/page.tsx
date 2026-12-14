@@ -1,17 +1,18 @@
-import { Bell, Tag } from 'lucide-react'
 import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 import { PageHeader } from '@/lib/components/page-header'
-import { Alert } from '@/lib/components/surface/Alert'
+import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
-import { StatCell } from '@/lib/components/surface/StatCell'
-import { StatStrip } from '@/lib/components/surface/StatStrip'
+import { Badge } from '@/lib/components/ui/badge'
 import { getConfig } from '@/lib/config'
-import { getDatabase } from '@/lib/database'
+import { getDatabase, getKysely } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getSemanticLayer } from '@/lib/services/search/semantic/semanticSearch'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import packageJson from '@/package.json'
+
+import { getSystemServices } from './systemServices'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,32 +29,50 @@ const Page = async () => {
   if (!admin) return redirect('/')
 
   const version = packageJson.version
-  const pushEnabled = Boolean(getConfig().push)
+  const config = getConfig()
+  // A provider alone does not turn semantic search on: the database needs
+  // pgvector and its tables. A failed check reads as not ready.
+  const semanticReady = config.searchEmbeddings
+    ? Boolean(
+        await Promise.resolve()
+          .then(() => getSemanticLayer(getKysely()))
+          .catch(() => null)
+      )
+    : false
+  const services = getSystemServices(config, { semanticReady })
 
   return (
     <div className="space-y-6">
-      <PageHeader title="System" description="Version and configuration." />
+      <PageHeader
+        title="System"
+        description={
+          <>
+            Version <span className="font-mono">{version}</span>
+          </>
+        }
+      />
 
-      <Section title="Server">
-        <StatStrip columns={2}>
-          <StatCell
-            label="Version"
-            icon={Tag}
-            value={<span className="font-mono">{version}</span>}
-          />
-          <StatCell
-            label="Push notifications"
-            icon={Bell}
-            value={pushEnabled ? 'Enabled' : 'Disabled'}
-          />
-        </StatStrip>
+      <Section title="Services" description="Set in the server’s environment.">
+        <FramedList aria-label="Services">
+          {services.map((service) => (
+            <FramedListItem
+              key={service.name}
+              className="flex items-start justify-between gap-4"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-medium">{service.name}</p>
+                <p className="text-muted-foreground text-xs">{service.hint}</p>
+              </div>
+              <Badge
+                tone={service.on ? 'success' : 'gray'}
+                className="shrink-0"
+              >
+                {service.on ? 'On' : 'Off'}
+              </Badge>
+            </FramedListItem>
+          ))}
+        </FramedList>
       </Section>
-
-      {!pushEnabled && (
-        <Alert tone="info" live={false} title="Push notifications are off">
-          Browser push notifications are not configured.
-        </Alert>
-      )}
     </div>
   )
 }

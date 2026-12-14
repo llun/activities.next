@@ -55,7 +55,7 @@ describe('DomainBareHandleBox', () => {
     fireEvent.change(screen.getByLabelText('Holder'), {
       target: { value: ' @Ana@Club.Example ' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save handle holder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', '@Ana@Club.Example')
@@ -78,7 +78,7 @@ describe('DomainBareHandleBox', () => {
     fireEvent.change(screen.getByLabelText('Holder'), {
       target: { value: '' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save handle holder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', null)

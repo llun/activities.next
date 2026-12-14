@@ -6,6 +6,17 @@ interface Props {
   data: number[]
   color?: string
   height?: number
+  /**
+   * What the chart shows, in a sentence: with it the chart is an image named
+   * by it (`role="img"`); without it the chart is decoration and hidden from
+   * assistive tech.
+   */
+  label?: string
+  /**
+   * One title per point of `data` ("1 Oct 2026, 08:00: 12"), shown when the
+   * pointer rests over that point's slice of the chart.
+   */
+  pointTitles?: string[]
 }
 
 const buildPath = (values: number[], width: number, height: number): string => {
@@ -40,7 +51,9 @@ const buildAreaPath = (
 export const MiniChart: FC<Props> = ({
   data,
   color = 'currentColor',
-  height = 40
+  height = 40,
+  label,
+  pointTitles
 }) => {
   const width = 200
   const gradientId = `mini-chart-fill-${useId()}`
@@ -50,21 +63,31 @@ export const MiniChart: FC<Props> = ({
     [data, height]
   )
 
+  const a11y = label
+    ? { role: 'img', 'aria-label': label }
+    : { 'aria-hidden': true as const }
+
   if (data.length < 2) {
     return (
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-full w-full"
         preserveAspectRatio="none"
+        {...a11y}
       />
     )
   }
+
+  // Each point owns the slice of the chart nearest to it, so the pointer
+  // anywhere over the chart shows the closest point's title.
+  const slice = width / (data.length - 1)
 
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
       className="h-full w-full"
       preserveAspectRatio="none"
+      {...a11y}
     >
       {/* The design's area fill: the line colour at 20% at the top of the
           chart, fading to transparent at the baseline. */}
@@ -94,6 +117,22 @@ export const MiniChart: FC<Props> = ({
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
+      {pointTitles?.length === data.length
+        ? data.map((_, index) => (
+            <rect
+              key={index}
+              x={Math.max(0, (index - 0.5) * slice)}
+              y={0}
+              width={
+                index === 0 || index === data.length - 1 ? slice / 2 : slice
+              }
+              height={height}
+              fill="transparent"
+            >
+              <title>{pointTitles[index]}</title>
+            </rect>
+          ))
+        : null}
     </svg>
   )
 }

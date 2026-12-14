@@ -76,7 +76,7 @@ const ServerRuleRows: FC<{ rules: AdminRule[]; chip: boolean }> = ({
  * The domain page's Rules box. The server rules come first, read-only with an
  * "All domains" chip; below them the domain's own rules are edited in a draft
  * (add, edit, remove, drag or arrow-key reorder) and written together by
- * "Save rules", like the other boxes of the page. The primary domain has no
+ * its Save, like the other boxes of the page. The primary domain has no
  * rules of its own: its box shows the server rules and points to Server rules.
  */
 export const DomainRulesBox: FC<Props> = ({
@@ -288,7 +288,6 @@ export const DomainRulesBox: FC<Props> = ({
     <Frame
       footer={
         <SaveBar
-          actionLabel="Save rules"
           idleNote={
             <>
               Changes apply to <span className="wrap-anywhere">{domain}</span>{' '}

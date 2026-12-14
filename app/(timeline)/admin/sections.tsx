@@ -125,7 +125,7 @@ export const adminGroups = (openReports = 0): SectionNavGroup[] => [
         name: 'System',
         url: '/admin/system',
         icon: <ADMIN_ICONS.system />,
-        description: 'View version and effective configuration'
+        description: 'Version and the services this server uses'
       }
     ]
   }

@@ -18,14 +18,16 @@ export interface DomainBadge {
   tone: DomainBadgeTone
 }
 
-/** The list's Status column: whether the domain serves, and whether it reached us. */
+/**
+ * The list's Status column, in the words of the domain page's On/Off badge:
+ * On or Off, or Not reachable when its last check failed.
+ */
 export const getDomainStatusBadge = (domain: AdminDomain): DomainBadge => {
   if (domain.source !== 'database') return { label: 'On', tone: 'success' }
   if (domain.lastCheck && !domain.lastCheck.passed) {
     return { label: 'Not reachable', tone: 'destructive' }
   }
-  if (domain.status === 'off') return { label: 'Off', tone: 'gray' }
-  return { label: 'Reachable', tone: 'success' }
+  return getDomainOnOffBadge(domain)
 }
 
 /** The domain page's check badge, next to its On/Off badge. */

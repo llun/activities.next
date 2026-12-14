@@ -125,7 +125,6 @@ export const DomainBlueskyHostingBox: FC<Props> = ({
       form
       footer={
         <SaveBar
-          actionLabel="Save hosting"
           idleNote={
             <>
               Changes apply to <span className="wrap-anywhere">{name}</span>{' '}

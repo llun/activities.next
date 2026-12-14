@@ -82,7 +82,7 @@ describe('AdminReportDetail', () => {
     render(<AdminReportDetail reportId="report-1" />)
 
     await waitFor(() =>
-      expect(screen.getByText('troll@evil.example')).toBeInTheDocument()
+      expect(screen.getByText('@troll@evil.example')).toBeInTheDocument()
     )
     expect(screen.getByText('unsolicited ads')).toBeInTheDocument()
 
@@ -123,7 +123,7 @@ describe('AdminReportDetail', () => {
 
     render(<AdminReportDetail reportId="report-1" />)
     await waitFor(() =>
-      expect(screen.getByText('troll@evil.example')).toBeInTheDocument()
+      expect(screen.getByText('@troll@evil.example')).toBeInTheDocument()
     )
 
     fireEvent.change(screen.getByRole('combobox'), {
@@ -142,12 +142,14 @@ describe('AdminReportDetail', () => {
 
     render(<AdminReportDetail reportId="report-1" />)
     await waitFor(() =>
-      expect(screen.getByText('troll@evil.example')).toBeInTheDocument()
+      expect(screen.getByText('@troll@evil.example')).toBeInTheDocument()
     )
 
     const select = screen.getByRole('combobox', { name: 'Category' })
     expect(select.tagName).toBe('SELECT')
-    expect(screen.getAllByRole('option')).toHaveLength(4)
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent)
+    ).toEqual(['Spam', 'Legal', 'Rule violation', 'Other'])
     expect(select).toHaveValue('legal')
   })
 
@@ -169,15 +171,23 @@ describe('AdminReportDetail', () => {
         .map((term) => term.textContent)
     ).toEqual([
       'Reporter',
-      'Target',
+      'Reported profile',
       'Category',
       'Status',
       'Assigned to',
       'Comment'
     ])
-    expect(within(details).getByText('reporter')).toBeInTheDocument()
+    expect(
+      within(details).getByRole('link', { name: '@reporter' })
+    ).toHaveAttribute('href', '/@reporter')
+    expect(
+      within(details).getByRole('link', { name: '@troll@evil.example' })
+    ).toHaveAttribute('href', '/@troll@evil.example')
+    expect(within(details).getByText('Spam')).toBeInTheDocument()
     expect(within(details).getByText('Open')).toBeInTheDocument()
-    expect(within(details).getByText('mod')).toBeInTheDocument()
+    expect(
+      within(details).getByRole('link', { name: '@mod' })
+    ).toBeInTheDocument()
     expect(within(details).getByText('unsolicited ads')).toBeInTheDocument()
   })
 
@@ -186,8 +196,16 @@ describe('AdminReportDetail', () => {
       report({
         rules: [{ id: 'r1', text: 'No spam' }] as AdminReport['rules'],
         statuses: [
-          { id: 's1', url: 'https://llun.test/@troll/1' }
-        ] as AdminReport['statuses']
+          {
+            id: 's1',
+            url: 'https://llun.test/@troll/1',
+            uri: 'https://llun.test/users/troll/statuses/1',
+            content: '<p>Buy <b>now</b></p>',
+            spoiler_text: '',
+            media_attachments: [{}, {}],
+            created_at: '2026-10-01T08:30:00.000Z'
+          }
+        ] as unknown as AdminReport['statuses']
       })
     )
 
@@ -196,9 +214,41 @@ describe('AdminReportDetail', () => {
     const rules = await screen.findByRole('list', { name: 'Broken rules' })
     expect(within(rules).getByText('No spam')).toBeInTheDocument()
     const statuses = screen.getByRole('list', { name: 'Reported posts' })
+    // A preview of the post, not its address.
+    expect(within(statuses).getByText('Buy now')).toBeInTheDocument()
+    expect(within(statuses).getByText('2 attachments')).toBeInTheDocument()
     expect(
-      within(statuses).getByRole('link', { name: 'https://llun.test/@troll/1' })
+      within(statuses).getByRole('link', {
+        name: 'Open post (opens in a new tab)'
+      })
     ).toHaveAttribute('href', 'https://llun.test/@troll/1')
+    expect(
+      within(statuses).queryByText('https://llun.test/@troll/1')
+    ).not.toBeInTheDocument()
+  })
+
+  it('opens the account page of a local reported profile', async () => {
+    mockGetAdminReport.mockResolvedValue(report({}))
+
+    render(
+      <AdminReportDetail
+        reportId="report-1"
+        targetAccountHref="/admin/accounts/acct-1"
+      />
+    )
+
+    expect(
+      await screen.findByRole('link', { name: 'Open account' })
+    ).toHaveAttribute('href', '/admin/accounts/acct-1')
+  })
+
+  it('has no Open account for a remote reported profile', async () => {
+    mockGetAdminReport.mockResolvedValue(report({}))
+
+    render(<AdminReportDetail reportId="report-1" />)
+    await screen.findByRole('heading', { level: 2, name: 'Moderation' })
+
+    expect(screen.queryByRole('link', { name: 'Open account' })).toBeNull()
   })
 
   it('leaves out the rules and statuses sections when there are none', async () => {
@@ -220,7 +270,7 @@ describe('AdminReportDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading report')
     expect(container.textContent).toBe('Loading report')
     pending.resolve(report({}))
-    expect(await screen.findByText('troll@evil.example')).toBeInTheDocument()
+    expect(await screen.findByText('@troll@evil.example')).toBeInTheDocument()
   })
 
   it('shows a load failure as an alert whose Retry loads the report again', async () => {
@@ -235,7 +285,7 @@ describe('AdminReportDetail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByText('troll@evil.example')).toBeInTheDocument()
+    expect(await screen.findByText('@troll@evil.example')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(mockGetAdminReport).toHaveBeenCalledTimes(2)
   })
@@ -276,7 +326,7 @@ describe('AdminReportDetail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not resolve'
     )
-    expect(screen.getByText('troll@evil.example')).toBeInTheDocument()
+    expect(screen.getByText('@troll@evil.example')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Resolve' })).toBeEnabled()
   })
 
@@ -287,7 +337,7 @@ describe('AdminReportDetail', () => {
 
     render(<AdminReportDetail reportId="report-1" />)
     await waitFor(() =>
-      expect(screen.getByText('troll@evil.example')).toBeInTheDocument()
+      expect(screen.getByText('@troll@evil.example')).toBeInTheDocument()
     )
     expect(screen.getByRole('combobox')).toBeEnabled()
 

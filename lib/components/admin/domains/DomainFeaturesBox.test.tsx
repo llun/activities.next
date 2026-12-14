@@ -66,7 +66,7 @@ describe('DomainFeaturesBox', () => {
         'A domain can turn off what the server has on, never the reverse.'
       )
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save features' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('saves the whole list of turned-off features', async () => {
@@ -82,7 +82,7 @@ describe('DomainFeaturesBox', () => {
     )
     fireEvent.click(screen.getByRole('switch', { name: /Fitness/ }))
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Save features' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
         disabledFeatures: ['fitness']
@@ -102,7 +102,7 @@ describe('DomainFeaturesBox', () => {
       />
     )
     fireEvent.click(screen.getByRole('switch', { name: /Explore/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save features' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
         disabledFeatures: ['messages']
@@ -141,7 +141,7 @@ describe('DomainFeaturesBox', () => {
       />
     )
     fireEvent.click(screen.getByRole('switch', { name: /Fitness/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save features' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith('run.example', {
         disabledFeatures: ['fitness']
@@ -159,7 +159,7 @@ describe('DomainFeaturesBox', () => {
       />
     )
     fireEvent.click(screen.getByRole('switch', { name: /Explore/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save features' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('The server said no.')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /Explore/ })).not.toBeChecked()
   })
@@ -180,7 +180,7 @@ describe('DomainFeaturesBox', () => {
         />
       )
       expect(screen.queryByRole('switch')).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Save features' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
       expect(screen.getAllByText('On')).toHaveLength(2)
       expect(screen.getAllByText('Off')).toHaveLength(1)
       expect(

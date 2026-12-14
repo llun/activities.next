@@ -19,19 +19,11 @@ const Page = async () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 max-md:flex-col max-md:gap-1">
-        <BackLink
-          href="/admin/domains"
-          accessibleName="Back to served domains"
-          iconOnlyFrom="md"
-          className="md:rounded-lg md:p-2 md:hover:bg-muted"
-        />
-        <PageHeader
-          className="min-w-0 flex-1"
-          title="Add domain"
-          description="Serve profiles on another domain. Set up DNS, TLS and your proxy for it first."
-        />
-      </div>
+      <BackLink href="/admin/domains" accessibleName="Back to served domains" />
+      <PageHeader
+        title="Add domain"
+        description="Serve profiles on another domain. Set up DNS, TLS and your proxy for it first."
+      />
       <AddDomainForm />
     </div>
   )

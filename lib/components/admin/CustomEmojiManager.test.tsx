@@ -93,6 +93,37 @@ describe('CustomEmojiManager', () => {
     expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument()
   })
 
+  it('chooses the image with an outline button and previews it beside', async () => {
+    // jsdom decodes no images and has no 2D canvas: stand them in for this
+    // test only.
+    const bitmap = { width: 128, height: 64, close: vi.fn() }
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => bitmap)
+    )
+    const context = { clearRect: vi.fn(), drawImage: vi.fn() }
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    const { container } = render(<CustomEmojiManager initialEmojis={[]} />)
+
+    const button = screen.getByRole('button', { name: 'Choose image' })
+    expect(button).toHaveAccessibleDescription('PNG, JPEG, WebP, GIF or AVIF')
+    expect(screen.queryByRole('img', { name: 'Chosen image' })).toBeNull()
+
+    chooseFile(container)
+
+    expect(
+      await screen.findByRole('img', { name: 'Chosen image' })
+    ).toBeInTheDocument()
+    // Contained: a 2:1 image fills the width and is centred in the height.
+    expect(context.drawImage).toHaveBeenCalledWith(bitmap, 0, 16, 64, 32)
+    expect(bitmap.close).toHaveBeenCalled()
+    expect(screen.getByText('cheer.png')).toBeInTheDocument()
+    getContext.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
   it('asks for an image before uploading', () => {
     render(<CustomEmojiManager initialEmojis={[]} />)
 

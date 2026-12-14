@@ -165,10 +165,10 @@ export const ActorModerationPanel = ({
       run: () => performAdminAccountAction({ id: actorId, type: 'silence' })
     },
     sensitive: {
-      title: `Mark ${handle} as sensitive?`,
+      title: `Mark media from ${handle} as sensitive?`,
       description:
-        'Their media is hidden behind a content warning. You can undo this later.',
-      confirmLabel: 'Mark sensitive',
+        'Their media is hidden behind a content warning. You can stop this later.',
+      confirmLabel: 'Mark media as sensitive',
       destructive: false,
       run: () => performAdminAccountAction({ id: actorId, type: 'sensitive' })
     },
@@ -316,7 +316,7 @@ export const ActorModerationPanel = ({
               <Badge tone="destructive">Silenced</Badge>
             ) : null}
             {account.sensitized ? (
-              <Badge tone="destructive">Sensitized</Badge>
+              <Badge tone="destructive">Media marked sensitive</Badge>
             ) : null}
             {account.disabled ? (
               <Badge tone="destructive">Disabled</Badge>
@@ -358,13 +358,13 @@ export const ActorModerationPanel = ({
 
             {account.sensitized ? (
               <ActionButton
-                label="Unsensitive"
+                label="Stop marking media as sensitive"
                 disabled={busy}
                 onClick={() => run(() => adminUnsensitiveAccount(actorId))}
               />
             ) : restrictable ? (
               <ActionButton
-                label="Mark sensitive"
+                label="Mark media as sensitive"
                 disabled={busy}
                 onClick={() => ask('sensitive')}
               />

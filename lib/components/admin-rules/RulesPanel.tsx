@@ -1,6 +1,6 @@
 'use client'
 
-import { GripVertical, Pencil, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, Pencil, Trash2 } from 'lucide-react'
 import { FC, FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 
 import {
@@ -276,7 +276,7 @@ export const RulesPanel: FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Server rules"
-        description="Displayed on the about page and served from the Mastodon rules API. Keep them short and specific — details go in the hint. Drag to reorder; the order is the rule number everywhere else."
+        description="Displayed on the about page and served from the Mastodon rules API. Keep them short and specific — details go in the hint. Drag a rule or use its arrows to reorder; the order is the rule number everywhere else."
       />
 
       {listError && (
@@ -423,6 +423,43 @@ export const RulesPanel: FC = () => {
                 )}
                 {!isEditing && (
                   <div className="flex shrink-0 gap-1">
+                    {/* Up and down work by touch, where dragging a row does
+                        not. While a move saves, or at the end of the list,
+                        they are aria-disabled rather than disabled, so the
+                        pressed button keeps keyboard focus; the ghost variant
+                        dims only :disabled, so they dim themselves. */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move rule ${index + 1} up`}
+                      aria-disabled={busy || index === 0 || undefined}
+                      disabled={editing}
+                      onClick={() => {
+                        if (index > 0) moveRule(index, index - 1)
+                      }}
+                      className="text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+                    >
+                      <ArrowUp />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move rule ${index + 1} down`}
+                      aria-disabled={
+                        busy || index === rules.length - 1 || undefined
+                      }
+                      disabled={editing}
+                      onClick={() => {
+                        if (index < rules.length - 1) {
+                          moveRule(index, index + 1)
+                        }
+                      }}
+                      className="text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+                    >
+                      <ArrowDown />
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"

@@ -38,8 +38,9 @@ const hashtag = (name: string, postCount: number, latestPostAt?: number) => ({
   latestPostAt: latestPostAt ?? null
 })
 
-const renderPage = async (searchParams: Record<string, string> = {}) =>
-  render(await Page({ searchParams: Promise.resolve(searchParams) }))
+const renderPage = async (
+  searchParams: Record<string, string | string[]> = {}
+) => render(await Page({ searchParams: Promise.resolve(searchParams) }))
 
 describe('/admin/tags', () => {
   beforeEach(() => {
@@ -112,6 +113,66 @@ describe('/admin/tags', () => {
 
     expect(screen.getByText('No hashtags found')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('offers the first page on a page past the end, and reads the first of a repeated parameter', async () => {
+    getAllHashtags.mockResolvedValue({ hashtags: [], total: 30 })
+
+    await renderPage({ q: ['run', 'ride'], sort: 'count', page: '5' })
+
+    expect(getAllHashtags).toHaveBeenCalledWith({
+      limit: 20,
+      offset: 80,
+      sort: 'count',
+      query: 'run'
+    })
+    expect(screen.getByText('This page is past the end')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Go to the first page' })
+    ).toHaveAttribute('href', '/admin/tags?q=run&sort=count&page=1')
+  })
+
+  it('searches on the server and keeps the search in the sort and page links', async () => {
+    getAllHashtags.mockResolvedValue({
+      hashtags: [hashtag('#rust', 3)],
+      total: 45
+    })
+
+    await renderPage({ q: ' rust ', sort: 'count', page: '2' })
+
+    expect(getAllHashtags).toHaveBeenCalledWith({
+      limit: 20,
+      offset: 20,
+      sort: 'count',
+      query: 'rust'
+    })
+    const search = screen.getByRole('search', { name: 'Hashtags' })
+    expect(
+      within(search).getByRole('searchbox', { name: 'Search hashtags' })
+    ).toHaveValue('rust')
+    expect(screen.getByText('45 hashtags found.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Alphabetical' })).toHaveAttribute(
+      'href',
+      '/admin/tags?q=rust&sort=alphabetical&page=1'
+    )
+    expect(screen.getByRole('link', { name: /Next/ })).toHaveAttribute(
+      'href',
+      '/admin/tags?q=rust&sort=count&page=3'
+    )
+  })
+
+  it('says when no hashtag matches the search, with no pagination', async () => {
+    getAllHashtags.mockResolvedValue({ hashtags: [], total: 0 })
+
+    await renderPage({ q: 'zzz' })
+
+    expect(screen.getByText('No hashtags match “zzz”')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Show all hashtags' })
+    ).toHaveAttribute('href', '/admin/tags?sort=alphabetical')
+    expect(
+      screen.queryByRole('navigation', { name: 'Pagination' })
+    ).not.toBeInTheDocument()
   })
 
   it('keeps the offset of a huge page number in the safe-integer range', async () => {

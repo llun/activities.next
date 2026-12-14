@@ -104,6 +104,10 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
   const [newPublished, setNewPublished] = useState(false)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  // Unsaved text edits by announcement id. A row's text is saved with its own
+  // Save button, never on blur, so leaving the field for Publish or Unpublish
+  // does not start a save that swallows that click.
+  const [textDrafts, setTextDrafts] = useState<Record<string, string>>({})
 
   const loadAnnouncements = useCallback(() => {
     let active = true
@@ -207,8 +211,8 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
     announcement: ServerAnnouncement,
     input: Partial<ServerAnnouncementInput>,
     failureMessage: string
-  ) => {
-    if (saving || busyId !== null) return
+  ): Promise<boolean> => {
+    if (saving || busyId !== null) return false
     setListError(null)
     setBusyId(announcement.id)
     try {
@@ -221,8 +225,10 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
           current.map((item) => (item.id === updated.id ? updated : item))
         )
       )
+      return true
     } catch {
       setListError(failureMessage)
+      return false
     } finally {
       setBusyId(null)
     }
@@ -235,14 +241,25 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
       'Failed to update announcement. Please try again.'
     )
 
-  const handleEditText = (announcement: ServerAnnouncement, text: string) => {
-    const next = text.trim()
-    if (next === '' || next === announcement.text) return
-    applyUpdate(
+  // The text a row would save, or null when there is nothing to save.
+  const textToSave = (announcement: ServerAnnouncement) => {
+    const draft = textDrafts[announcement.id]
+    if (draft === undefined) return null
+    const next = draft.trim()
+    return next === '' || next === announcement.text ? null : next
+  }
+
+  const handleSaveText = async (announcement: ServerAnnouncement) => {
+    const next = textToSave(announcement)
+    if (next === null) return
+    const saved = await applyUpdate(
       announcement,
       { text: next },
       'Failed to update announcement. Please try again.'
     )
+    if (saved) {
+      setTextDrafts(({ [announcement.id]: _saved, ...rest }) => rest)
+    }
   }
 
   const handleDelete = async (announcement: ServerAnnouncement) => {
@@ -499,24 +516,42 @@ export const AnnouncementsPanel: FC<AnnouncementsPanelProps> = ({
                     </Label>
                     <Textarea
                       id={`announcement-text-${announcement.id}`}
-                      defaultValue={announcement.text}
+                      value={textDrafts[announcement.id] ?? announcement.text}
                       maxLength={5000}
                       rows={2}
                       disabled={busyId !== null || saving}
-                      onBlur={(event) => {
-                        // The textarea is uncontrolled (defaultValue), so an
-                        // ignored empty edit would otherwise leave the field
-                        // showing the empty value even though the stored text
-                        // is unchanged. Reset it back to the persisted text so
-                        // the display stays in sync without a reload.
-                        if (event.target.value.trim() === '') {
-                          event.target.value = announcement.text
-                        }
-                        handleEditText(announcement, event.target.value)
+                      onChange={(event) => {
+                        const value = event.target.value
+                        setTextDrafts((current) => ({
+                          ...current,
+                          [announcement.id]: value
+                        }))
                       }}
                     />
                   </div>
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {/* Spaces around the text are not a change: it saves
+                        trimmed. */}
+                    {textDrafts[announcement.id] !== undefined &&
+                    textDrafts[announcement.id].trim() !== announcement.text ? (
+                      <span className="text-muted-foreground mr-auto text-xs">
+                        {textDrafts[announcement.id].trim() === ''
+                          ? 'Enter the announcement’s text to save it.'
+                          : 'Unsaved changes'}
+                      </span>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleSaveText(announcement)}
+                      disabled={
+                        busyId !== null ||
+                        saving ||
+                        textToSave(announcement) === null
+                      }
+                    >
+                      Save
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"

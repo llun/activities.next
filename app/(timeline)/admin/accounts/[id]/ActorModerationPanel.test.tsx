@@ -14,6 +14,7 @@ import {
   adminApproveAccount,
   adminDeleteAccount,
   adminRejectAccount,
+  adminUnsensitiveAccount,
   adminUnsuspendAccount,
   getAdminAccount,
   performAdminAccountAction
@@ -102,6 +103,23 @@ describe('ActorModerationPanel', () => {
     await waitFor(() => expect(mockUnsuspend).toHaveBeenCalledWith('acct-1'))
   })
 
+  it('stops marking media as sensitive without asking', async () => {
+    mockGetAdminAccount.mockResolvedValue(account({ sensitized: true }))
+    const mockUnsensitive = adminUnsensitiveAccount as unknown as ReturnType<
+      typeof vi.fn
+    >
+    mockUnsensitive.mockResolvedValue(account({}))
+
+    render(<ActorModerationPanel actorId="acct-1" username="target" />)
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Stop marking media as sensitive'
+      })
+    )
+    await waitFor(() => expect(mockUnsensitive).toHaveBeenCalledWith('acct-1'))
+  })
+
   it('names every state the account is in', async () => {
     mockGetAdminAccount.mockResolvedValue(
       account({
@@ -121,7 +139,7 @@ describe('ActorModerationPanel', () => {
     for (const label of [
       'Suspended',
       'Silenced',
-      'Sensitized',
+      'Media marked sensitive',
       'Disabled',
       'Pending'
     ]) {
@@ -341,7 +359,7 @@ describe('ActorModerationPanel', () => {
   it.each([
     { label: 'Suspend', type: 'suspend' },
     { label: 'Silence', type: 'silence' },
-    { label: 'Mark sensitive', type: 'sensitive' },
+    { label: 'Mark media as sensitive', type: 'sensitive' },
     { label: 'Disable login', type: 'disable' }
   ])(
     'asks, then routes $label through performAdminAccountAction',
@@ -410,7 +428,7 @@ describe('ActorModerationPanel', () => {
     ).toBeInTheDocument()
     for (const name of [
       'Silence',
-      'Mark sensitive',
+      'Mark media as sensitive',
       'Disable login',
       'Reject',
       'Delete permanently'

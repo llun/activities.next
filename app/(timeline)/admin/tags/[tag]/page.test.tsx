@@ -128,7 +128,7 @@ describe('/admin/tags/[tag]', () => {
     expect(screen.queryByText('Latest post')).not.toBeInTheDocument()
   })
 
-  it('puts a "Back" to the hashtags list beside the tag heading', async () => {
+  it('puts a "Back" to the hashtags list above the #tag heading', async () => {
     render(
       await Page({
         params: Promise.resolve({ tag: 'fediverse' }),
@@ -140,7 +140,7 @@ describe('/admin/tags/[tag]', () => {
     expect(back).toHaveAttribute('href', '/admin/tags')
     expect(within(back).getByText('Back')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: 'fediverse' })
+      screen.getByRole('heading', { level: 1, name: '#fediverse' })
     ).not.toContainElement(back)
   })
 })

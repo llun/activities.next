@@ -146,7 +146,6 @@ export const DomainFeaturesBox: FC<Props> = ({
       form
       footer={
         <SaveBar
-          actionLabel="Save features"
           idleNote={
             <>
               Changes apply to <span className="wrap-anywhere">{name}</span>{' '}

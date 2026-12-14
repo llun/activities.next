@@ -784,6 +784,161 @@ describe('AdminDatabase queries over seeded rows', () => {
       // Columns the listing does not select stay out of the result.
       expect(accounts[0].passwordHash).toBeUndefined()
     })
+
+    it('names each account by its oldest local profile and marks a suspended one', async () => {
+      await insertAccount('acct-two', { createdAt: at(2) })
+      await insertActor('second', 'acct-two', at(20))
+      await insertActor('first', 'acct-two', at(10), { name: 'First One' })
+      // A remote row carrying the account id is not a profile of it.
+      await insertActor('remote', 'acct-two', at(1), {
+        privateKey: null,
+        suspendedAt: at(1)
+      })
+      await insertAccount('acct-none', { createdAt: at(1) })
+      await insertAccount('acct-held', { createdAt: at(0) })
+      await insertActor('held', 'acct-held', at(5), { suspendedAt: at(6) })
+
+      const { accounts } = await testDb.database.getAllAccounts({
+        limit: 10,
+        offset: 0
+      })
+
+      expect(
+        accounts.map(({ id, firstProfile, suspended }) => ({
+          id,
+          firstProfile,
+          suspended
+        }))
+      ).toEqual([
+        {
+          id: 'acct-two',
+          firstProfile: {
+            username: 'first',
+            domain: TEST_DOMAIN,
+            name: 'First One'
+          },
+          suspended: false
+        },
+        { id: 'acct-none', firstProfile: null, suspended: false },
+        {
+          id: 'acct-held',
+          firstProfile: { username: 'held', domain: TEST_DOMAIN, name: null },
+          suspended: true
+        }
+      ])
+    })
+
+    describe('filters', () => {
+      // active: approved, enabled, no suspended profile.
+      const seedStates = async () => {
+        await insertAccount('acct-active', {
+          email: 'alice@mail.test',
+          name: 'Alice Active',
+          approvedAt: at(1),
+          createdAt: at(4)
+        })
+        await insertActor('alice', 'acct-active', at(4), { name: 'Wonder' })
+        await insertAccount('acct-pending', {
+          email: 'pat@mail.test',
+          approvedAt: null,
+          createdAt: at(3)
+        })
+        await insertAccount('acct-disabled', {
+          email: 'dis@mail.test',
+          name: 'Émile',
+          approvedAt: at(1),
+          disabledAt: at(2),
+          createdAt: at(2)
+        })
+        await insertAccount('acct-suspended', {
+          email: 'sus@mail.test',
+          approvedAt: at(1),
+          createdAt: at(1)
+        })
+        await insertActor('bob_100%', 'acct-suspended', at(1), {
+          suspendedAt: at(2)
+        })
+      }
+
+      const ids = async (
+        params: Partial<Parameters<Database['getAllAccounts']>[0]>
+      ) => {
+        const { accounts, total } = await testDb.database.getAllAccounts({
+          limit: 10,
+          offset: 0,
+          ...params
+        })
+        expect(total).toBe(accounts.length)
+        return accounts.map((account) => account.id)
+      }
+
+      it.each([
+        { status: 'active', expected: ['acct-active'] },
+        { status: 'pending', expected: ['acct-pending'] },
+        { status: 'disabled', expected: ['acct-disabled'] },
+        { status: 'suspended', expected: ['acct-suspended'] }
+      ] as const)('lists $status accounts', async ({ status, expected }) => {
+        await seedStates()
+        expect(await ids({ status })).toEqual(expected)
+      })
+
+      it.each([
+        // Email, account name, username and profile name, any case.
+        { query: 'ALICE@', expected: ['acct-active'] },
+        { query: 'alice act', expected: ['acct-active'] },
+        { query: 'wonder', expected: ['acct-active'] },
+        { query: 'BOB', expected: ['acct-suspended'] },
+        {
+          query: '@mail.test',
+          expected: [
+            'acct-active',
+            'acct-pending',
+            'acct-disabled',
+            'acct-suspended'
+          ]
+        },
+        // A handle as the rows show it, with or without its leading @.
+        { query: '@alice', expected: ['acct-active'] },
+        {
+          query: `@alice@${TEST_DOMAIN.toUpperCase()}`,
+          expected: ['acct-active']
+        },
+        { query: `bob_100%@${TEST_DOMAIN}`, expected: ['acct-suspended'] },
+        // Typed as stored, a non-ASCII name matches on every backend.
+        { query: 'Émile', expected: ['acct-disabled'] },
+        // LIKE wildcards are matched literally.
+        { query: '100%', expected: ['acct-suspended'] },
+        { query: '_', expected: ['acct-suspended'] },
+        { query: 'nobody', expected: [] },
+        {
+          query: '   ',
+          expected: [
+            'acct-active',
+            'acct-pending',
+            'acct-disabled',
+            'acct-suspended'
+          ]
+        }
+      ])('searches for "$query"', async ({ query, expected }) => {
+        await seedStates()
+        expect(await ids({ query })).toEqual(expected)
+      })
+
+      it('combines the search with the status and counts every page', async () => {
+        await seedStates()
+        expect(await ids({ query: 'mail.test', status: 'suspended' })).toEqual([
+          'acct-suspended'
+        ])
+
+        const { accounts, total } = await testDb.database.getAllAccounts({
+          limit: 1,
+          offset: 1,
+          query: 'mail.test'
+        })
+        expect(accounts.map((account) => account.id)).toEqual(['acct-pending'])
+        expect(total).toBe(4)
+      })
+    })
   })
 
   describe('getAccountWithActors', () => {
@@ -1188,6 +1343,29 @@ describe('AdminDatabase queries over seeded rows', () => {
         expect(await names(3, 4)).toEqual(all.slice(4))
         expect(await names(10, 5)).toEqual(all.slice(5))
         expect(await names(10, 6)).toEqual([])
+      }
+    )
+
+    it.each([
+      { query: 'an', expected: ['#banana'] },
+      { query: '#CHER', expected: ['#cherry'] },
+      { query: 'a', expected: ['#apple', '#banana', '#date', '#jam'] },
+      { query: '%', expected: [] },
+      { query: '', expected: expected.alphabetical }
+    ])(
+      'finds hashtags matching "$query"',
+      async ({ query, expected: names }) => {
+        await seedHashtags()
+
+        const { hashtags, total } = await testDb.database.getAllHashtags({
+          limit: 10,
+          offset: 0,
+          sort: 'alphabetical',
+          query
+        })
+
+        expect(hashtags.map((hashtag) => hashtag.name)).toEqual(names)
+        expect(total).toBe(names.length)
       }
     )
 

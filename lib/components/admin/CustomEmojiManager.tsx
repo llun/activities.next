@@ -1,7 +1,7 @@
 'use client'
 
 import { Ban, Check, EyeOff, Trash2, Upload } from 'lucide-react'
-import { ChangeEvent, FC, FormEvent, useRef, useState } from 'react'
+import { ChangeEvent, FC, FormEvent, useEffect, useRef, useState } from 'react'
 
 import {
   adminCreateCustomEmoji,
@@ -43,6 +43,47 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // A 32px look at the chosen image beside the button, drawn on a canvas from
+  // the decoded file, so no URL made from the user's file reaches the page.
+  const previewRef = useRef<HTMLCanvasElement>(null)
+  const [previewShown, setPreviewShown] = useState(false)
+  useEffect(() => {
+    setPreviewShown(false)
+    if (!file || typeof createImageBitmap !== 'function') return
+    let cancelled = false
+    createImageBitmap(file).then(
+      (bitmap) => {
+        const canvas = previewRef.current
+        const context = canvas?.getContext('2d')
+        if (cancelled || !canvas || !context) {
+          bitmap.close()
+          return
+        }
+        // Contained and centred, as object-contain would.
+        const scale = Math.min(
+          canvas.width / bitmap.width,
+          canvas.height / bitmap.height
+        )
+        const width = bitmap.width * scale
+        const height = bitmap.height * scale
+        context.clearRect(0, 0, canvas.width, canvas.height)
+        context.drawImage(
+          bitmap,
+          (canvas.width - width) / 2,
+          (canvas.height - height) / 2,
+          width,
+          height
+        )
+        bitmap.close()
+        setPreviewShown(true)
+      },
+      // A file the browser cannot decode simply gets no preview.
+      () => undefined
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [file])
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     setFile(event.target.files?.[0] ?? null)
@@ -159,26 +200,40 @@ export const CustomEmojiManager: FC<Props> = ({ initialEmojis }) => {
           >
             <FormRow
               label="Image"
-              htmlFor="emoji-image"
               hint={file ? file.name : 'PNG, JPEG, WebP, GIF or AVIF'}
-              inline
             >
-              <button
-                id="emoji-image"
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Choose emoji image"
-                className="border-input text-muted-foreground hover:border-primary hover:text-primary focus-visible:ring-ring flex size-16 items-center justify-center overflow-hidden rounded-lg border-2 border-dashed transition-colors focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <Upload className="size-5" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPTED_IMAGE_TYPES.join(',')}
-                className="hidden"
-                onChange={onFileChange}
-              />
+              {({ describedBy }) => (
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-describedby={describedBy}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload aria-hidden="true" />
+                    Choose image
+                  </Button>
+                  {file ? (
+                    // Drawn at twice its size for sharp screens.
+                    <canvas
+                      ref={previewRef}
+                      width={64}
+                      height={64}
+                      role="img"
+                      aria-label="Chosen image"
+                      hidden={!previewShown}
+                      className="size-8 shrink-0 rounded-md"
+                    />
+                  ) : null}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={ACCEPTED_IMAGE_TYPES.join(',')}
+                    className="hidden"
+                    onChange={onFileChange}
+                  />
+                </div>
+              )}
             </FormRow>
             <FormRow
               label="Shortcode"

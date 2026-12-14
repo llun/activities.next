@@ -338,6 +338,69 @@ describe('AnnouncementsPanel', () => {
     expect(screen.getByRole('button', { name: 'Publish' })).toBeInTheDocument()
   })
 
+  it('saves edited text only with the row Save, so leaving the field never swallows Unpublish', async () => {
+    mockGetServerAnnouncements.mockResolvedValue([buildServerAnnouncement()])
+    mockUpdateServerAnnouncement.mockImplementation(async (_id, input) =>
+      buildServerAnnouncement({ ...input })
+    )
+
+    await act(async () => {
+      renderPanel()
+    })
+    const row = (await screen.findAllByRole('listitem'))[0]
+    const save = within(row).getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+
+    const text = within(row).getByRole('textbox')
+    fireEvent.change(text, { target: { value: 'Edited text' } })
+    fireEvent.blur(text)
+    expect(mockUpdateServerAnnouncement).not.toHaveBeenCalled()
+    expect(within(row).getByText('Unsaved changes')).toBeInTheDocument()
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Unpublish' }))
+    await waitFor(() =>
+      expect(mockUpdateServerAnnouncement).toHaveBeenCalledWith(
+        'announcement-1',
+        { published: false }
+      )
+    )
+    // The edit is still there, and Save sends it.
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(text).toHaveValue('Edited text')
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(mockUpdateServerAnnouncement).toHaveBeenLastCalledWith(
+        'announcement-1',
+        { text: 'Edited text' }
+      )
+    )
+    await waitFor(() =>
+      expect(within(row).queryByText('Unsaved changes')).toBeNull()
+    )
+  })
+
+  it('treats spaces around the text as no change, and asks for text only when it is empty', async () => {
+    const announcement = buildServerAnnouncement()
+    mockGetServerAnnouncements.mockResolvedValue([announcement])
+
+    await act(async () => {
+      renderPanel()
+    })
+    const row = (await screen.findAllByRole('listitem'))[0]
+    const text = within(row).getByRole('textbox')
+
+    fireEvent.change(text, { target: { value: `${announcement.text} ` } })
+    expect(
+      within(row).queryByText('Enter the announcement’s text to save it.')
+    ).toBeNull()
+    expect(within(row).queryByText('Unsaved changes')).toBeNull()
+
+    fireEvent.change(text, { target: { value: '   ' } })
+    expect(
+      within(row).getByText('Enter the announcement’s text to save it.')
+    ).toBeInTheDocument()
+  })
+
   it('puts the announcement back and says so when deleting fails', async () => {
     mockGetServerAnnouncements.mockResolvedValue([buildServerAnnouncement()])
     mockDeleteServerAnnouncement.mockResolvedValue(false)

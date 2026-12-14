@@ -58,7 +58,7 @@ const baseSettings: ResolvedServerSettings = {
 const renderForm = (locks: ServerSettingLocks = {}) =>
   render(<NetworkSettingsForm settings={baseSettings} locks={locks} />)
 
-// Each section saves independently, so every one has its own Save button.
+// The lookups and the request tuning each have their own Save button.
 const saveButtonFor = (sectionTitle: string) => {
   const heading = screen.getByRole('heading', { name: sectionTitle })
   const section = heading.closest('section') ?? heading.parentElement
@@ -93,35 +93,25 @@ describe('NetworkSettingsForm', () => {
     )
   })
 
-  it('saves the link preview switch on its own, without the request tuning', async () => {
+  it('saves the three lookup switches together with one Save, without the request tuning', async () => {
     renderForm()
+    expect(
+      within(
+        screen.getByRole('heading', { name: 'Lookups' }).closest('section')!
+      ).getAllByRole('button', { name: 'Save' })
+    ).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(2)
+
     fireEvent.click(screen.getByLabelText('Fetch link previews'))
-    fireEvent.click(saveButtonFor('Link previews'))
-
-    await waitFor(() =>
-      expect(mockUpdate).toHaveBeenCalledWith({ 'network.linkPreviews': false })
-    )
-  })
-
-  it('saves the species lookup switch on its own', async () => {
-    renderForm()
-    fireEvent.click(screen.getByLabelText('Look up species'))
-    fireEvent.click(saveButtonFor('Species lookups'))
+    fireEvent.click(screen.getByLabelText('Look up place names'))
+    fireEvent.click(saveButtonFor('Lookups'))
 
     await waitFor(() =>
       expect(mockUpdate).toHaveBeenCalledWith({
-        'network.speciesLookups': false
+        'network.linkPreviews': false,
+        'network.speciesLookups': true,
+        'network.placeLookups': false
       })
-    )
-  })
-
-  it('saves the place lookup switch on its own', async () => {
-    renderForm()
-    fireEvent.click(screen.getByLabelText('Look up place names'))
-    fireEvent.click(saveButtonFor('Place names'))
-
-    await waitFor(() =>
-      expect(mockUpdate).toHaveBeenCalledWith({ 'network.placeLookups': false })
     )
   })
 

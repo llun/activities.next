@@ -2,7 +2,12 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+
+import {
+  coveringWildcard,
+  describeRuleDelete
+} from '@/app/(timeline)/admin/federation/DeleteRuleForm'
 
 import Page from './page'
 
@@ -63,10 +68,16 @@ vi.mock('@/app/(timeline)/admin/federation/actions', () => ({
   importKnownDomainBlocklistAction: vi.fn()
 }))
 
-const block = (id: string, domain: string, severity = 'suspend') => ({
+const block = (
+  id: string,
+  domain: string,
+  severity = 'suspend',
+  rejectReports = false
+) => ({
   id,
   domain,
   severity,
+  rejectReports,
   publicComment: null
 })
 
@@ -173,12 +184,135 @@ describe('/admin/federation', () => {
 
     const list = screen.getByRole('list', { name: 'Domain blocks' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-    expect(within(list).getByText('silence - noisy')).toBeInTheDocument()
-    expect(
+    expect(within(list).getByText('Silence · noisy')).toBeInTheDocument()
+    expect(within(list).getByText('Suspend')).toBeInTheDocument()
+
+    // Delete asks first.
+    fireEvent.click(
       within(list).getByRole('button', {
         name: 'Delete block for spam.example'
       })
-    ).toHaveAttribute('type', 'submit')
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Delete the block for spam.example?' })
+    ).toHaveTextContent(
+      'This server federates with it again. If a block for *.example or a wider wildcard covers it, that block applies instead.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // A Silence block never stopped federation: deleting it puts the
+    // domain's posts back in search.
+    fireEvent.click(
+      within(list).getByRole('button', { name: 'Delete block for meh.example' })
+    )
+    const dialog = screen.getByRole('dialog', {
+      name: 'Delete the block for meh.example?'
+    })
+    expect(dialog).toHaveTextContent('Its posts show in search again.')
+    expect(dialog).not.toHaveTextContent('federates with it again')
+  })
+
+  it('qualifies resumed federation in limited mode and covering allows', () => {
+    expect(
+      describeRuleDelete({
+        kind: 'block',
+        domain: 'bad.example',
+        severity: 'suspend',
+        federationMode: 'allowlist'
+      })
+    ).toContain('federates with it again only if it is allowed.')
+    expect(
+      describeRuleDelete({ kind: 'allow', domain: 'sub.example.com' })
+    ).toContain(
+      'unless it is among the Allowed servers above or an allow for *.example.com or a wider wildcard covers it.'
+    )
+  })
+
+  it('names wider wildcards for a domain two labels down', () => {
+    // *.example.com covers a.b.example.com as well as *.b.example.com does.
+    expect(
+      describeRuleDelete({
+        kind: 'block',
+        domain: 'a.b.example.com',
+        severity: 'suspend'
+      })
+    ).toContain('a block for *.b.example.com or a wider wildcard covers it')
+    expect(
+      describeRuleDelete({ kind: 'block', domain: 'example', severity: 'noop' })
+    ).toContain('If a block for * covers it')
+    expect(describeRuleDelete({ kind: 'allow', domain: '*' })).toBe(
+      'While the server federates only with allowed domains, it stops federating with this one, unless it is among the Allowed servers above.'
+    )
+  })
+
+  it.each([
+    ['sub.example.com', '*.example.com'],
+    ['*.example.com', '*.com'],
+    ['example.com', '*.com'],
+    ['localhost', '*'],
+    ['*', null]
+  ])('names the wildcard that may cover %s', (domain, wildcard) => {
+    expect(coveringWildcard(domain)).toBe(wildcard)
+  })
+
+  it.each([
+    ['noop', false, 'The block and its note are removed.'],
+    ['noop', true, 'Its reports reach you again.'],
+    [
+      'silence',
+      true,
+      'Its posts show in search again. Its reports reach you again.'
+    ]
+  ])(
+    'describes deleting a %s block (reject reports: %s)',
+    (severity, rejectReports, text) => {
+      const description = describeRuleDelete({
+        kind: 'block',
+        domain: 'meh.example',
+        severity,
+        rejectReports
+      })
+      expect(description).toContain(text)
+      expect(description).toContain(
+        'If a block for *.example or a wider wildcard covers it, that block applies instead.'
+      )
+      expect(description).not.toContain('federates with it again')
+    }
+  )
+
+  it('offers the first page when an offset is past the end of the list', async () => {
+    getDomainFederationRuleStats.mockResolvedValue({
+      blocks: 3,
+      allows: 0,
+      sourceBlocks: 0,
+      sourceCounts: {}
+    })
+    await renderPage({ blockOffset: '100', allowOffset: '50' })
+
+    expect(screen.getByText('This page is past the end')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Go to the first page' })
+    ).toHaveAttribute('href', '/admin/federation?allowOffset=50')
+    expect(screen.queryByText('No domains blocked')).not.toBeInTheDocument()
+  })
+
+  it('shows no pagination for a single page or an empty list', async () => {
+    getDomainBlocks.mockResolvedValue([block('b1', 'spam.example')])
+    getDomainFederationRuleStats.mockResolvedValue({
+      blocks: 1,
+      allows: 0,
+      sourceBlocks: 0,
+      sourceCounts: {}
+    })
+    await renderPage()
+
+    expect(
+      screen.queryByRole('navigation', { name: 'Domain blocks pagination' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Domain allows pagination' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('No domains allowed')).toBeInTheDocument()
   })
 
   it('links to the next page of blocks and keeps the allow offset', async () => {

@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 import type { MockInstance } from 'vitest'
 
 import type {
@@ -150,6 +156,16 @@ const renderPage = (
     />
   )
 
+// Every box's footer button reads "Save": find it in the box's own section.
+const sectionOf = (heading: string) =>
+  screen
+    .getByRole('heading', { level: 3, name: heading })
+    .closest('section') as HTMLElement
+const saveIn = (heading: string) =>
+  within(sectionOf(heading)).getByRole('button', { name: 'Save' })
+const querySaveIn = (heading: string) =>
+  within(sectionOf(heading)).queryByRole('button', { name: 'Save' })
+
 describe('DomainSettings', () => {
   beforeEach(() => {
     mockUpdate.mockReset()
@@ -169,13 +185,26 @@ describe('DomainSettings', () => {
     expect(screen.getByText(/run\.example · 34 profiles/)).toBeInTheDocument()
   })
 
+  it('groups the boxes under three headings, each footer button reading Save', () => {
+    renderPage(RUN)
+    expect(
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent)
+    ).toEqual(['Access', 'What people see', 'Moderation'])
+    expect(saveIn('Bluesky handle')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Save .+/ })
+    ).not.toBeInTheDocument()
+  })
+
   it('saves the Registrations box', async () => {
     mockUpdate.mockImplementation(async (_domain, values) => ({
       ...RUN,
       ...values
     }))
     renderPage(RUN)
-    const save = screen.getByRole('button', { name: 'Save' })
+    const save = saveIn('Registrations')
     expect(save).toBeDisabled()
 
     fireEvent.click(screen.getByRole('switch', { name: 'Sign-ups open' }))
@@ -212,7 +241,7 @@ describe('DomainSettings', () => {
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('switch', { name: 'Sign-ups open' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(saveIn('Registrations'))
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled())
     expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty('allowExistingUsers')
   })
@@ -391,9 +420,7 @@ describe('DomainSettings', () => {
             el.textContent === 'Changes apply to run.example only.'
         )
       ).toHaveLength(5)
-      expect(
-        screen.getByRole('button', { name: 'Save identity' })
-      ).toBeDisabled()
+      expect(saveIn('Identity')).toBeDisabled()
     })
 
     it('keeps the draft text when the switch is toggled', () => {
@@ -416,9 +443,7 @@ describe('DomainSettings', () => {
         screen.getByRole('switch', { name: 'Name: Same as server' })
       )
       expect(screen.getByLabelText('Name')).toHaveValue('')
-      expect(
-        screen.getByRole('button', { name: 'Save identity' })
-      ).toBeDisabled()
+      expect(saveIn('Identity')).toBeDisabled()
       expect(
         screen.getByText(/Enter a value or use Same as server/)
       ).toBeInTheDocument()
@@ -436,7 +461,7 @@ describe('DomainSettings', () => {
       fireEvent.change(screen.getByLabelText('Name'), {
         target: { value: '  Run Club ' }
       })
-      fireEvent.click(screen.getByRole('button', { name: 'Save identity' }))
+      fireEvent.click(saveIn('Identity'))
       await waitFor(() =>
         expect(mockIdentity).toHaveBeenCalledWith('run.example', {
           name: 'Run Club',
@@ -456,7 +481,7 @@ describe('DomainSettings', () => {
       fireEvent.click(
         screen.getByRole('switch', { name: 'Description: Same as server' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Save identity' }))
+      fireEvent.click(saveIn('Identity'))
       await waitFor(() =>
         expect(mockIdentity).toHaveBeenCalledWith('run.example', {
           name: 'Run Club',
@@ -492,9 +517,7 @@ describe('DomainSettings', () => {
       expect(
         screen.getAllByRole('link', { name: 'Edit in Server settings' })
       ).toHaveLength(2)
-      expect(
-        screen.getByRole('button', { name: 'Save policies' })
-      ).toBeDisabled()
+      expect(saveIn('Terms and privacy')).toBeDisabled()
     })
 
     it('keeps the draft text when the switch is toggled', () => {
@@ -515,9 +538,7 @@ describe('DomainSettings', () => {
       fireEvent.click(
         screen.getByRole('switch', { name: 'Privacy policy: Same as server' })
       )
-      expect(
-        screen.getByRole('button', { name: 'Save policies' })
-      ).toBeDisabled()
+      expect(saveIn('Terms and privacy')).toBeDisabled()
       expect(
         screen.getByText(/Enter a value or use Same as server/)
       ).toBeInTheDocument()
@@ -536,7 +557,7 @@ describe('DomainSettings', () => {
       fireEvent.change(screen.getByLabelText('Terms of service'), {
         target: { value: '# Terms' }
       })
-      fireEvent.click(screen.getByRole('button', { name: 'Save policies' }))
+      fireEvent.click(saveIn('Terms and privacy'))
       await waitFor(() =>
         expect(mockPolicies).toHaveBeenCalledWith('run.example', {
           termsOfService: '# Terms',
@@ -581,15 +602,15 @@ describe('DomainSettings', () => {
       expect(
         screen.queryByRole('switch', { name: /Same as server/ })
       ).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Save identity' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Save policies' })).toBeNull()
+      expect(querySaveIn('Identity')).toBeNull()
+      expect(querySaveIn('Terms and privacy')).toBeNull()
     })
   })
 
   describe('step 5 boxes', () => {
     const headings = () =>
       screen
-        .getAllByRole('heading', { level: 2 })
+        .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
 
     it('adds Rules, Announcements, Features and Reports after Terms and privacy, before Turn off domain', () => {
@@ -623,9 +644,7 @@ describe('DomainSettings', () => {
         'Own rule'
       )
       expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
-      expect(
-        screen.getByRole('button', { name: 'Save features' })
-      ).toBeInTheDocument()
+      expect(saveIn('Features')).toBeInTheDocument()
       expect(screen.getByRole('switch', { name: /Fitness/ })).toBeEnabled()
       expect(
         screen.getByText(
@@ -653,8 +672,8 @@ describe('DomainSettings', () => {
           'The primary domain has no rules of its own. These are the server rules.'
         )
       ).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Save features' })).toBeNull()
+      expect(querySaveIn('Rules')).toBeNull()
+      expect(querySaveIn('Features')).toBeNull()
       expect(
         screen.getAllByRole('link', { name: 'Edit in Server settings' }).length
       ).toBeGreaterThan(0)
@@ -673,10 +692,8 @@ describe('DomainSettings', () => {
 
     it('shows the same boxes for an env domain', () => {
       renderPage({ ...RUN, source: 'env' })
-      expect(screen.getByRole('button', { name: 'Save rules' })).toBeVisible()
-      expect(
-        screen.getByRole('button', { name: 'Save features' })
-      ).toBeVisible()
+      expect(saveIn('Rules')).toBeVisible()
+      expect(saveIn('Features')).toBeVisible()
     })
   })
 
