@@ -2,6 +2,7 @@
 
 import { Heart } from 'lucide-react'
 import { FC, useCallback, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { getFavourites, likeStatus } from '@/lib/client'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
@@ -103,16 +104,20 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     if (!(await likeStatus({ statusId }))) {
       throw new Error('Could not like the post again')
     }
-    setCurrentStatuses((previousStatuses) =>
-      updateMatchingStatus(previousStatuses, statusId, (target) => ({
-        ...target,
-        isActorLiked: true
-      }))
-    )
-    setUnlikedIds((previous) => {
-      const next = new Set(previous)
-      next.delete(statusId)
-      return next
+    // Rendered at once, so the restored post is in place when the Undo row
+    // moves focus to its heart.
+    flushSync(() => {
+      setCurrentStatuses((previousStatuses) =>
+        updateMatchingStatus(previousStatuses, statusId, (target) => ({
+          ...target,
+          isActorLiked: true
+        }))
+      )
+      setUnlikedIds((previous) => {
+        const next = new Set(previous)
+        next.delete(statusId)
+        return next
+      })
     })
   }, [])
 

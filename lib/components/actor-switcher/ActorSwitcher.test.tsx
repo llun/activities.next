@@ -315,12 +315,18 @@ describe('ActorSwitcher', () => {
 
       it('does not switch when the person keeps editing', async () => {
         setUnsavedProfileChanges(true)
-        const confirm = vi.fn(async () => false)
+        let focusedWhenAsked: Element | null = null
+        const confirm = vi.fn(async () => {
+          focusedWhenAsked = document.activeElement
+          return false
+        })
         setDiscardProfileChangesPrompt(confirm)
         await pickBob()
 
-        // Asked once the menu has closed, not from inside it.
+        // Asked once the menu has closed, not from inside it, with focus back
+        // on the trigger so the question returns it there.
         await waitFor(() => expect(confirm).toHaveBeenCalled())
+        expect(focusedWhenAsked).toHaveAttribute('aria-haspopup', 'menu')
         expect(switchActor).not.toHaveBeenCalled()
       })
 

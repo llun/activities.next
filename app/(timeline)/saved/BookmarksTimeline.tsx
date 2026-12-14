@@ -10,9 +10,10 @@ import {
   useRef,
   useState
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import { bookmarkStatus, getBookmarks } from '@/lib/client'
-import { setStatusBookmarkFolder } from '@/lib/client/bookmarkFolders'
+import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
 import {
   seedBookmarkFolders,
   useBookmarkFolders
@@ -202,22 +203,40 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     []
   )
 
-  // Saves it again, into the folder it was in.
+  // Saves it again, into the folder it was in. When that folder was deleted
+  // since (404), it is saved unfiled instead, and the row and the view follow;
+  // any other failure is shown in the row.
   const undoUnsave = useCallback(
     async (statusId: string, folderId: string | null) => {
-      // Back into the folder it was in; when that folder is gone since (or
-      // filing fails), it is still saved, unfiled.
-      const ok =
-        (folderId
-          ? await setStatusBookmarkFolder({ statusId, folderId }).catch(
-              () => false
-            )
-          : false) || (await bookmarkStatus({ statusId }))
-      if (!ok) throw new Error('Could not save the post again')
-      setUnsaved((previous) => {
-        const next = new Map(previous)
-        next.delete(statusId)
-        return next
+      let savedIn = folderId
+      if (folderId) {
+        const status = await fileStatusInBookmarkFolder({ statusId, folderId })
+        if (status === 404) {
+          if (!(await bookmarkStatus({ statusId }))) {
+            throw new Error('Could not save the post again')
+          }
+          savedIn = null
+        } else if (status < 200 || status >= 300) {
+          throw new Error('Could not save the post again')
+        }
+      } else if (!(await bookmarkStatus({ statusId }))) {
+        throw new Error('Could not save the post again')
+      }
+      flushSync(() => {
+        if (savedIn !== folderId) {
+          setCurrentStatuses((previousStatuses) =>
+            isInView(viewRef.current, savedIn)
+              ? updateMatchingStatus(previousStatuses, statusId, (target) =>
+                  withBookmarkChange(target, true, savedIn)
+                )
+              : removeOriginalStatus(previousStatuses, statusId)
+          )
+        }
+        setUnsaved((previous) => {
+          const next = new Map(previous)
+          next.delete(statusId)
+          return next
+        })
       })
     },
     []

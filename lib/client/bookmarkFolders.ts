@@ -57,13 +57,17 @@ export const deleteBookmarkFolder = async (id: string): Promise<boolean> => {
 }
 
 /** Bookmarks the status if needed and files it; `null` unfiles it. */
-export const setStatusBookmarkFolder = async ({
+/**
+ * Files a saved post into a folder (or unfiled), saving it if it was not.
+ * Answers the HTTP status: 404 when the folder (or the post) is gone.
+ */
+export const fileStatusInBookmarkFolder = async ({
   statusId,
   folderId
 }: {
   statusId: string
   folderId: string | null
-}): Promise<boolean> => {
+}): Promise<number> => {
   const response = await fetch(
     `/api/v1/statuses/${toIdPathSegment(statusId)}/bookmark_folder`,
     {
@@ -72,5 +76,13 @@ export const setStatusBookmarkFolder = async ({
       body: JSON.stringify({ folder_id: folderId })
     }
   )
-  return response.ok
+  return response.status
+}
+
+export const setStatusBookmarkFolder = async (params: {
+  statusId: string
+  folderId: string | null
+}): Promise<boolean> => {
+  const status = await fileStatusInBookmarkFolder(params)
+  return status >= 200 && status < 300
 }

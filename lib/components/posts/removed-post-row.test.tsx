@@ -110,4 +110,43 @@ describe('RemovedPostRow', () => {
       expect(screen.getByRole('button', { name: 'Unlike' })).toHaveFocus()
     )
   })
+
+  it('leaves focus alone when the person moved on while Undo ran', async () => {
+    const deferred = createDeferred<void>()
+    const Harness = () => {
+      const [removed, setRemoved] = useState(true)
+      return (
+        <ul>
+          {removed ? (
+            <RemovedPostRow
+              restoreFocusTo="like"
+              message="Removed from liked posts."
+              failureMessage="Couldn’t like it again."
+              onUndo={async () => {
+                await deferred.promise
+                setRemoved(false)
+              }}
+            />
+          ) : (
+            <li>
+              <button type="button" data-post-action="like">
+                Unlike
+              </button>
+            </li>
+          )}
+          <li>
+            <input aria-label="Search" />
+          </li>
+        </ul>
+      )
+    }
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const search = screen.getByRole('textbox', { name: 'Search' })
+    search.focus()
+    await act(async () => deferred.resolve())
+    await screen.findByRole('button', { name: 'Unlike' })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(search).toHaveFocus()
+  })
 })

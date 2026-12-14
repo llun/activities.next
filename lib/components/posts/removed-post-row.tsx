@@ -58,12 +58,26 @@ export const RemovedPostRow: FC<Props> = ({
     const index = list && row ? Array.from(list.children).indexOf(row) : -1
     try {
       await onUndo()
-      requestAnimationFrame(() => {
+      const focusRestored = (framesLeft: number) => {
         const restored = list?.children[index]
+        // Not rendered yet: look again on the next frame, a few times.
+        if (!restored || restored === row) {
+          if (framesLeft > 0) {
+            requestAnimationFrame(() => focusRestored(framesLeft - 1))
+          }
+          return
+        }
+        // Only take focus that went with the row; never pull it back from
+        // somewhere the person moved to while Undo was running.
+        const active = document.activeElement
+        if (active && active !== document.body && !row?.contains(active)) {
+          return
+        }
         restored
-          ?.querySelector<HTMLElement>(`[data-post-action="${restoreFocusTo}"]`)
+          .querySelector<HTMLElement>(`[data-post-action="${restoreFocusTo}"]`)
           ?.focus()
-      })
+      }
+      focusRestored(5)
     } catch {
       setFailed(true)
       setPending(false)

@@ -335,6 +335,9 @@ export function ActorSwitcher({
             if (!deferred) return
             deferredSelectRef.current = null
             event.preventDefault()
+            // Focus the trigger first, so a dialog the deferred action opens
+            // (the editor's "Discard changes?") returns focus there.
+            triggerRef.current?.focus()
             deferred()
           }}
         >
