@@ -264,7 +264,13 @@ describe('MediaManagement', () => {
         />
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete video' }))
+      // With no description the size tells rows apart, and the upload date
+      // and post come as its description.
+      const deleteButton = screen.getByRole('button', {
+        name: 'Delete video, 800 × 600'
+      })
+      expect(deleteButton).toHaveAccessibleDescription(/Not used in a post/)
+      fireEvent.click(deleteButton)
       const dialog = screen.getByRole('dialog', { name: 'Delete this video?' })
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 

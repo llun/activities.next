@@ -356,7 +356,11 @@ export const FilterEditor: FC<FilterEditorProps> = ({
                 ))}
               </div>
               {hasKeyword || !keywordsTouched ? null : (
-                <p className="text-destructive-text border-t px-4 py-2.5 text-sm">
+                // A group-level rule: announced when it appears.
+                <p
+                  role="alert"
+                  className="text-destructive-text border-t px-4 py-2.5 text-xs"
+                >
                   Type a keyword or phrase for the filter to match.
                 </p>
               )}
@@ -402,7 +406,10 @@ export const FilterEditor: FC<FilterEditorProps> = ({
             </FormRow>
           ))}
           {hasContext ? null : (
-            <p className="text-destructive-text px-4 pt-1 pb-2.5 text-sm">
+            <p
+              role="alert"
+              className="text-destructive-text px-4 pt-1 pb-2.5 text-xs"
+            >
               Turn on at least one place for the filter to apply.
             </p>
           )}

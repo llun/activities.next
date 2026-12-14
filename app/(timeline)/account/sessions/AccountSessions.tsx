@@ -41,11 +41,25 @@ export interface AccountSessionRow {
   // ("Firefox on macOS"; "Web session" when it can't tell).
   device: string
   createdAt: number
-  // `sessions.updatedAt`, which better-auth moves when it refreshes the
-  // session, so it is the last time this device was seen.
+  // `sessions.updatedAt`, which better-auth moves only when it refreshes the
+  // session (at most once a day, `updateAge`), so it dates the last use to
+  // within a day, never closer.
   lastActiveAt: number
   expireAt: number
   current: boolean
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** "now", "in the last day", or a day-scale distance ("3 days ago"). */
+export const describeLastActive = (
+  session: Pick<AccountSessionRow, 'current' | 'lastActiveAt'>,
+  currentTime: number
+) => {
+  if (session.current) return 'now'
+  // Refreshed less than a day ago: it may have been used any time since.
+  if (currentTime - session.lastActiveAt < DAY_MS) return 'in the last day'
+  return formatDistance(session.lastActiveAt, currentTime, { addSuffix: true })
 }
 
 export interface AccountAppRow {
@@ -404,11 +418,7 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
                         format="dateTime"
                       />
                       {' · '}last active{' '}
-                      {session.current
-                        ? 'now'
-                        : formatDistance(session.lastActiveAt, currentTime, {
-                            addSuffix: true
-                          })}
+                      {describeLastActive(session, currentTime)}
                     </div>
                     <div
                       className={cn(

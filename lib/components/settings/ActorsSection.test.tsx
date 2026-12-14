@@ -285,6 +285,35 @@ describe('ActorsSection', () => {
     expect(mockRefresh).toHaveBeenCalled()
   })
 
+  it('keeps focus in the row once its Set as default button goes', async () => {
+    vi.mocked(setDefaultActor).mockResolvedValue(undefined as never)
+    const { rerender } = render(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={actors}
+        currentDefault="actor-1"
+      />
+    )
+    const button = within(row('Bob')).getByRole('button', {
+      name: 'Set as default'
+    })
+    button.focus()
+    fireEvent.click(button)
+    await screen.findByText('Default profile updated')
+
+    // The refreshed page makes Bob the default, which removes the button.
+    rerender(
+      <ActorsSection
+        currentActor={actors[0]}
+        actors={actors}
+        currentDefault="actor-2"
+      />
+    )
+    expect(
+      within(row('Bob')).getByRole('button', { name: 'Switch' })
+    ).toHaveFocus()
+  })
+
   it('displays error message when setDefaultActor fails', async () => {
     vi.mocked(setDefaultActor).mockRejectedValue(new Error('nope'))
     render(

@@ -170,6 +170,22 @@ describe('ProfileFieldsField', () => {
     expect(screen.queryByText(/Activities\.next/)).toBeNull()
   })
 
+  it('escapes the server name in the snippet, which is pasted into HTML', () => {
+    render(
+      <ProfileFieldsField
+        fields={[]}
+        profileUrl={PROFILE_URL}
+        linkText={'Tom & "Jerry" <Club>'}
+      />
+    )
+
+    expect(
+      screen.getByText(
+        `<a rel="me" href="${PROFILE_URL}">Tom &amp; &quot;Jerry&quot; &lt;Club&gt;</a>`
+      )
+    ).toBeInTheDocument()
+  })
+
   describe('suggestion chips', () => {
     it('offers every chip, none of them type=submit', () => {
       renderField()

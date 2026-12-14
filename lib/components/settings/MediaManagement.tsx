@@ -192,7 +192,10 @@ export function MediaManagement({
 
                   {/* Media Info: what it is, then when it was uploaded and
                       the post it belongs to. */}
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div
+                    id={`media-info-${media.id}`}
+                    className="min-w-0 flex-1 space-y-1"
+                  >
                     {media.description ? (
                       <div className="line-clamp-2 text-sm">
                         {media.description}
@@ -227,7 +230,10 @@ export function MediaManagement({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Delete ${mediaKind(media)}${media.description ? `: ${media.description}` : ''}`}
+                    // Unique per row: its description, else its size; the
+                    // row's upload date and post come as its description.
+                    aria-label={`Delete ${mediaKind(media)}${media.description ? `: ${media.description}` : `, ${media.width} × ${media.height}`}`}
+                    aria-describedby={`media-info-${media.id}`}
                     className="text-muted-foreground hover:text-destructive-text"
                     onClick={() => handleDeleteClick(media)}
                   >

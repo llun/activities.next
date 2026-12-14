@@ -357,9 +357,10 @@ describe('FilterEditor form behaviour', () => {
         screen.getByRole('switch', { name: /Home and custom feeds/ })
       )
 
-      expect(
-        screen.getByText('Turn on at least one place for the filter to apply.')
-      ).toBeInTheDocument()
+      // Announced when it appears, since Save only goes disabled.
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Turn on at least one place for the filter to apply.'
+      )
       expect(
         screen.getByText(/Choose where the filter applies to save/)
       ).toBeInTheDocument()
@@ -380,7 +381,7 @@ describe('FilterEditor form behaviour', () => {
       expect(screen.queryByText(message)).not.toBeInTheDocument()
       fireEvent.change(keywordInput(1), { target: { value: 'x' } })
       fireEvent.change(keywordInput(1), { target: { value: ' ' } })
-      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
     })
 
     it('puts the keywords right after the title, before where and how it applies', () => {

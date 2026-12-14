@@ -15,7 +15,8 @@ import {
   AccountAppRow,
   AccountSessionRow,
   AccountSessions,
-  SessionActor
+  SessionActor,
+  describeLastActive
 } from '@/app/(timeline)/account/sessions/AccountSessions'
 import { contrastRatio } from '@/lib/testing/contrast'
 import { createDeferred } from '@/lib/testing/deferred'
@@ -175,6 +176,24 @@ describe('AccountSessions', () => {
     const name = screen.getByText('Firefox on macOS')
     const row = name.closest('li') as HTMLElement
     expect(row).toHaveTextContent('last active 1 day ago')
+  })
+
+  it('dates the last use no closer than a day, as better-auth refreshes it', () => {
+    const now = Date.UTC(2026, 0, 10)
+    const hour = 60 * 60 * 1000
+    expect(describeLastActive({ current: true, lastActiveAt: 0 }, now)).toBe(
+      'now'
+    )
+    // Refreshed 23 hours ago: it may have been used five minutes ago.
+    expect(
+      describeLastActive({ current: false, lastActiveAt: now - 23 * hour }, now)
+    ).toBe('in the last day')
+    expect(
+      describeLastActive(
+        { current: false, lastActiveAt: now - 3 * 24 * hour },
+        now
+      )
+    ).toBe('3 days ago')
   })
 
   it('floats the actor holding the current session to the top', () => {

@@ -70,7 +70,9 @@ const Page = async ({
           <FormRow label="Current email">
             <div className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
               <span className="min-w-0 truncate text-sm">{account.email}</span>
-              {account.emailVerifiedAt ? (
+              {/* An account made on a server that sends no mail is verified
+                  at creation (`emailVerified`) with no `emailVerifiedAt`. */}
+              {account.emailVerifiedAt || account.emailVerified ? (
                 <Badge tone="success">Verified</Badge>
               ) : (
                 <Badge tone="warning">Not verified</Badge>

@@ -32,7 +32,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() })
 }))
 
-const actorWithAccount = (emailVerifiedAt: number | null) => ({
+const actorWithAccount = (
+  emailVerifiedAt: number | null,
+  emailVerified = false
+) => ({
   id: 'https://llun.test/users/anna',
   username: 'anna',
   domain: 'llun.test',
@@ -41,7 +44,8 @@ const actorWithAccount = (emailVerifiedAt: number | null) => ({
     email: 'anna@llun.test',
     name: 'Anna',
     iconUrl: null,
-    emailVerifiedAt
+    emailVerifiedAt,
+    emailVerified
   }
 })
 
@@ -125,5 +129,12 @@ describe('/account/email', () => {
     getActorFromSession.mockResolvedValue(actorWithAccount(1))
     render(await Page({ searchParams: Promise.resolve({}) }))
     expect(screen.getByText('Verified')).toBeInTheDocument()
+  })
+
+  it('counts an account verified at creation, on a server that sends no mail, as verified', async () => {
+    getActorFromSession.mockResolvedValue(actorWithAccount(null, true))
+    render(await Page({ searchParams: Promise.resolve({}) }))
+    expect(screen.getByText('Verified')).toBeInTheDocument()
+    expect(screen.queryByText('Not verified')).not.toBeInTheDocument()
   })
 })

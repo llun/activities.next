@@ -76,7 +76,11 @@ export const Toast: FC<ToastProps> = ({
   onBlur,
   ...rest
 }) => {
-  const [paused, setPaused] = useState(false)
+  // Pointer and focus pause it separately: the pointer leaving must not
+  // restart the wait while focus is still on its action.
+  const [hovered, setHovered] = useState(false)
+  const [focusWithin, setFocusWithin] = useState(false)
+  const paused = hovered || focusWithin
   // The latest onDismiss, so a host that passes a new function each render
   // does not restart the wait.
   const dismissRef = useRef(onDismiss)
@@ -87,7 +91,8 @@ export const Toast: FC<ToastProps> = ({
   useEffect(() => {
     // A new message can remove the control the pointer or focus was on, and
     // the browser fires no leave or blur for a removed node.
-    setPaused(false)
+    setHovered(false)
+    setFocusWithin(false)
   }, [resetKey])
 
   useEffect(() => {
@@ -107,19 +112,22 @@ export const Toast: FC<ToastProps> = ({
         className
       )}
       onMouseEnter={(event) => {
-        setPaused(true)
+        setHovered(true)
         onMouseEnter?.(event)
       }}
       onMouseLeave={(event) => {
-        setPaused(false)
+        setHovered(false)
         onMouseLeave?.(event)
       }}
       onFocus={(event) => {
-        setPaused(true)
+        setFocusWithin(true)
         onFocus?.(event)
       }}
       onBlur={(event) => {
-        setPaused(false)
+        // Moving between its own controls keeps it paused.
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocusWithin(false)
+        }
         onBlur?.(event)
       }}
       {...rest}

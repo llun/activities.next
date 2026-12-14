@@ -3,7 +3,7 @@
 import { Check, Copy, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import QRCode from 'qrcode'
-import { FC, ReactNode, useEffect, useState } from 'react'
+import { FC, ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
@@ -60,6 +60,19 @@ export const TwoFactorManager: FC<Props> = ({
   // setup, turning it off, or replacing the backup codes. Each is its own form
   // so Enter submits it.
   const [step, setStep] = useState<'start' | 'disable' | 'backup'>()
+
+  // Leaving a step swaps the whole form, removing the control that had
+  // focus: focus goes back to the summary row's action.
+  const statusActionRef = useRef<HTMLButtonElement>(null)
+  const returnFocusRef = useRef(false)
+  const leaveStep = () => {
+    returnFocusRef.current = true
+  }
+  useEffect(() => {
+    if (!returnFocusRef.current || setup || step) return
+    returnFocusRef.current = false
+    statusActionRef.current?.focus()
+  }, [setup, step])
 
   useEffect(() => {
     setEnabled(initialEnabled)
@@ -168,6 +181,7 @@ export const TwoFactorManager: FC<Props> = ({
       if (setupBackupCodes.length > 0) {
         setNewBackupCodes(setupBackupCodes)
       }
+      leaveStep()
       setSetup(undefined)
       setPassword('')
       setVerificationCode('')
@@ -201,6 +215,7 @@ export const TwoFactorManager: FC<Props> = ({
       }
 
       setEnabled(false)
+      leaveStep()
       setStep(undefined)
       setDisablePassword('')
       setNewBackupCodes([])
@@ -236,6 +251,7 @@ export const TwoFactorManager: FC<Props> = ({
       }
 
       setNewBackupCodes(result.data?.backupCodes ?? [])
+      leaveStep()
       setStep(undefined)
       setBackupPassword('')
       setSuccess('New backup codes generated')
@@ -276,6 +292,7 @@ export const TwoFactorManager: FC<Props> = ({
   )
 
   const cancelStep = () => {
+    leaveStep()
     setStep(undefined)
     setError(undefined)
     setPassword('')
@@ -284,6 +301,7 @@ export const TwoFactorManager: FC<Props> = ({
   }
 
   const cancelSetup = () => {
+    leaveStep()
     setSetup(undefined)
     setVerificationCode('')
     setError(undefined)
@@ -320,6 +338,7 @@ export const TwoFactorManager: FC<Props> = ({
           )}
           {!setup && !step && (enabled || hasPassword) && (
             <Button
+              ref={statusActionRef}
               type="button"
               variant="outline"
               size="sm"
@@ -448,6 +467,9 @@ export const TwoFactorManager: FC<Props> = ({
                   aria-describedby={describedBy}
                   value={verificationCode}
                   onChange={(e) => setVerificationCode(e.target.value)}
+                  // The step after Continue: its form replaced the one that
+                  // had focus.
+                  autoFocus
                 />
               )}
             </FormRow>

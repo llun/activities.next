@@ -54,6 +54,25 @@ export function ActorsSection({
     setBusy((current) => (current?.action === 'cancel' ? null : current))
   }, [actors])
 
+  // "Set as default" and "Cancel deletion" leave their row once the refreshed
+  // list arrives, taking focus with them: focus moves to the row's next
+  // action, or its name.
+  const focusRowRef = useRef<string | null>(null)
+  useEffect(() => {
+    const actorId = focusRowRef.current
+    if (!actorId) return
+    const name = document.getElementById(`profile-${actorId}-name`)
+    // Wait while the old button is still there (the refresh has not landed).
+    if (name && document.activeElement?.closest('li') === name.closest('li')) {
+      return
+    }
+    focusRowRef.current = null
+    if (!name) return
+    const row = name.closest('li')
+    const next = row?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    ;(next ?? name).focus()
+  }, [actors, currentDefault])
+
   const single = actors.length <= 1
 
   const handleSwitchActor = async (actorId: string) => {
@@ -85,6 +104,7 @@ export function ActorsSection({
     setMessage(null)
     try {
       await setDefaultActor({ actorId })
+      focusRowRef.current = actorId
       setMessage({ type: 'success', text: 'Default profile updated' })
       router.refresh()
     } catch {
@@ -101,6 +121,7 @@ export function ActorsSection({
     setMessage(null)
     try {
       await cancelActorDeletion({ actorId })
+      focusRowRef.current = actorId
       // Stays busy until the refreshed list arrives (the effect above).
       router.refresh()
     } catch (err) {
@@ -171,7 +192,13 @@ export function ActorsSection({
               </Avatar>
               <div className="min-w-0 flex-1 basis-40">
                 <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
-                  <span id={nameId} className="min-w-0 truncate">
+                  {/* Focusable from script only: where focus lands when
+                      the row's action goes away. */}
+                  <span
+                    id={nameId}
+                    tabIndex={-1}
+                    className="min-w-0 truncate outline-none"
+                  >
                     <ActorDisplayName
                       name={actor.name || actor.username}
                       tags={actor.tags}

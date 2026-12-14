@@ -22,6 +22,15 @@ import {
   getProfileFieldHttpsUrl
 } from '@/lib/utils/text/formatProfileFieldValue'
 
+// The snippet is pasted into someone else's HTML: a server name with `<` or
+// `"` must not break it.
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
 export const PROFILE_FIELD_ERROR =
   'Fill in both the label and the content, or clear both.'
 
@@ -605,7 +614,7 @@ export const ProfileFieldsField: FC<Props> = ({
         {'rel="me"'} on that page.
       </p>
       <code className="block rounded-md bg-muted px-2 py-1.5 font-mono text-xs break-all">
-        {`<a rel="me" href="${profileUrl}">${linkText || 'My profile'}</a>`}
+        {`<a rel="me" href="${escapeHtml(profileUrl)}">${escapeHtml(linkText || 'My profile')}</a>`}
       </code>
     </div>
   )

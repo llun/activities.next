@@ -80,6 +80,41 @@ describe('Toast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps waiting while focus is on it after the pointer leaves', () => {
+    const onDismiss = vi.fn()
+    render(
+      <Toast durationMs={1000} onDismiss={onDismiss}>
+        <button type="button" className={TOAST_ACTION_CLASS}>
+          Undo
+        </button>
+      </Toast>
+    )
+
+    const card = document.querySelector('[data-slot="toast"]') as HTMLElement
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    const close = screen.getByRole('button', { name: 'Dismiss' })
+    fireEvent.mouseEnter(card)
+    act(() => undo.focus())
+    fireEvent.mouseLeave(card)
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    // Moving to its own close button is still inside it.
+    act(() => close.focus())
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    act(() => close.blur())
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   it('stays until dismissed without a duration, with a touch-sized close', () => {
     const onDismiss = vi.fn()
     render(

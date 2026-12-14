@@ -49,6 +49,9 @@ const Page = async () => {
   const account = actor.account
   const hasPassword = Boolean(account.passwordHash)
   const config = getConfig()
+  // The reset link is the only way to set a first password, and a server with
+  // no email settings sends nothing (the request still succeeds).
+  const canEmailResetLink = Boolean(config.email)
 
   // Passkeys are scoped per domain; offer the domains this instance serves and
   // tell the manager which one the user is currently on so it can register here
@@ -95,19 +98,25 @@ const Page = async () => {
           <Frame form>
             <FormRow
               label="Password"
-              hint="Set one to sign in with your email and password, and to turn on two-factor authentication. We email you a link to set it."
+              hint={
+                canEmailResetLink
+                  ? 'Set one to sign in with your email and password, and to turn on two-factor authentication. We email you a link to set it. Setting it signs you out on every device and disconnects connected apps.'
+                  : 'This server can’t send email, so a password can’t be set here. Ask the server’s admin.'
+              }
             >
               {({ describedBy }) => (
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="gray">Not set</Badge>
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href="/auth/forgot-password"
-                      aria-describedby={describedBy}
-                    >
-                      Set a password
-                    </Link>
-                  </Button>
+                  {canEmailResetLink ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link
+                        href="/auth/forgot-password"
+                        aria-describedby={describedBy}
+                      >
+                        Set a password
+                      </Link>
+                    </Button>
+                  ) : null}
                 </div>
               )}
             </FormRow>

@@ -136,7 +136,8 @@ describe('TwoFactorManager', () => {
     expect(screen.getByLabelText('Current password')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Current password')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
+    // The step's form is gone, so focus goes back to the row's action.
+    expect(screen.getByRole('button', { name: 'Set up' })).toHaveFocus()
   })
 
   it('submits the setup password with Enter', async () => {
@@ -208,7 +209,8 @@ describe('TwoFactorManager', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
-    await screen.findByLabelText('Verification code')
+    // The code step replaced the form that had focus.
+    expect(await screen.findByLabelText('Verification code')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('Verification code'), {
       target: { value: '654321' }
     })
@@ -225,6 +227,7 @@ describe('TwoFactorManager', () => {
     // Wait for the post-verify re-render before asserting on rendered text and
     // the refresh() call that follows setEnabled() in the same handler.
     expect(await screen.findByText('On')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn off' })).toHaveFocus()
     expect(mockRefresh).toHaveBeenCalled()
     expect(screen.getByText('Save your backup codes')).toBeInTheDocument()
     expect(screen.getByText('backup-after-verify')).toBeInTheDocument()
