@@ -209,6 +209,46 @@ describe('ConfirmDialog', () => {
     )
   })
 
+  it('moves focus to the next row when the confirmed delete removes the opener', async () => {
+    const Rows = () => {
+      const [rows, setRows] = useState(['a', 'b'])
+      const [asking, setAsking] = useState<string | null>(null)
+      return (
+        <>
+          <h2>Filters</h2>
+          <ul>
+            {rows.map((row) => (
+              <li key={row}>
+                <button type="button" onClick={() => setAsking(row)}>
+                  Delete {row}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <ConfirmDialog
+            open={asking !== null}
+            title="Delete filter?"
+            confirmLabel="Delete filter"
+            onCancel={() => setAsking(null)}
+            onConfirm={() => {
+              setRows((current) => current.filter((row) => row !== asking))
+              setAsking(null)
+            }}
+          />
+        </>
+      )
+    }
+    render(<Rows />)
+    const first = screen.getByRole('button', { name: 'Delete a' })
+    first.focus()
+    fireEvent.click(first)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete filter' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Delete b' })).toHaveFocus()
+    )
+  })
+
   it('renders extra content between the description and the buttons', () => {
     render(
       <Harness onConfirm={vi.fn()}>

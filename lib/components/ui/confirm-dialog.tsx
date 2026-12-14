@@ -58,6 +58,33 @@ const errorMessage = (error: unknown) =>
     ? error.message
     : 'Something went wrong. Try again.'
 
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * The page's controls after `opener` (nearest first), then those before it
+ * (nearest first), leaving out any open dialog's.
+ */
+const focusFallbacks = (opener: HTMLElement) => {
+  const controls = Array.from(
+    document.querySelectorAll<HTMLElement>(TABBABLE)
+  ).filter(
+    (element) => element !== opener && !element.closest('[role="dialog"]')
+  )
+  const after = controls.filter(
+    (element) =>
+      opener.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+  )
+  const before = controls
+    .filter(
+      (element) =>
+        opener.compareDocumentPosition(element) &
+        Node.DOCUMENT_POSITION_PRECEDING
+    )
+    .reverse()
+  return [...after, ...before]
+}
+
 /**
  * The kit's yes/no question before a destructive or hard-to-undo action:
  * a title naming the thing, one sentence of consequence, Cancel and a confirm
@@ -83,9 +110,13 @@ export const ConfirmDialog = ({
   // only returns focus to a `DialogTrigger`, and these dialogs open from
   // state. A layout effect runs before the dialog's focus scope moves focus.
   const openerRef = useRef<HTMLElement | null>(null)
+  // Where focus goes if the confirmed action removes the opener (a deleted
+  // row's button): the nearest control after it, else before it.
+  const fallbacksRef = useRef<HTMLElement[]>([])
   useLayoutEffect(() => {
     if (open && document.activeElement instanceof HTMLElement) {
       openerRef.current = document.activeElement
+      fallbacksRef.current = focusFallbacks(document.activeElement)
     }
   }, [open])
 
@@ -136,7 +167,10 @@ export const ConfirmDialog = ({
           event.preventDefault()
           const opener = openerRef.current
           const target =
-            returnFocusRef?.current ?? (opener?.isConnected ? opener : null)
+            returnFocusRef?.current ??
+            (opener?.isConnected
+              ? opener
+              : fallbacksRef.current.find((element) => element.isConnected))
           target?.focus()
         }}
       >

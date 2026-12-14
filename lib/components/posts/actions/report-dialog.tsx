@@ -77,6 +77,9 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   const [category, setCategory] = useState<ReportCategory>('spam')
   const [comment, setComment] = useState('')
   const [ruleIds, setRuleIds] = useState<string[]>([])
+  // The "pick a rule" check: field validation, its own state, shown under the
+  // rules (never the request error beside Submit).
+  const [rulesError, setRulesError] = useState<string | null>(null)
   const [forward, setForward] = useState(false)
   // Whether the copy went to the other server, once sent.
   const [sent, setSent] = useState<{ forwarded: boolean } | null>(null)
@@ -94,6 +97,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
       setCategory('spam')
       setComment('')
       setRuleIds([])
+      setRulesError(null)
       setForward(false)
       setSent(null)
     }
@@ -113,7 +117,8 @@ export const ReportDialog: FC<ReportDialogProps> = ({
 
   const onReport = async () => {
     if (rulesToPick.length > 0 && ruleIds.length === 0) {
-      setError(`Pick the rules this ${subject} breaks.`)
+      setRulesError(`Pick the rules this ${subject} breaks.`)
+      document.getElementById(ruleCheckboxId(rulesToPick[0].id))?.focus()
       return
     }
     setSubmitting(true)
@@ -145,10 +150,12 @@ export const ReportDialog: FC<ReportDialogProps> = ({
     }
   }
 
-  const toggleRule = (ruleId: string, checked: boolean) =>
+  const toggleRule = (ruleId: string, checked: boolean) => {
+    setRulesError(null)
     setRuleIds((current) =>
       checked ? [...current, ruleId] : current.filter((id) => id !== ruleId)
     )
+  }
 
   return (
     <Dialog
@@ -215,6 +222,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
                   onValueChange={(value) => {
                     setCategory(value as ReportCategory)
                     setError(null)
+                    setRulesError(null)
                     if (value === 'violation' && rules.status === 'idle') {
                       void loadRules()
                     }
@@ -240,6 +248,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
                 <RulePicker
                   rules={rules}
                   picked={ruleIds}
+                  error={rulesError}
                   onToggle={toggleRule}
                   onRetry={() => void loadRules()}
                 />
@@ -311,9 +320,14 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   )
 }
 
+const ruleCheckboxId = (ruleId: string) => `report-rule-${ruleId}`
+const RULES_ERROR_ID = 'report-rules-error'
+
 interface RulePickerProps {
   rules: RulesState
   picked: string[]
+  /** The "pick a rule" message, under the group. */
+  error: string | null
   onToggle: (ruleId: string, checked: boolean) => void
   onRetry: () => void
 }
@@ -321,6 +335,7 @@ interface RulePickerProps {
 const RulePicker: FC<RulePickerProps> = ({
   rules,
   picked,
+  error,
   onToggle,
   onRetry
 }) => {
@@ -354,11 +369,18 @@ const RulePicker: FC<RulePickerProps> = ({
     )
   }
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset
+      className="flex flex-col gap-2"
+      aria-describedby={error ? RULES_ERROR_ID : undefined}
+    >
       <legend className="mb-2 text-sm font-medium">Which rules?</legend>
       {rules.rules.map((rule) => {
-        const id = `report-rule-${rule.id}`
+        const id = ruleCheckboxId(rule.id)
         const hintId = rule.hint ? `${id}-hint` : undefined
+        const describedBy =
+          [hintId, error ? RULES_ERROR_ID : undefined]
+            .filter(Boolean)
+            .join(' ') || undefined
         return (
           <div key={rule.id} className="flex items-start gap-2">
             <Checkbox
@@ -366,7 +388,8 @@ const RulePicker: FC<RulePickerProps> = ({
               className="mt-0.5"
               checked={picked.includes(rule.id)}
               onChange={(e) => onToggle(rule.id, e.target.checked)}
-              aria-describedby={hintId}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={describedBy}
             />
             <div className="flex min-w-0 flex-col gap-0.5">
               <Label htmlFor={id} className="font-normal break-words">
@@ -384,6 +407,15 @@ const RulePicker: FC<RulePickerProps> = ({
           </div>
         )
       })}
+      {error ? (
+        <p
+          id={RULES_ERROR_ID}
+          role="alert"
+          className="text-xs text-destructive-text"
+        >
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   )
 }

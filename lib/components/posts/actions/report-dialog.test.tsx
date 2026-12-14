@@ -216,10 +216,17 @@ describe('ReportDialog', () => {
       await pickViolation()
       await submit()
 
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'Pick the rules this post breaks.'
-      )
+      const message = screen.getByRole('alert')
+      expect(message).toHaveTextContent('Pick the rules this post breaks.')
       expect(createReport).not.toHaveBeenCalled()
+      const group = screen.getByRole('group', { name: 'Which rules?' })
+      expect(group).toContainElement(message)
+      const first = within(group).getAllByRole('checkbox')[0]
+      expect(first).toHaveFocus()
+      expect(first).toHaveAttribute('aria-invalid', 'true')
+
+      fireEvent.click(first)
+      expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('shows that the rules are loading', async () => {
