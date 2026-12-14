@@ -303,6 +303,9 @@ const FileRow: FC<{
   )
 }
 
+/** Which list a Copy ID came from, so its message shows under that list. */
+type CopySection = 'unfinished' | 'processed'
+
 export function FitnessFileManagement({
   used,
   limit,
@@ -332,7 +335,10 @@ export function FitnessFileManagement({
   // One live region for Copy ID, mounted from the start so its change is
   // announced; the row shows its own short mark.
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [copyMessage, setCopyMessage] = useState('')
+  const [copyMessage, setCopyMessage] = useState<{
+    section: CopySection
+    text: string
+  } | null>(null)
   const [retryingKey, setRetryingKey] = useState<string | null>(null)
   const [queuedKeys, setQueuedKeys] = useState<Set<string>>(new Set())
   const [retryError, setRetryError] = useState<string | null>(null)
@@ -406,31 +412,61 @@ export function FitnessFileManagement({
       setFinishedCount((prev) => Math.max(0, prev - 1))
     }
     setCurrentUsed((prev) => Math.max(0, prev - fileToDelete.bytes))
-    // The row and its menu button are gone: focus goes to the page.
-    deleteReturnFocusRef.current = null
+    // The row and its menu button are gone: focus goes to the menu button
+    // of the row after it (or before it, for the last row), which stays
+    // mounted, so a keyboard user carries on in the list.
+    const row = deleteReturnFocusRef.current?.closest('li') ?? null
+    const neighbour = (row?.nextElementSibling ??
+      row?.previousElementSibling ??
+      null) as HTMLElement | null
+    deleteReturnFocusRef.current =
+      neighbour?.querySelector<HTMLElement>(
+        'button[aria-label^="Actions for"]'
+      ) ?? null
     setFileToDelete(null)
   }
 
-  const handleCopyId = async (fitnessFile: FitnessFileItem) => {
+  const handleCopyId = async (
+    fitnessFile: FitnessFileItem,
+    section: CopySection
+  ) => {
     try {
       await navigator.clipboard.writeText(fitnessFile.id)
       setCopiedId(fitnessFile.id)
-      setCopyMessage(`Copied the ID of ${fitnessFile.fileName}.`)
+      setCopyMessage({
+        section,
+        text: `Copied the ID of ${fitnessFile.fileName}.`
+      })
     } catch {
       // No clipboard (an insecure origin, a denied permission): show the id
-      // so it can still be selected by hand.
+      // so it can still be selected by hand, and keep it shown.
       setCopiedId(null)
-      setCopyMessage(
-        `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}`
-      )
+      setCopyMessage({
+        section,
+        text: `Couldn’t copy. The ID of ${fitnessFile.fileName} is ${fitnessFile.id}`
+      })
     }
   }
 
+  // "Copied" is short-lived like the row's own "ID copied" mark, which also
+  // lets the next copy be announced again.
   useEffect(() => {
     if (!copiedId) return
-    const timer = window.setTimeout(() => setCopiedId(null), 2000)
+    const timer = window.setTimeout(() => {
+      setCopiedId(null)
+      setCopyMessage(null)
+    }, 2000)
     return () => window.clearTimeout(timer)
   }, [copiedId])
+
+  const copyStatus = (section: CopySection) => (
+    <p
+      role="status"
+      className="text-muted-foreground text-xs break-all empty:hidden"
+    >
+      {copyMessage?.section === section ? copyMessage.text : null}
+    </p>
+  )
 
   const handleRetry = async (target: UnfinishedRetryTarget) => {
     if (retryingKey) return
@@ -525,6 +561,7 @@ export function FitnessFileManagement({
           }
         >
           {retryErrorAlert}
+          {copyStatus('unfinished')}
           <ul className="divide-y rounded-lg border">
             {unfinishedFiles.map((fitnessFile) => {
               const { badge, note, destructive } = describeUnfinished(
@@ -577,7 +614,7 @@ export function FitnessFileManagement({
                     ) : null
                   }
                   idCopied={copiedId === fitnessFile.id}
-                  onCopyId={() => void handleCopyId(fitnessFile)}
+                  onCopyId={() => void handleCopyId(fitnessFile, 'unfinished')}
                   onDelete={(trigger) =>
                     handleDeleteClick(fitnessFile, trigger)
                   }
@@ -639,12 +676,7 @@ export function FitnessFileManagement({
         }
       >
         {unfinishedFiles.length === 0 ? retryErrorAlert : null}
-        <p
-          role="status"
-          className="text-muted-foreground text-xs break-all empty:hidden"
-        >
-          {copyMessage}
-        </p>
+        {copyStatus('processed')}
         {fitnessFiles.length === 0 ? (
           unfinishedFiles.length > 0 ? (
             <EmptyState icon={FileUp} title="No processed files yet">
@@ -688,7 +720,7 @@ export function FitnessFileManagement({
                       ) : null
                     }
                     idCopied={copiedId === fitnessFile.id}
-                    onCopyId={() => void handleCopyId(fitnessFile)}
+                    onCopyId={() => void handleCopyId(fitnessFile, 'processed')}
                     onDelete={(trigger) =>
                       handleDeleteClick(fitnessFile, trigger)
                     }
@@ -713,7 +745,11 @@ export function FitnessFileManagement({
             ? `Delete “${fileToDelete.fileName}”?`
             : 'Delete fitness file?'
         }
-        description="The file is removed from your storage. This can’t be undone."
+        description={
+          fileToDelete?.statusId
+            ? 'The file is removed from your storage, and its post loses the map and figures that came from it. This can’t be undone.'
+            : 'The file is removed from your storage. This can’t be undone.'
+        }
         confirmLabel="Delete"
         destructive
         errorTitle="Couldn’t delete the file"

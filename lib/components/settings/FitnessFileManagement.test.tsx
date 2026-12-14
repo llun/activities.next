@@ -191,6 +191,16 @@ describe('FitnessFileManagement', () => {
       ).toHaveAttribute('href', '/api/v1/fitness-files/fitness-7')
     })
 
+    it('says before deleting that the post loses what came from the file', async () => {
+      renderFiles()
+
+      await chooseRowAction('tempo.fit', 'Delete')
+
+      expect(await screen.findByRole('dialog')).toHaveTextContent(
+        'its post loses the map and figures that came from it'
+      )
+    })
+
     it('copies the raw file id for the maintenance scripts', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', {
@@ -206,6 +216,11 @@ describe('FitnessFileManagement', () => {
         expect(screen.getByRole('status')).toHaveTextContent(
           'Copied the ID of tempo.fit.'
         )
+      )
+      // It goes again with the row's mark, so the next copy is announced.
+      await waitFor(
+        () => expect(screen.getByRole('status')).toBeEmptyDOMElement(),
+        { timeout: 3000 }
       )
     })
 
@@ -774,6 +789,61 @@ describe('FitnessFileManagement', () => {
         .getByText('Fitness files', { selector: 'dt' })
         .parentElement?.querySelector('dd')
       expect(filesValue).toHaveTextContent('1')
+    })
+  })
+
+  describe('focus after a delete', () => {
+    it('moves to the next row’s menu button, or the one before for the last row', async () => {
+      vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({})
+      } as Response)
+      const row = (id: string, fileName: string) => ({
+        id,
+        actorId: 'https://example.com/users/alice',
+        fileName,
+        fileType: 'fit' as const,
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1024,
+        createdAt: Date.now(),
+        url: `/api/v1/fitness-files/${id}`
+      })
+      render(
+        <FitnessFileManagement
+          used={3072}
+          limit={10485760}
+          fitnessFiles={[
+            row('fitness-1', 'one.fit'),
+            row('fitness-2', 'two.fit'),
+            row('fitness-3', 'three.fit')
+          ]}
+          currentPage={1}
+          itemsPerPage={25}
+          totalItems={3}
+        />
+      )
+      const confirmDelete = async () =>
+        fireEvent.click(
+          within(await screen.findByRole('dialog')).getByRole('button', {
+            name: 'Delete'
+          })
+        )
+
+      await chooseRowAction('one.fit', 'Delete')
+      await confirmDelete()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Actions for two.fit' })
+        ).toHaveFocus()
+      )
+
+      await chooseRowAction('three.fit', 'Delete')
+      await confirmDelete()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Actions for two.fit' })
+        ).toHaveFocus()
+      )
     })
   })
 

@@ -261,7 +261,7 @@ describe('RecentFitnessActivities', () => {
       />
     )
 
-    const chip = screen.getByRole('link', { name: 'Clear Gravel Ride filter' })
+    const chip = screen.getByRole('link', { name: 'Gravel Ride Clear filter' })
     expect(chip).toHaveAttribute('href', '/fitness')
     expect(chip).toHaveTextContent('Gravel Ride')
     // Both are load-bearing and neither is visible to a functional assertion:
@@ -307,7 +307,7 @@ describe('RecentFitnessActivities', () => {
     )
 
     expect(
-      screen.getByRole('link', { name: 'Clear Swimming filter' })
+      screen.getByRole('link', { name: 'Swimming Clear filter' })
     ).toBeInTheDocument()
     // Twice on purpose: the sr-only region announces it, and the visible
     // empty state below states it for everyone else (as a title, so without
@@ -419,7 +419,7 @@ describe('RecentFitnessActivities', () => {
       '/fitness?activity=gravel_ride'
     )
     expect(
-      screen.getByRole('link', { name: 'Clear Gravel Ride filter' })
+      screen.getByRole('link', { name: 'Gravel Ride Clear filter' })
     ).toHaveAttribute('href', '/fitness?q=canyon')
     expect(screen.getByRole('status')).toHaveTextContent(
       'No matching Gravel Ride activities.'
@@ -459,7 +459,7 @@ describe('RecentFitnessActivities', () => {
     )
 
     expect(
-      screen.getByRole('link', { name: 'Clear Swimming filter' })
+      screen.getByRole('link', { name: 'Swimming Clear filter' })
     ).toHaveTextContent('Clear')
     expect(
       screen.getByRole('link', { name: 'Show every activity' })

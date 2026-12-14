@@ -105,6 +105,15 @@ export const describeFitnessImportSummary = (
       tone: 'info'
     }
   }
+  // A finished import that had nothing in it (an archive with no activity
+  // rows) says so, rather than "All 0 … were imported."
+  if (failed === 0 && completed === 0 && (total === null || total === 0)) {
+    return {
+      title: `No ${noun.plural} were found to import.`,
+      detail: null,
+      tone: 'info'
+    }
+  }
   if (failed === 0) {
     return {
       title:
@@ -118,6 +127,15 @@ export const describeFitnessImportSummary = (
     }
   }
   if (completed === 0) {
+    // An import that stopped early (2 failed of 100) must not read as if the
+    // batch held only the ones that failed.
+    if (total !== null && total > failed) {
+      return {
+        title: `None of the ${count(total, noun.singular, noun.plural)} were imported.`,
+        detail: `${count(failed, noun.singular, noun.plural)} failed.`,
+        tone: 'error'
+      }
+    }
     return {
       title:
         failed === 1

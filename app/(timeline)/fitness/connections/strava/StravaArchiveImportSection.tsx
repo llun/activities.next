@@ -473,7 +473,9 @@ export const StravaArchiveImportSection: FC<Props> = ({ actorHandle }) => {
               </p>
               <p>
                 {archiveProgress.failed > 0
-                  ? 'Each activity that failed is listed with the reason in '
+                  ? // An activity that failed before its file was stored has no
+                    // row in Files, so this promises only what Files shows.
+                    'Failed activities whose file was saved are listed with the reason in '
                   : 'Imported activities are listed in '}
                 <Link href="/fitness/files" className="underline">
                   Files

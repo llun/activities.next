@@ -102,7 +102,7 @@ export const GalleryLifeListTable: FC<Props> = ({
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
           <caption className="sr-only">
-            Species, groups and unconfirmed subjects, first sighting first
+            Subjects, identified to species or not, first sighting first
           </caption>
           <thead>
             <tr className={TABLE_HEAD_ROW_CLASS}>

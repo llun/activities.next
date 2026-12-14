@@ -120,12 +120,32 @@ describe('fitnessImportStatus', () => {
         }
       },
       {
+        name: 'it stopped early with nothing imported',
+        counts: { total: 100, completed: 0, failed: 2 },
+        running: false,
+        expected: {
+          title: 'None of the 100 files were imported.',
+          detail: '2 files failed.',
+          tone: 'error'
+        }
+      },
+      {
         name: 'still running',
         counts: { total: 10, completed: 3, failed: 1 },
         running: true,
         expected: {
           title: 'Importing: 3 of 10 files imported so far.',
           detail: '1 file failed. 6 files still to go.',
+          tone: 'info'
+        }
+      },
+      {
+        name: 'there was nothing to import',
+        counts: { total: 0, completed: 0, failed: 0 },
+        running: false,
+        expected: {
+          title: 'No files were found to import.',
+          detail: null,
           tone: 'info'
         }
       },

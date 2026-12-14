@@ -581,7 +581,9 @@ describe('StravaSettingsForm', () => {
       await waitFor(() => expect(mockDeleteStravaSettings).toHaveBeenCalled())
 
       expect(
-        await screen.findByText('Strava settings removed successfully')
+        await screen.findByText(
+          'Strava disconnected. Activities already imported here remain available.'
+        )
       ).toBeInTheDocument()
 
       const clientIdInput = screen.getByLabelText(

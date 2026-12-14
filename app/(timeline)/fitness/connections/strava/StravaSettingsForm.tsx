@@ -189,13 +189,13 @@ export const StravaSettingsForm: FC<StravaSettingsFormProps> = ({
     setIsLoading(true)
 
     try {
-      const data = await deleteStravaSettings()
+      await deleteStravaSettings()
 
+      // The route's own "settings removed" line does not say what happens to
+      // what was imported, so the page says it in its words.
       setMessage({
         tone: 'success',
-        text:
-          data.message ||
-          'Strava disconnected. Activities already imported here remain available.'
+        text: 'Strava disconnected. Activities already imported here remain available.'
       })
       setIsConfigured(false)
       setIsConnected(false)

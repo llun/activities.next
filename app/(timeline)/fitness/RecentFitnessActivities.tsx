@@ -106,7 +106,6 @@ export const RecentFitnessActivities: FC<Props> = ({
                 href={clearActivityHref}
                 prefetch={false}
                 scroll={false}
-                aria-label={`Clear ${label} filter`}
                 className="inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-xs font-medium break-words transition-colors hover:bg-muted pointer-coarse:min-h-10"
               >
                 <span className="font-mono tabular-nums text-primary-text">
@@ -114,9 +113,13 @@ export const RecentFitnessActivities: FC<Props> = ({
                 </span>
                 {/* The way out, in words: the X alone reads as decoration
                     on a phone. */}
+                {/* The name is the visible words, "<label> Clear", then
+                    " filter" (WCAG 2.5.3 Label in Name), so voice control
+                    finds it. A flex item ignores the space between. */}{' '}
                 <span className="border-l pl-1.5 text-muted-foreground">
                   Clear
-                </span>
+                </span>{' '}
+                <span className="sr-only">filter</span>
                 <X
                   className="size-3 shrink-0 text-muted-foreground"
                   aria-hidden="true"

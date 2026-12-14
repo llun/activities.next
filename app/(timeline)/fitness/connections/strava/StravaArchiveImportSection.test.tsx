@@ -340,7 +340,7 @@ describe('StravaArchiveImportSection', () => {
         'Importing: 3 of 10 activities imported so far. 1 activity failed. 6 activities still to go.'
       )
       expect(progress).toHaveTextContent(
-        'Each activity that failed is listed with the reason in Files.'
+        'Failed activities whose file was saved are listed with the reason in Files.'
       )
       expect(fileInput()).toBeDisabled()
       expect(importButton()).toBeDisabled()
