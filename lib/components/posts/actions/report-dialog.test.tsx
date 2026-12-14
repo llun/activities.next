@@ -214,7 +214,23 @@ describe('ReportDialog', () => {
       renderDialog()
 
       await pickViolation()
+      // What the checkbox says at the moment focus lands on it.
+      let focusedWith: { invalid: string | null; description: string } | null =
+        null
+      const onFocusIn = (event: FocusEvent) => {
+        const target = event.target as HTMLElement
+        if (target.getAttribute('type') !== 'checkbox') return
+        focusedWith = {
+          invalid: target.getAttribute('aria-invalid'),
+          description: (target.getAttribute('aria-describedby') ?? '')
+            .split(' ')
+            .map((id) => document.getElementById(id)?.textContent ?? '')
+            .join(' ')
+        }
+      }
+      document.addEventListener('focusin', onFocusIn)
       await submit()
+      document.removeEventListener('focusin', onFocusIn)
 
       const message = screen.getByRole('alert')
       expect(message).toHaveTextContent('Pick the rules this post breaks.')
@@ -223,7 +239,10 @@ describe('ReportDialog', () => {
       expect(group).toContainElement(message)
       const first = within(group).getAllByRole('checkbox')[0]
       expect(first).toHaveFocus()
-      expect(first).toHaveAttribute('aria-invalid', 'true')
+      expect(focusedWith).toEqual({
+        invalid: 'true',
+        description: expect.stringContaining('Pick the rules this post breaks.')
+      })
 
       fireEvent.click(first)
       expect(screen.queryByRole('alert')).toBeNull()

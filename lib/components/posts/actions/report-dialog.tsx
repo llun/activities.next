@@ -2,6 +2,7 @@
 
 import { Loader2 } from 'lucide-react'
 import { FC, RefObject, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   type ReportCategory,
@@ -117,7 +118,8 @@ export const ReportDialog: FC<ReportDialogProps> = ({
 
   const onReport = async () => {
     if (rulesToPick.length > 0 && ruleIds.length === 0) {
-      setRulesError(`Pick the rules this ${subject} breaks.`)
+      // Rendered before focus moves, so the checkbox is read with its error.
+      flushSync(() => setRulesError(`Pick the rules this ${subject} breaks.`))
       document.getElementById(ruleCheckboxId(rulesToPick[0].id))?.focus()
       return
     }

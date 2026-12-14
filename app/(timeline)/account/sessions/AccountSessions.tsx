@@ -210,6 +210,8 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
   }
 
   const [confirmingRevokeAll, setConfirmingRevokeAll] = useState(false)
+  // Fixed when asked: the rows go at once, while the dialog animates closed.
+  const [revokeAllCount, setRevokeAllCount] = useState(0)
 
   const revokeApp = (clientId: string, actorId: string | null) => {
     const previous = appList
@@ -278,7 +280,10 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setConfirmingRevokeAll(true)}
+              onClick={() => {
+                setRevokeAllCount(others.length)
+                setConfirmingRevokeAll(true)
+              }}
               disabled={busy}
             >
               <Trash2 className="h-4 w-4" />
@@ -294,7 +299,7 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
 
       <ConfirmDialog
         open={confirmingRevokeAll}
-        title={`Sign out of ${others.length} other ${others.length === 1 ? 'session' : 'sessions'}?`}
+        title={`Sign out of ${revokeAllCount} other ${revokeAllCount === 1 ? 'session' : 'sessions'}?`}
         description="Every other device and browser is signed out and has to sign in again. This one stays signed in."
         confirmLabel="Revoke all others"
         destructive

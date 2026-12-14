@@ -30,10 +30,15 @@ export const AdminQueuesToolbar: FC<Props> = ({
   discardedCount
 }) => {
   // The question stays set while the dialog animates closed.
+  // So does the count it names, when the action's refreshed counts arrive.
   const [question, setQuestion] = useState<Question>('retry')
+  const [askedCount, setAskedCount] = useState(0)
   const [open, setOpen] = useState(false)
   const ask = (next: Question) => {
     setQuestion(next)
+    setAskedCount(
+      { retry: failedCount, clear: discardedCount, drop: allCount }[next]
+    )
     setOpen(true)
   }
 
@@ -43,21 +48,21 @@ export const AdminQueuesToolbar: FC<Props> = ({
 
   const questions = {
     retry: {
-      title: `Retry ${plural(failedCount, 'failed job')}?`,
+      title: `Retry ${plural(askedCount, 'failed job')}?`,
       description: 'Each job goes back on the queue and runs again.',
       confirmLabel: 'Retry all',
       destructive: false,
       action: retryAllDeadLetterJobs
     },
     clear: {
-      title: `Delete ${plural(discardedCount, 'discarded job')}?`,
+      title: `Delete ${plural(askedCount, 'discarded job')}?`,
       description: 'They are deleted for good and can’t be retried.',
       confirmLabel: 'Delete discarded jobs',
       destructive: true,
       action: clearDiscardedJobs
     },
     drop: {
-      title: `Drop ${plural(allCount, 'message')} in the dead letter queue?`,
+      title: `Drop ${plural(askedCount, 'message')} in the dead letter queue?`,
       description: 'Every message is deleted for good and can’t be retried.',
       confirmLabel: 'Drop all messages',
       destructive: true,
