@@ -562,6 +562,7 @@ describe('ListEditor', () => {
       )
       await waitFor(() => expect(deleteList).toHaveBeenCalledWith('list-1'))
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/feeds'))
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
 
     it('does nothing when the owner cancels', () => {

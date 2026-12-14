@@ -60,6 +60,7 @@ import {
   useBookmarkFolders
 } from '@/lib/components/bookmarks/bookmarkFolderStore'
 import { getActorIdMention } from '@/lib/components/posts/actor'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { useTranslationContext } from '@/lib/components/posts/translation-context'
 import {
   DropdownMenu,
@@ -1081,13 +1082,20 @@ export const PostMenu: FC<Props> = ({
         onBlocked={setRelationship}
       />
       {reportMounted ? (
-        <ReportDialog
-          open={dialog === 'report'}
-          onOpenChange={(open) => setDialog(open ? 'report' : null)}
-          targetActorId={targetActorId}
-          statusId={status.id}
-          forwardDomain={reportForwardDomain}
-        />
+        // A chunk that fails to load (deploy skew) shows under the ⋯ button,
+        // like an action error, instead of replacing the page.
+        <LazyChunkBoundary
+          data-row-overlay
+          className="absolute right-0 top-full z-10 mt-1 w-72 max-w-[calc(100vw-2rem)] bg-background"
+        >
+          <ReportDialog
+            open={dialog === 'report'}
+            onOpenChange={(open) => setDialog(open ? 'report' : null)}
+            targetActorId={targetActorId}
+            statusId={status.id}
+            forwardDomain={reportForwardDomain}
+          />
+        </LazyChunkBoundary>
       ) : null}
       <NewBookmarkFolderDialog
         actorId={viewerId}

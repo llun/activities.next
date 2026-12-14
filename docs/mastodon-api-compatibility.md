@@ -1838,7 +1838,10 @@ The standard Mastodon **admin moderation** cluster is implemented:
 (`GET`/`PUT /api/v1/admin/reports[/:id]`, `assign_to_self`/`unassign`/`resolve`/
 `reopen`). See the admin id-space divergence above. `warning_preset_id` and
 `send_email_notification` on the account action endpoint are accepted and
-ignored (no moderation-mail/presets subsystems).
+ignored (no moderation-mail/presets subsystems). A moderator can't restrict,
+reject or delete their own account or any of its profiles: the action,
+`reject` and `DELETE` endpoints answer `403` ("You cannot moderate your own
+account").
 
 ---
 

@@ -244,6 +244,9 @@ export const ListEditor: FC<ListEditorProps> = ({
     try {
       const ok = await deleteList(list.id).catch(() => false)
       if (!ok) throw new Error('Could not delete the feed. Please try again.')
+      // Closed before leaving: the question must not stay up, enabled, for a
+      // feed that is gone.
+      setConfirmingDelete(false)
       router.push('/feeds')
       router.refresh()
     } finally {

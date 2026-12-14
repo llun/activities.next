@@ -27,6 +27,7 @@ describe('RemovedPostRow', () => {
       'Removed from liked posts.'
     )
     const undo = screen.getByRole('button', { name: 'Undo' })
+    expect(undo).toHaveAccessibleDescription('Removed from liked posts.')
     fireEvent.click(undo)
     fireEvent.click(undo)
     expect(onUndo).toHaveBeenCalledTimes(1)

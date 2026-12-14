@@ -1,7 +1,7 @@
 'use client'
 
 import { Loader2, Undo2 } from 'lucide-react'
-import { FC, useEffect, useRef, useState } from 'react'
+import { FC, useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -43,6 +43,7 @@ export const RemovedPostRow: FC<Props> = ({
 }) => {
   const rowRef = useRef<HTMLDivElement>(null)
   const undoRef = useRef<HTMLButtonElement>(null)
+  const messageId = useId()
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -104,12 +105,17 @@ export const RemovedPostRow: FC<Props> = ({
         className
       )}
     >
-      <span role="status">{message}</span>
+      <span id={messageId} role="status">
+        {message}
+      </span>
       <Button
         ref={undoRef}
         type="button"
         variant="outline"
         size="sm"
+        // Focus can land here as the row mounts, before a live region is
+        // read: the description says what Undo undoes.
+        aria-describedby={messageId}
         aria-busy={pending || undefined}
         aria-disabled={pending || undefined}
         onClick={() => void undo()}
