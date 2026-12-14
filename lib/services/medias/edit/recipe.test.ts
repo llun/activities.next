@@ -6,6 +6,7 @@ import {
   RecipeSchema,
   countChangedAdjustments,
   isNeutralRecipe,
+  isSameFrame,
   isSameMasks,
   isSameRender,
   normalizeRecipe,
@@ -351,6 +352,38 @@ describe('isNeutralRecipe', () => {
       isNeutralRecipe(
         recipe({ masks: [subject('abcd1234', { adjustments: { tint: 4 } })] })
       )
+    ).toBe(false)
+  })
+})
+
+describe('isSameFrame', () => {
+  const crop = { x: 0.1, y: 0, width: 0.9, height: 1 }
+  const cropped = recipe({
+    geometry: { ...NEUTRAL_RECIPE.geometry, crop }
+  } as Partial<Recipe>)
+
+  it('is true when only adjustments, masks or the aspect preset differ', () => {
+    expect(
+      isSameFrame(cropped, {
+        ...cropped,
+        adjustments: { exposure: 0.5 },
+        masks: [subject('abcd1234', { adjustments: { tint: 4 } })],
+        geometry: { ...cropped.geometry, aspect: '1:1' as const }
+      })
+    ).toBe(true)
+  })
+
+  it.each([
+    ['crop', { crop: { x: 0, y: 0, width: 0.9, height: 1 } }],
+    ['turn', { rotate90: 1 }],
+    ['flip', { flipH: true }],
+    ['straighten', { straighten: 0.5 }]
+  ])('is false after a different %s', (_, change) => {
+    expect(
+      isSameFrame(cropped, {
+        ...cropped,
+        geometry: { ...cropped.geometry, ...change }
+      } as Recipe)
     ).toBe(false)
   })
 })

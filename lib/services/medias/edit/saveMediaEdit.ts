@@ -27,6 +27,7 @@ import {
   Recipe,
   getEffectiveMaskIds,
   isNeutralRecipe,
+  isSameFrame,
   isSameRender,
   normalizeRecipe,
   parseRecipe,
@@ -615,19 +616,26 @@ const isIdentityGeometry = (recipe: Recipe) => {
 
 /**
  * The focal point the render is stored with. A focus the client sent wins.
- * Otherwise the uploaded photo's focus is kept when the recipe leaves the
- * frame as it was (no crop, turn, flip or straighten): the point still marks
- * the same pixels. A recipe that moves the frame has its focus computed
- * again from the render. (There is no record of whether a focus was set by
- * hand, so the frame is what decides.)
+ * Otherwise the photo's current focus is kept when the recipe frames the
+ * source as the live render does (only adjustments or masks changed): it
+ * marks the same pixels, and may be one the owner set in media details after
+ * an earlier edit. Next, the uploaded photo's focus is kept when the recipe
+ * leaves the frame as uploaded (no crop, turn, flip or straighten). A recipe
+ * that moves the frame has its focus computed again from the render. (There
+ * is no record of whether a focus was set by hand, so the frame is what
+ * decides.)
  */
 const getRenderFocus = (
   media: Media,
   state: MediaEditState | null,
+  storedRecipe: Recipe | null,
   recipe: Recipe,
   focus: SaveMediaEditInput['focus']
 ) => {
   if (focus) return focus
+  if (storedRecipe && isSameFrame(storedRecipe, recipe) && media.focus) {
+    return media.focus
+  }
   if (!isIdentityGeometry(recipe)) return undefined
   const originalFocus = state?.original
     ? state.original.metaData.focus
@@ -771,7 +779,7 @@ export const saveMediaEdit = async ({
     const render = await storage.saveEditedImage({
       actor,
       buffer: file.buffer,
-      manualFocus: getRenderFocus(media, state, recipe, focus)
+      manualFocus: getRenderFocus(media, state, storedRecipe, recipe, focus)
     })
     storedPaths.push(render.path)
     const maskImages = new Map<string, MediaEditMaskImage>()
