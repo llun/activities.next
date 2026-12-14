@@ -18,6 +18,12 @@ interface Props {
    * heart or the bookmark, by its `data-post-action`), since Undo itself goes.
    */
   restoreFocusTo: 'like' | 'bookmark'
+  /**
+   * The id of the list row this one stands in for (the row's own status, a
+   * boost included): focus goes only to that row once it is back, never to
+   * whichever post took its place.
+   */
+  rowStatusId: string
   className?: string
 }
 
@@ -32,6 +38,7 @@ export const RemovedPostRow: FC<Props> = ({
   onUndo,
   failureMessage,
   restoreFocusTo,
+  rowStatusId,
   className
 }) => {
   const rowRef = useRef<HTMLDivElement>(null)
@@ -50,18 +57,22 @@ export const RemovedPostRow: FC<Props> = ({
     if (pending) return
     setPending(true)
     setFailed(false)
-    // The post comes back in this row's place in the list, and Undo goes with
-    // the row: note the place now, then move focus to the restored post's
-    // button once it has rendered, so focus does not fall to the page.
+    // Undo goes with the row: once the post is back in this list, move focus
+    // to its button, so focus does not fall to the page.
     const row = rowRef.current
     const list = row?.parentElement ?? null
-    const index = list && row ? Array.from(list.children).indexOf(row) : -1
     try {
       await onUndo()
       const focusRestored = (framesLeft: number) => {
-        const restored = list?.children[index]
-        // Not rendered yet: look again on the next frame, a few times.
-        if (!restored || restored === row) {
+        if (!list?.isConnected) return
+        const restored = Array.from(list.children).find(
+          (child) =>
+            child instanceof HTMLElement &&
+            child.dataset.statusId === rowStatusId
+        )
+        // Not rendered yet: look again on the next frame, a few times. A post
+        // that left the view (filed elsewhere) never comes back here.
+        if (!restored) {
           if (framesLeft > 0) {
             requestAnimationFrame(() => focusRestored(framesLeft - 1))
           }

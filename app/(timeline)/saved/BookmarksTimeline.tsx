@@ -249,6 +249,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
       const folderId = unsaved.get(statusId) ?? null
       return (
         <RemovedPostRow
+          rowStatusId={status.id}
           restoreFocusTo="bookmark"
           message="Removed from saved posts."
           failureMessage="Couldn’t save it again."

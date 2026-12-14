@@ -127,6 +127,7 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
       if (!unlikedIds.has(statusId)) return null
       return (
         <RemovedPostRow
+          rowStatusId={status.id}
           restoreFocusTo="like"
           message="Removed from liked posts."
           failureMessage="Couldn’t like it again."

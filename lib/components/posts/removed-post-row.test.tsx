@@ -16,6 +16,7 @@ describe('RemovedPostRow', () => {
     render(
       <RemovedPostRow
         restoreFocusTo="like"
+        rowStatusId="post-1"
         message="Removed from liked posts."
         failureMessage="Couldn’t like it again."
         onUndo={onUndo}
@@ -37,6 +38,7 @@ describe('RemovedPostRow', () => {
     render(
       <RemovedPostRow
         restoreFocusTo="bookmark"
+        rowStatusId="post-1"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={vi.fn()}
@@ -52,6 +54,7 @@ describe('RemovedPostRow', () => {
     render(
       <RemovedPostRow
         restoreFocusTo="bookmark"
+        rowStatusId="post-1"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={vi.fn()}
@@ -66,6 +69,7 @@ describe('RemovedPostRow', () => {
     render(
       <RemovedPostRow
         restoreFocusTo="bookmark"
+        rowStatusId="post-1"
         message="Removed from saved posts."
         failureMessage="Couldn’t save it again."
         onUndo={onUndo}
@@ -89,12 +93,13 @@ describe('RemovedPostRow', () => {
           {removed ? (
             <RemovedPostRow
               restoreFocusTo="like"
+              rowStatusId="post-1"
               message="Removed from liked posts."
               failureMessage="Couldn’t like it again."
               onUndo={async () => setRemoved(false)}
             />
           ) : (
-            <li>
+            <li data-status-id="post-1">
               <button type="button">Reply</button>
               <button type="button" data-post-action="like">
                 Unlike
@@ -120,6 +125,7 @@ describe('RemovedPostRow', () => {
           {removed ? (
             <RemovedPostRow
               restoreFocusTo="like"
+              rowStatusId="post-1"
               message="Removed from liked posts."
               failureMessage="Couldn’t like it again."
               onUndo={async () => {
@@ -128,7 +134,7 @@ describe('RemovedPostRow', () => {
               }}
             />
           ) : (
-            <li>
+            <li data-status-id="post-1">
               <button type="button" data-post-action="like">
                 Unlike
               </button>

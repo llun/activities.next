@@ -56,7 +56,6 @@ export const deleteBookmarkFolder = async (id: string): Promise<boolean> => {
   return response.ok
 }
 
-/** Bookmarks the status if needed and files it; `null` unfiles it. */
 /**
  * Files a saved post into a folder (or unfiled), saving it if it was not.
  * Answers the HTTP status: 404 when the folder (or the post) is gone.
@@ -79,6 +78,7 @@ export const fileStatusInBookmarkFolder = async ({
   return response.status
 }
 
+/** Bookmarks the status if needed and files it; `null` unfiles it. */
 export const setStatusBookmarkFolder = async (params: {
   statusId: string
   folderId: string | null
