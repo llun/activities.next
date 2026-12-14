@@ -21,54 +21,54 @@ const notificationTypes: {
   {
     key: 'follow_request',
     label: 'Follow requests',
-    description: 'Someone requests to follow you'
+    description: 'Someone requests to follow you.'
   },
   {
     key: 'follow',
     label: 'New followers',
-    description: 'Someone follows you'
+    description: 'Someone follows you.'
   },
   {
     key: 'like',
     label: 'Likes',
-    description: 'Someone likes your post'
+    description: 'Someone likes your post.'
   },
   {
     key: 'mention',
     label: 'Mentions',
-    description: 'Someone mentions you in their post'
+    description: 'Someone mentions you in their post.'
   },
   {
     key: 'reply',
     label: 'Replies',
-    description: 'Someone replies to your post'
+    description: 'Someone replies to your post.'
   },
   {
     key: 'reblog',
     label: 'Reposts',
-    description: 'Someone reposts your post'
+    description: 'Someone reposts your post.'
   },
   {
     key: 'emoji_reaction',
     label: 'Reactions',
-    description: 'Someone reacts to your post with an emoji'
+    description: 'Someone reacts to your post with an emoji.'
   },
   {
     key: 'activity_import',
     label: 'Fitness activity imported',
     // Provider-agnostic: this fires for any background import, not just Strava.
-    description: 'A fitness activity has been imported and is ready to view'
+    description: 'A fitness activity has been imported and is ready to view.'
   },
   {
     key: 'gear_service_due',
     label: 'Gear service reminders',
     description:
-      'A bike component or pair of shoes has passed the distance you set'
+      'A bike component or pair of shoes has passed the distance you set.'
   },
   {
     key: 'bluesky_reply_failed',
     label: 'Bluesky replies not posted',
-    description: 'Bluesky did not accept a reply you wrote here'
+    description: 'Bluesky did not accept a reply you wrote here.'
   }
 ]
 

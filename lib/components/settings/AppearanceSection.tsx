@@ -35,14 +35,14 @@ export const AppearanceSection: FC = () => {
 
   return (
     <Section
-      title="Theme"
-      description="The theme for this device."
+      title="This device"
+      description="Saved in this browser only, so each device can look its own way."
       actions={<SavedIndicator saved={saved} />}
     >
       <Frame form>
         <FormRow
           label="Theme"
-          hint="System follows this device’s setting. Saved instantly on this device."
+          hint="System follows the device’s light or dark setting."
         >
           {({ describedBy }) => (
             <ThemeControl

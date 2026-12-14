@@ -554,6 +554,40 @@ describe('HostedBlueskyForm', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   })
 
+  it('puts a wrong current password on its own field, not above the form', async () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    vi.mocked(startHostedBlueskyMoveOut).mockRejectedValue(
+      new Error('Current password is incorrect')
+    )
+    show(state({ repo: activeRepo }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move to another server' })
+    )
+    for (const [label, value] of [
+      ['New server', 'https://bsky.social'],
+      ['Handle there', 'alex.bsky.social'],
+      ['Email', 'alex@example.com'],
+      ['Password there', 'hunter2'],
+      ['Your password here', 'wrong']
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Start the move' }))
+    const field = screen.getByLabelText('Your password here')
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
+    expect(field).toHaveAccessibleDescription(/Current password is incorrect/)
+    expect(field).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+
+    fireEvent.change(field, { target: { value: 'right' } })
+    expect(field).not.toHaveAttribute('aria-invalid')
+    expect(
+      screen.queryByText('Current password is incorrect')
+    ).not.toBeInTheDocument()
+  })
+
   it('posts the start body and never renders the new password', async () => {
     vi.mocked(startHostedBlueskyMoveOut).mockResolvedValue({
       moveOut: moveOut(),

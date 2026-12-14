@@ -57,6 +57,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-avatar-initials: var(--avatar-initials);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -299,6 +300,11 @@ html:has([data-gallery-wide]) {
      treatment under prefers-reduced-motion. Guarded by
      app/globals.skeleton.test.ts. */
   --skeleton: hsl(0 0% 90%);
+  /* The initials of an avatar with no photo (`text-avatar-initials`), on the
+     placeholder fill (--skeleton light, --input-surface dark). Darker than
+     --muted-foreground, which only reaches about 4.05:1 on --skeleton.
+     Guarded by app/globals.contrast.test.ts. */
+  --avatar-initials: hsl(0 0% 38%);
   --skeleton-highlight: hsl(0 0% 100% / 0.75);
 
   /* Link colors for markdown content: sky-700 (#0369A1) and sky-800 on hover,
@@ -424,6 +430,7 @@ html:has([data-gallery-wide]) {
      base sits above the 9% card. The highlight is a faint white wash;
      anything stronger reads as a flashlight sweep on the dark surface. */
   --skeleton: hsl(0 0% 20%);
+  --avatar-initials: hsl(0 0% 70%);
   --skeleton-highlight: hsl(0 0% 100% / 0.09);
 
   /* Link colors for markdown content */
@@ -586,6 +593,15 @@ html:has([data-gallery-wide]) {
      the opened post or an in-page jump never ends under it. */
   html:has([data-public-top-bar]) {
     scroll-padding-top: 65px;
+  }
+
+  /* A sticky save bar (Frame stickyFooter, or a page-wide one marked
+     data-toast-clearance such as Edit profile's) sits at the bottom of the
+     viewport: the shared Toast (lib/components/surface/Toast.tsx) floats
+     above it. */
+  html:has([data-sticky-footer]),
+  html:has([data-toast-clearance]) {
+    --toast-clearance: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
   }
 
   /* Below md the page chrome is fixed or sticky over the content: the 56px

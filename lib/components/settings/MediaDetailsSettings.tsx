@@ -1,6 +1,5 @@
 'use client'
 
-import { Captions, SlidersHorizontal, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
@@ -76,7 +75,6 @@ export const MediaDetailsSettings: FC = () => {
       />
 
       <Section
-        icon={Captions}
         title="Descriptions (alt text)"
         description="Alt text describes a photo for people who cannot see it."
         actions={
@@ -98,7 +96,8 @@ export const MediaDetailsSettings: FC = () => {
                 ? 'Not available on this server.'
                 : undefined
             }
-            checked={settings?.autoDescribe ?? false}
+            // A switch that can't be turned on never shows as on.
+            checked={altTextAvailable && (settings?.autoDescribe ?? false)}
             disabled={!loaded || !altTextAvailable}
             busy={savingKeys.has('autoDescribe')}
             onCheckedChange={(checked) => handleSave('autoDescribe', checked)}
@@ -119,7 +118,6 @@ export const MediaDetailsSettings: FC = () => {
       </Section>
 
       <Section
-        icon={Sparkles}
         title="Subjects"
         description="How the subject of a photo appears in your posts."
         actions={
@@ -230,28 +228,27 @@ export const MediaDetailsSettings: FC = () => {
         </Frame>
       </Section>
 
-      <Section
-        icon={SlidersHorizontal}
-        title="Photo editor"
-        description="Edit a photo from its details, before or after you post it."
-        actions={<SavedIndicator saved={savedKey === 'photoEnhance'} />}
-      >
-        <Frame form>
-          <ToggleRow
-            id="media-photo-enhance"
-            label="AI enhance"
-            description={
-              loaded && !enhanceAvailable
-                ? 'Not set up on this server'
-                : `Suggest edits with ${settings?.photoEnhanceModel ?? 'the server image model'}. A small preview of the photo is sent to it.`
-            }
-            checked={enhanceAvailable && (settings?.photoEnhance ?? false)}
-            disabled={!loaded || !enhanceAvailable}
-            busy={savingKeys.has('photoEnhance')}
-            onCheckedChange={(checked) => handleSave('photoEnhance', checked)}
-          />
-        </Frame>
-      </Section>
+      {/* Only when the server offers AI enhance: an option this server
+          doesn't have is not listed. */}
+      {enhanceAvailable ? (
+        <Section
+          title="Photo editor"
+          description="Edit a photo from its details, before or after you post it."
+          actions={<SavedIndicator saved={savedKey === 'photoEnhance'} />}
+        >
+          <Frame form>
+            <ToggleRow
+              id="media-photo-enhance"
+              label="AI enhance"
+              description={`Suggest edits with ${settings?.photoEnhanceModel ?? 'the server image model'}. A small preview of the photo is sent to it.`}
+              checked={settings?.photoEnhance ?? false}
+              disabled={!loaded}
+              busy={savingKeys.has('photoEnhance')}
+              onCheckedChange={(checked) => handleSave('photoEnhance', checked)}
+            />
+          </Frame>
+        </Section>
+      ) : null}
 
       <p className="text-sm text-muted-foreground">
         Place privacy, map and gear settings are in{' '}

@@ -96,9 +96,10 @@ export const AVATAR_SIZE = 24
 
 // Monogram fills for the quoted-actor avatar. Picked deterministically from the
 // actor's handle so the same person is always the same colour across emails.
+// The white initials (`BUTTON_TEXT`) reach 4.5:1 on every fill.
 export const MONOGRAM_PALETTE = [
-  '#a855f7',
-  '#6366f1',
-  '#ea580c',
-  '#14b8a6'
+  '#7e22ce',
+  '#4f46e5',
+  '#c2410c',
+  '#0f766e'
 ] as const

@@ -172,6 +172,15 @@ describe('PasskeyManager', () => {
 
   it('shows the domain chooser in the add dialog when multi-domain', async () => {
     mockGetPasskeys.mockResolvedValue([])
+    // Radix measures the radio's indicator; jsdom has no ResizeObserver.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
 
     render(
       <PasskeyManager
@@ -190,6 +199,11 @@ describe('PasskeyManager', () => {
     expect(await screen.findByText('Add a passkey')).toBeInTheDocument()
     expect(screen.getByText('Domain')).toBeInTheDocument()
     expect(screen.getByText('anna@llun.photos')).toBeInTheDocument()
+    // The kit's radio cards: the current domain starts chosen.
+    expect(screen.getByRole('radio', { name: /llun\.social/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: /llun\.photos/ }))
+    expect(screen.getByRole('radio', { name: /llun\.photos/ })).toBeChecked()
+    vi.unstubAllGlobals()
   })
 
   it('omits domain pills and the chooser for a single-domain instance', async () => {

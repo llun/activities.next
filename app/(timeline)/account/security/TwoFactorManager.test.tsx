@@ -62,51 +62,49 @@ describe('TwoFactorManager', () => {
     })
   })
 
-  it('shows the off state as a line in one form box, with Set up in its footer', () => {
+  // Opens the password step under the "Authenticator app" row.
+  const openStep = (name: 'Set up' | 'Turn off' | 'Generate new codes') =>
+    fireEvent.click(screen.getByRole('button', { name }))
+
+  it('shows one "Authenticator app" row with an Off badge and Set up', () => {
     render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
-    const frame = screen
-      .getByText('Two-factor authentication is off.')
-      .closest('[data-slot="frame"]') as HTMLElement
-    expect(frame).not.toBeNull()
-    expect(frame.querySelector('[data-slot="alert"]')).toBeNull()
-    const footer = frame.querySelector(
-      '[data-slot="frame-footer"]'
-    ) as HTMLElement
+    const label = screen.getByText('Authenticator app')
+    const row = label.closest('[data-slot="form-row"]') as HTMLElement
+    expect(within(row).getByText('Off')).toBeInTheDocument()
     expect(
-      within(footer).getByRole('button', { name: 'Set up' })
+      within(row).getByRole('button', { name: 'Set up' })
     ).toBeInTheDocument()
-    expect(within(frame).getByLabelText('Current password')).toBeInTheDocument()
+    // No password field until Set up is chosen.
+    expect(screen.queryByLabelText('Current password')).toBeNull()
   })
 
-  it('reaches the password field before the Set up button', () => {
-    render(<TwoFactorManager enabled={false} issuer="Activities" />)
-
-    const password = screen.getByLabelText('Current password')
-    const setUp = screen.getByRole('button', { name: 'Set up' })
-    expect(
-      password.compareDocumentPosition(setUp) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(password).toHaveAccessibleDescription(
-      'Enter your password, then choose Set up.'
-    )
-  })
-
-  it('names each password field by its own row, not two fields "Current password"', () => {
+  it('shows the on state as an On badge with Turn off, not an alert', () => {
     render(<TwoFactorManager enabled issuer="Activities" />)
 
-    expect(screen.queryByLabelText('Current password')).toBeNull()
-    expect(screen.getByLabelText('Generate backup codes')).toHaveAttribute(
-      'type',
-      'password'
+    const row = screen
+      .getByText('Authenticator app')
+      .closest('[data-slot="form-row"]') as HTMLElement
+    expect(within(row).getByText('On')).toBeInTheDocument()
+    expect(
+      within(row).getByRole('button', { name: 'Turn off' })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull()
+    expect(document.querySelector('[data-slot="alert"]')).toBeNull()
+  })
+
+  it('offers no Set up to an account without a password', () => {
+    render(
+      <TwoFactorManager
+        enabled={false}
+        issuer="Activities"
+        hasPassword={false}
+      />
     )
-    expect(screen.getByLabelText('Disable 2FA')).toHaveAttribute(
-      'type',
-      'password'
-    )
-    expect(screen.getByLabelText('Disable 2FA')).toHaveAccessibleDescription(
-      'Password sign-ins will no longer ask for a verification code.'
-    )
+
+    expect(screen.getByText('Off')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull()
+    expect(screen.getByText(/Set a password first/)).toBeInTheDocument()
   })
 
   it('does not announce the standing on/off state as an alert', () => {
@@ -119,10 +117,11 @@ describe('TwoFactorManager', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('asks for the current password when Set up is pressed without one', async () => {
+  it('asks for the current password when Continue is pressed without one', async () => {
     render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    openStep('Set up')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(
       await screen.findByText('Current password is required')
@@ -130,16 +129,26 @@ describe('TwoFactorManager', () => {
     expect(mockEnable).not.toHaveBeenCalled()
   })
 
-  it('shows the on state as a success alert, with no Set up action', () => {
-    render(<TwoFactorManager enabled issuer="Activities" />)
+  it('Cancel closes the password step', () => {
+    render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
-    const alert = screen
-      .getByText('Two-factor authentication is on')
-      .closest('[data-slot="alert"]')
-    expect(alert).toHaveAttribute('data-tone', 'success')
-    expect(
-      screen.queryByRole('button', { name: 'Set up' })
-    ).not.toBeInTheDocument()
+    openStep('Set up')
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Current password')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
+  })
+
+  it('submits the setup password with Enter', async () => {
+    mockEnable.mockResolvedValue({ data: undefined })
+    render(<TwoFactorManager enabled={false} issuer="Activities" />)
+
+    openStep('Set up')
+    const input = screen.getByLabelText('Current password')
+    fireEvent.change(input, { target: { value: 'password' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+
+    await waitFor(() => expect(mockEnable).toHaveBeenCalled())
   })
 
   it('starts setup and renders the authenticator QR data', async () => {
@@ -154,10 +163,11 @@ describe('TwoFactorManager', () => {
 
     render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
+    openStep('Set up')
     fireEvent.change(screen.getByLabelText('Current password'), {
       target: { value: 'password' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
       expect(mockEnable).toHaveBeenCalledWith({
@@ -192,25 +202,29 @@ describe('TwoFactorManager', () => {
 
     render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
+    openStep('Set up')
     fireEvent.change(screen.getByLabelText('Current password'), {
       target: { value: 'password' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     await screen.findByLabelText('Verification code')
     fireEvent.change(screen.getByLabelText('Verification code'), {
       target: { value: '654321' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }))
+    // Enter in the code field submits the form.
+    fireEvent.submit(
+      screen
+        .getByLabelText('Verification code')
+        .closest('form') as HTMLFormElement
+    )
 
     await waitFor(() => {
       expect(mockVerifyTotp).toHaveBeenCalledWith({ code: '654321' })
     })
     // Wait for the post-verify re-render before asserting on rendered text and
     // the refresh() call that follows setEnabled() in the same handler.
-    expect(
-      await screen.findByText('Two-factor authentication is on')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('On')).toBeInTheDocument()
     expect(mockRefresh).toHaveBeenCalled()
     expect(screen.getByText('Save your backup codes')).toBeInTheDocument()
     expect(screen.getByText('backup-after-verify')).toBeInTheDocument()
@@ -228,10 +242,11 @@ describe('TwoFactorManager', () => {
 
     render(<TwoFactorManager enabled={false} issuer="Activities" />)
 
+    openStep('Set up')
     fireEvent.change(screen.getByLabelText('Current password'), {
       target: { value: 'password' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(await screen.findByText('Failed to start setup')).toBeInTheDocument()
     expect(screen.queryByLabelText('Verification code')).not.toBeInTheDocument()
@@ -242,15 +257,11 @@ describe('TwoFactorManager', () => {
 
     render(<TwoFactorManager enabled={true} issuer="Activities" />)
 
-    fireEvent.change(
-      screen.getByLabelText('Disable 2FA', {
-        selector: '#twoFactorDisablePassword'
-      }),
-      {
-        target: { value: 'password' }
-      }
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Disable 2FA' }))
+    openStep('Turn off')
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'password' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }))
 
     await waitFor(() => {
       expect(mockDisable).toHaveBeenCalledWith({ password: 'password' })
@@ -258,9 +269,7 @@ describe('TwoFactorManager', () => {
     // The "2FA is off" label renders only after the awaited disable() resolves
     // and React re-renders; use findByText so the assertion waits for that
     // re-render instead of racing it.
-    expect(
-      await screen.findByText('Two-factor authentication is off.')
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Off')).toBeInTheDocument()
     expect(mockRefresh).toHaveBeenCalled()
   })
 
@@ -271,14 +280,10 @@ describe('TwoFactorManager', () => {
 
     render(<TwoFactorManager enabled={true} issuer="Activities" />)
 
-    fireEvent.change(
-      screen.getByLabelText('Generate backup codes', {
-        selector: '#twoFactorBackupPassword'
-      }),
-      {
-        target: { value: 'password' }
-      }
-    )
+    openStep('Generate new codes')
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'password' }
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Generate codes' }))
 
     await waitFor(() => {

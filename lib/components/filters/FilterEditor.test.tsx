@@ -350,17 +350,47 @@ describe('FilterEditor form behaviour', () => {
       })
     })
 
-    it('falls back to the home context when every context is unchecked', () => {
+    it('asks for a place to apply instead of saving with none', () => {
       const { onSave } = renderEditor()
       fireEvent.change(keywordInput(1), { target: { value: 'spoiler' } })
       fireEvent.click(
         screen.getByRole('switch', { name: /Home and custom feeds/ })
       )
 
+      expect(
+        screen.getByText('Turn on at least one place for the filter to apply.')
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/Choose where the filter applies to save/)
+      ).toBeInTheDocument()
+      expect(saveButton()).toBeDisabled()
       fireEvent.click(saveButton())
+      expect(onSave).not.toHaveBeenCalled()
 
+      fireEvent.click(screen.getByRole('switch', { name: /Notifications/ }))
+      fireEvent.click(saveButton())
       expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ context: ['home'] })
+        expect.objectContaining({ context: ['notifications'] })
+      )
+    })
+
+    it('flags an emptied keyword list only after it was edited', () => {
+      renderEditor()
+      const message = 'Type a keyword or phrase for the filter to match.'
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      fireEvent.change(keywordInput(1), { target: { value: 'x' } })
+      fireEvent.change(keywordInput(1), { target: { value: ' ' } })
+      expect(screen.getByText(message)).toBeInTheDocument()
+    })
+
+    it('puts the keywords right after the title, before where and how it applies', () => {
+      renderEditor()
+      const headings = screen
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent)
+      expect(headings.indexOf('Keywords')).toBe(headings.indexOf('Filter') + 1)
+      expect(headings.indexOf('Keywords')).toBeLessThan(
+        headings.indexOf('Filter contexts')
       )
     })
 

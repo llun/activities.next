@@ -20,24 +20,28 @@ export const FILTER_CONTEXTS: FilterContextOption[] = [
   {
     id: 'home',
     label: 'Home and custom feeds',
-    hint: 'Removed from Home and custom feeds'
+    hint: 'Hidden from Home and your custom feeds.'
   },
   {
     id: 'notifications',
     label: 'Notifications',
-    hint: 'Matching notifications are not shown'
+    hint: 'Hidden from your notifications.'
   },
   {
     id: 'public',
     label: 'Public timelines',
-    hint: 'Hidden from local and federated timelines'
+    hint: 'Hidden from the local and federated timelines.'
   },
   {
     id: 'thread',
     label: 'Conversations',
-    hint: 'Hidden in threads and detailed views'
+    hint: 'Hidden in threads and on a post’s own page.'
   },
-  { id: 'account', label: 'Profiles', hint: 'Hidden when viewing a profile' }
+  {
+    id: 'account',
+    label: 'Profiles',
+    hint: 'Hidden on profile pages.'
+  }
 ]
 
 // Short labels for the context chips on the list row.

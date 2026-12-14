@@ -11,6 +11,7 @@ import {
 } from '@/lib/services/domains/servedDomainSnapshot'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
+import { ChangePasswordForm } from './ChangePasswordForm'
 import { PasskeyManager } from './PasskeyManager'
 import { TwoFactorManager } from './TwoFactorManager'
 import Page from './page'
@@ -73,7 +74,11 @@ describe('/account/security', () => {
     vi.mocked(getActorFromSession).mockResolvedValue({
       id: 'https://run.example/users/ana',
       username: 'ana',
-      account: { id: 'account-id', twoFactorEnabled: false }
+      account: {
+        id: 'account-id',
+        twoFactorEnabled: false,
+        passwordHash: 'hash'
+      }
     } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
     vi.mocked(resolveAuthServiceName).mockReset()
     vi.mocked(resolveAuthServiceName).mockResolvedValue('Activities.next')
@@ -120,5 +125,29 @@ describe('/account/security', () => {
       'https://test.llun.dev'
     )
     expect(manager?.props.issuer).toBe('Run Club')
+  })
+
+  it('shows the change-password form for an account with a password', async () => {
+    const page = await Page()
+    expect(findElement(page, ChangePasswordForm)).not.toBeNull()
+    expect(
+      findElement<{ hasPassword: boolean }>(page, TwoFactorManager)?.props
+        .hasPassword
+    ).toBe(true)
+  })
+
+  it('offers to set a password instead of change fields when there is none', async () => {
+    vi.mocked(getActorFromSession).mockResolvedValue({
+      id: 'https://run.example/users/ana',
+      username: 'ana',
+      account: { id: 'account-id', twoFactorEnabled: false, passwordHash: null }
+    } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
+
+    const page = await Page()
+    expect(findElement(page, ChangePasswordForm)).toBeNull()
+    expect(
+      findElement<{ hasPassword: boolean }>(page, TwoFactorManager)?.props
+        .hasPassword
+    ).toBe(false)
   })
 })

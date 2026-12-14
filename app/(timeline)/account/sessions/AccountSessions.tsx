@@ -37,7 +37,13 @@ export interface AccountSessionRow {
   // cookie and must never be sent to the browser.
   id: string
   actor: SessionActor | null
+  // The browser and system, named on the server from the user agent
+  // ("Firefox on macOS"; "Web session" when it can't tell).
+  device: string
   createdAt: number
+  // `sessions.updatedAt`, which better-auth moves when it refreshes the
+  // session, so it is the last time this device was seen.
+  lastActiveAt: number
   expireAt: number
   current: boolean
 }
@@ -69,13 +75,15 @@ const SOON_MS = 24 * 60 * 60 * 1000
 const UNKNOWN_GROUP_ID = '__unknown__'
 
 // Stable monogram background for a connected app, derived from its client id so
-// the same app always renders the same colour without storing one.
-const APP_COLORS = [
-  '#1c7ed6',
-  '#0c8599',
+// the same app always renders the same colour without storing one. The white
+// initials reach 4.5:1 on every fill, in both themes (the fill does not change
+// with the theme); AccountSessions.test.tsx checks it.
+export const APP_COLORS = [
+  '#1864ab',
+  '#0b7285',
   '#7048e8',
-  '#e8590c',
-  '#2f9e44',
+  '#c2410c',
+  '#237032',
   '#c2255c',
   '#5f3dc4'
 ]
@@ -106,7 +114,7 @@ const ActorAvatar: FC<{ actor: SessionActor | null; className: string }> = ({
   // hide the initials avatar from screen readers to avoid redundant narration.
   <Avatar className={className} aria-hidden="true">
     {actor?.iconUrl && <AvatarImage src={actor.iconUrl} alt="" />}
-    <AvatarFallback className="bg-muted text-xs text-muted-foreground">
+    <AvatarFallback className="bg-(--skeleton) text-xs font-semibold text-avatar-initials dark:bg-input-surface">
       {initials(actor?.name || actor?.handle || 'Unknown')}
     </AvatarFallback>
   </Avatar>
@@ -140,6 +148,29 @@ const groupSummary = (group: Group) => {
   return parts.join(' · ')
 }
 
+// "3 active sessions and 2 connected apps across 2 profiles.": the apps and
+// the profiles are left out when there are none to count.
+export const sessionsSummary = ({
+  sessionCount,
+  appCount,
+  actorCount
+}: {
+  sessionCount: number
+  appCount: number
+  actorCount: number
+}) => {
+  const plural = (count: number, one: string, many: string) =>
+    `${count} ${count === 1 ? one : many}`
+  let summary = `${sessionCount} active ${sessionCount === 1 ? 'session' : 'sessions'}`
+  if (appCount > 0) {
+    summary += ` and ${plural(appCount, 'connected app', 'connected apps')}`
+  }
+  if (actorCount > 0) {
+    summary += ` across ${plural(actorCount, 'profile', 'profiles')}`
+  }
+  return `${summary}.`
+}
+
 export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
   const [sessionList, setSessionList] = useState(sessions)
   const [appList, setAppList] = useState(apps)
@@ -154,9 +185,11 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
   const [busy, setBusy] = useState(false)
 
   const others = sessionList.filter((session) => !session.current)
+  // Rows with no resolvable profile are grouped under "Other sessions", which
+  // is not a profile, so they are left out of the count.
   const actorCount = new Set(
-    [...sessionList, ...appList].map(
-      (item) => item.actor?.id ?? UNKNOWN_GROUP_ID
+    [...sessionList, ...appList].flatMap((item) =>
+      item.actor ? [item.actor.id] : []
     )
   ).size
 
@@ -266,12 +299,7 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
               Review where you&apos;re signed in and the apps connected to your
               account. Sorted with the most recent first.
             </p>
-            <p>
-              {sessionCount} active{' '}
-              {sessionCount === 1 ? 'session' : 'sessions'} and {appCount}{' '}
-              connected {appCount === 1 ? 'app' : 'apps'} across {actorCount}{' '}
-              {actorCount === 1 ? 'profile' : 'profiles'}.
-            </p>
+            <p>{sessionsSummary({ sessionCount, appCount, actorCount })}</p>
           </>
         }
         stackActionsOnMobile
@@ -359,7 +387,9 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-medium">Web session</span>
+                      <span className="text-sm font-medium">
+                        {session.device}
+                      </span>
                       {session.current && (
                         <Badge tone="primary">This device</Badge>
                       )}
@@ -367,12 +397,18 @@ export const AccountSessions: FC<Props> = ({ currentTime, sessions, apps }) => {
                     </div>
                     {/* A clock time in a zone the server does not know: UTC
                         until hydrated, then the reader's own. */}
-                    <div className="mt-0.5 text-xs text-muted-foreground">
+                    <div className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                       Signed in{' '}
                       <FormattedTime
                         value={session.createdAt}
                         format="dateTime"
                       />
+                      {' · '}last active{' '}
+                      {session.current
+                        ? 'now'
+                        : formatDistance(session.lastActiveAt, currentTime, {
+                            addSuffix: true
+                          })}
                     </div>
                     <div
                       className={cn(

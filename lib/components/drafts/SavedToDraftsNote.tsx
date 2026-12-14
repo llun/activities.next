@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import {
   DraftConflictError,
@@ -8,11 +8,7 @@ import {
   deleteDraftAndOwnedMedia,
   getDraft
 } from '@/lib/client/drafts'
-import {
-  ACTION_CLASS,
-  DismissButton,
-  NOTE_CLASS
-} from '@/lib/components/drafts/NotSavedToDraftsNote'
+import { TOAST_ACTION_CLASS, Toast } from '@/lib/components/surface/Toast'
 
 export const SAVED_NOTE_MS = 6_000
 
@@ -42,11 +38,6 @@ export function SavedToDraftsNote({
 }: Props) {
   const [status, setStatus] = useState<'failed' | 'changed' | null>(null)
 
-  useEffect(() => {
-    const timer = setTimeout(onDismiss, SAVED_NOTE_MS)
-    return () => clearTimeout(timer)
-  }, [draftId, revision, onDismiss])
-
   const discard = async () => {
     try {
       const draft = await getDraft(draftId)
@@ -66,7 +57,13 @@ export function SavedToDraftsNote({
   }
 
   return (
-    <div role="status" aria-live="polite" className={NOTE_CLASS}>
+    <Toast
+      role="status"
+      resetKey={`${draftId}:${revision}`}
+      durationMs={SAVED_NOTE_MS}
+      onDismiss={onDismiss}
+      dismissLabel="Dismiss notification"
+    >
       <span className="font-medium">
         {status === 'failed'
           ? 'Couldn’t discard. Try again.'
@@ -80,12 +77,11 @@ export function SavedToDraftsNote({
         <button
           type="button"
           onClick={() => void discard()}
-          className={ACTION_CLASS}
+          className={TOAST_ACTION_CLASS}
         >
           Discard
         </button>
       )}
-      <DismissButton onDismiss={onDismiss} />
-    </div>
+    </Toast>
   )
 }

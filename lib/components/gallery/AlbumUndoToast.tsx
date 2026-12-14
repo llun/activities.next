@@ -1,12 +1,13 @@
 'use client'
 
-import { Check, X } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { FC, useEffect, useState } from 'react'
 
 import {
   ALBUM_TOAST_DURATION_MS,
   type AlbumToast
 } from '@/lib/components/gallery/useMediaAlbums'
+import { TOAST_ACTION_CLASS, Toast } from '@/lib/components/surface/Toast'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -32,43 +33,27 @@ export const AlbumUndoToast: FC<Props> = ({
   tone = 'default',
   className
 }) => {
-  const [paused, setPaused] = useState(false)
   // Undo is one-shot: once pressed the button stays (so focus is not dropped)
   // but does nothing until the next message replaces this one.
   const [undone, setUndone] = useState(false)
 
   useEffect(() => {
     setUndone(false)
-    // The toast instance outlives its message. Pressing Undo replaces the
-    // message and removes the button the focus (or pointer) was on, and the
-    // browser fires no blur or leave for a removed node, so a wait that was
-    // paused by it would never end.
-    setPaused(false)
   }, [toast.id])
 
-  useEffect(() => {
-    if (paused || durationMs <= 0) return
-    const timer = setTimeout(onDismiss, durationMs)
-    return () => clearTimeout(timer)
-    // A new message (a new id) starts the wait again.
-  }, [toast.id, paused, durationMs, onDismiss])
-
   return (
-    <div
+    <Toast
+      inline
       data-testid="album-toast"
-      className={cn(
-        'flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md',
-        // Over the photo viewer the toast stays dark in either theme: `dark`
-        // re-resolves the tokens above to their dark values for this subtree.
-        tone === 'dark' && 'dark',
-        className
-      )}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      resetKey={toast.id}
+      durationMs={durationMs}
+      onDismiss={onDismiss}
+      tone={tone}
+      className={cn('gap-2 px-3 py-2', className)}
+      icon={
+        <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      }
     >
-      <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
       <span className="min-w-0 flex-1 break-words">{toast.message}</span>
       {toast.undo ? (
         <button
@@ -79,19 +64,11 @@ export const AlbumUndoToast: FC<Props> = ({
             setUndone(true)
             toast.undo?.()
           }}
-          className="focus-visible:ring-ring/50 relative min-h-6 rounded-sm px-1 font-semibold text-primary-text outline-none hover:underline focus-visible:ring-[3px] aria-disabled:opacity-50 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+          className={cn(TOAST_ACTION_CLASS, 'relative pointer-coarse:min-w-10')}
         >
           Undo
         </button>
       ) : null}
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="Dismiss"
-        className="focus-visible:ring-ring/50 -mr-1 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] pointer-coarse:size-10"
-      >
-        <X className="size-4" aria-hidden="true" />
-      </button>
-    </div>
+    </Toast>
   )
 }

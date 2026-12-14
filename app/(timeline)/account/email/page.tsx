@@ -2,9 +2,8 @@ import { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import { ChangeBirthDateForm } from '@/app/(timeline)/account/ChangeBirthDateForm'
+import { AccountDetailsForm } from '@/app/(timeline)/account/AccountDetailsForm'
 import { ChangeEmailForm } from '@/app/(timeline)/account/ChangeEmailForm'
-import { ChangeNameForm } from '@/app/(timeline)/account/ChangeNameForm'
 import { PageHeader } from '@/lib/components/page-header'
 import { ImageUploadField } from '@/lib/components/settings/ImageUploadField'
 import { NativeFormSaveBar } from '@/lib/components/settings/NativeFormSaveBar'
@@ -13,7 +12,6 @@ import { FormRow } from '@/lib/components/surface/FormRow'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
-import { Input } from '@/lib/components/ui/input'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
@@ -67,11 +65,15 @@ const Page = async ({
           currentEmail={account.email}
           requiresPassword={Boolean(account.passwordHash)}
         >
-          <FormRow label="Current email" htmlFor="currentEmail">
-            <div className="flex items-center gap-2">
-              <Input id="currentEmail" value={account.email} disabled />
-              {account.emailVerifiedAt && (
+          {/* Read-only: the address is text, not a disabled field, with its
+              verification state beside it. */}
+          <FormRow label="Current email">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
+              <span className="min-w-0 truncate text-sm">{account.email}</span>
+              {account.emailVerifiedAt ? (
                 <Badge tone="success">Verified</Badge>
+              ) : (
+                <Badge tone="warning">Not verified</Badge>
               )}
             </div>
           </FormRow>
@@ -79,22 +81,18 @@ const Page = async ({
       </Section>
 
       <Section
-        title="Account name"
+        title="Name and birthdate"
         description={
           <>
-            The name on your account, used in admin and account lists. Each
-            profile has its own name in <EditProfileLink />.
+            Kept on your account, not on a profile. Each profile has its own
+            name in <EditProfileLink />.
           </>
         }
       >
-        <ChangeNameForm currentName={account.name || ''} />
-      </Section>
-
-      <Section
-        title="Birthdate"
-        description="Never shown on a profile or shared with other servers."
-      >
-        <ChangeBirthDateForm currentBirthDate={birthDate ?? ''} />
+        <AccountDetailsForm
+          currentName={account.name || ''}
+          currentBirthDate={birthDate ?? ''}
+        />
       </Section>
 
       <Section

@@ -1,10 +1,11 @@
 'use client'
 
-import { Trash2 } from 'lucide-react'
+import { Trash2, UserRound } from 'lucide-react'
+import Link from 'next/link'
 import { useState } from 'react'
 
 import { Alert } from '@/lib/components/surface/Alert'
-import { Frame } from '@/lib/components/surface/Frame'
+import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 
 import { DeleteActorDialog } from './DeleteActorDialog'
@@ -34,16 +35,30 @@ export function DeleteActorSection({
 }: DeleteActorSectionProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
 
-  // Don't show delete button if this is the default or only actor
-  if (isDefaultActor || isOnlyActor) {
+  // The only profile, or the default one, can't go: say why and where to fix
+  // it rather than offering the button. "Only" wins, since with one profile
+  // there is no other to make the default.
+  if (isOnlyActor || isDefaultActor) {
     return (
-      <Frame>
-        <p className="text-muted-foreground px-4 py-4 text-sm">
-          {isDefaultActor
-            ? 'This is your default profile and cannot be deleted. Set another profile as default first.'
-            : 'This is your only profile and cannot be deleted.'}
-        </p>
-      </Frame>
+      <EmptyState
+        icon={UserRound}
+        title={
+          isOnlyActor
+            ? 'This is your only profile'
+            : 'This is your default profile'
+        }
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link href="/account/profiles">
+              {isOnlyActor ? 'Add a profile' : 'Choose another default'}
+            </Link>
+          </Button>
+        }
+      >
+        {isOnlyActor
+          ? 'An account keeps at least one profile, so this one can’t be deleted. Add another profile and make it the default, then delete this one here.'
+          : 'You sign in as this profile, so it can’t be deleted. Make another profile the default in Account › Profiles first.'}
+      </EmptyState>
     )
   }
 

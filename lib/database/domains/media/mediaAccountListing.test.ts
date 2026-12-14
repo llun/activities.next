@@ -131,6 +131,8 @@ describe('MediaDatabase', () => {
         const testMedia = result.items.find((m) => m.id === String(media!.id))
         expect(testMedia).toBeDefined()
         expect(testMedia?.statusId).toBe(statuses[0].id)
+        // The upload date, for the row's caption on Settings › Media.
+        expect(typeof testMedia?.uploadedAt).toBe('number')
       })
 
       it('returns correct total count', async () => {

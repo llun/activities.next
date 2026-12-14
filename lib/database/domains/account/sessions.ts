@@ -120,7 +120,11 @@ export const getAccountAllSessions = async (
     .where('accountId', '=', accountId)
     .execute()
   return sessions.map((session) =>
-    Session.parse({ ...session, actorId: session.actorId ?? null })
+    Session.parse({
+      ...session,
+      actorId: session.actorId ?? null,
+      userAgent: session.userAgent ?? null
+    })
   )
 }
 

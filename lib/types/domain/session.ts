@@ -8,6 +8,9 @@ export const Session = z.object({
   accountId: z.string(),
   actorId: z.string().nullable(),
   expireAt: z.number(),
+  // The browser that signed in, written by better-auth; read only to name the
+  // row on Sessions & apps.
+  userAgent: z.string().nullable().default(null),
 
   createdAt: z.number(),
   updatedAt: z.number()

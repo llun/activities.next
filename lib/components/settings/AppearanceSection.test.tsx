@@ -82,9 +82,11 @@ describe('AppearanceSection', () => {
 
     expect(
       screen.getByRole('group', { name: 'Theme' })
-    ).toHaveAccessibleDescription(/Saved instantly on this device/)
+    ).toHaveAccessibleDescription(
+      /System follows the device’s light or dark setting/
+    )
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Theme' })
+      screen.getByRole('heading', { level: 2, name: 'This device' })
     ).toBeInTheDocument()
   })
 })

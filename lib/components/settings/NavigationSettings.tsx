@@ -5,8 +5,7 @@ import {
   ChevronUp,
   GripVertical,
   History,
-  Lock,
-  PanelLeft
+  Lock
 } from 'lucide-react'
 import { FC, useEffect, useMemo, useState } from 'react'
 
@@ -146,7 +145,6 @@ export const NavigationSettings: FC<Props> = ({
       />
 
       <Section
-        icon={PanelLeft}
         title="Sidebar items"
         description="Drag or use the arrows to reorder. Pinned items always show; items your admin turned off are unavailable for everyone. Changes save as you make them."
         actions={
@@ -277,19 +275,26 @@ export const NavigationSettings: FC<Props> = ({
                 </div>
               )}
 
-              {isFeatureOff ? (
-                <StatusCaption>Admin</StatusCaption>
-              ) : item.locked ? (
-                <StatusCaption>Pinned</StatusCaption>
-              ) : (
-                <Switch
-                  checked={!isHidden}
-                  aria-label={`Show ${item.label}`}
-                  onCheckedChange={(checked) =>
-                    checked ? showItem(item.id) : hideItem(item.id)
-                  }
-                />
-              )}
+              {/* One fixed-width cell for the switch or the caption that
+                  stands in for it, so the rows' controls line up. */}
+              <div
+                data-slot="sidebar-item-status"
+                className="flex w-16 shrink-0 justify-end"
+              >
+                {isFeatureOff ? (
+                  <StatusCaption>Admin</StatusCaption>
+                ) : item.locked ? (
+                  <StatusCaption>Pinned</StatusCaption>
+                ) : (
+                  <Switch
+                    checked={!isHidden}
+                    aria-label={`Show ${item.label}`}
+                    onCheckedChange={(checked) =>
+                      checked ? showItem(item.id) : hideItem(item.id)
+                    }
+                  />
+                )}
+              </div>
             </li>
           ))}
         </FramedList>

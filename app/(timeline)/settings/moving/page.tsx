@@ -73,22 +73,16 @@ const Page = async () => {
         description="Change your handle, or move to another account. Mastodon calls this account migration."
       />
 
-      <Alert
-        tone="info"
-        live={false}
-        title={`These settings are for @${handle.acct}`}
-      />
-
       {movedKind === 'move' ? null : (
         <Section
           title="Change your handle"
           description="Pick a new username or domain. Everything you posted stays with you."
         >
           {movedKind === 'redirect' ? (
-            <p className="text-muted-foreground text-sm">
+            <Alert tone="info" live={false} title="Your profile shows as moved">
               Changing your handle and moving are off while your profile shows
               as moved. Cancel the redirect to use them again.
-            </p>
+            </Alert>
           ) : (
             <HandleRenameForm
               actorId={actor.id}

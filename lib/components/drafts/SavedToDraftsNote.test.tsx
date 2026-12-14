@@ -55,18 +55,14 @@ describe('SavedToDraftsNote', () => {
     vi.useRealTimers()
   })
 
-  it('is a polite status fixed bottom-right at a 20px inset', () => {
+  it('is a polite status in the shared floating toast', () => {
     renderNote()
 
     const note = screen.getByRole('status')
     expect(note).toHaveAttribute('aria-live', 'polite')
     expect(note).toHaveTextContent('Saved to Drafts')
-    // 20px up, plus the phone's floating New post button when it shows.
-    expect(note).toHaveClass(
-      'fixed',
-      'right-5',
-      'bottom-[calc(1.25rem+var(--new-post-fab-clearance,0px))]'
-    )
+    expect(note).toHaveAttribute('data-slot', 'toast')
+    expect(note.parentElement).toHaveAttribute('data-slot', 'toast-viewport')
   })
 
   it("titles a queued post 'Will send when you're back online' and Discard still deletes it", async () => {

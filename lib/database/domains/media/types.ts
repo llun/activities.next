@@ -77,6 +77,8 @@ export interface Media extends Omit<BaseMedia, 'details'> {
 
 export interface MediaWithStatus extends Media {
   statusId?: string
+  /** When the file was uploaded (epoch ms). */
+  uploadedAt?: number
 }
 
 export interface PaginatedMediaWithStatus {

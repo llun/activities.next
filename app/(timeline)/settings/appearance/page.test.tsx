@@ -103,17 +103,26 @@ describe('/settings/appearance', () => {
     ).toBe('0')
   })
 
-  it('puts the post line limit in the form box under a Timeline group, and the theme outside the form', async () => {
+  it('has a This device section with one Theme row, and a Timeline section at the same level for the post line limit', async () => {
     getActorSettings.mockResolvedValue(null)
 
     render(await Page())
 
-    const timeline = screen.getByRole('group', { name: 'Timeline' })
-    expect(timeline).toHaveTextContent('How posts appear on your timeline.')
+    const timeline = screen
+      .getByRole('heading', { level: 2, name: 'Timeline' })
+      .closest('section') as HTMLElement
+    expect(timeline).toHaveTextContent(
+      'How posts appear on your timeline, on every device.'
+    )
     expect(timeline).toContainElement(screen.getByLabelText('Post line limit'))
     const form = (screen.getByLabelText('Post line limit') as HTMLSelectElement)
       .form as HTMLFormElement
     expect(form).not.toContainElement(screen.getByTestId('theme-control'))
+    expect(screen.queryByRole('group', { name: 'Timeline' })).toBeNull()
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'This device' })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Theme')).toHaveLength(1)
   })
 
   it('includes hidden input returnTo="/settings/appearance" and no manuallyApprovesFollowers field', async () => {

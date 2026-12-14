@@ -103,9 +103,10 @@ describe('BlueskyAccountForm', () => {
     fireEvent.change(screen.getByLabelText('Handle'), {
       target: { value: 'alice.example.com' }
     })
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Sign in with Bluesky' })
-    )
+    const submit = screen.getByRole('button', { name: 'Sign in with Bluesky' })
+    // The form's action sits in the box's footer, not beside the field.
+    expect(submit.closest('[data-slot="frame-footer"]')).not.toBeNull()
+    fireEvent.click(submit)
     await waitFor(() =>
       expect(startBlueskySignIn).toHaveBeenCalledWith('alice.example.com')
     )

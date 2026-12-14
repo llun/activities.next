@@ -47,33 +47,24 @@ const openMenu = async () => {
 }
 
 describe('Account Layout', () => {
-  it('names the account email in the section header', async () => {
+  it('describes the section without repeating the account email', async () => {
     await renderLayout('/account/security')
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Account & security' })
     ).toBeInTheDocument()
-    expect(
-      screen.getByText('Shared across your profiles · anna@llun.test')
-    ).toBeInTheDocument()
-  })
-
-  it('has no email in the header when signed out', async () => {
-    vi.mocked(getActorFromSession).mockResolvedValueOnce(null as never)
-    await renderLayout('/account/security')
-
-    expect(screen.getByText('Shared across your profiles')).toBeInTheDocument()
+    expect(screen.getByText('Shared across your profiles.')).toBeInTheDocument()
     expect(screen.queryByText(/anna@llun\.test/)).not.toBeInTheDocument()
   })
 
-  it('renders no section chrome when signed out', async () => {
+  it('renders only the page when signed out, with no section header', async () => {
     vi.mocked(getActorFromSession).mockResolvedValueOnce(null as never)
     await renderLayout('/account/verify-email')
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Account & security' })
-    ).toBeInTheDocument()
     expect(screen.getByText('content')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Account & security' })
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('navigation', { name: 'Account & security' })
     ).not.toBeInTheDocument()

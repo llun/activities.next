@@ -13,7 +13,7 @@ export const ProfileAvatar = ({ username, iconUrl, className }: Props) => (
   // would otherwise prefix every link name ("T Edit profile").
   <Avatar aria-hidden="true" className={cn('shrink-0', className)}>
     {iconUrl && <AvatarImage src={iconUrl} alt="" />}
-    <AvatarFallback className="bg-(--skeleton) font-semibold text-muted-foreground dark:bg-input-surface">
+    <AvatarFallback className="bg-(--skeleton) font-semibold text-avatar-initials dark:bg-input-surface">
       {username.charAt(0).toUpperCase()}
     </AvatarFallback>
   </Avatar>

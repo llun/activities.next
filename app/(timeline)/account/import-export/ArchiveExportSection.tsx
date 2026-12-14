@@ -1,7 +1,7 @@
 'use client'
 
 import { formatDistance } from 'date-fns/formatDistance'
-import { Archive, Download } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
@@ -347,7 +347,6 @@ export const ArchiveExportSection = ({
 
       <Section
         title="Download your archive"
-        icon={Archive}
         description="Everything on your account in one ZIP file. Mastodon and other servers can read the posts; fitness files, gallery and settings are extra."
       >
         <Frame
