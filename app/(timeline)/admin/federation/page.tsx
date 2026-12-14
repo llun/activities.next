@@ -270,7 +270,7 @@ const Page = async ({ searchParams }: Props) => {
             <FormRow
               label="Severity"
               htmlFor="block-severity"
-              hint="Only Suspend rejects federation. Silence and Noop are stored for Mastodon-compatible metadata."
+              hint="Only Suspend rejects federation. Silence keeps its posts out of search; Noop only keeps a note."
             >
               <Select
                 id="block-severity"
@@ -360,6 +360,7 @@ const Page = async ({ searchParams }: Props) => {
                     kind="block"
                     severity={block.severity}
                     rejectReports={block.rejectReports}
+                    federationMode={federationMode}
                   />
                 </FramedListItem>
               ))}

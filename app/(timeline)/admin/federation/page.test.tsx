@@ -209,6 +209,15 @@ describe('/admin/federation', () => {
     expect(dialog).not.toHaveTextContent('federates with it again')
   })
 
+  it('qualifies resumed federation in limited mode and broader allows', () => {
+    expect(
+      describeRuleDelete('block', 'suspend', false, 'allowlist')
+    ).toContain('federates with it again only if it is on the allowed list')
+    expect(describeRuleDelete('allow')).toContain(
+      'If a broader allow (such as one for its parent domain) covers it, that allow still applies.'
+    )
+  })
+
   it.each([
     ['noop', false, 'The block and its note are removed.'],
     ['noop', true, 'Its reports reach you again.'],
