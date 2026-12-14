@@ -159,7 +159,11 @@ export const GallerySettingsStatus: FC<StatusProps> = ({
   onRetry,
   showSaved = true
 }) => {
-  const hasContent = Boolean(loadError || saveError || savedStatus !== null)
+  // An empty status box in the flow would still take the page's section gap,
+  // so a "Saved" shown elsewhere (per section) must not bring it back.
+  const hasContent = Boolean(
+    loadError || saveError || (showSaved && savedStatus !== null)
+  )
   return (
     // Out of the flow while it has nothing to say, so the page's first
     // section is not pushed down by an empty band; the "Saved" live region

@@ -153,6 +153,11 @@ describe('GalleryPrivacySettings', () => {
         expect(mockUpdateGallerySettings).toHaveBeenCalledWith({ [key]: value })
       )
       expect(await screen.findByText('Saved')).toBeInTheDocument()
+      // "Saved" shows on the control's own section: the band above the first
+      // section stays out of the flow, so the page does not move.
+      expect(screen.getByTestId('gallery-settings-status')).toHaveClass(
+        'hidden'
+      )
     }
   )
 

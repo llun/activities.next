@@ -128,6 +128,19 @@ describe('GallerySettingsStatus', () => {
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
+  it('stays out of the flow after a save when Saved shows per section', () => {
+    render(
+      <GallerySettingsStatus
+        loadError={null}
+        saveError={null}
+        savedStatus="Saved"
+        onRetry={() => {}}
+        showSaved={false}
+      />
+    )
+    expect(screen.getByTestId('gallery-settings-status')).toHaveClass('hidden')
+  })
+
   it('shows itself with an error', () => {
     render(
       <GallerySettingsStatus

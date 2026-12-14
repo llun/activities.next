@@ -115,4 +115,39 @@ describe('FocalPointPicker', () => {
     expect(onChange).toHaveBeenCalledWith({ x: 0, y: 0 })
     expect(marker().style.left).toBe('50%')
   })
+  it('moves the point from typed percents, which work where a screen reader keeps the arrow keys', () => {
+    const onChange = vi.fn()
+    render(<Harness initial={{ x: 0.5, y: 0.5 }} onChange={onChange} />)
+    const fromLeft = screen.getByLabelText('From left')
+    const fromTop = screen.getByLabelText('From top')
+    expect(fromLeft).toHaveValue(75)
+    expect(fromTop).toHaveValue(25)
+
+    fireEvent.change(fromLeft, { target: { value: '30' } })
+    expect(onChange).toHaveBeenLastCalledWith({ x: -0.4, y: 0.5 })
+    expect(marker().style.left).toBe('30%')
+
+    fireEvent.change(fromTop, { target: { value: '90' } })
+    expect(onChange).toHaveBeenLastCalledWith({ x: -0.4, y: -0.8 })
+    expect(marker().style.top).toBe('90%')
+
+    // Clearing a field to retype it does not move the point to an edge, and
+    // leaving it shows the point again.
+    onChange.mockClear()
+    fireEvent.change(fromLeft, { target: { value: '' } })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.blur(fromLeft)
+    expect(fromLeft).toHaveValue(30)
+
+    // Past the edge stops at the edge.
+    fireEvent.change(fromTop, { target: { value: '140' } })
+    expect(onChange).toHaveBeenLastCalledWith({ x: -0.4, y: -1 })
+  })
+
+  it('keeps the typed fields in step with moves made on the photo', () => {
+    render(<Harness />)
+    fireEvent.keyDown(target(), { key: 'ArrowRight' })
+    expect(screen.getByLabelText('From left')).toHaveValue(53)
+    expect(screen.getByLabelText('From top')).toHaveValue(50)
+  })
 })

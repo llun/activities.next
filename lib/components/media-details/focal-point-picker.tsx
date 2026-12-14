@@ -1,9 +1,18 @@
 'use client'
 
 import { Crosshair } from 'lucide-react'
-import { FC, KeyboardEvent, MouseEvent, useId } from 'react'
+import {
+  ChangeEvent,
+  FC,
+  KeyboardEvent,
+  MouseEvent,
+  useEffect,
+  useId,
+  useState
+} from 'react'
 
 import { Button } from '@/lib/components/ui/button'
+import { Input } from '@/lib/components/ui/input'
 import { type FocalPoint, clampFocalPoint } from '@/lib/utils/focalPoint'
 
 interface Props {
@@ -30,6 +39,9 @@ export const focalPointToPercent = (focus: FocalPoint | null) => {
   }
 }
 
+/** Steps land on hundredths, so repeated moves never drift. */
+const hundredths = (n: number) => Math.round(n * 100) / 100
+
 const KEY_MOVES: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -37,10 +49,65 @@ const KEY_MOVES: Record<string, [number, number]> = {
   ArrowDown: [0, -1]
 }
 
+interface PercentFieldProps {
+  label: string
+  value: number
+  disabled: boolean
+  onCommit: (percent: number) => void
+}
+
+/**
+ * One coordinate as a typed percent. Screen readers in browse mode keep the
+ * arrow keys for themselves, so the photo target alone cannot be moved with
+ * them: these fields move the same point with any assistive technology. The
+ * text is held while it is typed (an empty field is not the edge), and a
+ * whole number from 0 to 100 moves the point.
+ */
+const PercentField: FC<PercentFieldProps> = ({
+  label,
+  value,
+  disabled,
+  onCommit
+}) => {
+  const id = useId()
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    setText(event.target.value)
+    const percent = Number(event.target.value)
+    if (event.target.value.trim() === '' || !Number.isFinite(percent)) return
+    onCommit(Math.min(100, Math.max(0, Math.round(percent))))
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <label htmlFor={id} className="text-muted-foreground text-xs">
+        {label}
+      </label>
+      <Input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={100}
+        step={1}
+        value={text}
+        disabled={disabled}
+        onChange={handleChange}
+        onBlur={() => setText(String(value))}
+        className="w-16 font-mono tabular-nums pointer-coarse:h-10"
+      />
+      <span aria-hidden="true" className="text-muted-foreground text-xs">
+        %
+      </span>
+    </span>
+  )
+}
+
 /**
  * Where the photo's crops centre (the album hero, gallery tiles, a post's
- * grid): click or tap the photo to put the marker there, or move it with the
- * arrow keys. "Reset to center" puts it back.
+ * grid): click or tap the photo to put the marker there, move it with the
+ * arrow keys, or type it as percents from the left and the top. "Reset to
+ * center" puts it back.
  */
 export const FocalPointPicker: FC<Props> = ({
   src,
@@ -69,12 +136,10 @@ export const FocalPointPicker: FC<Props> = ({
     if (!move) return
     event.preventDefault()
     const step = event.shiftKey ? FOCAL_POINT_BIG_STEP : FOCAL_POINT_STEP
-    // Steps land on hundredths, so repeated presses never drift.
-    const round = (n: number) => Math.round(n * 100) / 100
     onChange(
       clampFocalPoint(
-        round(focus.x + move[0] * step),
-        round(focus.y + move[1] * step)
+        hundredths(focus.x + move[0] * step),
+        hundredths(focus.y + move[1] * step)
       )
     )
   }
@@ -109,16 +174,31 @@ export const FocalPointPicker: FC<Props> = ({
         </button>
       </div>
       <p id={hintId} className="text-muted-foreground text-xs">
-        Tap the photo where its subject is, or use the arrow keys. Crops of this
-        photo (the album cover, gallery tiles, a post’s grid) keep that point in
-        view.
+        Click or tap the photo where its subject is, use the arrow keys, or type
+        the position. Crops of this photo (the album cover, gallery tiles, a
+        post’s grid) keep that point in view.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <span
-          aria-live="polite"
-          className="text-muted-foreground font-mono text-xs tabular-nums"
-        >
-          {left}% · {top}%
+        <PercentField
+          label="From left"
+          value={left}
+          disabled={disabled}
+          onCommit={(percent) =>
+            onChange(clampFocalPoint(hundredths(percent / 50 - 1), focus.y))
+          }
+        />
+        <PercentField
+          label="From top"
+          value={top}
+          disabled={disabled}
+          onCommit={(percent) =>
+            onChange(clampFocalPoint(focus.x, hundredths(1 - percent / 50)))
+          }
+        />
+        {/* Moves made on the photo are announced; typed ones are read back
+            by the field itself. */}
+        <span aria-live="polite" className="sr-only">
+          {left}% from the left, {top}% from the top
         </span>
         <Button
           type="button"

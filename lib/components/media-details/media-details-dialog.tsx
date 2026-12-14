@@ -42,6 +42,7 @@ import {
 import { MediaAlbumsControl } from '@/lib/components/gallery/MediaAlbumsControl'
 import { PhotoEditPreview } from '@/lib/components/photo-editor/PhotoEditPreview'
 import type { EditedPosts } from '@/lib/components/photo-editor/PhotoEditorDialog'
+import { postShowsEditedFile } from '@/lib/components/photo-editor/editedPosts'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
@@ -819,20 +820,10 @@ export const MediaDetailsDialog: FC<Props> = ({
         focus: media.meta.focus ?? null
       }
     }))
-    // `posts` names the posts by their stored ids, not the client id the
-    // item carries, so it is read by count: the post shows the new file only
-    // when the save updated every post and skipped none. "Gallery only", an
-    // unchanged render and a save recovered after a lost answer all report no
-    // posts, and are taken as the post keeping an earlier file, which keeps
-    // a focal point off it rather than federating one measured on another
-    // image.
     if (itemsRef.current.find((entry) => entry.id === id)?.post) {
       setPostFileAfterEdit((current) => ({
         ...current,
-        [id]:
-          posts.updated.length > 0 && posts.skipped.length === 0
-            ? 'live'
-            : 'earlier'
+        [id]: postShowsEditedFile(posts) ? 'live' : 'earlier'
       }))
     }
     if (media.details) {

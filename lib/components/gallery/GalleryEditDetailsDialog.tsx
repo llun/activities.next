@@ -13,6 +13,8 @@ import {
   MediaDetailsDialog,
   type MediaDetailsSavedItem
 } from '@/lib/components/media-details/media-details-dialog'
+import type { EditedPosts } from '@/lib/components/photo-editor/PhotoEditorDialog'
+import { postShowsEditedFile } from '@/lib/components/photo-editor/editedPosts'
 import type {
   GalleryItemEntity,
   GallerySettingsEntity
@@ -167,17 +169,24 @@ export const GalleryEditDetailsDialog: FC<Props> = ({
   // BlurHash and focal point belong to that file, so one it has none of is
   // cleared rather than kept from the image it replaced: the square tile is
   // framed by the focal point, and an uncropped one can cut a cropped subject.
+  // A posted tile also learns whether its post now shows an earlier file, so
+  // that opening it again keeps a focal point off a post it was not measured
+  // on.
   const handleMediaEdited = useCallback(
-    (id: string, media: MediaStorageSaveFileOutput) => {
+    (id: string, media: MediaStorageSaveFileOutput, posts: EditedPosts) => {
       if (media.details) {
         const edited = media.details
         setDetails((current) => ({ ...current, [id]: edited }))
       }
       const item = itemsRef.current.find((entry) => entry.mediaId === id)
       if (!item) return
-      const base = producedRef.current.get(id) ?? item
+      const { postShowsEarlierFile: _earlier, ...base } =
+        producedRef.current.get(id) ?? item
       const next: GalleryItemEntity = {
         ...base,
+        ...(base.statusId !== null && !postShowsEditedFile(posts)
+          ? { postShowsEarlierFile: true as const }
+          : {}),
         attachment: {
           ...base.attachment,
           url: media.url,
