@@ -2,6 +2,7 @@
 
 import { FC, useEffect, useRef, useState } from 'react'
 
+import { useReportNotificationFailure } from '@/app/(timeline)/notifications/NotificationFailures'
 import type { FollowBackStatus } from '@/app/(timeline)/notifications/types'
 import { follow, getFollowStatus } from '@/lib/client'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
@@ -38,6 +39,14 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
   // After a press, focus moves to the Following / Requested text that takes
   // the button's place, never to the page.
   const statusRef = useRef<HTMLSpanElement>(null)
+  // A failure is said in the page's one Alert, above the list.
+  const report = useReportNotificationFailure()
+  const failureKey = `follow-back:${account.id}`
+  const reportFollowBackFailure = () =>
+    report(failureKey, {
+      message: `Couldn't follow back @${account.acct}.`,
+      onRetry: () => void handleFollowBack()
+    })
   const followedHereRef = useRef(false)
   useEffect(() => {
     if (!followedHereRef.current) return
@@ -53,10 +62,12 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
       return
     }
     setState('loading')
+    report(failureKey, null)
     try {
       const ok = await follow({ targetActorId: account.id })
       if (!ok) {
         setState('error')
+        reportFollowBackFailure()
         return
       }
       // A locked account answers with a request, not a follow.
@@ -70,6 +81,7 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
       setState(status === 'following' ? 'done' : 'requested')
     } catch {
       setState('error')
+      reportFollowBackFailure()
     }
   }
 
@@ -104,11 +116,6 @@ export const FollowNotification: FC<Props> = ({ account, initialStatus }) => {
       {offline && state === 'offline' && (
         <p className="mt-1 text-xs text-destructive-text" role="status">
           {OFFLINE_MESSAGE}
-        </p>
-      )}
-      {state === 'error' && (
-        <p className="mt-1 text-xs text-destructive-text" role="alert">
-          Couldn&apos;t follow back. Please try again.
         </p>
       )}
     </div>

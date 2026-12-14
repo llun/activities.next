@@ -12,6 +12,7 @@ import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import {
   account,
   conversation,
+  openNewMessage,
   renderMessagesPage,
   resetMessagesPageMocks
 } from './MessagesPage.testUtils'
@@ -53,8 +54,9 @@ describe('MessagesPage', () => {
     ])
 
     renderMessagesPage([], null)
+    openNewMessage()
 
-    const recipientInput = screen.getByPlaceholderText('@user@example.com')
+    const recipientInput = screen.getByRole('textbox', { name: 'To' })
     fireEvent.change(recipientInput, { target: { value: 'ad' } })
     fireEvent.keyDown(recipientInput, { key: 'Enter' })
 
@@ -90,15 +92,15 @@ describe('MessagesPage', () => {
       ])
 
       renderMessagesPage([], null)
+      openNewMessage()
 
       expect(
-        screen.queryByRole('button', { name: 'Search recipients' })
+        screen.queryByRole('button', { name: 'To' })
       ).not.toBeInTheDocument()
 
-      fireEvent.change(
-        screen.getByRole('textbox', { name: 'Search recipients' }),
-        { target: { value: 'ada' } }
-      )
+      fireEvent.change(screen.getByRole('textbox', { name: 'To' }), {
+        target: { value: 'ada' }
+      })
 
       await act(async () => {
         vi.advanceTimersByTime(300)
@@ -119,10 +121,9 @@ describe('MessagesPage', () => {
       ).toBeInTheDocument()
       expect(screen.getByText('Ada')).toBeInTheDocument()
 
-      fireEvent.change(
-        screen.getByRole('textbox', { name: 'Search recipients' }),
-        { target: { value: 'bob' } }
-      )
+      fireEvent.change(screen.getByRole('textbox', { name: 'To' }), {
+        target: { value: 'bob' }
+      })
 
       await act(async () => {
         await Promise.resolve()
@@ -144,9 +145,10 @@ describe('MessagesPage', () => {
       ;(searchAccounts as jest.Mock).mockResolvedValue([])
 
       renderMessagesPage([], null)
+      openNewMessage()
 
       const recipientInput = screen.getByRole('textbox', {
-        name: 'Search recipients'
+        name: 'To'
       })
 
       fireEvent.change(recipientInput, { target: { value: 'missing' } })
@@ -180,9 +182,10 @@ describe('MessagesPage', () => {
       ])
 
       renderMessagesPage([], null)
+      openNewMessage()
 
       const recipientInput = screen.getByRole('textbox', {
-        name: 'Search recipients'
+        name: 'To'
       })
       fireEvent.change(recipientInput, { target: { value: 'ada' } })
       fireEvent.keyDown(recipientInput, { key: 'Enter' })
@@ -229,7 +232,7 @@ describe('MessagesPage', () => {
       )
 
       const recipientInput = screen.getByRole('textbox', {
-        name: 'Search recipients'
+        name: 'To'
       })
       fireEvent.change(recipientInput, { target: { value: 'missing' } })
       fireEvent.click(screen.getByRole('button', { name: /Ada/ }))
@@ -261,9 +264,10 @@ describe('MessagesPage', () => {
         .mockReturnValueOnce(bobSearch.promise)
 
       renderMessagesPage([], null)
+      openNewMessage()
 
       const recipientInput = screen.getByRole('textbox', {
-        name: 'Search recipients'
+        name: 'To'
       })
       fireEvent.change(recipientInput, { target: { value: 'ada' } })
 

@@ -78,7 +78,7 @@ describe('ListEditor', () => {
     fireEvent.change(screen.getByLabelText('Feed name'), {
       target: { value: 'New crew' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create feed' }))
 
     await waitFor(() =>
       expect(createList).toHaveBeenCalledWith({
@@ -97,26 +97,44 @@ describe('ListEditor', () => {
     fireEvent.change(screen.getByLabelText('Feed name'), {
       target: { value: 'New crew' }
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create feed' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not create the feed. Please try again.'
     )
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Create feed' })
+      ).not.toBeDisabled()
     )
     expect(mockPush).not.toHaveBeenCalled()
   })
 
-  it('blocks creation when the name is empty', async () => {
+  it('keeps Create feed off, and says why, until the feed has a name', () => {
     render(<ListEditor mode="create" />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('button', { name: 'Create feed' })).toBeDisabled()
+    expect(screen.getByText('Name the feed to create it.')).toBeInTheDocument()
+    // A new feed has nothing saved, so nothing is "unsaved".
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Please enter a feed name.'
-    )
-    expect(createList).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Feed name'), {
+      target: { value: 'New crew' }
+    })
+    expect(screen.getByRole('button', { name: 'Create feed' })).toBeEnabled()
+  })
+
+  it('goes back to Custom feeds from a new feed and to the feed from its editor', () => {
+    const { unmount } = render(<ListEditor mode="create" />)
+    expect(
+      screen.getAllByRole('link', { name: 'Back to custom feeds' })[0]
+    ).toHaveAttribute('href', '/feeds')
+    unmount()
+
+    render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
+    expect(
+      screen.getAllByRole('link', { name: `Back to ${list.title}` })[0]
+    ).toHaveAttribute('href', `/feeds/${list.id}`)
   })
 
   it('does not render the members section in create mode', () => {
@@ -427,7 +445,7 @@ describe('ListEditor', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(screen.getByText('No unsaved changes')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByLabelText('Hide members from Home'))
+    fireEvent.click(screen.getByLabelText('Hide members from Timeline'))
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -471,7 +489,7 @@ describe('ListEditor', () => {
     ;(updateList as jest.Mock).mockResolvedValueOnce(null)
     render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-    fireEvent.click(screen.getByLabelText('Hide members from Home'))
+    fireEvent.click(screen.getByLabelText('Hide members from Timeline'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -505,7 +523,7 @@ describe('ListEditor', () => {
     ;(updateList as jest.Mock).mockReturnValue(request.promise)
     render(<ListEditor mode="edit" list={list} initialMembers={[]} />)
 
-    fireEvent.click(screen.getByLabelText('Hide members from Home'))
+    fireEvent.click(screen.getByLabelText('Hide members from Timeline'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull()

@@ -2,8 +2,19 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor
+} from '@testing-library/react'
+import { type ReactElement } from 'react'
 
+import {
+  NotificationFailureAlert,
+  NotificationFailuresProvider
+} from '@/app/(timeline)/notifications/NotificationFailures'
 import { acceptFollowRequest, rejectFollowRequest } from '@/lib/client'
 import type { Mastodon } from '@/lib/types/activitypub'
 
@@ -58,6 +69,15 @@ const account: Mastodon.Account = {
   followers_count: 0,
   following_count: 0
 }
+
+// Failures are said in the page's one Alert, as on the Notifications page.
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <NotificationFailuresProvider>
+      <NotificationFailureAlert />
+      {ui}
+    </NotificationFailuresProvider>
+  )
 
 describe('FollowRequestNotification', () => {
   beforeEach(() => {
@@ -190,7 +210,7 @@ describe('FollowRequestNotification', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Failed to accept follow request. Please try again.'
+      `Couldn't approve @${account.acct}'s follow request.`
     )
     // A failed request must leave the row actionable (no optimistic state).
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()

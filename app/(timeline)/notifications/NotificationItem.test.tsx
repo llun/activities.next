@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { type ComponentProps } from 'react'
 
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
@@ -720,7 +720,7 @@ describe('NotificationItem', () => {
 
     expect(
       screen.getByTitle('Bluesky').parentElement?.parentElement?.textContent
-    ).toBe('replied to your post Bluesky')
+    ).toBe('Alice Bluesky replied to your post Bluesky')
     expect(screen.getByRole('link', { name: 'Alice Bluesky' })).toHaveAttribute(
       'href',
       '/@alice.bsky.social@bsky.app'
@@ -770,8 +770,9 @@ describe('NotificationItem', () => {
     const mark = screen.getByTitle('Bluesky')
     expect(mark.parentElement).toHaveClass('whitespace-nowrap')
     expect(mark.parentElement?.textContent).toBe('post Bluesky')
+    // One row shape: "<Name> <verb>".
     expect(mark.parentElement?.parentElement?.textContent).toBe(
-      'liked your post Bluesky'
+      'Ride liked your post Bluesky'
     )
     expect(overlayLink(container)).toHaveAttribute(
       'href',
@@ -790,9 +791,9 @@ describe('NotificationItem', () => {
       status
     })
 
-    // The whole first line, with nothing after the verb.
-    expect(screen.getByText('liked your post').textContent).toBe(
-      'liked your post'
+    // The whole first line, the name then the verb, with nothing after it.
+    expect(screen.getByText(/liked your post/).textContent).toBe(
+      'Ride liked your post'
     )
     expect(screen.queryByTitle('Bluesky')).toBeNull()
   })
@@ -814,7 +815,7 @@ describe('NotificationItem', () => {
 
     const mark = screen.getByTitle('Bluesky')
     expect(mark.parentElement?.parentElement?.textContent).toBe(
-      'reacted with :tada: to your post Bluesky'
+      'Ride reacted with :tada: to your post Bluesky'
     )
     // Held to the last word of the verb on screen, not of the type's default.
     expect(mark.parentElement?.textContent).toBe('post Bluesky')
@@ -901,5 +902,37 @@ describe('NotificationItem', () => {
     expect(
       screen.queryByText(/Sensitive content — Misleading/)
     ).not.toBeInTheDocument()
+  })
+
+  describe('one row shape', () => {
+    it.each([
+      ['like', status],
+      ['mention', status],
+      ['follow', undefined]
+    ] as const)(
+      'leads a %s row with the person, the glyph on the avatar corner',
+      (type, subject) => {
+        const { container } = renderNotificationItem({
+          id: `notification-shape-${type}`,
+          actorId: 'https://llun.social/users/llun',
+          type,
+          sourceActorId: account.id,
+          statusId: subject?.id,
+          account,
+          status: subject
+        })
+
+        const row = container.querySelector('[data-notification-id]')!
+        const leading = row.querySelector('.z-10')!.firstElementChild!
+        // The avatar (its monogram here) with the type badge on its corner.
+        expect(leading).toHaveClass('size-10')
+        expect(leading.querySelector('[data-slot="badge"]')).not.toBeNull()
+        // Then "<Name> <verb>" on the first line.
+        expect(
+          within(row as HTMLElement).getAllByRole('link', { name: 'Ride' })
+            .length
+        ).toBeGreaterThan(0)
+      }
+    )
   })
 })

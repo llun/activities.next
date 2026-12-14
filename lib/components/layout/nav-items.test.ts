@@ -8,13 +8,13 @@ describe('buildNavLayout', () => {
     expect(itemHrefs({ profileUrl: '/@llun' })).toEqual([
       '/',
       '/search',
+      '/notifications',
       '/explore',
       '/messages',
       '/drafts',
       '/liked',
       '/saved',
       '/feeds',
-      '/notifications',
       '/@llun',
       '/settings'
     ])
@@ -24,18 +24,18 @@ describe('buildNavLayout', () => {
     expect(itemHrefs({})).toEqual([
       '/',
       '/search',
+      '/notifications',
       '/explore',
       '/messages',
       '/drafts',
       '/liked',
       '/saved',
       '/feeds',
-      '/notifications',
       '/settings'
     ])
   })
 
-  it('anchors fitness before notifications', () => {
+  it('places notifications third and fitness after the custom feeds', () => {
     expect(
       itemHrefs({
         fitnessUrl: '/@llun@llun.test/fitness',
@@ -44,6 +44,7 @@ describe('buildNavLayout', () => {
     ).toEqual([
       '/',
       '/search',
+      '/notifications',
       '/explore',
       '/messages',
       '/drafts',
@@ -51,23 +52,22 @@ describe('buildNavLayout', () => {
       '/saved',
       '/feeds',
       '/@llun@llun.test/fitness',
-      '/notifications',
       '/@llun',
       '/settings'
     ])
   })
 
-  it('anchors admin before profile', () => {
+  it('places notifications third and admin before profile', () => {
     expect(itemHrefs({ isAdmin: true, profileUrl: '/@llun' })).toEqual([
       '/',
       '/search',
+      '/notifications',
       '/explore',
       '/messages',
       '/drafts',
       '/liked',
       '/saved',
       '/feeds',
-      '/notifications',
       '/admin',
       '/@llun',
       '/settings'
@@ -84,6 +84,7 @@ describe('buildNavLayout', () => {
     ).toEqual([
       '/',
       '/search',
+      '/notifications',
       '/explore',
       '/messages',
       '/drafts',
@@ -91,7 +92,6 @@ describe('buildNavLayout', () => {
       '/saved',
       '/feeds',
       '/@llun@llun.test/fitness',
-      '/notifications',
       '/admin',
       '/@llun',
       '/settings'
@@ -117,13 +117,13 @@ describe('buildNavLayout', () => {
     expect(shown.map((item) => item.id)).toEqual([
       'timeline',
       'search',
+      'notifications',
       'explore',
       'messages',
       'drafts',
       'favorites',
       'bookmarks',
       'lists',
-      'notifications',
       'profile',
       'settings'
     ])
@@ -169,7 +169,7 @@ describe('buildNavLayout', () => {
     )
     const { shown } = buildNavLayout({ galleryUrl: '/gallery' })
     const ids = shown.map((item) => item.id)
-    expect(ids.indexOf('gallery')).toBe(ids.indexOf('notifications') - 1)
+    expect(ids.indexOf('gallery')).toBe(ids.indexOf('lists') + 1)
     expect(shown.find((item) => item.id === 'gallery')?.href).toEqual(
       '/gallery'
     )
@@ -211,8 +211,8 @@ describe('buildNavLayout', () => {
     expect(locked).toEqual([
       'timeline',
       'search',
-      'lists',
       'notifications',
+      'lists',
       'settings'
     ])
     expect(shown.find((item) => item.id === 'profile')?.locked).toBe(false)

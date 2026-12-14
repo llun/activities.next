@@ -70,7 +70,7 @@ describe('MainPageTimeline empty feed', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: 'Find people to follow' })
-    ).toHaveAttribute('href', '/explore')
+    ).toHaveAttribute('href', '/explore?tab=people')
   })
 
   it('draws the given empty state in place of the default one, also after a failed load', async () => {
@@ -85,12 +85,12 @@ describe('MainPageTimeline empty feed', () => {
         statuses={[]}
         initialNextMaxStatusId={null}
         refreshOnMount
-        emptyState={<p>Bluesky posts not saved</p>}
+        emptyState={<p>Bluesky posts not kept offline</p>}
       />
     )
 
     expect(await screen.findByText('Failed to load posts')).toBeInTheDocument()
-    const panel = screen.getByText('Bluesky posts not saved')
+    const panel = screen.getByText('Bluesky posts not kept offline')
     // An inset panel keeps the normal gap; only a full-bleed feed is pulled up.
     expect(panel.closest('section')).not.toHaveClass('max-md:-mt-6')
     expect(

@@ -484,6 +484,26 @@ describe('ActorSwitcher', () => {
       expect(indexOf('Account & security')).toBeLessThan(indexOf('Sign out'))
     })
 
+    it('starts every row with one 32px slot and keeps the menu within the sidebar', async () => {
+      render(<ActorSwitcher currentActor={alice} actors={[alice, bob]} />)
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: 'Account menu for Alice' }),
+        { key: 'ArrowDown' }
+      )
+      const menu = await screen.findByRole('menu')
+
+      expect(menu).toHaveClass('w-(--radix-dropdown-menu-trigger-width)')
+      const leading = [
+        ...screen.getAllByRole('menuitem'),
+        // The header, too, so names and labels share one column.
+        menu.querySelector('[data-slot="dropdown-menu-label"]') ??
+          menu.firstElementChild
+      ].map((row) => row?.firstElementChild)
+      for (const slot of leading) {
+        expect(slot).toHaveClass('h-8', 'w-8', 'shrink-0')
+      }
+    })
+
     it('groups the other profiles and Add another profile under an accessible Switch profile label', async () => {
       render(<ActorSwitcher currentActor={alice} actors={[alice, bob]} />)
       fireEvent.keyDown(

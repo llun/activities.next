@@ -146,7 +146,7 @@ const storedDrafts = () => listDrafts({ actorId: profile.id })
 // has, so wait for the autosave to land first.
 const typeAndWaitForSave = async (value: string) => {
   type(value)
-  await screen.findByText('Saved on this device', {}, { timeout: 4000 })
+  await screen.findByText('Kept on this device', {}, { timeout: 4000 })
 }
 
 const goOffline = async () => {
@@ -496,7 +496,7 @@ describe('PostBox offline hand-off', () => {
           }
         })
         await screen.findByRole('button', { name: 'Remove media clip.mp4' })
-        await screen.findByText('Saved on this device', {}, { timeout: 4000 })
+        await screen.findByText('Kept on this device', {}, { timeout: 4000 })
 
         submit()
 

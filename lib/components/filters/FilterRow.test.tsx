@@ -36,7 +36,7 @@ describe('FilterRow', () => {
   it('lists a chip for each context the filter applies to', () => {
     renderRow(filterFor(['home', 'public']))
 
-    expect(screen.getByText('Home')).toBeInTheDocument()
+    expect(screen.getByText('Timeline')).toBeInTheDocument()
     expect(screen.getByText('Public')).toBeInTheDocument()
     expect(screen.queryByText('Everywhere')).not.toBeInTheDocument()
   })
@@ -67,7 +67,7 @@ describe('FilterRow', () => {
     )
 
     expect(screen.getByText('Everywhere')).toBeInTheDocument()
-    expect(screen.queryByText('Home')).not.toBeInTheDocument()
+    expect(screen.queryByText('Timeline')).not.toBeInTheDocument()
   })
 
   // The row only chooses the tone; the Badge's own fills are pinned in

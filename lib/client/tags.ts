@@ -109,3 +109,21 @@ export const getFeaturedTagSuggestions = async (): Promise<Tag[]> => {
   if (!response.ok) return []
   return (await response.json()) as Tag[]
 }
+
+// Followed hashtags (https://docs.joinmastodon.org/methods/tags/#follow).
+// Resolves to whether the server took the change, so the hashtag page's
+// Follow button can put itself back and say so when it did not.
+export const setHashtagFollowed = async (
+  name: string,
+  followed: boolean
+): Promise<boolean> => {
+  try {
+    const response = await fetch(
+      `/api/v1/tags/${encodeURIComponent(name)}/${followed ? 'follow' : 'unfollow'}`,
+      { method: 'POST', headers: { Accept: 'application/json' } }
+    )
+    return response.ok
+  } catch {
+    return false
+  }
+}

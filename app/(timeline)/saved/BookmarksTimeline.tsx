@@ -144,6 +144,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
     Boolean(initialNextMaxBookmarkId)
   )
+  const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
@@ -293,6 +294,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
 
     isLoadingRef.current = true
     setLoadingMoreStatuses(true)
+    setLoadMoreError(false)
     try {
       let emptyContinuations = 0
 
@@ -332,7 +334,8 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
         nextBookmarkId = result.nextMaxBookmarkId
       }
     } catch (_error) {
-      // Error loading more - user can retry by clicking the button
+      // Said above the button, which then tries again.
+      setLoadMoreError(true)
     } finally {
       isLoadingRef.current = false
       setLoadingMoreStatuses(false)
@@ -524,6 +527,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
           containerRef={loadMoreRef}
           isLoading={isLoadingMoreStatuses}
           onClick={loadMoreStatuses}
+          error={loadMoreError ? "Couldn't load more posts." : undefined}
         />
       )}
     </div>

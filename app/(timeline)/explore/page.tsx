@@ -27,7 +27,12 @@ const Page = async () => {
     return redirect('/auth/signin')
   }
 
-  const settings = await database.getActorSettings({ actorId: actor.id })
+  const [settings, accountActors] = await Promise.all([
+    database.getActorSettings({ actorId: actor.id }),
+    actor.account?.id
+      ? database.getActorsForAccount({ accountId: actor.account.id })
+      : []
+  ])
 
   // `currentTime` is passed from the server (a number, not a Date) so the
   // trending-post rows render identical relative timestamps on the server and
@@ -37,6 +42,7 @@ const Page = async () => {
       host={host}
       currentTime={Date.now()}
       currentActor={getActorProfile(actor)}
+      ownActorIds={accountActors.map((accountActor) => accountActor.id)}
       isMediaUploadEnabled={Boolean(mediaStorage)}
       postLineLimit={settings?.postLineLimit}
     />

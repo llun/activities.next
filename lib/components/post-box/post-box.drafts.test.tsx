@@ -146,7 +146,7 @@ const textarea = () =>
 const storedDrafts = () => listDrafts({ actorId: profile.id })
 
 const waitForSaved = () =>
-  screen.findByText('Saved on this device', {}, { timeout: 4000 })
+  screen.findByText('Kept on this device', {}, { timeout: 4000 })
 
 const type = (value: string) =>
   fireEvent.change(textarea(), { target: { value } })
@@ -262,7 +262,7 @@ describe('PostBox on-device drafts', () => {
     type('Original, edited')
     await advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 300)
 
-    expect(screen.queryByText(/Saving|Saved on this device/)).toBeNull()
+    expect(screen.queryByText(/Saving|Kept on this device/)).toBeNull()
     expect(await storedDrafts()).toHaveLength(0)
     await expectAutosaveStillStores()
   })
@@ -1235,7 +1235,7 @@ describe('PostBox on-device drafts', () => {
       expect(alert).toHaveTextContent("Couldn't send.")
       expect(alert).toHaveTextContent('The server said no')
       expect(alert).toHaveTextContent(
-        'The server said no. Your post is saved as a draft.'
+        'The server said no. Your post is kept in Drafts.'
       )
       const card = container.querySelector('section.card') as HTMLElement
       expect(card.contains(alert)).toBe(false)
@@ -1305,7 +1305,7 @@ describe('PostBox on-device drafts', () => {
 
       const alert = await findSendAlert()
       expect(alert).toHaveTextContent(
-        "Your draft couldn't be saved on this device, so nothing was sent. Copy your text, then try again."
+        "Your draft couldn't be kept on this device, so nothing was sent. Copy your text, then try again."
       )
       expect(createNoteMock).not.toHaveBeenCalled()
       expect(screen.getByText('Not saved, copy your text')).toBeVisible()
@@ -1468,7 +1468,7 @@ describe('PostBox on-device drafts', () => {
       // The emptying save is the one that finds the newer revision.
       type('')
       await waitFor(() =>
-        expect(screen.queryByText('Saved on this device')).toBeNull()
+        expect(screen.queryByText('Kept on this device')).toBeNull()
       )
       await advanceTimersByTimeAsync(DRAFT_SAVE_DEBOUNCE_MS + 300)
       type('hello')

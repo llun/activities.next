@@ -60,6 +60,14 @@ export interface UserList {
   title: string
 }
 
+// The profile's own pages: the profile itself (its tabs are a `?tab=` query)
+// and its follower lists. A post, an album or the fitness pages under the
+// same `/@user` prefix are not the profile, so Profile is not current there.
+const PROFILE_SUBPAGES: ReadonlySet<string> = new Set([
+  'followers',
+  'following'
+])
+
 // Usernames match case-insensitively, as the profile lookup does; the domain
 // stays exact. `exact` rejects sub-paths such as `/followers`.
 const isOwnProfilePath = (
@@ -68,7 +76,10 @@ const isOwnProfilePath = (
   exact: boolean
 ) => {
   const [first, ...rest] = pathname.split('/').slice(1)
-  if (!first.startsWith('@') || (exact && rest.some(Boolean))) return false
+  const subpath = rest.filter(Boolean)
+  if (!first.startsWith('@')) return false
+  if (exact ? subpath.length > 0 : subpath.length > 1) return false
+  if (subpath.length === 1 && !PROFILE_SUBPAGES.has(subpath[0])) return false
   const [username, domain, ...extra] = first.slice(1).split('@')
   return (
     extra.length === 0 &&
@@ -360,6 +371,52 @@ export function Sidebar({
   useEffect(() => {
     if (isMoreSectionActive) setMoreOpen(true)
   }, [isMoreSectionActive])
+
+  // The count an item carries wherever it is listed, hidden under More too:
+  // unsent drafts on Drafts, unresolved reports on Admin, unread on
+  // Notifications (which is pinned, so never under More).
+  const itemCountLabel = (id: NavItemId): string | null => {
+    if (id === 'drafts' && draftsCount > 0) return `${draftsCount} unsent`
+    if (id === 'admin' && openReportCount > 0) {
+      return `${openReportCount} ${openReportCount === 1 ? 'unresolved report' : 'unresolved reports'}`
+    }
+    if (id === 'notifications' && unreadCount > 0) {
+      return `${unreadCount} unread`
+    }
+    return null
+  }
+  // A More row's count: the badge, with the words beside it for a reader.
+  const renderMoreRowCount = (id: NavItemId) => {
+    const label = itemCountLabel(id)
+    if (!label) return null
+    return (
+      <>
+        {id === 'drafts' ? (
+          <DraftsBadge count={draftsCount} className="ml-auto" />
+        ) : (
+          <NotificationBadge
+            count={id === 'admin' ? openReportCount : unreadCount}
+            aria-hidden="true"
+            className="static ml-auto"
+          />
+        )}
+        <span className="sr-only"> ({label})</span>
+      </>
+    )
+  }
+
+  // The rail is a column of icons that scrolls on a short tablet screen, so
+  // the current page's item can sit below its fold. Bring it into view when
+  // the rail mounts and whenever the route changes. `nearest` leaves an item
+  // already on screen where it is. The rail is not displayed outside tablet
+  // widths, where this does nothing.
+  const railNavRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const current = railNavRef.current?.querySelector<HTMLElement>(
+      '[aria-current="page"]'
+    )
+    current?.scrollIntoView?.({ block: 'nearest' })
+  }, [pathname])
 
   // Hiding a row and putting it back both unmount the control that did it: the
   // row moves between the navigation and the More group, taking its menu or
@@ -709,6 +766,7 @@ export function Sidebar({
                               )}
                             />
                             {item.label}
+                            {renderMoreRowCount(item.id)}
                           </Link>
                           <button
                             type="button"
@@ -774,7 +832,7 @@ export function Sidebar({
           </div>
           <NewPostButton variant="rail" />
 
-          <nav className="min-h-0 flex-1 overflow-y-auto pb-4">
+          <nav ref={railNavRef} className="min-h-0 flex-1 overflow-y-auto pb-4">
             <ul className="space-y-2">
               {shown.map((item) => {
                 const isActive = isItemActive(item.href)
@@ -794,11 +852,9 @@ export function Sidebar({
                           // of unnamed links — including to whoever has just been
                           // handed one by restoring an item.
                           aria-label={
-                            item.id === 'drafts' && draftsCount > 0
-                              ? `${item.label} (${draftsCount} unsent)`
-                              : isAdminItem && openReportCount > 0
-                                ? `${item.label} (${openReportCount} ${openReportCount === 1 ? 'unresolved report' : 'unresolved reports'})`
-                                : item.label
+                            itemCountLabel(item.id)
+                              ? `${item.label} (${itemCountLabel(item.id)})`
+                              : item.label
                           }
                           aria-current={isActive ? 'page' : undefined}
                           className={cn(
@@ -893,6 +949,7 @@ export function Sidebar({
                                   )}
                                 />
                                 {item.label}
+                                {renderMoreRowCount(item.id)}
                               </Link>
                             </DropdownMenuItem>
                             <DropdownMenuItem

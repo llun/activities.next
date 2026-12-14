@@ -29,6 +29,12 @@ import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
 import type { ListEntity } from '@/lib/types/mastodon/list'
 
+import {
+  REPLIES_POLICY,
+  REPLIES_POLICY_VALUES,
+  type RepliesPolicy
+} from './repliesPolicy'
+
 export interface ListMember {
   // The Mastodon Account `id` (a publicId, or the legacy `urlToId` form on a
   // pre-backfill row — the raw URI lives in `account.uri`/`account.url`). Sent
@@ -38,14 +44,6 @@ export interface ListMember {
   handle: string
   avatar?: string
 }
-
-type RepliesPolicy = ListEntity['replies_policy']
-
-const REPLIES_POLICY_OPTIONS: { value: RepliesPolicy; label: string }[] = [
-  { value: 'followed', label: 'People I follow' },
-  { value: 'list', label: 'Members of the feed' },
-  { value: 'none', label: 'No one' }
-]
 
 const getInitials = (name: string) =>
   name
@@ -275,6 +273,11 @@ export const ListEditor: FC<ListEditorProps> = ({
             ? 'Create a private feed from accounts you follow.'
             : undefined
         }
+        back={
+          mode === 'edit' && list
+            ? { href: cancelHref, accessibleName: `Back to ${list.title}` }
+            : { href: '/feeds', accessibleName: 'Back to custom feeds' }
+        }
       />
 
       <Section title="Details">
@@ -282,6 +285,15 @@ export const ListEditor: FC<ListEditorProps> = ({
           form
           footer={
             <SaveBar
+              // A new feed has nothing saved to be unsaved: Create, with the
+              // reason it is off while the feed has no name yet.
+              variant={mode === 'create' ? 'create' : 'edit'}
+              actionLabel={mode === 'create' ? 'Create feed' : 'Save'}
+              disabledReason={
+                mode === 'create' && title.trim().length === 0
+                  ? 'Name the feed to create it.'
+                  : undefined
+              }
               dirty={isDirty}
               saving={isSaving}
               saved={false}
@@ -327,9 +339,9 @@ export const ListEditor: FC<ListEditorProps> = ({
                   setRepliesPolicy(event.target.value as RepliesPolicy)
                 }
               >
-                {REPLIES_POLICY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
+                {REPLIES_POLICY_VALUES.map((value) => (
+                  <option key={value} value={value}>
+                    {REPLIES_POLICY[value].option}
                   </option>
                 ))}
               </Select>
@@ -338,9 +350,9 @@ export const ListEditor: FC<ListEditorProps> = ({
 
           <FormRow
             inline
-            label="Hide members from Home"
+            label="Hide members from Timeline"
             htmlFor="list-exclusive"
-            hint="If someone is in this feed, hide their posts from your Home timeline to avoid seeing them twice. Your own posts always stay in Home."
+            hint="If someone is in this feed, hide their posts from your Timeline to avoid seeing them twice. Your own posts always stay in Timeline."
           >
             {({ describedBy }) => (
               <Switch

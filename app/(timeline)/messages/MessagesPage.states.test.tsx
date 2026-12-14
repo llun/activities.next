@@ -17,6 +17,7 @@ import { Status } from '@/lib/types/domain/status'
 import {
   account,
   conversation,
+  openNewMessage,
   renderMessagesPage,
   resetMessagesPageMocks,
   status
@@ -52,21 +53,56 @@ describe('MessagesPage empty, loading and failed states', () => {
   })
 
   describe('with no conversations', () => {
-    it('says so, and the New message action opens the composer', () => {
+    it('is one empty state with one New message, which opens the composer', () => {
       renderMessagesPage([], null)
 
-      const list = screen.getByLabelText('Conversation list')
-      expect(within(list).getByText('No messages')).toBeInTheDocument()
-      expect(screen.getByText('Start a conversation')).toBeInTheDocument()
+      // No two-pane frame, no list, no second or third New message.
+      expect(screen.queryByLabelText('Conversation list')).toBeNull()
+      expect(screen.queryByLabelText('Conversation thread')).toBeNull()
+      expect(screen.getByText('No messages')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /New/ })).toHaveLength(1)
 
-      fireEvent.click(within(list).getByRole('button', { name: 'New message' }))
+      fireEvent.click(screen.getByRole('button', { name: 'New message' }))
 
       expect(
         screen.getByRole('heading', { name: 'New message' })
       ).toBeInTheDocument()
+      expect(screen.getByText('Start a conversation')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'To' })).toBeInTheDocument()
+      // The composer has no list pane to go back to.
+      expect(screen.queryByLabelText('Conversation list')).toBeNull()
+    })
+
+    it('puts the To line under the header and keeps Send off without a recipient', () => {
+      renderMessagesPage([], null)
+      fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+
+      const to = screen.getByRole('textbox', { name: 'To' })
+      const thread = screen.getByLabelText('Message thread')
+      // The To line comes before the thread, the message box after it.
       expect(
-        screen.getByRole('textbox', { name: 'Search recipients' })
+        to.compareDocumentPosition(thread) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message text' }), {
+        target: { value: 'Hi' }
+      })
+      expect(
+        screen.getByRole('button', { name: 'Send message' })
+      ).toBeDisabled()
+    })
+
+    it('lets a reply go to a conversation that lists nobody else', async () => {
+      renderMessagesPage([
+        { ...conversation({ id: 'self', participantName: 'Me' }), accounts: [] }
+      ])
+      expect(
+        await screen.findByRole('heading', { name: 'You' })
       ).toBeInTheDocument()
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message text' }), {
+        target: { value: 'Note to self' }
+      })
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
     })
 
     it('lists the conversations as list items once there are some', () => {
@@ -268,8 +304,9 @@ describe('MessagesPage empty, loading and failed states', () => {
         .mockResolvedValueOnce([account('account-ada', 'Ada')])
 
       renderMessagesPage([], null)
+      openNewMessage()
 
-      const input = screen.getByRole('textbox', { name: 'Search recipients' })
+      const input = screen.getByRole('textbox', { name: 'To' })
       fireEvent.change(input, { target: { value: 'ada' } })
       fireEvent.keyDown(input, { key: 'Enter' })
 
@@ -295,6 +332,12 @@ describe('MessagesPage empty, loading and failed states', () => {
       await screen.findByText('No messages yet')
 
       fireEvent.click(screen.getByRole('button', { name: 'Hide conversation' }))
+      // Hide asks first.
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent('Hide the conversation with Ada?')
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Hide conversation' })
+      )
       const alert = await screen.findByRole('alert')
       expect(alert).toHaveTextContent('Could not hide conversation')
 

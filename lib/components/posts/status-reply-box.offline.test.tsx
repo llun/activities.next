@@ -167,7 +167,7 @@ const advanceDebounce = async () => {
 const typeAndWaitForSave = async (value: string) => {
   type(value)
   await advanceDebounce()
-  await findInRealTime('Saved on this device', { advancePerPoll: 50 })
+  await findInRealTime('Kept on this device', { advancePerPoll: 50 })
 }
 
 const goOffline = async () => {
@@ -367,7 +367,7 @@ describe('StatusReplyBox offline hand-off', () => {
         // it to its end. The save's IndexedDB work is real, so the note is
         // polled for in real time.
         await advanceDebounce()
-        await findInRealTime('Saved on this device', { advancePerPoll: 50 })
+        await findInRealTime('Kept on this device', { advancePerPoll: 50 })
 
         submit()
 
@@ -428,7 +428,7 @@ describe('StatusReplyBox offline hand-off', () => {
       // it to its end. The save's IndexedDB work is real, so the note is
       // polled for in real time.
       await advanceDebounce()
-      await findInRealTime('Saved on this device', { advancePerPoll: 50 })
+      await findInRealTime('Kept on this device', { advancePerPoll: 50 })
 
       fireEvent.click(queueButton())
 
@@ -452,7 +452,7 @@ describe('StatusReplyBox offline hand-off', () => {
       gate.resolve()
 
       expect(await findSendAlert()).toHaveTextContent(
-        "Your draft couldn't be saved on this device"
+        "Your draft couldn't be kept on this device"
       )
       expect(textarea()).toHaveValue('keep me')
       expect(onCancel).not.toHaveBeenCalled()

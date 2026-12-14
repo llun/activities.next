@@ -3,7 +3,7 @@
 import { Hash } from 'lucide-react'
 import { FC, useCallback, useRef, useState } from 'react'
 
-import { getHashtagTimeline } from '@/lib/client'
+import { getHashtagTimeline, setHashtagFollowed } from '@/lib/client'
 import { useMobileNavigation } from '@/lib/components/layout/mobile-navigation-context'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
@@ -15,7 +15,9 @@ import {
 } from '@/lib/components/posts/statusArray'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
+import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
+import { Button } from '@/lib/components/ui/button'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
@@ -31,6 +33,11 @@ interface HashtagTimelineProps {
   currentActor?: ActorProfile
   isMediaUploadEnabled?: boolean
   postLineLimit?: PostLineLimit
+  /**
+   * Whether the signed-in viewer follows the hashtag (its posts then reach
+   * their Home). Absent signed out, where there is no Follow.
+   */
+  isFollowing?: boolean
 }
 
 export const HashtagTimeline: FC<HashtagTimelineProps> = ({
@@ -42,13 +49,35 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
   currentTime,
   currentActor,
   isMediaUploadEnabled,
-  postLineLimit
+  postLineLimit,
+  isFollowing = false
 }) => {
   const nav = useMobileNavigation()
+  const [followed, setFollowed] = useState(isFollowing)
+  const [isFollowPending, setFollowPending] = useState(false)
+  const [followError, setFollowError] = useState<string | null>(null)
+  // The button shows the new state at once and puts itself back, saying so,
+  // when the server does not take it.
+  const toggleFollow = async () => {
+    if (isFollowPending) return
+    const next = !followed
+    setFollowed(next)
+    setFollowPending(true)
+    setFollowError(null)
+    const ok = await setHashtagFollowed(tag, next)
+    setFollowPending(false)
+    if (!ok) {
+      setFollowed(!next)
+      setFollowError(
+        next ? `Couldn't follow #${tag}.` : `Couldn't unfollow #${tag}.`
+      )
+    }
+  }
   const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
     statuses.length > 0 || Boolean(nextMaxStatusId)
   )
+  const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
@@ -121,6 +150,7 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
 
     isLoadingRef.current = true
     setLoadingMoreStatuses(true)
+    setLoadMoreError(false)
     try {
       const result = await getHashtagTimeline({
         tag,
@@ -138,7 +168,8 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
         result.nextMaxStatusId || result.statuses[result.statuses.length - 1].id
       setCurrentStatuses((prev) => [...prev, ...result.statuses])
     } catch (_error) {
-      // Error loading more - user can retry
+      // Said above the button, which then tries again.
+      setLoadMoreError(true)
     } finally {
       isLoadingRef.current = false
       setLoadingMoreStatuses(false)
@@ -167,10 +198,30 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
             title={`#${tag}`}
             description={postCountLabel}
             className="max-md:hidden"
+            actionsInMobileBar
+            actions={
+              currentActor ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={followed ? 'outline' : 'default'}
+                  aria-label={`${followed ? 'Unfollow' : 'Follow'} #${tag}`}
+                  aria-busy={isFollowPending || undefined}
+                  onClick={toggleFollow}
+                >
+                  {followed ? 'Unfollow' : 'Follow'}
+                </Button>
+              ) : undefined
+            }
           />
           <p className="text-sm text-muted-foreground md:hidden">
             {postCountLabel}
           </p>
+          {followError ? (
+            <Alert title={followError} onRetry={toggleFollow}>
+              Check your connection and try again.
+            </Alert>
+          ) : null}
         </>
       ) : (
         // Logged out: no navigation provider, so no compact bar and no sticky
@@ -212,6 +263,7 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
           containerRef={loadMoreRef}
           isLoading={isLoadingMoreStatuses}
           onClick={loadMoreStatuses}
+          error={loadMoreError ? "Couldn't load more posts." : undefined}
         />
       )}
     </div>

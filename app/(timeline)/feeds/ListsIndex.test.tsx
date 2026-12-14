@@ -95,7 +95,9 @@ describe('ListsIndex', () => {
       '/feeds/a'
     )
     expect(screen.getByText('3 members')).toBeInTheDocument()
-    expect(screen.getByText('3 members · Hidden from Home')).toBeInTheDocument()
+    expect(
+      screen.getByText('3 members · Hidden from Timeline')
+    ).toBeInTheDocument()
     expect(screen.getByText('No members yet')).toBeInTheDocument()
   })
 })

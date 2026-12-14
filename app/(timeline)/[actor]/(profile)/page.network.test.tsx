@@ -198,6 +198,21 @@ describe('[actor] page on a merged profile', () => {
     expect(screen.getByText('300')).toBeInTheDocument()
   })
 
+  it("says the post count under All is the fediverse account's", async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile())
+    await renderPage()
+    expect(screen.getByText('128')).toBeInTheDocument()
+    expect(screen.getByText('Fediverse posts')).toBeInTheDocument()
+    expect(screen.queryByText('Posts')).not.toBeInTheDocument()
+  })
+
+  it('keeps the plain Posts label under one network', async () => {
+    vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
+    await renderPage({ network: 'bluesky' })
+    expect(screen.getByText('Posts')).toBeInTheDocument()
+    expect(screen.queryByText(/^Fediverse posts?$/)).not.toBeInTheDocument()
+  })
+
   it('follows the Bluesky account and counts and lists Bluesky under Bluesky', async () => {
     vi.mocked(getProfileData).mockResolvedValue(profile('bluesky'))
     await renderPage({ network: 'bluesky' })

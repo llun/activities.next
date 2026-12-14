@@ -40,6 +40,7 @@ import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { SkeletonRows } from '@/lib/components/surface/Skeleton'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
+import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Textarea } from '@/lib/components/ui/textarea'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -178,6 +179,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   )
   const [showConversationListOnMobile, setShowConversationListOnMobile] =
     useState(!initialConversationId)
+  // New message was chosen: with no conversations yet the page is one empty
+  // state until then, and the composer after.
+  const [isComposing, setComposing] = useState(false)
+  // The conversation Hide is asking about, until the person answers.
+  const [confirmingHideId, setConfirmingHideId] = useState<string | null>(null)
   const [readRetryNonce, setReadRetryNonce] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [modalMedias, setModalMedias] = useState<{
@@ -637,6 +643,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   }, [])
 
   const startNewConversation = useCallback(() => {
+    setComposing(true)
     setShowConversationListOnMobile(false)
     selectConversation(null)
     setThreadStatuses([])
@@ -665,6 +672,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         if (selectedConversationIdRef.current === conversationId) {
           selectConversation(nextConversations[0]?.id ?? null)
         }
+        if (nextConversations.length === 0) setComposing(false)
         return nextConversations
       })
     },
@@ -772,6 +780,17 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     }
   }
 
+  const hasConversations =
+    currentConversations.length > 0 || hasMoreConversations
+  // No conversations and nothing being written: one empty state with the one
+  // New message action, in place of the two panes.
+  const isEmptyInbox = !hasConversations && !isComposing
+  const confirmingHide = confirmingHideId
+    ? (currentConversations.find(
+        (conversation) => conversation.id === confirmingHideId
+      ) ?? null)
+    : null
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 md:gap-6">
       <PageHeader
@@ -781,263 +800,207 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         title="Messages"
         description="Direct conversations with people you follow."
         actions={
-          <Button variant="outline" size="sm" onClick={startNewConversation}>
-            <Plus className="mr-2 size-4" />
-            New
-          </Button>
+          isEmptyInbox ? undefined : (
+            <Button variant="outline" size="sm" onClick={startNewConversation}>
+              <Plus className="mr-2 size-4" />
+              New
+            </Button>
+          )
         }
       />
 
-      <section
-        aria-label="Direct messages"
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        <Frame className="grid min-w-0 flex-1 overflow-hidden md:min-h-0 md:grid-cols-[minmax(260px,34%)_minmax(0,1fr)] lg:grid-cols-[minmax(320px,30%)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
-          <aside
-            aria-label="Conversation list"
+      {isEmptyInbox ? (
+        <EmptyState
+          icon={MessageSquare}
+          title="No messages"
+          action={
+            <Button type="button" onClick={startNewConversation}>
+              <Plus className="size-4" />
+              New message
+            </Button>
+          }
+        >
+          Conversations with people you follow show up here.
+        </EmptyState>
+      ) : (
+        <section
+          aria-label="Direct messages"
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
+          <Frame
             className={cn(
-              'min-w-0 border-b md:min-h-0 md:border-b-0 md:border-r',
-              !showConversationListOnMobile && 'max-md:hidden'
+              'grid min-w-0 flex-1 overflow-hidden md:min-h-0',
+              hasConversations &&
+                'md:grid-cols-[minmax(260px,34%)_minmax(0,1fr)] lg:grid-cols-[minmax(320px,30%)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]'
             )}
           >
-            <div className="md:h-full md:overflow-y-auto">
-              {currentConversations.length > 0 ? (
-                // The two-pane frame is the list's frame, so the rows are the
-                // kit's list rows without a second outline around them.
-                <ul className="divide-y">
-                  {currentConversations.map((conversation) => {
-                    const isSelected =
-                      conversation.id === selectedConversationId
-                    const title = conversationTitle(conversation)
-                    const avatarAccount = conversation.accounts[0]
-                    const preview = conversationPreviews.get(conversation.id)
-                    const isOwnLastStatus =
-                      conversation.lastStatus.actorId === currentActor.id
-                    return (
-                      <FramedListItem key={conversation.id} className="p-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectConversation(conversation.id)
-                            setError(null)
-                          }}
-                          className={cn(
-                            'flex w-full items-start gap-3 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 md:px-4 md:py-4',
-                            isSelected ? 'bg-muted' : 'hover:bg-muted/60'
-                          )}
-                        >
-                          <Avatar className="mt-0.5 size-9 shrink-0 md:size-11">
-                            {avatarAccount?.avatar && (
-                              <AvatarImage src={avatarAccount.avatar} />
-                            )}
-                            <AvatarFallback>{getInitial(title)}</AvatarFallback>
-                          </Avatar>
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2">
-                              <span
-                                className={cn(
-                                  'truncate text-sm',
-                                  conversation.unread
-                                    ? 'font-semibold'
-                                    : 'font-medium'
-                                )}
-                              >
-                                {title}
-                              </span>
-                              {conversation.unread && (
-                                <>
-                                  <span
-                                    aria-hidden="true"
-                                    className="size-2 shrink-0 rounded-full bg-primary"
-                                  />
-                                  <span className="sr-only">Unread</span>
-                                </>
-                              )}
-                            </span>
-                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                              {isOwnLastStatus && preview
-                                ? `You: ${preview}`
-                                : preview}
-                            </span>
-                            <span className="block text-xs text-muted-foreground md:mt-1">
-                              {formatTimestamp(
-                                conversation.lastStatusCreatedAt
-                              )}
-                            </span>
-                          </span>
-                        </button>
-                      </FramedListItem>
-                    )
-                  })}
-                </ul>
-              ) : (
-                <div className="p-4">
-                  <EmptyState
-                    icon={MessageSquare}
-                    title="No messages"
-                    action={
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={startNewConversation}
-                      >
-                        <Plus className="size-4" />
-                        New message
-                      </Button>
-                    }
-                  >
-                    Conversations with people you follow show up here.
-                  </EmptyState>
-                </div>
-              )}
-              {error === LOAD_MORE_CONVERSATIONS_ERROR && (
-                <div className="border-t p-3">
-                  <Alert title={error} onRetry={retryError()} />
-                </div>
-              )}
-              {hasMoreConversations && currentConversations.length > 0 && (
-                <div className="flex justify-center border-t p-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={loadMoreConversations}
-                    disabled={isLoadingMoreConversations}
-                  >
-                    {isLoadingMoreConversations && (
-                      <Loader2 className="mr-2 size-4 animate-spin" />
-                    )}
-                    Load more
-                  </Button>
-                </div>
-              )}
-            </div>
-          </aside>
-
-          <div
-            aria-label="Conversation thread"
-            className={cn(
-              'flex min-h-[60svh] min-w-0 flex-col md:min-h-0',
-              showConversationListOnMobile && 'max-md:hidden'
-            )}
-          >
-            <div className="flex min-h-14 items-center justify-between gap-3 border-b px-4 md:min-h-16 md:px-5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="Back to conversations"
-                aria-label="Back to conversations"
-                className="md:hidden"
-                onClick={() => setShowConversationListOnMobile(true)}
-              >
-                <ArrowLeft className="size-4" />
-              </Button>
-              {headerAccount && (
-                <Avatar className="size-9 shrink-0">
-                  {headerAccount.avatar && (
-                    <AvatarImage src={headerAccount.avatar} alt="" />
-                  )}
-                  <AvatarFallback>
-                    {getInitial(accountLabel(headerAccount))}
-                  </AvatarFallback>
-                </Avatar>
-              )}
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-base font-semibold">
-                  {headerTitle}
-                </h2>
-                {composerRecipients.length > 0 && (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {composerRecipients.map(accountHandle).join(', ')}
-                  </p>
+            {hasConversations ? (
+              <aside
+                aria-label="Conversation list"
+                className={cn(
+                  'min-w-0 border-b md:min-h-0 md:border-b-0 md:border-r',
+                  !showConversationListOnMobile && 'max-md:hidden'
                 )}
-              </div>
-              {selectedConversation && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title="Hide conversation"
-                  aria-label="Hide conversation"
-                  onClick={() =>
-                    hideSelectedConversation(selectedConversation.id)
-                  }
-                >
-                  <Archive className="size-4" />
-                </Button>
-              )}
-            </div>
-
-            <div
-              ref={threadContainerRef}
-              aria-label="Message thread"
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-            >
-              {isThreadLoading ? (
-                <MessageThreadSkeleton />
-              ) : displayStatuses.length > 0 ? (
-                <>
-                  {nextMaxStatusId && (
-                    <div className="flex justify-center border-b p-3">
+              >
+                <div className="md:h-full md:overflow-y-auto">
+                  {currentConversations.length > 0 ? (
+                    // The two-pane frame is the list's frame, so the rows are the
+                    // kit's list rows without a second outline around them.
+                    <ul className="divide-y">
+                      {currentConversations.map((conversation) => {
+                        const isSelected =
+                          conversation.id === selectedConversationId
+                        const title = conversationTitle(conversation)
+                        const avatarAccount = conversation.accounts[0]
+                        const preview = conversationPreviews.get(
+                          conversation.id
+                        )
+                        const isOwnLastStatus =
+                          conversation.lastStatus.actorId === currentActor.id
+                        return (
+                          <FramedListItem key={conversation.id} className="p-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectConversation(conversation.id)
+                                setError(null)
+                              }}
+                              className={cn(
+                                'flex w-full items-start gap-3 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 md:px-4 md:py-4',
+                                isSelected ? 'bg-muted' : 'hover:bg-muted/60'
+                              )}
+                            >
+                              <Avatar className="mt-0.5 size-9 shrink-0 md:size-11">
+                                {avatarAccount?.avatar && (
+                                  <AvatarImage src={avatarAccount.avatar} />
+                                )}
+                                <AvatarFallback>
+                                  {getInitial(title)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      'truncate text-sm',
+                                      conversation.unread
+                                        ? 'font-semibold'
+                                        : 'font-medium'
+                                    )}
+                                  >
+                                    {title}
+                                  </span>
+                                  {conversation.unread && (
+                                    <>
+                                      <span
+                                        aria-hidden="true"
+                                        className="size-2 shrink-0 rounded-full bg-primary"
+                                      />
+                                      <span className="sr-only">Unread</span>
+                                    </>
+                                  )}
+                                </span>
+                                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                  {isOwnLastStatus && preview
+                                    ? `You: ${preview}`
+                                    : preview}
+                                </span>
+                                <span className="block text-xs text-muted-foreground md:mt-1">
+                                  {formatTimestamp(
+                                    conversation.lastStatusCreatedAt
+                                  )}
+                                </span>
+                              </span>
+                            </button>
+                          </FramedListItem>
+                        )
+                      })}
+                    </ul>
+                  ) : null}
+                  {error === LOAD_MORE_CONVERSATIONS_ERROR && (
+                    <div className="border-t p-3">
+                      <Alert title={error} onRetry={retryError()} />
+                    </div>
+                  )}
+                  {hasMoreConversations && currentConversations.length > 0 && (
+                    <div className="flex justify-center border-t p-2">
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={loadMoreStatuses}
-                        disabled={isLoadingMoreStatuses}
+                        onClick={loadMoreConversations}
+                        disabled={isLoadingMoreConversations}
                       >
-                        {isLoadingMoreStatuses && (
+                        {isLoadingMoreConversations && (
                           <Loader2 className="mr-2 size-4 animate-spin" />
                         )}
                         Load more
                       </Button>
                     </div>
                   )}
-                  <div className="space-y-3 px-4 py-4 md:px-6">
-                    {displayStatuses.map((status) => (
-                      <MessageBubble
-                        key={status.id}
-                        host={host}
-                        status={status}
-                        isOwn={status.actorId === currentActor.id}
-                        onShowAttachment={(medias, index) =>
-                          setModalMedias({
-                            medias,
-                            initialSelection: index
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="flex h-full items-center justify-center p-6">
-                  <EmptyState
-                    icon={MessageSquare}
-                    title={
-                      selectedConversationId
-                        ? 'No messages yet'
-                        : 'Start a conversation'
-                    }
-                    className="max-w-sm"
-                  >
-                    {selectedConversationId
-                      ? 'Write the first message below.'
-                      : currentConversations.length > 0
-                        ? 'Search for someone to message below, or choose a conversation.'
-                        : 'Search for someone to message below.'}
-                  </EmptyState>
                 </div>
-              )}
-            </div>
+              </aside>
+            ) : null}
 
-            <form
-              onSubmit={sendMessage}
-              className="space-y-3 border-t p-4 md:p-5"
+            <div
+              aria-label="Conversation thread"
+              className={cn(
+                'flex min-h-[60svh] min-w-0 flex-col md:min-h-0',
+                showConversationListOnMobile &&
+                  hasConversations &&
+                  'max-md:hidden'
+              )}
             >
+              <div className="flex min-h-14 items-center justify-between gap-3 border-b px-4 md:min-h-16 md:px-5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Back to conversations"
+                  aria-label="Back to conversations"
+                  className={hasConversations ? 'md:hidden' : 'hidden'}
+                  onClick={() => setShowConversationListOnMobile(true)}
+                >
+                  <ArrowLeft className="size-4" />
+                </Button>
+                {headerAccount && (
+                  <Avatar className="size-9 shrink-0">
+                    {headerAccount.avatar && (
+                      <AvatarImage src={headerAccount.avatar} alt="" />
+                    )}
+                    <AvatarFallback>
+                      {getInitial(accountLabel(headerAccount))}
+                    </AvatarFallback>
+                  </Avatar>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-base font-semibold">
+                    {headerTitle}
+                  </h2>
+                  {composerRecipients.length > 0 && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {composerRecipients.map(accountHandle).join(', ')}
+                    </p>
+                  )}
+                </div>
+                {selectedConversation && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    title="Hide conversation"
+                    aria-label="Hide conversation"
+                    onClick={() => setConfirmingHideId(selectedConversation.id)}
+                  >
+                    <Archive className="size-4" />
+                  </Button>
+                )}
+              </div>
+
               {!selectedConversation && (
-                <div className="space-y-2">
+                // The recipients come first, right under the header, as the
+                // To line of a new message.
+                <div className="space-y-2 border-b px-4 py-3 md:px-5">
                   {selectedRecipients.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {selectedRecipients.map((account) => (
@@ -1060,25 +1023,33 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                       ))}
                     </div>
                   )}
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={recipientQuery}
-                      onChange={(event) =>
-                        setRecipientQuery(event.target.value)
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          void searchForRecipients()
+                  <div className="flex items-center gap-3">
+                    <label
+                      htmlFor="message-recipient"
+                      className="shrink-0 text-sm font-medium text-muted-foreground"
+                    >
+                      To
+                    </label>
+                    <div className="relative min-w-0 flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={recipientQuery}
+                        onChange={(event) =>
+                          setRecipientQuery(event.target.value)
                         }
-                      }}
-                      name="recipient"
-                      aria-label="Search recipients"
-                      autoComplete="off"
-                      placeholder="@user@example.com"
-                      className="pl-9"
-                    />
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void searchForRecipients()
+                          }
+                        }}
+                        id="message-recipient"
+                        name="recipient"
+                        autoComplete="off"
+                        placeholder="Search name or @user@example.com"
+                        className="pl-9"
+                      />
+                    </div>
                   </div>
                   {isResolvingRecipient ? (
                     <SkeletonRows
@@ -1120,41 +1091,130 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                 </div>
               )}
 
-              <div className="flex items-end gap-2">
-                <Textarea
-                  value={message}
-                  onChange={(event) => setMessage(event.target.value)}
-                  onKeyDown={handleMessageKeyDown}
-                  name="message"
-                  aria-label="Message text"
-                  autoComplete="off"
-                  placeholder="Write a message"
-                  className="max-h-40 min-h-10 flex-1 resize-none"
-                />
-                <Button
-                  type="submit"
-                  disabled={isSending || !message.trim()}
-                  aria-label="Send message"
-                  title="Send message"
-                  // 16px of side padding as the design draws it; the default
-                  // size drops to 12px for a button whose icon is a direct child.
-                  className="shrink-0 has-[>svg]:px-4"
-                >
-                  {isSending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Send className="size-4" />
-                  )}
-                  <span>Send</span>
-                </Button>
+              <div
+                ref={threadContainerRef}
+                aria-label="Message thread"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+              >
+                {isThreadLoading ? (
+                  <MessageThreadSkeleton />
+                ) : displayStatuses.length > 0 ? (
+                  <>
+                    {nextMaxStatusId && (
+                      <div className="flex justify-center border-b p-3">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={loadMoreStatuses}
+                          disabled={isLoadingMoreStatuses}
+                        >
+                          {isLoadingMoreStatuses && (
+                            <Loader2 className="mr-2 size-4 animate-spin" />
+                          )}
+                          Load more
+                        </Button>
+                      </div>
+                    )}
+                    <div className="space-y-3 px-4 py-4 md:px-6">
+                      {displayStatuses.map((status) => (
+                        <MessageBubble
+                          key={status.id}
+                          host={host}
+                          status={status}
+                          isOwn={status.actorId === currentActor.id}
+                          onShowAttachment={(medias, index) =>
+                            setModalMedias({
+                              medias,
+                              initialSelection: index
+                            })
+                          }
+                        />
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex h-full items-center justify-center p-6">
+                    <EmptyState
+                      icon={MessageSquare}
+                      title={
+                        selectedConversationId
+                          ? 'No messages yet'
+                          : 'Start a conversation'
+                      }
+                      className="max-w-sm"
+                    >
+                      {selectedConversationId
+                        ? 'Write the first message below.'
+                        : currentConversations.length > 0
+                          ? 'Search for someone to message below, or choose a conversation.'
+                          : 'Search for someone to message below.'}
+                    </EmptyState>
+                  </div>
+                )}
               </div>
-              {error && error !== LOAD_MORE_CONVERSATIONS_ERROR && (
-                <Alert title={error} onRetry={retryError()} />
-              )}
-            </form>
-          </div>
-        </Frame>
-      </section>
+
+              <form
+                onSubmit={sendMessage}
+                className="space-y-3 border-t p-4 md:p-5"
+              >
+                <div className="flex items-end gap-2">
+                  <Textarea
+                    value={message}
+                    onChange={(event) => setMessage(event.target.value)}
+                    onKeyDown={handleMessageKeyDown}
+                    name="message"
+                    aria-label="Message text"
+                    autoComplete="off"
+                    placeholder="Write a message"
+                    className="max-h-40 min-h-10 flex-1 resize-none"
+                  />
+                  <Button
+                    type="submit"
+                    // A new message needs someone to go to first.
+                    disabled={
+                      isSending ||
+                      !message.trim() ||
+                      // A reply goes to the conversation even when it lists
+                      // nobody else (the "You" conversation).
+                      (!selectedConversation && composerRecipients.length === 0)
+                    }
+                    aria-label="Send message"
+                    title="Send message"
+                    // 16px of side padding as the design draws it; the default
+                    // size drops to 12px for a button whose icon is a direct child.
+                    className="shrink-0 has-[>svg]:px-4"
+                  >
+                    {isSending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Send className="size-4" />
+                    )}
+                    <span>Send</span>
+                  </Button>
+                </div>
+                {error && error !== LOAD_MORE_CONVERSATIONS_ERROR && (
+                  <Alert title={error} onRetry={retryError()} />
+                )}
+              </form>
+            </div>
+          </Frame>
+        </section>
+      )}
+
+      {confirmingHide ? (
+        <ConfirmDialog
+          open
+          title={`Hide the conversation with ${conversationTitle(confirmingHide)}?`}
+          description="It leaves your list until a new message arrives."
+          confirmLabel="Hide conversation"
+          onCancel={() => setConfirmingHideId(null)}
+          onConfirm={async () => {
+            setConfirmingHideId(null)
+            await hideSelectedConversation(confirmingHide.id)
+          }}
+        />
+      ) : null}
 
       {modalMedias && (
         <MediasModal

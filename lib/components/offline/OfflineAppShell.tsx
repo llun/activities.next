@@ -118,7 +118,7 @@ export function OfflineAppShell() {
     // load per address), since the bootstrap refresh can still turn the
     // filter on or off. A filtered Home handed no posts would leave
     // `MainPageTimeline` to read its cache after a failed refresh had already
-    // drawn the "not saved" panel.
+    // drawn the "not kept" panel.
     const loadFeeds = async (actorId: string) => ({
       timeline: await getOfflineTimeline({
         actorId,
@@ -571,7 +571,7 @@ export function OfflineAppShell() {
                                     <EmptyState
                                       icon={CloudOff}
                                       titleAs="h2"
-                                      title={`${NETWORK_LABELS[network]} posts not saved`}
+                                      title={`${NETWORK_LABELS[network]} posts not kept offline`}
                                       action={
                                         <Button
                                           asChild
@@ -585,7 +585,7 @@ export function OfflineAppShell() {
                                       }
                                     >
                                       Your {NETWORK_LABELS[network]} feed
-                                      isn&apos;t saved on this device yet.
+                                      isn&apos;t kept on this device yet.
                                       Connect to the internet to load it.
                                     </EmptyState>
                                   ) : undefined
@@ -650,14 +650,14 @@ export function OfflineAppShell() {
                                 <EmptyState
                                   icon={CloudOff}
                                   titleAs="h2"
-                                  title="Not saved for offline"
+                                  title="Not kept for offline"
                                   action={
                                     <Button asChild size="sm">
                                       <Link href="/drafts">Open drafts</Link>
                                     </Button>
                                   }
                                 >
-                                  This page wasn&apos;t saved on this device.
+                                  This page wasn&apos;t kept on this device.
                                   Connect to the internet to open it.
                                 </EmptyState>
                               </div>

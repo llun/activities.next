@@ -632,7 +632,7 @@ return {
         expect(response!.headers.get('Cache-Control')).toBe('no-store')
         expect(response!.headers.get('Content-Type')).toContain('text/html')
         const text = await response!.text()
-        expect(text).toContain('<h1>Not saved for offline</h1>')
+        expect(text).toContain('<h1>Not kept for offline</h1>')
         expect(text).not.toContain('Signed-in Shell')
       }
 

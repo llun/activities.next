@@ -31,14 +31,20 @@ const KNOWN_SOFTWARE_NAMES: Record<string, string> = {
   kbin: 'Kbin'
 }
 
-export const formatServerSoftware = (software: ServerSoftware): string => {
+/** The software's display name alone, with no version: `Mastodon`. */
+export const formatServerSoftwareName = (software: ServerSoftware): string => {
   const rawName = software.name.trim()
   if (!rawName) return ''
 
   const lookupKey = rawName.toLowerCase()
-  const formattedName = Object.hasOwn(KNOWN_SOFTWARE_NAMES, lookupKey)
+  return Object.hasOwn(KNOWN_SOFTWARE_NAMES, lookupKey)
     ? KNOWN_SOFTWARE_NAMES[lookupKey]
     : rawName.charAt(0).toUpperCase() + rawName.slice(1)
+}
+
+export const formatServerSoftware = (software: ServerSoftware): string => {
+  const formattedName = formatServerSoftwareName(software)
+  if (!formattedName) return ''
 
   const trimmedVersion = software.version?.trim()
   if (trimmedVersion) {

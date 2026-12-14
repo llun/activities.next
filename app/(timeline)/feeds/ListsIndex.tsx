@@ -35,7 +35,7 @@ const getInitials = (name: string) =>
 const listMemberSummary = (list: ListSummary) => {
   if (list.memberCount === 0) return 'No members yet'
   const members = `${list.memberCount} member${list.memberCount === 1 ? '' : 's'}`
-  return list.exclusive ? `${members} · Hidden from Home` : members
+  return list.exclusive ? `${members} · Hidden from Timeline` : members
 }
 
 const NewListButton = () => (

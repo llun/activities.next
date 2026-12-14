@@ -7,14 +7,18 @@ import { Database } from '@/lib/database/types'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 
 const withFreshDatabase = async (
-  test: (database: Database) => Promise<void>
+  test: (
+    database: Database,
+    db: ReturnType<typeof getTestDatabaseWithInstance>['db']
+  ) => Promise<void>
 ) => {
   // Isolated: the suite-level database stays open beside this one.
-  const { database, prepare } = getTestDatabaseWithInstance(true)
+  const instance = getTestDatabaseWithInstance(true)
+  const { database, prepare } = instance
   await prepare()
   await database.migrate()
   try {
-    await test(database)
+    await test(database, instance.db)
   } finally {
     await database.destroy()
   }
@@ -57,6 +61,59 @@ describe('directory', () => {
           offset: 2
         })
         expect(secondPage).toHaveLength(1)
+      })
+    })
+
+    it('leaves out accounts that cannot act and profiles being deleted', async () => {
+      await withFreshDatabase(async (database, db) => {
+        const ids: Record<string, string> = {}
+        for (const name of [
+          'ready',
+          'disabled',
+          'pending',
+          'unconfirmed',
+          'confirmed',
+          'deleting'
+        ]) {
+          ids[name] = await createLocalAccount(database, name)
+        }
+        const updateAccount = (
+          name: string,
+          values: {
+            disabledAt?: Date
+            approvedAt?: null
+            verificationCode?: string
+            emailVerified?: boolean
+          }
+        ) =>
+          db
+            .updateTable('accounts')
+            .set(values)
+            .where('id', '=', ids[name])
+            .execute()
+        await updateAccount('disabled', { disabledAt: new Date() })
+        await updateAccount('pending', { approvedAt: null })
+        await updateAccount('unconfirmed', {
+          verificationCode: 'code',
+          emailVerified: false
+        })
+        await updateAccount('confirmed', {
+          verificationCode: 'code',
+          emailVerified: true
+        })
+        await db
+          .updateTable('actors')
+          .set({ deletionStatus: 'scheduled' })
+          .where('accountId', '=', ids.deleting)
+          .execute()
+
+        const listed = await database.getLocalMastodonActors({
+          localDomain: TEST_DOMAIN
+        })
+        expect(listed.map((account) => account.username).sort()).toEqual([
+          'confirmed',
+          'ready'
+        ])
       })
     })
   })

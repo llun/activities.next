@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { FC, useRef, useState } from 'react'
 
+import { useReportNotificationFailure } from '@/app/(timeline)/notifications/NotificationFailures'
 import type { FollowRequestInitialStatus } from '@/app/(timeline)/notifications/types'
 import { acceptFollowRequest, rejectFollowRequest } from '@/lib/client'
 import { Button } from '@/lib/components/ui/button'
@@ -40,7 +41,9 @@ export const FollowRequestNotification: FC<Props> = ({
   const [status, setStatus] =
     useState<FollowRequestInitialStatus>(initialStatus)
   const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // A failure is said in the page's one Alert, above the list.
+  const report = useReportNotificationFailure()
+  const failureKey = `follow-request:${account.id}`
   // Synchronous re-entrancy lock. Accept and Reject are mutually exclusive, and
   // `disabled={isLoading}` already blocks the buttons once React re-renders;
   // this ref additionally rejects a second call dispatched in the same tick
@@ -52,7 +55,7 @@ export const FollowRequestNotification: FC<Props> = ({
     if (pendingRef.current) return
     pendingRef.current = true
     setIsLoading(true)
-    setError(null)
+    report(failureKey, null)
     try {
       // Send the Mastodon Account id verbatim (a publicId, or the legacy
       // `urlToId` form on a pre-backfill row), matching what a Mastodon client
@@ -65,7 +68,10 @@ export const FollowRequestNotification: FC<Props> = ({
       setStatus(action === 'accept' ? 'accepted' : 'rejected')
       router.refresh()
     } catch {
-      setError(`Failed to ${action} follow request. Please try again.`)
+      report(failureKey, {
+        message: `Couldn't ${action === 'accept' ? 'approve' : 'reject'} @${account.acct}'s follow request.`,
+        onRetry: () => void respond(action)
+      })
     } finally {
       setIsLoading(false)
       pendingRef.current = false
@@ -109,11 +115,6 @@ export const FollowRequestNotification: FC<Props> = ({
           </span>
         )}
       </div>
-      {error && (
-        <p className="mt-1 text-xs text-destructive-text" role="alert">
-          {error}
-        </p>
-      )}
     </div>
   )
 }

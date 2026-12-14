@@ -607,10 +607,10 @@ describe('FiltersPanel', () => {
       openFilterMenu('Any context')
 
       fireEvent.click(
-        await screen.findByRole('menuitemcheckbox', { name: 'Home' })
+        await screen.findByRole('menuitemcheckbox', { name: 'Timeline' })
       )
       expect(
-        screen.getByRole('menuitemcheckbox', { name: 'Home' })
+        screen.getByRole('menuitemcheckbox', { name: 'Timeline' })
       ).toHaveAttribute('aria-checked', 'true')
       fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Public' }))
 
@@ -621,7 +621,7 @@ describe('FiltersPanel', () => {
       // Radix names the menu from its trigger; DropdownMenuContent's aria-label
       // is ignored when aria-labelledby is present.
       expect(menu).not.toHaveAttribute('aria-label')
-      expect(menu).toHaveAccessibleName('Context: Home, Public')
+      expect(menu).toHaveAccessibleName('Context: Timeline, Public')
       fireEvent.keyDown(menu, { key: 'Escape' })
       expect(
         await screen.findByRole('button', { name: 'Clear context filter' })
@@ -853,7 +853,7 @@ describe('FiltersPanel', () => {
       expect(blurAction.nextElementSibling).toHaveTextContent('Blur')
       expect(blurActionCard).not.toHaveClass('border-primary')
       expect(
-        within(dialog).getByRole('checkbox', { name: 'Home' })
+        within(dialog).getByRole('checkbox', { name: 'Timeline' })
       ).toBeInTheDocument()
       const statusGroup = within(dialog).getByRole('radiogroup', {
         name: 'Status'

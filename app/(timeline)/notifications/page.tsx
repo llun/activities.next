@@ -16,6 +16,7 @@ import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import type { NotificationType } from '@/lib/types/database/operations'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
+import { NotificationFailuresProvider } from './NotificationFailures'
 import { NotificationsList } from './NotificationsList'
 import { MarkAllReadButton } from './components/MarkAllReadButton'
 import {
@@ -147,55 +148,60 @@ const Page = async ({ searchParams }: Props) => {
   )
 
   return (
-    <PageSubnavProvider subnav={<NotificationFilterTabs active={tab} />}>
-      <PageHeader
-        title="Notifications"
-        description="Recent follows, replies, mentions and activity updates."
-        actions={
-          <MarkAllReadButton unreadIds={unreadIds} unreadCount={unreadCount} />
-        }
-        mobileBarActions={
-          <PageRefreshButton accessibleName="Refresh notifications" />
-        }
-      />
-
-      <div className="space-y-4 pt-4">
-        {notificationsWithData.length === 0 ? (
-          <EmptyState
-            icon={Bell}
-            title="You're all caught up"
-            action={
-              tab === 'mentions' ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href="/notifications">Show all notifications</Link>
-                </Button>
-              ) : undefined
-            }
-          >
-            {tab === 'mentions'
-              ? 'No mentions or replies yet.'
-              : 'New activity will show up here.'}
-          </EmptyState>
-        ) : (
-          <>
-            <NotificationsList
-              notifications={notificationsWithData}
-              host={host}
-              currentTime={Date.now()}
+    <NotificationFailuresProvider>
+      <PageSubnavProvider subnav={<NotificationFilterTabs active={tab} />}>
+        <PageHeader
+          title="Notifications"
+          description="Recent follows, replies, mentions and activity updates."
+          actions={
+            <MarkAllReadButton
+              unreadIds={unreadIds}
+              unreadCount={unreadCount}
             />
+          }
+          mobileBarActions={
+            <PageRefreshButton accessibleName="Refresh notifications" />
+          }
+        />
 
-            {totalPages > 1 && (
-              <Pagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                basePath="/notifications"
-                query={tab === 'mentions' ? { type: 'mentions' } : undefined}
+        <div className="space-y-4 pt-4">
+          {notificationsWithData.length === 0 ? (
+            <EmptyState
+              icon={Bell}
+              title="You're all caught up"
+              action={
+                tab === 'mentions' ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/notifications">Show all notifications</Link>
+                  </Button>
+                ) : undefined
+              }
+            >
+              {tab === 'mentions'
+                ? 'No mentions or replies yet.'
+                : 'New activity will show up here.'}
+            </EmptyState>
+          ) : (
+            <>
+              <NotificationsList
+                notifications={notificationsWithData}
+                host={host}
+                currentTime={Date.now()}
               />
-            )}
-          </>
-        )}
-      </div>
-    </PageSubnavProvider>
+
+              {totalPages > 1 && (
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  basePath="/notifications"
+                  query={tab === 'mentions' ? { type: 'mentions' } : undefined}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </PageSubnavProvider>
+    </NotificationFailuresProvider>
   )
 }
 

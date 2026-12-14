@@ -92,8 +92,9 @@ describe('LoadMoreButton', () => {
     )
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('Failed to load more posts')
+    // The button below it is the retry.
     expect(
-      screen.getByRole('button', { name: 'Load more' })
+      screen.getByRole('button', { name: 'Try again' })
     ).toBeInTheDocument()
   })
 

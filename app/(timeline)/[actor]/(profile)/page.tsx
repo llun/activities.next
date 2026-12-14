@@ -50,7 +50,7 @@ import { getActorProfile } from '@/lib/types/domain/actor'
 import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
-import { formatServerSoftware } from '@/lib/utils/formatServerSoftware'
+import { formatServerSoftwareName } from '@/lib/utils/formatServerSoftware'
 import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 import { getLocalSignIn } from './localSignIn'
@@ -394,10 +394,18 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
     onBluesky ? 'bluesky' : 'activitypub',
     'activitypub'
   )
+  const isAllNetworks = Boolean(mergedBluesky) && network === 'all'
   const countCells: CountCell[] = [
     statusesCount !== null
       ? {
-          label: statusesCount === 1 ? 'Post' : 'Posts',
+          // All networks shows both accounts' posts, but the count is the
+          // fediverse account's (a cross-posted pair would count twice in a
+          // sum), so it says which network it counts.
+          label: isAllNetworks
+            ? `Fediverse ${statusesCount === 1 ? 'post' : 'posts'}`
+            : statusesCount === 1
+              ? 'Post'
+              : 'Posts',
           icon: FileText,
           count: statusesCount
         }
@@ -420,9 +428,14 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       : null
   ].filter((cell): cell is CountCell => cell !== null)
 
-  const formattedSoftware = serverSoftware
-    ? formatServerSoftware(serverSoftware)
-    : null
+  // Where a remote account lives, as a reader would say it ("On Mastodon"):
+  // the name only, never the raw NodeInfo string or its version, and nothing
+  // for an account hosted here.
+  const softwareName =
+    serverSoftware && !isInternalAccount
+      ? formatServerSoftwareName(serverSoftware)
+      : ''
+  const formattedSoftware = softwareName ? `On ${softwareName}` : null
 
   return (
     // Signed in, below `md` the profile has no page bar at all: the cover runs

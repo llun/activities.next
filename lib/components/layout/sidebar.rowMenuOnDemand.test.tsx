@@ -84,7 +84,11 @@ describe('Sidebar row menu before its chunk has arrived', () => {
     expect(grip).not.toHaveAttribute('data-drag')
     expect(grip.closest('li')?.style.transform).toBe('')
     release(2)
-    expect(labels().slice(0, 3)).toEqual(['timeline', 'search', 'explore'])
+    expect(labels().slice(0, 3)).toEqual([
+      'timeline',
+      'search',
+      'notifications'
+    ])
 
     // Its click still asks for the menu, which shows when the chunk does.
     fireEvent.click(grip)
@@ -104,8 +108,8 @@ describe('Sidebar row menu before its chunk has arrived', () => {
 
     expect(labels().slice(0, 4)).toEqual([
       'timeline',
+      'notifications',
       'explore',
-      'messages',
       'search'
     ])
     await waitFor(() =>

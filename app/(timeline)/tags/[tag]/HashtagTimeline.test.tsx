@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 
-import { getHashtagTimeline } from '@/lib/client'
+import { getHashtagTimeline, setHashtagFollowed } from '@/lib/client'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
@@ -13,7 +13,8 @@ import { Status, StatusAnnounce, StatusType } from '@/lib/types/domain/status'
 import { HashtagTimeline } from './HashtagTimeline'
 
 vi.mock('@/lib/client', () => ({
-  getHashtagTimeline: vi.fn()
+  getHashtagTimeline: vi.fn(),
+  setHashtagFollowed: vi.fn()
 }))
 
 // Surface the showActions / showReadOnlyStats flags as data attributes so the
@@ -610,11 +611,18 @@ describe('HashtagTimeline', () => {
       await clickLoadMore()
 
       expect(screen.getByTestId('post-status-1')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "Couldn't load more posts."
+      )
+      const retry = screen.getByRole('button', { name: 'Try again' })
+      expect(retry).toBeEnabled()
 
-      await clickLoadMore()
+      await act(async () => {
+        fireEvent.click(retry)
+      })
 
       expect(screen.getByTestId('post-status-2')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('shows a disabled busy button while loading', async () => {
@@ -635,6 +643,69 @@ describe('HashtagTimeline', () => {
         } as unknown as TimelinePage)
       })
       expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled()
+    })
+  })
+
+  describe('following the hashtag', () => {
+    const viewer = {} as ActorProfile
+    const renderSignedIn = (props = {}) =>
+      render(
+        <MobileNavigationProvider>
+          <HashtagTimeline {...baseProps} currentActor={viewer} {...props} />
+        </MobileNavigationProvider>
+      )
+    // The same button sits in the compact bar below md and in the header
+    // from md up; CSS shows one of them.
+    const followButton = (name: string) =>
+      screen.getAllByRole('button', { name })[0]
+
+    beforeEach(() => {
+      vi.mocked(setHashtagFollowed).mockReset()
+    })
+
+    it('follows and then unfollows the hashtag from the header', async () => {
+      vi.mocked(setHashtagFollowed).mockResolvedValue(true)
+      renderSignedIn()
+
+      await act(async () => {
+        fireEvent.click(followButton('Follow #fediverse'))
+      })
+      expect(setHashtagFollowed).toHaveBeenLastCalledWith('fediverse', true)
+      expect(followButton('Unfollow #fediverse')).toHaveTextContent('Unfollow')
+
+      await act(async () => {
+        fireEvent.click(followButton('Unfollow #fediverse'))
+      })
+      expect(setHashtagFollowed).toHaveBeenLastCalledWith('fediverse', false)
+      expect(followButton('Follow #fediverse')).toBeInTheDocument()
+    })
+
+    it('starts from the followed state the page read', () => {
+      renderSignedIn({ isFollowing: true })
+
+      expect(followButton('Unfollow #fediverse')).toBeInTheDocument()
+    })
+
+    it('puts the button back and says so when the server refuses', async () => {
+      vi.mocked(setHashtagFollowed).mockResolvedValue(false)
+      renderSignedIn()
+
+      await act(async () => {
+        fireEvent.click(followButton('Follow #fediverse'))
+      })
+
+      expect(followButton('Follow #fediverse')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "Couldn't follow #fediverse."
+      )
+    })
+
+    it('offers no Follow signed out', () => {
+      render(<HashtagTimeline {...baseProps} />)
+
+      expect(
+        screen.queryByRole('button', { name: /Follow #/ })
+      ).not.toBeInTheDocument()
     })
   })
 })

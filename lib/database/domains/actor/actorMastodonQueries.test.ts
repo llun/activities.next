@@ -76,7 +76,14 @@ const insertAccount = async (target: TestDatabase) => {
   const id = crypto.randomUUID()
   await target.db
     .insertInto('accounts')
-    .values({ id, email: `${id}@actormq.test`, passwordHash: 'hash' })
+    // Approved, as every account createAccount makes: the directory leaves
+    // out one still waiting for approval.
+    .values({
+      id,
+      email: `${id}@actormq.test`,
+      passwordHash: 'hash',
+      approvedAt: new Date()
+    })
     .execute()
   return id
 }

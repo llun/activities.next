@@ -256,6 +256,25 @@ export const getLocalMastodonActors = async (
     // The directory never lists suspended or silenced actors on any surface.
     .where('actors.suspendedAt', 'is', null)
     .where('actors.silencedAt', 'is', null)
+    // Nor a profile being deleted, nor one whose account here cannot act yet
+    // or any more: disabled, waiting for approval, or with its email still
+    // unconfirmed (Mastodon's directory lists confirmed, approved accounts).
+    .where('actors.deletionStatus', 'is', null)
+    .leftJoin('accounts', 'accounts.id', 'actors.accountId')
+    .where((eb) =>
+      eb.or([
+        eb('accounts.id', 'is', null),
+        eb.and([
+          eb('accounts.disabledAt', 'is', null),
+          eb('accounts.approvedAt', 'is not', null),
+          eb.or([
+            eb('accounts.verificationCode', 'is', null),
+            eb('accounts.verificationCode', '=', ''),
+            eb('accounts.emailVerified', '=', true)
+          ])
+        ])
+      ])
+    )
     // Bluesky accounts are for signed-in viewers, and one user's Home sync
     // would otherwise fill everyone's directory with the people they follow.
     .where('actors.network', 'is', null)

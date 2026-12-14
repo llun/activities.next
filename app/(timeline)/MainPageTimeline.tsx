@@ -384,7 +384,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     initialSegments && initialSegments.length > 0 ? profile.id : null
   )
   // The status strip says how old the saved posts are on its own line
-  // ("Showing saved posts · updated 5m ago"), so publish it there.
+  // ("Showing posts kept offline · updated 5m ago"), so publish it there.
   useEffect(() => {
     setSavedFeedUpdatedAt(lastRefreshedAt)
     return () => setSavedFeedUpdatedAt(null)
@@ -1819,7 +1819,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
             title="Your timeline is empty"
             action={
               <Button asChild variant="outline" size="sm">
-                <Link href="/explore">Find people to follow</Link>
+                <Link href="/explore?tab=people">Find people to follow</Link>
               </Button>
             }
           >

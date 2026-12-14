@@ -281,7 +281,7 @@ describe('FilterEditor form behaviour', () => {
         screen.getByRole('heading', { level: 2, name: 'Add filter' })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('switch', { name: /Home and custom feeds/ })
+        screen.getByRole('switch', { name: /Timeline and custom feeds/ })
       ).toBeChecked()
       expect(
         screen.getByRole('switch', { name: /Notifications/ })
@@ -354,7 +354,7 @@ describe('FilterEditor form behaviour', () => {
       const { onSave } = renderEditor()
       fireEvent.change(keywordInput(1), { target: { value: 'spoiler' } })
       fireEvent.click(
-        screen.getByRole('switch', { name: /Home and custom feeds/ })
+        screen.getByRole('switch', { name: /Timeline and custom feeds/ })
       )
 
       // Announced when it appears, since Save only goes disabled.
@@ -423,7 +423,7 @@ describe('FilterEditor form behaviour', () => {
       ).toBeInTheDocument()
       expect(screen.getByLabelText('Title')).toHaveValue('Spoilers')
       expect(
-        screen.getByRole('switch', { name: /Home and custom feeds/ })
+        screen.getByRole('switch', { name: /Timeline and custom feeds/ })
       ).toBeChecked()
       expect(
         screen.getByRole('switch', { name: /Public timelines/ })

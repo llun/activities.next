@@ -37,7 +37,7 @@ export const DRAFT_SAVE_DEBOUNCE_MS = 800
 // Why a send was blocked before the POST (the checkpoint could not be written).
 // After a conflict, trying again cannot work: only a new draft can be sent.
 export const DRAFT_NOT_SAVED_SEND_NOTICE =
-  "Your draft couldn't be saved on this device, so nothing was sent. Copy your text, then try again."
+  "Your draft couldn't be kept on this device, so nothing was sent. Copy your text, then try again."
 export const DRAFT_CONFLICT_SEND_NOTICE =
   'This draft was changed in another tab, so nothing was sent. Copy your text, then clear the box to start a new draft.'
 
