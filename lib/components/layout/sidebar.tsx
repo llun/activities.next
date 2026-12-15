@@ -494,13 +494,19 @@ export function Sidebar({
         {/* flex, not block: the Logo link is inline-flex, and as an inline
             box in a block wrapper it sits in a 38px line box instead of its own
             32px, pushing the whole nav 6px down. */}
-        <div className={cn('flex p-6', isDrawer && 'pr-14')}>
+        {/* New post sits at the right of the logo row as a small keycap, so
+            it does not compete with Timeline's composer. The row is 40px
+            tall with it (py-5 keeps the logo where p-6 put it); the phone
+            drawer leaves it out: phones have the floating button instead. */}
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3',
+            isDrawer ? 'p-6 pr-14' : 'px-6 py-5'
+          )}
+        >
           <Logo size="md" onNavigate={onNavigate} />
+          {!isDrawer && <NewPostButton variant="sidebar" />}
         </div>
-
-        {/* New post under the logo. The phone drawer leaves it out: phones
-            have the floating button instead. */}
-        {!isDrawer && <NewPostButton variant="sidebar" />}
 
         {/* min-h-0 + overflow lets the nav scroll when a long Lists group (or
             many nav items) would otherwise push the account switcher footer

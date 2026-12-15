@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { NewPostButton } from '@/lib/components/new-post/NewPostButton'
 import { NewPostContext } from '@/lib/components/new-post/NewPostContext'
@@ -25,20 +25,40 @@ const renderWith = (variant: 'sidebar' | 'rail') =>
 
 describe('NewPostButton', () => {
   beforeEach(() => context.openNewPost.mockReset())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it('renders nothing outside a signed-in page', () => {
     const { container } = render(<NewPostButton variant="sidebar" />)
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('is a full-width primary "New post" keycap in the sidebar', () => {
+  it('is a small primary pencil keycap in the sidebar, named by its tooltip', () => {
     renderWith('sidebar')
     const button = screen.getByRole('button', { name: 'New post' })
     expect(button).toHaveAttribute('data-variant', 'default')
-    expect(button).toHaveClass('w-full')
+    expect(button).toHaveAttribute('data-size', 'icon-lg')
+    expect(button).not.toHaveTextContent('New post')
+    expect(button).not.toHaveClass('w-full')
     expect(button).toHaveAttribute('aria-keyshortcuts', 'n')
+    // Radix positions the open tooltip with a ResizeObserver, which jsdom lacks.
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    fireEvent.focus(button)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New post (N)')
     fireEvent.click(button)
     expect(context.openNewPost).toHaveBeenCalledTimes(1)
+    // Closing the tooltip arms Radix's 300ms skip-delay timer.
+    act(() => vi.runOnlyPendingTimers())
   })
 
   it('is a named primary icon keycap in the rail', () => {
