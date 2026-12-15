@@ -1452,14 +1452,19 @@ describe('Sidebar New post entry', () => {
     return openNewPost
   }
 
-  it('puts New post under the logo in the full sidebar and in the rail', () => {
+  it("puts a New post keycap in the full sidebar's logo row and under the rail's logo", () => {
     const openNewPost = renderWithNewPost()
     const buttons = screen.getAllByRole('button', { name: 'New post' })
-    // The xl sidebar's labelled keycap and the md rail's icon keycap.
+    // The xl sidebar's keycap and the md rail's: both icon-only pencils.
     expect(buttons).toHaveLength(2)
+    for (const button of buttons) expect(button).not.toHaveTextContent(/\S/)
+    // In the xl sidebar it shares the logo's row instead of a row of its own.
+    const homeLinks = screen.getAllByRole('link', { name: 'Activities home' })
     expect(
-      buttons.filter((button) => button.textContent === 'New post')
-    ).toHaveLength(1)
+      buttons.some((button) =>
+        homeLinks.some((link) => link.parentElement === button.parentElement)
+      )
+    ).toBe(true)
     for (const button of buttons) fireEvent.click(button)
     expect(openNewPost).toHaveBeenCalledTimes(2)
   })
