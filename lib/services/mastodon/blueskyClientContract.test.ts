@@ -445,9 +445,9 @@ describe('Bluesky Mastodon client API contract', () => {
     }
     assertCleanJson(sourceData)
     expect(sourceData.id).toBe(postData.id)
-    expect(sourceData.text).toBe(
-      'Check out this link:\nhttps://example.com/article'
-    )
+    // The source is the record's own text, what an edit changes: the link as
+    // it shows.
+    expect(sourceData.text).toBe('Check out this link:\nexample.com/article')
     expect(sourceData.text).not.toContain('<p>')
   })
 
