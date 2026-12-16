@@ -205,8 +205,8 @@ export const editOwnBlueskyPost = async (
       ? (attachment.name ?? '')
       : (attribute.description ?? '')
   })
-  // Only a changed alt text is written: the stored copy of the others may be
-  // older than what Bluesky holds.
+  // The alt text is written only when a description changed, and then every
+  // one (the stored ones match the record the edit swaps from, its baseCid).
   const altsChanged = alts.some(
     (alt, index) => alt !== (status.attachments[index]?.name ?? '')
   )

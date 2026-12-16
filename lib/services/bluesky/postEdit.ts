@@ -576,10 +576,50 @@ const resolveEditTarget = async (
   }
 }
 
+// The alt text of an own post's media could not be paired with its record:
+// the edit is given up (and its author told) rather than sent without it.
+export const BLUESKY_OWN_EDIT_ALT_MESSAGE =
+  'Bluesky couldn’t take the new alt text for this post’s media.'
+
+// `media` (an images, gallery or video embed) with `alts` in order, or null
+// when they do not pair up one to one.
+const mediaWithAlts = (
+  media: Record<string, unknown>,
+  alts: string[]
+): Record<string, unknown> | null => {
+  const listKey =
+    media.$type === 'app.bsky.embed.images'
+      ? 'images'
+      : media.$type === 'app.bsky.embed.gallery'
+        ? 'items'
+        : null
+  if (listKey) {
+    const list = media[listKey]
+    if (
+      !Array.isArray(list) ||
+      list.length === 0 ||
+      list.length !== alts.length ||
+      !list.every(isRecord)
+    ) {
+      return null
+    }
+    return {
+      ...media,
+      [listKey]: list.map((item, index) => ({ ...item, alt: alts[index] }))
+    }
+  }
+  if (media.$type === 'app.bsky.embed.video' && alts.length === 1) {
+    return { ...media, alt: alts[0] }
+  }
+  return null
+}
+
 /**
  * An own post's record after the edit: `current` with the claimed text and
- * facets, languages and each image's alt text, in order. Everything else
- * (the images, a link card, the reply refs, labels, createdAt) is kept.
+ * facets, languages and each image's (or the video's) alt text, in order.
+ * Everything else (the media, a link card, the reply refs, labels,
+ * createdAt) is kept. Throws a BlueskyActionError when the alt text cannot be
+ * paired with the record's media.
  */
 export const buildOwnEditedRecord = (
   current: Record<string, unknown>,
@@ -591,36 +631,28 @@ export const buildOwnEditedRecord = (
     delete next.facets
     if (own.facets && own.facets.length > 0) next.facets = own.facets
   }
-  if (own.langs !== null) {
+  // A Mastodon app sends one language with every edit, and a post stored
+  // from Bluesky has none here: one the record already lists is no change.
+  const keepsLangs =
+    own.langs !== null &&
+    own.langs.length === 1 &&
+    Array.isArray(current.langs) &&
+    current.langs.includes(own.langs[0])
+  if (own.langs !== null && !keepsLangs) {
     delete next.langs
     if (own.langs.length > 0) next.langs = own.langs
   }
   const alts = own.alts
   if (!alts) return next
-  // A quote with images keeps them under `media` (records.ts reads both).
+  // A quote with media keeps it under `media` (records.ts reads both).
   const embed = isRecord(current.embed) ? current.embed : null
   const media =
     embed?.$type === 'app.bsky.embed.recordWithMedia' && isRecord(embed.media)
       ? embed.media
       : embed
-  const images =
-    media?.$type === 'app.bsky.embed.images' && Array.isArray(media.images)
-      ? media.images
-      : []
-  // Alt text follows the images in order, only while they pair up one to one.
-  if (
-    !embed ||
-    !media ||
-    images.length === 0 ||
-    images.length !== alts.length
-  ) {
-    return next
-  }
-  const withAlts = {
-    ...media,
-    images: images.map((image, index) =>
-      isRecord(image) ? { ...image, alt: alts[index] ?? '' } : image
-    )
+  const withAlts = media ? mediaWithAlts(media, alts) : null
+  if (!embed || !withAlts) {
+    throw new BlueskyActionError(BLUESKY_OWN_EDIT_ALT_MESSAGE)
   }
   next.embed = media === embed ? withAlts : { ...embed, media: withAlts }
   return next

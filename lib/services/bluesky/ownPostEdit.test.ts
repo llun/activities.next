@@ -15,6 +15,7 @@ import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import {
   BLUESKY_EDIT_LATE_MESSAGE,
   BLUESKY_EDIT_NOT_SHOWN_MESSAGE,
+  BLUESKY_OWN_EDIT_ALT_MESSAGE,
   buildOwnEditedRecord,
   sendBlueskyPostEdit
 } from '@/lib/services/bluesky/postEdit'
@@ -702,13 +703,101 @@ describe('editing your own Bluesky post', () => {
       ).toEqual({ text: 'New', embed: images })
     })
 
-    it('leaves the images when they no longer pair up', () => {
+    it('refuses alt text that no longer pairs up with the media, rather than dropping it', () => {
+      const edit = {
+        kind: 'own' as const,
+        text: null,
+        facets: null,
+        langs: [],
+        alts: ['a']
+      }
+      expect(() =>
+        buildOwnEditedRecord({ text: 'Same', embed: images }, edit)
+      ).toThrow(BLUESKY_OWN_EDIT_ALT_MESSAGE)
+      expect(() =>
+        buildOwnEditedRecord(
+          {
+            text: 'Same',
+            embed: {
+              $type: 'app.bsky.embed.external',
+              external: { uri: 'https://example.com' }
+            }
+          },
+          edit
+        )
+      ).toThrow(BLUESKY_OWN_EDIT_ALT_MESSAGE)
+      expect(() => buildOwnEditedRecord({ text: 'Same' }, edit)).toThrow(
+        BLUESKY_OWN_EDIT_ALT_MESSAGE
+      )
+    })
+
+    it('sets each gallery item’s alt text, in order', () => {
+      const gallery = {
+        $type: 'app.bsky.embed.gallery',
+        items: [
+          { $type: 'app.bsky.embed.gallery#image', alt: 'old', image: 'a' },
+          { $type: 'app.bsky.embed.gallery#image', alt: 'old', image: 'b' }
+        ]
+      }
       expect(
         buildOwnEditedRecord(
-          { text: 'Same', embed: images },
-          { kind: 'own', text: null, facets: null, langs: [], alts: ['a'] }
+          { text: 'Same', embed: gallery },
+          {
+            kind: 'own',
+            text: null,
+            facets: null,
+            langs: null,
+            alts: ['a', 'b']
+          }
         )
-      ).toEqual({ text: 'Same', embed: images })
+      ).toEqual({
+        text: 'Same',
+        embed: {
+          $type: 'app.bsky.embed.gallery',
+          items: [
+            { $type: 'app.bsky.embed.gallery#image', alt: 'a', image: 'a' },
+            { $type: 'app.bsky.embed.gallery#image', alt: 'b', image: 'b' }
+          ]
+        }
+      })
+    })
+
+    it('sets a video’s alt text', () => {
+      const video = { $type: 'app.bsky.embed.video', video: { ref: 'v' } }
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Same', embed: video },
+          {
+            kind: 'own',
+            text: null,
+            facets: null,
+            langs: null,
+            alts: ['A clip']
+          }
+        )
+      ).toEqual({ text: 'Same', embed: { ...video, alt: 'A clip' } })
+    })
+
+    it('keeps the record’s languages when the edit names one of them, and replaces them otherwise', () => {
+      const edit = (langs: string[]) => ({
+        kind: 'own' as const,
+        text: null,
+        facets: null,
+        langs,
+        alts: null
+      })
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Same', langs: ['th', 'en'] },
+          edit(['en'])
+        )
+      ).toEqual({ text: 'Same', langs: ['th', 'en'] })
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit(['en']))
+      ).toEqual({ text: 'Same', langs: ['en'] })
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit([]))
+      ).toEqual({ text: 'Same' })
     })
   })
 })
