@@ -1,0 +1,543 @@
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { EDIT_BLUESKY_POST_JOB_NAME } from '@/lib/jobs/names'
+import { BlueskyActionError } from '@/lib/services/bluesky/actionErrors'
+import {
+  type BlueskyAgent,
+  BlueskyRequestError,
+  getBlueskyAgent
+} from '@/lib/services/bluesky/agent'
+import {
+  BlueskyNotOwnPostError,
+  editOwnBlueskyPost
+} from '@/lib/services/bluesky/ownPostEdit'
+import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
+import {
+  BLUESKY_EDIT_LATE_MESSAGE,
+  BLUESKY_EDIT_NOT_SHOWN_MESSAGE,
+  buildOwnEditedRecord,
+  sendBlueskyPostEdit
+} from '@/lib/services/bluesky/postEdit'
+import { storeBlueskyPostView } from '@/lib/services/bluesky/records'
+import { BLUESKY_EDIT_REFUSED_MESSAGE } from '@/lib/services/bluesky/reply'
+import { readPublicPostByUri } from '@/lib/services/bluesky/replyWrite'
+import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
+import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import type { Actor } from '@/lib/types/domain/actor'
+import type { StatusNote } from '@/lib/types/domain/status'
+import {
+  BLUESKY_EDIT_REASONS,
+  BLUESKY_EDIT_WINDOW_MS
+} from '@/lib/utils/blueskyEditEligibility'
+import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
+
+vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getBlueskyAgent: vi.fn()
+}))
+
+vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isBlueskyAllowed: vi.fn()
+}))
+
+vi.mock('@/lib/services/bluesky/replyWrite', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readPublicPostByUri: vi.fn()
+}))
+
+vi.mock('@/lib/services/bluesky/records', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  storeBlueskyPostView: vi.fn()
+}))
+
+vi.mock('@/lib/services/notifications/sendNotificationAlerts', () => ({
+  sendNotificationAlerts: vi.fn()
+}))
+
+const queue = { publish: vi.fn(), runsInline: false }
+vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn(() => queue) }))
+
+const OWN_DID = `did:plc:${'a'.repeat(24)}`
+const OTHER_DID = `did:plc:${'o'.repeat(24)}`
+const cid = (letter: string) => `bafyrei${letter.repeat(52)}`
+const BASE_CID = cid('b')
+const NEW_CID = cid('n')
+const CREATED_AT = '2026-12-16T08:00:00.000Z'
+const noSleep = async () => undefined
+
+let counter = 0
+
+describe('editing your own Bluesky post', () => {
+  const testDb = createTestDatabase()
+  const { database } = testDb
+  let actor: Actor
+  const get = vi.fn()
+  const post = vi.fn()
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    await database.createAccount({
+      email: `owner@${TEST_DOMAIN}`,
+      username: 'owner',
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: 'privateKey-owner',
+      publicKey: 'publicKey-owner'
+    })
+    actor = (await database.getActorFromId({
+      id: `https://${TEST_DOMAIN}/users/owner`
+    })) as Actor
+    await database.saveBlueskyAccount({
+      actorId: actor.id,
+      did: OWN_DID,
+      handle: 'owner.bsky.social',
+      pdsUrl: 'https://pds.example',
+      authType: 'oauth',
+      domainHandle: false
+    })
+    await database.setBlueskySession({
+      did: OWN_DID,
+      session: 'encrypted',
+      canEditPosts: true
+    })
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    get.mockReset()
+    post.mockReset()
+    vi.mocked(getBlueskyAgent).mockResolvedValue({
+      did: OWN_DID,
+      get,
+      post
+    } as unknown as BlueskyAgent)
+    vi.mocked(isBlueskyAllowed).mockResolvedValue(true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  // A post the account `did` wrote on Bluesky, stored here as it was read.
+  const blueskyPost = async ({
+    did = OWN_DID,
+    createdAt = Date.now() - 60_000,
+    images = 0
+  }: { did?: string; createdAt?: number; images?: number } = {}) => {
+    const rkey = `3kown${++counter}`
+    const uri = `at://${did}/app.bsky.feed.post/${rkey}`
+    const stored = await database.upsertBlueskyPost({
+      uri,
+      cid: BASE_CID,
+      did,
+      rkey,
+      actorId: `${BLUESKY_PROFILE_PREFIX}${did}`,
+      text: '<p>Original text</p>',
+      createdAt,
+      attachments: Array.from({ length: images }, (_, index) => ({
+        url: `https://cdn.example/${rkey}-${index}.jpg`,
+        mediaType: 'image/jpeg',
+        description: `alt ${index}`
+      }))
+    })
+    const status = (await database.getStatus({
+      statusId: stored?.statusId ?? '',
+      withReplies: false
+    })) as StatusNote
+    return { status, uri }
+  }
+
+  const answerGetRecord = (value: object, recordCid = BASE_CID) =>
+    get.mockImplementation(async (nsid: string) => {
+      if (nsid === 'com.atproto.repo.getRecord') {
+        return { cid: recordCid, value }
+      }
+      throw new Error(`unexpected ${nsid}`)
+    })
+
+  const putCalls = () =>
+    post.mock.calls.filter(([nsid]) => nsid === 'com.atproto.repo.putRecord')
+
+  const showOnAppView = (uri: string, shownCid: string) =>
+    vi.mocked(readPublicPostByUri).mockResolvedValue({
+      uri,
+      cid: shownCid,
+      at: { did: OWN_DID }
+    } as Awaited<ReturnType<typeof readPublicPostByUri>>)
+
+  describe('editOwnBlueskyPost', () => {
+    it('claims the edit, queues the job and answers the edited post', async () => {
+      const { status, uri } = await blueskyPost()
+
+      const edited = await editOwnBlueskyPost(database, actor, status, {
+        text: 'New text #tag',
+        language: 'th'
+      })
+
+      expect(edited).toMatchObject({
+        id: status.id,
+        text: expect.stringContaining('New text'),
+        language: 'th'
+      })
+      const edit = await database.getBlueskyPostEdit({ uri })
+      expect(edit).toMatchObject({
+        state: 'pending',
+        baseCid: BASE_CID,
+        did: OWN_DID,
+        statusId: status.id
+      })
+      expect(JSON.parse(edit?.snapshot ?? '')).toMatchObject({
+        kind: 'own',
+        text: 'New text #tag',
+        langs: ['th'],
+        facets: [expect.objectContaining({ index: expect.any(Object) })]
+      })
+      expect(queue.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: EDIT_BLUESKY_POST_JOB_NAME,
+          data: { uri }
+        })
+      )
+      // Not stored: the stored post changes once Bluesky shows the edit.
+      expect(
+        await database.getStatus({ statusId: status.id, withReplies: false })
+      ).toMatchObject({ text: '<p>Original text</p>' })
+    })
+
+    it('keeps the record’s text when only the alt text changes', async () => {
+      const { status, uri } = await blueskyPost({ images: 2 })
+
+      const edited = (await editOwnBlueskyPost(database, actor, status, {
+        mediaIds: status.attachments.map((attachment) => attachment.id),
+        mediaAttributes: [
+          { id: status.attachments[1]?.id ?? '', description: 'a heron' }
+        ]
+      })) as StatusNote
+
+      expect(edited.attachments.map((attachment) => attachment.name)).toEqual([
+        'alt 0',
+        'a heron'
+      ])
+      expect(
+        JSON.parse((await database.getBlueskyPostEdit({ uri }))?.snapshot ?? '')
+      ).toEqual({
+        kind: 'own',
+        text: null,
+        facets: null,
+        langs: null,
+        alts: ['alt 0', 'a heron']
+      })
+    })
+
+    it('refuses someone else’s Bluesky post', async () => {
+      const { status, uri } = await blueskyPost({ did: OTHER_DID })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Mine now' })
+      ).rejects.toBeInstanceOf(BlueskyNotOwnPostError)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses when the link can’t rewrite a post', async () => {
+      const { status, uri } = await blueskyPost()
+      await database.setBlueskySession({
+        did: OWN_DID,
+        session: 'encrypted',
+        canEditPosts: false
+      })
+      try {
+        await expect(
+          editOwnBlueskyPost(database, actor, status, { text: 'New' })
+        ).rejects.toThrow(BLUESKY_EDIT_REFUSED_MESSAGE)
+      } finally {
+        await database.setBlueskySession({
+          did: OWN_DID,
+          session: 'encrypted',
+          canEditPosts: true
+        })
+      }
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses when sending edits is off', async () => {
+      vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')
+      const { status } = await blueskyPost()
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'New' })
+      ).rejects.toThrow(BLUESKY_EDIT_REFUSED_MESSAGE)
+    })
+
+    it('refuses after the five minutes', async () => {
+      const { status } = await blueskyPost({
+        createdAt: Date.now() - BLUESKY_EDIT_WINDOW_MS - 1000
+      })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'New' })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.windowOver)
+    })
+
+    it('takes one edit only', async () => {
+      const { status } = await blueskyPost()
+      await editOwnBlueskyPost(database, actor, status, { text: 'First' })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Second' })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.alreadyEdited)
+    })
+
+    it('refuses a post already edited on Bluesky', async () => {
+      const { status, uri } = await blueskyPost()
+      const at = uri.split('/')
+      // Read again after an edit made in the Bluesky app: its history here.
+      await database.upsertBlueskyPost({
+        uri,
+        cid: NEW_CID,
+        did: OWN_DID,
+        rkey: at[at.length - 1] ?? '',
+        actorId: status.actorId,
+        text: '<p>Edited in the app</p>',
+        createdAt: status.createdAt,
+        attachments: [],
+        editedAt: Date.now()
+      })
+      const stored = (await database.getStatus({
+        statusId: status.id,
+        withReplies: false
+      })) as StatusNote
+      expect(stored.edits.length).toBeGreaterThan(0)
+
+      await expect(
+        editOwnBlueskyPost(database, actor, stored, { text: 'Again' })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.alreadyEdited)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses a change to the images, warning or labels', async () => {
+      const { status } = await blueskyPost({ images: 2 })
+      const ids = status.attachments.map((attachment) => attachment.id)
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, {
+          mediaIds: [...ids].reverse()
+        })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.media)
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { mediaIds: ids.slice(1) })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.media)
+      await expect(
+        editOwnBlueskyPost(database, actor, status, {
+          spoilerText: 'spoilers'
+        })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.contentWarning)
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { sensitive: true })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.contentWarning)
+    })
+
+    it('refuses empty or too long text', async () => {
+      const { status } = await blueskyPost()
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: '   ' })
+      ).rejects.toBeInstanceOf(BlueskyActionError)
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'x'.repeat(301) })
+      ).rejects.toBeInstanceOf(BlueskyActionError)
+    })
+  })
+
+  describe('sendBlueskyPostEdit for an own post', () => {
+    const claimOwn = async (status: StatusNote, text = 'New text') => {
+      await editOwnBlueskyPost(database, actor, status, { text })
+      queue.publish.mockClear()
+    }
+
+    it('writes the claimed text, keeping the rest of the record', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status, 'New text')
+      const reply = {
+        root: { uri: 'at://x/app.bsky.feed.post/1', cid: BASE_CID },
+        parent: { uri: 'at://x/app.bsky.feed.post/1', cid: BASE_CID }
+      }
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text',
+        facets: [{ index: { byteStart: 0, byteEnd: 1 }, features: [] }],
+        langs: ['en'],
+        reply,
+        createdAt: CREATED_AT
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toEqual([
+        [
+          'com.atproto.repo.putRecord',
+          expect.objectContaining({
+            repo: OWN_DID,
+            swapRecord: BASE_CID,
+            record: {
+              $type: 'app.bsky.feed.post',
+              text: 'New text',
+              langs: ['en'],
+              reply,
+              createdAt: CREATED_AT
+            }
+          })
+        ]
+      ])
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown',
+        newCid: NEW_CID
+      })
+      expect(storeBlueskyPostView).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ cid: NEW_CID }),
+        { refresh: true }
+      )
+    })
+
+    it('adopts its own record when the answer to the write was lost', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status)
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text',
+        createdAt: CREATED_AT
+      })
+      post.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.putRecord',
+          504,
+          'UpstreamTimeout',
+          'Gateway timeout'
+        )
+      )
+      await expect(
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+      const written = putCalls()[0]?.[1].record
+      post.mockClear()
+      answerGetRecord(written, NEW_CID)
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown',
+        newCid: NEW_CID
+      })
+    })
+
+    it('does not send once the post’s five minutes are over', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status)
+      vi.spyOn(Date, 'now').mockReturnValue(status.createdAt + 6 * 60 * 1000)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(get).not.toHaveBeenCalled()
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_LATE_MESSAGE
+      })
+    })
+
+    it('tells the author, quoting the edit, when Bluesky keeps the earlier version', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status, 'The version Bluesky kept out')
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text',
+        createdAt: CREATED_AT
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, BASE_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_NOT_SHOWN_MESSAGE
+      })
+      const notifications = (
+        await database.getNotifications({ actorId: actor.id, limit: 50 })
+      ).filter(
+        (notification) =>
+          notification.type === 'bluesky_edit_not_shown' &&
+          notification.statusId === status.id
+      )
+      expect(notifications).toHaveLength(1)
+      // The email quotes the edit, which was never stored here.
+      expect(
+        JSON.stringify(vi.mocked(sendNotificationAlerts).mock.calls[0]?.[0])
+      ).toContain('The version Bluesky kept out')
+    })
+
+    it('drops the edit when the post is gone', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status)
+      await database.deleteBlueskyNativeCopy({ uri })
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(post).not.toHaveBeenCalled()
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+  })
+
+  describe('buildOwnEditedRecord', () => {
+    const images = {
+      $type: 'app.bsky.embed.images',
+      images: [
+        { alt: 'old 0', image: { ref: 'a' } },
+        { alt: 'old 1', image: { ref: 'b' } }
+      ]
+    }
+
+    it('sets each image’s alt text, in order', () => {
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Same', embed: images, langs: ['en'] },
+          {
+            kind: 'own',
+            text: null,
+            facets: null,
+            langs: null,
+            alts: ['a', 'b']
+          }
+        )
+      ).toEqual({
+        text: 'Same',
+        langs: ['en'],
+        embed: {
+          $type: 'app.bsky.embed.images',
+          images: [
+            { alt: 'a', image: { ref: 'a' } },
+            { alt: 'b', image: { ref: 'b' } }
+          ]
+        }
+      })
+    })
+
+    it('leaves the images when they no longer pair up', () => {
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Same', embed: images },
+          { kind: 'own', text: null, facets: null, langs: [], alts: ['a'] }
+        )
+      ).toEqual({ text: 'Same', embed: images })
+    })
+  })
+})

@@ -62,7 +62,12 @@ import {
   POST_COLLECTION,
   isRetryableBlueskyWriteError
 } from './postRecord'
-import { blueskyPostWebUrl, parseAtUri, storeBlueskyPostView } from './records'
+import {
+  blueskyActorId,
+  blueskyPostWebUrl,
+  parseAtUri,
+  storeBlueskyPostView
+} from './records'
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
   BLUESKY_REPLY_NOT_LINKED_MESSAGE,
@@ -110,6 +115,40 @@ export const toBlueskyEditSnapshot = (
           (attachment) => `${attachment.mediaId ?? ''}|${attachment.url}`
         )
       }
+
+// What an own post's edit writes, kept in the edit row's snapshot: the job
+// builds the record from it, since the edit is not stored here.
+export type OwnBlueskyPostEditContent = {
+  kind: 'own'
+  // Null keeps the record's own text and facets (and `langs` its languages).
+  text: string | null
+  facets: unknown[] | null
+  langs: string[] | null
+  // One per image of the post, in order.
+  alts: string[]
+}
+
+export const parseOwnBlueskyPostEdit = (
+  value: string | null
+): OwnBlueskyPostEditContent | null => {
+  if (!value) return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return isRecord(parsed) &&
+      parsed.kind === 'own' &&
+      (typeof parsed.text === 'string' || parsed.text === null) &&
+      (Array.isArray(parsed.facets) || parsed.facets === null) &&
+      Array.isArray(parsed.alts) &&
+      parsed.alts.every((alt) => typeof alt === 'string') &&
+      (parsed.langs === null ||
+        (Array.isArray(parsed.langs) &&
+          parsed.langs.every((lang) => typeof lang === 'string')))
+      ? (parsed as OwnBlueskyPostEditContent)
+      : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Claims the one edit of the Bluesky copy of `before` and queues its job, when
@@ -198,7 +237,7 @@ const COPY_DIVERGING_REASONS: ReadonlySet<string> = new Set([
 
 // The id carries the claim's time: a claim freed by a run that wrote nothing
 // can be claimed again, and a queue keeps finished ids to deduplicate.
-const publishBlueskyPostEdit = (uri: string) =>
+export const publishBlueskyPostEdit = (uri: string) =>
   getQueue().publish({
     id: getHashFromString(`${uri}#bluesky-post-edit/${Date.now()}`),
     name: EDIT_BLUESKY_POST_JOB_NAME,
@@ -229,7 +268,8 @@ const failureReason = (error: unknown): string => {
 // The post as it reads here, for the notification's quote.
 const postPlainText = (status: Status | null): string => {
   if (!status || status.type === StatusType.enum.Announce) return ''
-  return status.type === StatusType.enum.Poll
+  // A poll's text and a Bluesky post's are stored as HTML.
+  return status.type === StatusType.enum.Poll || status.network === 'bluesky'
     ? pollHtmlToBlueskyPlainText(status.text)
     : markdownToBlueskyPlainText(status.text)
 }
@@ -271,7 +311,10 @@ const notifyNotShown = async (
                   recipient: actor,
                   brand: await resolveActorEmailBrand(database, actor),
                   reason,
-                  text: postPlainText(status),
+                  // An own post's edit is not stored here: quote it.
+                  text:
+                    parseOwnBlueskyPostEdit(edit.snapshot)?.text ??
+                    postPlainText(status),
                   url: blueskyPostWebUrl(edit.uri) ?? ''
                 })
               }
@@ -456,6 +499,116 @@ const confirmEdit = async (
   }
 }
 
+type EditTarget = {
+  actor: Actor
+  // When the post's edit window opened (ms).
+  windowStart: number
+  // A later edit here Bluesky can't follow, which ends the claimed one.
+  laterChange: string | null
+  // The record after the edit, from the one Bluesky holds.
+  buildRecord: (
+    current: Record<string, unknown>
+  ) => Promise<Record<string, unknown>>
+}
+
+// What the edit row's post is now, or null when it has nothing left to send
+// (the post or its copy deleted or narrowed, the author gone).
+const resolveEditTarget = async (
+  database: Database,
+  edit: BlueskyPostEdit
+): Promise<EditTarget | null> => {
+  const own = parseOwnBlueskyPostEdit(edit.snapshot)
+  const [status, actor] = await Promise.all([
+    database.getStatus({ statusId: edit.statusId, withReplies: false }),
+    database.getActorFromId({ id: edit.actorId })
+  ])
+  if (!status || !actor || !isActorUsable(actor)) return null
+
+  if (own) {
+    // The author's own Bluesky post: still that account's, at that uri.
+    const record = await database.getBlueskyRecordByStatusId({
+      statusId: status.id
+    })
+    if (
+      status.network !== 'bluesky' ||
+      status.type !== StatusType.enum.Note ||
+      status.actorId !== blueskyActorId(edit.did) ||
+      record?.uri !== edit.uri
+    ) {
+      return null
+    }
+    return {
+      actor,
+      windowStart: status.createdAt,
+      laterChange: null,
+      buildRecord: async (current) => buildOwnEditedRecord(current, own)
+    }
+  }
+
+  const crosspost = await database.getBlueskyCrosspost({
+    statusId: edit.statusId
+  })
+  if (
+    !crosspost ||
+    crosspost.uri !== edit.uri ||
+    crosspost.state !== 'posted' ||
+    !isCrosspostableStatus(status)
+  ) {
+    return null
+  }
+  // A later edit here changed what Bluesky can't follow: sending the post as
+  // it now is would carry that change too, and the claimed edit is gone.
+  const claimedSnapshot = parseSnapshot(edit.snapshot)
+  const currentSnapshot = toBlueskyEditSnapshot(status)
+  return {
+    actor,
+    windowStart: crosspost.createdAt,
+    laterChange:
+      claimedSnapshot && currentSnapshot
+        ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
+        : null,
+    // Built from the post as it is now: the job may run after a later edit.
+    buildRecord: (current) =>
+      buildEditedRecord(database, actor, status, current)
+  }
+}
+
+/**
+ * An own post's record after the edit: `current` with the claimed text and
+ * facets, languages and each image's alt text, in order. Everything else
+ * (the images, a link card, the reply refs, labels, createdAt) is kept.
+ */
+export const buildOwnEditedRecord = (
+  current: Record<string, unknown>,
+  own: OwnBlueskyPostEditContent
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = { ...current }
+  if (own.text !== null) {
+    next.text = own.text
+    delete next.facets
+    if (own.facets && own.facets.length > 0) next.facets = own.facets
+  }
+  if (own.langs !== null) {
+    delete next.langs
+    if (own.langs.length > 0) next.langs = own.langs
+  }
+  const embed = isRecord(current.embed) ? current.embed : null
+  const images =
+    embed?.$type === 'app.bsky.embed.images' && Array.isArray(embed.images)
+      ? embed.images
+      : []
+  // Alt text follows the images in order, only while they pair up one to one.
+  if (embed && images.length > 0 && images.length === own.alts.length) {
+    next.embed = {
+      ...embed,
+      images: images.map((image, index) =>
+        isRecord(image) ? { ...image, alt: own.alts[index] ?? '' } : image
+      )
+    }
+  }
+  return next
+}
+
 const sendEdit = async (
   database: Database,
   edit: BlueskyPostEdit,
@@ -466,24 +619,13 @@ const sendEdit = async (
     return
   }
 
-  const [crosspost, status, actor] = await Promise.all([
-    database.getBlueskyCrosspost({ statusId: edit.statusId }),
-    database.getStatus({ statusId: edit.statusId, withReplies: false }),
-    database.getActorFromId({ id: edit.actorId })
-  ])
+  const target = await resolveEditTarget(database, edit)
   // The post was deleted or narrowed, and its copy with it: nothing to send.
-  if (
-    !crosspost ||
-    crosspost.uri !== edit.uri ||
-    crosspost.state !== 'posted' ||
-    !status ||
-    !isCrosspostableStatus(status) ||
-    !actor ||
-    !isActorUsable(actor)
-  ) {
+  if (!target) {
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
     return
   }
+  const { actor, laterChange } = target
   if (!isBlueskyEditSendingEnabled()) {
     // Turned off after the edit was queued: as if it never was.
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
@@ -491,22 +633,13 @@ const sendEdit = async (
   }
   const late =
     Date.now() >
-    crosspost.createdAt + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
+    target.windowStart + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
   // An earlier run that may have written (its hash is kept) looks first: a
   // write whose answer was lost is adopted, however late the retry.
   if (late && !edit.recordHash) {
     await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
     return
   }
-
-  // A later edit here changed what Bluesky can't follow: sending the post as
-  // it now is would carry that change too, and the claimed edit is gone.
-  const claimedSnapshot = parseSnapshot(edit.snapshot)
-  const currentSnapshot = toBlueskyEditSnapshot(status)
-  const laterChange =
-    claimedSnapshot && currentSnapshot
-      ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
-      : null
   // As with late: a run that may have written looks before it gives up.
   if (laterChange && !edit.recordHash) {
     await giveUp(database, edit, laterChange)
@@ -568,8 +701,7 @@ const sendEdit = async (
       throw new BlueskyUnexpectedAnswerError('com.atproto.repo.getRecord')
     }
 
-    // Built from the post as it is now: the job may run after a later edit.
-    const record = await buildEditedRecord(database, actor, status, found.value)
+    const record = await target.buildRecord(found.value)
     const recordHash = getHashFromString(canonical(record))
     if (found.cid !== edit.baseCid) {
       // A write whose answer was lost left this very record there (or the

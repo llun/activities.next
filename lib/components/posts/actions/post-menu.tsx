@@ -87,6 +87,7 @@ import type {
 import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
+import { BLUESKY_EDIT_WINDOW_MS } from '@/lib/utils/blueskyEditEligibility'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import {
   MastodonVisibility,
@@ -321,6 +322,18 @@ export const PostMenu: FC<Props> = ({
     isBluesky &&
     Boolean(linkedBlueskyAccount?.did) &&
     status.actorId === `${BLUESKY_PROFILE_PREFIX}${linkedBlueskyAccount?.did}`
+  // Bluesky hydrates `blueskyOwnEdit` only while it may still take the post's
+  // one edit (its first five minutes, nothing edited yet): the item is offered
+  // exactly then, and the composer edits the post itself rather than a copy.
+  const blueskyOwnEdit = status.blueskyOwnEdit
+  const canEditOwnBlueskyPost = Boolean(
+    onEdit &&
+    isOwnBlueskyPost &&
+    blueskyOwnEdit &&
+    blueskyOwnEdit.editState === null &&
+    status.edits.length === 0 &&
+    Date.now() < blueskyOwnEdit.editWindowStart + BLUESKY_EDIT_WINDOW_MS
+  )
   const actorName =
     status.actor?.name ||
     status.actor?.username ||
@@ -818,6 +831,17 @@ export const PostMenu: FC<Props> = ({
                 <DropdownMenuItem onSelect={() => onQuote(status)}>
                   <MessageSquareQuote className="size-4" />
                   Quote post
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
+            {canEditOwnBlueskyPost ? (
+              <>
+                <DropdownMenuItem
+                  onSelect={() => onEdit?.(status as EditableStatus)}
+                >
+                  <Pencil className="size-4" />
+                  Edit post
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>

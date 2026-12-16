@@ -3729,6 +3729,113 @@ describe('hydration context', () => {
     expect(viewed).not.toHaveProperty('blueskyCrosspost')
   })
 
+  it('shows a viewer their own Bluesky post’s edit window while Bluesky may take its edit', async () => {
+    const prefix = nextPrefix()
+    const viewer = await seedActor(actorIn(prefix, 'viewer'), { local: true })
+    const other = await seedActor(actorIn(prefix, 'other'), { local: true })
+    const did = `did:plc:${'h'.repeat(24)}`
+    const uri = `at://${did}/app.bsky.feed.post/3kownpost`
+    const createdAt = Date.now() - 60_000
+    const statusId = await seedStatus({
+      id: `https://bsky.app/profile/${did}/post/3kownpost`,
+      actorId: `https://bsky.app/profile/${did}`,
+      createdAt
+    })
+    await db
+      .updateTable('statuses')
+      .set({ network: 'bluesky' })
+      .where('id', '=', statusId)
+      .execute()
+    await db
+      .insertInto('bluesky_records')
+      .values({ statusId, uri, cid: `bafyrei${'c'.repeat(52)}` })
+      .execute()
+    await db
+      .insertInto('bluesky_accounts')
+      .values({
+        actorId: viewer,
+        did,
+        handle: 'viewer.bsky.social',
+        pdsUrl: 'https://pds.example',
+        authType: 'oauth'
+      })
+      .execute()
+    await db
+      .insertInto('bluesky_sessions')
+      .values({ did, session: 'encrypted', canEditPosts: true })
+      .execute()
+    const row = (await db
+      .selectFrom('statuses')
+      .selectAll()
+      .where('id', '=', statusId)
+      .executeTakeFirstOrThrow()) as StatusRow
+
+    const own = (await hydrateStatusRow(db, row, viewer)) as StatusNote
+    expect(own.blueskyOwnEdit).toEqual({
+      editWindowStart: createdAt,
+      editState: null,
+      editReason: null
+    })
+
+    // Its edit turned away, with the reason.
+    await db
+      .insertInto('bluesky_post_edits')
+      .values({
+        uri,
+        statusId,
+        actorId: viewer,
+        did,
+        baseCid: `bafyrei${'c'.repeat(52)}`,
+        state: 'not_shown',
+        error: 'kept',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      })
+      .execute()
+    const notShown = (await hydrateStatusRow(db, row, viewer)) as StatusNote
+    expect(notShown.blueskyOwnEdit).toMatchObject({
+      editState: 'not_shown',
+      editReason: 'kept'
+    })
+
+    // A grant that can't rewrite a post, or edits turned off: nothing.
+    await db
+      .updateTable('bluesky_sessions')
+      .set({ canEditPosts: false })
+      .where('did', '=', did)
+      .execute()
+    expect(await hydrateStatusRow(db, row, viewer)).not.toHaveProperty(
+      'blueskyOwnEdit'
+    )
+    await db
+      .updateTable('bluesky_sessions')
+      .set({ canEditPosts: true })
+      .where('did', '=', did)
+      .execute()
+    vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')
+    try {
+      expect(await hydrateStatusRow(db, row, viewer)).not.toHaveProperty(
+        'blueskyOwnEdit'
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    // Another viewer, no viewer, or once the five minutes are over: nothing.
+    expect(await hydrateStatusRow(db, row, other)).not.toHaveProperty(
+      'blueskyOwnEdit'
+    )
+    expect(await hydrateStatusRow(db, row)).not.toHaveProperty('blueskyOwnEdit')
+    vi.spyOn(Date, 'now').mockReturnValue(createdAt + 5 * 60 * 1000)
+    try {
+      expect(await hydrateStatusRow(db, row, viewer)).not.toHaveProperty(
+        'blueskyOwnEdit'
+      )
+    } finally {
+      vi.mocked(Date.now).mockRestore()
+    }
+  })
+
   it('produces deeply equal Status objects between batched reads and unbatched hydrateStatusRow across Notes, Polls, Announces, replies, edits, fitness files, and viewers', async () => {
     const prefix = nextPrefix()
     const seed = await seedRichNote(prefix)

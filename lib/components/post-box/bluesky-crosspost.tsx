@@ -144,17 +144,29 @@ export const BlueskyCrosspostCutNotice: FC<{ show: boolean }> = ({ show }) =>
 
 export const BLUESKY_EDITS_OFF_MESSAGE = 'Edits are not sent to Bluesky.'
 
+/** The viewer's own Bluesky post, as the composer's edit note reads it. */
+export type BlueskyOwnEditNote = NonNullable<StatusNote['blueskyOwnEdit']> & {
+  /** Edited here since it was posted: Bluesky keeps the version it has. */
+  editedHere?: boolean
+}
+
 /**
  * Beside the counter while editing a post with a Bluesky copy: whether the
  * edit also updates the copy, counting down Bluesky's five minutes, or why it
  * stays here. `before` is the post being edited, `after` the composer's.
+ *
+ * An `ownEdit` is that same note for the post itself, which Bluesky edits
+ * directly rather than through a copy.
  */
 export const BlueskyEditNote: FC<{
-  crosspost: NonNullable<StatusNote['blueskyCrosspost']>
+  crosspost?: NonNullable<StatusNote['blueskyCrosspost']>
+  ownEdit?: BlueskyOwnEditNote
   before: BlueskyEditSnapshot
   after: BlueskyEditSnapshot
-}> = ({ crosspost, before, after }) => {
-  const windowStart = crosspost.editWindowStart ?? null
+}> = ({ crosspost, ownEdit, before, after }) => {
+  const windowStart = ownEdit
+    ? ownEdit.editWindowStart
+    : (crosspost?.editWindowStart ?? null)
   const [now, setNow] = useState(() => Date.now())
   // Ticks only while the countdown can still move.
   const counting =
@@ -165,7 +177,7 @@ export const BlueskyEditNote: FC<{
     return () => clearInterval(id)
   }, [counting])
 
-  if (crosspost.state !== 'posted') return null
+  if (!ownEdit && crosspost?.state !== 'posted') return null
   if (windowStart === null) {
     return (
       <span className="text-xs text-muted-foreground">
@@ -175,20 +187,27 @@ export const BlueskyEditNote: FC<{
   }
   const eligibility = getBlueskyEditEligibility({
     windowStart,
-    edited: Boolean(crosspost.editState),
-    editReason: crosspost.editReason,
+    edited: ownEdit
+      ? Boolean(ownEdit.editState) || Boolean(ownEdit.editedHere)
+      : Boolean(crosspost?.editState),
+    editReason: ownEdit ? ownEdit.editReason : crosspost?.editReason,
     before,
     after,
     now
   })
-  return eligibility.ok ? (
+  if (!eligibility.ok) {
+    return (
+      <span className="text-xs text-warning-text">
+        Stays here: {eligibility.reason}
+      </span>
+    )
+  }
+  const timeLeft = formatBlueskyEditTimeLeft(eligibility.remainingMs)
+  return (
     <span className="text-xs text-muted-foreground">
-      Also updates Bluesky ·{' '}
-      {formatBlueskyEditTimeLeft(eligibility.remainingMs)} left
-    </span>
-  ) : (
-    <span className="text-xs text-warning-text">
-      Stays here: {eligibility.reason}
+      {ownEdit
+        ? `${timeLeft} left to edit on Bluesky`
+        : `Also updates Bluesky · ${timeLeft} left`}
     </span>
   )
 }

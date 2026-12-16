@@ -133,7 +133,7 @@ const requireAgent = async (
   return agent
 }
 
-const isTooLongForBluesky = (text: string) =>
+export const isTooLongForBluesky = (text: string) =>
   countBlueskyGraphemes(text) > BLUESKY_MAX_GRAPHEMES ||
   countBlueskyUtf8Bytes(text) > BLUESKY_MAX_UTF8_BYTES
 
@@ -236,6 +236,30 @@ const replyMentions = async (
   )
 }
 
+/**
+ * The text and facets of a post written to Bluesky from `normalizedText`
+ * (already checked, its mentions normalized): links, #tags and @handles become
+ * facets, and a fediverse `@user@domain` stored here is linked as on a
+ * cross-post.
+ */
+export const buildBlueskyPostText = async (
+  database: Database,
+  actor: Actor,
+  normalizedText: string
+) => {
+  const mentions = await replyMentions(database, actor, normalizedText)
+  let prepared = prepareFediverseMentions(normalizedText, mentions)
+  // A handle longer than the fediverse name it replaces must not push a post
+  // that fits over the limit: keep the typed names, linked by their facets.
+  if (isTooLongForBluesky(prepared.text)) {
+    prepared = prepareFediverseMentions(normalizedText, mentions, {
+      rewrite: false
+    })
+  }
+  const text = prepared.text
+  return { text, facets: await buildBlueskyFacets(text, prepared) }
+}
+
 const writeReply = async (
   database: Database,
   actor: Actor,
@@ -330,18 +354,11 @@ const writeReply = async (
   const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
   const root: StrongRef = extractReplyRoot(parentView.record) ?? parent
 
-  const mentions = await replyMentions(database, actor, normalizedText)
-  let prepared = prepareFediverseMentions(normalizedText, mentions)
-  // A handle longer than the fediverse name it replaces must not push a reply
-  // that fits over the limit: keep the typed names, linked by their facets.
-  if (isTooLongForBluesky(prepared.text)) {
-    prepared = prepareFediverseMentions(normalizedText, mentions, {
-      rewrite: false
-    })
-  }
-  const text = prepared.text
-
-  const facets = await buildBlueskyFacets(text, prepared)
+  const { text, facets } = await buildBlueskyPostText(
+    database,
+    actor,
+    normalizedText
+  )
   const createdAt = new Date().toISOString()
   const language = input.language?.trim()
   const record: Record<string, unknown> = {

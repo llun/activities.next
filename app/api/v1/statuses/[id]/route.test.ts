@@ -720,5 +720,98 @@ describe('GET /api/v1/statuses/[id]', () => {
         error: BLUESKY_EDIT_REFUSED_MESSAGE
       })
     })
+
+    const linkOwnAccount = async () => {
+      await database.saveBlueskyAccount({
+        actorId: ACTOR1_ID,
+        did: OWN_DID,
+        handle: 'own.bsky.social',
+        pdsUrl: 'https://pds.example.net/',
+        authType: 'app_password',
+        domainHandle: false
+      })
+      await database.setBlueskySession({
+        did: OWN_DID,
+        session: 'encrypted',
+        canEditPosts: true
+      })
+    }
+
+    const putText = (statusId: string, body: object) =>
+      PUT(
+        new NextRequest(
+          `https://llun.test/api/v1/statuses/${urlToId(statusId)}`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://llun.test'
+            },
+            body: JSON.stringify(body)
+          }
+        ),
+        { params: Promise.resolve({ id: urlToId(statusId) }) }
+      )
+
+    it('queues the edit of the viewer’s own Bluesky post and answers it edited', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditown'
+      )
+      await linkOwnAccount()
+
+      const response = await putText(statusId, { status: 'Edited text' })
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.text).toBe('Edited text')
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending',
+        statusId
+      })
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      // Stored once Bluesky shows it.
+      expect(await database.getStatus({ statusId })).toMatchObject({
+        text: '<p>Bluesky post 3keditown</p>'
+      })
+    })
+
+    it('answers why Bluesky would not take the edit', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditowncw'
+      )
+      await linkOwnAccount()
+
+      const response = await putText(statusId, {
+        status: 'Edited text',
+        spoiler_text: 'spoilers'
+      })
+
+      expect(response.status).toBe(422)
+      await expect(response.json()).resolves.toEqual({
+        error: 'Bluesky can’t change a content warning.'
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('still refuses another account’s Bluesky post', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OTHER_DID,
+        'other.bsky.social',
+        '3keditother'
+      )
+      await linkOwnAccount()
+
+      const response = await putText(statusId, { status: 'Edited text' })
+
+      expect(response.status).toBe(422)
+      await expect(response.json()).resolves.toEqual({
+        error: BLUESKY_EDIT_REFUSED_MESSAGE
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
   })
 })

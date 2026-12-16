@@ -7,10 +7,13 @@ import {
   type BlueskyPairLink,
   getBlueskyPairLinks
 } from '@/lib/database/domains/bluesky/nativeCopies'
+import { getBlueskyPostEdit } from '@/lib/database/domains/bluesky/postEdits'
 import {
   STALE_CROSSPOST_ERROR,
   STALE_CROSSPOST_MS,
-  getBlueskyCrosspostsByStatusIds
+  canSendBlueskyPostEdits,
+  getBlueskyCrosspostsByStatusIds,
+  getBlueskyRecordByStatusId
 } from '@/lib/database/domains/bluesky/queries'
 import type { BlueskyCrosspost } from '@/lib/database/domains/bluesky/types'
 import { getActorBookmark } from '@/lib/database/domains/bookmark/queries'
@@ -86,6 +89,8 @@ import {
 } from '@/lib/types/domain/status'
 import type { Tag } from '@/lib/types/domain/tag'
 import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
+import { BLUESKY_EDIT_WINDOW_MS } from '@/lib/utils/blueskyEditEligibility'
+import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 
@@ -750,6 +755,51 @@ export const buildStatusHydrationContext = async (
   }
 }
 
+// The viewer's own Bluesky post while Bluesky may still take its one edit
+// (StatusNote.blueskyOwnEdit). Only a post younger than the window is looked
+// up, so a page of older posts asks nothing.
+const getOwnBlueskyPostEdit = async (
+  db: Db,
+  {
+    statusId,
+    statusActorId,
+    network,
+    createdAt,
+    currentActorId
+  }: {
+    statusId: string
+    statusActorId: string
+    network: string | null | undefined
+    createdAt: number
+    currentActorId?: string
+  }
+) => {
+  if (
+    !currentActorId ||
+    network !== 'bluesky' ||
+    !statusActorId.startsWith(BLUESKY_PROFILE_PREFIX) ||
+    Date.now() >= createdAt + BLUESKY_EDIT_WINDOW_MS ||
+    !isBlueskyEditSendingEnabled()
+  ) {
+    return null
+  }
+  const did = statusActorId.slice(BLUESKY_PROFILE_PREFIX.length)
+  if (!(await canSendBlueskyPostEdits(db, { actorId: currentActorId, did }))) {
+    return null
+  }
+  const record = await getBlueskyRecordByStatusId(db, { statusId })
+  if (!record) return null
+  const edit = await getBlueskyPostEdit(db, { uri: record.uri })
+  return {
+    editWindowStart: createdAt,
+    editState: edit?.state ?? null,
+    editReason:
+      edit?.state === 'skipped' || edit?.state === 'not_shown'
+        ? (edit.error ?? null)
+        : null
+  }
+}
+
 const getPollChoices = async (db: Db, statusId: string) => {
   const rows = await db
     .selectFrom('poll_choices')
@@ -1153,6 +1203,13 @@ export const hydrateStatusRow = async (
     },
     data.type === StatusType.enum.Poll
   )
+  const blueskyOwnEdit = await getOwnBlueskyPostEdit(db, {
+    statusId: data.id,
+    statusActorId: data.actorId ?? '',
+    network: data.network,
+    createdAt: getCompatibleTime(data.createdAt as number),
+    currentActorId
+  })
   // A pending or posting cross-post whose job never finished (the queue
   // dead-lettered it or the worker crashed) reads as failed, so the owner's
   // post menu offers Retry. An active 'posting' attempt shows as 'pending'.
@@ -1216,6 +1273,7 @@ export const hydrateStatusRow = async (
             : null
         }
       : {}),
+    ...(blueskyOwnEdit ? { blueskyOwnEdit } : {}),
     // Who may quote THIS status, read back from the content blob.
     ...(content.quoteApprovalPolicy
       ? { quoteApprovalPolicy: content.quoteApprovalPolicy }
