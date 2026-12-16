@@ -5,6 +5,7 @@
 // refreshed (refreshBlueskyPost) instead.
 import type { BlueskyPostVersion } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
+import { logger } from '@/lib/utils/logger'
 
 import { BlueskyRequestError } from './agent'
 import { appViewGet } from './appview'
@@ -94,9 +95,16 @@ export const fillBlueskyPostVersions = async (
   if (!stored || stored.cid !== cid) return 0
   const versions = await getBlueskyPostVersions(uri)
   if (!versions) return 0
-  return database.addBlueskyPostVersions({
-    uri,
-    cid,
-    versions: earlierBlueskyPostVersions(versions, cid)
-  })
+  const earlier = earlierBlueskyPostVersions(versions, cid)
+  if (earlier.length === 0) {
+    // The post stays shown as edited with no history; a later store within a
+    // day of the edit asks again (postVersionsQueue.ts).
+    logger.warn({
+      message: 'Bluesky gave no usable earlier versions of an edited post',
+      uri,
+      versions: versions.length
+    })
+    return 0
+  }
+  return database.addBlueskyPostVersions({ uri, cid, versions: earlier })
 }

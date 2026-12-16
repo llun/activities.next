@@ -4,7 +4,6 @@
 // server, so each value is checked before it is used.
 import type { BlueskyPostAttachment } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
-import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
 import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 import {
   BLUESKY_DID_PATTERN,
@@ -12,10 +11,9 @@ import {
 } from '@/lib/utils/accountHandle'
 import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { parseBlueskyPostLabels } from '@/lib/utils/blueskyLabels'
-import { getHashFromString } from '@/lib/utils/getHashFromString'
-import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
+
+import { queueBlueskyPostVersions } from './postVersionsQueue'
 
 export { isBlueskyId } from '@/lib/utils/blueskyId'
 
@@ -483,10 +481,6 @@ export const blueskyPostContent = (post: BlueskyPostView) => {
   }
 }
 
-// How long after an edit a store of the post still asks for its earlier
-// versions when its history is empty (see storeBlueskyPostView).
-const BLUESKY_POST_VERSIONS_RETRY_MS = 24 * 60 * 60 * 1000
-
 /**
  * Stores an AppView post view and its author, and returns the status id; null
  * when the author or post cannot be stored (an id too long for its column, or
@@ -556,36 +550,16 @@ export const storeBlueskyPostView = async (
   if (!stored) return null
   const { statusId } = stored
   // A post first stored already edited has no history here yet: its earlier
-  // versions come from the AppView, in a job of their own
-  // (FillBlueskyPostVersionsJob, postVersions.ts). A later store of the same
-  // edited post asks again while the edit is recent and its history is still
-  // empty, so a failed publish or AppView answer is retried by the next sync
-  // rather than lost (the job id dedupes the asks a queue still holds).
-  if (
-    editedAt !== undefined &&
-    (stored.created ||
-      (now - editedAt < BLUESKY_POST_VERSIONS_RETRY_MS &&
-        (await database.getStatusEditHistory({ statusId })).length === 0))
-  ) {
-    try {
-      // Loaded here, not at the top: the database layer imports this module,
-      // and the queue module reaches every job, which reach the database
-      // layer back. A static import closes that cycle.
-      const { getQueue } = await import('@/lib/services/queue')
-      // Without a queue (NoQueue) the job runs here, inline: an AppView
-      // failure then lands in this catch too.
-      await getQueue().publish({
-        id: getHashFromString(`${post.uri}#bluesky-post-versions/${post.cid}`),
-        name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
-        data: { uri: post.uri, cid: post.cid }
-      })
-    } catch (error) {
-      logger.error({
-        message: 'Failed to fill the earlier versions of a Bluesky post',
-        uri: post.uri,
-        err: toLoggableError(error)
-      })
-    }
+  // versions come from the AppView, in a job of their own (postVersionsQueue.ts
+  // says when a store asks for them).
+  if (editedAt !== undefined) {
+    await queueBlueskyPostVersions(database, {
+      uri: post.uri,
+      cid: post.cid,
+      statusId,
+      editedAt,
+      created: stored.created
+    })
   }
   await database.setBlueskyPostCounts({
     statusId,

@@ -9,13 +9,17 @@ import {
   getBlueskyPostVersions
 } from '@/lib/services/bluesky/postVersions'
 import {
+  BLUESKY_POST_VERSIONS_COOLDOWN_MS,
+  getBlueskyPostVersionsJobId,
+  resetBlueskyPostVersionsQueueForTesting
+} from '@/lib/services/bluesky/postVersionsQueue'
+import {
   type BlueskyPostView,
   blueskyPostId,
   parseBlueskyPostView,
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import type { Status } from '@/lib/types/domain/status'
-import { getHashFromString } from '@/lib/utils/getHashFromString'
 
 vi.mock('@/lib/services/bluesky/appview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/bluesky/appview')>()),
@@ -23,8 +27,9 @@ vi.mock('@/lib/services/bluesky/appview', async (importOriginal) => ({
 }))
 
 const publish = vi.fn()
+const queueState = { runsInline: false }
 vi.mock('@/lib/services/queue', () => ({
-  getQueue: () => ({ publish })
+  getQueue: () => ({ publish, runsInline: queueState.runsInline })
 }))
 
 const DID = 'did:plc:versionsauthorabcdefghij'
@@ -200,6 +205,11 @@ describe('the history of a Bluesky post first stored already edited', () => {
   beforeEach(() => {
     publish.mockReset()
     vi.mocked(appViewGet).mockReset()
+    resetBlueskyPostVersionsQueueForTesting()
+  })
+
+  afterEach(() => {
+    queueState.runsInline = false
   })
 
   const editedView = (rkey: string) =>
@@ -211,17 +221,61 @@ describe('the history of a Bluesky post first stored already edited', () => {
     )
 
   it('queues the earlier versions once, when the post is first stored', async () => {
+    const now = Date.parse('2026-12-16T12:30:00.000Z')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
     const view = editedView('3kqueue')
 
     await storeBlueskyPostView(database, view)
     await storeBlueskyPostView(database, view)
+    clock.mockRestore()
 
     expect(publish).toHaveBeenCalledTimes(1)
     expect(publish).toHaveBeenCalledWith({
-      id: getHashFromString(`${uriOf('3kqueue')}#bluesky-post-versions/cid-v2`),
+      id: getBlueskyPostVersionsJobId(uriOf('3kqueue'), 'cid-v2', now),
       name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
       data: { uri: uriOf('3kqueue'), cid: 'cid-v2' }
     })
+  })
+
+  it('asks nothing on a later store once the edit is a day old', async () => {
+    const editedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    const view = parsed(versionView('3kold', 'cid-v2', 'second', { editedAt }))
+
+    await storeBlueskyPostView(database, view)
+    resetBlueskyPostVersionsQueueForTesting()
+    await storeBlueskyPostView(database, view)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks at most once an hour while the history stays empty, under a new job id each hour', async () => {
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    const editedAt = new Date(start - 60 * 1000).toISOString()
+    const view = parsed(
+      versionView('3kcooldown', 'cid-v2', 'second', { editedAt })
+    )
+
+    await storeBlueskyPostView(database, view)
+    await storeBlueskyPostView(database, view)
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    clock.mockReturnValue(start + BLUESKY_POST_VERSIONS_COOLDOWN_MS)
+    await storeBlueskyPostView(database, view)
+    clock.mockRestore()
+
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(publish.mock.calls[1][0].id).not.toBe(publish.mock.calls[0][0].id)
+  })
+
+  it('does not wait on a job that runs inline', async () => {
+    queueState.runsInline = true
+    publish.mockReturnValue(new Promise(() => {}))
+
+    expect(await storeBlueskyPostView(database, editedView('3kinline'))).toBe(
+      blueskyPostId(DID, '3kinline')
+    )
+    expect(publish).toHaveBeenCalledTimes(1)
   })
 
   it('asks again on a later store of a recent edit until its history is filled', async () => {
@@ -235,7 +289,6 @@ describe('the history of a Bluesky post first stored already edited', () => {
     await storeBlueskyPostView(database, view)
 
     expect(publish).toHaveBeenCalledTimes(2)
-    expect(publish.mock.calls[1][0].id).toBe(publish.mock.calls[0][0].id)
 
     vi.mocked(appViewGet).mockResolvedValue({
       uri: uriOf('3kretry'),
@@ -248,6 +301,7 @@ describe('the history of a Bluesky post first stored already edited', () => {
       uri: uriOf('3kretry'),
       cid: 'cid-v2'
     })
+    resetBlueskyPostVersionsQueueForTesting()
     await storeBlueskyPostView(database, view)
 
     expect(publish).toHaveBeenCalledTimes(2)
@@ -366,6 +420,38 @@ describe('the history of a Bluesky post first stored already edited', () => {
 
     const [revision] = await database.getStatusEditHistory({ statusId })
     expect(revision.supersededAt).toBe(Date.parse('2026-12-01T00:02:00.000Z'))
+  })
+
+  it('dates no older version after the stored edit time either', async () => {
+    const statusId = (await storeBlueskyPostView(
+      database,
+      editedView('3kclock2')
+    )) as string
+
+    await database.addBlueskyPostVersions({
+      uri: uriOf('3kclock2'),
+      cid: 'cid-v2',
+      versions: [
+        {
+          text: '<p>first</p>',
+          sensitive: false,
+          descriptions: null,
+          supersededAt: Date.parse('2026-12-01T00:04:00.000Z')
+        },
+        {
+          text: '<p>between</p>',
+          sensitive: false,
+          descriptions: null,
+          supersededAt: Date.parse('2026-12-01T00:05:00.000Z')
+        }
+      ]
+    })
+
+    const revisions = await database.getStatusEditHistory({ statusId })
+    expect(revisions.map((revision) => revision.supersededAt)).toEqual([
+      Date.parse('2026-12-01T00:02:00.000Z'),
+      Date.parse('2026-12-01T00:02:00.000Z')
+    ])
   })
 
   it('asks the AppView nothing once the post is stored as another version', async () => {
