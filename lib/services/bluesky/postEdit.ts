@@ -425,39 +425,38 @@ const placesOf = (haystack: Uint8Array, needle: Uint8Array): number[] => {
 const continuesWord = (byte: number | undefined) =>
   byte !== undefined && (byte >= 0x80 || (byte >= 0x21 && byte <= 0x7e))
 
-// The bytes next to `from`, going one way (`step` 1 or -1), while each is a
-// printable ASCII byte.
-const asciiRun = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
+// What stands next to `from`, going one way (`step` 1 or -1): the printable
+// ASCII bytes, then the byte of a non-ASCII character it runs into (its
+// first byte going right, its last going left). Going right, punctuation
+// that ends the run before a space or the end of the text is left out:
+// Bluesky's app trims it from a link or tag, and a handle stops before it.
+const edgeText = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
   let run = ''
-  for (
-    let at = from;
-    continuesWord(bytes[at]) && bytes[at]! < 0x80;
-    at += step
-  ) {
+  let at = from
+  for (; continuesWord(bytes[at]) && bytes[at]! < 0x80; at += step) {
     run += String.fromCharCode(bytes[at]!)
   }
-  return run
+  if (continuesWord(bytes[at])) return `${run}\u0080${bytes[at]}`
+  return step === 1 ? run.replace(/[.,;:!?)"']+$/, '') : run
 }
 
 // The edit did not lengthen the facet's text: on each side the neighbouring
 // byte cannot continue a link, mention or tag, or what stands there is what
-// the record had: the whole ASCII run, so `@alice.bsky.social.` at a
-// sentence end does not pass as `@alice.bsky.social.example`, nor
-// `example.com/a ` as `example.com/a?ref=1`. A non-ASCII neighbour is
-// compared by its first byte only, so text in a script written without
-// spaces (Thai, Japanese) next to a facet can still be edited.
+// the record had (edgeText), so `@alice.bsky.social.` at a sentence end does
+// not pass as `@alice.bsky.social.example`, nor `example.com/a ` as
+// `example.com/a?ref=1`, while `#foo-bar` may become `#foo-bar!`. A
+// non-ASCII character is compared by one byte only, so text in a script
+// written without spaces (Thai, Japanese) next to a facet can still be
+// edited.
 const sameEdge = (
   before: Uint8Array,
   was: number,
   after: Uint8Array,
   now: number,
   step: 1 | -1
-) => {
-  const byte = after[now]
-  if (!continuesWord(byte)) return true
-  if (byte! >= 0x80) return byte === before[was]
-  return asciiRun(after, now, step) === asciiRun(before, was, step)
-}
+) =>
+  !continuesWord(after[now]) ||
+  edgeText(after, now, step) === edgeText(before, was, step)
 
 const sameEdges = (
   before: Uint8Array,

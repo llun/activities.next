@@ -164,7 +164,19 @@ describe('carryRecordFacets', () => {
       'See example.com/a!x ok',
       'example.com/a'
     ],
-    ['after a `+`', 'See #foo-bar ok', 'See #foo-bar+baz ok', '#foo-bar']
+    ['after a `+`', 'See #foo-bar ok', 'See #foo-bar+baz ok', '#foo-bar'],
+    [
+      'with a letter',
+      'see example.com/a x',
+      'see example.com/aé',
+      'example.com/a'
+    ],
+    [
+      'through `?` and Japanese',
+      'see example.com/a? x',
+      'see example.com/a?日本',
+      'example.com/a'
+    ]
   ])(
     'uses the edit’s facets when text %s lengthens a facet the edit finds none for',
     (_name, before, after, covered) => {
@@ -176,11 +188,22 @@ describe('carryRecordFacets', () => {
 
   it.each([
     ['in parentheses', 'See (example.com/a) ok', 'Do see (example.com/a) ok'],
-    ['before a colon', 'Hi @bob.test: ok', 'Hello @bob.test: ok']
+    ['before a colon', 'Hi @bob.test: ok', 'Hello @bob.test: ok'],
+    ['given a `!`', 'Great talk #foo-bar', 'Great talk #foo-bar!'],
+    [
+      'in parentheses given a `.`',
+      'see (example.com/a)',
+      'see (example.com/a).'
+    ],
+    ['before Japanese text', 'Hi @bob.testさん', 'Hi @bob.testさま']
   ])(
     'keeps a facet %s when the edit changes other text',
     (_name, before, after) => {
-      const covered = before.includes('@') ? '@bob.test' : 'example.com/a'
+      const covered = before.includes('@')
+        ? '@bob.test'
+        : before.includes('#')
+          ? '#foo-bar'
+          : 'example.com/a'
       const recordFacets = [appFacet(before, covered, LINK)]
 
       expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([
