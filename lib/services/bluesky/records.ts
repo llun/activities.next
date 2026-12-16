@@ -5,7 +5,6 @@
 import type { BlueskyPostAttachment } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
 import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
-import { getQueue } from '@/lib/services/queue'
 import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 import {
   BLUESKY_DID_PATTERN,
@@ -558,6 +557,10 @@ export const storeBlueskyPostView = async (
   // way, so a failed publish only leaves that history out.
   if (stored.created && editedAt !== undefined) {
     try {
+      // Loaded here, not at the top: the database layer imports this module,
+      // and the queue module reaches every job, which reach the database
+      // layer back. A static import closes that cycle.
+      const { getQueue } = await import('@/lib/services/queue')
       await getQueue().publish({
         id: getHashFromString(`${post.uri}#bluesky-post-versions/${post.cid}`),
         name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
