@@ -7,8 +7,9 @@ import { JobHandle } from '@/lib/services/queue/type'
 
 const JobData = z.object({ uri: z.string(), cid: z.string() })
 
-// Published when a Bluesky post is first stored already edited. The write is
-// checked again under a per-uri lock, so a duplicate job is a no-op.
+// Published by a store of an edited Bluesky post with no history yet
+// (postVersionsQueue.ts says when). The write is checked again under a
+// per-uri lock, so a duplicate job is a no-op.
 export const fillBlueskyPostVersionsJob: JobHandle = createJobHandle(
   FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
   async (database, message) => {

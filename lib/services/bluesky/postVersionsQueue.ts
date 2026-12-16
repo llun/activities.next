@@ -15,6 +15,7 @@
 //   database queue and QStash deduplicate on.
 import type { Database } from '@/lib/database/types'
 import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
+import type { JobMessage } from '@/lib/services/queue/type'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -96,13 +97,35 @@ export const queueBlueskyPostVersions = async (
       return
     }
   }
+  // Again after the await above: a concurrent store may have asked already.
+  const askedMeanwhile = askedAt.get(key)
+  if (
+    askedMeanwhile !== undefined &&
+    now - askedMeanwhile < BLUESKY_POST_VERSIONS_COOLDOWN_MS
+  ) {
+    return
+  }
   markAsked(key, now)
 
-  // Loaded here, not at the top: the database layer imports records.ts, and
-  // the queue module reaches every job, which reach the database layer back.
-  // A static import closes that cycle.
-  const { getQueue } = await import('@/lib/services/queue')
-  const queue = getQueue()
+  let queue: {
+    runsInline: boolean
+    publish: (message: JobMessage) => Promise<void>
+  }
+  try {
+    // Loaded here, not at the top: the database layer imports records.ts, and
+    // the queue module reaches every job, which reach the database layer
+    // back. A static import closes that cycle.
+    const { getQueue } = await import('@/lib/services/queue')
+    queue = getQueue()
+  } catch (error) {
+    askedAt.delete(key)
+    logger.error({
+      message: 'Failed to fill the earlier versions of a Bluesky post',
+      uri,
+      err: toLoggableError(error)
+    })
+    return
+  }
   const publish = (async () => {
     await queue.publish({
       id: getBlueskyPostVersionsJobId(uri, cid, now),

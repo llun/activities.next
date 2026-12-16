@@ -6,6 +6,7 @@
 import type { BlueskyPostVersion } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
 import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { BlueskyRequestError } from './agent'
 import { appViewGet } from './appview'
@@ -84,8 +85,8 @@ export const earlierBlueskyPostVersions = (
 
 /**
  * Writes the earlier versions of a stored Bluesky post to its edit history
- * while it is still stored as `cid`. An AppView error is thrown for the queue
- * to retry; a post the AppView no longer has writes nothing.
+ * while it is still stored as `cid`. An AppView error is logged and writes
+ * nothing, like a post the AppView no longer has.
  */
 export const fillBlueskyPostVersions = async (
   database: Database,
@@ -93,7 +94,20 @@ export const fillBlueskyPostVersions = async (
 ): Promise<number> => {
   const stored = await database.getBlueskyRecordByUri({ uri })
   if (!stored || stored.cid !== cid) return 0
-  const versions = await getBlueskyPostVersions(uri)
+  let versions: BlueskyPostView[] | null
+  try {
+    versions = await getBlueskyPostVersions(uri)
+  } catch (error) {
+    // Not thrown for the queue to retry: a later store of the post asks again
+    // within the hour (postVersionsQueue.ts), so an AppView outage does not
+    // pile up retrying jobs for every hour's ask.
+    logger.warn({
+      message: 'Failed to read the earlier versions of a Bluesky post',
+      uri,
+      err: toLoggableError(error)
+    })
+    return 0
+  }
   if (!versions) return 0
   const earlier = earlierBlueskyPostVersions(versions, cid)
   if (earlier.length === 0) {

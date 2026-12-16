@@ -210,6 +210,7 @@ describe('the history of a Bluesky post first stored already edited', () => {
 
   afterEach(() => {
     queueState.runsInline = false
+    vi.restoreAllMocks()
   })
 
   const editedView = (rkey: string) =>
@@ -222,12 +223,11 @@ describe('the history of a Bluesky post first stored already edited', () => {
 
   it('queues the earlier versions once, when the post is first stored', async () => {
     const now = Date.parse('2026-12-16T12:30:00.000Z')
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    vi.spyOn(Date, 'now').mockReturnValue(now)
     const view = editedView('3kqueue')
 
     await storeBlueskyPostView(database, view)
     await storeBlueskyPostView(database, view)
-    clock.mockRestore()
 
     expect(publish).toHaveBeenCalledTimes(1)
     expect(publish).toHaveBeenCalledWith({
@@ -262,10 +262,38 @@ describe('the history of a Bluesky post first stored already edited', () => {
 
     clock.mockReturnValue(start + BLUESKY_POST_VERSIONS_COOLDOWN_MS)
     await storeBlueskyPostView(database, view)
-    clock.mockRestore()
 
     expect(publish).toHaveBeenCalledTimes(2)
     expect(publish.mock.calls[1][0].id).not.toBe(publish.mock.calls[0][0].id)
+  })
+
+  it('keeps the hourly cooldown when a job that runs inline fails', async () => {
+    queueState.runsInline = true
+    publish.mockRejectedValue(new Error('AppView down'))
+    const editedAt = new Date(Date.now() - 60 * 1000).toISOString()
+    const view = parsed(
+      versionView('3kinlinefail', 'cid-v2', 'second', { editedAt })
+    )
+
+    await storeBlueskyPostView(database, view)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await storeBlueskyPostView(database, view)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs an AppView failure in the job instead of throwing it', async () => {
+    await storeBlueskyPostView(database, editedView('3kdown'))
+    vi.mocked(appViewGet).mockRejectedValue(
+      new BlueskyRequestError('app.bsky.feed.getPostVersions', 502)
+    )
+
+    expect(
+      await fillBlueskyPostVersions(database, {
+        uri: uriOf('3kdown'),
+        cid: 'cid-v2'
+      })
+    ).toBe(0)
   })
 
   it('does not wait on a job that runs inline', async () => {
