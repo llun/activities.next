@@ -118,6 +118,8 @@ export type BlueskyPostEdit = {
   newCid: string | null
   // A hash of the record about to be written, set before putRecord.
   recordHash: string | null
+  // The claimed edit's BlueskyEditSnapshot, as JSON.
+  snapshot: string | null
   state: BlueskyPostEditState
   // Why Bluesky does not show it (for its author's notification), or why it
   // was skipped.
@@ -217,6 +219,7 @@ export interface BlueskyDatabase {
     actorId: string
     did: string
     baseCid: string
+    snapshot?: string
     skippedReason?: string
   }): Promise<boolean>
   getBlueskyPostEdit(params: { uri: string }): Promise<BlueskyPostEdit | null>

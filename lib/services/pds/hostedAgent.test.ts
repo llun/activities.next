@@ -247,6 +247,26 @@ describe('hosted Bluesky client', () => {
     )
     expect(updated.uri).toBe(`at://${did}/app.bsky.actor.profile/self`)
 
+    // swapRecord is honoured: a stale cid is refused, the current one taken.
+    const profile = {
+      repo: did,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+      record: { $type: 'app.bsky.actor.profile', displayName: 'Bob' }
+    }
+    await expect(
+      agent.post('com.atproto.repo.putRecord', {
+        ...profile,
+        swapRecord: created.cid
+      })
+    ).rejects.toMatchObject({ status: 400, error: 'InvalidSwap' })
+    await expect(
+      agent.post('com.atproto.repo.putRecord', {
+        ...profile,
+        swapRecord: updated.cid
+      })
+    ).resolves.toMatchObject({ uri: updated.uri })
+
     const applied = await agent.post<{
       commit: { cid: string; rev: string }
       results: unknown[]

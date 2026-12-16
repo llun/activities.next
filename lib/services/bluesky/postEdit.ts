@@ -25,6 +25,7 @@ import {
   BLUESKY_EDIT_REASONS,
   BLUESKY_EDIT_WINDOW_MS,
   type BlueskyEditSnapshot,
+  getBlueskyEditChangeReason,
   getBlueskyEditEligibility
 } from '@/lib/utils/blueskyEditEligibility'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -46,6 +47,7 @@ import {
   MAX_CROSSPOST_IMAGES,
   type PostStatus,
   buildCrosspostTextFields,
+  isActorUsable,
   isCrosspostImage,
   isCrosspostableStatus
 } from './crosspost'
@@ -119,7 +121,7 @@ export const enqueueBlueskyPostEdit = async (
   { actor, before, after }: { actor: Actor; before: Status; after: Status }
 ): Promise<void> => {
   try {
-    if (!isBlueskyEditSendingEnabled()) return
+    if (!isBlueskyEditSendingEnabled() || !isActorUsable(actor)) return
     const crosspost = await database.getBlueskyCrosspost({
       statusId: after.id
     })
@@ -165,7 +167,11 @@ export const enqueueBlueskyPostEdit = async (
     }
     // The unique uri is the claim: a concurrent edit that lost it was the
     // post's second edit, which stays here.
-    if (!(await database.claimBlueskyPostEdit(claim))) return
+    const claimed = await database.claimBlueskyPostEdit({
+      ...claim,
+      snapshot: JSON.stringify(afterSnapshot)
+    })
+    if (!claimed) return
     await publishBlueskyPostEdit(crosspost.uri)
   } catch (error) {
     // A row claimed but never queued is given up by the sweep.
@@ -272,6 +278,18 @@ const notifyNotShown = async (
       uri: edit.uri,
       err: toLoggableError(error)
     })
+  }
+}
+
+const parseSnapshot = (value: string | null): BlueskyEditSnapshot | null => {
+  if (!value) return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return isRecord(parsed) && Array.isArray(parsed.attachments)
+      ? (parsed as BlueskyEditSnapshot)
+      : null
+  } catch {
+    return null
   }
 }
 
@@ -453,7 +471,8 @@ const sendEdit = async (
     crosspost.state !== 'posted' ||
     !status ||
     !isCrosspostableStatus(status) ||
-    !actor
+    !actor ||
+    !isActorUsable(actor)
   ) {
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
     return
@@ -468,6 +487,19 @@ const sendEdit = async (
     crosspost.createdAt + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
   ) {
     await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
+    return
+  }
+
+  // A later edit here changed what Bluesky can't follow: sending the post as
+  // it now is would carry that change too, and the claimed edit is gone.
+  const claimedSnapshot = parseSnapshot(edit.snapshot)
+  const currentSnapshot = toBlueskyEditSnapshot(status)
+  const laterChange =
+    claimedSnapshot && currentSnapshot
+      ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
+      : null
+  if (laterChange) {
+    await giveUp(database, edit, laterChange)
     return
   }
 
@@ -507,7 +539,11 @@ const sendEdit = async (
       }
       throw error
     }
-    if (typeof found.cid !== 'string' || !isRecord(found.value)) {
+    if (
+      typeof found.cid !== 'string' ||
+      !CID_V1_BASE32_PATTERN.test(found.cid) ||
+      !isRecord(found.value)
+    ) {
       throw new BlueskyUnexpectedAnswerError('com.atproto.repo.getRecord')
     }
 

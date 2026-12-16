@@ -24,6 +24,7 @@ const toBlueskyPostEdit = (
   baseCid: row.baseCid,
   newCid: row.newCid ?? null,
   recordHash: row.recordHash ?? null,
+  snapshot: row.snapshot ?? null,
   state: row.state as BlueskyPostEditState,
   error: row.error ?? null,
   createdAt: getCompatibleTime(row.createdAt),
@@ -38,6 +39,7 @@ export const claimBlueskyPostEdit = async (
     actorId: string
     did: string
     baseCid: string
+    snapshot?: string
     skippedReason?: string
   }
 ): Promise<boolean> => {

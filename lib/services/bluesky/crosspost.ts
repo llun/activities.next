@@ -130,7 +130,7 @@ export const isCrosspostableStatus = (status: Status): status is PostStatus =>
   getStatusVisibility(status) === 'public'
 
 // The actor may no longer act: suspended, disabled, unconfirmed or deleting.
-const isActorUsable = (actor: Actor): boolean =>
+export const isActorUsable = (actor: Actor): boolean =>
   !isActorModerationBlocked(actor) &&
   !isActorConfirmationPending(actor) &&
   !actor.deletionStatus

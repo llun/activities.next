@@ -1487,7 +1487,8 @@ describe('Update note action', () => {
         expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
           statusId,
           state: 'pending',
-          baseCid: `bafyrei${'c'.repeat(52)}`
+          baseCid: `bafyrei${'c'.repeat(52)}`,
+          snapshot: expect.stringContaining('"attachments":[')
         })
       })
 

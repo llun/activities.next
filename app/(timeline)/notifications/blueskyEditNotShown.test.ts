@@ -15,6 +15,7 @@ const edit = (overrides: Partial<BlueskyPostEdit> = {}): BlueskyPostEdit => ({
   baseCid: 'bafybase',
   newCid: 'bafynew',
   recordHash: null,
+  snapshot: null,
   state: 'not_shown',
   error: 'Bluesky kept the earlier version of this post.',
   createdAt: 1,

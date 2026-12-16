@@ -59,20 +59,29 @@ export const getBlueskyEditEligibility = ({
   if (remainingMs <= 0) {
     return { ok: false, reason: BLUESKY_EDIT_REASONS.windowOver }
   }
+  const reason = getBlueskyEditChangeReason(before, after)
+  return reason ? { ok: false, reason } : { ok: true, remainingMs }
+}
+
+/** Why Bluesky can't take the change from `before` to `after`, or null. */
+export const getBlueskyEditChangeReason = (
+  before: BlueskyEditSnapshot,
+  after: BlueskyEditSnapshot
+): string | null => {
   if (
     before.attachments.length !== after.attachments.length ||
     before.attachments.some((key, index) => key !== after.attachments[index])
   ) {
-    return { ok: false, reason: BLUESKY_EDIT_REASONS.media }
+    return BLUESKY_EDIT_REASONS.media
   }
   // Changing the warning's own text is a text edit: the copy's text is it.
   if (Boolean(before.summary?.trim()) !== Boolean(after.summary?.trim())) {
-    return { ok: false, reason: BLUESKY_EDIT_REASONS.contentWarning }
+    return BLUESKY_EDIT_REASONS.contentWarning
   }
   if (before.sensitive && !after.sensitive && after.attachments.length > 0) {
-    return { ok: false, reason: BLUESKY_EDIT_REASONS.sensitiveOff }
+    return BLUESKY_EDIT_REASONS.sensitiveOff
   }
-  return { ok: true, remainingMs }
+  return null
 }
 
 /** `m:ss`, rounded up to the second like Bluesky's own countdown. */

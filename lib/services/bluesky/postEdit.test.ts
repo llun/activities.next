@@ -22,6 +22,7 @@ import {
 import { storeBlueskyPostView } from '@/lib/services/bluesky/records'
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
+  BLUESKY_REPLY_UNEXPECTED_MESSAGE,
   readPublicPostByUri
 } from '@/lib/services/bluesky/replyWrite'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
@@ -419,6 +420,71 @@ describe('Bluesky post edit job', () => {
         { refresh: true }
       )
       expect(await notifications(status)).toHaveLength(0)
+    })
+
+    it('gives up, telling the author, when a later edit here changed the images or warning', async () => {
+      const { status, uri } = await crossposted()
+      await database.claimBlueskyPostEdit({
+        uri,
+        statusId: status.id,
+        actorId: actor.id,
+        did: OWN_DID,
+        baseCid: BASE_CID,
+        // The claimed edit left the post without a content warning.
+        snapshot: JSON.stringify({
+          isPoll: false,
+          summary: null,
+          sensitive: false,
+          attachments: []
+        })
+      })
+      // A later edit, which stayed here, added one.
+      await database.updateNote({
+        statusId: status.id,
+        text: 'Edited text',
+        summary: 'spoilers'
+      })
+      answerGetRecord(oldRecord())
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(get).not.toHaveBeenCalled()
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_REASONS.contentWarning
+      })
+      expect(await notifications(status)).toHaveLength(1)
+    })
+
+    it('writes nothing for an actor that may no longer act', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+      vi.spyOn(database, 'getActorFromId').mockResolvedValueOnce({
+        ...actor,
+        deletionStatus: 'scheduled'
+      } as Actor)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(get).not.toHaveBeenCalled()
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses a getRecord answer whose cid is not a CID', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      answerGetRecord(oldRecord(), 'x'.repeat(300))
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_REPLY_UNEXPECTED_MESSAGE
+      })
     })
 
     it('tells the author when Bluesky keeps the earlier version', async () => {
