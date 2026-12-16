@@ -133,6 +133,20 @@ describe('Bluesky owner resolution', () => {
           })
         ).get(statusId)?.editGranted
       ).toBe(true)
+      // A page past SQLite's binding limit still reads, the owner lookup's
+      // own bindings reserved.
+      const page = [
+        ...Array.from(
+          { length: 2500 },
+          (_, index) => `${actorId}/none/${index}`
+        ),
+        statusId
+      ]
+      expect(
+        (
+          await database.getBlueskyCrosspostsByStatusIds({ statusIds: page })
+        ).get(statusId)?.editGranted
+      ).toBe(true)
     })
 
     it('resolves the owner and the hosting profile both ways', async () => {
