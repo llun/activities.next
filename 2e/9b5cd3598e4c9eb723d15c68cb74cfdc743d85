@@ -1,0 +1,56 @@
+lib/database/domains/bluesky/types.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 121-122,222
+migrations/20261216100154_add_bluesky_post_edits.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 11-12,33
+lib/services/pds/hostedAgent.ts
+  s_ba4e67c7457f2f::t_e078f927dd4b3c 65-70,304-305
+lib/database/domains/bluesky/postEdits.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 27,42
+lib/database/domains/actor/actorDeletionQueries.test.ts
+  s_ba4e67c7457f2f::t_ae7b06f63844e8 1478
+lib/database/domains/status/statusDeletionQueries.test.ts
+  s_ba4e67c7457f2f::t_ae7b06f63844e8 1553
+lib/services/bluesky/postEdit.test.ts
+  s_ba4e67c7457f2f::t_7de9a90d3e0bc8 25,485-486
+  s_ba4e67c7457f2f::t_46e32ac3b04552 425-484,487-489
+lib/utils/blueskyEditEligibility.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 62-70,75,79,82,84
+lib/services/bluesky/crosspost.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 133
+lib/database/domains/actor/deletion.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 769-773
+lib/actions/updateNote.test.ts
+  s_ba4e67c7457f2f::t_4f5e283c034478 1490-1491
+lib/database/domains/status/deletion.ts
+  s_ba4e67c7457f2f::t_325ab37dd744b6 621-629
+lib/services/pds/hostedAgent.test.ts
+  s_ba4e67c7457f2f::t_ac8a59214c5fb3 250-269
+app/(timeline)/notifications/blueskyEditNotShown.test.ts
+  s_ba4e67c7457f2f::t_1e80fddf5a49f3 18
+docs/mastodon-api-compatibility.md
+  s_ba4e67c7457f2f::t_eae6b1a1583e9f 1614
+lib/database/kysely/db.ts
+  s_ba4e67c7457f2f::t_f8f6bc1ed2e916 330
+lib/services/bluesky/postEdit.ts
+  s_ba4e67c7457f2f::t_2877723ceb1948 28,50,124,170-174,284-295,474-475,493-505,542-546
+migrations/schema.sql
+  s_ba4e67c7457f2f::t_d9cf425778ed55 305
+migrations/schema.sqlite.sql
+  s_ba4e67c7457f2f::t_d3a18df582825d 412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2e9b5cd3598e4c9eb723d15c68cb74cfdc743d85",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
