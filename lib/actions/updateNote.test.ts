@@ -1518,6 +1518,25 @@ describe('Update note action', () => {
         )
       })
 
+      it('claims the edited post, not the one before, for a sensitive label', async () => {
+        if (!actor1) fail('Actor1 is required')
+        const { statusId, uri } = await crosspostedNote()
+
+        await updateNoteFromUserInput({
+          statusId,
+          currentActor: actor1,
+          database,
+          text: 'before the edit',
+          sensitive: true
+        })
+
+        const edit = await database.getBlueskyPostEdit({ uri })
+        expect(edit).toMatchObject({ state: 'pending' })
+        expect(JSON.parse(edit?.snapshot ?? 'null')).toMatchObject({
+          sensitive: true
+        })
+      })
+
       it.each([
         [
           'adds a content warning',

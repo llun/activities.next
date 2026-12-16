@@ -3653,7 +3653,7 @@ describe('hydration context', () => {
     // A sent one has no reason: the composer says Bluesky took the edit.
     await db
       .updateTable('bluesky_post_edits')
-      .set({ state: 'shown', error: null })
+      .set({ state: 'shown', error: 'left over' })
       .where('uri', '=', uri)
       .execute()
     const shown = (await hydrateStatusRow(db, row, author)) as StatusNote

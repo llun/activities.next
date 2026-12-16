@@ -380,6 +380,21 @@ const seedRowsFor = async (
       updatedAt: at
     })
     .execute()
+  // A not_shown edit, whose notification goes with the status too.
+  await d
+    .insertInto('bluesky_post_edits')
+    .values({
+      uri: `at://did:plc:${'e'.repeat(24)}/app.bsky.feed.post/${next()}`,
+      statusId,
+      actorId: ownerId,
+      did: `did:plc:${'e'.repeat(24)}`,
+      baseCid: `bafyrei${'b'.repeat(52)}`,
+      state: 'not_shown',
+      error: 'Bluesky kept the earlier version.',
+      createdAt: at,
+      updatedAt: at
+    })
+    .execute()
   await d
     .insertInto('search_documents')
     .values({
@@ -456,7 +471,8 @@ const STATUS_ID_TABLES = [
   'direct_conversation_statuses',
   'status_mutes',
   'status_detected_languages',
-  'status_link_previews'
+  'status_link_previews',
+  'bluesky_post_edits'
 ]
 
 // What a dump should look like after `deleted` are deleted at `now`: their
