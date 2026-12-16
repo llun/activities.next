@@ -1,0 +1,20 @@
+lib/database/domains/blueskyAccount/owner.test.ts
+  s_ba4e67c7457f2f::t_e54e8a353fc399 135-146
+  s_ba4e67c7457f2f::t_1d4c11927a6dac 147-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4f443459b9786d60a7b75b0710abc3658eef30e",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
