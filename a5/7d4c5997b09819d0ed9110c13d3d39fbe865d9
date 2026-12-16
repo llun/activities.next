@@ -1,0 +1,63 @@
+docs/environment-variables.md
+  s_ba4e67c7457f2f::t_b9e6c9e010e137 536
+lib/config/bluesky.ts
+  s_ba4e67c7457f2f::t_0f424409b75d92 50-55
+lib/services/bluesky/postEdit.ts
+  s_ba4e67c7457f2f::t_a97fa26e08efbc 1-50,55-138,142-331,337-339,343-586
+  s_ba4e67c7457f2f::t_e4344b4951c144 51-54,139-141,332-336,340-342
+lib/jobs/editBlueskyPostJob.ts
+  s_ba4e67c7457f2f::t_84c5f17f3d7bcb 1-20
+lib/database/domains/status/hydration.ts
+  s_ba4e67c7457f2f::t_eb0d263c25f101 1,1206-1212
+lib/services/bluesky/crosspost.ts
+  s_ba4e67c7457f2f::t_7e2bf3943a008a 126
+  s_ba4e67c7457f2f::t_5ab0bb81c82519 398,407
+  s_ba4e67c7457f2f::t_b1709b9f099fb2 80-82,117,138-140,317-323,327-328,369,377-397,399-406,408-420,448,454-455,460
+lib/services/actors/actorDeletion.ts
+  s_ba4e67c7457f2f::t_84c5f17f3d7bcb 8,183-187
+  s_ba4e67c7457f2f::t_be4f2ccd4b5f98 188-190
+lib/utils/blueskyEditEligibility.test.ts
+  s_ba4e67c7457f2f::t_eae961b8454d3a 1-122
+lib/actions/updateNote.test.ts
+  s_ba4e67c7457f2f::t_7eaef05edc35f1 7,1402-1558
+  s_ba4e67c7457f2f::t_f642991a8e64e9 1559
+lib/jobs/names.ts
+  s_ba4e67c7457f2f::t_84c5f17f3d7bcb 64
+lib/utils/blueskyEditEligibility.ts
+  s_ba4e67c7457f2f::t_eae961b8454d3a 1-74
+lib/config/bluesky.test.ts
+  s_ba4e67c7457f2f::t_b9e6c9e010e137 1,65-87
+  s_ba4e67c7457f2f::t_9c3da4949ab75e 88
+lib/services/bluesky/postEdit.test.ts
+  s_ba4e67c7457f2f::t_fd2b1c95d526b9 422-429
+  s_ba4e67c7457f2f::t_5d3bdfb1f1b699 351-356,373-378,461-466
+  s_ba4e67c7457f2f::t_2bd37e8c7b4f05 327,371-372,379-382,386,388,391-394,531-534
+  s_ba4e67c7457f2f::t_b6337561060279 1-326,328-350,357-370,383-385,387,389-390,395-421,430-460,467-530,535-554
+lib/jobs/index.ts
+  s_ba4e67c7457f2f::t_84c5f17f3d7bcb 322-323
+  s_ba4e67c7457f2f::t_e4344b4951c144 14,45
+  s_ba4e67c7457f2f::t_c7ae2fc3726fec 324
+lib/types/domain/status.ts
+  s_ba4e67c7457f2f::t_eb0d263c25f101 251-259
+lib/actions/updateNote.ts
+  s_ba4e67c7457f2f::t_e4344b4951c144 12,364-370
+  s_ba4e67c7457f2f::t_7ffada1fe45b72 371
+.env.example
+  s_ba4e67c7457f2f::t_3c263a10c4dd34 262-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a57d4c5997b09819d0ed9110c13d3d39fbe865d9",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
