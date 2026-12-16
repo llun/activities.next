@@ -7,7 +7,13 @@ import {
   BlueskyRequestError,
   getBlueskyAgent
 } from '@/lib/services/bluesky/agent'
-import { BLUESKY_EDIT_REFUSED_MESSAGE } from '@/lib/services/bluesky/reply'
+import { BlueskyLockTimeoutError } from '@/lib/services/bluesky/client'
+import { BLUESKY_OWN_EDIT_RATE_LIMIT_MESSAGE } from '@/lib/services/bluesky/ownPostEdit'
+import { BLUESKY_EDIT_LOCK_PREFIX } from '@/lib/services/bluesky/postEdit'
+import {
+  BLUESKY_EDIT_REFUSED_MESSAGE,
+  BLUESKY_REPLY_LOCK_PREFIX
+} from '@/lib/services/bluesky/reply'
 import { getQueue } from '@/lib/services/queue'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
@@ -17,6 +23,7 @@ import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
 import { seedActor3 } from '@/lib/stub/seed/actor3'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { BLUESKY_EDIT_REASONS } from '@/lib/utils/blueskyEditEligibility'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { DELETE, GET, PUT } from './route'
@@ -844,6 +851,70 @@ describe('GET /api/v1/statuses/[id]', () => {
       })
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
       expect(getQueue().publish).not.toHaveBeenCalled()
+    })
+
+    it('answers 429 when the account’s Bluesky edit budget is spent', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditownrate'
+      )
+      await linkOwnAccount()
+      const spy = vi.spyOn(database, 'consumeRateLimit').mockResolvedValue({
+        allowed: false,
+        retryAfterSeconds: 60,
+        limit: 30,
+        remaining: 0,
+        resetAt: 0,
+        durationSeconds: 900
+      })
+      try {
+        const response = await putText(statusId, { status: 'Edited text' })
+
+        expect(response.status).toBe(429)
+        await expect(response.json()).resolves.toEqual({
+          error: BLUESKY_OWN_EDIT_RATE_LIMIT_MESSAGE
+        })
+        expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('answers 409 when the post’s edit lock times out, and 500 for an unknown failure', async () => {
+      const { statusId } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditownlock'
+      )
+      await linkOwnAccount()
+      const spy = vi.spyOn(database, 'claimBlueskyPostEdit')
+      try {
+        // Only the edit's own lock is the post's edit being taken.
+        spy.mockRejectedValueOnce(
+          new BlueskyLockTimeoutError(`${BLUESKY_EDIT_LOCK_PREFIX}at://x`)
+        )
+        const busy = await putText(statusId, { status: 'Edited text' })
+        expect(busy.status).toBe(409)
+        await expect(busy.json()).resolves.toEqual({
+          error: BLUESKY_EDIT_REASONS.alreadyEdited
+        })
+
+        spy.mockRejectedValueOnce(
+          new BlueskyLockTimeoutError(`${BLUESKY_REPLY_LOCK_PREFIX}actor`)
+        )
+        const otherLock = await putText(statusId, { status: 'Edited text' })
+        expect(otherLock.status).toBe(500)
+
+        spy.mockRejectedValueOnce(new Error('boom'))
+        const unknown = await putText(statusId, { status: 'Edited text' })
+        expect(unknown.status).toBe(500)
+        await expect(unknown.json()).resolves.toEqual({
+          error: 'Internal Server Error'
+        })
+      } finally {
+        spy.mockRestore()
+      }
     })
 
     it('still refuses another account’s Bluesky post', async () => {

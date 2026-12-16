@@ -20,7 +20,10 @@ import {
   sendBlueskyPostEdit
 } from '@/lib/services/bluesky/postEdit'
 import { storeBlueskyPostView } from '@/lib/services/bluesky/records'
-import { BLUESKY_EDIT_REFUSED_MESSAGE } from '@/lib/services/bluesky/reply'
+import {
+  BLUESKY_EDIT_REFUSED_MESSAGE,
+  BlueskyReplyRateLimitError
+} from '@/lib/services/bluesky/reply'
 import { readPublicPostByUri } from '@/lib/services/bluesky/replyWrite'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -390,6 +393,62 @@ describe('editing your own Bluesky post', () => {
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
     })
 
+    it('refuses when the account’s edit budget is spent', async () => {
+      const { status, uri } = await blueskyPost()
+      const spy = vi.spyOn(database, 'consumeRateLimit').mockResolvedValue({
+        allowed: false,
+        retryAfterSeconds: 60,
+        limit: 30,
+        remaining: 0,
+        resetAt: 0,
+        durationSeconds: 900
+      })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'New' })
+      ).rejects.toBeInstanceOf(BlueskyReplyRateLimitError)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      expect(queue.publish).not.toHaveBeenCalled()
+    })
+
+    it('keeps the claimed edit and answers the post when queueing fails', async () => {
+      const { status, uri } = await blueskyPost()
+      queue.publish.mockRejectedValueOnce(new Error('queue down'))
+
+      const edited = await editOwnBlueskyPost(database, actor, status, {
+        text: 'Queued later'
+      })
+
+      expect(edited).toMatchObject({
+        id: status.id,
+        text: expect.stringContaining('Queued later')
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending'
+      })
+    })
+
+    it('does not take another holder’s skip reason as its own', async () => {
+      const { status, uri } = await blueskyPost()
+      await database.claimBlueskyPostEdit({
+        uri,
+        statusId: status.id,
+        actorId: `https://${TEST_DOMAIN}/users/other`,
+        did: OWN_DID,
+        baseCid: BASE_CID
+      })
+      await testDb.db
+        .updateTable('bluesky_post_edits')
+        .set({ state: 'skipped', error: 'secret' })
+        .where('uri', '=', uri)
+        .execute()
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'New' })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.alreadyEdited)
+    })
+
     it('refuses when sending edits is off', async () => {
       vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')
       const { status } = await blueskyPost()
@@ -563,6 +622,51 @@ describe('editing your own Bluesky post', () => {
         state: 'shown',
         newCid: NEW_CID
       })
+    })
+
+    it('does not write the Bluesky copy of a cross-post', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status, 'Split')
+      const noteId = `${actor.id}/statuses/copied-${counter}`
+      await database.createNote({
+        id: noteId,
+        url: noteId,
+        actorId: actor.id,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Original text'
+      })
+      await database.claimBlueskyCrosspost({
+        statusId: noteId,
+        actorId: actor.id,
+        did: OWN_DID
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: noteId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: noteId,
+        attemptId: attemptId ?? '',
+        uri,
+        cid: BASE_CID
+      })
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text',
+        createdAt: CREATED_AT
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      // Given up rather than written: never sent or shown.
+      expect(
+        ['sent', 'shown'].includes(
+          (await database.getBlueskyPostEdit({ uri }))?.state ?? ''
+        )
+      ).toBe(false)
     })
 
     it('does not send once the post’s five minutes are over', async () => {

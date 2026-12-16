@@ -3838,6 +3838,24 @@ describe('hydration context', () => {
       editReason: 'kept'
     })
 
+    // The same row held by another actor (a relinked DID): its reason never
+    // reaches this viewer.
+    await db
+      .updateTable('bluesky_post_edits')
+      .set({ actorId: other, error: 'secret' })
+      .where('uri', '=', uri)
+      .execute()
+    const foreign = (await hydrateStatusRow(db, row, viewer)) as StatusNote
+    expect(foreign.blueskyOwnEdit).toMatchObject({
+      editState: 'not_shown',
+      editReason: null
+    })
+    await db
+      .updateTable('bluesky_post_edits')
+      .set({ actorId: viewer, error: 'kept' })
+      .where('uri', '=', uri)
+      .execute()
+
     // A grant that can't rewrite a post, or edits turned off: nothing.
     await db
       .updateTable('bluesky_sessions')
