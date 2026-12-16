@@ -93,6 +93,20 @@ describe('Bluesky post edit job', () => {
     actor = (await database.getActorFromId({
       id: `https://${TEST_DOMAIN}/users/editor`
     })) as Actor
+    // Linked with a session whose grant covers rewriting a post.
+    await database.saveBlueskyAccount({
+      actorId: actor.id,
+      did: OWN_DID,
+      handle: 'editor.bsky.social',
+      pdsUrl: 'https://pds.example',
+      authType: 'oauth',
+      domainHandle: false
+    })
+    await database.setBlueskySession({
+      did: OWN_DID,
+      session: 'encrypted',
+      canEditPosts: true
+    })
   })
 
   afterAll(async () => {
@@ -197,7 +211,43 @@ describe('Bluesky post edit job', () => {
         notification.statusId === status.id
     )
 
+  // Runs `run` with the link's session granted (or not) rewriting a post.
+  const withEditGrant = async (
+    canEditPosts: boolean,
+    run: () => Promise<void>
+  ) => {
+    await database.setBlueskySession({
+      did: OWN_DID,
+      session: 'encrypted',
+      canEditPosts
+    })
+    try {
+      await run()
+    } finally {
+      await database.setBlueskySession({
+        did: OWN_DID,
+        session: 'encrypted',
+        canEditPosts: true
+      })
+    }
+  }
+
   describe('enqueueBlueskyPostEdit', () => {
+    it('claims nothing for a link whose grant can’t rewrite a post', async () => {
+      const { status, uri } = await crossposted()
+
+      await withEditGrant(false, () =>
+        enqueueBlueskyPostEdit(database, {
+          actor,
+          before: { ...status, text: 'Original text' },
+          after: status
+        })
+      )
+
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      expect(queue.publish).not.toHaveBeenCalled()
+    })
+
     it('claims the edit and queues the job', async () => {
       const { status, uri } = await crossposted()
 
@@ -455,6 +505,59 @@ describe('Bluesky post edit job', () => {
         error: BLUESKY_EDIT_REASONS.contentWarning
       })
       expect(await notifications(status)).toHaveLength(1)
+    })
+
+    it('writes nothing once the link can’t rewrite a post', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+
+      await withEditGrant(false, () =>
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      )
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      expect(await notifications(status)).toHaveLength(0)
+    })
+
+    it('sends through an account hosted here, which keeps no session', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      await database.deleteBlueskySession({ did: OWN_DID })
+      await database.saveBlueskyAccount({
+        actorId: actor.id,
+        did: OWN_DID,
+        handle: 'editor.bsky.social',
+        pdsUrl: 'https://pds.example',
+        authType: 'hosted',
+        domainHandle: false
+      })
+      answerGetRecord(oldRecord())
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+      try {
+        await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      } finally {
+        await database.saveBlueskyAccount({
+          actorId: actor.id,
+          did: OWN_DID,
+          handle: 'editor.bsky.social',
+          pdsUrl: 'https://pds.example',
+          authType: 'oauth',
+          domainHandle: false
+        })
+        await database.setBlueskySession({
+          did: OWN_DID,
+          session: 'encrypted',
+          canEditPosts: true
+        })
+      }
+
+      expect(putCalls()).toHaveLength(1)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown'
+      })
     })
 
     it('writes nothing for an actor that may no longer act', async () => {

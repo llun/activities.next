@@ -3590,11 +3590,27 @@ describe('hydration context', () => {
     })
     const did = `did:plc:${'a'.repeat(24)}`
     const uri = `at://${did}/app.bsky.feed.post/3kposted`
+    // Linked through OAuth with a grant that covers rewriting a post.
+    await db
+      .insertInto('bluesky_accounts')
+      .values({
+        actorId: author,
+        did,
+        handle: 'author.bsky.social',
+        pdsUrl: 'https://pds.example',
+        authType: 'oauth'
+      })
+      .execute()
+    await db
+      .insertInto('bluesky_sessions')
+      .values({ did, session: 'encrypted', canEditPosts: true })
+      .execute()
     await db
       .insertInto('bluesky_crossposts')
       .values({
         statusId,
         actorId: author,
+        did,
         uri,
         cid: `bafyrei${'c'.repeat(52)}`,
         state: 'posted',
@@ -3616,6 +3632,40 @@ describe('hydration context', () => {
       editState: null,
       editReason: null
     })
+
+    // A session whose grant can't rewrite a post has no window: the composer
+    // says edits are not sent.
+    const setCanEditPosts = (canEditPosts: boolean) =>
+      db
+        .updateTable('bluesky_sessions')
+        .set({ canEditPosts })
+        .where('did', '=', did)
+        .execute()
+    await setCanEditPosts(false)
+    const narrow = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(narrow.blueskyCrosspost?.editWindowStart).toBeNull()
+    // An account hosted here needs no session.
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ authType: 'hosted' })
+      .where('actorId', '=', author)
+      .execute()
+    const hosted = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(hosted.blueskyCrosspost?.editWindowStart).toBe(BASE)
+    // Linked to another account since: no window either.
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ authType: 'oauth', did: `did:plc:${'z'.repeat(24)}` })
+      .where('actorId', '=', author)
+      .execute()
+    await setCanEditPosts(true)
+    const relinked = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(relinked.blueskyCrosspost?.editWindowStart).toBeNull()
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ did })
+      .where('actorId', '=', author)
+      .execute()
 
     // An edit the copy turned away, with its reason.
     await db

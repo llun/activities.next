@@ -5,6 +5,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  blueskyGrantCanEditPosts,
   blueskyOAuthClientKind,
   createBlueskyLock,
   createSessionStore,
@@ -122,6 +123,59 @@ describe('Bluesky OAuth client', () => {
       accessJwt: 'access-token-value',
       refreshJwt: 'refresh-token-value'
     })
+  })
+
+  it('records with each session whether it may rewrite a post', async () => {
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret'
+    } as never)
+    const narrow = BLUESKY_OAUTH_SCOPE.split(' ')
+      .filter((token) => token !== 'repo:app.bsky.feed.post?action=update')
+      .join(' ')
+    const oauth = (scope: string) => ({
+      type: 'oauth' as const,
+      session: { tokenSet: { scope } } as never
+    })
+    const canEditPosts = async (did: string) =>
+      Boolean(
+        (
+          await testDb.db
+            .selectFrom('bluesky_sessions')
+            .select('canEditPosts')
+            .where('did', '=', did)
+            .executeTakeFirstOrThrow()
+        ).canEditPosts
+      )
+
+    await writeStoredBlueskySession(database, 'did:plc:can-app', {
+      type: 'app_password',
+      accessJwt: 'a',
+      refreshJwt: 'r'
+    })
+    await writeStoredBlueskySession(
+      database,
+      'did:plc:can-scoped',
+      oauth(BLUESKY_OAUTH_SCOPE)
+    )
+    await writeStoredBlueskySession(
+      database,
+      'did:plc:can-full',
+      oauth('atproto transition:generic')
+    )
+    await writeStoredBlueskySession(database, 'did:plc:cannot', oauth(narrow))
+    expect(await canEditPosts('did:plc:can-app')).toBe(true)
+    expect(await canEditPosts('did:plc:can-scoped')).toBe(true)
+    expect(await canEditPosts('did:plc:can-full')).toBe(true)
+    expect(await canEditPosts('did:plc:cannot')).toBe(false)
+
+    // Written again (a refresh) with a grant that now covers it.
+    await writeStoredBlueskySession(
+      database,
+      'did:plc:cannot',
+      oauth(BLUESKY_OAUTH_SCOPE)
+    )
+    expect(await canEditPosts('did:plc:cannot')).toBe(true)
   })
 
   it('deletes a stored session of the asked type', async () => {
@@ -429,9 +483,27 @@ describe('Bluesky OAuth scopes', () => {
         'app.bsky.feed.getTimeline',
         'app.bsky.notification.listNotifications',
         'app.bsky.notification.updateSeen'
-      ].map((nsid) => `rpc:${nsid}?aud=${APPVIEW_AUD}`)
+      ].map((nsid) => `rpc:${nsid}?aud=${APPVIEW_AUD}`),
+      // Edits sent to a post's Bluesky copy (putRecord).
+      'repo:app.bsky.feed.post?action=update'
     ]
     expect(BLUESKY_OAUTH_SCOPE.split(' ').sort()).toEqual(expected.sort())
+  })
+
+  it('tells which grants may rewrite a post', () => {
+    const withoutUpdate = BLUESKY_OAUTH_SCOPE.split(' ')
+      .filter((token) => token !== 'repo:app.bsky.feed.post?action=update')
+      .join(' ')
+    expect(blueskyGrantCanEditPosts(BLUESKY_OAUTH_SCOPE)).toBe(true)
+    expect(blueskyGrantCanEditPosts('atproto transition:generic')).toBe(true)
+    // A link made before the update scope was asked for: still narrow, but
+    // it can't rewrite a post.
+    expect(describeBlueskyGrant(withoutUpdate)).toBe('narrow')
+    expect(blueskyGrantCanEditPosts(withoutUpdate)).toBe(false)
+    expect(
+      blueskyGrantCanEditPosts('atproto repo:app.bsky.feed.post?action=update')
+    ).toBe(false)
+    expect(blueskyGrantCanEditPosts(undefined)).toBe(false)
   })
 
   it('describes a grant as narrow, full or insufficient', () => {

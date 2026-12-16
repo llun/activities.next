@@ -99,6 +99,9 @@ export type BlueskyCrosspost = {
   // row's reason when it is `skipped` or `not_shown`.
   editState?: BlueskyPostEditState | null
   editReason?: string | null
+  // Whether the author's link to the copy's account may rewrite a post (see
+  // canSendBlueskyPostEdits), read only by getBlueskyCrosspostsByStatusIds.
+  editGranted?: boolean
 }
 
 // `skipped`: an edit here Bluesky can't take, so the copy no longer matches
@@ -380,6 +383,14 @@ export interface BlueskyDatabase {
   getBlueskyCrosspostByUri(params: {
     uri: string
   }): Promise<BlueskyCrosspost | null>
+  /**
+   * Whether the actor's link to `did` may rewrite a post: an account hosted
+   * here, or a stored session whose grant covers putRecord.
+   */
+  canSendBlueskyPostEdits(params: {
+    actorId: string
+    did: string
+  }): Promise<boolean>
   /** The cross-post rows of a page of statuses, keyed by statusId. */
   getBlueskyCrosspostsByStatusIds(params: {
     statusIds: string[]

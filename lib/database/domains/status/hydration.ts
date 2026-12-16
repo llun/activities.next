@@ -1206,6 +1206,7 @@ export const hydrateStatusRow = async (
                   : blueskyCrosspost.error,
                 editWindowStart:
                   blueskyCrosspost.state === 'posted' &&
+                  blueskyCrosspost.editGranted &&
                   isBlueskyEditSendingEnabled()
                     ? blueskyCrosspost.createdAt
                     : null,

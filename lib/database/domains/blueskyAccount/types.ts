@@ -162,7 +162,13 @@ export interface BlueskyAccountDatabase {
   }): Promise<boolean>
 
   getBlueskySession(params: { did: string }): Promise<string | null>
-  setBlueskySession(params: { did: string; session: string }): Promise<void>
+  // `canEditPosts`: whether the session may rewrite a post (its grant covers
+  // putRecord), read by canSendBlueskyPostEdits.
+  setBlueskySession(params: {
+    did: string
+    session: string
+    canEditPosts?: boolean
+  }): Promise<void>
   deleteBlueskySession(params: { did: string }): Promise<void>
 
   /** Returns null for a missing or expired state. */

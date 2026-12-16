@@ -41,17 +41,27 @@ const BLUESKY_APPVIEW_RPC = [
 // `#` is percent-encoded inside the scope string.
 const BLUESKY_APPVIEW_AUD = BLUESKY_APPVIEW_SERVICE.replaceAll('#', '%23')
 
-// Exactly what this server uses: the atproto base, create/delete on the
-// collections it writes, the image types it uploads, and the AppView reads.
-// An app.bsky call goes through the user's PDS to Bluesky's AppView, so each
-// rpc scope names that AppView as its audience.
-export const BLUESKY_OAUTH_SCOPE = [
+// What a link needs: the atproto base, create/delete on the collections this
+// server writes, the image types it uploads, and the AppView reads. An
+// app.bsky call goes through the user's PDS to Bluesky's AppView, so each rpc
+// scope names that AppView as its audience.
+const BLUESKY_REQUIRED_SCOPE = [
   'atproto',
   ...BLUESKY_REPO_COLLECTIONS.map(
     (collection) => `repo:${collection}?action=create&action=delete`
   ),
   ...BLUESKY_BLOB_TYPES.map((type) => `blob:${type}`),
   ...BLUESKY_APPVIEW_RPC.map((nsid) => `rpc:${nsid}?aud=${BLUESKY_APPVIEW_AUD}`)
+]
+
+// Rewriting a post (an edit sent to its copy, putRecord). Asked for apart from
+// the rest, so a link made before it was asked for still reads as narrow.
+export const BLUESKY_POST_UPDATE_SCOPE = 'repo:app.bsky.feed.post?action=update'
+
+// Exactly what this server uses.
+export const BLUESKY_OAUTH_SCOPE = [
+  ...BLUESKY_REQUIRED_SCOPE,
+  BLUESKY_POST_UPDATE_SCOPE
 ].join(' ')
 
 // What sign-in asked for before the narrow scopes: full repo write and any
@@ -74,10 +84,27 @@ export const describeBlueskyGrant = (
   const granted = new Set((scope ?? '').split(/\s+/).filter(Boolean))
   if (!granted.has('atproto')) return 'insufficient'
   if (granted.has('transition:generic')) return 'full'
-  return BLUESKY_OAUTH_SCOPE.split(' ').every((token) => granted.has(token))
+  return BLUESKY_REQUIRED_SCOPE.every((token) => granted.has(token))
     ? 'narrow'
     : 'insufficient'
 }
+
+/** Whether a grant may rewrite a post: full access, or the update scope. */
+export const blueskyGrantCanEditPosts = (scope: string | undefined) => {
+  const grant = describeBlueskyGrant(scope)
+  if (grant === 'full') return true
+  return (
+    grant === 'narrow' &&
+    (scope ?? '').split(/\s+/).includes(BLUESKY_POST_UPDATE_SCOPE)
+  )
+}
+
+// Whether a stored session may rewrite a post: an app password writes
+// anything, an OAuth session what its grant covers.
+const storedSessionCanEditPosts = (session: StoredBlueskySession) =>
+  session.type === 'app_password' ||
+  (session.type === 'oauth' &&
+    blueskyGrantCanEditPosts(session.session.tokenSet?.scope))
 
 const STATE_TTL_MS = 60 * 60 * 1000
 // Longer than the slowest refresh chain (identity, token call, nonce retry),
@@ -158,7 +185,8 @@ export const writeStoredBlueskySession = (
 ) =>
   database.setBlueskySession({
     did,
-    session: encrypt(JSON.stringify(session))
+    session: encrypt(JSON.stringify(session)),
+    canEditPosts: storedSessionCanEditPosts(session)
   })
 
 const createStateStore = (

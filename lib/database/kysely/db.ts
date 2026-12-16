@@ -370,6 +370,7 @@ export interface BlueskyReplyWrites {
 }
 
 export interface BlueskySessions {
+  canEditPosts: WithDefault<boolean>
   did: string
   session: string
   updatedAt: WithDefault<Timestamp>

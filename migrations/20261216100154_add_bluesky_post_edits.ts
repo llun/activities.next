@@ -14,6 +14,12 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 //   it), `shown`, `not_shown` (with `error`, the reason its author is told),
 //   or `skipped`: an edit here Bluesky can't take (with `error`, why), after
 //   which the copy no longer matches the post and takes no edit.
+//
+// Also adds `bluesky_sessions.canEditPosts`: whether the stored session may
+// rewrite a post (putRecord), written with the session from its grant. False
+// for every session stored before it until that session is written again
+// (its next token refresh): the grant is only readable from the encrypted
+// session.
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export const up = async (db: Kysely<any>): Promise<void> => {
@@ -52,9 +58,24 @@ export const up = async (db: Kysely<any>): Promise<void> => {
     .on('bluesky_post_edits')
     .columns(['state', 'updatedAt'])
     .execute()
+
+  const tables = await db.introspection.getTables()
+  const sessions = tables.find((table) => table.name === 'bluesky_sessions')
+  if (!sessions?.columns.some((column) => column.name === 'canEditPosts')) {
+    await db.schema
+      .alterTable('bluesky_sessions')
+      .addColumn('canEditPosts', 'boolean', (col) =>
+        col.notNull().defaultTo(false)
+      )
+      .execute()
+  }
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export const down = async (db: Kysely<any>): Promise<void> => {
   await db.schema.dropTable('bluesky_post_edits').ifExists().execute()
+  await db.schema
+    .alterTable('bluesky_sessions')
+    .dropColumn('canEditPosts')
+    .execute()
 }

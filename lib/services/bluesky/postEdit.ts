@@ -137,6 +137,11 @@ export const enqueueBlueskyPostEdit = async (
     const beforeSnapshot = toBlueskyEditSnapshot(before)
     const afterSnapshot = toBlueskyEditSnapshot(after)
     if (!did || !beforeSnapshot || !afterSnapshot) return
+    // A link whose grant can't rewrite a post sends no edit, and the composer
+    // says edits are not sent.
+    if (!(await database.canSendBlueskyPostEdits({ actorId: actor.id, did }))) {
+      return
+    }
     const edit = await database.getBlueskyPostEdit({ uri: crosspost.uri })
     const eligibility = getBlueskyEditEligibility({
       windowStart: crosspost.createdAt,
@@ -518,6 +523,17 @@ const sendEdit = async (
     if (!agent) throw new BlueskyActionError(BLUESKY_REPLY_NOT_LINKED_MESSAGE)
     if (agent.did !== edit.did || at.did !== edit.did) {
       throw new BlueskyActionError(BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE)
+    }
+    // Linked again since the claim with a grant that can't rewrite a post:
+    // as if the edit was never queued.
+    if (
+      !(await database.canSendBlueskyPostEdits({
+        actorId: actor.id,
+        did: edit.did
+      }))
+    ) {
+      await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
+      return
     }
 
     let found: { cid?: unknown; value?: unknown }

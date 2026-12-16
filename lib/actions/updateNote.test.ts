@@ -1405,6 +1405,24 @@ describe('Update note action', () => {
       const did = `did:plc:${'e'.repeat(24)}`
       let counter = 0
 
+      // Linked with a session whose grant covers rewriting a post.
+      beforeAll(async () => {
+        if (!actor1) fail('Actor1 is required')
+        await database.saveBlueskyAccount({
+          actorId: actor1.id,
+          did,
+          handle: 'actor1.bsky.social',
+          pdsUrl: 'https://pds.example',
+          authType: 'oauth',
+          domainHandle: false
+        })
+        await database.setBlueskySession({
+          did,
+          session: 'encrypted',
+          canEditPosts: true
+        })
+      })
+
       // A public note with a posted Bluesky copy, and its one photo.
       const crosspostedNote = async () => {
         if (!actor1) fail('Actor1 is required')

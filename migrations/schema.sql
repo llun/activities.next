@@ -347,7 +347,8 @@ CREATE TABLE public.bluesky_reply_writes (
 CREATE TABLE public.bluesky_sessions (
     did character varying(255) NOT NULL,
     session text NOT NULL,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "canEditPosts" boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.bookmark_folders (

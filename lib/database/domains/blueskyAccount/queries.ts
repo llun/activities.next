@@ -518,13 +518,19 @@ export const getBlueskySession = async (
 
 export const setBlueskySession = async (
   db: Db,
-  { did, session }: { did: string; session: string }
+  {
+    did,
+    session,
+    canEditPosts = false
+  }: { did: string; session: string; canEditPosts?: boolean }
 ): Promise<void> => {
   const updatedAt = new Date()
   await db
     .insertInto('bluesky_sessions')
-    .values({ did, session, updatedAt })
-    .onConflict((oc) => oc.column('did').doUpdateSet({ session, updatedAt }))
+    .values({ did, session, canEditPosts, updatedAt })
+    .onConflict((oc) =>
+      oc.column('did').doUpdateSet({ session, canEditPosts, updatedAt })
+    )
     .execute()
 }
 
