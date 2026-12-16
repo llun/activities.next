@@ -21,7 +21,7 @@ const MAX_VERSIONS = 20
 /**
  * The versions of `uri` the AppView shows, newest first (the current one
  * included), each checked to be a view of that post; null when the AppView
- * does not have the post.
+ * does not have the post, and empty when any version fails that check.
  */
 export const getBlueskyPostVersions = async (
   uri: string
@@ -39,10 +39,11 @@ export const getBlueskyPostVersions = async (
     throw error
   }
   if (!Array.isArray(answer?.versions)) return null
-  return answer.versions
-    .slice(0, MAX_VERSIONS)
-    .map(parseBlueskyPostView)
-    .filter((view): view is BlueskyPostView => view?.uri === uri)
+  const views = answer.versions.slice(0, MAX_VERSIONS).map(parseBlueskyPostView)
+  // Each version is dated by its neighbour's editedAt, so one dropped entry
+  // would pair the rest with the wrong times: take all of them or none.
+  if (!views.every((view) => view?.uri === uri)) return []
+  return views as BlueskyPostView[]
 }
 
 const editedAtOf = (version: BlueskyPostView): number | null => {

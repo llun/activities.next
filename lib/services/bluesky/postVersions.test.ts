@@ -1,4 +1,5 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { fillBlueskyPostVersionsJob } from '@/lib/jobs/fillBlueskyPostVersionsJob'
 import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
 import { BlueskyRequestError } from '@/lib/services/bluesky/agent'
 import { appViewGet } from '@/lib/services/bluesky/appview'
@@ -14,6 +15,7 @@ import {
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import type { Status } from '@/lib/types/domain/status'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
 
 vi.mock('@/lib/services/bluesky/appview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/bluesky/appview')>()),
@@ -34,7 +36,11 @@ const versionView = (
   rkey: string,
   cid: string,
   text: string,
-  { editedAt, alt }: { editedAt?: string; alt?: string } = {}
+  {
+    editedAt,
+    alt,
+    sensitive
+  }: { editedAt?: string; alt?: string; sensitive?: boolean } = {}
 ) => ({
   uri: uriOf(rkey),
   cid,
@@ -55,7 +61,10 @@ const versionView = (
     ]
   },
   indexedAt: '2026-12-01T00:00:01.000Z',
-  ...(editedAt ? { editedAt } : null)
+  ...(editedAt ? { editedAt } : null),
+  ...(sensitive
+    ? { labels: [{ src: DID, uri: uriOf(rkey), val: 'nudity' }] }
+    : null)
 })
 
 const parsed = (value: unknown) =>
@@ -117,15 +126,13 @@ describe('getBlueskyPostVersions', () => {
     vi.mocked(appViewGet).mockReset()
   })
 
-  it('reads the versions of the post from the AppView, dropping views of any other post', async () => {
+  it('reads the versions of the post from the AppView', async () => {
     vi.mocked(appViewGet).mockResolvedValue({
       uri: uriOf('3kread'),
       versions: [
         versionView('3kread', 'cid-v2', 'second', {
           editedAt: '2026-12-01T00:02:00.000Z'
         }),
-        versionView('3kother', 'cid-x', 'someone else'),
-        { uri: uriOf('3kread') },
         versionView('3kread', 'cid-v1', 'first')
       ]
     })
@@ -140,6 +147,27 @@ describe('getBlueskyPostVersions', () => {
       'cid-v1'
     ])
   })
+
+  it.each([
+    ['a view of another post', versionView('3kother', 'cid-x', 'someone else')],
+    ['a malformed view', { uri: uriOf('3kread') }]
+  ])(
+    'takes no version when one of them is %s, since each is dated by its neighbour',
+    async (_name, stray) => {
+      vi.mocked(appViewGet).mockResolvedValue({
+        uri: uriOf('3kread'),
+        versions: [
+          versionView('3kread', 'cid-v3', 'third', {
+            editedAt: '2026-12-01T00:04:00.000Z'
+          }),
+          stray,
+          versionView('3kread', 'cid-v1', 'first')
+        ]
+      })
+
+      expect(await getBlueskyPostVersions(uriOf('3kread'))).toEqual([])
+    }
+  )
 
   it('answers null for a post the AppView does not have, and throws any other error', async () => {
     vi.mocked(appViewGet).mockRejectedValueOnce(
@@ -189,12 +217,40 @@ describe('the history of a Bluesky post first stored already edited', () => {
     await storeBlueskyPostView(database, view)
 
     expect(publish).toHaveBeenCalledTimes(1)
-    expect(publish).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
-        data: { uri: uriOf('3kqueue'), cid: 'cid-v2' }
-      })
+    expect(publish).toHaveBeenCalledWith({
+      id: getHashFromString(`${uriOf('3kqueue')}#bluesky-post-versions/cid-v2`),
+      name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
+      data: { uri: uriOf('3kqueue'), cid: 'cid-v2' }
+    })
+  })
+
+  it('asks again on a later store of a recent edit until its history is filled', async () => {
+    const editedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const view = parsed(
+      versionView('3kretry', 'cid-v2', 'second', { editedAt })
     )
+    publish.mockRejectedValueOnce(new Error('queue down'))
+
+    await storeBlueskyPostView(database, view)
+    await storeBlueskyPostView(database, view)
+
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(publish.mock.calls[1][0].id).toBe(publish.mock.calls[0][0].id)
+
+    vi.mocked(appViewGet).mockResolvedValue({
+      uri: uriOf('3kretry'),
+      versions: [
+        versionView('3kretry', 'cid-v2', 'second', { editedAt }),
+        versionView('3kretry', 'cid-v1', 'first')
+      ]
+    })
+    await fillBlueskyPostVersions(database, {
+      uri: uriOf('3kretry'),
+      cid: 'cid-v2'
+    })
+    await storeBlueskyPostView(database, view)
+
+    expect(publish).toHaveBeenCalledTimes(2)
   })
 
   it('queues nothing for a post that was never edited', async () => {
@@ -242,6 +298,74 @@ describe('the history of a Bluesky post first stored already edited', () => {
     expect(status.edits).toHaveLength(1)
     expect(status.edits[0]).toMatchObject({ text: '<p>first</p>' })
     expect(status.updatedAt).toBe(Date.parse('2026-12-01T00:02:00.000Z'))
+  })
+
+  it('keeps each earlier version’s sensitivity and alt text, through the job', async () => {
+    const statusId = (await storeBlueskyPostView(
+      database,
+      editedView('3kjob')
+    )) as string
+    vi.mocked(appViewGet).mockResolvedValue({
+      uri: uriOf('3kjob'),
+      versions: [
+        versionView('3kjob', 'cid-v2', 'second', {
+          editedAt: '2026-12-01T00:02:00.000Z',
+          alt: 'alt two'
+        }),
+        versionView('3kjob', 'cid-v1', 'first', {
+          alt: 'alt one',
+          sensitive: true
+        })
+      ]
+    })
+
+    await fillBlueskyPostVersionsJob(database, {
+      id: 'job',
+      name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
+      data: { uri: uriOf('3kjob'), cid: 'cid-v2' }
+    })
+
+    const [revision] = await database.getStatusEditHistory({ statusId })
+    expect(revision).toMatchObject({
+      text: '<p>first</p>',
+      sensitive: true,
+      supersededAt: Date.parse('2026-12-01T00:02:00.000Z')
+    })
+    expect(revision.attachments?.map((attachment) => attachment.name)).toEqual([
+      'alt one'
+    ])
+  })
+
+  it('ignores a job without a uri and cid', async () => {
+    await fillBlueskyPostVersionsJob(database, {
+      id: 'job',
+      name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
+      data: { uri: uriOf('3kjob') }
+    })
+    expect(appViewGet).not.toHaveBeenCalled()
+  })
+
+  it('dates the newest earlier version by the stored edit time, not a later one', async () => {
+    const statusId = (await storeBlueskyPostView(
+      database,
+      editedView('3kclock')
+    )) as string
+
+    await database.addBlueskyPostVersions({
+      uri: uriOf('3kclock'),
+      cid: 'cid-v2',
+      versions: [
+        {
+          text: '<p>first</p>',
+          sensitive: false,
+          descriptions: null,
+          supersededAt: Date.parse('2026-12-01T00:05:00.000Z')
+        }
+      ]
+    })
+
+    const [revision] = await database.getStatusEditHistory({ statusId })
+    expect(revision.supersededAt).toBe(Date.parse('2026-12-01T00:02:00.000Z'))
   })
 
   it('asks the AppView nothing once the post is stored as another version', async () => {

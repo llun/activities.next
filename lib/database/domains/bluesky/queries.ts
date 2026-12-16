@@ -467,6 +467,7 @@ const addBlueskyPostVersions = async (
         'statuses.actorId',
         'statuses.content',
         'statuses.createdAt',
+        'statuses.updatedAt',
         'bluesky_records.cid'
       ])
       .where('bluesky_records.uri', '=', uri)
@@ -485,8 +486,15 @@ const addBlueskyPostVersions = async (
     const summary = typeof content.summary === 'string' ? content.summary : null
     const attachments = await getAttachments(trx, { statusId: row.id })
     const createdAt = row.createdAt ?? Date.now()
-    for (const version of versions) {
+    // The newest earlier version was replaced by the stored one, at the time
+    // the status records as its edit; none is dated after it.
+    const editedAt = getCompatibleTime(row.updatedAt ?? createdAt)
+    for (const [index, version] of versions.entries()) {
       const descriptions = version.descriptions
+      const supersededAt =
+        index === versions.length - 1
+          ? editedAt
+          : Math.min(version.supersededAt, editedAt)
       await trx
         .insertInto('status_history')
         .values({
@@ -506,7 +514,7 @@ const addBlueskyPostVersions = async (
             pollOptions: null
           }),
           createdAt: new Date(createdAt),
-          updatedAt: new Date(version.supersededAt)
+          updatedAt: new Date(supersededAt)
         })
         .execute()
     }

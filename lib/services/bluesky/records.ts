@@ -483,6 +483,10 @@ export const blueskyPostContent = (post: BlueskyPostView) => {
   }
 }
 
+// How long after an edit a store of the post still asks for its earlier
+// versions when its history is empty (see storeBlueskyPostView).
+const BLUESKY_POST_VERSIONS_RETRY_MS = 24 * 60 * 60 * 1000
+
 /**
  * Stores an AppView post view and its author, and returns the status id; null
  * when the author or post cannot be stored (an id too long for its column, or
@@ -553,14 +557,23 @@ export const storeBlueskyPostView = async (
   const { statusId } = stored
   // A post first stored already edited has no history here yet: its earlier
   // versions come from the AppView, in a job of their own
-  // (FillBlueskyPostVersionsJob, postVersions.ts). The post is stored either
-  // way, so a failed publish only leaves that history out.
-  if (stored.created && editedAt !== undefined) {
+  // (FillBlueskyPostVersionsJob, postVersions.ts). A later store of the same
+  // edited post asks again while the edit is recent and its history is still
+  // empty, so a failed publish or AppView answer is retried by the next sync
+  // rather than lost (the job id dedupes the asks a queue still holds).
+  if (
+    editedAt !== undefined &&
+    (stored.created ||
+      (now - editedAt < BLUESKY_POST_VERSIONS_RETRY_MS &&
+        (await database.getStatusEditHistory({ statusId })).length === 0))
+  ) {
     try {
       // Loaded here, not at the top: the database layer imports this module,
       // and the queue module reaches every job, which reach the database
       // layer back. A static import closes that cycle.
       const { getQueue } = await import('@/lib/services/queue')
+      // Without a queue (NoQueue) the job runs here, inline: an AppView
+      // failure then lands in this catch too.
       await getQueue().publish({
         id: getHashFromString(`${post.uri}#bluesky-post-versions/${post.cid}`),
         name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
@@ -568,7 +581,7 @@ export const storeBlueskyPostView = async (
       })
     } catch (error) {
       logger.error({
-        message: 'Failed to queue the earlier versions of a Bluesky post',
+        message: 'Failed to fill the earlier versions of a Bluesky post',
         uri: post.uri,
         err: toLoggableError(error)
       })
