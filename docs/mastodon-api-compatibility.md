@@ -1584,9 +1584,11 @@ sharing. The code is in `lib/services/bluesky/`:
   stored images and that version's alt text (or its media left unknown when
   they do not pair up); the job writes only while the post is still stored as
   that version and has no history yet, and writes nothing when the AppView
-  answers with a version it cannot read. Until that history is filled, each
-  store of the post within a day of its edit asks again, so a failed job is
-  retried by the next sync (without a queue the job runs inline in that store). A post
+  answers with a version it cannot read. Until that history is filled, a
+  store of the post within a day of its edit asks again, at most once an hour
+  per version (`lib/services/bluesky/postVersionsQueue.ts`), so a failed job is
+  retried by a later sync; without a queue the job runs in the process and the
+  store does not wait for it. A post
   labelled porn, sexual, nudity, graphic-media, gore or `!warn` (by its author
   or by Bluesky's moderation) is stored as sensitive, so its media is shown
   blurred; a label added after the post was stored is not picked up, and a
