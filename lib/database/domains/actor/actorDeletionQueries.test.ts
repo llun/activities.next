@@ -284,6 +284,21 @@ const seedStatusRows = async (
   otherId: string
 ) => {
   const d = db()
+  const at0 = new Date(BASE + next())
+  await d
+    .insertInto('bluesky_post_edits')
+    .values({
+      uri: `at://did:plc:${'e'.repeat(24)}/app.bsky.feed.post/${next()}`,
+      statusId,
+      actorId: ownerId,
+      did: `did:plc:${'e'.repeat(24)}`,
+      baseCid: `bafyrei${'b'.repeat(52)}`,
+      state: 'not_shown',
+      error: 'Bluesky kept the earlier version.',
+      createdAt: at0,
+      updatedAt: at0
+    })
+    .execute()
   await d
     .insertInto('attachments')
     .values({
@@ -724,7 +739,8 @@ const OWN_TABLES = [
   'gallery_album_items',
   'gallery_albums',
   'medias',
-  'statuses'
+  'statuses',
+  'bluesky_post_edits'
 ]
 
 const ACTOR_COUNTERS = (actorId: string) => [

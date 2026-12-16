@@ -3650,17 +3650,20 @@ describe('hydration context', () => {
       editReason: 'y'
     })
 
-    // A sent one has no reason: the composer says Bluesky took the edit.
-    await db
-      .updateTable('bluesky_post_edits')
-      .set({ state: 'shown', error: 'left over' })
-      .where('uri', '=', uri)
-      .execute()
-    const shown = (await hydrateStatusRow(db, row, author)) as StatusNote
-    expect(shown.blueskyCrosspost).toMatchObject({
-      editState: 'shown',
-      editReason: null
-    })
+    // A sent or shown one has no reason, even with an error left from a
+    // failed try: the composer says Bluesky took the edit.
+    for (const state of ['sent', 'shown'] as const) {
+      await db
+        .updateTable('bluesky_post_edits')
+        .set({ state, error: 'left over' })
+        .where('uri', '=', uri)
+        .execute()
+      const taken = (await hydrateStatusRow(db, row, author)) as StatusNote
+      expect(taken.blueskyCrosspost).toMatchObject({
+        editState: state,
+        editReason: null
+      })
+    }
 
     // Edits turned off: no window, so the composer cannot promise one.
     vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')

@@ -1,9 +1,9 @@
 // The one edit Bluesky takes of a post (lib/services/bluesky/postEdit.ts).
 // The row is keyed by the post's at-uri, so inserting it claims the edit and a
 // later edit of the same post finds it taken. It is kept once finished, until
-// its status or account is deleted: it is the record that the post was
-// edited, and a `not_shown` row holds the reason its author's notification
-// shows.
+// its status or its author's profile is deleted: it is the record that the
+// post was edited, and a `not_shown` row holds the reason its author's
+// notification shows.
 import type { Selectable } from 'kysely'
 
 import type {
