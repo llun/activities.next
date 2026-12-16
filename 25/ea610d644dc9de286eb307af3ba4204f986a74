@@ -1,0 +1,41 @@
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_f25eece681da38 15
+  s_ba4e67c7457f2f::t_c59f5e4dbb585c 876-888,890-894
+migrations/20261216100154_add_bluesky_post_edits.ts
+  s_ba4e67c7457f2f::t_cce6b185dcf687 1,3-12,14-48,51-53
+  s_ba4e67c7457f2f::t_e6fd985861be6c 2,13,49-50
+lib/database/domains/bluesky/types.ts
+  s_ba4e67c7457f2f::t_c59f5e4dbb585c 97-118,201-237
+migrations/schema.sqlite.sql
+  s_ba4e67c7457f2f::t_1d3657e4ec6b0a 412-414
+lib/database/kysely/db.ts
+  s_ba4e67c7457f2f::t_1d3657e4ec6b0a 322-334,1857
+migrations/names.ts
+  s_ba4e67c7457f2f::t_a09e7f4889fb80 52-53
+lib/database/getSQLDatabase.ts
+  s_ba4e67c7457f2f::t_c59f5e4dbb585c 18,159
+migrations/schema.sql
+  s_ba4e67c7457f2f::t_1dfac2a2302320 297-309,2063-2065,2640-2642
+  s_ba4e67c7457f2f::t_f58d51bc3cdf8e 2643
+lib/database/domains/bluesky/postEdits.ts
+  s_ba4e67c7457f2f::t_6db8dae8de02b5 48
+  s_ba4e67c7457f2f::t_c59f5e4dbb585c 1-47,49-153
+migrations/index.ts
+  s_ba4e67c7457f2f::t_a09e7f4889fb80 52,114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25ea610d644dc9de286eb307af3ba4204f986a74",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
