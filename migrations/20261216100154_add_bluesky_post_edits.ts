@@ -6,9 +6,12 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 //   post, so inserting the row claims it, and a second edit finds it taken.
 // - `statusId` is the local post the copy is of.
 // - `baseCid` is the record being edited (putRecord's `swapRecord`), `newCid`
-//   the record written, once it is.
+//   the record written, once it is, and `recordHash` a hash of the record
+//   about to be written, so a retry whose answer was lost knows it is ours.
 // - `state` is `pending`, `sent` (written, waiting for the AppView to show
-//   it), `shown` or `not_shown` (with `error`, the reason its author is told).
+//   it), `shown`, `not_shown` (with `error`, the reason its author is told),
+//   or `skipped`: an edit here Bluesky can't take (with `error`, why), after
+//   which the copy no longer matches the post and takes no edit.
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export const up = async (db: Kysely<any>): Promise<void> => {
@@ -24,6 +27,7 @@ export const up = async (db: Kysely<any>): Promise<void> => {
     .addColumn('did', 'varchar(255)', (col) => col.notNull())
     .addColumn('baseCid', 'varchar(255)', (col) => col.notNull())
     .addColumn('newCid', 'varchar(255)')
+    .addColumn('recordHash', 'varchar(64)')
     .addColumn('state', 'varchar(16)', (col) => col.notNull())
     .addColumn('error', 'text')
     .addColumn('createdAt', timestampType, (col) =>

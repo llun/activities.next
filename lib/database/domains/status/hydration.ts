@@ -1209,7 +1209,8 @@ export const hydrateStatusRow = async (
                   isBlueskyEditSendingEnabled()
                     ? blueskyCrosspost.createdAt
                     : null,
-                editState: blueskyCrosspost.editState ?? null
+                editState: blueskyCrosspost.editState ?? null,
+                editReason: blueskyCrosspost.editReason ?? null
               }
             : null
         }

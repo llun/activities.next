@@ -299,7 +299,8 @@ describe('Bluesky cross-post hooks of new posts', () => {
         url: null,
         error: null,
         editWindowStart: null,
-        editState: null
+        editState: null,
+        editReason: null
       })
       await expect(rowOf(recovered)).resolves.toMatchObject({
         state: 'pending'

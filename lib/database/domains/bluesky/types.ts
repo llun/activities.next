@@ -95,11 +95,16 @@ export type BlueskyCrosspost = {
   createdAt: number
   updatedAt: number
   // The state of the one edit sent to the copy (postEdits.ts), read only by
-  // getBlueskyCrosspostsByStatusIds; null when none was.
+  // getBlueskyCrosspostsByStatusIds; null when none was. `editReason` is the
+  // row's reason when it is `skipped`.
   editState?: BlueskyPostEditState | null
+  editReason?: string | null
 }
 
-export type BlueskyPostEditState = 'pending' | 'sent' | 'shown' | 'not_shown'
+// `skipped`: an edit here Bluesky can't take, so the copy no longer matches
+// the post and takes no later edit either.
+export type BlueskyPostEditState =
+  'pending' | 'sent' | 'shown' | 'not_shown' | 'skipped'
 
 // The one edit Bluesky takes of a post, sent to its copy by a queue job
 // (postEdits.ts, lib/services/bluesky/postEdit.ts).
@@ -111,8 +116,11 @@ export type BlueskyPostEdit = {
   // The record being edited (swapRecord) and, once written, the new one.
   baseCid: string
   newCid: string | null
+  // A hash of the record about to be written, set before putRecord.
+  recordHash: string | null
   state: BlueskyPostEditState
-  // Why Bluesky does not show it, for its author's notification.
+  // Why Bluesky does not show it (for its author's notification), or why it
+  // was skipped.
   error: string | null
   createdAt: number
   updatedAt: number
@@ -199,8 +207,9 @@ export interface BlueskyDatabase {
   deleteBlueskyReplyWrite(params: { statusId: string }): Promise<void>
   pruneBlueskyReplyWrites(params: { olderThan: number }): Promise<number>
   /**
-   * Inserts the `pending` edit of the Bluesky post `uri`, or leaves the row
-   * there alone: Bluesky takes one edit per post. Whether this call claimed it.
+   * Inserts the `pending` (or `skipped`, with its reason) edit of the Bluesky
+   * post `uri`, or leaves the row there alone: Bluesky takes one edit per
+   * post. Whether this call claimed it.
    */
   claimBlueskyPostEdit(params: {
     uri: string
@@ -208,8 +217,14 @@ export interface BlueskyDatabase {
     actorId: string
     did: string
     baseCid: string
+    skippedReason?: string
   }): Promise<boolean>
   getBlueskyPostEdit(params: { uri: string }): Promise<BlueskyPostEdit | null>
+  /** Notes the hash of the record a `pending` edit is about to write. */
+  setBlueskyPostEditRecordHash(params: {
+    uri: string
+    recordHash: string
+  }): Promise<void>
   /** A `pending` edit was written as `newCid`; false when it is not pending. */
   markBlueskyPostEditSent(params: {
     uri: string

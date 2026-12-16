@@ -326,6 +326,7 @@ export interface BlueskyPostEdits {
   did: string
   error: Nullable<string>
   newCid: Nullable<string>
+  recordHash: Nullable<string>
   state: string
   statusId: string
   updatedAt: WithDefault<Timestamp>

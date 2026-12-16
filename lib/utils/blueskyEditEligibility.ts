@@ -31,14 +31,17 @@ export type BlueskyEditEligibility =
 export const getBlueskyEditEligibility = ({
   windowStart,
   edited,
+  editReason,
   before,
   after,
   now
 }: {
   // When the copy was made (the cross-post row's createdAt), in ms.
   windowStart: number
-  // Whether an edit was already sent to this copy.
+  // Whether the copy already took its edit, or an earlier edit here made it
+  // stop matching the post (then `editReason` says how).
   edited: boolean
+  editReason?: string | null
   before: BlueskyEditSnapshot
   after: BlueskyEditSnapshot
   now: number
@@ -46,7 +49,12 @@ export const getBlueskyEditEligibility = ({
   if (before.isPoll || after.isPoll) {
     return { ok: false, reason: BLUESKY_EDIT_REASONS.poll }
   }
-  if (edited) return { ok: false, reason: BLUESKY_EDIT_REASONS.alreadyEdited }
+  if (edited) {
+    return {
+      ok: false,
+      reason: editReason || BLUESKY_EDIT_REASONS.alreadyEdited
+    }
+  }
   const remainingMs = windowStart + BLUESKY_EDIT_WINDOW_MS - now
   if (remainingMs <= 0) {
     return { ok: false, reason: BLUESKY_EDIT_REASONS.windowOver }

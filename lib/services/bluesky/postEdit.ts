@@ -22,6 +22,7 @@ import { getQueue } from '@/lib/services/queue'
 import type { Actor } from '@/lib/types/domain/actor'
 import { type Status, StatusType } from '@/lib/types/domain/status'
 import {
+  BLUESKY_EDIT_REASONS,
   BLUESKY_EDIT_WINDOW_MS,
   type BlueskyEditSnapshot,
   getBlueskyEditEligibility
@@ -134,26 +135,37 @@ export const enqueueBlueskyPostEdit = async (
     const beforeSnapshot = toBlueskyEditSnapshot(before)
     const afterSnapshot = toBlueskyEditSnapshot(after)
     if (!did || !beforeSnapshot || !afterSnapshot) return
+    const edit = await database.getBlueskyPostEdit({ uri: crosspost.uri })
     const eligibility = getBlueskyEditEligibility({
       windowStart: crosspost.createdAt,
-      edited: Boolean(
-        await database.getBlueskyPostEdit({ uri: crosspost.uri })
-      ),
+      edited: Boolean(edit),
+      editReason: edit?.state === 'skipped' ? edit.error : null,
       before: beforeSnapshot,
       after: afterSnapshot,
       now: Date.now()
     })
-    if (!eligibility.ok) return
-    // The unique uri is the claim: a concurrent edit that lost it was the
-    // post's second edit, which stays here.
-    const claimed = await database.claimBlueskyPostEdit({
+    const claim = {
       uri: crosspost.uri,
       statusId: after.id,
       actorId: actor.id,
       did,
       baseCid: crosspost.cid
-    })
-    if (!claimed) return
+    }
+    if (!eligibility.ok) {
+      // The post now differs from its copy in a way no later edit can carry
+      // (a later alt text edit would land on the wrong image): the copy takes
+      // no edit from now on, and the composer says why.
+      if (!edit && COPY_DIVERGING_REASONS.has(eligibility.reason)) {
+        await database.claimBlueskyPostEdit({
+          ...claim,
+          skippedReason: eligibility.reason
+        })
+      }
+      return
+    }
+    // The unique uri is the claim: a concurrent edit that lost it was the
+    // post's second edit, which stays here.
+    if (!(await database.claimBlueskyPostEdit(claim))) return
     await publishBlueskyPostEdit(crosspost.uri)
   } catch (error) {
     // A row claimed but never queued is given up by the sweep.
@@ -165,9 +177,17 @@ export const enqueueBlueskyPostEdit = async (
   }
 }
 
+const COPY_DIVERGING_REASONS: ReadonlySet<string> = new Set([
+  BLUESKY_EDIT_REASONS.media,
+  BLUESKY_EDIT_REASONS.contentWarning,
+  BLUESKY_EDIT_REASONS.sensitiveOff
+])
+
+// The id carries the claim's time: a claim freed by a run that wrote nothing
+// can be claimed again, and a queue keeps finished ids to deduplicate.
 const publishBlueskyPostEdit = (uri: string) =>
   getQueue().publish({
-    id: getHashFromString(`${uri}#bluesky-post-edit`),
+    id: getHashFromString(`${uri}#bluesky-post-edit/${Date.now()}`),
     name: EDIT_BLUESKY_POST_JOB_NAME,
     data: { uri }
   })
@@ -493,9 +513,12 @@ const sendEdit = async (
 
     // Built from the post as it is now: the job may run after a later edit.
     const record = await buildEditedRecord(database, actor, status, found.value)
+    const recordHash = getHashFromString(canonical(record))
     if (found.cid !== edit.baseCid) {
-      // A write whose answer was lost left this very record there: adopt it.
-      if (canonical(found.value) !== canonical(record)) {
+      // A write whose answer was lost left this very record there (or the
+      // one an earlier run wrote, before a later edit here): adopt it.
+      const foundHash = getHashFromString(canonical(found.value))
+      if (foundHash !== recordHash && foundHash !== edit.recordHash) {
         await giveUp(database, edit, BLUESKY_EDIT_CHANGED_ELSEWHERE_MESSAGE)
         return
       }
@@ -506,6 +529,7 @@ const sendEdit = async (
       await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
       return
     } else {
+      await database.setBlueskyPostEditRecordHash({ uri: edit.uri, recordHash })
       const answer = await agent.post<{ cid?: unknown }>(
         'com.atproto.repo.putRecord',
         {

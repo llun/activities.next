@@ -3533,7 +3533,8 @@ describe('hydration context', () => {
       url: null,
       error: 'Bluesky did not answer. Try again.',
       editWindowStart: null,
-      editState: null
+      editState: null,
+      editReason: null
     })
 
     const freshPending = (await hydrateStatusRow(
@@ -3546,7 +3547,8 @@ describe('hydration context', () => {
       url: null,
       error: null,
       editWindowStart: null,
-      editState: null
+      editState: null,
+      editReason: null
     })
 
     const freshPosting = (await hydrateStatusRow(
@@ -3559,7 +3561,8 @@ describe('hydration context', () => {
       url: null,
       error: null,
       editWindowStart: null,
-      editState: null
+      editState: null,
+      editReason: null
     })
 
     const stalePosting = (await hydrateStatusRow(
@@ -3572,7 +3575,8 @@ describe('hydration context', () => {
       url: null,
       error: 'Bluesky did not answer. Try again.',
       editWindowStart: null,
-      editState: null
+      editState: null,
+      editReason: null
     })
   })
 

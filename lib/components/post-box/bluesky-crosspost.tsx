@@ -176,6 +176,7 @@ export const BlueskyEditNote: FC<{
   const eligibility = getBlueskyEditEligibility({
     windowStart,
     edited: Boolean(crosspost.editState),
+    editReason: crosspost.editReason,
     before,
     after,
     now

@@ -1502,26 +1502,56 @@ describe('Update note action', () => {
           attachments: [photo(mediaId, 'new alt text')]
         })
 
-        expect(await database.getBlueskyPostEdit({ uri })).not.toBeNull()
+        expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+          state: 'pending'
+        })
+        expect(editJobs()).toHaveLength(1)
       })
 
       it.each([
-        ['adds a content warning', { summary: 'spoilers' }],
-        ['removes the photo', { attachments: [] }]
-      ])('keeps an edit that %s here', async (_name, change) => {
-        if (!actor1) fail('Actor1 is required')
-        const { statusId, uri } = await crosspostedNote()
+        [
+          'adds a content warning',
+          { summary: 'spoilers' },
+          'Bluesky can’t change a content warning.'
+        ],
+        [
+          'removes the photo',
+          { attachments: [] },
+          'Bluesky can’t change images or video.'
+        ]
+      ])(
+        'keeps an edit that %s here, and every later edit',
+        async (_name, change, reason) => {
+          if (!actor1) fail('Actor1 is required')
+          const { statusId, uri } = await crosspostedNote()
 
-        await updateNoteFromUserInput({
-          statusId,
-          currentActor: actor1,
-          database,
-          ...change
-        })
+          await updateNoteFromUserInput({
+            statusId,
+            currentActor: actor1,
+            database,
+            ...change
+          })
 
-        expect(editJobs()).toHaveLength(0)
-        expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
-      })
+          expect(editJobs()).toHaveLength(0)
+          expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+            state: 'skipped',
+            error: reason
+          })
+
+          // The copy no longer matches the post: a later text edit stays too.
+          await updateNoteFromUserInput({
+            statusId,
+            currentActor: actor1,
+            database,
+            text: 'after the edit'
+          })
+          expect(editJobs()).toHaveLength(0)
+          expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+            state: 'skipped',
+            error: reason
+          })
+        }
+      )
 
       it('sends nothing for an edit that is not published', async () => {
         if (!actor1) fail('Actor1 is required')

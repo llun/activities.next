@@ -23,6 +23,7 @@ const toBlueskyPostEdit = (
   did: row.did,
   baseCid: row.baseCid,
   newCid: row.newCid ?? null,
+  recordHash: row.recordHash ?? null,
   state: row.state as BlueskyPostEditState,
   error: row.error ?? null,
   createdAt: getCompatibleTime(row.createdAt),
@@ -37,12 +38,20 @@ export const claimBlueskyPostEdit = async (
     actorId: string
     did: string
     baseCid: string
+    skippedReason?: string
   }
 ): Promise<boolean> => {
+  const { skippedReason, ...row } = params
   const now = new Date()
   const result = await db
     .insertInto('bluesky_post_edits')
-    .values({ ...params, state: 'pending', createdAt: now, updatedAt: now })
+    .values({
+      ...row,
+      state: skippedReason ? 'skipped' : 'pending',
+      error: skippedReason ?? null,
+      createdAt: now,
+      updatedAt: now
+    })
     .onConflict((oc) => oc.column('uri').doNothing())
     .executeTakeFirst()
   return Number(result.numInsertedOrUpdatedRows ?? 0) > 0
@@ -58,6 +67,18 @@ export const getBlueskyPostEdit = async (
     .where('uri', '=', uri)
     .executeTakeFirst()
   return row ? toBlueskyPostEdit(row) : null
+}
+
+export const setBlueskyPostEditRecordHash = async (
+  db: Db,
+  { uri, recordHash }: { uri: string; recordHash: string }
+): Promise<void> => {
+  await db
+    .updateTable('bluesky_post_edits')
+    .set({ recordHash, updatedAt: new Date() })
+    .where('uri', '=', uri)
+    .where('state', '=', 'pending')
+    .execute()
 }
 
 export const markBlueskyPostEditSent = async (
@@ -145,6 +166,7 @@ export const getStaleBlueskyPostEdits = async (
 export const blueskyPostEditQueries = {
   claimBlueskyPostEdit,
   getBlueskyPostEdit,
+  setBlueskyPostEditRecordHash,
   markBlueskyPostEditSent,
   markBlueskyPostEditShown,
   markBlueskyPostEditNotShown,

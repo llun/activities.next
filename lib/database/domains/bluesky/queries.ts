@@ -879,16 +879,20 @@ export const getBlueskyCrosspostsByStatusIds = async (
         'bluesky_crossposts.uri'
       )
       .selectAll('bluesky_crossposts')
-      .select('bluesky_post_edits.state as editState')
+      .select([
+        'bluesky_post_edits.state as editState',
+        'bluesky_post_edits.error as editError'
+      ])
       .where('bluesky_crossposts.statusId', 'in', chunk)
     return (
       actorId ? query.where('bluesky_crossposts.actorId', '=', actorId) : query
     ).execute()
   })
-  for (const { editState, ...row } of rows) {
+  for (const { editState, editError, ...row } of rows) {
     crossposts.set(row.statusId, {
       ...toBlueskyCrosspost(row),
-      editState: (editState as BlueskyPostEditState | null) ?? null
+      editState: (editState as BlueskyPostEditState | null) ?? null,
+      editReason: editState === 'skipped' ? (editError ?? null) : null
     })
   }
   return crossposts

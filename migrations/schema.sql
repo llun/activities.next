@@ -301,6 +301,7 @@ CREATE TABLE public.bluesky_post_edits (
     did character varying(255) NOT NULL,
     "baseCid" character varying(255) NOT NULL,
     "newCid" character varying(255),
+    "recordHash" character varying(64),
     state character varying(16) NOT NULL,
     error text,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
