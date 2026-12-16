@@ -30,6 +30,7 @@ import { getClaimableHost } from './claimableHost'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
   blueskyOAuthClientKind,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
@@ -372,19 +373,32 @@ export const startBlueskyOAuth = async (
       // Read back in the callback, which refuses another actor's sign-in.
       state: actor.id
     })
+  const isScopeRefusal = (error: unknown) =>
+    error instanceof OAuthResponseError &&
+    (error.error === 'invalid_client_metadata' ||
+      error.error === 'invalid_scope')
   let url: URL
   try {
     try {
-      url = await authorize(BLUESKY_OAUTH_SCOPE)
+      try {
+        url = await authorize(BLUESKY_OAUTH_SCOPE)
+      } catch (error) {
+        // Refused only for the update scope (a server holding our client
+        // document from before it was listed): stay narrow, without edits,
+        // rather than fall back to full access below.
+        if (
+          !(error instanceof OAuthResponseError) ||
+          error.error !== 'invalid_scope'
+        ) {
+          throw error
+        }
+        url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE)
+      }
     } catch (error) {
       // A server that does not know the granular scopes refuses the client
       // document that lists them (`invalid_client_metadata`) or the scope
       // itself; ask for full access there instead, through the legacy client.
-      if (
-        !(error instanceof OAuthResponseError) ||
-        (error.error !== 'invalid_client_metadata' &&
-          error.error !== 'invalid_scope')
-      ) {
+      if (!(error instanceof OAuthResponseError) || !isScopeRefusal(error)) {
         throw error
       }
       // Warn when the client document was refused: an old server, but also

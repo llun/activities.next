@@ -58,6 +58,12 @@ const BLUESKY_REQUIRED_SCOPE = [
 // the rest, so a link made before it was asked for still reads as narrow.
 export const BLUESKY_POST_UPDATE_SCOPE = 'repo:app.bsky.feed.post?action=update'
 
+// The narrow set without the update scope: asked for when a server refuses
+// that one (say, it still holds the scoped client document from before it was
+// listed), so the link stays narrow and only sends no edits.
+export const BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE =
+  BLUESKY_REQUIRED_SCOPE.join(' ')
+
 // Exactly what this server uses.
 export const BLUESKY_OAUTH_SCOPE = [
   ...BLUESKY_REQUIRED_SCOPE,

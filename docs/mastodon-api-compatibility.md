@@ -1329,7 +1329,9 @@ sharing. The code is in `lib/services/bluesky/`:
   `atproto transition:generic`, so links made before the narrow scopes keep
   refreshing on every server. A server that refuses the scoped client or
   scope (`invalid_client_metadata` or `invalid_scope`) is asked once more for
-  full access through the legacy client. Each stored session records which
+  full access through the legacy client; one that refuses only the scope is
+  first asked for the narrow set without the update scope, so the link stays
+  narrow and only sends no edits. Each stored session records which
   client it belongs to, and only that client refreshes or revokes it.
   Every `app.bsky` call made with an OAuth session carries the `atproto-proxy`
   header naming that AppView, because the user's PDS forwards it there;

@@ -21,6 +21,7 @@ import {
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -571,7 +572,16 @@ describe('Bluesky account service', () => {
           scope: BLUESKY_LEGACY_OAUTH_SCOPE,
           state: 'actor-a'
         })
-        expect(scopedAuthorize).toHaveBeenCalledTimes(1)
+        // A refused scope is first asked again without the update scope.
+        if (error === 'invalid_scope') {
+          expect(scopedAuthorize).toHaveBeenLastCalledWith(DID, {
+            scope: BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
+            state: 'actor-a'
+          })
+        }
+        expect(scopedAuthorize).toHaveBeenCalledTimes(
+          error === 'invalid_scope' ? 2 : 1
+        )
         expect(legacyAuthorize).toHaveBeenCalledTimes(1)
         // A refused client document may be ours failing to load: a warning.
         expect(
@@ -583,6 +593,35 @@ describe('Bluesky account service', () => {
         )
       }
     )
+
+    it('stays narrow, without edits, when only the update scope is refused', async () => {
+      const scopedAuthorize = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new OAuthResponseError(new Response(null, { status: 400 }), {
+            error: 'invalid_scope'
+          })
+        )
+        .mockResolvedValue(new URL('https://auth.example.net/authorize?n=1'))
+      const legacyAuthorize = vi.fn()
+      vi.mocked(getBlueskyOAuthClient).mockImplementation(((
+        _database: unknown,
+        _domain: string,
+        kind?: string
+      ) =>
+        Promise.resolve({
+          authorize: kind === 'scoped' ? scopedAuthorize : legacyAuthorize
+        })) as never)
+      expect(
+        await startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).toBe('https://auth.example.net/authorize?n=1')
+      expect(scopedAuthorize).toHaveBeenLastCalledWith(DID, {
+        scope: BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
+        state: 'actor-a'
+      })
+      expect(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE).not.toContain('action=update')
+      expect(legacyAuthorize).not.toHaveBeenCalled()
+    })
 
     it('does not retry another sign-in error', async () => {
       const authorize = vi.fn().mockRejectedValue(
