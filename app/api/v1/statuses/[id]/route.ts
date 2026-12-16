@@ -10,11 +10,17 @@ import {
   blueskyInteractionFailure,
   unrepostBlueskyPost
 } from '@/lib/services/bluesky/interactions'
+import {
+  BlueskyNotOwnPostError,
+  editOwnBlueskyPost
+} from '@/lib/services/bluesky/ownPostEdit'
+import { BLUESKY_EDIT_LOCK_PREFIX } from '@/lib/services/bluesky/postEdit'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import {
   BLUESKY_DELETE_BUSY_MESSAGE,
   BLUESKY_EDIT_REFUSED_MESSAGE,
   BLUESKY_REPLY_LOCK_PREFIX,
+  BlueskyReplyRateLimitError,
   deleteOwnBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import {
@@ -59,7 +65,9 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
+import { BLUESKY_EDIT_REASONS } from '@/lib/utils/blueskyEditEligibility'
 import { cleanJson } from '@/lib/utils/cleanJson'
+import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -71,6 +79,7 @@ import {
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 import { Booleanish } from '@/lib/utils/zodBooleanish'
@@ -306,11 +315,84 @@ export const PUT = traceApiRoute(
 
         const existingStatus = await database.getStatus({ statusId })
         if (existingStatus && isBlueskyStatus(existingStatus)) {
+          const refused = (error = BLUESKY_EDIT_REFUSED_MESSAGE) =>
+            apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: { error },
+              responseStatusCode: 422
+            })
+          // Only the author's own post, in Bluesky's edit window, and only
+          // its text, language and alt text (ownPostEdit.ts).
+          // Clients that send their whole form echo the post's own
+          // visibility: only a change is refused.
+          if (
+            (visibility !== undefined &&
+              visibility !== getStatusVisibility(existingStatus)) ||
+            changes.poll !== undefined
+          ) {
+            return refused()
+          }
+          let edited
+          try {
+            edited = await editOwnBlueskyPost(
+              database,
+              currentActor,
+              existingStatus,
+              {
+                text: changes.status,
+                language: changes.language,
+                spoilerText: changes.spoiler_text ?? undefined,
+                sensitive: changes.sensitive,
+                mediaIds,
+                mediaAttributes
+              }
+            )
+          } catch (error) {
+            if (error instanceof BlueskyNotOwnPostError) return refused()
+            if (error instanceof BlueskyReplyRateLimitError) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: error.message },
+                responseStatusCode: error.status
+              })
+            }
+            const failure = blueskyActionFailure(error, {
+              lockPrefix: BLUESKY_EDIT_LOCK_PREFIX,
+              busy: BLUESKY_EDIT_REASONS.alreadyEdited
+            })
+            if (failure) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: failure.error },
+                responseStatusCode: failure.status
+              })
+            }
+            logger.error({
+              message: 'Could not edit an own Bluesky post',
+              statusId,
+              err: toLoggableError(error)
+            })
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: ERROR_500,
+              responseStatusCode: 500
+            })
+          }
+          // The post as the edit makes it: stored once Bluesky shows it.
+          const mastodonEdited = await getMastodonStatus(
+            database,
+            edited,
+            currentActor.id
+          )
           return apiResponse({
             req,
             allowedMethods: CORS_HEADERS,
-            data: { error: BLUESKY_EDIT_REFUSED_MESSAGE },
-            responseStatusCode: 422
+            data: mastodonEdited ?? ERROR_500,
+            responseStatusCode: mastodonEdited ? 200 : 500
           })
         }
         if (

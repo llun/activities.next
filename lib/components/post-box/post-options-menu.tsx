@@ -31,6 +31,8 @@ interface Props {
   quoting: boolean
   /** Replying to a Bluesky post locks visibility to public and disables polls/CW. */
   blueskyReply?: boolean
+  /** Editing a Bluesky post: it has no poll or content warning to change. */
+  blueskyOwnEdit?: boolean
   onTogglePoll: () => void
 
   contentWarningVisible: boolean
@@ -105,6 +107,7 @@ export const PostOptionsMenu: FC<Props> = ({
   pollShowing,
   quoting,
   blueskyReply = false,
+  blueskyOwnEdit = false,
   onTogglePoll,
   contentWarningVisible,
   onToggleContentWarning,
@@ -157,76 +160,82 @@ export const PostOptionsMenu: FC<Props> = ({
             <MenuRowText>Fitness file</MenuRowText>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          role="menuitemcheckbox"
-          aria-checked={!blueskyReply && pollShowing}
-          // A quote post or Bluesky reply cannot carry a poll, so the item is
-          // disabled with an inline explanation.
-          disabled={disabled || Boolean(pollDisabledReason)}
-          // Name stays "Poll"; the explanation inside the row is only its
-          // description.
-          aria-labelledby={pollLabelId}
-          aria-describedby={pollDisabledReason ? pollDescriptionId : undefined}
-          onSelect={onTogglePoll}
-          className={cn(
-            ITEM_CLASS,
-            // While disabled with a reason, only the icon and label dim: the
-            // explanation is the part meant to be read.
-            pollDisabledReason && 'data-[disabled]:opacity-100',
-            !blueskyReply && pollShowing && 'text-primary-text'
-          )}
-        >
-          <BarChart3
-            className={cn(
-              !blueskyReply && pollShowing && 'text-primary',
-              pollDisabledReason && 'opacity-50'
-            )}
-          />
-          <MenuRowText
-            description={pollDisabledReason}
-            labelId={pollLabelId}
-            descriptionId={pollDescriptionId}
-            dimmed={Boolean(pollDisabledReason)}
-          >
-            Poll
-          </MenuRowText>
-          {!blueskyReply && pollShowing ? (
-            <Check className="ml-auto size-4 text-primary" />
-          ) : null}
-        </DropdownMenuItem>
+        {blueskyOwnEdit ? null : (
+          <>
+            <DropdownMenuItem
+              role="menuitemcheckbox"
+              aria-checked={!blueskyReply && pollShowing}
+              // A quote post or Bluesky reply cannot carry a poll, so the item is
+              // disabled with an inline explanation.
+              disabled={disabled || Boolean(pollDisabledReason)}
+              // Name stays "Poll"; the explanation inside the row is only its
+              // description.
+              aria-labelledby={pollLabelId}
+              aria-describedby={
+                pollDisabledReason ? pollDescriptionId : undefined
+              }
+              onSelect={onTogglePoll}
+              className={cn(
+                ITEM_CLASS,
+                // While disabled with a reason, only the icon and label dim: the
+                // explanation is the part meant to be read.
+                pollDisabledReason && 'data-[disabled]:opacity-100',
+                !blueskyReply && pollShowing && 'text-primary-text'
+              )}
+            >
+              <BarChart3
+                className={cn(
+                  !blueskyReply && pollShowing && 'text-primary',
+                  pollDisabledReason && 'opacity-50'
+                )}
+              />
+              <MenuRowText
+                description={pollDisabledReason}
+                labelId={pollLabelId}
+                descriptionId={pollDescriptionId}
+                dimmed={Boolean(pollDisabledReason)}
+              >
+                Poll
+              </MenuRowText>
+              {!blueskyReply && pollShowing ? (
+                <Check className="ml-auto size-4 text-primary" />
+              ) : null}
+            </DropdownMenuItem>
 
-        <DropdownMenuSeparator />
+            <DropdownMenuSeparator />
 
-        <DropdownMenuItem
-          role="menuitemcheckbox"
-          aria-checked={!blueskyReply && contentWarningVisible}
-          disabled={disabled || blueskyReply}
-          aria-labelledby={cwLabelId}
-          aria-describedby={blueskyReply ? cwDescriptionId : undefined}
-          // A toggle keeps the menu open so the effect is visible at once.
-          onSelect={(event) => {
-            event.preventDefault()
-            onToggleContentWarning()
-          }}
-          className={cn(
-            ITEM_CLASS,
-            blueskyReply && 'data-[disabled]:opacity-100'
-          )}
-        >
-          <AlertTriangle className={cn(blueskyReply && 'opacity-50')} />
-          <MenuRowText
-            description={blueskyReply ? BLUESKY_CW_EXPLANATION : undefined}
-            labelId={cwLabelId}
-            descriptionId={cwDescriptionId}
-            dimmed={blueskyReply}
-          >
-            Content warning
-          </MenuRowText>
-          <SwitchIndicator
-            checked={!blueskyReply && contentWarningVisible}
-            className="ml-auto"
-          />
-        </DropdownMenuItem>
+            <DropdownMenuItem
+              role="menuitemcheckbox"
+              aria-checked={!blueskyReply && contentWarningVisible}
+              disabled={disabled || blueskyReply}
+              aria-labelledby={cwLabelId}
+              aria-describedby={blueskyReply ? cwDescriptionId : undefined}
+              // A toggle keeps the menu open so the effect is visible at once.
+              onSelect={(event) => {
+                event.preventDefault()
+                onToggleContentWarning()
+              }}
+              className={cn(
+                ITEM_CLASS,
+                blueskyReply && 'data-[disabled]:opacity-100'
+              )}
+            >
+              <AlertTriangle className={cn(blueskyReply && 'opacity-50')} />
+              <MenuRowText
+                description={blueskyReply ? BLUESKY_CW_EXPLANATION : undefined}
+                labelId={cwLabelId}
+                descriptionId={cwDescriptionId}
+                dimmed={blueskyReply}
+              >
+                Content warning
+              </MenuRowText>
+              <SwitchIndicator
+                checked={!blueskyReply && contentWarningVisible}
+                className="ml-auto"
+              />
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem
           role="menuitemcheckbox"
           aria-checked={previewShowing}

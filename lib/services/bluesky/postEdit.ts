@@ -57,12 +57,18 @@ import {
 } from './crosspostText'
 import { blueskyEditNotShownGroupKey } from './editNotShownGroupKey'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import { getBlueskyEditRefusal } from './postEditRule'
 import {
   CID_V1_BASE32_PATTERN,
   POST_COLLECTION,
   isRetryableBlueskyWriteError
 } from './postRecord'
-import { blueskyPostWebUrl, parseAtUri, storeBlueskyPostView } from './records'
+import {
+  blueskyActorId,
+  blueskyPostWebUrl,
+  parseAtUri,
+  storeBlueskyPostView
+} from './records'
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
   BLUESKY_REPLY_NOT_LINKED_MESSAGE,
@@ -80,7 +86,7 @@ export const BLUESKY_EDIT_CONFIRM_TRIES = 15
 const BLUESKY_EDIT_CONFIRM_INTERVAL_MS = 1000
 // A row still pending or sent after this is given up by the sweep.
 export const BLUESKY_EDIT_GIVE_UP_MS = 30 * 60 * 1000
-const BLUESKY_EDIT_LOCK_PREFIX = 'bluesky-post-edit:'
+export const BLUESKY_EDIT_LOCK_PREFIX = 'bluesky-post-edit:'
 
 export const BLUESKY_EDIT_LATE_MESSAGE =
   'The edit reached Bluesky after its 5 minutes.'
@@ -110,6 +116,42 @@ export const toBlueskyEditSnapshot = (
           (attachment) => `${attachment.mediaId ?? ''}|${attachment.url}`
         )
       }
+
+// What an own post's edit writes, kept in the edit row's snapshot: the job
+// builds the record from it, since the edit is not stored here.
+export type OwnBlueskyPostEditContent = {
+  kind: 'own'
+  // Null keeps the record's own text and facets (and `langs` its languages).
+  text: string | null
+  facets: unknown[] | null
+  langs: string[] | null
+  // One per attachment of the post (images, gallery images or a video), in
+  // order; null keeps the record's own.
+  alts: string[] | null
+}
+
+export const parseOwnBlueskyPostEdit = (
+  value: string | null
+): OwnBlueskyPostEditContent | null => {
+  if (!value) return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return isRecord(parsed) &&
+      parsed.kind === 'own' &&
+      (typeof parsed.text === 'string' || parsed.text === null) &&
+      (Array.isArray(parsed.facets) || parsed.facets === null) &&
+      (parsed.alts === null ||
+        (Array.isArray(parsed.alts) &&
+          parsed.alts.every((alt) => typeof alt === 'string'))) &&
+      (parsed.langs === null ||
+        (Array.isArray(parsed.langs) &&
+          parsed.langs.every((lang) => typeof lang === 'string')))
+      ? (parsed as OwnBlueskyPostEditContent)
+      : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Claims the one edit of the Bluesky copy of `before` and queues its job, when
@@ -198,7 +240,7 @@ const COPY_DIVERGING_REASONS: ReadonlySet<string> = new Set([
 
 // The id carries the claim's time: a claim freed by a run that wrote nothing
 // can be claimed again, and a queue keeps finished ids to deduplicate.
-const publishBlueskyPostEdit = (uri: string) =>
+export const publishBlueskyPostEdit = (uri: string) =>
   getQueue().publish({
     id: getHashFromString(`${uri}#bluesky-post-edit/${Date.now()}`),
     name: EDIT_BLUESKY_POST_JOB_NAME,
@@ -229,7 +271,8 @@ const failureReason = (error: unknown): string => {
 // The post as it reads here, for the notification's quote.
 const postPlainText = (status: Status | null): string => {
   if (!status || status.type === StatusType.enum.Announce) return ''
-  return status.type === StatusType.enum.Poll
+  // A poll's text and a Bluesky post's are stored as HTML.
+  return status.type === StatusType.enum.Poll || status.network === 'bluesky'
     ? pollHtmlToBlueskyPlainText(status.text)
     : markdownToBlueskyPlainText(status.text)
 }
@@ -271,7 +314,10 @@ const notifyNotShown = async (
                   recipient: actor,
                   brand: await resolveActorEmailBrand(database, actor),
                   reason,
-                  text: postPlainText(status),
+                  // An own post's edit is not stored here: quote it.
+                  text:
+                    parseOwnBlueskyPostEdit(edit.snapshot)?.text ??
+                    postPlainText(status),
                   url: blueskyPostWebUrl(edit.uri) ?? ''
                 })
               }
@@ -314,7 +360,7 @@ const giveUp = async (
   })
   if (!marked) return
   logger.warn({
-    message: 'Bluesky did not take an edit of a cross-post',
+    message: 'Bluesky did not take an edit of a post',
     uri: edit.uri,
     statusId: edit.statusId,
     reason
@@ -331,6 +377,186 @@ const canonical = (value: unknown): string =>
         )
       : item
   )
+
+/**
+ * The edit's facets in the shape the record already has them. The AppView
+ * compares facets with only their byte ranges removed, and Bluesky's own app
+ * writes a `$type` on each facet (another app may write other keys), so a
+ * facet whose features are unchanged keeps the record's object with only its
+ * `index` moved. A facet that does change is left as built, for the edit rule
+ * (postEditRule.ts) to refuse.
+ */
+export const keepRecordFacetShapes = (
+  recordFacets: unknown,
+  facets: unknown[]
+): unknown[] => {
+  if (!Array.isArray(recordFacets) || recordFacets.length !== facets.length) {
+    return facets
+  }
+  return facets.map((facet, index) => {
+    const kept: unknown = recordFacets[index]
+    return isRecord(kept) &&
+      isRecord(facet) &&
+      canonical(kept.features) === canonical(facet.features)
+      ? { ...kept, index: facet.index }
+      : facet
+  })
+}
+
+const utf8 = new TextEncoder()
+
+// Every place `needle` starts in `haystack`, overlaps included.
+const placesOf = (haystack: Uint8Array, needle: Uint8Array): number[] => {
+  const places: number[] = []
+  if (needle.length === 0) return places
+  outer: for (let at = 0; at + needle.length <= haystack.length; at++) {
+    for (let offset = 0; offset < needle.length; offset++) {
+      if (haystack[at + offset] !== needle[offset]) continue outer
+    }
+    places.push(at)
+  }
+  return places
+}
+
+// A byte that can continue a link, mention or tag. Bluesky's app reads a
+// link or tag through any character but a space (trimming some trailing
+// punctuation afterwards), so that is any printable ASCII byte, and any
+// non-ASCII one.
+const continuesWord = (byte: number | undefined) =>
+  byte !== undefined && (byte >= 0x80 || (byte >= 0x21 && byte <= 0x7e))
+
+// What stands next to `from`, going one way (`step` 1 or -1): the printable
+// ASCII bytes, then the byte of a non-ASCII character it runs into (its
+// first byte going right, its last going left). Going right, punctuation
+// that ends the run before a space or the end of the text is left out:
+// Bluesky's app trims it from a link or tag, and a handle stops before it.
+const edgeText = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
+  let run = ''
+  let at = from
+  for (; continuesWord(bytes[at]) && bytes[at]! < 0x80; at += step) {
+    run += String.fromCharCode(bytes[at]!)
+  }
+  if (continuesWord(bytes[at])) return `${run}\u0080${bytes[at]}`
+  return step === 1 ? run.replace(/[.,;:!?)"']+$/, '') : run
+}
+
+// The edit did not lengthen the facet's text: on each side the neighbouring
+// byte cannot continue a link, mention or tag, or what stands there is what
+// the record had (edgeText), so `@alice.bsky.social.` at a sentence end does
+// not pass as `@alice.bsky.social.example`, nor `example.com/a ` as
+// `example.com/a?ref=1`, while `#foo-bar` may become `#foo-bar!`. A
+// non-ASCII character is compared by one byte only, so text in a script
+// written without spaces (Thai, Japanese) next to a facet can still be
+// edited.
+const sameEdge = (
+  before: Uint8Array,
+  was: number,
+  after: Uint8Array,
+  now: number,
+  step: 1 | -1
+) =>
+  !continuesWord(after[now]) ||
+  edgeText(after, now, step) === edgeText(before, was, step)
+
+const sameEdges = (
+  before: Uint8Array,
+  range: { start: number; end: number },
+  after: Uint8Array,
+  at: number,
+  end: number
+) =>
+  sameEdge(before, range.start - 1, after, at - 1, -1) &&
+  sameEdge(before, range.end, after, end, 1)
+
+const byteRange = (facet: unknown): { start: number; end: number } | null => {
+  if (!isRecord(facet) || !isRecord(facet.index)) return null
+  const { byteStart, byteEnd } = facet.index
+  return Number.isInteger(byteStart) &&
+    Number.isInteger(byteEnd) &&
+    (byteStart as number) >= 0 &&
+    (byteEnd as number) > (byteStart as number)
+    ? { start: byteStart as number, end: byteEnd as number }
+    : null
+}
+
+/**
+ * An own post's facets after a text edit. Our detector does not read text
+ * exactly as Bluesky's app does (a `#foo-bar` tag, a link it shortened, a
+ * mention whose handle changed), and the AppView refuses any change to a
+ * facet's features, so the record's facets are carried over: each one moves
+ * to where the text it covered (the same bytes) is found again, in order.
+ * That holds only while every one of them is found, at the same occurrence
+ * and not lengthened (a link given a path, a tag a suffix, keeps its old
+ * target otherwise), and every facet of the edit's own sits inside one; otherwise the edit's facets are used as
+ * built, in the record's shape where they match, for the edit rule
+ * (postEditRule.ts) to judge. A link another app put on a plain word
+ * (`here`) is counted inside other words too (`there`), so an edit that adds
+ * or drops one is refused rather than risk moving the link.
+ */
+export const carryRecordFacets = (
+  recordText: unknown,
+  recordFacets: unknown,
+  text: string,
+  facets: unknown[]
+): unknown[] => {
+  const fallback = () => keepRecordFacetShapes(recordFacets, facets)
+  if (
+    typeof recordText !== 'string' ||
+    !Array.isArray(recordFacets) ||
+    recordFacets.length === 0
+  ) {
+    return fallback()
+  }
+  const before = utf8.encode(recordText)
+  const after = utf8.encode(text)
+  const carried: {
+    facet: Record<string, unknown>
+    start: number
+    end: number
+  }[] = []
+  let cursor = 0
+  for (const facet of recordFacets) {
+    const range = byteRange(facet)
+    if (!range || range.end > before.length || !isRecord(facet)) {
+      return fallback()
+    }
+    // The same text may stand more than once: the facet moves to the same
+    // occurrence of it, and only while the edit kept every occurrence.
+    const needle = before.subarray(range.start, range.end)
+    const was = placesOf(before, needle)
+    const now = placesOf(after, needle)
+    const at = now[was.indexOf(range.start)]
+    if (was.length !== now.length || at === undefined || at < cursor) {
+      return fallback()
+    }
+    const end = at + needle.length
+    if (!sameEdges(before, range, after, at, end)) return fallback()
+    carried.push({ facet, start: at, end })
+    cursor = end
+  }
+  // Each facet the edit's text gives must sit inside one carried over.
+  // Our tags keep a trailing `_`, which Bluesky's leave out.
+  const covered = facets.every((built) => {
+    const range = byteRange(built)
+    if (range === null) return false
+    let builtEnd = range.end
+    while (builtEnd > range.start + 1 && after[builtEnd - 1] === 0x5f) {
+      builtEnd--
+    }
+    return carried.some(
+      ({ start, end }) => start <= range.start && builtEnd <= end
+    )
+  })
+  if (!covered) return fallback()
+  return carried.map(({ facet, start, end }) => ({
+    ...facet,
+    index: {
+      ...(isRecord(facet.index) ? facet.index : {}),
+      byteStart: start,
+      byteEnd: end
+    }
+  }))
+}
 
 /**
  * The copy's record after the edit: `current` with the text, facets and
@@ -369,7 +595,9 @@ export const buildEditedRecord = async (
     ...rest
   }: Record<string, unknown> = current
   const next: Record<string, unknown> = { ...rest, text: fields.text }
-  if (fields.facets) next.facets = fields.facets
+  if (fields.facets) {
+    next.facets = keepRecordFacetShapes(current.facets, fields.facets)
+  }
   if (fields.langs) next.langs = fields.langs
 
   // Alt text follows the images in order, only while they still pair up one
@@ -456,6 +684,170 @@ const confirmEdit = async (
   }
 }
 
+type EditTarget = {
+  actor: Actor
+  // When the post's edit window opened (ms).
+  windowStart: number
+  // A later edit here Bluesky can't follow, which ends the claimed one.
+  laterChange: string | null
+  // The record after the edit, from the one Bluesky holds.
+  buildRecord: (
+    current: Record<string, unknown>
+  ) => Promise<Record<string, unknown>>
+}
+
+// What the edit row's post is now, or null when it has nothing left to send
+// (the post or its copy deleted or narrowed, the author gone).
+const resolveEditTarget = async (
+  database: Database,
+  edit: BlueskyPostEdit
+): Promise<EditTarget | null> => {
+  const own = parseOwnBlueskyPostEdit(edit.snapshot)
+  const [status, actor] = await Promise.all([
+    database.getStatus({ statusId: edit.statusId, withReplies: false }),
+    database.getActorFromId({ id: edit.actorId })
+  ])
+  if (!status || !actor || !isActorUsable(actor)) return null
+
+  if (own) {
+    // The author's own Bluesky post: still that account's, at that uri.
+    const record = await database.getBlueskyRecordByStatusId({
+      statusId: status.id
+    })
+    if (
+      status.network !== 'bluesky' ||
+      status.type !== StatusType.enum.Note ||
+      status.actorId !== blueskyActorId(edit.did) ||
+      record?.uri !== edit.uri ||
+      // A cross-post's copy takes its edit from the post it copies.
+      (await database.getBlueskyCrosspostByUri({ uri: edit.uri }))
+    ) {
+      return null
+    }
+    return {
+      actor,
+      windowStart: status.createdAt,
+      laterChange: null,
+      buildRecord: async (current) => buildOwnEditedRecord(current, own)
+    }
+  }
+
+  const crosspost = await database.getBlueskyCrosspost({
+    statusId: edit.statusId
+  })
+  if (
+    !crosspost ||
+    crosspost.uri !== edit.uri ||
+    crosspost.state !== 'posted' ||
+    !isCrosspostableStatus(status)
+  ) {
+    return null
+  }
+  // A later edit here changed what Bluesky can't follow: sending the post as
+  // it now is would carry that change too, and the claimed edit is gone.
+  const claimedSnapshot = parseSnapshot(edit.snapshot)
+  const currentSnapshot = toBlueskyEditSnapshot(status)
+  return {
+    actor,
+    windowStart: crosspost.createdAt,
+    laterChange:
+      claimedSnapshot && currentSnapshot
+        ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
+        : null,
+    // Built from the post as it is now: the job may run after a later edit.
+    buildRecord: (current) =>
+      buildEditedRecord(database, actor, status, current)
+  }
+}
+
+// The alt text of an own post's media could not be paired with its record:
+// the edit is given up (and its author told) rather than sent without it.
+export const BLUESKY_OWN_EDIT_ALT_MESSAGE =
+  'Bluesky couldn’t take the new alt text for this post’s media.'
+
+// `media` (an images, gallery or video embed) with `alts` in order, or null
+// when they do not pair up one to one.
+const mediaWithAlts = (
+  media: Record<string, unknown>,
+  alts: string[]
+): Record<string, unknown> | null => {
+  const listKey =
+    media.$type === 'app.bsky.embed.images'
+      ? 'images'
+      : media.$type === 'app.bsky.embed.gallery'
+        ? 'items'
+        : null
+  if (listKey) {
+    const list = media[listKey]
+    if (
+      !Array.isArray(list) ||
+      list.length === 0 ||
+      list.length !== alts.length ||
+      !list.every(isRecord)
+    ) {
+      return null
+    }
+    return {
+      ...media,
+      [listKey]: list.map((item, index) => ({ ...item, alt: alts[index] }))
+    }
+  }
+  if (media.$type === 'app.bsky.embed.video' && alts.length === 1) {
+    return { ...media, alt: alts[0] }
+  }
+  return null
+}
+
+/**
+ * An own post's record after the edit: `current` with the claimed text and
+ * facets, languages and each image's (or the video's) alt text, in order.
+ * Everything else (the media, a link card, the reply refs, labels,
+ * createdAt) is kept. Throws a BlueskyActionError when the alt text cannot be
+ * paired with the record's media.
+ */
+export const buildOwnEditedRecord = (
+  current: Record<string, unknown>,
+  own: OwnBlueskyPostEditContent
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = { ...current }
+  if (own.text !== null) {
+    next.text = own.text
+    delete next.facets
+    const facets = carryRecordFacets(
+      current.text,
+      current.facets,
+      own.text,
+      own.facets ?? []
+    )
+    if (facets.length > 0) next.facets = facets
+  }
+  // A Mastodon app sends one language with every edit (its default, since a
+  // post stored from Bluesky shows none here), so a lone language only sets
+  // the record's when it lists none: it never swaps the author's.
+  const keepsLangs =
+    own.langs?.length === 1 &&
+    Array.isArray(current.langs) &&
+    current.langs.some((lang) => typeof lang === 'string' && lang.trim())
+  if (own.langs !== null && !keepsLangs) {
+    delete next.langs
+    if (own.langs.length > 0) next.langs = own.langs
+  }
+  const alts = own.alts
+  if (!alts) return next
+  // A quote with media keeps it under `media` (records.ts reads both).
+  const embed = isRecord(current.embed) ? current.embed : null
+  const media =
+    embed?.$type === 'app.bsky.embed.recordWithMedia' && isRecord(embed.media)
+      ? embed.media
+      : embed
+  const withAlts = media ? mediaWithAlts(media, alts) : null
+  if (!embed || !withAlts) {
+    throw new BlueskyActionError(BLUESKY_OWN_EDIT_ALT_MESSAGE)
+  }
+  next.embed = media === embed ? withAlts : { ...embed, media: withAlts }
+  return next
+}
+
 const sendEdit = async (
   database: Database,
   edit: BlueskyPostEdit,
@@ -466,24 +858,13 @@ const sendEdit = async (
     return
   }
 
-  const [crosspost, status, actor] = await Promise.all([
-    database.getBlueskyCrosspost({ statusId: edit.statusId }),
-    database.getStatus({ statusId: edit.statusId, withReplies: false }),
-    database.getActorFromId({ id: edit.actorId })
-  ])
+  const target = await resolveEditTarget(database, edit)
   // The post was deleted or narrowed, and its copy with it: nothing to send.
-  if (
-    !crosspost ||
-    crosspost.uri !== edit.uri ||
-    crosspost.state !== 'posted' ||
-    !status ||
-    !isCrosspostableStatus(status) ||
-    !actor ||
-    !isActorUsable(actor)
-  ) {
+  if (!target) {
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
     return
   }
+  const { actor, laterChange } = target
   if (!isBlueskyEditSendingEnabled()) {
     // Turned off after the edit was queued: as if it never was.
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
@@ -491,22 +872,13 @@ const sendEdit = async (
   }
   const late =
     Date.now() >
-    crosspost.createdAt + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
+    target.windowStart + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
   // An earlier run that may have written (its hash is kept) looks first: a
   // write whose answer was lost is adopted, however late the retry.
   if (late && !edit.recordHash) {
     await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
     return
   }
-
-  // A later edit here changed what Bluesky can't follow: sending the post as
-  // it now is would carry that change too, and the claimed edit is gone.
-  const claimedSnapshot = parseSnapshot(edit.snapshot)
-  const currentSnapshot = toBlueskyEditSnapshot(status)
-  const laterChange =
-    claimedSnapshot && currentSnapshot
-      ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
-      : null
   // As with late: a run that may have written looks before it gives up.
   if (laterChange && !edit.recordHash) {
     await giveUp(database, edit, laterChange)
@@ -568,8 +940,7 @@ const sendEdit = async (
       throw new BlueskyUnexpectedAnswerError('com.atproto.repo.getRecord')
     }
 
-    // Built from the post as it is now: the job may run after a later edit.
-    const record = await buildEditedRecord(database, actor, status, found.value)
+    const record = await target.buildRecord(found.value)
     const recordHash = getHashFromString(canonical(record))
     if (found.cid !== edit.baseCid) {
       // A write whose answer was lost left this very record there (or the
@@ -589,6 +960,17 @@ const sendEdit = async (
       await giveUp(database, edit, laterChange ?? BLUESKY_EDIT_LATE_MESSAGE)
       return
     } else {
+      // An edit the AppView would refuse would leave the repo and the
+      // AppView showing different versions: give it up unwritten.
+      const refusal = getBlueskyEditRefusal(
+        found.value,
+        record,
+        BLUESKY_EDIT_REFUSED_MESSAGE
+      )
+      if (refusal) {
+        await giveUp(database, edit, refusal)
+        return
+      }
       await database.setBlueskyPostEditRecordHash({ uri: edit.uri, recordHash })
       const answer = await agent.post<{ cid?: unknown }>(
         'com.atproto.repo.putRecord',

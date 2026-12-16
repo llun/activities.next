@@ -427,3 +427,32 @@ export const pollHtmlToBlueskyPlainText = (html: string): string => {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
+
+// records.ts marks each paragraph it appends to a stored Bluesky post for an
+// embed (a quote, a link card, a video without a poster) with this
+// attribute (`BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE`, not imported: server-only).
+const BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE = 'data-bluesky-embed'
+
+const nodeText = (nodes: HtmlDomNode[]): string =>
+  nodes
+    .map((node) => {
+      if (isHtmlText(node)) return node.data
+      if (!isHtmlElement(node)) return ''
+      return node.name === 'br' ? '\n' : nodeText(node.children)
+    })
+    .join('')
+
+// A stored Bluesky post (records.ts `blueskyPostToHtml`, then one marked
+// paragraph per embed link) back to its record's own text, the text Bluesky
+// edits: its one unmarked paragraph, each link as the text it shows (a link
+// Bluesky shortened stays short) and line breaks kept.
+export const blueskyStatusHtmlToRecordText = (html: string): string => {
+  if (!html) return ''
+  const [text] = htmlToDOM(html).filter(
+    (node): node is HtmlElement =>
+      isHtmlElement(node) &&
+      node.name === 'p' &&
+      node.attribs?.[BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE] === undefined
+  )
+  return text ? nodeText(text.children) : ''
+}

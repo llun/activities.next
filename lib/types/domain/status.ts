@@ -261,6 +261,19 @@ export const StatusNote = StatusBase.extend({
       editReason: z.string().nullable().optional()
     })
     .nullable()
+    .optional(),
+  // The viewer's own Bluesky post while Bluesky may still take its one edit
+  // (its first five minutes, the link allowed to send edits): when that window
+  // opened (ms) and what became of the edit. Hydrated only for that viewer.
+  blueskyOwnEdit: z
+    .object({
+      editWindowStart: z.number(),
+      editState: z
+        .enum(['pending', 'sent', 'shown', 'not_shown', 'skipped'])
+        .nullable(),
+      editReason: z.string().nullable()
+    })
+    .nullable()
     .optional()
 })
 export type StatusNote = z.infer<typeof StatusNote>

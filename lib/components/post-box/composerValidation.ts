@@ -1,6 +1,8 @@
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import type { EditableStatus } from '@/lib/types/domain/status'
+import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import { getEditableText } from '@/lib/utils/text/storedHtmlToMarkdown'
+import { blueskyStatusHtmlToRecordText } from '@/lib/utils/text/storedHtmlToPlainText'
 
 import {
   areAttachmentIdsEqualInOrder,
@@ -11,11 +13,15 @@ import {
 
 // A post stored as HTML (a poll, an imported post) opens as Markdown, not as
 // its markup. `host` is this server's: a mention of a local account stays
-// `@user`.
+// `@user`. A Bluesky post opens as its record's own text, the only form
+// Bluesky edits (without the links this server adds for a quote or card).
 export const getEditableStatusText = (
   status: EditableStatus,
   host?: string
-): string => getEditableText(status, { localHost: host })
+): string =>
+  isBlueskyStatus(status)
+    ? blueskyStatusHtmlToRecordText(status.text)
+    : getEditableText(status, { localHost: host })
 
 export const isWithinLengthLimit = (
   value: string,

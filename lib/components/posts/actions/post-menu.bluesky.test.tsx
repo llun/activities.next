@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,6 +20,7 @@ import {
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { BLUESKY_EDIT_WINDOW_MS } from '@/lib/utils/blueskyEditEligibility'
 
 import { PostMenu } from './post-menu'
 
@@ -52,7 +54,11 @@ const OWN_DID = 'did:plc:ownbsky1234567890abcdefg'
 const OTHER_DID = 'did:plc:otherbsky1234567890abcde'
 const now = new Date('2026-11-24T07:00:00.000Z').getTime()
 
-const makeBlueskyStatus = (did: string, handle: string): StatusNote => {
+const makeBlueskyStatus = (
+  did: string,
+  handle: string,
+  extra: Partial<StatusNote> = {}
+): StatusNote => {
   const actorId = `https://bsky.app/profile/${did}`
   const actor: ActorProfile = {
     id: actorId,
@@ -91,8 +97,33 @@ const makeBlueskyStatus = (did: string, handle: string): StatusNote => {
     totalLikes: 0,
     totalShares: 0,
     attachments: [],
-    tags: []
+    tags: [],
+    ...extra
   }
+}
+
+// The viewer's own post while Bluesky may still take its one edit.
+const editableNow = (extra: Partial<StatusNote> = {}) =>
+  makeBlueskyStatus(OWN_DID, 'me.bsky.social', {
+    blueskyOwnEdit: {
+      editWindowStart: now,
+      editState: null,
+      editReason: null
+    },
+    ...extra
+  })
+
+const linkedAccount = {
+  did: OWN_DID,
+  handle: 'me.bsky.social',
+  pdsUrl: 'https://bsky.social',
+  authType: 'oauth' as const,
+  domainHandle: false,
+  sessionActive: true,
+  fullAccess: false,
+  lastSyncedAt: null,
+  syncError: null,
+  crosspostByDefault: true
 }
 
 const openMenu = async () => {
@@ -208,6 +239,100 @@ describe('PostMenu for Bluesky posts', () => {
     expect(
       screen.getByRole('menuitem', { name: 'Report post' })
     ).toBeInTheDocument()
+  })
+
+  describe('Edit post on the viewer’s own Bluesky post', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(now)
+      vi.mocked(getBlueskyAccount).mockResolvedValue({
+        oauthAvailable: true,
+        account: linkedAccount,
+        instanceHandle: null
+      })
+      setLinkedBlueskyAccount(VIEWER_ID, linkedAccount)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const editItem = () => screen.queryByRole('menuitem', { name: 'Edit post' })
+
+    const renderMenu = async (status: StatusNote, onEdit = vi.fn()) => {
+      render(
+        <PostMenu
+          status={status}
+          isOwner={false}
+          canEdit={false}
+          viewerId={VIEWER_ID}
+          onEdit={onEdit}
+        />
+      )
+      await openMenu()
+      // The linked account the own-post items depend on loads on open.
+      await act(async () => {})
+      return onEdit
+    }
+
+    it('offers it in the post’s first five minutes', async () => {
+      const status = editableNow()
+      const onEdit = await renderMenu(status)
+
+      const item = await screen.findByRole('menuitem', { name: 'Edit post' })
+      fireEvent.click(item as HTMLElement)
+      expect(onEdit).toHaveBeenCalledWith(status)
+    })
+
+    it('stops offering it once the window is over', async () => {
+      await renderMenu(
+        editableNow({
+          blueskyOwnEdit: {
+            editWindowStart: now - BLUESKY_EDIT_WINDOW_MS - 1,
+            editState: null,
+            editReason: null
+          }
+        })
+      )
+
+      expect(editItem()).not.toBeInTheDocument()
+    })
+
+    it('stops offering it after Bluesky took its one edit', async () => {
+      await renderMenu(
+        editableNow({
+          blueskyOwnEdit: {
+            editWindowStart: now,
+            editState: 'shown',
+            editReason: null
+          }
+        })
+      )
+
+      expect(editItem()).not.toBeInTheDocument()
+    })
+
+    it('stops offering it once the post was edited here', async () => {
+      await renderMenu(
+        editableNow({ edits: [{ text: 'An edit', createdAt: now }] })
+      )
+
+      expect(editItem()).not.toBeInTheDocument()
+    })
+
+    it('offers nothing on another account’s Bluesky post', async () => {
+      await renderMenu(
+        makeBlueskyStatus(OTHER_DID, 'other.bsky.social', {
+          blueskyOwnEdit: {
+            editWindowStart: now,
+            editState: null,
+            editReason: null
+          }
+        })
+      )
+
+      expect(editItem()).not.toBeInTheDocument()
+    })
   })
 
   it('hides Edit post on Bluesky posts even when isOwner and canEdit are true', async () => {

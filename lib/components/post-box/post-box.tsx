@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useReducer,
   useRef,
   useState
@@ -68,6 +69,7 @@ import { Textarea } from '@/lib/components/ui/textarea'
 import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import type { GallerySettingsEntity } from '@/lib/services/gallery/galleryEntities'
+import { MAX_MEDIA_DESCRIPTION_LENGTH } from '@/lib/services/medias/constants'
 import type {
   MediaDetailsEntity,
   MediaStorageSaveFileOutput
@@ -97,6 +99,10 @@ import {
 import type { Tag } from '@/lib/types/domain/tag'
 import type { CustomEmoji } from '@/lib/types/mastodon/customEmoji'
 import { cn } from '@/lib/utils'
+import {
+  BLUESKY_EDIT_REASONS,
+  BLUESKY_EDIT_WINDOW_MS
+} from '@/lib/utils/blueskyEditEligibility'
 import {
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_LOCKING_MESSAGES,
@@ -285,12 +291,18 @@ export const PostBox: FC<Props> = ({
   const isBlueskyReply = Boolean(
     replyTarget && !editStatus && isBlueskyStatus(replyTarget)
   )
+  // Editing the viewer's own Bluesky post: Bluesky takes one edit of its text
+  // and its images' alt text, in the post's first five minutes. Everything
+  // else about the post is fixed, so the composer hides those controls.
+  const isBlueskyOwnEdit = Boolean(editStatus && isBlueskyStatus(editStatus))
+  // What Bluesky counts and cuts: a reply, or that same post being edited.
+  const isBlueskyLength = isBlueskyReply || isBlueskyOwnEdit
   const isWithinPostLengthLimit = useCallback(
     (value: string) =>
-      isBlueskyReply
+      isBlueskyLength
         ? getBlueskyReplyLengthState(value, maxStatusCharacters).withinLimits
         : isWithinLengthLimit(value, maxStatusCharacters),
-    [isBlueskyReply, maxStatusCharacters]
+    [isBlueskyLength, maxStatusCharacters]
   )
   const canSubmitNewPost = useCallback(
     (
@@ -300,11 +312,11 @@ export const PostBox: FC<Props> = ({
         fitnessFile?: unknown
       }
     ) =>
-      isBlueskyReply
+      isBlueskyLength
         ? value.trim().length > 0 &&
           getBlueskyReplyLengthState(value, maxStatusCharacters).withinLimits
         : hasNewPostContent(value, extension, maxStatusCharacters),
-    [isBlueskyReply, maxStatusCharacters]
+    [isBlueskyLength, maxStatusCharacters]
   )
   // A new post, or a reply to one's own post, may also go to Bluesky, but a
   // reply only when the server would continue the thread: the parent must have
@@ -335,14 +347,19 @@ export const PostBox: FC<Props> = ({
   const crosspostAccount = canCrosspost ? linkedBlueskyAccount : null
   // The page's copy of a post being edited may predate its cross-post landing
   // or an edit already sent: the edit note reads the post as it is now.
-  const blueskyEditStatusId = editStatus?.blueskyCrosspost
-    ? editStatus.id
-    : null
+  const blueskyEditStatusId =
+    editStatus && (editStatus.blueskyCrosspost || isBlueskyOwnEdit)
+      ? editStatus.id
+      : null
   const [blueskyEditCrosspost, setBlueskyEditCrosspost] = useState<
     EditableStatus['blueskyCrosspost'] | null
   >(null)
+  const [blueskyOwnEdit, setBlueskyOwnEdit] = useState<NonNullable<
+    EditableStatus['blueskyOwnEdit']
+  > | null>(null)
   useEffect(() => {
     setBlueskyEditCrosspost(null)
+    setBlueskyOwnEdit(null)
     if (!blueskyEditStatusId) return
     let cancelled = false
     getStatusForWeb(blueskyEditStatusId).then(
@@ -353,6 +370,11 @@ export const PostBox: FC<Props> = ({
             ? (status.blueskyCrosspost ?? null)
             : null
         )
+        setBlueskyOwnEdit(
+          status && 'blueskyOwnEdit' in status
+            ? (status.blueskyOwnEdit ?? null)
+            : null
+        )
       },
       // No note rather than a stale one.
       () => undefined
@@ -361,6 +383,43 @@ export const PostBox: FC<Props> = ({
       cancelled = true
     }
   }, [blueskyEditStatusId])
+  // What the edit note says about the post itself: the server's word once read,
+  // the page's until then.
+  const ownBlueskyEdit = blueskyOwnEdit ?? editStatus?.blueskyOwnEdit ?? null
+  // The alt text of the Bluesky post's images, by attachment id: the only
+  // part of them its edit may change. They have no media row here, so they
+  // are edited inline rather than in the media details dialog.
+  const ownBlueskyImages = useMemo(
+    () =>
+      isBlueskyOwnEdit && editStatus
+        ? editStatus.attachments.filter((attachment) =>
+            attachment.mediaType.startsWith('image/')
+          )
+        : [],
+    [isBlueskyOwnEdit, editStatus]
+  )
+  const [ownAltTexts, setOwnAltTexts] = useState<Record<string, string>>({})
+  const ownAltTextsRef = useRef(ownAltTexts)
+  // Seeded again only when the post's images or their stored alt text change,
+  // not on every new copy of the same post.
+  const ownBlueskyImagesKey = JSON.stringify(
+    ownBlueskyImages.map((image) => [image.id, image.name ?? ''])
+  )
+  useEffect(() => {
+    const seeded: Record<string, string> = Object.fromEntries(
+      JSON.parse(ownBlueskyImagesKey)
+    )
+    ownAltTextsRef.current = seeded
+    setOwnAltTexts(seeded)
+  }, [ownBlueskyImagesKey])
+  const getChangedOwnAltTexts = () =>
+    getChangedAttachmentDescriptions(
+      ownBlueskyImages.map((image) => ({
+        id: image.id,
+        name: ownAltTextsRef.current[image.id] ?? image.name
+      })),
+      ownBlueskyImages
+    )
   // What the toggle shows: the account's default until the user presses it.
   // What `bluesky_crosspost` SENDS is the explicit toggle alone
   // (`postExtension.blueskyCrosspost`), so the server applies the default and
@@ -761,6 +820,12 @@ export const PostBox: FC<Props> = ({
     value = textRef.current,
     extension = postExtensionRef.current
   ) =>
+    // A Bluesky post may change its alt text alone, as long as its text
+    // would still go.
+    (isBlueskyOwnEdit &&
+      getChangedOwnAltTexts().length > 0 &&
+      value.trim().length > 0 &&
+      getBlueskyReplyLengthState(value, maxStatusCharacters).withinLimits) ||
     checkIsEditSubmittable({
       editStatus,
       value,
@@ -1556,15 +1621,25 @@ export const PostBox: FC<Props> = ({
           getEditableStatusAttachments(editStatus)
         )
         const updateMessage = message !== baselineText ? message : undefined
-        const updateContentWarning =
-          currentContentWarning !== baselineContentWarning
+        // A Bluesky post has no content warning the composer may change, so it
+        // sends the post's own (empty for every post this can edit).
+        const updateContentWarning = isBlueskyOwnEdit
+          ? baselineContentWarning
+            ? undefined
+            : ''
+          : currentContentWarning !== baselineContentWarning
             ? currentContentWarning
             : undefined
-        const updateAttachments = attachmentsChanged ? attachments : undefined
-        const updateMediaAttributes = getChangedAttachmentDescriptions(
-          attachments,
-          getEditableStatusAttachments(editStatus)
-        )
+        // A Bluesky post's images stay as they are: only their alt text, from
+        // the inline fields, goes.
+        const updateAttachments =
+          !isBlueskyOwnEdit && attachmentsChanged ? attachments : undefined
+        const updateMediaAttributes = isBlueskyOwnEdit
+          ? getChangedOwnAltTexts()
+          : getChangedAttachmentDescriptions(
+              attachments,
+              getEditableStatusAttachments(editStatus)
+            )
 
         if (
           updateMessage === undefined &&
@@ -2542,7 +2617,7 @@ export const PostBox: FC<Props> = ({
     void onHandOff(!queueDisabledReason)
   }
 
-  const blueskyLengthState = isBlueskyReply
+  const blueskyLengthState = isBlueskyLength
     ? getBlueskyReplyLengthState(text, maxStatusCharacters)
     : null
   const hasBlueskyAttachments =
@@ -2573,6 +2648,34 @@ export const PostBox: FC<Props> = ({
     isPoll: postExtension.poll.showing,
     quotedStatus
   })
+  // What the edit note weighs: the post as stored against the composer's.
+  const blueskyEditNoteSnapshots = editStatus
+    ? {
+        before: {
+          isPoll: editStatus.type === StatusType.enum.Poll,
+          summary: editStatus.summary ?? null,
+          sensitive: editStatus.sensitive ?? false,
+          attachments: getAttachmentIds(
+            getEditableStatusAttachments(editStatus)
+          )
+        },
+        after: {
+          isPoll: editStatus.type === StatusType.enum.Poll,
+          summary: postExtension.contentWarningVisible
+            ? postExtension.contentWarning
+            : null,
+          sensitive: editStatus.sensitive ?? false,
+          attachments: getAttachmentIds(postExtension.attachments)
+        }
+      }
+    : null
+  const ownBlueskyEditNote =
+    editStatus && isBlueskyOwnEdit && ownBlueskyEdit
+      ? { ...ownBlueskyEdit, editedHere: editStatus.edits.length > 0 }
+      : null
+  const isPastBlueskyEditWindow = Boolean(
+    editStatus && Date.now() > editStatus.createdAt + BLUESKY_EDIT_WINDOW_MS
+  )
 
   const form = (
     <>
@@ -2601,7 +2704,7 @@ export const PostBox: FC<Props> = ({
               onClose={onCloseQuote}
               disabled={draftLocked || isPosting}
             />
-            {postExtension.contentWarningVisible ? (
+            {postExtension.contentWarningVisible && !isBlueskyOwnEdit ? (
               <div>
                 <Label htmlFor={contentWarningId} className="sr-only">
                   Content warning
@@ -2704,27 +2807,29 @@ export const PostBox: FC<Props> = ({
         />
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
           <div className="flex min-w-0 items-center gap-1">
-            <UploadMediaButton
-              isMediaUploadEnabled={isMediaUploadEnabled}
-              attachments={postExtension.attachments}
-              fileNames={fileNames}
-              disabled={isPosting || draftLocked}
-              disabledReason={
-                isBlueskyReply
-                  ? 'Images in Bluesky replies are not supported yet.'
-                  : undefined
-              }
-              maxAttachments={getMediaAttachmentCap(
-                maxMediaAttachments,
-                Boolean(postExtension.fitnessFile)
-              )}
-              onAddAttachment={addAttachmentToComposer}
-              onDuplicateError={() =>
-                setWarningMsg('Some files are already selected')
-              }
-              onFilesRejected={(message) => setWarningMsg(message)}
-              onUploadStart={() => setWarningMsg(null)}
-            />
+            {isBlueskyOwnEdit ? null : (
+              <UploadMediaButton
+                isMediaUploadEnabled={isMediaUploadEnabled}
+                attachments={postExtension.attachments}
+                fileNames={fileNames}
+                disabled={isPosting || draftLocked}
+                disabledReason={
+                  isBlueskyReply
+                    ? 'Images in Bluesky replies are not supported yet.'
+                    : undefined
+                }
+                maxAttachments={getMediaAttachmentCap(
+                  maxMediaAttachments,
+                  Boolean(postExtension.fitnessFile)
+                )}
+                onAddAttachment={addAttachmentToComposer}
+                onDuplicateError={() =>
+                  setWarningMsg('Some files are already selected')
+                }
+                onFilesRejected={(message) => setWarningMsg(message)}
+                onUploadStart={() => setWarningMsg(null)}
+              />
+            )}
             <EmojiPickerButton
               customEmojis={customEmojis}
               onSelect={insertAtCaret}
@@ -2737,6 +2842,7 @@ export const PostBox: FC<Props> = ({
               pollShowing={postExtension.poll.showing}
               quoting={Boolean(quotedStatus)}
               blueskyReply={isBlueskyReply}
+              blueskyOwnEdit={isBlueskyOwnEdit}
               onTogglePoll={onTogglePoll}
               contentWarningVisible={postExtension.contentWarningVisible}
               onToggleContentWarning={onToggleContentWarning}
@@ -2788,26 +2894,24 @@ export const PostBox: FC<Props> = ({
               </span>
             ) : null}
             <BlueskyCrosspostCutNotice show={blueskyCrosspostCut} />
-            {editStatus && blueskyEditCrosspost ? (
+            {blueskyEditNoteSnapshots && blueskyEditCrosspost ? (
               <BlueskyEditNote
                 crosspost={blueskyEditCrosspost}
-                before={{
-                  isPoll: editStatus.type === StatusType.enum.Poll,
-                  summary: editStatus.summary ?? null,
-                  sensitive: editStatus.sensitive ?? false,
-                  attachments: getAttachmentIds(
-                    getEditableStatusAttachments(editStatus)
-                  )
-                }}
-                after={{
-                  isPoll: editStatus.type === StatusType.enum.Poll,
-                  summary: postExtension.contentWarningVisible
-                    ? postExtension.contentWarning
-                    : null,
-                  sensitive: editStatus.sensitive ?? false,
-                  attachments: getAttachmentIds(postExtension.attachments)
-                }}
+                {...blueskyEditNoteSnapshots}
               />
+            ) : null}
+            {blueskyEditNoteSnapshots && ownBlueskyEditNote ? (
+              <BlueskyEditNote
+                ownEdit={ownBlueskyEditNote}
+                {...blueskyEditNoteSnapshots}
+              />
+            ) : null}
+            {isBlueskyOwnEdit && !ownBlueskyEdit && isPastBlueskyEditWindow ? (
+              // Bluesky takes no edit of a post this old, and the server no
+              // longer says whether it still could.
+              <span className="text-xs text-warning-text">
+                Stays here: {BLUESKY_EDIT_REASONS.windowOver}
+              </span>
             ) : null}
             <span
               className={cn(
@@ -2822,9 +2926,10 @@ export const PostBox: FC<Props> = ({
             >
               {remainingCharacters}
             </span>
-            {isBlueskyReply ? null : (
+            {isBlueskyReply || isBlueskyOwnEdit ? null : (
               // Who will see the post, always in view beside Post (a Bluesky
-              // reply is always public, said in the line above instead).
+              // reply is always public, said in the line above instead, and a
+              // Bluesky post cannot change who sees it).
               // Read-only while editing: an edit does not send it.
               <VisibilitySelector
                 align="end"
@@ -2975,6 +3080,44 @@ export const PostBox: FC<Props> = ({
           >
             Batch import instead →
           </Button>
+        ) : null}
+        {ownBlueskyImages.length > 0 ? (
+          <div className="mt-3 flex flex-col gap-2">
+            {ownBlueskyImages.map((image, index) => {
+              const fieldId = `${contentWarningId}-alt-${index}`
+              return (
+                <div key={image.id} className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="size-12 shrink-0 rounded-md border bg-border bg-cover bg-center"
+                    style={{
+                      backgroundImage: `url("${image.thumbnailUrl || image.url}")`
+                    }}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <Label htmlFor={fieldId} className="text-xs">
+                      Image {index + 1} description
+                    </Label>
+                    <Input
+                      id={fieldId}
+                      value={ownAltTexts[image.id] ?? ''}
+                      maxLength={MAX_MEDIA_DESCRIPTION_LENGTH}
+                      disabled={isPosting || draftLocked}
+                      onChange={(event) => {
+                        const next = {
+                          ...ownAltTextsRef.current,
+                          [image.id]: event.target.value
+                        }
+                        ownAltTextsRef.current = next
+                        setOwnAltTexts(next)
+                        setAllowPost(isEditSubmittable())
+                      }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         ) : null}
         <ComposerAttachmentTiles
           attachments={postExtension.attachments}
