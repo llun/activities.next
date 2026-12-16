@@ -25,6 +25,9 @@
     "jsx": "react-jsx",
     "incremental": false,
     "experimentalDecorators": true,
+    // One checker instead of TypeScript 7's default four: about a third less peak
+    // memory, for more wall time (docs/setup.md, `yarn typecheck` bullet).
+    "checkers": 1,
     "plugins": [
       {
         "name": "next"
