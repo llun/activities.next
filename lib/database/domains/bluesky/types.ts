@@ -55,6 +55,28 @@ export type UpsertBlueskyPostParams = {
   refresh?: boolean
 }
 
+// An earlier version of a Bluesky post (app.bsky.feed.getPostVersions), as
+// stored in its edit history.
+export type BlueskyPostVersion = {
+  // Already-rendered HTML, as UpsertBlueskyPostParams.text.
+  text: string
+  sensitive: boolean
+  // The alt text of each image, in order, or null when the version's images
+  // do not line up with the stored ones.
+  descriptions: string[] | null
+  // When the next version replaced this one (that version's editedAt).
+  supersededAt: number
+}
+
+export type AddBlueskyPostVersionsParams = {
+  uri: string
+  // The stored version these come before; nothing is written once the post
+  // is stored under another cid.
+  cid: string
+  // Oldest first.
+  versions: BlueskyPostVersion[]
+}
+
 export type BlueskyRecord = {
   statusId: string
   uri: string
@@ -270,6 +292,12 @@ export interface BlueskyDatabase {
   upsertBlueskyPost(
     params: UpsertBlueskyPostParams
   ): Promise<{ statusId: string; created: boolean } | null>
+  /**
+   * Writes the earlier versions of a stored Bluesky post to its edit history,
+   * under the URI's lock, only while it is stored under `cid` and has no
+   * history yet. Returns how many versions were written.
+   */
+  addBlueskyPostVersions(params: AddBlueskyPostVersionsParams): Promise<number>
   isBlueskyRecordTombstoned(params: { uri: string }): Promise<boolean>
   /**
    * Every grouped pair either half of which is among `statusIds`: a posted

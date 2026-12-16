@@ -13,6 +13,8 @@ import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { parseBlueskyPostLabels } from '@/lib/utils/blueskyLabels'
 import { isRecord } from '@/lib/utils/typeGuards'
 
+import { queueBlueskyPostVersions } from './postVersionsQueue'
+
 export { isBlueskyId } from '@/lib/utils/blueskyId'
 
 export const DID_PATTERN = /^did:[a-z]+:[A-Za-z0-9._:%-]+$/
@@ -462,6 +464,24 @@ export type BlueskyPostView = NonNullable<
 >
 
 /**
+ * What a post view is stored as: its text and links as HTML, its media, and
+ * whether a label hides that media. Also how an earlier version of an edited
+ * post reads in its edit history (postVersions.ts).
+ */
+export const blueskyPostContent = (post: BlueskyPostView) => {
+  const postUrl = blueskyPostId(post.at.did, post.at.rkey)
+  const postHtml = blueskyPostToHtml(
+    optionalString(post.record.text) ?? '',
+    post.record.facets
+  )
+  return {
+    text: postHtml + blueskyEmbedLinksHtml(post.view.embed, postUrl, postHtml),
+    attachments: blueskyImagesFromEmbed(post.view.embed),
+    sensitive: isBlueskyPostSensitive(post.view)
+  }
+}
+
+/**
  * Stores an AppView post view and its author, and returns the status id; null
  * when the author or post cannot be stored (an id too long for its column, or
  * a copy tombstoned when its fediverse post was deleted or narrowed). A
@@ -503,10 +523,7 @@ export const storeBlueskyPostView = async (
     Date.parse(optionalString(record.createdAt) ?? '') ||
     Date.parse(optionalString(post.view.indexedAt) ?? '') ||
     now
-  const postHtml = blueskyPostToHtml(
-    optionalString(record.text) ?? '',
-    record.facets
-  )
+  const { text, attachments, sensitive } = blueskyPostContent(post)
   // When the AppView indexed this version of an edited post. A clock ahead of
   // ours must not make the edit look newer than it is.
   const editedAtMs = Date.parse(optionalString(post.view.editedAt) ?? '')
@@ -519,12 +536,12 @@ export const storeBlueskyPostView = async (
     did: post.at.did,
     rkey: post.at.rkey,
     actorId,
-    text: postHtml + blueskyEmbedLinksHtml(post.view.embed, postUrl, postHtml),
+    text,
     // A clock ahead of ours must not pin the post to the top of a feed.
     createdAt: Math.min(createdAt, now),
     replyToStatusId,
-    attachments: blueskyImagesFromEmbed(post.view.embed),
-    sensitive: isBlueskyPostSensitive(post.view),
+    attachments,
+    sensitive,
     labels: parseBlueskyPostLabels(post.view),
     editedAt,
     refresh
@@ -532,6 +549,18 @@ export const storeBlueskyPostView = async (
   // A tombstoned copy (removed with its fediverse post) is never stored again.
   if (!stored) return null
   const { statusId } = stored
+  // A post first stored already edited has no history here yet: its earlier
+  // versions come from the AppView, in a job of their own (postVersionsQueue.ts
+  // says when a store asks for them).
+  if (editedAt !== undefined) {
+    await queueBlueskyPostVersions(database, {
+      uri: post.uri,
+      cid: post.cid,
+      statusId,
+      editedAt,
+      created: stored.created
+    })
+  }
   await database.setBlueskyPostCounts({
     statusId,
     likes: optionalCount(post.view.likeCount),

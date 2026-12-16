@@ -790,6 +790,138 @@ describe('Bluesky', () => {
       expect(status.updatedAt).toBe(editedAt)
       expect(await historyOf(statusId)).toHaveLength(1)
     })
+
+    describe('addBlueskyPostVersions', () => {
+      const uriOf = (rkey: string) => `at://${did}/app.bsky.feed.post/${rkey}`
+
+      it('writes earlier versions oldest first with the stored images and their own alt text', async () => {
+        const statusId = blueskyPostId(did, '3kversions')
+        const editedAt = Date.now() - 1000
+        await store('3kversions', 'cid-v3', '<p>third</p>', editedAt)
+
+        const written = await database.addBlueskyPostVersions({
+          uri: uriOf('3kversions'),
+          cid: 'cid-v3',
+          versions: [
+            {
+              text: '<p>first</p>',
+              sensitive: false,
+              descriptions: ['first alt'],
+              supersededAt: editedAt - 2000
+            },
+            {
+              text: '<p>second</p>',
+              sensitive: true,
+              descriptions: ['second alt'],
+              supersededAt: editedAt
+            }
+          ]
+        })
+
+        expect(written).toBe(2)
+        const status = (await database.getStatus({ statusId })) as Status
+        expect(status.edits.map((edit) => edit.text)).toEqual([
+          '<p>first</p>',
+          '<p>second</p>'
+        ])
+        const history = await historyOf(statusId)
+        expect(history.map((data) => data.sensitive)).toEqual([false, true])
+        expect(
+          history.map((data) =>
+            (data.attachments as { url: string; name: string }[]).map(
+              (attachment) => [attachment.url, attachment.name]
+            )
+          )
+        ).toEqual([
+          [['https://cdn.bsky.app/cid-v3.jpg', 'first alt']],
+          [['https://cdn.bsky.app/cid-v3.jpg', 'second alt']]
+        ])
+        expect(status.updatedAt).toBe(editedAt)
+      })
+
+      it("leaves a version's media unknown when its images do not line up", async () => {
+        const statusId = blueskyPostId(did, '3kunaligned')
+        const editedAt = Date.now() - 1000
+        await store('3kunaligned', 'cid-v2', '<p>second</p>', editedAt)
+
+        await database.addBlueskyPostVersions({
+          uri: uriOf('3kunaligned'),
+          cid: 'cid-v2',
+          versions: [
+            {
+              text: '<p>first</p>',
+              sensitive: false,
+              descriptions: [],
+              supersededAt: editedAt
+            }
+          ]
+        })
+
+        const [data] = await historyOf(statusId)
+        expect(data).toMatchObject({ text: '<p>first</p>' })
+        expect(data).not.toHaveProperty('attachments')
+      })
+
+      it('writes nothing once the post is stored as another version', async () => {
+        const statusId = blueskyPostId(did, '3kmoved')
+        await store('3kmoved', 'cid-v2', '<p>second</p>', Date.now() - 1000)
+
+        expect(
+          await database.addBlueskyPostVersions({
+            uri: uriOf('3kmoved'),
+            cid: 'cid-v1',
+            versions: [
+              {
+                text: '<p>first</p>',
+                sensitive: false,
+                descriptions: null,
+                supersededAt: Date.now() - 1000
+              }
+            ]
+          })
+        ).toBe(0)
+        expect(await historyOf(statusId)).toHaveLength(0)
+      })
+
+      it('writes nothing for a post that already has history, so a repeated job is a no-op', async () => {
+        const statusId = blueskyPostId(did, '3krepeat')
+        const editedAt = Date.now() - 1000
+        await store('3krepeat', 'cid-v2', '<p>second</p>', editedAt)
+        const params = {
+          uri: uriOf('3krepeat'),
+          cid: 'cid-v2',
+          versions: [
+            {
+              text: '<p>first</p>',
+              sensitive: false,
+              descriptions: null,
+              supersededAt: editedAt
+            }
+          ]
+        }
+
+        expect(await database.addBlueskyPostVersions(params)).toBe(1)
+        expect(await database.addBlueskyPostVersions(params)).toBe(0)
+        expect(await historyOf(statusId)).toHaveLength(1)
+      })
+
+      it('writes nothing for a post that is not stored', async () => {
+        expect(
+          await database.addBlueskyPostVersions({
+            uri: uriOf('3kmissing'),
+            cid: 'cid-v2',
+            versions: [
+              {
+                text: '<p>first</p>',
+                sensitive: false,
+                descriptions: null,
+                supersededAt: Date.now()
+              }
+            ]
+          })
+        ).toBe(0)
+      })
+    })
   })
 
   describe('follows', () => {
