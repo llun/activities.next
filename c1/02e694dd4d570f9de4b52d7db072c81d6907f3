@@ -1,0 +1,58 @@
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 882-885,891,894-895
+lib/database/domains/bluesky/types.ts
+  s_ba4e67c7457f2f::t_c72331df568f22 98-99,101,104-107,119-120,122-123,210-212,220,223-227
+lib/database/domains/status/statusReadQueries.test.ts
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 3536-3537,3550-3551,3564-3565,3578-3579
+lib/components/post-box/bluesky-crosspost.tsx
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 179
+lib/services/bluesky/postEdit.ts
+  s_ba4e67c7457f2f::t_4b7cc347874b71 25
+  s_ba4e67c7457f2f::t_0ddca503b33957 138,141-142,147,153-168,180-187,190,516,518-521,532
+migrations/20261216100154_add_bluesky_post_edits.ts
+  s_ba4e67c7457f2f::t_383f360d3d19a9 9-10,12-14,30
+app/api/v1/statuses/[id]/bluesky_crosspost/retry/route.ts
+  s_ba4e67c7457f2f::t_405fc7c25424e1 47-48
+migrations/schema.sqlite.sql
+  s_ba4e67c7457f2f::t_79880c86ab7cb5 412
+lib/actions/updateNote.test.ts
+  s_ba4e67c7457f2f::t_ce3d2fbf1b2023 1505-1508,1512-1526,1528-1533,1535-1554
+app/(timeline)/notifications/blueskyEditNotShown.test.ts
+  s_ba4e67c7457f2f::t_66954f6c20f6f1 17
+lib/actions/createNote.blueskyCrosspost.test.ts
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 302-303
+lib/utils/blueskyEditEligibility.ts
+  s_ba4e67c7457f2f::t_383f360d3d19a9 34,41-42,44,52-54
+  s_ba4e67c7457f2f::t_633e8c3e503bcb 55-57
+lib/database/kysely/db.ts
+  s_ba4e67c7457f2f::t_79880c86ab7cb5 329
+lib/database/domains/bluesky/postEdits.ts
+  s_ba4e67c7457f2f::t_c72331df568f22 26,41,44,48-54,72-83,169
+lib/types/domain/status.ts
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 255-256,258,260-261
+lib/database/domains/status/hydration.ts
+  s_ba4e67c7457f2f::t_5f7855d1132dd3 1212-1213
+docs/mastodon-api-compatibility.md
+  s_ba4e67c7457f2f::t_4f26eb775e63b5 1613-1614
+lib/services/actors/actorDeletionSweepSteps.test.ts
+  s_ba4e67c7457f2f::t_2426665d5da36f 7,23-25,56,65-71,81,91-92
+  s_ba4e67c7457f2f::t_3dc3ba46655e70 93
+migrations/schema.sql
+  s_ba4e67c7457f2f::t_ee5c4c408178cd 304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c102e694dd4d570f9de4b52d7db072c81d6907f3",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
