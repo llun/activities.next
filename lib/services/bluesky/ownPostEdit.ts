@@ -1,7 +1,8 @@
 // Editing the actor's own Bluesky-only post (a post written on Bluesky, or a
 // reply written here to a Bluesky post). Bluesky takes one edit per post in
-// its first five minutes, of text, language and image alt text only
-// (lib/utils/blueskyEditEligibility.ts). The edit is not stored here: it
+// its first five minutes, of text, language and media alt text only, keeping
+// its links, mentions and tags (lib/utils/blueskyEditEligibility.ts,
+// postEditRule.ts). The edit is not stored here: it
 // claims the post's one edit in `bluesky_post_edits` with the edited text in
 // its snapshot, and EditBlueskyPostJob (postEdit.ts) writes it, waits for the
 // AppView to show it and refreshes the stored post, or tells the author why

@@ -19,6 +19,7 @@ import {
   buildOwnEditedRecord,
   sendBlueskyPostEdit
 } from '@/lib/services/bluesky/postEdit'
+import { BLUESKY_EDIT_FACETS_MESSAGE } from '@/lib/services/bluesky/postEditRule'
 import { storeBlueskyPostView } from '@/lib/services/bluesky/records'
 import {
   BLUESKY_EDIT_REFUSED_MESSAGE,
@@ -420,6 +421,7 @@ describe('editing your own Bluesky post', () => {
         text: 'Queued later'
       })
 
+      expect(queue.publish).toHaveBeenCalledTimes(1)
       expect(edited).toMatchObject({
         id: status.id,
         text: expect.stringContaining('Queued later')
@@ -554,7 +556,6 @@ describe('editing your own Bluesky post', () => {
       answerGetRecord({
         $type: 'app.bsky.feed.post',
         text: 'Original text',
-        facets: [{ index: { byteStart: 0, byteEnd: 1 }, features: [] }],
         langs: ['en'],
         reply,
         createdAt: CREATED_AT
@@ -667,6 +668,57 @@ describe('editing your own Bluesky post', () => {
           (await database.getBlueskyPostEdit({ uri }))?.state ?? ''
         )
       ).toBe(false)
+    })
+
+    it('gives up, writing nothing, alt text the record’s media cannot take', async () => {
+      const { status, uri } = await blueskyPost({ images: 1 })
+      const attachmentId = status.attachments[0]?.id as string
+      await editOwnBlueskyPost(database, actor, status, {
+        mediaAttributes: [{ id: attachmentId, description: 'New alt' }]
+      })
+      queue.publish.mockClear()
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text',
+        createdAt: CREATED_AT
+      })
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_OWN_EDIT_ALT_MESSAGE
+      })
+    })
+
+    it('gives up, writing nothing, an edit that changes the post’s links, mentions or tags', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status, 'New text without the link')
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Original text https://example.com',
+        facets: [
+          {
+            index: { byteStart: 14, byteEnd: 33 },
+            features: [
+              {
+                $type: 'app.bsky.richtext.facet#link',
+                uri: 'https://example.com'
+              }
+            ]
+          }
+        ],
+        createdAt: CREATED_AT
+      })
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_FACETS_MESSAGE
+      })
     })
 
     it('does not send once the post’s five minutes are over', async () => {
@@ -899,6 +951,15 @@ describe('editing your own Bluesky post', () => {
       expect(
         buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit(['en']))
       ).toEqual({ text: 'Same', langs: ['en'] })
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['en-US'] }, edit(['en']))
+      ).toEqual({ text: 'Same', langs: ['en-US'] })
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['EN'] }, edit(['en']))
+      ).toEqual({ text: 'Same', langs: ['EN'] })
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['en'] }, edit(['en-GB']))
+      ).toEqual({ text: 'Same', langs: ['en-GB'] })
       expect(
         buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit([]))
       ).toEqual({ text: 'Same' })

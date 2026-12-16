@@ -57,6 +57,7 @@ import {
 } from './crosspostText'
 import { blueskyEditNotShownGroupKey } from './editNotShownGroupKey'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import { getBlueskyEditRefusal } from './postEditRule'
 import {
   CID_V1_BASE32_PATTERN,
   POST_COLLECTION,
@@ -124,7 +125,8 @@ export type OwnBlueskyPostEditContent = {
   text: string | null
   facets: unknown[] | null
   langs: string[] | null
-  // One per image of the post, in order; null keeps the record's own.
+  // One per attachment of the post (images, gallery images or a video), in
+  // order; null keeps the record's own.
   alts: string[] | null
 }
 
@@ -576,6 +578,15 @@ const resolveEditTarget = async (
   }
 }
 
+// Whether a requested language names `listed`: the same tag in any case, or
+// its primary subtag alone ('en' for 'en-US'), as Mastodon apps send bare
+// ISO 639 codes.
+const sameLanguage = (listed: string, requested: string) => {
+  const a = listed.toLowerCase()
+  const b = requested.toLowerCase()
+  return a === b || (!b.includes('-') && a.split('-')[0] === b)
+}
+
 // The alt text of an own post's media could not be paired with its record:
 // the edit is given up (and its author told) rather than sent without it.
 export const BLUESKY_OWN_EDIT_ALT_MESSAGE =
@@ -633,11 +644,13 @@ export const buildOwnEditedRecord = (
   }
   // A Mastodon app sends one language with every edit, and a post stored
   // from Bluesky has none here: one the record already lists is no change.
+  const requested = own.langs?.length === 1 ? own.langs[0] : null
   const keepsLangs =
-    own.langs !== null &&
-    own.langs.length === 1 &&
+    requested !== null &&
     Array.isArray(current.langs) &&
-    current.langs.includes(own.langs[0])
+    current.langs.some(
+      (lang) => typeof lang === 'string' && sameLanguage(lang, requested)
+    )
   if (own.langs !== null && !keepsLangs) {
     delete next.langs
     if (own.langs.length > 0) next.langs = own.langs
@@ -770,6 +783,17 @@ const sendEdit = async (
       await giveUp(database, edit, laterChange ?? BLUESKY_EDIT_LATE_MESSAGE)
       return
     } else {
+      // An edit the AppView would refuse would leave the repo and the
+      // AppView showing different versions: give it up unwritten.
+      const refusal = getBlueskyEditRefusal(
+        found.value,
+        record,
+        BLUESKY_EDIT_REFUSED_MESSAGE
+      )
+      if (refusal) {
+        await giveUp(database, edit, refusal)
+        return
+      }
       await database.setBlueskyPostEditRecordHash({ uri: edit.uri, recordHash })
       const answer = await agent.post<{ cid?: unknown }>(
         'com.atproto.repo.putRecord',
