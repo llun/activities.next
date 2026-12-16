@@ -39,7 +39,8 @@ export const mastodonTypeToInternal = (type: string): NotificationType[] => {
       return [
         NotificationType.enum.activity_import,
         NotificationType.enum.gear_service_due,
-        NotificationType.enum.bluesky_reply_failed
+        NotificationType.enum.bluesky_reply_failed,
+        NotificationType.enum.bluesky_edit_not_shown
       ]
     case 'mention':
       return [NotificationType.enum.mention, NotificationType.enum.reply]
@@ -107,6 +108,7 @@ export const internalTypeToMastodon = (
     case 'activity_import':
     case 'gear_service_due':
     case 'bluesky_reply_failed':
+    case 'bluesky_edit_not_shown':
       return 'status'
     case 'emoji_reaction':
       return 'pleroma:emoji_reaction'

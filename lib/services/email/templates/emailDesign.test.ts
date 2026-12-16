@@ -8,6 +8,7 @@ import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { buildAccountArchiveReadyEmail } from './accountArchiveReady'
 import { buildActivityImportEmail } from './activityImport'
 import { buildActorDeletedEmail } from './actorDeleted'
+import { buildBlueskyEditNotShownEmail } from './blueskyEditNotShown'
 import { buildBlueskyRecoveryKeyNoticeEmail } from './blueskyRecoveryKeyNotice'
 import { buildBlueskyReplyFailedEmail } from './blueskyReplyFailed'
 import { buildChangeEmail } from './changeEmail'
@@ -230,6 +231,18 @@ const cases: Case[] = [
       recipient: hostileActor,
       reason: XSS,
       text: XSS
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'bluesky edit not shown',
+    icon: 'bluesky_edit_not_shown',
+    email: buildBlueskyEditNotShownEmail({
+      recipient: hostileActor,
+      reason: XSS,
+      text: XSS,
+      url: `https://bsky.app/profile/${XSS}/post/3k`
     }),
     buttons: 1,
     footer: 'notification'

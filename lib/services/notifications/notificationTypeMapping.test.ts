@@ -14,7 +14,12 @@ describe('mastodonTypeToInternal', () => {
     // reply notices.
     {
       input: 'status',
-      expected: ['activity_import', 'gear_service_due', 'bluesky_reply_failed']
+      expected: [
+        'activity_import',
+        'gear_service_due',
+        'bluesky_reply_failed',
+        'bluesky_edit_not_shown'
+      ]
     },
     { input: 'mention', expected: ['mention', 'reply'] },
     { input: 'quote', expected: ['quote'] },
@@ -33,7 +38,9 @@ describe('internalTypeToMastodon', () => {
   it.each([
     { input: 'quote', expected: 'quote' },
     { input: 'emoji_reaction', expected: 'pleroma:emoji_reaction' },
-    { input: 'quoted_update', expected: 'quoted_update' }
+    { input: 'quoted_update', expected: 'quoted_update' },
+    { input: 'bluesky_reply_failed', expected: 'status' },
+    { input: 'bluesky_edit_not_shown', expected: 'status' }
   ] as const)('maps $input to $expected', ({ input, expected }) => {
     expect(internalTypeToMastodon(input)).toBe(expected)
   })

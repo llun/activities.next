@@ -69,6 +69,11 @@ const notificationTypes: {
     key: 'bluesky_reply_failed',
     label: 'Bluesky replies not posted',
     description: 'Bluesky did not accept a reply you wrote here.'
+  },
+  {
+    key: 'bluesky_edit_not_shown',
+    label: 'Bluesky kept an earlier version',
+    description: "When Bluesky doesn't show an edit of a post you cross-posted."
   }
 ]
 

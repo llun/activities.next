@@ -135,6 +135,7 @@ const mapNotificationType = (
     case 'activity_import':
     case 'gear_service_due':
     case 'bluesky_reply_failed':
+    case 'bluesky_edit_not_shown':
       return 'status'
     case 'emoji_reaction':
       return 'pleroma:emoji_reaction'

@@ -18,6 +18,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { NotificationFailuresProvider } from './NotificationFailures'
 import { NotificationsList } from './NotificationsList'
+import { resolveBlueskyEditNotShown } from './blueskyEditNotShown'
 import { MarkAllReadButton } from './components/MarkAllReadButton'
 import {
   NotificationFilterTabs,
@@ -117,6 +118,11 @@ const Page = async ({ searchParams }: Props) => {
         notification,
         actor.id
       )
+      const blueskyEditNotShown = await resolveBlueskyEditNotShown(
+        database,
+        notification,
+        actor.id
+      )
 
       return {
         ...notification,
@@ -124,7 +130,8 @@ const Page = async ({ searchParams }: Props) => {
         status,
         followRequestStatus,
         followBackStatus,
-        failedBlueskyReply
+        failedBlueskyReply,
+        blueskyEditNotShown
       }
     })
   )

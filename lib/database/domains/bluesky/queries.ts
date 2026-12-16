@@ -882,9 +882,7 @@ export const getBlueskyCrosspostsByStatusIds = async (
       .select('bluesky_post_edits.state as editState')
       .where('bluesky_crossposts.statusId', 'in', chunk)
     return (
-      actorId
-        ? query.where('bluesky_crossposts.actorId', '=', actorId)
-        : query
+      actorId ? query.where('bluesky_crossposts.actorId', '=', actorId) : query
     ).execute()
   })
   for (const { editState, ...row } of rows) {

@@ -28,7 +28,12 @@ export const NotificationType = z.enum([
   // A reply to a Bluesky post that Bluesky refused after it was stored here:
   // the reply is removed. Self-addressed; `statusId` is the post it answered
   // and `groupKey` names the reply (lib/services/bluesky/replyWrite.ts).
-  'bluesky_reply_failed'
+  'bluesky_reply_failed',
+  // An edit of a post with a copy on Bluesky that Bluesky kept the earlier
+  // version of, or did not take at all. Self-addressed; `statusId` is the local
+  // post that was edited and `groupKey` names its Bluesky copy
+  // (lib/services/bluesky/postEdit.ts).
+  'bluesky_edit_not_shown'
 ])
 
 export type NotificationType = z.infer<typeof NotificationType>
