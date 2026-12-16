@@ -1,0 +1,33 @@
+docs/mastodon-api-compatibility.md
+  s_ba4e67c7457f2f::t_8391f142adbf7b 1614
+lib/actions/updateNote.test.ts
+  s_ba4e67c7457f2f::t_4ca9062dadd8be 11
+  s_ba4e67c7457f2f::t_26407b9e0cb05a 1507-1508,1510-1515
+  s_ba4e67c7457f2f::t_61789a2ed75943 1516-1518
+lib/types/domain/status.ts
+  s_ba4e67c7457f2f::t_8391f142adbf7b 256
+lib/database/domains/status/deletion.ts
+  s_ba4e67c7457f2f::t_8391f142adbf7b 621-622
+lib/database/domains/status/statusReadQueries.test.ts
+  s_ba4e67c7457f2f::t_6198fa5c0d68dd 3641-3664
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_8391f142adbf7b 895-900
+lib/database/domains/bluesky/types.ts
+  s_ba4e67c7457f2f::t_8391f142adbf7b 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c36548c585374044a77270065bd9a1866dac958c",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
