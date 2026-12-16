@@ -972,7 +972,7 @@ describe('editing your own Bluesky post', () => {
       ).toEqual({ text: 'Same', embed: { ...video, alt: 'A clip' } })
     })
 
-    it('keeps the record’s languages when the edit names one of them, and replaces them otherwise', () => {
+    it('sets a lone language only on a record that lists none, never swapping the author’s', () => {
       const edit = (langs: string[]) => ({
         kind: 'own' as const,
         text: null,
@@ -980,24 +980,23 @@ describe('editing your own Bluesky post', () => {
         langs,
         alts: null
       })
+      // A Mastodon app's default language, sent with every edit.
+      expect(
+        buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit(['en']))
+      ).toEqual({ text: 'Same', langs: ['ja'] })
       expect(
         buildOwnEditedRecord(
           { text: 'Same', langs: ['th', 'en'] },
-          edit(['en'])
+          edit(['en-GB'])
         )
       ).toEqual({ text: 'Same', langs: ['th', 'en'] })
+      expect(buildOwnEditedRecord({ text: 'Same' }, edit(['en']))).toEqual({
+        text: 'Same',
+        langs: ['en']
+      })
       expect(
-        buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit(['en']))
+        buildOwnEditedRecord({ text: 'Same', langs: [] }, edit(['en']))
       ).toEqual({ text: 'Same', langs: ['en'] })
-      expect(
-        buildOwnEditedRecord({ text: 'Same', langs: ['en-US'] }, edit(['en']))
-      ).toEqual({ text: 'Same', langs: ['en-US'] })
-      expect(
-        buildOwnEditedRecord({ text: 'Same', langs: ['EN'] }, edit(['en']))
-      ).toEqual({ text: 'Same', langs: ['EN'] })
-      expect(
-        buildOwnEditedRecord({ text: 'Same', langs: ['en'] }, edit(['en-GB']))
-      ).toEqual({ text: 'Same', langs: ['en-GB'] })
       expect(
         buildOwnEditedRecord({ text: 'Same', langs: ['ja'] }, edit([]))
       ).toEqual({ text: 'Same' })

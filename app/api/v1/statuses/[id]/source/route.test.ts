@@ -221,7 +221,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
     }
   )
 
-  it('returns plain text rather than stored HTML for a Bluesky post', async () => {
+  it('returns a Bluesky post’s record text, without the card’s link', async () => {
     const did = `did:plc:${'s'.repeat(24)}`
     const blueskyActorId = (await database.upsertBlueskyActor({
       did,
@@ -247,9 +247,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
 
     expect(response.status).toBe(200)
     const data = await response.json()
-    expect(data.text).toBe(
-      'First line\nSee https://example.com/full/path\n\nCard title https://example.com/card'
-    )
+    expect(data.text).toBe('First line\nSee example.com/full...')
     expect(data.text).not.toContain('<p>')
     expect(data.text).not.toContain('<br>')
     expect(data.text).not.toContain('<a ')

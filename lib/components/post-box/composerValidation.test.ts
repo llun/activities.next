@@ -211,14 +211,14 @@ describe('composerValidation', () => {
       ).toBe('First line\nsecond & more\n\nNext paragraph')
     })
 
-    it('opens a Bluesky post as the plain text Bluesky edits', () => {
+    it('opens a Bluesky post as its record’s own text, without the quote’s link', () => {
       expect(
         getEditableStatusText({
           ...baseEditableStatus,
           network: 'bluesky',
-          text: '<p>Look **here** <a href="https://example.com/page">example.com/page</a><br />and &amp; more</p>'
+          text: '<p>Look **here** <a href="https://example.com/a-long-page">example.com/a-lo...</a><br />and &amp; more</p><p><a href="https://bsky.app/profile/did:plc:abc/post/3kxyz">Quoted post</a></p>'
         } as EditableStatus)
-      ).toBe('Look **here** https://example.com/page\nand & more')
+      ).toBe('Look **here** example.com/a-lo...\nand & more')
     })
 
     it('keeps Markdown a person typed, angle brackets included', () => {

@@ -427,3 +427,42 @@ export const pollHtmlToBlueskyPlainText = (html: string): string => {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
+
+// Paragraphs records.ts appends to a stored Bluesky post for embeds that are
+// not attachments carry these labels when the post has no text of its own.
+const BLUESKY_EMBED_LINK_LABELS = new Set(['Quoted post', 'Video on Bluesky'])
+
+const nodeText = (nodes: HtmlDomNode[]): string =>
+  nodes
+    .map((node) => {
+      if (isHtmlText(node)) return node.data
+      if (!isHtmlElement(node)) return ''
+      return node.name === 'br' ? '\n' : nodeText(node.children)
+    })
+    .join('')
+
+const loneLinkLabel = (paragraph: HtmlElement): string | null => {
+  const children = paragraph.children.filter(
+    (child) => !isHtmlText(child) || child.data.trim() !== ''
+  )
+  const [only] = children
+  return children.length === 1 && isHtmlElement(only) && only.name === 'a'
+    ? nodeText(only.children)
+    : null
+}
+
+// A stored Bluesky post (records.ts `blueskyPostToHtml`, then one paragraph
+// per embed link) back to its record's own text, the text Bluesky edits:
+// the first paragraph only, each link as the text it shows (a link Bluesky
+// shortened stays short) and line breaks kept. A post with no text of its
+// own starts with an embed's paragraph, which is left out.
+export const blueskyStatusHtmlToRecordText = (html: string): string => {
+  if (!html) return ''
+  const [first] = htmlToDOM(html).filter(
+    (node): node is HtmlElement => isHtmlElement(node) && node.name === 'p'
+  )
+  if (!first) return ''
+  const label = loneLinkLabel(first)
+  if (label !== null && BLUESKY_EMBED_LINK_LABELS.has(label)) return ''
+  return nodeText(first.children)
+}

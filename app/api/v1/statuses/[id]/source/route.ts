@@ -13,7 +13,7 @@ import {
   defaultOptions
 } from '@/lib/utils/response'
 import { getEditableText } from '@/lib/utils/text/storedHtmlToMarkdown'
-import { pollHtmlToBlueskyPlainText } from '@/lib/utils/text/storedHtmlToPlainText'
+import { blueskyStatusHtmlToRecordText } from '@/lib/utils/text/storedHtmlToPlainText'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
@@ -61,8 +61,10 @@ export const GET = traceApiRoute(
           // stored HTML. Only the caller's own post is turned back into
           // Markdown; anyone else's text (a remote post can be large) is
           // returned as stored.
+          // A Bluesky post's source is its record's own text, what an edit
+          // of it changes.
           text: isBlueskyStatus(status)
-            ? pollHtmlToBlueskyPlainText(status.text ?? '')
+            ? blueskyStatusHtmlToRecordText(status.text ?? '')
             : status.actorId === currentActor.id
               ? getEditableText(status, { localHost: getConfig().host })
               : (status.text ?? ''),

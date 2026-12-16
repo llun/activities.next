@@ -101,7 +101,8 @@ const makeOwnBlueskyStatus = (
     blueskyOwnEdit: edits
   }) as unknown as StatusNote
 
-const PLAIN_TEXT = 'Hello https://example.com/page'
+// The record's own text: a link as it shows.
+const PLAIN_TEXT = 'Hello example.com/page'
 
 const renderPostBox = async (
   props: Partial<Parameters<typeof PostBox>[0]> = {}

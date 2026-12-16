@@ -760,15 +760,6 @@ const resolveEditTarget = async (
   }
 }
 
-// Whether a requested language names `listed`: the same tag in any case, or
-// its primary subtag alone ('en' for 'en-US'), as Mastodon apps send bare
-// ISO 639 codes.
-const sameLanguage = (listed: string, requested: string) => {
-  const a = listed.toLowerCase()
-  const b = requested.toLowerCase()
-  return a === b || (!b.includes('-') && a.split('-')[0] === b)
-}
-
 // The alt text of an own post's media could not be paired with its record:
 // the edit is given up (and its author told) rather than sent without it.
 export const BLUESKY_OWN_EDIT_ALT_MESSAGE =
@@ -830,15 +821,13 @@ export const buildOwnEditedRecord = (
     )
     if (facets.length > 0) next.facets = facets
   }
-  // A Mastodon app sends one language with every edit, and a post stored
-  // from Bluesky has none here: one the record already lists is no change.
-  const requested = own.langs?.length === 1 ? own.langs[0] : null
+  // A Mastodon app sends one language with every edit (its default, since a
+  // post stored from Bluesky shows none here), so a lone language only sets
+  // the record's when it lists none: it never swaps the author's.
   const keepsLangs =
-    requested !== null &&
+    own.langs?.length === 1 &&
     Array.isArray(current.langs) &&
-    current.langs.some(
-      (lang) => typeof lang === 'string' && sameLanguage(lang, requested)
-    )
+    current.langs.some((lang) => typeof lang === 'string' && lang.trim())
   if (own.langs !== null && !keepsLangs) {
     delete next.langs
     if (own.langs.length > 0) next.langs = own.langs
