@@ -429,8 +429,38 @@ const continuesWord = (byte: number | undefined) =>
     (byte >= 0x61 && byte <= 0x7a) ||
     WORD_PUNCTUATION.has(byte))
 
-// The edit did not lengthen the facet's text: each neighbouring byte either
-// cannot continue a link, mention or tag, or is the one the record had.
+// The bytes next to `from`, going one way (`step` 1 or -1), while each is an
+// ASCII byte that can continue a link, mention or tag.
+const asciiRun = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
+  let run = ''
+  for (
+    let at = from;
+    continuesWord(bytes[at]) && bytes[at]! < 0x80;
+    at += step
+  ) {
+    run += String.fromCharCode(bytes[at]!)
+  }
+  return run
+}
+
+// The edit did not lengthen the facet's text: on each side the neighbouring
+// byte cannot continue a link, mention or tag, or what stands there is what
+// the record had (the whole ASCII run, so `@alice.bsky.social.` at a
+// sentence end does not pass as `@alice.bsky.social.example`; a non-ASCII
+// neighbour, where Bluesky ends a mention or link anyway, by its first byte).
+const sameEdge = (
+  before: Uint8Array,
+  was: number,
+  after: Uint8Array,
+  now: number,
+  step: 1 | -1
+) => {
+  const byte = after[now]
+  if (!continuesWord(byte)) return true
+  if (byte! >= 0x80) return byte === before[was]
+  return asciiRun(after, now, step) === asciiRun(before, was, step)
+}
+
 const sameEdges = (
   before: Uint8Array,
   range: { start: number; end: number },
@@ -438,9 +468,8 @@ const sameEdges = (
   at: number,
   end: number
 ) =>
-  (!continuesWord(after[at - 1]) ||
-    after[at - 1] === before[range.start - 1]) &&
-  (!continuesWord(after[end]) || after[end] === before[range.end])
+  sameEdge(before, range.start - 1, after, at - 1, -1) &&
+  sameEdge(before, range.end, after, end, 1)
 
 const byteRange = (facet: unknown): { start: number; end: number } | null => {
   if (!isRecord(facet) || !isRecord(facet.index)) return null
@@ -463,7 +492,9 @@ const byteRange = (facet: unknown): { start: number; end: number } | null => {
  * and not lengthened (a link given a path, a tag a suffix, keeps its old
  * target otherwise), and every facet of the edit's own sits inside one; otherwise the edit's facets are used as
  * built, in the record's shape where they match, for the edit rule
- * (postEditRule.ts) to judge.
+ * (postEditRule.ts) to judge. A link another app put on a plain word
+ * (`here`) is counted inside other words too (`there`), so an edit that adds
+ * or drops one is refused rather than risk moving the link.
  */
 export const carryRecordFacets = (
   recordText: unknown,
@@ -507,11 +538,16 @@ export const carryRecordFacets = (
     cursor = end
   }
   // Each facet the edit's text gives must sit inside one carried over.
+  // Our tags keep a trailing `_`, which Bluesky's leave out.
   const covered = facets.every((built) => {
     const range = byteRange(built)
-    return (
-      range !== null &&
-      carried.some(({ start, end }) => start <= range.start && range.end <= end)
+    if (range === null) return false
+    let builtEnd = range.end
+    while (builtEnd > range.start + 1 && after[builtEnd - 1] === 0x5f) {
+      builtEnd--
+    }
+    return carried.some(
+      ({ start, end }) => start <= range.start && builtEnd <= end
     )
   })
   if (!covered) return fallback()

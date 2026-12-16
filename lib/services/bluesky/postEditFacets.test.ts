@@ -133,6 +133,57 @@ describe('carryRecordFacets', () => {
     expect(carryRecordFacets(before, recordFacets, after, built)).toEqual(built)
   })
 
+  it.each([
+    [
+      'at a sentence end',
+      'Thanks @alice.bsky.social.',
+      'Thanks @alice.bsky.social.example'
+    ],
+    [
+      'mid-sentence',
+      'Hi @alice.bsky.social. Bye',
+      'Hi @alice.bsky.social.example Bye'
+    ],
+    ['at its start', 'See example.com now', 'See myexample.com now']
+  ])(
+    'uses the edit’s facets when text %s lengthens a facet the edit finds none for',
+    (_name, before, after) => {
+      const covered = before.includes('@')
+        ? '@alice.bsky.social'
+        : 'example.com'
+      const recordFacets = [appFacet(before, covered, LINK)]
+
+      expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([])
+    }
+  )
+
+  it('keeps a mention at a sentence end when the edit changes other text', () => {
+    const before = 'Thanks @alice.bsky.social.'
+    const after = 'Thanks a lot @alice.bsky.social.'
+    const recordFacets = [appFacet(before, '@alice.bsky.social', LINK)]
+
+    expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([
+      appFacet(after, '@alice.bsky.social', LINK)
+    ])
+  })
+
+  it('carries a tag Bluesky read without the trailing `_` ours keeps', () => {
+    const before = 'x #foo_ y'
+    const after = 'xx #foo_ y'
+    const tag = { $type: 'app.bsky.richtext.facet#tag', tag: 'foo' }
+    const recordFacets = [appFacet(before, '#foo', tag)]
+    const built = [
+      builtFacet(after, '#foo_', {
+        $type: 'app.bsky.richtext.facet#tag',
+        tag: 'foo_'
+      })
+    ]
+
+    expect(carryRecordFacets(before, recordFacets, after, built)).toEqual([
+      appFacet(after, '#foo', tag)
+    ])
+  })
+
   it('keeps a facet on the same occurrence of text that stands twice', () => {
     const before = 'Read docs. I like docs'
     const after = 'Please read docs. I like docs'
