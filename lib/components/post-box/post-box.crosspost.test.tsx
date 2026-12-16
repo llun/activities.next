@@ -11,6 +11,7 @@ import {
   waitFor
 } from '@testing-library/react'
 
+import { getStatusForWeb } from '@/lib/client'
 import { getBlueskyAccount } from '@/lib/client/blueskyAccount'
 import type { DraftRecord } from '@/lib/client/drafts'
 import {
@@ -51,6 +52,7 @@ vi.mock('@/lib/client', () => ({
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getGallerySettings: vi.fn().mockResolvedValue(null),
   getMedia: vi.fn(),
+  getStatusForWeb: vi.fn().mockResolvedValue(null),
   suggestMediaSubjects: vi.fn()
 }))
 
@@ -498,6 +500,12 @@ describe('PostBox cross-posting to Bluesky', () => {
     expect(await post()).toMatchObject({ blueskyCrosspost: false })
   })
 
+  // The note reads the post as the server has it now.
+  const serverHas = (blueskyCrosspost: EditableStatus['blueskyCrosspost']) =>
+    vi
+      .mocked(getStatusForWeb)
+      .mockResolvedValue({ ...editStatus, blueskyCrosspost } as never)
+
   it('says edits stay here when editing a post that went to Bluesky', async () => {
     const posted: EditableStatus = {
       ...editStatus,
@@ -507,21 +515,69 @@ describe('PostBox cross-posting to Bluesky', () => {
         error: null
       }
     }
+    serverHas(posted.blueskyCrosspost)
     await renderPostBox({ editStatus: posted })
     expect(
-      screen.getByText('Edits are not sent to Bluesky.')
+      await screen.findByText('Edits are not sent to Bluesky.')
     ).toBeInTheDocument()
+    expect(getStatusForWeb).toHaveBeenCalledWith(editStatus.id)
     cleanup()
 
+    serverHas({ state: 'failed', url: null, error: 'Nope' })
     await renderPostBox({
       editStatus: {
         ...editStatus,
         blueskyCrosspost: { state: 'failed', url: null, error: 'Nope' }
       }
     })
+    await act(async () => {})
     expect(
       screen.queryByText('Edits are not sent to Bluesky.')
     ).not.toBeInTheDocument()
+  })
+
+  it('reads whether the edit is still free from the server, not the page', async () => {
+    // The page still holds the post as first loaded; an edit since took
+    // Bluesky's one.
+    const posted: EditableStatus = {
+      ...editStatus,
+      blueskyCrosspost: {
+        state: 'posted',
+        url: 'https://bsky.app/profile/did:plc:me/post/3k',
+        error: null,
+        editWindowStart: Date.now(),
+        editState: null
+      }
+    }
+    serverHas({ ...posted.blueskyCrosspost!, editState: 'shown' })
+    await renderPostBox({ editStatus: posted })
+    expect(await screen.findByText(/^Stays here:/)).toBeInTheDocument()
+    expect(screen.queryByText(/Also updates Bluesky/)).not.toBeInTheDocument()
+  })
+  it('counts down the edit window while editing a post that went to Bluesky', async () => {
+    const startedAt = Date.UTC(2026, 11, 16, 9, 0, 0)
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    try {
+      const crosspost = {
+        state: 'posted' as const,
+        url: 'https://bsky.app/profile/did:plc:me/post/3k',
+        error: null,
+        editWindowStart: startedAt,
+        editState: null
+      }
+      serverHas(crosspost)
+      await renderPostBox({
+        editStatus: { ...editStatus, blueskyCrosspost: crosspost }
+      })
+      await act(async () => {})
+
+      expect(
+        screen.getByText('Also updates Bluesky · 5:00 left')
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

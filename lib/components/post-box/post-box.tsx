@@ -21,6 +21,7 @@ import {
   getDefaultQuotePolicy,
   getGallerySettings,
   getMedia,
+  getStatusForWeb,
   previewStatusHtml,
   suggestMediaSubjects,
   updateNote,
@@ -120,6 +121,7 @@ import {
   BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
   BlueskyCrosspostCutNotice,
   BlueskyCrosspostToggle,
+  BlueskyEditNote,
   isBlueskyCrosspostCut
 } from './bluesky-crosspost'
 import {
@@ -128,6 +130,7 @@ import {
 } from './composer-attachment-tiles'
 import {
   areAttachmentIdsEqualInOrder,
+  getAttachmentIds,
   getChangedAttachmentDescriptions,
   getEditableStatusAttachments,
   getStatusAttachmentsFromUpdateResponse,
@@ -330,6 +333,34 @@ export const PostBox: FC<Props> = ({
     }
   }, [needsBlueskyAccount, profile.id])
   const crosspostAccount = canCrosspost ? linkedBlueskyAccount : null
+  // The page's copy of a post being edited may predate its cross-post landing
+  // or an edit already sent: the edit note reads the post as it is now.
+  const blueskyEditStatusId = editStatus?.blueskyCrosspost
+    ? editStatus.id
+    : null
+  const [blueskyEditCrosspost, setBlueskyEditCrosspost] = useState<
+    EditableStatus['blueskyCrosspost'] | null
+  >(null)
+  useEffect(() => {
+    setBlueskyEditCrosspost(null)
+    if (!blueskyEditStatusId) return
+    let cancelled = false
+    getStatusForWeb(blueskyEditStatusId).then(
+      (status) => {
+        if (cancelled) return
+        setBlueskyEditCrosspost(
+          status && 'blueskyCrosspost' in status
+            ? (status.blueskyCrosspost ?? null)
+            : null
+        )
+      },
+      // No note rather than a stale one.
+      () => undefined
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [blueskyEditStatusId])
   // What the toggle shows: the account's default until the user presses it.
   // What `bluesky_crosspost` SENDS is the explicit toggle alone
   // (`postExtension.blueskyCrosspost`), so the server applies the default and
@@ -2757,10 +2788,26 @@ export const PostBox: FC<Props> = ({
               </span>
             ) : null}
             <BlueskyCrosspostCutNotice show={blueskyCrosspostCut} />
-            {editStatus?.blueskyCrosspost?.state === 'posted' ? (
-              <span className="text-xs text-muted-foreground">
-                Edits are not sent to Bluesky.
-              </span>
+            {editStatus && blueskyEditCrosspost ? (
+              <BlueskyEditNote
+                crosspost={blueskyEditCrosspost}
+                before={{
+                  isPoll: editStatus.type === StatusType.enum.Poll,
+                  summary: editStatus.summary ?? null,
+                  sensitive: editStatus.sensitive ?? false,
+                  attachments: getAttachmentIds(
+                    getEditableStatusAttachments(editStatus)
+                  )
+                }}
+                after={{
+                  isPoll: editStatus.type === StatusType.enum.Poll,
+                  summary: postExtension.contentWarningVisible
+                    ? postExtension.contentWarning
+                    : null,
+                  sensitive: editStatus.sensitive ?? false,
+                  attachments: getAttachmentIds(postExtension.attachments)
+                }}
+              />
             ) : null}
             <span
               className={cn(

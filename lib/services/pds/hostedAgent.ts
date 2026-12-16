@@ -62,7 +62,12 @@ const CreateRecordBody = z.object({
   record: RecordInput,
   swapCommit: z.string().optional()
 })
-const PutRecordBody = CreateRecordBody.extend({ rkey: z.string() })
+const PutRecordBody = CreateRecordBody.extend({
+  rkey: z.string(),
+  // The record being replaced; null asks that none exists. Without it a write
+  // could overwrite (or re-create) a record changed since it was read.
+  swapRecord: z.string().nullable().optional()
+})
 const DeleteRecordBody = z.object({
   repo: z.string(),
   collection: z.string(),
@@ -296,7 +301,8 @@ export const createHostedBlueskyAgent = async (
             collection: body.collection,
             rkey: body.rkey,
             record: body.record,
-            swapCommit: body.swapCommit
+            swapCommit: body.swapCommit,
+            swapRecord: body.swapRecord
           })
         )
         return { uri, cid, ...(commit ? { commit } : {}) }

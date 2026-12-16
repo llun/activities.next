@@ -1,14 +1,20 @@
 'use client'
 
-import { FC, useId } from 'react'
+import { FC, useEffect, useId, useState } from 'react'
 
 import { BlueskyIcon } from '@/lib/components/bluesky-mark'
 import { Button } from '@/lib/components/ui/button'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import { getMention } from '@/lib/types/domain/actorHelpers'
-import type { Status } from '@/lib/types/domain/status'
+import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { StatusType, isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
+import {
+  BLUESKY_EDIT_WINDOW_MS,
+  type BlueskyEditSnapshot,
+  formatBlueskyEditTimeLeft,
+  getBlueskyEditEligibility
+} from '@/lib/utils/blueskyEditEligibility'
 import {
   BLUESKY_CROSSPOST_CUT_MESSAGE,
   isOverBlueskyLimit
@@ -135,3 +141,54 @@ export const BlueskyCrosspostCutNotice: FC<{ show: boolean }> = ({ show }) =>
       {BLUESKY_CROSSPOST_CUT_MESSAGE}
     </span>
   ) : null
+
+export const BLUESKY_EDITS_OFF_MESSAGE = 'Edits are not sent to Bluesky.'
+
+/**
+ * Beside the counter while editing a post with a Bluesky copy: whether the
+ * edit also updates the copy, counting down Bluesky's five minutes, or why it
+ * stays here. `before` is the post being edited, `after` the composer's.
+ */
+export const BlueskyEditNote: FC<{
+  crosspost: NonNullable<StatusNote['blueskyCrosspost']>
+  before: BlueskyEditSnapshot
+  after: BlueskyEditSnapshot
+}> = ({ crosspost, before, after }) => {
+  const windowStart = crosspost.editWindowStart ?? null
+  const [now, setNow] = useState(() => Date.now())
+  // Ticks only while the countdown can still move.
+  const counting =
+    windowStart !== null && now < windowStart + BLUESKY_EDIT_WINDOW_MS
+  useEffect(() => {
+    if (!counting) return
+    const id = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(id)
+  }, [counting])
+
+  if (crosspost.state !== 'posted') return null
+  if (windowStart === null) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {BLUESKY_EDITS_OFF_MESSAGE}
+      </span>
+    )
+  }
+  const eligibility = getBlueskyEditEligibility({
+    windowStart,
+    edited: Boolean(crosspost.editState),
+    editReason: crosspost.editReason,
+    before,
+    after,
+    now
+  })
+  return eligibility.ok ? (
+    <span className="text-xs text-muted-foreground">
+      Also updates Bluesky ·{' '}
+      {formatBlueskyEditTimeLeft(eligibility.remainingMs)} left
+    </span>
+  ) : (
+    <span className="text-xs text-warning-text">
+      Stays here: {eligibility.reason}
+    </span>
+  )
+}

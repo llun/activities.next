@@ -4,6 +4,7 @@ import { formatDistance } from 'date-fns/formatDistance'
 import Link from 'next/link'
 import { ReactNode, useEffect, useRef } from 'react'
 
+import type { BlueskyEditNotShown } from '@/app/(timeline)/notifications/blueskyEditNotShown'
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
 import {
@@ -23,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { formatCompactRelativeTime } from '@/lib/utils/formatDate'
 
 import { ActivityImportNotification } from './components/ActivityImportNotification'
+import { BlueskyEditNotShownNotification } from './components/BlueskyEditNotShownNotification'
 import { FailedBlueskyReplyNotification } from './components/FailedBlueskyReplyNotification'
 import { FollowNotification } from './components/FollowNotification'
 import { FollowRequestNotification } from './components/FollowRequestNotification'
@@ -46,6 +48,9 @@ interface Props {
     followBackStatus?: FollowBackStatus
     // For bluesky_reply_failed rows: the reply's text and the reason.
     failedBlueskyReply?: FailedBlueskyReply
+    // For bluesky_edit_not_shown rows: why Bluesky kept the earlier version and
+    // where that version is.
+    blueskyEditNotShown?: BlueskyEditNotShown
   }
   host: string
   isRead: boolean
@@ -222,6 +227,22 @@ export const NotificationItem = ({
           reply={notification.failedBlueskyReply}
         />
       )
+    } else if (cfg.kind === 'edit_not_shown') {
+      // Self-addressed like 'reply_failed'; the status is the edited post,
+      // which the row opens and quotes.
+      line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
+      const withStatus = hasStatusActor(withAccount) ? withAccount : null
+      if (withStatus) {
+        statusPath = getNotificationStatusPath(withStatus.status)
+        overlayAccessible = true
+      }
+      body = (
+        <BlueskyEditNotShownNotification
+          host={host}
+          notification={withAccount}
+          edit={notification.blueskyEditNotShown}
+        />
+      )
     } else {
       line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
       const withStatus = hasStatusActor(withAccount) ? withAccount : null
@@ -253,7 +274,9 @@ export const NotificationItem = ({
   // service" for a row whose visible text is just the verb. Its overlay is also
   // the row's only focusable element, so that label is all assistive tech gets.
   const overlayLabel =
-    cfg?.kind === 'plain' || cfg?.kind === 'reply_failed'
+    cfg?.kind === 'plain' ||
+    cfg?.kind === 'reply_failed' ||
+    cfg?.kind === 'edit_not_shown'
       ? cfg.verb
       : cfg && account
         ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`

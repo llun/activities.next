@@ -3531,7 +3531,10 @@ describe('hydration context', () => {
     expect(stalePending.blueskyCrosspost).toEqual({
       state: 'failed',
       url: null,
-      error: 'Bluesky did not answer. Try again.'
+      error: 'Bluesky did not answer. Try again.',
+      editWindowStart: null,
+      editState: null,
+      editReason: null
     })
 
     const freshPending = (await hydrateStatusRow(
@@ -3542,7 +3545,10 @@ describe('hydration context', () => {
     expect(freshPending.blueskyCrosspost).toEqual({
       state: 'pending',
       url: null,
-      error: null
+      error: null,
+      editWindowStart: null,
+      editState: null,
+      editReason: null
     })
 
     const freshPosting = (await hydrateStatusRow(
@@ -3553,7 +3559,10 @@ describe('hydration context', () => {
     expect(freshPosting.blueskyCrosspost).toEqual({
       state: 'pending',
       url: null,
-      error: null
+      error: null,
+      editWindowStart: null,
+      editState: null,
+      editReason: null
     })
 
     const stalePosting = (await hydrateStatusRow(
@@ -3564,8 +3573,160 @@ describe('hydration context', () => {
     expect(stalePosting.blueskyCrosspost).toEqual({
       state: 'failed',
       url: null,
-      error: 'Bluesky did not answer. Try again.'
+      error: 'Bluesky did not answer. Try again.',
+      editWindowStart: null,
+      editState: null,
+      editReason: null
     })
+  })
+
+  it('shows the author their posted copy’s edit window, and why it takes no edit', async () => {
+    const prefix = nextPrefix()
+    const author = await seedActor(actorIn(prefix, 'author'), { local: true })
+    const other = await seedActor(actorIn(prefix, 'other'))
+    const statusId = await seedStatus({
+      id: `${author}/statuses/posted`,
+      actorId: author
+    })
+    const did = `did:plc:${'a'.repeat(24)}`
+    const uri = `at://${did}/app.bsky.feed.post/3kposted`
+    // Linked through OAuth with a grant that covers rewriting a post.
+    await db
+      .insertInto('bluesky_accounts')
+      .values({
+        actorId: author,
+        did,
+        handle: 'author.bsky.social',
+        pdsUrl: 'https://pds.example',
+        authType: 'oauth'
+      })
+      .execute()
+    await db
+      .insertInto('bluesky_sessions')
+      .values({ did, session: 'encrypted', canEditPosts: true })
+      .execute()
+    await db
+      .insertInto('bluesky_crossposts')
+      .values({
+        statusId,
+        actorId: author,
+        did,
+        uri,
+        cid: `bafyrei${'c'.repeat(52)}`,
+        state: 'posted',
+        createdAt: new Date(BASE),
+        updatedAt: new Date(BASE)
+      })
+      .execute()
+    const row = (await db
+      .selectFrom('statuses')
+      .selectAll()
+      .where('id', '=', statusId)
+      .executeTakeFirstOrThrow()) as StatusRow
+
+    // The window starts when the copy was made; it has taken no edit yet.
+    const posted = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(posted.blueskyCrosspost).toMatchObject({
+      state: 'posted',
+      editWindowStart: BASE,
+      editState: null,
+      editReason: null
+    })
+
+    // A session whose grant can't rewrite a post has no window: the composer
+    // says edits are not sent.
+    const setCanEditPosts = (canEditPosts: boolean) =>
+      db
+        .updateTable('bluesky_sessions')
+        .set({ canEditPosts })
+        .where('did', '=', did)
+        .execute()
+    await setCanEditPosts(false)
+    const narrow = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(narrow.blueskyCrosspost?.editWindowStart).toBeNull()
+    // An account hosted here needs no session.
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ authType: 'hosted' })
+      .where('actorId', '=', author)
+      .execute()
+    const hosted = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(hosted.blueskyCrosspost?.editWindowStart).toBe(BASE)
+    // Linked to another account since: no window either.
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ authType: 'oauth', did: `did:plc:${'z'.repeat(24)}` })
+      .where('actorId', '=', author)
+      .execute()
+    await setCanEditPosts(true)
+    const relinked = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(relinked.blueskyCrosspost?.editWindowStart).toBeNull()
+    await db
+      .updateTable('bluesky_accounts')
+      .set({ did })
+      .where('actorId', '=', author)
+      .execute()
+
+    // An edit the copy turned away, with its reason.
+    await db
+      .insertInto('bluesky_post_edits')
+      .values({
+        uri,
+        statusId,
+        actorId: author,
+        did,
+        baseCid: `bafyrei${'b'.repeat(52)}`,
+        state: 'skipped',
+        error: 'x',
+        createdAt: new Date(BASE),
+        updatedAt: new Date(BASE)
+      })
+      .execute()
+    const skipped = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(skipped.blueskyCrosspost).toMatchObject({
+      editState: 'skipped',
+      editReason: 'x'
+    })
+
+    // An edit Bluesky kept the earlier version of: the reason its author got.
+    await db
+      .updateTable('bluesky_post_edits')
+      .set({ state: 'not_shown', error: 'y' })
+      .where('uri', '=', uri)
+      .execute()
+    const notShown = (await hydrateStatusRow(db, row, author)) as StatusNote
+    expect(notShown.blueskyCrosspost).toMatchObject({
+      editState: 'not_shown',
+      editReason: 'y'
+    })
+
+    // A sent or shown one has no reason, even with an error left from a
+    // failed try: the composer says Bluesky took the edit.
+    for (const state of ['sent', 'shown'] as const) {
+      await db
+        .updateTable('bluesky_post_edits')
+        .set({ state, error: 'left over' })
+        .where('uri', '=', uri)
+        .execute()
+      const taken = (await hydrateStatusRow(db, row, author)) as StatusNote
+      expect(taken.blueskyCrosspost).toMatchObject({
+        editState: state,
+        editReason: null
+      })
+    }
+
+    // Edits turned off: no window, so the composer cannot promise one.
+    vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')
+    try {
+      const off = (await hydrateStatusRow(db, row, author)) as StatusNote
+      expect(off.blueskyCrosspost?.editWindowStart).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    // Another viewer never sees the owner's cross-post.
+    const viewed = (await hydrateStatusRow(db, row, other)) as StatusNote
+    expect(viewed).not.toHaveProperty('blueskyCrosspost')
   })
 
   it('produces deeply equal Status objects between batched reads and unbatched hydrateStatusRow across Notes, Polls, Announces, replies, edits, fitness files, and viewers', async () => {

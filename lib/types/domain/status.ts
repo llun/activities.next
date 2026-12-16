@@ -248,7 +248,17 @@ export const StatusNote = StatusBase.extend({
     .object({
       state: z.enum(['pending', 'posted', 'failed']),
       url: z.string().nullable(),
-      error: z.string().nullable()
+      error: z.string().nullable(),
+      // When the copy was made (ms), so the composer can count down Bluesky's
+      // edit window; null unless the copy is posted and edits are sent to it.
+      editWindowStart: z.number().nullable().optional(),
+      // The one edit sent to the copy, if any (bluesky_post_edits.state), and
+      // when it is `skipped` or `not_shown`, why the copy takes no edit.
+      editState: z
+        .enum(['pending', 'sent', 'shown', 'not_shown', 'skipped'])
+        .nullable()
+        .optional(),
+      editReason: z.string().nullable().optional()
     })
     .nullable()
     .optional()

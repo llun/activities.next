@@ -44,8 +44,8 @@ export const POST = traceApiRoute(
       }
 
       // The cross-post service only posts a public Note or Poll
-      // (isCrosspostableStatus in lib/services/bluesky/crosspost.ts, which is
-      // not exported). A post narrowed after the failure must not be re-posted
+      // (the test isCrosspostableStatus in lib/services/bluesky/crosspost.ts
+      // makes). A post narrowed after the failure must not be re-posted
       // to Bluesky, and its row must not be reset to pending.
       if (
         status.type === StatusType.enum.Announce ||

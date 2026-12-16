@@ -297,7 +297,10 @@ describe('Bluesky cross-post hooks of new posts', () => {
       expect(recovered?.blueskyCrosspost).toEqual({
         state: 'pending',
         url: null,
-        error: null
+        error: null,
+        editWindowStart: null,
+        editState: null,
+        editReason: null
       })
       await expect(rowOf(recovered)).resolves.toMatchObject({
         state: 'pending'

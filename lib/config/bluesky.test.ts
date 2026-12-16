@@ -1,4 +1,4 @@
-import { getBlueskyConfig } from './bluesky'
+import { getBlueskyConfig, isBlueskyEditSendingEnabled } from './bluesky'
 
 describe('getBlueskyConfig', () => {
   const originalEnv = process.env
@@ -60,5 +60,29 @@ describe('getBlueskyConfig', () => {
       process.env.ACTIVITIES_BLUESKY_OAUTH_PRIVATE_KEYS = value
       expect(getBlueskyConfig()).toBeNull()
     }
+  })
+})
+
+describe('isBlueskyEditSendingEnabled', () => {
+  const originalEnv = process.env
+
+  beforeEach(() => {
+    process.env = { ...originalEnv }
+    delete process.env.ACTIVITIES_BLUESKY_SEND_EDITS
+  })
+
+  afterAll(() => {
+    process.env = originalEnv
+  })
+
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['true', true],
+    ['false', false],
+    [' FALSE ', false]
+  ])('is %s -> %s', (value, expected) => {
+    if (value !== undefined) process.env.ACTIVITIES_BLUESKY_SEND_EDITS = value
+    expect(isBlueskyEditSendingEnabled()).toBe(expected)
   })
 })

@@ -360,7 +360,7 @@ CREATE INDEX "bookmark_folders_actor_created" on "bookmark_folders" ("actorId", 
 CREATE INDEX "bookmarks_actor_folder_created_id" on "bookmarks" ("actorId", "folderId", "createdAt", "id");
 CREATE INDEX "emailChangeCodeIndex" on "accounts" ("emailChangeCode");
 CREATE TABLE IF NOT EXISTS "bluesky_accounts" ("actorId" varchar(255) primary key, "did" varchar(255) not null unique, "handle" varchar(255) not null, "pdsUrl" varchar(2048) not null, "authType" varchar(16) not null, "domainHandle" boolean default false not null, "instanceHandle" varchar(255) unique, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null, "lastSyncedAt" datetime, "syncError" text, "notificationsSeenAt" datetime, "crosspostByDefault" boolean default true not null);
-CREATE TABLE IF NOT EXISTS "bluesky_sessions" ("did" varchar(255) primary key, "session" text not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE TABLE IF NOT EXISTS "bluesky_sessions" ("did" varchar(255) primary key, "session" text not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null, "canEditPosts" boolean default false not null);
 CREATE TABLE IF NOT EXISTS "bluesky_oauth_states" ("key" varchar(255) primary key, "state" text not null, "expiresAt" datetime not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
 CREATE INDEX "bluesky_oauth_states_expires_at_idx" on "bluesky_oauth_states" ("expiresAt");
 CREATE TABLE IF NOT EXISTS "bluesky_records" ("statusId" varchar(255) primary key, "uri" varchar(512) not null unique, "cid" varchar(255) not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
@@ -409,3 +409,7 @@ CREATE TABLE IF NOT EXISTS "pds_oauth_authorized_clients" ("did" varchar(255) no
 CREATE TABLE IF NOT EXISTS "bluesky_reply_writes" ("statusId" varchar(255) primary key, "actorId" varchar(255) not null, "did" varchar(255) not null, "uri" varchar(512) not null unique, "parentStatusId" varchar(255) not null, "record" text not null, "text" text not null, "state" varchar(16) not null, "attemptId" varchar(64), "cid" varchar(255), "error" text, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
 CREATE INDEX "bluesky_reply_writes_actor_idx" on "bluesky_reply_writes" ("actorId");
 CREATE INDEX "bluesky_reply_writes_state_updated_idx" on "bluesky_reply_writes" ("state", "updatedAt");
+CREATE TABLE IF NOT EXISTS "bluesky_post_edits" ("uri" varchar(512) primary key, "statusId" varchar(255) not null, "actorId" varchar(255) not null, "did" varchar(255) not null, "baseCid" varchar(255) not null, "newCid" varchar(255), "recordHash" varchar(64), "snapshot" text, "state" varchar(16) not null, "error" text, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE INDEX "bluesky_post_edits_actor_idx" on "bluesky_post_edits" ("actorId");
+CREATE INDEX "bluesky_post_edits_status_idx" on "bluesky_post_edits" ("statusId");
+CREATE INDEX "bluesky_post_edits_state_updated_idx" on "bluesky_post_edits" ("state", "updatedAt");

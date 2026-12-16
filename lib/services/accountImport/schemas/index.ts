@@ -242,7 +242,8 @@ const booleanPreferences = z
     emoji_reaction: z.boolean().optional(),
     activity_import: z.boolean().optional(),
     gear_service_due: z.boolean().optional(),
-    bluesky_reply_failed: z.boolean().optional()
+    bluesky_reply_failed: z.boolean().optional(),
+    bluesky_edit_not_shown: z.boolean().optional()
   })
   .strip()
 const notificationPolicySchema = z

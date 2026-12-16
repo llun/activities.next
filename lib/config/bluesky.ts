@@ -47,3 +47,9 @@ export const getBlueskyConfig = (): { bluesky: BlueskyConfig } | null => {
     return null
   }
 }
+
+// Whether an edit of a cross-posted post is sent to its Bluesky copy
+// (lib/services/bluesky/postEdit.ts). On unless set to `false`, read on every
+// edit so it can be turned off without a deploy.
+export const isBlueskyEditSendingEnabled = (): boolean =>
+  process.env.ACTIVITIES_BLUESKY_SEND_EDITS?.trim().toLowerCase() !== 'false'

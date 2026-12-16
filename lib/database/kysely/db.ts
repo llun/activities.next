@@ -319,6 +319,21 @@ export interface BlueskyOauthStates {
   state: string
 }
 
+export interface BlueskyPostEdits {
+  actorId: string
+  baseCid: string
+  createdAt: WithDefault<Timestamp>
+  did: string
+  error: Nullable<string>
+  newCid: Nullable<string>
+  recordHash: Nullable<string>
+  snapshot: Nullable<string>
+  state: string
+  statusId: string
+  updatedAt: WithDefault<Timestamp>
+  uri: string
+}
+
 export interface BlueskyProfileMerges {
   apActorId: string
   blueskyActorId: string
@@ -355,6 +370,7 @@ export interface BlueskyReplyWrites {
 }
 
 export interface BlueskySessions {
+  canEditPosts: WithDefault<boolean>
   did: string
   session: string
   updatedAt: WithDefault<Timestamp>
@@ -1841,6 +1857,7 @@ export interface DB {
   bluesky_follows: BlueskyFollows
   bluesky_interactions: BlueskyInteractions
   bluesky_oauth_states: BlueskyOauthStates
+  bluesky_post_edits: BlueskyPostEdits
   bluesky_profile_merges: BlueskyProfileMerges
   bluesky_record_tombstones: BlueskyRecordTombstones
   bluesky_records: BlueskyRecords

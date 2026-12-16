@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { BlueskyEditNotShown } from '@/app/(timeline)/notifications/blueskyEditNotShown'
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import type {
   FollowBackStatus,
@@ -28,6 +29,7 @@ interface NotificationWithData extends GroupedNotification {
   followRequestStatus?: FollowRequestInitialStatus
   followBackStatus?: FollowBackStatus
   failedBlueskyReply?: FailedBlueskyReply
+  blueskyEditNotShown?: BlueskyEditNotShown
 }
 
 interface Props {

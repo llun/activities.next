@@ -32,8 +32,16 @@ import type { NotificationType } from '@/lib/types/database/operations'
 // - 'reply_failed' — a reply Bluesky did not take. A bold headline, the reason,
 //                    and the reply's text (it is gone from the thread) with a
 //                    Copy text action; the row opens the post it answered.
+// - 'edit_not_shown' — an edit Bluesky kept the earlier version of. A bold
+//                    headline, the reason, the post as it reads here now, and
+//                    a link to its copy; the row opens the post.
 export type NotificationKind =
-  'status' | 'relationship' | 'system' | 'plain' | 'reply_failed'
+  | 'status'
+  | 'relationship'
+  | 'system'
+  | 'plain'
+  | 'reply_failed'
+  | 'edit_not_shown'
 
 export type NotificationBadgeTone =
   'primary' | 'success' | 'warning' | 'info' | 'destructive'
@@ -135,6 +143,12 @@ export const NOTIFICATION_TYPE_CONFIG: Record<
     badgeTone: REACTION_BADGE,
     verb: 'Your reply was not posted to Bluesky',
     kind: 'reply_failed'
+  },
+  bluesky_edit_not_shown: {
+    icon: MessageSquareX,
+    badgeTone: REACTION_BADGE,
+    verb: 'Bluesky kept the earlier version of your post',
+    kind: 'edit_not_shown'
   }
 }
 

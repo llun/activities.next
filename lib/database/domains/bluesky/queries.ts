@@ -12,6 +12,7 @@ import type {
   BlueskyFollow,
   BlueskyInteraction,
   BlueskyInteractionKind,
+  BlueskyPostEditState,
   BlueskyRecord,
   UpsertBlueskyActorParams,
   UpsertBlueskyPostParams
@@ -859,6 +860,32 @@ export const getBlueskyCrosspostByUri = async (
   return row ? toBlueskyCrosspost(row) : null
 }
 
+// A link may rewrite a post when it is hosted here or its stored session's
+// grant covers putRecord (client.ts, storedSessionCanEditPosts).
+const linkCanEditPosts = (
+  authType: string | null | undefined,
+  canEditPosts: unknown
+) => authType === 'hosted' || (Boolean(authType) && Boolean(canEditPosts))
+
+export const canSendBlueskyPostEdits = async (
+  db: Db,
+  { actorId, did }: { actorId: string; did: string }
+): Promise<boolean> => {
+  const row = await db
+    .selectFrom('bluesky_accounts')
+    .leftJoin(
+      'bluesky_sessions',
+      'bluesky_sessions.did',
+      'bluesky_accounts.did'
+    )
+    .select(['bluesky_accounts.authType', 'bluesky_sessions.canEditPosts'])
+    // A hosted account's row is held by its owner (owner.ts).
+    .where('bluesky_accounts.actorId', '=', blueskyOwnerIdOf(db, actorId))
+    .where('bluesky_accounts.did', '=', did)
+    .executeTakeFirst()
+  return linkCanEditPosts(row?.authType, row?.canEditPosts)
+}
+
 // The cross-post rows of a page of statuses, keyed by statusId. Batched so the
 // status hydration does not run one lookup per status. `actorId` narrows the
 // read to the rows of that actor's own statuses: a cross-post row's actorId is
@@ -869,15 +896,71 @@ export const getBlueskyCrosspostsByStatusIds = async (
 ): Promise<Map<string, BlueskyCrosspost>> => {
   const crossposts = new Map<string, BlueskyCrosspost>()
   if (statusIds.length === 0) return crossposts
-  const rows = await selectInChunks(db, statusIds, (chunk) => {
-    const query = db
-      .selectFrom('bluesky_crossposts')
-      .selectAll()
-      .where('statusId', 'in', chunk)
-    return (actorId ? query.where('actorId', '=', actorId) : query).execute()
-  })
-  for (const row of rows) {
-    crossposts.set(row.statusId, toBlueskyCrosspost(row))
+  const rows = await selectInChunks(
+    db,
+    statusIds,
+    (chunk) => {
+      const query = db
+        .selectFrom('bluesky_crossposts')
+        .leftJoin(
+          'bluesky_post_edits',
+          'bluesky_post_edits.uri',
+          'bluesky_crossposts.uri'
+        )
+        // The author's link to the copy's account, if it still is one; a
+        // hosted account's row is held by its owner (owner.ts).
+        .leftJoin('bluesky_accounts', (join) =>
+          join
+            .on(
+              'bluesky_accounts.actorId',
+              '=',
+              blueskyOwnerIdOf(
+                db,
+                sql.ref<string>('bluesky_crossposts.actorId')
+              )
+            )
+            .onRef('bluesky_accounts.did', '=', 'bluesky_crossposts.did')
+        )
+        .leftJoin(
+          'bluesky_sessions',
+          'bluesky_sessions.did',
+          'bluesky_crossposts.did'
+        )
+        .selectAll('bluesky_crossposts')
+        .select([
+          'bluesky_post_edits.state as editState',
+          'bluesky_post_edits.error as editError',
+          'bluesky_accounts.authType as linkAuthType',
+          'bluesky_sessions.canEditPosts as linkCanEditPosts'
+        ])
+        .where('bluesky_crossposts.statusId', 'in', chunk)
+      return (
+        actorId
+          ? query.where('bluesky_crossposts.actorId', '=', actorId)
+          : query
+      ).execute()
+    },
+    // The owner lookup and the actor filter bind a few literals of their own.
+    20
+  )
+  for (const {
+    editState,
+    editError,
+    linkAuthType,
+    linkCanEditPosts: canEditPosts,
+    ...row
+  } of rows) {
+    crossposts.set(row.statusId, {
+      ...toBlueskyCrosspost(row),
+      editGranted: linkCanEditPosts(linkAuthType, canEditPosts),
+      editState: (editState as BlueskyPostEditState | null) ?? null,
+      // Why the copy takes no edit: the skipped edit's reason, or why Bluesky
+      // kept the earlier version (the reason its author was told).
+      editReason:
+        editState === 'skipped' || editState === 'not_shown'
+          ? (editError ?? null)
+          : null
+    })
   }
   return crossposts
 }
@@ -1176,6 +1259,7 @@ export const blueskyQueries = {
   getBlueskyCrosspost,
   getBlueskyCrosspostByUri,
   getBlueskyCrosspostsByStatusIds,
+  canSendBlueskyPostEdits,
   claimBlueskyCrosspost,
   setBlueskyCrosspostDid,
   beginBlueskyCrosspostAttempt,

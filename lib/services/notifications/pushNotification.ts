@@ -37,7 +37,8 @@ const NOTIFICATION_TYPE_TO_ALERT: Partial<
   emoji_reaction: 'pleroma:emoji_reaction',
   activity_import: 'status',
   gear_service_due: 'status',
-  bluesky_reply_failed: 'status'
+  bluesky_reply_failed: 'status',
+  bluesky_edit_not_shown: 'status'
 }
 
 let vapidInitialized = false
@@ -145,6 +146,11 @@ const getNotificationContent = (
       return {
         title: 'Reply not posted to Bluesky',
         body: 'Your reply could not be posted to Bluesky. Open Notifications on the web to copy its text.'
+      }
+    case 'bluesky_edit_not_shown':
+      return {
+        title: 'Bluesky kept the earlier version',
+        body: 'Bluesky kept the earlier version of your post. Open Notifications on the web to see it.'
       }
     default:
       return {

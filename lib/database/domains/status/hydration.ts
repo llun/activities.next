@@ -1,3 +1,4 @@
+import { isBlueskyEditSendingEnabled } from '@/lib/config/bluesky'
 import {
   getActorFromId,
   getActorsFromIds
@@ -1202,7 +1203,15 @@ export const hydrateStatusRow = async (
                 url: blueskyPostWebUrl(blueskyCrosspost.uri ?? ''),
                 error: staleCrosspost
                   ? STALE_CROSSPOST_ERROR
-                  : blueskyCrosspost.error
+                  : blueskyCrosspost.error,
+                editWindowStart:
+                  blueskyCrosspost.state === 'posted' &&
+                  blueskyCrosspost.editGranted &&
+                  isBlueskyEditSendingEnabled()
+                    ? blueskyCrosspost.createdAt
+                    : null,
+                editState: blueskyCrosspost.editState ?? null,
+                editReason: blueskyCrosspost.editReason ?? null
               }
             : null
         }
