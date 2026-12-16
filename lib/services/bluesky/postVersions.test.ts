@@ -331,8 +331,12 @@ describe('the history of a Bluesky post first stored already edited', () => {
     })
     resetBlueskyPostVersionsQueueForTesting()
     await storeBlueskyPostView(database, view)
+    const historyReads = vi.spyOn(database, 'getStatusEditHistory')
+    await storeBlueskyPostView(database, view)
 
     expect(publish).toHaveBeenCalledTimes(2)
+    // Once the history is seen filled, later stores do not read it again.
+    expect(historyReads).not.toHaveBeenCalled()
   })
 
   it('queues nothing for a post that was never edited', async () => {

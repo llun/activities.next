@@ -15,7 +15,7 @@
 //   database queue and QStash deduplicate on.
 import type { Database } from '@/lib/database/types'
 import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
-import type { JobMessage } from '@/lib/services/queue/type'
+import type { Queue } from '@/lib/services/queue/type'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -86,6 +86,8 @@ export const queueBlueskyPostVersions = async (
     if (now - editedAt >= RETRY_WINDOW_MS) return
     try {
       if ((await database.getStatusEditHistory({ statusId })).length > 0) {
+        // Filled: later stores skip the history read until the window ends.
+        markAsked(key, editedAt + RETRY_WINDOW_MS)
         return
       }
     } catch (error) {
@@ -107,10 +109,7 @@ export const queueBlueskyPostVersions = async (
   }
   markAsked(key, now)
 
-  let queue: {
-    runsInline: boolean
-    publish: (message: JobMessage) => Promise<void>
-  }
+  let queue: Queue
   try {
     // Loaded here, not at the top: the database layer imports records.ts, and
     // the queue module reaches every job, which reach the database layer
