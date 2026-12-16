@@ -11,6 +11,7 @@ import { deleteActorJob } from './deleteActorJob'
 import { deleteBlueskyCrosspostJob } from './deleteBlueskyCrosspostJob'
 import { deleteObjectJob } from './deleteObjectJob'
 import { deliverActivityJob } from './deliverActivityJob'
+import { editBlueskyPostJob } from './editBlueskyPostJob'
 import { embedSearchDocumentsJob } from './embedSearchDocumentsJob'
 import { emojiReactionJob } from './emojiReactionJob'
 import { exportAccountArchiveJob } from './exportAccountArchiveJob'
@@ -41,6 +42,7 @@ import {
   DELETE_BLUESKY_CROSSPOST_JOB_NAME,
   DELETE_OBJECT_JOB_NAME,
   DELIVER_ACTIVITY_JOB_NAME,
+  EDIT_BLUESKY_POST_JOB_NAME,
   EMBED_SEARCH_DOCUMENTS_JOB_NAME,
   EMOJI_REACTION_JOB_NAME,
   EXPORT_ACCOUNT_ARCHIVE_JOB_NAME,
@@ -316,6 +318,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [POST_BLUESKY_REPLY_JOB_NAME]() {
     return postBlueskyReplyJob
+  },
+  get [EDIT_BLUESKY_POST_JOB_NAME]() {
+    return editBlueskyPostJob
   },
   get [DELETE_BLUESKY_CROSSPOST_JOB_NAME]() {
     return deleteBlueskyCrosspostJob

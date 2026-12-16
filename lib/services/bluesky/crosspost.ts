@@ -77,7 +77,9 @@ const POST_COLLECTION = 'app.bsky.feed.post'
 // hyphen-separated alphanumeric subtags (1–8 chars each).
 const BCP47_LANGUAGE_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/
 const MAX_LANGUAGE_LENGTH = 64
-const MAX_IMAGES = 4
+export const MAX_CROSSPOST_IMAGES = 4
+// The self-label a sensitive post's images carry on Bluesky.
+export const GRAPHIC_MEDIA_LABEL = 'graphic-media'
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 
 const normalizeBlueskyLanguage = (
@@ -112,7 +114,7 @@ export const BLUESKY_CROSSPOST_ACCOUNT_CHANGED_MESSAGE =
 
 type StrongRef = { uri: string; cid: string }
 
-type PostStatus = StatusNote | StatusPoll
+export type PostStatus = StatusNote | StatusPoll
 
 // A row can be attempted while it is 'pending', or when a prior 'posting'
 // attempt went stale (older than STALE_CROSSPOST_MS, e.g. worker crashed).
@@ -121,7 +123,7 @@ const isCrosspostAttemptable = (row: BlueskyCrosspost): boolean =>
   (row.state === 'posting' && row.updatedAt < Date.now() - STALE_CROSSPOST_MS)
 
 // A boost is never cross-posted: only the author's own public Note or Poll.
-const isCrosspostableStatus = (status: Status): status is PostStatus =>
+export const isCrosspostableStatus = (status: Status): status is PostStatus =>
   status.type !== StatusType.enum.Announce &&
   status.isLocalActor &&
   !isBlueskyStatus(status) &&
@@ -133,7 +135,9 @@ const isActorUsable = (actor: Actor): boolean =>
   !isActorConfirmationPending(actor) &&
   !actor.deletionStatus
 
-const isCrosspostImage = (attachment: PostStatus['attachments'][number]) => {
+export const isCrosspostImage = (
+  attachment: PostStatus['attachments'][number]
+) => {
   if (isFitnessAttachment(attachment)) return false
   // A fitness route map is a GPS trace, never a photo for Bluesky.
   if (attachment.isRouteMap) return false
@@ -310,37 +314,21 @@ const resolveStatusMentions = async (
       .map((tag) => ({ name: tag.name, actorId: tag.value }))
   )
 
-const buildRecord = async (
+/**
+ * The copy's text, facets and language, read from the status alone: the
+ * cross-post's and an edit's (postEdit.ts), which uploads nothing.
+ * `hasDroppedMedia` (media the copy could not carry) makes the text link back
+ * here; `isReply` drops the leading mention of the parent's author.
+ */
+export const buildCrosspostTextFields = async (
   database: Database,
-  agent: BlueskyAgent,
   actor: Actor,
   status: PostStatus,
-  replyRefs: { root: StrongRef; parent: StrongRef } | null
-): Promise<Record<string, unknown>> => {
+  { isReply, hasDroppedMedia }: { isReply: boolean; hasDroppedMedia: boolean }
+): Promise<{ text: string; facets?: unknown[]; langs?: string[] }> => {
   const fullUrl = status.url
   const summary = status.summary?.trim()
   const hasContentWarning = Boolean(summary)
-
-  const imageAttachments = status.attachments.filter(isCrosspostImage)
-  let hasDroppedMedia =
-    imageAttachments.length > MAX_IMAGES ||
-    status.attachments.length > imageAttachments.length
-
-  const images: Array<{
-    image: unknown
-    alt: string
-    aspectRatio: { width: number; height: number }
-  }> = []
-  if (!hasContentWarning) {
-    for (const attachment of imageAttachments.slice(0, MAX_IMAGES)) {
-      const uploaded = await uploadImage(database, agent, actor, attachment)
-      if (!uploaded) {
-        hasDroppedMedia = true
-        continue
-      }
-      images.push(uploaded)
-    }
-  }
 
   // Quoting a Bluesky post is refused when the quote is created, so a quote
   // here is always of a fediverse post: append its URL only when the quote is
@@ -378,7 +366,7 @@ const buildRecord = async (
   const prepared = prepareFediverseMentions(
     normalizeBlueskyMentions(body),
     await resolveStatusMentions(database, actor, status),
-    replyRefs ? { dropLeadingSelfIds: new Set([actor.id]) } : {}
+    isReply ? { dropLeadingSelfIds: new Set([actor.id]) } : {}
   )
   const { text: cutText } = buildCrosspostText({
     text: prepared.text,
@@ -386,8 +374,50 @@ const buildRecord = async (
     forceLink: hasContentWarning || isPoll || hasDroppedMedia
   })
   // An empty body (an image-only post) leaves the link's blank lines in front.
-  const finalText = cutText.trim()
-  const facets = await buildBlueskyFacets(finalText, prepared)
+  const text = cutText.trim()
+  const facets = await buildBlueskyFacets(text, prepared)
+  const language = normalizeBlueskyLanguage(status.language)
+  return {
+    text,
+    ...(facets.length > 0 ? { facets } : {}),
+    ...(language ? { langs: [language] } : {})
+  }
+}
+
+const buildRecord = async (
+  database: Database,
+  agent: BlueskyAgent,
+  actor: Actor,
+  status: PostStatus,
+  replyRefs: { root: StrongRef; parent: StrongRef } | null
+): Promise<Record<string, unknown>> => {
+  const hasContentWarning = Boolean(status.summary?.trim())
+
+  const imageAttachments = status.attachments.filter(isCrosspostImage)
+  let hasDroppedMedia =
+    imageAttachments.length > MAX_CROSSPOST_IMAGES ||
+    status.attachments.length > imageAttachments.length
+
+  const images: Array<{
+    image: unknown
+    alt: string
+    aspectRatio: { width: number; height: number }
+  }> = []
+  if (!hasContentWarning) {
+    for (const attachment of imageAttachments.slice(0, MAX_CROSSPOST_IMAGES)) {
+      const uploaded = await uploadImage(database, agent, actor, attachment)
+      if (!uploaded) {
+        hasDroppedMedia = true
+        continue
+      }
+      images.push(uploaded)
+    }
+  }
+
+  const textFields = await buildCrosspostTextFields(database, actor, status, {
+    isReply: Boolean(replyRefs),
+    hasDroppedMedia
+  })
 
   // A content warning is all the copy says; the text and media stay here, and
   // a content-warning post never carries an embed. A poll links to where it can
@@ -415,21 +445,19 @@ const buildRecord = async (
     status.sensitive && images.length > 0
       ? {
           $type: 'com.atproto.label.defs#selfLabels',
-          values: [{ val: 'graphic-media' }]
+          values: [{ val: GRAPHIC_MEDIA_LABEL }]
         }
       : undefined
 
-  const language = normalizeBlueskyLanguage(status.language)
-
   return {
     $type: POST_COLLECTION,
-    text: finalText,
-    ...(facets.length > 0 ? { facets } : {}),
+    text: textFields.text,
+    ...(textFields.facets ? { facets: textFields.facets } : {}),
     ...(replyRefs ? { reply: replyRefs } : {}),
     ...(embed ? { embed } : {}),
     ...(labels ? { labels } : {}),
     createdAt: new Date(status.createdAt).toISOString(),
-    ...(language ? { langs: [language] } : {})
+    ...(textFields.langs ? { langs: textFields.langs } : {})
   }
 }
 

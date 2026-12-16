@@ -4,6 +4,7 @@ import { createNoteFromUserInput } from '@/lib/actions/createNote'
 import { updateNoteFromUserInput } from '@/lib/actions/updateNote'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
+  EDIT_BLUESKY_POST_JOB_NAME,
   FETCH_LINK_PREVIEW_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
@@ -1396,6 +1397,164 @@ describe('Update note action', () => {
           text: 'Links removed completely'
         })) as StatusNote
         expect(stripped.linkPreview).toBeUndefined()
+      })
+    })
+
+    describe('Bluesky copy edits', () => {
+      const did = `did:plc:${'e'.repeat(24)}`
+      let counter = 0
+
+      // A public note with a posted Bluesky copy, and its one photo.
+      const crosspostedNote = async () => {
+        if (!actor1) fail('Actor1 is required')
+        const name = `post-bsky-edit-${++counter}`
+        const statusId = `${actor1.id}/statuses/${name}`
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: actor1.id,
+          text: 'before the edit',
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: []
+        })
+        const media = await database.createMedia({
+          actorId: actor1.id,
+          original: {
+            path: `medias/${name}.png`,
+            bytes: 5000,
+            mimeType: 'image/png',
+            metaData: { width: 800, height: 600 }
+          }
+        })
+        if (!media) fail('Media is required')
+        await database.createAttachment({
+          actorId: actor1.id,
+          statusId,
+          mediaType: 'image/png',
+          url: `https://llun.test/api/v1/files/${media.id}.png`,
+          width: 800,
+          height: 600,
+          name: 'old alt text',
+          mediaId: media.id
+        })
+        const uri = `at://${did}/app.bsky.feed.post/${name}`
+        await database.claimBlueskyCrosspost({
+          statusId,
+          actorId: actor1.id,
+          did
+        })
+        const attemptId = await database.beginBlueskyCrosspostAttempt({
+          statusId
+        })
+        await database.markBlueskyCrosspostPosted({
+          statusId,
+          attemptId: attemptId ?? '',
+          uri,
+          cid: `bafyrei${'c'.repeat(52)}`
+        })
+        return { statusId, uri, mediaId: media.id }
+      }
+
+      const photo = (mediaId: string, name: string) => ({
+        type: 'upload' as const,
+        id: mediaId,
+        mediaType: 'image/png',
+        url: `https://llun.test/api/v1/files/${mediaId}.png`,
+        width: 800,
+        height: 600,
+        name
+      })
+
+      const editJobs = () =>
+        vi
+          .mocked(getQueue().publish)
+          .mock.calls.filter(([job]) => job.name === EDIT_BLUESKY_POST_JOB_NAME)
+
+      it('claims the edit and queues it for a text edit', async () => {
+        if (!actor1) fail('Actor1 is required')
+        const { statusId, uri } = await crosspostedNote()
+
+        await updateNoteFromUserInput({
+          statusId,
+          currentActor: actor1,
+          database,
+          text: 'after the edit'
+        })
+
+        expect(editJobs()).toEqual([
+          [expect.objectContaining({ data: { uri } })]
+        ])
+        expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+          statusId,
+          state: 'pending',
+          baseCid: `bafyrei${'c'.repeat(52)}`
+        })
+      })
+
+      it('sends an alt text edit', async () => {
+        if (!actor1) fail('Actor1 is required')
+        const { statusId, uri, mediaId } = await crosspostedNote()
+
+        await updateNoteFromUserInput({
+          statusId,
+          currentActor: actor1,
+          database,
+          attachments: [photo(mediaId, 'new alt text')]
+        })
+
+        expect(await database.getBlueskyPostEdit({ uri })).not.toBeNull()
+      })
+
+      it.each([
+        ['adds a content warning', { summary: 'spoilers' }],
+        ['removes the photo', { attachments: [] }]
+      ])('keeps an edit that %s here', async (_name, change) => {
+        if (!actor1) fail('Actor1 is required')
+        const { statusId, uri } = await crosspostedNote()
+
+        await updateNoteFromUserInput({
+          statusId,
+          currentActor: actor1,
+          database,
+          ...change
+        })
+
+        expect(editJobs()).toHaveLength(0)
+        expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      })
+
+      it('sends nothing for an edit that is not published', async () => {
+        if (!actor1) fail('Actor1 is required')
+        const { statusId, uri } = await crosspostedNote()
+
+        await updateNoteFromUserInput({
+          statusId,
+          currentActor: actor1,
+          database,
+          text: 'after the edit',
+          publish: false
+        })
+
+        expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      })
+
+      it('claims the one edit once under concurrent edits', async () => {
+        if (!actor1) fail('Actor1 is required')
+        const currentActor = actor1
+        const { statusId } = await crosspostedNote()
+
+        await Promise.all(
+          ['first edit', 'second edit', 'third edit'].map((text) =>
+            updateNoteFromUserInput({
+              statusId,
+              currentActor,
+              database,
+              text
+            })
+          )
+        )
+
+        expect(editJobs()).toHaveLength(1)
       })
     })
   })

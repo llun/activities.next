@@ -5,6 +5,7 @@ import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
 import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expiry'
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
+import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import {
   pruneDeletedPdsRepos,
@@ -176,6 +177,14 @@ export const runActorDeletionSweepSteps = async (
   } catch (error) {
     logger.error({
       message: 'Bluesky reply write sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    await sweepBlueskyPostEdits(database)
+  } catch (error) {
+    logger.error({
+      message: 'Bluesky post edit sweep failed',
       err: toLoggableError(error)
     })
   }

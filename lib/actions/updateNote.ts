@@ -9,6 +9,7 @@ import { normalizeHashtagSearchName } from '@/lib/database/domains/search/rows'
 import { isPubliclyAddressed } from '@/lib/database/domains/status/status'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyPostEdit } from '@/lib/services/bluesky/postEdit'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
 import { withAttachmentMediaMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
@@ -359,6 +360,14 @@ export const updateNoteFromUserInput = async ({
         quotedStatusId: statusId,
         sourceActorId: currentActor.id,
         sourceActor: currentActor
+      })
+
+      // The Bluesky copy takes the edit too when Bluesky can (its first five
+      // minutes, one edit, text, language, alt text or an added label).
+      await enqueueBlueskyPostEdit(database, {
+        actor: currentActor,
+        before: status,
+        after: updatedStatus
       })
     }
 

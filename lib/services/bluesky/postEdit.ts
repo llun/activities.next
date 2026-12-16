@@ -1,0 +1,586 @@
+// Sending an edit of a cross-posted post to its Bluesky copy
+// (EditBlueskyPostJob). Bluesky's AppView takes one edit per post, in its
+// first five minutes, changing only text, language, image alt text or adding
+// a self-label (lib/utils/blueskyEditEligibility.ts). The edit here claims
+// that one edit (`bluesky_post_edits`, keyed by the copy's uri) and queues
+// this job, which rewrites the record with putRecord (swapRecord = the
+// version being edited) and waits up to BLUESKY_EDIT_CONFIRM_TRIES seconds
+// for the AppView to show it. Shown, the stored copy is refreshed; not shown,
+// or not sendable, the author gets a `bluesky_edit_not_shown` notification.
+// A transient failure before the write is left to the queue's retries, and
+// the maintenance sweep (sweepBlueskyPostEdits) gives up on a row that has not
+// moved for BLUESKY_EDIT_GIVE_UP_MS.
+import { isBlueskyEditSendingEnabled } from '@/lib/config/bluesky'
+import type { BlueskyPostEdit } from '@/lib/database/domains/bluesky/types'
+import type { Database } from '@/lib/database/types'
+import { EDIT_BLUESKY_POST_JOB_NAME } from '@/lib/jobs/names'
+import { resolveActorEmailBrand } from '@/lib/services/email/sender'
+import { buildBlueskyEditNotShownEmail } from '@/lib/services/email/templates/blueskyEditNotShown'
+import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
+import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
+import { getQueue } from '@/lib/services/queue'
+import type { Actor } from '@/lib/types/domain/actor'
+import { type Status, StatusType } from '@/lib/types/domain/status'
+import {
+  BLUESKY_EDIT_WINDOW_MS,
+  type BlueskyEditSnapshot,
+  getBlueskyEditEligibility
+} from '@/lib/utils/blueskyEditEligibility'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
+import { isRecord } from '@/lib/utils/typeGuards'
+
+import { BlueskyActionError } from './actionErrors'
+import {
+  BlueskyHostedAccountInactiveError,
+  BlueskyRequestError,
+  BlueskySessionEndedError,
+  BlueskyUnexpectedAnswerError,
+  getBlueskyAgent
+} from './agent'
+import { createBlueskyLock } from './client'
+import {
+  GRAPHIC_MEDIA_LABEL,
+  MAX_CROSSPOST_IMAGES,
+  type PostStatus,
+  buildCrosspostTextFields,
+  isCrosspostImage,
+  isCrosspostableStatus
+} from './crosspost'
+import {
+  markdownToBlueskyPlainText,
+  pollHtmlToBlueskyPlainText
+} from './crosspostText'
+import { blueskyEditNotShownGroupKey } from './editNotShownGroupKey'
+import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
+import {
+  CID_V1_BASE32_PATTERN,
+  POST_COLLECTION,
+  isRetryableBlueskyWriteError
+} from './postRecord'
+import { blueskyPostWebUrl, parseAtUri, storeBlueskyPostView } from './records'
+import {
+  BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
+  BLUESKY_REPLY_NOT_LINKED_MESSAGE,
+  BLUESKY_REPLY_SESSION_ENDED_MESSAGE,
+  BLUESKY_REPLY_UNEXPECTED_MESSAGE,
+  readPublicPostByUri
+} from './replyWrite'
+
+// The AppView keeps taking an edit a little past five minutes; a job that
+// starts later than this does not send it.
+export const BLUESKY_EDIT_LATE_GRACE_MS = 30 * 1000
+// How long the AppView is given to show a sent edit: this many reads, one a
+// second.
+export const BLUESKY_EDIT_CONFIRM_TRIES = 15
+const BLUESKY_EDIT_CONFIRM_INTERVAL_MS = 1000
+// A row still pending or sent after this is given up by the sweep.
+export const BLUESKY_EDIT_GIVE_UP_MS = 30 * 60 * 1000
+const BLUESKY_EDIT_LOCK_PREFIX = 'bluesky-post-edit:'
+
+export const BLUESKY_EDIT_LATE_MESSAGE =
+  'The edit reached Bluesky after its 5 minutes.'
+export const BLUESKY_EDIT_CHANGED_ELSEWHERE_MESSAGE =
+  'The Bluesky copy was changed somewhere else.'
+export const BLUESKY_EDIT_COPY_GONE_MESSAGE = 'The Bluesky copy was deleted.'
+export const BLUESKY_EDIT_NOT_SHOWN_MESSAGE =
+  'Bluesky didn’t show the edit. It may only take edits from its own app for now.'
+export const BLUESKY_EDIT_REFUSED_MESSAGE = 'Bluesky did not accept the edit.'
+export const BLUESKY_EDIT_TIMED_OUT_MESSAGE =
+  'Bluesky did not answer for 30 minutes.'
+const MAX_REASON_LENGTH = 300
+
+// What of a post an edit may not change on Bluesky (getBlueskyEditEligibility),
+// read from a stored status. Attachments are keyed by their media and file, so
+// a photo replaced by an edited file counts as a change.
+export const toBlueskyEditSnapshot = (
+  status: Status
+): BlueskyEditSnapshot | null =>
+  status.type === StatusType.enum.Announce
+    ? null
+    : {
+        isPoll: status.type === StatusType.enum.Poll,
+        summary: status.summary ?? null,
+        sensitive: status.sensitive ?? false,
+        attachments: status.attachments.map(
+          (attachment) => `${attachment.mediaId ?? ''}|${attachment.url}`
+        )
+      }
+
+/**
+ * Claims the one edit of the Bluesky copy of `before` and queues its job, when
+ * the edit that made `after` is one Bluesky takes. Never throws: the edit
+ * here is saved whatever happens to its copy.
+ */
+export const enqueueBlueskyPostEdit = async (
+  database: Database,
+  { actor, before, after }: { actor: Actor; before: Status; after: Status }
+): Promise<void> => {
+  try {
+    if (!isBlueskyEditSendingEnabled()) return
+    const crosspost = await database.getBlueskyCrosspost({
+      statusId: after.id
+    })
+    if (
+      crosspost?.state !== 'posted' ||
+      !crosspost.uri ||
+      !crosspost.cid ||
+      crosspost.actorId !== actor.id
+    ) {
+      return
+    }
+    const did = crosspost.did ?? parseAtUri(crosspost.uri)?.did
+    const beforeSnapshot = toBlueskyEditSnapshot(before)
+    const afterSnapshot = toBlueskyEditSnapshot(after)
+    if (!did || !beforeSnapshot || !afterSnapshot) return
+    const eligibility = getBlueskyEditEligibility({
+      windowStart: crosspost.createdAt,
+      edited: Boolean(
+        await database.getBlueskyPostEdit({ uri: crosspost.uri })
+      ),
+      before: beforeSnapshot,
+      after: afterSnapshot,
+      now: Date.now()
+    })
+    if (!eligibility.ok) return
+    // The unique uri is the claim: a concurrent edit that lost it was the
+    // post's second edit, which stays here.
+    const claimed = await database.claimBlueskyPostEdit({
+      uri: crosspost.uri,
+      statusId: after.id,
+      actorId: actor.id,
+      did,
+      baseCid: crosspost.cid
+    })
+    if (!claimed) return
+    await publishBlueskyPostEdit(crosspost.uri)
+  } catch (error) {
+    // A row claimed but never queued is given up by the sweep.
+    logger.error({
+      message: 'Could not queue an edit of a Bluesky cross-post',
+      statusId: after.id,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+const publishBlueskyPostEdit = (uri: string) =>
+  getQueue().publish({
+    id: getHashFromString(`${uri}#bluesky-post-edit`),
+    name: EDIT_BLUESKY_POST_JOB_NAME,
+    data: { uri }
+  })
+
+const failureReason = (error: unknown): string => {
+  if (error instanceof BlueskyHostedAccountInactiveError) return error.message
+  if (error instanceof BlueskySessionEndedError) {
+    return BLUESKY_REPLY_SESSION_ENDED_MESSAGE
+  }
+  if (error instanceof BlueskyUnexpectedAnswerError) {
+    return BLUESKY_REPLY_UNEXPECTED_MESSAGE
+  }
+  if (error instanceof BlueskyActionError) return error.message
+  if (error instanceof BlueskyRequestError && error.error === 'InvalidSwap') {
+    return BLUESKY_EDIT_CHANGED_ELSEWHERE_MESSAGE
+  }
+  if (error instanceof BlueskyRequestError && error.message) {
+    return `${BLUESKY_EDIT_REFUSED_MESSAGE} ${error.message}`.slice(
+      0,
+      MAX_REASON_LENGTH
+    )
+  }
+  return BLUESKY_EDIT_REFUSED_MESSAGE
+}
+
+// The post as it reads here, for the notification's quote.
+const postPlainText = (status: Status | null): string => {
+  if (!status || status.type === StatusType.enum.Announce) return ''
+  return status.type === StatusType.enum.Poll
+    ? pollHtmlToBlueskyPlainText(status.text)
+    : markdownToBlueskyPlainText(status.text)
+}
+
+const notifyNotShown = async (
+  database: Database,
+  edit: BlueskyPostEdit,
+  reason: string
+) => {
+  try {
+    const notification = await createNotificationWithPolicy(database, {
+      actorId: edit.actorId,
+      type: 'bluesky_edit_not_shown',
+      // Self-addressed: the edited post is the status, and the edit row
+      // (named by the group key) holds the reason.
+      sourceActorId: edit.actorId,
+      statusId: edit.statusId,
+      groupKey: blueskyEditNotShownGroupKey(edit.uri)
+    })
+    if (!notification || notification.filtered) return
+    const [actor, status] = await Promise.all([
+      database.getActorFromId({ id: edit.actorId }),
+      database.getStatus({ statusId: edit.statusId, withReplies: false })
+    ])
+    sendNotificationAlerts({
+      database,
+      actorId: edit.actorId,
+      sourceActorId: edit.actorId,
+      ...(actor ? { sourceActor: actor } : {}),
+      statusId: edit.statusId,
+      events: [
+        {
+          type: 'bluesky_edit_not_shown',
+          notificationId: notification.id,
+          emailContent: actor?.account
+            ? {
+                recipientEmail: actor.account.email,
+                ...buildBlueskyEditNotShownEmail({
+                  recipient: actor,
+                  brand: await resolveActorEmailBrand(database, actor),
+                  reason,
+                  text: postPlainText(status),
+                  url: blueskyPostWebUrl(edit.uri) ?? ''
+                })
+              }
+            : undefined
+        }
+      ]
+    })
+  } catch (error) {
+    logger.error({
+      message: 'Could not notify the author of a Bluesky edit not shown',
+      uri: edit.uri,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+// Gives up on the edit and tells its author why, unless another run already
+// finished it.
+const giveUp = async (
+  database: Database,
+  edit: BlueskyPostEdit,
+  reason: string,
+  { notify = true }: { notify?: boolean } = {}
+) => {
+  const marked = await database.markBlueskyPostEditNotShown({
+    uri: edit.uri,
+    error: reason
+  })
+  if (!marked) return
+  logger.warn({
+    message: 'Bluesky did not take an edit of a cross-post',
+    uri: edit.uri,
+    statusId: edit.statusId,
+    reason
+  })
+  if (notify) await notifyNotShown(database, edit, reason)
+}
+
+// JSON with sorted keys, so two records compare by content.
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    isRecord(item) && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1))
+        )
+      : item
+  )
+
+/**
+ * The copy's record after the edit: `current` with the text, facets and
+ * language the status reads now, each image's alt text, and the
+ * `graphic-media` label added when the post is sensitive. Everything else
+ * (the images themselves, a link card, the reply refs, createdAt) is kept as
+ * it is, since Bluesky takes no other change.
+ */
+export const buildEditedRecord = async (
+  database: Database,
+  actor: Actor,
+  status: PostStatus,
+  current: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  const embed = isRecord(current.embed) ? current.embed : null
+  const recordImages =
+    embed?.$type === 'app.bsky.embed.images' && Array.isArray(embed.images)
+      ? embed.images
+      : []
+  const hasContentWarning = Boolean(status.summary?.trim())
+  const imageAttachments = status.attachments.filter(isCrosspostImage)
+  const keptImages = imageAttachments.slice(0, MAX_CROSSPOST_IMAGES)
+  // As the cross-post decided: media the copy could not carry links back here.
+  const hasDroppedMedia =
+    imageAttachments.length > MAX_CROSSPOST_IMAGES ||
+    status.attachments.length > imageAttachments.length ||
+    (!hasContentWarning && recordImages.length < keptImages.length)
+  const fields = await buildCrosspostTextFields(database, actor, status, {
+    isReply: isRecord(current.reply),
+    hasDroppedMedia
+  })
+
+  const {
+    facets: _facets,
+    langs: _langs,
+    ...rest
+  }: Record<string, unknown> = current
+  const next: Record<string, unknown> = { ...rest, text: fields.text }
+  if (fields.facets) next.facets = fields.facets
+  if (fields.langs) next.langs = fields.langs
+
+  // Alt text follows the images in order, only while they still pair up one
+  // to one (a later edit may have changed the images, which the copy keeps).
+  if (
+    embed &&
+    recordImages.length > 0 &&
+    recordImages.length === keptImages.length
+  ) {
+    next.embed = {
+      ...embed,
+      images: recordImages.map((image, index) =>
+        isRecord(image)
+          ? { ...image, alt: keptImages[index]?.name ?? '' }
+          : image
+      )
+    }
+  }
+
+  // Self-labels are only ever added: Bluesky takes no removal.
+  if (status.sensitive && recordImages.length > 0) {
+    const labels = isRecord(current.labels) ? current.labels : null
+    const values = Array.isArray(labels?.values) ? labels.values : []
+    const hasLabel = values.some(
+      (value) => isRecord(value) && value.val === GRAPHIC_MEDIA_LABEL
+    )
+    if (!hasLabel) {
+      next.labels = {
+        $type: 'com.atproto.label.defs#selfLabels',
+        ...(labels ?? {}),
+        values: [...values, { val: GRAPHIC_MEDIA_LABEL }]
+      }
+    }
+  }
+  return next
+}
+
+// Reads the AppView until it shows `cid` for the copy, at most
+// BLUESKY_EDIT_CONFIRM_TRIES times. The view, or null.
+const waitForAppView = async (
+  uri: string,
+  cid: string,
+  sleep: (ms: number) => Promise<void>
+) => {
+  for (let attempt = 0; attempt < BLUESKY_EDIT_CONFIRM_TRIES; attempt++) {
+    if (attempt > 0) await sleep(BLUESKY_EDIT_CONFIRM_INTERVAL_MS)
+    try {
+      const view = await readPublicPostByUri(uri)
+      if (view?.cid === cid) return view
+    } catch (error) {
+      logger.info({
+        message: 'Could not read a Bluesky post while confirming its edit',
+        uri,
+        err: toLoggableError(error)
+      })
+    }
+  }
+  return null
+}
+
+const confirmEdit = async (
+  database: Database,
+  edit: BlueskyPostEdit,
+  newCid: string,
+  sleep: (ms: number) => Promise<void>
+) => {
+  const view = await waitForAppView(edit.uri, newCid, sleep)
+  if (!view) {
+    await giveUp(database, edit, BLUESKY_EDIT_NOT_SHOWN_MESSAGE)
+    return
+  }
+  if (!(await database.markBlueskyPostEditShown({ uri: edit.uri }))) return
+  // Best effort: the copy here catches up with the next sync otherwise.
+  try {
+    if (view.at.did === edit.did) {
+      await storeBlueskyPostView(database, view, { refresh: true })
+    }
+  } catch (error) {
+    logger.info({
+      message: 'Bluesky shows an edit; the stored copy was not refreshed',
+      uri: edit.uri,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+const sendEdit = async (
+  database: Database,
+  edit: BlueskyPostEdit,
+  sleep: (ms: number) => Promise<void>
+) => {
+  if (edit.state === 'sent' && edit.newCid) {
+    await confirmEdit(database, edit, edit.newCid, sleep)
+    return
+  }
+
+  const [crosspost, status, actor] = await Promise.all([
+    database.getBlueskyCrosspost({ statusId: edit.statusId }),
+    database.getStatus({ statusId: edit.statusId, withReplies: false }),
+    database.getActorFromId({ id: edit.actorId })
+  ])
+  // The post was deleted or narrowed, and its copy with it: nothing to send.
+  if (
+    !crosspost ||
+    crosspost.uri !== edit.uri ||
+    crosspost.state !== 'posted' ||
+    !status ||
+    !isCrosspostableStatus(status) ||
+    !actor
+  ) {
+    await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
+    return
+  }
+  if (!isBlueskyEditSendingEnabled()) {
+    // Turned off after the edit was queued: as if it never was.
+    await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
+    return
+  }
+  if (
+    Date.now() >
+    crosspost.createdAt + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
+  ) {
+    await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
+    return
+  }
+
+  const at = parseAtUri(edit.uri)
+  if (!at || at.collection !== POST_COLLECTION) {
+    await giveUp(database, edit, BLUESKY_REPLY_UNEXPECTED_MESSAGE)
+    return
+  }
+
+  let newCid: string
+  try {
+    if (!(await isBlueskyAllowed(database))) {
+      throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
+    }
+    const agent = await getBlueskyAgent(database, actor)
+    if (!agent) throw new BlueskyActionError(BLUESKY_REPLY_NOT_LINKED_MESSAGE)
+    if (agent.did !== edit.did || at.did !== edit.did) {
+      throw new BlueskyActionError(BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE)
+    }
+
+    let found: { cid?: unknown; value?: unknown }
+    try {
+      found = await agent.get<{ cid?: unknown; value?: unknown }>(
+        'com.atproto.repo.getRecord',
+        { repo: at.did, collection: at.collection, rkey: at.rkey }
+      )
+    } catch (error) {
+      if (
+        error instanceof BlueskyRequestError &&
+        (error.error === 'RecordNotFound' || error.status === 404)
+      ) {
+        // Deleted on Bluesky: nothing kept an earlier version to tell about.
+        await giveUp(database, edit, BLUESKY_EDIT_COPY_GONE_MESSAGE, {
+          notify: false
+        })
+        return
+      }
+      throw error
+    }
+    if (typeof found.cid !== 'string' || !isRecord(found.value)) {
+      throw new BlueskyUnexpectedAnswerError('com.atproto.repo.getRecord')
+    }
+
+    // Built from the post as it is now: the job may run after a later edit.
+    const record = await buildEditedRecord(database, actor, status, found.value)
+    if (found.cid !== edit.baseCid) {
+      // A write whose answer was lost left this very record there: adopt it.
+      if (canonical(found.value) !== canonical(record)) {
+        await giveUp(database, edit, BLUESKY_EDIT_CHANGED_ELSEWHERE_MESSAGE)
+        return
+      }
+      newCid = found.cid
+    } else if (canonical(found.value) === canonical(record)) {
+      // Nothing the copy shows changed (the edit was to text a content
+      // warning hides, say): the post can still take a real edit later.
+      await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
+      return
+    } else {
+      const answer = await agent.post<{ cid?: unknown }>(
+        'com.atproto.repo.putRecord',
+        {
+          repo: at.did,
+          collection: at.collection,
+          rkey: at.rkey,
+          record,
+          swapRecord: edit.baseCid
+        }
+      )
+      if (
+        typeof answer?.cid !== 'string' ||
+        !CID_V1_BASE32_PATTERN.test(answer.cid)
+      ) {
+        throw new BlueskyUnexpectedAnswerError('com.atproto.repo.putRecord')
+      }
+      newCid = answer.cid
+    }
+  } catch (error) {
+    if (isRetryableBlueskyWriteError(error)) throw error
+    await giveUp(database, edit, failureReason(error))
+    return
+  }
+
+  // A failure here is retried: the retry finds this record and adopts it.
+  if (!(await database.markBlueskyPostEditSent({ uri: edit.uri, newCid }))) {
+    return
+  }
+  await confirmEdit(database, { ...edit, state: 'sent', newCid }, newCid, sleep)
+}
+
+/**
+ * Sends the claimed edit of the Bluesky post `uri` and waits for the AppView
+ * to show it. A no-op when the edit is done, gone or being sent by another
+ * run. Throws only what the queue should retry.
+ */
+export const sendBlueskyPostEdit = async (
+  database: Database,
+  uri: string,
+  {
+    sleep = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms))
+  }: { sleep?: (ms: number) => Promise<void> } = {}
+): Promise<void> => {
+  const edit = await database.getBlueskyPostEdit({ uri })
+  if (!edit || (edit.state !== 'pending' && edit.state !== 'sent')) return
+  await createBlueskyLock(database)(
+    `${BLUESKY_EDIT_LOCK_PREFIX}${uri}`,
+    async () => {
+      // Re-read inside the lock: another run may have finished it.
+      const current = await database.getBlueskyPostEdit({ uri })
+      if (
+        !current ||
+        (current.state !== 'pending' && current.state !== 'sent')
+      ) {
+        return
+      }
+      await sendEdit(database, current, sleep)
+    }
+  )
+}
+
+/**
+ * The maintenance sweep's part: an edit still pending or sent after
+ * BLUESKY_EDIT_GIVE_UP_MS (its job lost, or its retries over) is given up
+ * and its author told. It never calls Bluesky.
+ */
+export const sweepBlueskyPostEdits = async (
+  database: Database,
+  now = Date.now()
+): Promise<void> => {
+  const stale = await database.getStaleBlueskyPostEdits({
+    updatedBefore: now - BLUESKY_EDIT_GIVE_UP_MS
+  })
+  for (const edit of stale) {
+    await giveUp(database, edit, BLUESKY_EDIT_TIMED_OUT_MESSAGE)
+  }
+}
