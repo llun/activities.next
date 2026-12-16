@@ -2,9 +2,19 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-import { BlueskyCrosspostToggle } from './bluesky-crosspost'
+import {
+  BLUESKY_EDIT_REASONS,
+  BLUESKY_EDIT_WINDOW_MS,
+  type BlueskyEditSnapshot
+} from '@/lib/utils/blueskyEditEligibility'
+
+import {
+  BLUESKY_EDITS_OFF_MESSAGE,
+  BlueskyCrosspostToggle,
+  BlueskyEditNote
+} from './bluesky-crosspost'
 
 const REASON = 'Only public posts go to Bluesky.'
 
@@ -95,5 +105,119 @@ describe('BlueskyCrosspostToggle', () => {
     expect(toggle()).toBeDisabled()
     fireEvent.click(toggle())
     expect(onToggle).not.toHaveBeenCalled()
+  })
+})
+
+describe('BlueskyEditNote', () => {
+  const start = Date.UTC(2026, 11, 16, 9, 0, 0)
+  const snapshot: BlueskyEditSnapshot = {
+    isPoll: false,
+    summary: null,
+    sensitive: false,
+    attachments: ['m1']
+  }
+  const crosspost = {
+    state: 'posted' as const,
+    url: 'https://bsky.app/profile/did:plc:x/post/1',
+    error: null,
+    editWindowStart: start,
+    editState: null
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(start + 48_000)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('counts down the time Bluesky still takes the edit, then says why it stays here', () => {
+    render(
+      <BlueskyEditNote
+        crosspost={crosspost}
+        before={snapshot}
+        after={snapshot}
+      />
+    )
+    expect(
+      screen.getByText('Also updates Bluesky · 4:12 left')
+    ).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1_000)
+    })
+    expect(
+      screen.getByText('Also updates Bluesky · 4:11 left')
+    ).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(BLUESKY_EDIT_WINDOW_MS - 49_000 - 1_000)
+    })
+    expect(
+      screen.getByText('Also updates Bluesky · 0:01 left')
+    ).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(1_000)
+    })
+    const reason = screen.getByText(
+      `Stays here: ${BLUESKY_EDIT_REASONS.windowOver}`
+    )
+    expect(reason).toHaveClass('text-warning-text')
+  })
+
+  it.each([
+    [
+      'the images change',
+      { ...snapshot, attachments: ['m1', 'm2'] },
+      BLUESKY_EDIT_REASONS.media
+    ],
+    [
+      'a content warning is added',
+      { ...snapshot, summary: 'spoilers' },
+      BLUESKY_EDIT_REASONS.contentWarning
+    ]
+  ])('says why the edit stays here when %s', (_name, after, reason) => {
+    render(
+      <BlueskyEditNote crosspost={crosspost} before={snapshot} after={after} />
+    )
+    expect(screen.getByText(`Stays here: ${reason}`)).toBeInTheDocument()
+  })
+
+  it('says a second edit stays here', () => {
+    render(
+      <BlueskyEditNote
+        crosspost={{ ...crosspost, editState: 'shown' }}
+        before={snapshot}
+        after={snapshot}
+      />
+    )
+    expect(
+      screen.getByText(`Stays here: ${BLUESKY_EDIT_REASONS.alreadyEdited}`)
+    ).toBeInTheDocument()
+  })
+
+  it('says edits are not sent when sending them is off', () => {
+    render(
+      <BlueskyEditNote
+        crosspost={{ ...crosspost, editWindowStart: null }}
+        before={snapshot}
+        after={snapshot}
+      />
+    )
+    expect(screen.getByText(BLUESKY_EDITS_OFF_MESSAGE)).toBeInTheDocument()
+  })
+
+  it('shows nothing for a copy that is not posted', () => {
+    const { container } = render(
+      <BlueskyEditNote
+        crosspost={{ ...crosspost, state: 'failed' }}
+        before={snapshot}
+        after={snapshot}
+      />
+    )
+    expect(container).toBeEmptyDOMElement()
   })
 })

@@ -120,6 +120,7 @@ import {
   BLUESKY_CROSSPOST_PUBLIC_ONLY_REASON,
   BlueskyCrosspostCutNotice,
   BlueskyCrosspostToggle,
+  BlueskyEditNote,
   isBlueskyCrosspostCut
 } from './bluesky-crosspost'
 import {
@@ -128,6 +129,7 @@ import {
 } from './composer-attachment-tiles'
 import {
   areAttachmentIdsEqualInOrder,
+  getAttachmentIds,
   getChangedAttachmentDescriptions,
   getEditableStatusAttachments,
   getStatusAttachmentsFromUpdateResponse,
@@ -2757,10 +2759,26 @@ export const PostBox: FC<Props> = ({
               </span>
             ) : null}
             <BlueskyCrosspostCutNotice show={blueskyCrosspostCut} />
-            {editStatus?.blueskyCrosspost?.state === 'posted' ? (
-              <span className="text-xs text-muted-foreground">
-                Edits are not sent to Bluesky.
-              </span>
+            {editStatus?.blueskyCrosspost ? (
+              <BlueskyEditNote
+                crosspost={editStatus.blueskyCrosspost}
+                before={{
+                  isPoll: editStatus.type === StatusType.enum.Poll,
+                  summary: editStatus.summary ?? null,
+                  sensitive: editStatus.sensitive ?? false,
+                  attachments: getAttachmentIds(
+                    getEditableStatusAttachments(editStatus)
+                  )
+                }}
+                after={{
+                  isPoll: editStatus.type === StatusType.enum.Poll,
+                  summary: postExtension.contentWarningVisible
+                    ? postExtension.contentWarning
+                    : null,
+                  sensitive: editStatus.sensitive ?? false,
+                  attachments: getAttachmentIds(postExtension.attachments)
+                }}
+              />
             ) : null}
             <span
               className={cn(
