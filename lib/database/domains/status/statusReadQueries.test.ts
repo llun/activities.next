@@ -3531,7 +3531,9 @@ describe('hydration context', () => {
     expect(stalePending.blueskyCrosspost).toEqual({
       state: 'failed',
       url: null,
-      error: 'Bluesky did not answer. Try again.'
+      error: 'Bluesky did not answer. Try again.',
+      editWindowStart: null,
+      editState: null
     })
 
     const freshPending = (await hydrateStatusRow(
@@ -3542,7 +3544,9 @@ describe('hydration context', () => {
     expect(freshPending.blueskyCrosspost).toEqual({
       state: 'pending',
       url: null,
-      error: null
+      error: null,
+      editWindowStart: null,
+      editState: null
     })
 
     const freshPosting = (await hydrateStatusRow(
@@ -3553,7 +3557,9 @@ describe('hydration context', () => {
     expect(freshPosting.blueskyCrosspost).toEqual({
       state: 'pending',
       url: null,
-      error: null
+      error: null,
+      editWindowStart: null,
+      editState: null
     })
 
     const stalePosting = (await hydrateStatusRow(
@@ -3564,7 +3570,9 @@ describe('hydration context', () => {
     expect(stalePosting.blueskyCrosspost).toEqual({
       state: 'failed',
       url: null,
-      error: 'Bluesky did not answer. Try again.'
+      error: 'Bluesky did not answer. Try again.',
+      editWindowStart: null,
+      editState: null
     })
   })
 
