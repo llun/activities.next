@@ -94,6 +94,28 @@ export type BlueskyCrosspost = {
   error: string | null
   createdAt: number
   updatedAt: number
+  // The state of the one edit sent to the copy (postEdits.ts), read only by
+  // getBlueskyCrosspostsByStatusIds; null when none was.
+  editState?: BlueskyPostEditState | null
+}
+
+export type BlueskyPostEditState = 'pending' | 'sent' | 'shown' | 'not_shown'
+
+// The one edit Bluesky takes of a post, sent to its copy by a queue job
+// (postEdits.ts, lib/services/bluesky/postEdit.ts).
+export type BlueskyPostEdit = {
+  uri: string
+  statusId: string
+  actorId: string
+  did: string
+  // The record being edited (swapRecord) and, once written, the new one.
+  baseCid: string
+  newCid: string | null
+  state: BlueskyPostEditState
+  // Why Bluesky does not show it, for its author's notification.
+  error: string | null
+  createdAt: number
+  updatedAt: number
 }
 
 export type BlueskyReplyWriteState = 'pending' | 'posting' | 'posted' | 'failed'
@@ -176,6 +198,43 @@ export interface BlueskyDatabase {
   touchBlueskyReplyWrite(params: { statusId: string }): Promise<void>
   deleteBlueskyReplyWrite(params: { statusId: string }): Promise<void>
   pruneBlueskyReplyWrites(params: { olderThan: number }): Promise<number>
+  /**
+   * Inserts the `pending` edit of the Bluesky post `uri`, or leaves the row
+   * there alone: Bluesky takes one edit per post. Whether this call claimed it.
+   */
+  claimBlueskyPostEdit(params: {
+    uri: string
+    statusId: string
+    actorId: string
+    did: string
+    baseCid: string
+  }): Promise<boolean>
+  getBlueskyPostEdit(params: { uri: string }): Promise<BlueskyPostEdit | null>
+  /** A `pending` edit was written as `newCid`; false when it is not pending. */
+  markBlueskyPostEditSent(params: {
+    uri: string
+    newCid: string
+  }): Promise<boolean>
+  /**
+   * Bluesky shows the edit: the row becomes `shown` and the cross-post of its
+   * status takes the new cid, in one transaction. False when it was not sent.
+   */
+  markBlueskyPostEditShown(params: { uri: string }): Promise<boolean>
+  /**
+   * A `pending` or `sent` edit Bluesky does not show; false when it is
+   * neither (another run finished it).
+   */
+  markBlueskyPostEditNotShown(params: {
+    uri: string
+    error: string
+  }): Promise<boolean>
+  /** Removes a `pending` edit that changed nothing on Bluesky, so the post can still take one. */
+  deleteUnsentBlueskyPostEdit(params: { uri: string }): Promise<boolean>
+  /** `pending` and `sent` edits that have not changed since `updatedBefore`. */
+  getStaleBlueskyPostEdits(params: {
+    updatedBefore: number
+    limit?: number
+  }): Promise<BlueskyPostEdit[]>
   /**
    * Creates or refreshes the actor row of a Bluesky account and returns its
    * id, or null when a non-Bluesky row already holds that id. Writes nothing

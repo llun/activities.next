@@ -49,6 +49,7 @@ import * as addPdsBacklinks from './20261203182229_add_pds_backlinks'
 import * as addStatusBlueskyLabels from './20261205085540_add_status_bluesky_labels'
 import * as addPdsOauth from './20261206120000_add_pds_oauth'
 import * as addBlueskyReplyWrites from './20261207200000_add_bluesky_reply_writes'
+import * as addBlueskyPostEdits from './20261216100154_add_bluesky_post_edits'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -110,5 +111,6 @@ export const migrations: MigrationRegistry = {
   '20261203182229_add_pds_backlinks': addPdsBacklinks,
   '20261205085540_add_status_bluesky_labels': addStatusBlueskyLabels,
   '20261206120000_add_pds_oauth': addPdsOauth,
-  '20261207200000_add_bluesky_reply_writes': addBlueskyReplyWrites
+  '20261207200000_add_bluesky_reply_writes': addBlueskyReplyWrites,
+  '20261216100154_add_bluesky_post_edits': addBlueskyPostEdits
 } satisfies Record<MigrationName, MigrationModule>

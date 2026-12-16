@@ -12,6 +12,7 @@ import type {
   BlueskyFollow,
   BlueskyInteraction,
   BlueskyInteractionKind,
+  BlueskyPostEditState,
   BlueskyRecord,
   UpsertBlueskyActorParams,
   UpsertBlueskyPostParams
@@ -872,12 +873,25 @@ export const getBlueskyCrosspostsByStatusIds = async (
   const rows = await selectInChunks(db, statusIds, (chunk) => {
     const query = db
       .selectFrom('bluesky_crossposts')
-      .selectAll()
-      .where('statusId', 'in', chunk)
-    return (actorId ? query.where('actorId', '=', actorId) : query).execute()
+      .leftJoin(
+        'bluesky_post_edits',
+        'bluesky_post_edits.uri',
+        'bluesky_crossposts.uri'
+      )
+      .selectAll('bluesky_crossposts')
+      .select('bluesky_post_edits.state as editState')
+      .where('bluesky_crossposts.statusId', 'in', chunk)
+    return (
+      actorId
+        ? query.where('bluesky_crossposts.actorId', '=', actorId)
+        : query
+    ).execute()
   })
-  for (const row of rows) {
-    crossposts.set(row.statusId, toBlueskyCrosspost(row))
+  for (const { editState, ...row } of rows) {
+    crossposts.set(row.statusId, {
+      ...toBlueskyCrosspost(row),
+      editState: (editState as BlueskyPostEditState | null) ?? null
+    })
   }
   return crossposts
 }

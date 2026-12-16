@@ -294,6 +294,19 @@ CREATE TABLE public.bluesky_oauth_states (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public.bluesky_post_edits (
+    uri character varying(512) NOT NULL,
+    "statusId" character varying(255) NOT NULL,
+    "actorId" character varying(255) NOT NULL,
+    did character varying(255) NOT NULL,
+    "baseCid" character varying(255) NOT NULL,
+    "newCid" character varying(255),
+    state character varying(16) NOT NULL,
+    error text,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.bluesky_profile_merges (
     "apActorId" character varying(255) NOT NULL,
     "blueskyActorId" character varying(255) NOT NULL,
@@ -2047,6 +2060,9 @@ ALTER TABLE ONLY public.bluesky_interactions
 ALTER TABLE ONLY public.bluesky_oauth_states
     ADD CONSTRAINT bluesky_oauth_states_pkey PRIMARY KEY (key);
 
+ALTER TABLE ONLY public.bluesky_post_edits
+    ADD CONSTRAINT bluesky_post_edits_pkey PRIMARY KEY (uri);
+
 ALTER TABLE ONLY public.bluesky_profile_merges
     ADD CONSTRAINT "bluesky_profile_merges_blueskyActorId_key" UNIQUE ("blueskyActorId");
 
@@ -2620,6 +2636,10 @@ CREATE INDEX bluesky_follows_target_idx ON public.bluesky_follows USING btree ("
 CREATE INDEX bluesky_interactions_status_idx ON public.bluesky_interactions USING btree ("statusId");
 
 CREATE INDEX bluesky_oauth_states_expires_at_idx ON public.bluesky_oauth_states USING btree ("expiresAt");
+
+CREATE INDEX bluesky_post_edits_actor_idx ON public.bluesky_post_edits USING btree ("actorId");
+
+CREATE INDEX bluesky_post_edits_state_updated_idx ON public.bluesky_post_edits USING btree (state, "updatedAt");
 
 CREATE INDEX bluesky_reply_writes_actor_idx ON public.bluesky_reply_writes USING btree ("actorId");
 
