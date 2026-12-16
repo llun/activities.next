@@ -212,6 +212,57 @@ describe('PostBox editing the viewer’s own Bluesky post', () => {
     }
   })
 
+  it('starts the countdown from the post’s age, not from five minutes', async () => {
+    const now = Date.UTC(2026, 11, 16, 9, 0, 48)
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    try {
+      await renderPostBox({
+        editStatus: makeOwnBlueskyStatus({
+          editWindowStart: now - 48_000,
+          editState: null,
+          editReason: null
+        })
+      })
+
+      const note = screen.getByText('4:12 left to edit on Bluesky')
+      expect(note).toHaveClass('text-muted-foreground')
+
+      await act(async () => {
+        vi.advanceTimersByTime(2_000)
+      })
+      expect(
+        screen.getByText('4:10 left to edit on Bluesky')
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says the edit stays here, in the warning colour, once the post was edited here', async () => {
+    await renderPostBox({
+      editStatus: {
+        ...makeOwnBlueskyStatus(),
+        edits: [
+          {
+            text: '<p>Earlier</p>',
+            summary: null,
+            createdAt: Date.now() - 60_000,
+            editedAt: Date.now() - 30_000
+          }
+        ]
+      } as unknown as StatusNote
+    })
+
+    const note = screen.getByText(
+      `Stays here: ${BLUESKY_EDIT_REASONS.alreadyEdited}`
+    )
+    expect(note).toHaveClass('text-warning-text')
+    expect(
+      screen.queryByText(/left to edit on Bluesky/)
+    ).not.toBeInTheDocument()
+  })
+
   it('says the edit stays here once Bluesky took its one', async () => {
     vi.mocked(getStatusForWeb).mockResolvedValue(
       makeOwnBlueskyStatus({

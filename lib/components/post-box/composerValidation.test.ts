@@ -211,6 +211,16 @@ describe('composerValidation', () => {
       ).toBe('First line\nsecond & more\n\nNext paragraph')
     })
 
+    it('opens a Bluesky post as the plain text Bluesky edits', () => {
+      expect(
+        getEditableStatusText({
+          ...baseEditableStatus,
+          network: 'bluesky',
+          text: '<p>Look **here** <a href="https://example.com/page">example.com/page</a><br />and &amp; more</p>'
+        } as EditableStatus)
+      ).toBe('Look **here** https://example.com/page\nand & more')
+    })
+
     it('keeps Markdown a person typed, angle brackets included', () => {
       const text = 'Use **bold** and 1 < 2 > 0\n\n<not a tag'
       expect(

@@ -825,6 +825,27 @@ describe('GET /api/v1/statuses/[id]', () => {
       })
     })
 
+    it('refuses a poll in the edit of the viewer’s own Bluesky post', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditownpoll'
+      )
+      await linkOwnAccount()
+
+      const response = await putText(statusId, {
+        status: 'Edited text',
+        poll: { options: ['Yes', 'No'], expires_in: 3600 }
+      })
+
+      expect(response.status).toBe(422)
+      await expect(response.json()).resolves.toEqual({
+        error: BLUESKY_EDIT_REFUSED_MESSAGE
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      expect(getQueue().publish).not.toHaveBeenCalled()
+    })
+
     it('still refuses another account’s Bluesky post', async () => {
       const { statusId, uri } = await storeBluesky(
         OTHER_DID,
