@@ -69,8 +69,13 @@ const nextConfig: NextConfig = {
   // attached to one route that always exists rather than to all ~500: listing
   // them on every route made each trace carry ~6,500 extra files, which cost
   // about 1.6 GB of build memory and 400 MB of .nft.json in the image, for
-  // the same standalone node_modules. Moving or deleting that route fails
-  // test/next.config.test.ts.
+  // the same standalone node_modules. The key is Turbopack's form: it is
+  // matched as a substring of the app path including its leaf
+  // (`app/api/v1/instance/route`). webpack matches the route path
+  // (`/api/v1/instance`) instead, so under `next build --webpack` this key
+  // matches nothing and pg would be missing from the image; the Dockerfile
+  // checks for it after the build. test/next.config.test.ts fails if the route
+  // moves or the key widens.
   outputFileTracingIncludes: {
     '/api/v1/instance/route': [
       './node_modules/sharp/**/*',
