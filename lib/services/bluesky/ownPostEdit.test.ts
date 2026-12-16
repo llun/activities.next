@@ -723,7 +723,7 @@ describe('editing your own Bluesky post', () => {
 
     it('keeps the $type Bluesky’s app writes on each facet, so the edit is written', async () => {
       const { status, uri } = await blueskyPost()
-      await claimOwn(status, 'Fixed text https://example.com')
+      await claimOwn(status, 'Fixed the text https://example.com')
       answerGetRecord({
         $type: 'app.bsky.feed.post',
         text: 'Fxied text https://example.com',
@@ -748,7 +748,7 @@ describe('editing your own Bluesky post', () => {
       expect(putCalls()[0][1].record.facets).toEqual([
         {
           $type: 'app.bsky.richtext.facet',
-          index: { byteStart: 11, byteEnd: 30 },
+          index: { byteStart: 15, byteEnd: 34 },
           features: [
             {
               $type: 'app.bsky.richtext.facet#link',

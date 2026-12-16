@@ -403,6 +403,100 @@ export const keepRecordFacetShapes = (
   })
 }
 
+const utf8 = new TextEncoder()
+
+const indexOfBytes = (
+  haystack: Uint8Array,
+  needle: Uint8Array,
+  from: number
+): number => {
+  if (needle.length === 0) return -1
+  outer: for (let at = from; at + needle.length <= haystack.length; at++) {
+    for (let offset = 0; offset < needle.length; offset++) {
+      if (haystack[at + offset] !== needle[offset]) continue outer
+    }
+    return at
+  }
+  return -1
+}
+
+const byteRange = (facet: unknown): { start: number; end: number } | null => {
+  if (!isRecord(facet) || !isRecord(facet.index)) return null
+  const { byteStart, byteEnd } = facet.index
+  return Number.isInteger(byteStart) &&
+    Number.isInteger(byteEnd) &&
+    (byteStart as number) >= 0 &&
+    (byteEnd as number) > (byteStart as number)
+    ? { start: byteStart as number, end: byteEnd as number }
+    : null
+}
+
+/**
+ * An own post's facets after a text edit. Our detector does not read text
+ * exactly as Bluesky's app does (a `#foo-bar` tag, a link it shortened, a
+ * mention whose handle changed), and the AppView refuses any change to a
+ * facet's features, so the record's facets are carried over: each one moves
+ * to where the text it covered (the same bytes) is found again, in order.
+ * That holds only while every one of them is found and the edit's own
+ * facets add none outside them; otherwise the edit's facets are used as
+ * built, in the record's shape where they match, for the edit rule
+ * (postEditRule.ts) to judge.
+ */
+export const carryRecordFacets = (
+  recordText: unknown,
+  recordFacets: unknown,
+  text: string,
+  facets: unknown[]
+): unknown[] => {
+  const fallback = () => keepRecordFacetShapes(recordFacets, facets)
+  if (
+    typeof recordText !== 'string' ||
+    !Array.isArray(recordFacets) ||
+    recordFacets.length === 0
+  ) {
+    return fallback()
+  }
+  const before = utf8.encode(recordText)
+  const after = utf8.encode(text)
+  const carried: {
+    facet: Record<string, unknown>
+    start: number
+    end: number
+  }[] = []
+  let cursor = 0
+  for (const facet of recordFacets) {
+    const range = byteRange(facet)
+    if (!range || range.end > before.length || !isRecord(facet)) {
+      return fallback()
+    }
+    const at = indexOfBytes(
+      after,
+      before.subarray(range.start, range.end),
+      cursor
+    )
+    if (at < 0) return fallback()
+    const end = at + range.end - range.start
+    carried.push({ facet, start: at, end })
+    cursor = end
+  }
+  const covered = facets.every((built) => {
+    const range = byteRange(built)
+    return (
+      range !== null &&
+      carried.some(({ start, end }) => range.start < end && start < range.end)
+    )
+  })
+  if (!covered) return fallback()
+  return carried.map(({ facet, start, end }) => ({
+    ...facet,
+    index: {
+      ...(isRecord(facet.index) ? facet.index : {}),
+      byteStart: start,
+      byteEnd: end
+    }
+  }))
+}
+
 /**
  * The copy's record after the edit: `current` with the text, facets and
  * language the status reads now, each image's alt text, and the
@@ -667,9 +761,13 @@ export const buildOwnEditedRecord = (
   if (own.text !== null) {
     next.text = own.text
     delete next.facets
-    if (own.facets && own.facets.length > 0) {
-      next.facets = keepRecordFacetShapes(current.facets, own.facets)
-    }
+    const facets = carryRecordFacets(
+      current.text,
+      current.facets,
+      own.text,
+      own.facets ?? []
+    )
+    if (facets.length > 0) next.facets = facets
   }
   // A Mastodon app sends one language with every edit, and a post stored
   // from Bluesky has none here: one the record already lists is no change.
