@@ -523,6 +523,31 @@ describe('PostBox cross-posting to Bluesky', () => {
       screen.queryByText('Edits are not sent to Bluesky.')
     ).not.toBeInTheDocument()
   })
+  it('counts down the edit window while editing a post that went to Bluesky', async () => {
+    const startedAt = Date.UTC(2026, 11, 16, 9, 0, 0)
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    try {
+      await renderPostBox({
+        editStatus: {
+          ...editStatus,
+          blueskyCrosspost: {
+            state: 'posted',
+            url: 'https://bsky.app/profile/did:plc:me/post/3k',
+            error: null,
+            editWindowStart: startedAt,
+            editState: null
+          }
+        }
+      })
+
+      expect(
+        screen.getByText('Also updates Bluesky · 5:00 left')
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('PostBox Bluesky cross-post toggle', () => {

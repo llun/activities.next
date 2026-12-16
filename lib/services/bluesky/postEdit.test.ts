@@ -10,6 +10,7 @@ import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import {
   BLUESKY_EDIT_CHANGED_ELSEWHERE_MESSAGE,
   BLUESKY_EDIT_CONFIRM_TRIES,
+  BLUESKY_EDIT_COPY_GONE_MESSAGE,
   BLUESKY_EDIT_GIVE_UP_MS,
   BLUESKY_EDIT_LATE_MESSAGE,
   BLUESKY_EDIT_NOT_SHOWN_MESSAGE,
@@ -28,7 +29,10 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import type { StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
-import { BLUESKY_EDIT_WINDOW_MS } from '@/lib/utils/blueskyEditEligibility'
+import {
+  BLUESKY_EDIT_REASONS,
+  BLUESKY_EDIT_WINDOW_MS
+} from '@/lib/utils/blueskyEditEligibility'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -175,6 +179,9 @@ describe('Bluesky post edit job', () => {
   const putCalls = () =>
     post.mock.calls.filter(([nsid]) => nsid === 'com.atproto.repo.putRecord')
 
+  const publishedIds = () =>
+    queue.publish.mock.calls.map((call) => (call[0] as { id: string }).id)
+
   const showOnAppView = (uri: string, shownCid: string) =>
     vi.mocked(readPublicPostByUri).mockResolvedValue({
       uri,
@@ -255,6 +262,119 @@ describe('Bluesky post edit job', () => {
 
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
     })
+
+    it('claims nothing when the copy belongs to another actor', async () => {
+      const { status, uri } = await crossposted()
+      // A copy of the post made by another account: not this actor's to edit.
+      await testDb.db
+        .updateTable('bluesky_crossposts')
+        .set({ actorId: `https://${TEST_DOMAIN}/users/someone-else` })
+        .where('statusId', '=', status.id)
+        .execute()
+
+      await enqueueBlueskyPostEdit(database, {
+        actor,
+        before: status,
+        after: { ...status, text: 'Again' }
+      })
+
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+      expect(queue.publish).not.toHaveBeenCalled()
+    })
+
+    it('closes the copy to edits when a content warning is added, and keeps it closed', async () => {
+      const { status, uri } = await crossposted()
+      await database.updateNote({
+        statusId: status.id,
+        text: status.text,
+        summary: 'Spoilers',
+        sensitive: false
+      })
+      const warned = (await database.getStatus({
+        statusId: status.id,
+        withReplies: false
+      })) as StatusNote
+
+      await enqueueBlueskyPostEdit(database, {
+        actor,
+        before: status,
+        after: warned
+      })
+
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'skipped',
+        error: BLUESKY_EDIT_REASONS.contentWarning
+      })
+      expect(queue.publish).not.toHaveBeenCalled()
+
+      // A later text-only edit changes nothing the copy could take.
+      await database.updateNote({
+        statusId: status.id,
+        text: 'Later text',
+        summary: 'Spoilers',
+        sensitive: false
+      })
+      const later = (await database.getStatus({
+        statusId: status.id,
+        withReplies: false
+      })) as StatusNote
+      await enqueueBlueskyPostEdit(database, {
+        actor,
+        before: warned,
+        after: later
+      })
+
+      expect(queue.publish).not.toHaveBeenCalled()
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'skipped'
+      })
+    })
+
+    it('claims a freed edit again under a new job id', async () => {
+      const { status, uri } = await crossposted({
+        text: 'Hidden body, edited',
+        summary: 'Spoilers'
+      })
+      // The claim's time is in the job id, so pin it for both claims.
+      const claimedAt = Date.now()
+      const now = vi.spyOn(Date, 'now').mockReturnValue(claimedAt)
+      await enqueueBlueskyPostEdit(database, {
+        actor,
+        before: { ...status, text: 'Original text' },
+        after: status
+      })
+      // The copy of a post behind a content warning says only the warning, so
+      // this edit changes nothing there and the run frees its claim.
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: `Spoilers\n\n${status.url}`,
+        facets: [
+          {
+            features: [
+              { $type: 'app.bsky.richtext.facet#link', uri: status.url }
+            ],
+            index: { byteStart: 10, byteEnd: 10 + status.url.length }
+          }
+        ],
+        createdAt: CREATED_AT
+      })
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+
+      now.mockReturnValue(claimedAt + 1_000)
+      await enqueueBlueskyPostEdit(database, {
+        actor,
+        before: status,
+        after: { ...status, text: 'Hidden body, edited again' }
+      })
+
+      // A queue keeps finished ids, so the second claim cannot reuse the first.
+      expect(publishedIds()).toHaveLength(2)
+      expect(publishedIds()[1]).not.toBe(publishedIds()[0])
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending'
+      })
+    })
   })
 
   describe('sendBlueskyPostEdit', () => {
@@ -310,9 +430,8 @@ describe('Bluesky post edit job', () => {
 
       await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
 
-      expect(readPublicPostByUri).toHaveBeenCalledTimes(
-        BLUESKY_EDIT_CONFIRM_TRIES
-      )
+      expect(readPublicPostByUri).toHaveBeenCalledTimes(15)
+      expect(BLUESKY_EDIT_CONFIRM_TRIES).toBe(15)
       expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
         state: 'not_shown',
         error: BLUESKY_EDIT_NOT_SHOWN_MESSAGE
@@ -327,6 +446,104 @@ describe('Bluesky post edit job', () => {
           events: [expect.objectContaining({ type: 'bluesky_edit_not_shown' })]
         })
       )
+    })
+
+    it('emails the reason, the post and its Bluesky link', async () => {
+      const { status, uri } = await crossposted({ text: 'Edited **text**' })
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, BASE_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const email = vi.mocked(sendNotificationAlerts).mock.calls[0]?.[0]
+        .events[0]?.emailContent
+      expect(email?.recipientEmail).toBe(`editor@${TEST_DOMAIN}`)
+      expect(email?.text).toContain(BLUESKY_EDIT_NOT_SHOWN_MESSAGE)
+      expect(email?.text).toContain('Edited text')
+      expect(email?.text).toContain(
+        `https://bsky.app/profile/${OWN_DID}/post/${uri.split('/').pop()}`
+      )
+    })
+
+    it('drops a queued edit when sending edits is turned off', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      vi.stubEnv('ACTIVITIES_BLUESKY_SEND_EDITS', 'false')
+      try {
+        await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+        expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+        expect(get).not.toHaveBeenCalled()
+        expect(post).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it('gives up quietly when the copy was deleted on Bluesky', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      get.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.getRecord',
+          400,
+          'RecordNotFound'
+        )
+      )
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_COPY_GONE_MESSAGE
+      })
+      expect(await notifications(status)).toHaveLength(0)
+      expect(sendNotificationAlerts).not.toHaveBeenCalled()
+    })
+
+    it('adopts a lost answer even after a later edit here', async () => {
+      const { status, uri } = await crossposted({ text: 'Edited **text**' })
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+      post.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.putRecord',
+          504,
+          'UpstreamTimeout',
+          'Gateway timeout'
+        )
+      )
+      await expect(
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+      const written = putCalls()[0]?.[1].record
+      // The hash of the record the write left there, for a later run to match.
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending',
+        recordHash: expect.any(String)
+      })
+
+      // Edited here again: the record the copy holds is the first run's, not
+      // this run's, and it is still this edit's own write.
+      await database.updateNote({
+        statusId: status.id,
+        text: 'Edited later **text**',
+        summary: null,
+        sensitive: false
+      })
+      post.mockClear()
+      answerGetRecord(written, NEW_CID)
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown',
+        newCid: NEW_CID
+      })
     })
 
     it('gives up when the copy was changed somewhere else', async () => {
@@ -548,6 +765,23 @@ describe('Bluesky post edit job', () => {
 
       expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
         state: 'pending'
+      })
+    })
+
+    it('gives up only at the 30 minute cutoff', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      const claimedAt = Date.now()
+
+      await sweepBlueskyPostEdits(database, claimedAt + 29 * 60 * 1000)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending'
+      })
+
+      await sweepBlueskyPostEdits(database, claimedAt + 31 * 60 * 1000)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_TIMED_OUT_MESSAGE
       })
     })
   })

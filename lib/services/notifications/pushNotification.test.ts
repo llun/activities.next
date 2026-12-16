@@ -317,6 +317,25 @@ describe('sendPushNotification', () => {
     expect(mockWebpush.sendNotification).not.toHaveBeenCalled()
   })
 
+  it('says Bluesky kept the earlier version for an edit it did not show', async () => {
+    const db = makeDb()
+    await sendPushNotification({
+      database: db,
+      actorId: 'https://llun.test/users/test1',
+      type: NotificationType.enum.bluesky_edit_not_shown,
+      sourceActor
+    })
+
+    const payload = JSON.parse(
+      mockWebpush.sendNotification.mock.calls[0][1] as string
+    )
+    expect(payload).toMatchObject({
+      notification_type: 'status',
+      title: 'Bluesky kept the earlier version',
+      body: 'Bluesky kept the earlier version of your post. Open Notifications on the web to see it.'
+    })
+  })
+
   it('skips sending when no subscriptions exist', async () => {
     const db = makeDb({
       getPushSubscriptionsForActor: vi.fn().mockResolvedValue([])

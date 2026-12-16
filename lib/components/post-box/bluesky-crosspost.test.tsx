@@ -210,6 +210,23 @@ describe('BlueskyEditNote', () => {
     expect(screen.getByText(BLUESKY_EDITS_OFF_MESSAGE)).toBeInTheDocument()
   })
 
+  it('gives the copy’s own reason when it already turned an edit away', () => {
+    render(
+      <BlueskyEditNote
+        crosspost={{
+          ...crosspost,
+          editState: 'skipped',
+          editReason: BLUESKY_EDIT_REASONS.media
+        }}
+        before={snapshot}
+        after={snapshot}
+      />
+    )
+    expect(
+      screen.getByText(`Stays here: ${BLUESKY_EDIT_REASONS.media}`)
+    ).toBeInTheDocument()
+  })
+
   it('shows nothing for a copy that is not posted', () => {
     const { container } = render(
       <BlueskyEditNote
