@@ -1,0 +1,19 @@
+lib/database/domains/bluesky/postEdits.ts
+  s_ba4e67c7457f2f::t_d81534edb6844d 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "18f420a6d6503c702de38dae642ff965d7f2140c",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
