@@ -360,7 +360,7 @@ const giveUp = async (
   })
   if (!marked) return
   logger.warn({
-    message: 'Bluesky did not take an edit of a cross-post',
+    message: 'Bluesky did not take an edit of a post',
     uri: edit.uri,
     statusId: edit.statusId,
     reason
@@ -377,6 +377,31 @@ const canonical = (value: unknown): string =>
         )
       : item
   )
+
+/**
+ * The edit's facets in the shape the record already has them. The AppView
+ * compares facets with only their byte ranges removed, and Bluesky's own app
+ * writes a `$type` on each facet (another app may write other keys), so a
+ * facet whose features are unchanged keeps the record's object with only its
+ * `index` moved. A facet that does change is left as built, for the edit rule
+ * (postEditRule.ts) to refuse.
+ */
+export const keepRecordFacetShapes = (
+  recordFacets: unknown,
+  facets: unknown[]
+): unknown[] => {
+  if (!Array.isArray(recordFacets) || recordFacets.length !== facets.length) {
+    return facets
+  }
+  return facets.map((facet, index) => {
+    const kept: unknown = recordFacets[index]
+    return isRecord(kept) &&
+      isRecord(facet) &&
+      canonical(kept.features) === canonical(facet.features)
+      ? { ...kept, index: facet.index }
+      : facet
+  })
+}
 
 /**
  * The copy's record after the edit: `current` with the text, facets and
@@ -415,7 +440,9 @@ export const buildEditedRecord = async (
     ...rest
   }: Record<string, unknown> = current
   const next: Record<string, unknown> = { ...rest, text: fields.text }
-  if (fields.facets) next.facets = fields.facets
+  if (fields.facets) {
+    next.facets = keepRecordFacetShapes(current.facets, fields.facets)
+  }
   if (fields.langs) next.langs = fields.langs
 
   // Alt text follows the images in order, only while they still pair up one
@@ -640,7 +667,9 @@ export const buildOwnEditedRecord = (
   if (own.text !== null) {
     next.text = own.text
     delete next.facets
-    if (own.facets && own.facets.length > 0) next.facets = own.facets
+    if (own.facets && own.facets.length > 0) {
+      next.facets = keepRecordFacetShapes(current.facets, own.facets)
+    }
   }
   // A Mastodon app sends one language with every edit, and a post stored
   // from Bluesky has none here: one the record already lists is no change.

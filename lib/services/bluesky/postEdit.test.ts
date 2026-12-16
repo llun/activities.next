@@ -19,6 +19,7 @@ import {
   sendBlueskyPostEdit,
   sweepBlueskyPostEdits
 } from '@/lib/services/bluesky/postEdit'
+import { BLUESKY_EDIT_FACETS_MESSAGE } from '@/lib/services/bluesky/postEditRule'
 import { storeBlueskyPostView } from '@/lib/services/bluesky/records'
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
@@ -944,6 +945,23 @@ describe('Bluesky post edit job', () => {
 
       expect(putCalls()).toHaveLength(0)
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('gives up, writing nothing, an edit here that adds a link to the copy', async () => {
+      const { status, uri } = await crossposted({
+        text: 'Edited, see https://example.com'
+      })
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_FACETS_MESSAGE
+      })
+      expect(await notifications(status)).toHaveLength(1)
     })
 
     it('gives up when another Bluesky account is linked now', async () => {

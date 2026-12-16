@@ -60,6 +60,53 @@ describe('getBlueskyEditRefusal', () => {
     ).toBeNull()
   })
 
+  it('compares facets in order and with the keys another app wrote', () => {
+    const tag = {
+      index: { byteStart: 0, byteEnd: 4 },
+      features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'tag' }]
+    }
+    expect(
+      getBlueskyEditRefusal(
+        post({ facets: [tag, link(6)] }),
+        post({ facets: [link(6), tag] }),
+        REFUSED
+      )
+    ).toBe(BLUESKY_EDIT_FACETS_MESSAGE)
+    // Bluesky's app writes `$type` on each facet: dropping it is a change.
+    const typed = { $type: 'app.bsky.richtext.facet', ...link(6) }
+    expect(
+      getBlueskyEditRefusal(
+        post({ facets: [typed] }),
+        post({ facets: [link(6)] }),
+        REFUSED
+      )
+    ).toBe(BLUESKY_EDIT_FACETS_MESSAGE)
+    expect(
+      getBlueskyEditRefusal(
+        post({ facets: [typed] }),
+        post({ facets: [{ ...typed, index: { byteStart: 7, byteEnd: 26 } }] }),
+        REFUSED
+      )
+    ).toBeNull()
+  })
+
+  it('keeps a field another app wrote as unchangeable', () => {
+    expect(
+      getBlueskyEditRefusal(
+        post({ via: 'other-app' }),
+        post({ via: 'other-app', text: 'Hello there https://example.com' }),
+        REFUSED
+      )
+    ).toBeNull()
+    expect(
+      getBlueskyEditRefusal(
+        post({ via: 'other-app' }),
+        post({ via: 'changed' }),
+        REFUSED
+      )
+    ).toBe(REFUSED)
+  })
+
   it('refuses a changed, added or removed link, mention or tag', () => {
     expect(
       getBlueskyEditRefusal(

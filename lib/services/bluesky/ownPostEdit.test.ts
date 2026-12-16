@@ -721,6 +721,44 @@ describe('editing your own Bluesky post', () => {
       })
     })
 
+    it('keeps the $type Bluesky’s app writes on each facet, so the edit is written', async () => {
+      const { status, uri } = await blueskyPost()
+      await claimOwn(status, 'Fixed text https://example.com')
+      answerGetRecord({
+        $type: 'app.bsky.feed.post',
+        text: 'Fxied text https://example.com',
+        facets: [
+          {
+            $type: 'app.bsky.richtext.facet',
+            index: { byteStart: 11, byteEnd: 30 },
+            features: [
+              {
+                $type: 'app.bsky.richtext.facet#link',
+                uri: 'https://example.com'
+              }
+            ]
+          }
+        ],
+        createdAt: CREATED_AT
+      })
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(1)
+      expect(putCalls()[0][1].record.facets).toEqual([
+        {
+          $type: 'app.bsky.richtext.facet',
+          index: { byteStart: 11, byteEnd: 30 },
+          features: [
+            {
+              $type: 'app.bsky.richtext.facet#link',
+              uri: 'https://example.com'
+            }
+          ]
+        }
+      ])
+    })
+
     it('does not send once the post’s five minutes are over', async () => {
       const { status, uri } = await blueskyPost()
       await claimOwn(status)
