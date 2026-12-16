@@ -309,13 +309,29 @@ describe('next config runtime isolation', () => {
   it('includes required standalone packages in outputFileTracingIncludes', async () => {
     const { default: loadedNextConfig } = await loadNextConfig()
 
-    expect(loadedNextConfig.outputFileTracingIncludes?.['/**/*']).toEqual(
+    expect(
+      loadedNextConfig.outputFileTracingIncludes?.['/api/v1/instance/route']
+    ).toEqual(
       expect.arrayContaining([
         './node_modules/sharp/**/*',
         './node_modules/@img/**/*',
         './node_modules/@google-cloud/tasks/**/*'
       ])
     )
+  })
+
+  // The includes hang off one route (the standalone copy is the union of all
+  // traces), so that route must exist, and no wider key may come back: a key
+  // matching every route puts the included files in ~500 traces again.
+  it('attaches the standalone includes to one existing route', async () => {
+    const { default: loadedNextConfig } = await loadNextConfig()
+
+    expect(
+      Object.keys(loadedNextConfig.outputFileTracingIncludes ?? {})
+    ).toEqual(['/api/v1/instance/route'])
+    expect(
+      fs.existsSync(path.join(originalCwd, 'app/api/v1/instance/route.ts'))
+    ).toBe(true)
   })
 
   // The server never runs a migration (`yarn migrate` does, before the build),
@@ -334,7 +350,8 @@ describe('next config runtime isolation', () => {
   // (pg-cloudflare).
   it('includes pg and every package pg depends on', async () => {
     const { default: loadedNextConfig } = await loadNextConfig()
-    const includes = loadedNextConfig.outputFileTracingIncludes?.['/**/*']
+    const includes =
+      loadedNextConfig.outputFileTracingIncludes?.['/api/v1/instance/route']
 
     const required = new Set<string>()
     const visit = (name: string) => {

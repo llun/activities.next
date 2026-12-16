@@ -55,6 +55,10 @@ RUN mkdir -p .next && yarn migrate
 # Keep compiler cache outside image layers, isolated by platform and build user.
 RUN --mount=type=cache,id=activities-next-${TARGETPLATFORM}-${UID}-${GID}-${WORKSPACES},target=/opt/activities.next/.next/cache,uid=${UID},gid=${GID},sharing=locked \
   BUILD_STANDALONE=true yarn build
+# outputFileTracingIncludes (next.config.ts) is the only way pg reaches the
+# standalone output, so fail the image here rather than with MODULE_NOT_FOUND
+# on the first database request if a Next or bundler change stops applying it.
+RUN if [ -d node_modules/pg ]; then test -f .next/standalone/node_modules/pg/package.json || { echo "pg is missing from .next/standalone: check outputFileTracingIncludes in next.config.ts" >&2; exit 1; }; fi
 
 FROM base AS output
 ENV NODE_ENV="production"
