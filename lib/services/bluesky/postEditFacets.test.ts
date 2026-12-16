@@ -137,23 +137,37 @@ describe('carryRecordFacets', () => {
     [
       'at a sentence end',
       'Thanks @alice.bsky.social.',
-      'Thanks @alice.bsky.social.example'
+      'Thanks @alice.bsky.social.example',
+      '@alice.bsky.social'
     ],
     [
       'mid-sentence',
       'Hi @alice.bsky.social. Bye',
-      'Hi @alice.bsky.social.example Bye'
+      'Hi @alice.bsky.social.example Bye',
+      '@alice.bsky.social'
     ],
-    ['at its start', 'See example.com now', 'See myexample.com now'],
-    ['as a query', 'See example.com/a ok', 'See example.com/a?ref=1 ok'],
-    ['after a `!`', 'See example.com/a ok', 'See example.com/a!x ok'],
-    ['after a `+`', 'See #foo-bar ok', 'See #foo-bar+baz ok']
+    [
+      'at its start',
+      'See example.com now',
+      'See myexample.com now',
+      'example.com'
+    ],
+    [
+      'as a query',
+      'See example.com/a ok',
+      'See example.com/a?ref=1 ok',
+      'example.com/a'
+    ],
+    [
+      'after a `!`',
+      'See example.com/a ok',
+      'See example.com/a!x ok',
+      'example.com/a'
+    ],
+    ['after a `+`', 'See #foo-bar ok', 'See #foo-bar+baz ok', '#foo-bar']
   ])(
     'uses the edit’s facets when text %s lengthens a facet the edit finds none for',
-    (_name, before, after) => {
-      const covered = before.includes('@')
-        ? '@alice.bsky.social'
-        : 'example.com'
+    (_name, before, after, covered) => {
       const recordFacets = [appFacet(before, covered, LINK)]
 
       expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([])
