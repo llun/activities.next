@@ -507,7 +507,8 @@ const sendEdit = async (
     claimedSnapshot && currentSnapshot
       ? getBlueskyEditChangeReason(claimedSnapshot, currentSnapshot)
       : null
-  if (laterChange) {
+  // As with late: a run that may have written looks before it gives up.
+  if (laterChange && !edit.recordHash) {
     await giveUp(database, edit, laterChange)
     return
   }
@@ -584,8 +585,8 @@ const sendEdit = async (
       // warning hides, say): the post can still take a real edit later.
       await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
       return
-    } else if (late) {
-      await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
+    } else if (late || laterChange) {
+      await giveUp(database, edit, laterChange ?? BLUESKY_EDIT_LATE_MESSAGE)
       return
     } else {
       await database.setBlueskyPostEditRecordHash({ uri: edit.uri, recordHash })

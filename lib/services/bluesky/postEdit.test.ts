@@ -525,6 +525,53 @@ describe('Bluesky post edit job', () => {
       expect(await notifications(status)).toHaveLength(1)
     })
 
+    it('adopts a lost answer even after a later edit here changed the warning', async () => {
+      const { status, uri } = await crossposted()
+      await database.claimBlueskyPostEdit({
+        uri,
+        statusId: status.id,
+        actorId: actor.id,
+        did: OWN_DID,
+        baseCid: BASE_CID,
+        snapshot: JSON.stringify({
+          isPoll: false,
+          summary: null,
+          sensitive: false,
+          attachments: []
+        })
+      })
+      answerGetRecord(oldRecord())
+      post.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.putRecord',
+          504,
+          'UpstreamTimeout',
+          'Gateway timeout'
+        )
+      )
+      await expect(
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+      const written = putCalls()[0]?.[1].record
+      // A later edit, which stayed here, added a warning.
+      await database.updateNote({
+        statusId: status.id,
+        text: 'Edited text',
+        summary: 'spoilers'
+      })
+      post.mockClear()
+      answerGetRecord(written, NEW_CID)
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown',
+        newCid: NEW_CID
+      })
+    })
+
     it('writes nothing once the link can’t rewrite a post', async () => {
       const { status, uri } = await crossposted()
       await claim(status, uri)
