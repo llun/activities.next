@@ -813,6 +813,65 @@ describe('Bluesky post edit job', () => {
       })
     })
 
+    it('adopts a lost answer even when the retry runs after the five minutes', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+      post.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.putRecord',
+          504,
+          'UpstreamTimeout',
+          'Gateway timeout'
+        )
+      )
+      await expect(
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+      const written = putCalls()[0]?.[1].record
+      post.mockClear()
+      answerGetRecord(written, NEW_CID)
+      showOnAppView(uri, NEW_CID)
+      const now = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60 * 1000)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'shown',
+        newCid: NEW_CID
+      })
+    })
+
+    it('gives up late, writing nothing, when an earlier write did not land', async () => {
+      const { status, uri } = await crossposted()
+      await claim(status, uri)
+      answerGetRecord(oldRecord())
+      post.mockRejectedValue(
+        new BlueskyRequestError(
+          'com.atproto.repo.putRecord',
+          504,
+          'UpstreamTimeout',
+          'Gateway timeout'
+        )
+      )
+      await expect(
+        sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+      post.mockClear()
+      const now = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60 * 1000)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      expect(putCalls()).toHaveLength(0)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'not_shown',
+        error: BLUESKY_EDIT_LATE_MESSAGE
+      })
+    })
+
     it('frees the edit when nothing on the copy changed', async () => {
       // The copy of a post behind a content warning says only the warning.
       const { status, uri } = await crossposted({

@@ -52,6 +52,13 @@ export const up = async (db: Kysely<any>): Promise<void> => {
     .on('bluesky_post_edits')
     .column('actorId')
     .execute()
+  // Every status deletion clears the post's edit row by `statusId`.
+  await db.schema
+    .createIndex('bluesky_post_edits_status_idx')
+    .ifNotExists()
+    .on('bluesky_post_edits')
+    .column('statusId')
+    .execute()
   await db.schema
     .createIndex('bluesky_post_edits_state_updated_idx')
     .ifNotExists()

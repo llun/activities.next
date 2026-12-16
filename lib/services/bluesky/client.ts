@@ -164,7 +164,14 @@ export const readStoredBlueskySession = async (
   did: string
 ): Promise<StoredBlueskySession | null> => {
   const value = await database.getBlueskySession({ did })
-  return value ? (JSON.parse(decrypt(value)) as StoredBlueskySession) : null
+  if (!value) return null
+  const stored = JSON.parse(decrypt(value)) as StoredBlueskySession
+  // A session stored before `canEditPosts` existed reads as unable to edit
+  // until rewritten; its first use records what its grant allows.
+  if (storedSessionCanEditPosts(stored)) {
+    await database.markBlueskySessionCanEditPosts({ did, session: value })
+  }
+  return stored
 }
 
 // Deletes the DID's session only while it is still of `type`: a relink of the

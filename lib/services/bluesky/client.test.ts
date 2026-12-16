@@ -176,6 +176,20 @@ describe('Bluesky OAuth client', () => {
       oauth(BLUESKY_OAUTH_SCOPE)
     )
     expect(await canEditPosts('did:plc:cannot')).toBe(true)
+
+    // Stored before the column: read as unable until first read.
+    const unset = (did: string) =>
+      testDb.db
+        .updateTable('bluesky_sessions')
+        .set({ canEditPosts: false })
+        .where('did', '=', did)
+        .execute()
+    await unset('did:plc:can-app')
+    await writeStoredBlueskySession(database, 'did:plc:narrow', oauth(narrow))
+    await readStoredBlueskySession(database, 'did:plc:can-app')
+    await readStoredBlueskySession(database, 'did:plc:narrow')
+    expect(await canEditPosts('did:plc:can-app')).toBe(true)
+    expect(await canEditPosts('did:plc:narrow')).toBe(false)
   })
 
   it('deletes a stored session of the asked type', async () => {

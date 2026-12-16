@@ -1321,7 +1321,8 @@ sharing. The code is in `lib/services/bluesky/`:
   grant: an app password always may, an OAuth grant with full access or the
   update scope may); a link made before the update scope was asked for sends
   no edits until it signs in again, and a session stored before the column
-  existed counts as unable until its next token refresh writes it again.
+  existed counts as unable until its first read (any Bluesky call for that
+  account) records what its grant allows.
   Each served domain has two client documents: the scoped one
   (`GET /api/v1/bluesky/client-metadata-scoped.json`) lists only that set and
   starts new sign-ins; the legacy one

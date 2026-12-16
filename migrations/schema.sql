@@ -2644,6 +2644,8 @@ CREATE INDEX bluesky_post_edits_actor_idx ON public.bluesky_post_edits USING btr
 
 CREATE INDEX bluesky_post_edits_state_updated_idx ON public.bluesky_post_edits USING btree (state, "updatedAt");
 
+CREATE INDEX bluesky_post_edits_status_idx ON public.bluesky_post_edits USING btree ("statusId");
+
 CREATE INDEX bluesky_reply_writes_actor_idx ON public.bluesky_reply_writes USING btree ("actorId");
 
 CREATE INDEX bluesky_reply_writes_state_updated_idx ON public.bluesky_reply_writes USING btree (state, "updatedAt");

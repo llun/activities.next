@@ -169,6 +169,12 @@ export interface BlueskyAccountDatabase {
     session: string
     canEditPosts?: boolean
   }): Promise<void>
+  // Sets `canEditPosts` on a session stored before that column, while the row
+  // still holds `session`.
+  markBlueskySessionCanEditPosts(params: {
+    did: string
+    session: string
+  }): Promise<void>
   deleteBlueskySession(params: { did: string }): Promise<void>
 
   /** Returns null for a missing or expired state. */

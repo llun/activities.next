@@ -21,6 +21,7 @@ import {
   getDefaultQuotePolicy,
   getGallerySettings,
   getMedia,
+  getStatusForWeb,
   previewStatusHtml,
   suggestMediaSubjects,
   updateNote,
@@ -332,6 +333,34 @@ export const PostBox: FC<Props> = ({
     }
   }, [needsBlueskyAccount, profile.id])
   const crosspostAccount = canCrosspost ? linkedBlueskyAccount : null
+  // The page's copy of a post being edited may predate its cross-post landing
+  // or an edit already sent: the edit note reads the post as it is now.
+  const blueskyEditStatusId = editStatus?.blueskyCrosspost
+    ? editStatus.id
+    : null
+  const [blueskyEditCrosspost, setBlueskyEditCrosspost] = useState<
+    EditableStatus['blueskyCrosspost'] | null
+  >(null)
+  useEffect(() => {
+    setBlueskyEditCrosspost(null)
+    if (!blueskyEditStatusId) return
+    let cancelled = false
+    getStatusForWeb(blueskyEditStatusId).then(
+      (status) => {
+        if (cancelled) return
+        setBlueskyEditCrosspost(
+          status && 'blueskyCrosspost' in status
+            ? (status.blueskyCrosspost ?? null)
+            : null
+        )
+      },
+      // No note rather than a stale one.
+      () => undefined
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [blueskyEditStatusId])
   // What the toggle shows: the account's default until the user presses it.
   // What `bluesky_crosspost` SENDS is the explicit toggle alone
   // (`postExtension.blueskyCrosspost`), so the server applies the default and
@@ -2759,9 +2788,9 @@ export const PostBox: FC<Props> = ({
               </span>
             ) : null}
             <BlueskyCrosspostCutNotice show={blueskyCrosspostCut} />
-            {editStatus?.blueskyCrosspost ? (
+            {editStatus && blueskyEditCrosspost ? (
               <BlueskyEditNote
-                crosspost={editStatus.blueskyCrosspost}
+                crosspost={blueskyEditCrosspost}
                 before={{
                   isPoll: editStatus.type === StatusType.enum.Poll,
                   summary: editStatus.summary ?? null,

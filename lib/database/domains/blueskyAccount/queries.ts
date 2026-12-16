@@ -534,6 +534,21 @@ export const setBlueskySession = async (
     .execute()
 }
 
+// Records that the session may rewrite a post, only while the row still holds
+// this very session: one rewritten since keeps what its own writer set.
+export const markBlueskySessionCanEditPosts = async (
+  db: Db,
+  { did, session }: { did: string; session: string }
+): Promise<void> => {
+  await db
+    .updateTable('bluesky_sessions')
+    .set({ canEditPosts: true })
+    .where('did', '=', did)
+    .where('session', '=', session)
+    .where('canEditPosts', '=', false)
+    .execute()
+}
+
 export const deleteBlueskySession = async (
   db: Db,
   { did }: { did: string }
@@ -600,6 +615,7 @@ export const blueskyAccountQueries = {
   deleteBlueskyAccount,
   getBlueskySession,
   setBlueskySession,
+  markBlueskySessionCanEditPosts,
   deleteBlueskySession,
   getBlueskyOAuthState,
   setBlueskyOAuthState,

@@ -489,10 +489,12 @@ const sendEdit = async (
     await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
     return
   }
-  if (
+  const late =
     Date.now() >
     crosspost.createdAt + BLUESKY_EDIT_WINDOW_MS + BLUESKY_EDIT_LATE_GRACE_MS
-  ) {
+  // An earlier run that may have written (its hash is kept) looks first: a
+  // write whose answer was lost is adopted, however late the retry.
+  if (late && !edit.recordHash) {
     await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
     return
   }
@@ -581,6 +583,9 @@ const sendEdit = async (
       // Nothing the copy shows changed (the edit was to text a content
       // warning hides, say): the post can still take a real edit later.
       await database.deleteUnsentBlueskyPostEdit({ uri: edit.uri })
+      return
+    } else if (late) {
+      await giveUp(database, edit, BLUESKY_EDIT_LATE_MESSAGE)
       return
     } else {
       await database.setBlueskyPostEditRecordHash({ uri: edit.uri, recordHash })
