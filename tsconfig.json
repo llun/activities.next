@@ -25,6 +25,7 @@
     "jsx": "react-jsx",
     "incremental": false,
     "experimentalDecorators": true,
+    "checkers": 1,
     "plugins": [
       {
         "name": "next"
