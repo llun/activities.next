@@ -17,6 +17,7 @@ import { emojiReactionJob } from './emojiReactionJob'
 import { exportAccountArchiveJob } from './exportAccountArchiveJob'
 import { fetchLinkPreviewJob } from './fetchLinkPreviewJob'
 import { fetchRemoteStatusJob } from './fetchRemoteStatusJob'
+import { fillBlueskyPostVersionsJob } from './fillBlueskyPostVersionsJob'
 import { followTimelineBackfillJob } from './followTimelineBackfillJob'
 import { forwardActivityJob } from './forwardActivityJob'
 import { generateFitnessRouteHeatmapJob } from './generateFitnessRouteHeatmapJob'
@@ -48,6 +49,7 @@ import {
   EXPORT_ACCOUNT_ARCHIVE_JOB_NAME,
   FETCH_LINK_PREVIEW_JOB_NAME,
   FETCH_REMOTE_STATUS_JOB_NAME,
+  FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
   FOLLOW_TIMELINE_BACKFILL_JOB_NAME,
   FORWARD_ACTIVITY_JOB_NAME,
   GENERATE_FITNESS_HEATMAP_JOB_NAME,
@@ -321,6 +323,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [EDIT_BLUESKY_POST_JOB_NAME]() {
     return editBlueskyPostJob
+  },
+  get [FILL_BLUESKY_POST_VERSIONS_JOB_NAME]() {
+    return fillBlueskyPostVersionsJob
   },
   get [DELETE_BLUESKY_CROSSPOST_JOB_NAME]() {
     return deleteBlueskyCrosspostJob

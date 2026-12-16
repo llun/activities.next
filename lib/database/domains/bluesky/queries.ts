@@ -7,6 +7,7 @@ import {
 } from '@/lib/database/domains/actor/counters'
 import { createActor, updateActor } from '@/lib/database/domains/actor/writes'
 import type {
+  AddBlueskyPostVersionsParams,
   BlueskyCrosspost,
   BlueskyCrosspostState,
   BlueskyFollow,
@@ -439,6 +440,78 @@ const refreshBlueskyPost = async (
   if (searchStatus) {
     await indexStatusSearchDocument(db, { status: searchStatus })
   }
+}
+
+// Fills the edit history of a post first stored already edited, from the
+// AppView's earlier versions of it (lib/services/bluesky/postVersions.ts).
+// Each row is the shape refreshBlueskyPost writes: the version's content,
+// superseded at the next version's editedAt. Under the URI's lock, it writes
+// only while the post is still stored under `cid` (a later refresh keeps its
+// own history) and has no history yet, so a repeated job writes nothing. A
+// Bluesky edit cannot change the images, so each version keeps the stored
+// ones with its own alt text; when they do not line up, the version's media
+// is left unknown.
+const addBlueskyPostVersions = async (
+  db: Db,
+  { uri, cid, versions }: AddBlueskyPostVersionsParams
+): Promise<number> => {
+  if (versions.length === 0) return 0
+  return inTransaction(db, async (trx) => {
+    await lockBlueskyRecord(trx, uri)
+    if (await isBlueskyRecordTombstoned(trx, { uri })) return 0
+    const row = await trx
+      .selectFrom('bluesky_records')
+      .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
+      .select([
+        'statuses.id',
+        'statuses.actorId',
+        'statuses.content',
+        'statuses.createdAt',
+        'bluesky_records.cid'
+      ])
+      .where('bluesky_records.uri', '=', uri)
+      .executeTakeFirst()
+    if (!row?.actorId || row.cid !== cid) return 0
+    const history = await trx
+      .selectFrom('status_history')
+      .select('id')
+      .where('statusId', '=', row.id)
+      .limit(1)
+      .executeTakeFirst()
+    if (history) return 0
+    const content = getCompatibleJSON<Record<string, unknown>>(
+      row.content ?? {}
+    )
+    const summary = typeof content.summary === 'string' ? content.summary : null
+    const attachments = await getAttachments(trx, { statusId: row.id })
+    const createdAt = row.createdAt ?? Date.now()
+    for (const version of versions) {
+      const descriptions = version.descriptions
+      await trx
+        .insertInto('status_history')
+        .values({
+          statusId: row.id,
+          data: JSON.stringify({
+            text: version.text,
+            summary,
+            sensitive: version.sensitive,
+            ...(descriptions && descriptions.length === attachments.length
+              ? {
+                  attachments: attachments.map((attachment, index) => ({
+                    ...attachment,
+                    name: descriptions[index]
+                  }))
+                }
+              : null),
+            pollOptions: null
+          }),
+          createdAt: new Date(createdAt),
+          updatedAt: new Date(version.supersededAt)
+        })
+        .execute()
+    }
+    return versions.length
+  })
 }
 
 export const upsertBlueskyPost = async (
@@ -1242,6 +1315,7 @@ export const deleteBlueskyCrosspostIfAttemptable = async (
 export const blueskyQueries = {
   upsertBlueskyActor,
   upsertBlueskyPost,
+  addBlueskyPostVersions,
   getBlueskyRecordByStatusId,
   getBlueskyRecordByUri,
   isBlueskyRecordTombstoned,

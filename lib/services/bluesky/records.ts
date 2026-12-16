@@ -4,6 +4,8 @@
 // server, so each value is checked before it is used.
 import type { BlueskyPostAttachment } from '@/lib/database/domains/bluesky/types'
 import type { Database } from '@/lib/database/types'
+import { FILL_BLUESKY_POST_VERSIONS_JOB_NAME } from '@/lib/jobs/names'
+import { getQueue } from '@/lib/services/queue'
 import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
 import {
   BLUESKY_DID_PATTERN,
@@ -11,6 +13,9 @@ import {
 } from '@/lib/utils/accountHandle'
 import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { parseBlueskyPostLabels } from '@/lib/utils/blueskyLabels'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 export { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -462,6 +467,24 @@ export type BlueskyPostView = NonNullable<
 >
 
 /**
+ * What a post view is stored as: its text and links as HTML, its media, and
+ * whether a label hides that media. Also how an earlier version of an edited
+ * post reads in its edit history (postVersions.ts).
+ */
+export const blueskyPostContent = (post: BlueskyPostView) => {
+  const postUrl = blueskyPostId(post.at.did, post.at.rkey)
+  const postHtml = blueskyPostToHtml(
+    optionalString(post.record.text) ?? '',
+    post.record.facets
+  )
+  return {
+    text: postHtml + blueskyEmbedLinksHtml(post.view.embed, postUrl, postHtml),
+    attachments: blueskyImagesFromEmbed(post.view.embed),
+    sensitive: isBlueskyPostSensitive(post.view)
+  }
+}
+
+/**
  * Stores an AppView post view and its author, and returns the status id; null
  * when the author or post cannot be stored (an id too long for its column, or
  * a copy tombstoned when its fediverse post was deleted or narrowed). A
@@ -503,10 +526,7 @@ export const storeBlueskyPostView = async (
     Date.parse(optionalString(record.createdAt) ?? '') ||
     Date.parse(optionalString(post.view.indexedAt) ?? '') ||
     now
-  const postHtml = blueskyPostToHtml(
-    optionalString(record.text) ?? '',
-    record.facets
-  )
+  const { text, attachments, sensitive } = blueskyPostContent(post)
   // When the AppView indexed this version of an edited post. A clock ahead of
   // ours must not make the edit look newer than it is.
   const editedAtMs = Date.parse(optionalString(post.view.editedAt) ?? '')
@@ -519,12 +539,12 @@ export const storeBlueskyPostView = async (
     did: post.at.did,
     rkey: post.at.rkey,
     actorId,
-    text: postHtml + blueskyEmbedLinksHtml(post.view.embed, postUrl, postHtml),
+    text,
     // A clock ahead of ours must not pin the post to the top of a feed.
     createdAt: Math.min(createdAt, now),
     replyToStatusId,
-    attachments: blueskyImagesFromEmbed(post.view.embed),
-    sensitive: isBlueskyPostSensitive(post.view),
+    attachments,
+    sensitive,
     labels: parseBlueskyPostLabels(post.view),
     editedAt,
     refresh
@@ -532,6 +552,25 @@ export const storeBlueskyPostView = async (
   // A tombstoned copy (removed with its fediverse post) is never stored again.
   if (!stored) return null
   const { statusId } = stored
+  // A post first stored already edited has no history here yet: its earlier
+  // versions come from the AppView, in a job of their own
+  // (FillBlueskyPostVersionsJob, postVersions.ts). The post is stored either
+  // way, so a failed publish only leaves that history out.
+  if (stored.created && editedAt !== undefined) {
+    try {
+      await getQueue().publish({
+        id: getHashFromString(`${post.uri}#bluesky-post-versions/${post.cid}`),
+        name: FILL_BLUESKY_POST_VERSIONS_JOB_NAME,
+        data: { uri: post.uri, cid: post.cid }
+      })
+    } catch (error) {
+      logger.error({
+        message: 'Failed to queue the earlier versions of a Bluesky post',
+        uri: post.uri,
+        err: toLoggableError(error)
+      })
+    }
+  }
   await database.setBlueskyPostCounts({
     statusId,
     likes: optionalCount(post.view.likeCount),

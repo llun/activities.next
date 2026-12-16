@@ -1576,7 +1576,13 @@ sharing. The code is in `lib/services/bluesky/`:
   of its HLS playlist), and a link card and a quoted post are added to the text as
   links (the card's own URL and the quoted post). A post edited on Bluesky is
   rewritten here with its previous version kept in the status edit history, so
-  it shows as edited like a local post. A post
+  it shows as edited like a local post. A post first stored here already
+  edited gets its earlier versions from the AppView's
+  `app.bsky.feed.getPostVersions` in a `FillBlueskyPostVersionsJob`
+  (`lib/services/bluesky/postVersions.ts`), each superseded at the next
+  version's `editedAt`, with the stored images and that version's alt text
+  (or its media left unknown when they do not pair up); the job writes only
+  while the post is still stored as that version and has no history yet. A post
   labelled porn, sexual, nudity, graphic-media, gore or `!warn` (by its author
   or by Bluesky's moderation) is stored as sensitive, so its media is shown
   blurred; a label added after the post was stored is not picked up, and a
