@@ -1,0 +1,59 @@
+lib/database/domains/bluesky/types.ts
+  s_ba4e67c7457f2f::t_9ac00e07de8e50 102-104,386-393
+lib/database/domains/status/statusReadQueries.test.ts
+  s_ba4e67c7457f2f::t_38649a31e53a41 3593-3607,3613,3636-3668
+  s_ba4e67c7457f2f::t_85f245e0ff44b0 3669
+docs/mastodon-api-compatibility.md
+  s_ba4e67c7457f2f::t_146e504ddf792e 1315-1324,1622
+lib/services/bluesky/postEdit.test.ts
+  s_ba4e67c7457f2f::t_c1e4c620e49ba0 214,219-234,236-250,510-561
+  s_ba4e67c7457f2f::t_a6ff32a45c6a7e 96-109
+  s_ba4e67c7457f2f::t_58b43acd169566 215-218
+  s_ba4e67c7457f2f::t_3d284711565471 562
+lib/database/domains/status/hydration.ts
+  s_ba4e67c7457f2f::t_9ac00e07de8e50 1209
+lib/database/domains/blueskyAccount/types.ts
+  s_ba4e67c7457f2f::t_b8aa60e44193dd 165-171
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_58b43acd169566 876-880
+  s_ba4e67c7457f2f::t_9ac00e07de8e50 863-875,881-887,906-916,920-922,929-935,938,1245
+lib/services/bluesky/postEdit.ts
+  s_ba4e67c7457f2f::t_bc3935857bcabf 140-144,527-537
+lib/actions/updateNote.test.ts
+  s_ba4e67c7457f2f::t_a6ff32a45c6a7e 1408-1425
+migrations/schema.sql
+  s_ba4e67c7457f2f::t_197752e6b47b16 350-351
+lib/database/domains/blueskyAccount/queries.ts
+  s_ba4e67c7457f2f::t_b8aa60e44193dd 521-525,530-533
+migrations/20261216100154_add_bluesky_post_edits.ts
+  s_ba4e67c7457f2f::t_cebce3a051b9a8 17-22,61-71,77-80
+migrations/schema.sqlite.sql
+  s_ba4e67c7457f2f::t_504c627b927b83 363
+lib/services/bluesky/client.test.ts
+  s_ba4e67c7457f2f::t_b0421e6db8650a 128-180,507
+  s_ba4e67c7457f2f::t_58b43acd169566 8
+  s_ba4e67c7457f2f::t_c399c3100656c1 486-488,493-506
+  s_ba4e67c7457f2f::t_8f3598f0e1a5ce 508
+lib/services/bluesky/client.ts
+  s_ba4e67c7457f2f::t_b8aa60e44193dd 44-48,55-64,87,92-106,188-189
+  s_ba4e67c7457f2f::t_c21948f013eade 107
+  s_ba4e67c7457f2f::t_34a6594147f6fd 108
+lib/database/kysely/db.ts
+  s_ba4e67c7457f2f::t_cfa9542425eee0 373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "450c9d4d11d9cff9269f08539cd7580852ddeece",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
