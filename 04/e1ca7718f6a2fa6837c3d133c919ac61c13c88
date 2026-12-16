@@ -1,0 +1,29 @@
+lib/database/domains/blueskyAccount/owner.test.ts
+  s_ba4e67c7457f2f::t_90ab4cfee0b717 104-137
+lib/services/timelines/blueskyPairGrouping.test.ts
+  s_ba4e67c7457f2f::t_c7b25e72dce459 226-227
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_c7b25e72dce459 882-883,899-910,913-914
+  s_ba4e67c7457f2f::t_dc8c59829326cd 911-912,915-945
+lib/services/bluesky/postEdit.ts
+  s_ba4e67c7457f2f::t_4cbea14fd7caf7 168-172
+  s_ba4e67c7457f2f::t_b1977a6aea9a03 173-174
+lib/services/bluesky/postEdit.test.ts
+  s_ba4e67c7457f2f::t_0721980e0d0d81 251-268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04e1ca7718f6a2fa6837c3d133c919ac61c13c88",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
