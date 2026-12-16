@@ -144,7 +144,10 @@ describe('carryRecordFacets', () => {
       'Hi @alice.bsky.social. Bye',
       'Hi @alice.bsky.social.example Bye'
     ],
-    ['at its start', 'See example.com now', 'See myexample.com now']
+    ['at its start', 'See example.com now', 'See myexample.com now'],
+    ['as a query', 'See example.com/a ok', 'See example.com/a?ref=1 ok'],
+    ['after a `!`', 'See example.com/a ok', 'See example.com/a!x ok'],
+    ['after a `+`', 'See #foo-bar ok', 'See #foo-bar+baz ok']
   ])(
     'uses the edit’s facets when text %s lengthens a facet the edit finds none for',
     (_name, before, after) => {
@@ -154,6 +157,21 @@ describe('carryRecordFacets', () => {
       const recordFacets = [appFacet(before, covered, LINK)]
 
       expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([])
+    }
+  )
+
+  it.each([
+    ['in parentheses', 'See (example.com/a) ok', 'Do see (example.com/a) ok'],
+    ['before a colon', 'Hi @bob.test: ok', 'Hello @bob.test: ok']
+  ])(
+    'keeps a facet %s when the edit changes other text',
+    (_name, before, after) => {
+      const covered = before.includes('@') ? '@bob.test' : 'example.com/a'
+      const recordFacets = [appFacet(before, covered, LINK)]
+
+      expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([
+        appFacet(after, covered, LINK)
+      ])
     }
   )
 

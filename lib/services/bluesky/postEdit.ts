@@ -418,19 +418,15 @@ const placesOf = (haystack: Uint8Array, needle: Uint8Array): number[] => {
   return places
 }
 
-// A byte that can continue a link, mention or tag: a letter or digit (any
-// non-ASCII byte too), or one of `-_./#@:`.
-const WORD_PUNCTUATION = new Set(Array.from('-_./#@:', (c) => c.charCodeAt(0)))
+// A byte that can continue a link, mention or tag. Bluesky's app reads a
+// link or tag through any character but a space (trimming some trailing
+// punctuation afterwards), so that is any printable ASCII byte, and any
+// non-ASCII one.
 const continuesWord = (byte: number | undefined) =>
-  byte !== undefined &&
-  (byte >= 0x80 ||
-    (byte >= 0x30 && byte <= 0x39) ||
-    (byte >= 0x41 && byte <= 0x5a) ||
-    (byte >= 0x61 && byte <= 0x7a) ||
-    WORD_PUNCTUATION.has(byte))
+  byte !== undefined && (byte >= 0x80 || (byte >= 0x21 && byte <= 0x7e))
 
-// The bytes next to `from`, going one way (`step` 1 or -1), while each is an
-// ASCII byte that can continue a link, mention or tag.
+// The bytes next to `from`, going one way (`step` 1 or -1), while each is a
+// printable ASCII byte.
 const asciiRun = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
   let run = ''
   for (
@@ -445,9 +441,11 @@ const asciiRun = (bytes: Uint8Array, from: number, step: 1 | -1): string => {
 
 // The edit did not lengthen the facet's text: on each side the neighbouring
 // byte cannot continue a link, mention or tag, or what stands there is what
-// the record had (the whole ASCII run, so `@alice.bsky.social.` at a
-// sentence end does not pass as `@alice.bsky.social.example`; a non-ASCII
-// neighbour, where Bluesky ends a mention or link anyway, by its first byte).
+// the record had: the whole ASCII run, so `@alice.bsky.social.` at a
+// sentence end does not pass as `@alice.bsky.social.example`, nor
+// `example.com/a ` as `example.com/a?ref=1`. A non-ASCII neighbour is
+// compared by its first byte only, so text in a script written without
+// spaces (Thai, Japanese) next to a facet can still be edited.
 const sameEdge = (
   before: Uint8Array,
   was: number,
