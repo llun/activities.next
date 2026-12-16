@@ -85,7 +85,7 @@ export const BLUESKY_EDIT_CONFIRM_TRIES = 15
 const BLUESKY_EDIT_CONFIRM_INTERVAL_MS = 1000
 // A row still pending or sent after this is given up by the sweep.
 export const BLUESKY_EDIT_GIVE_UP_MS = 30 * 60 * 1000
-const BLUESKY_EDIT_LOCK_PREFIX = 'bluesky-post-edit:'
+export const BLUESKY_EDIT_LOCK_PREFIX = 'bluesky-post-edit:'
 
 export const BLUESKY_EDIT_LATE_MESSAGE =
   'The edit reached Bluesky after its 5 minutes.'
@@ -124,8 +124,8 @@ export type OwnBlueskyPostEditContent = {
   text: string | null
   facets: unknown[] | null
   langs: string[] | null
-  // One per image of the post, in order.
-  alts: string[]
+  // One per image of the post, in order; null keeps the record's own.
+  alts: string[] | null
 }
 
 export const parseOwnBlueskyPostEdit = (
@@ -138,8 +138,9 @@ export const parseOwnBlueskyPostEdit = (
       parsed.kind === 'own' &&
       (typeof parsed.text === 'string' || parsed.text === null) &&
       (Array.isArray(parsed.facets) || parsed.facets === null) &&
-      Array.isArray(parsed.alts) &&
-      parsed.alts.every((alt) => typeof alt === 'string') &&
+      (parsed.alts === null ||
+        (Array.isArray(parsed.alts) &&
+          parsed.alts.every((alt) => typeof alt === 'string'))) &&
       (parsed.langs === null ||
         (Array.isArray(parsed.langs) &&
           parsed.langs.every((lang) => typeof lang === 'string')))
@@ -533,7 +534,9 @@ const resolveEditTarget = async (
       status.network !== 'bluesky' ||
       status.type !== StatusType.enum.Note ||
       status.actorId !== blueskyActorId(edit.did) ||
-      record?.uri !== edit.uri
+      record?.uri !== edit.uri ||
+      // A cross-post's copy takes its edit from the post it copies.
+      (await database.getBlueskyCrosspostByUri({ uri: edit.uri }))
     ) {
       return null
     }
@@ -592,20 +595,34 @@ export const buildOwnEditedRecord = (
     delete next.langs
     if (own.langs.length > 0) next.langs = own.langs
   }
+  const alts = own.alts
+  if (!alts) return next
+  // A quote with images keeps them under `media` (records.ts reads both).
   const embed = isRecord(current.embed) ? current.embed : null
+  const media =
+    embed?.$type === 'app.bsky.embed.recordWithMedia' && isRecord(embed.media)
+      ? embed.media
+      : embed
   const images =
-    embed?.$type === 'app.bsky.embed.images' && Array.isArray(embed.images)
-      ? embed.images
+    media?.$type === 'app.bsky.embed.images' && Array.isArray(media.images)
+      ? media.images
       : []
   // Alt text follows the images in order, only while they pair up one to one.
-  if (embed && images.length > 0 && images.length === own.alts.length) {
-    next.embed = {
-      ...embed,
-      images: images.map((image, index) =>
-        isRecord(image) ? { ...image, alt: own.alts[index] ?? '' } : image
-      )
-    }
+  if (
+    !embed ||
+    !media ||
+    images.length === 0 ||
+    images.length !== alts.length
+  ) {
+    return next
   }
+  const withAlts = {
+    ...media,
+    images: images.map((image, index) =>
+      isRecord(image) ? { ...image, alt: alts[index] ?? '' } : image
+    )
+  }
+  next.embed = media === embed ? withAlts : { ...embed, media: withAlts }
   return next
 }
 

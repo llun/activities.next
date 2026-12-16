@@ -12,6 +12,7 @@ import {
   STALE_CROSSPOST_ERROR,
   STALE_CROSSPOST_MS,
   canSendBlueskyPostEdits,
+  getBlueskyCrosspostByUri,
   getBlueskyCrosspostsByStatusIds,
   getBlueskyRecordByStatusId
 } from '@/lib/database/domains/bluesky/queries'
@@ -788,13 +789,18 @@ const getOwnBlueskyPostEdit = async (
     return null
   }
   const record = await getBlueskyRecordByStatusId(db, { statusId })
-  if (!record) return null
+  // A reply still being written has no cid yet; a cross-post's copy takes its
+  // edit from the post it copies.
+  if (!record?.cid) return null
+  if (await getBlueskyCrosspostByUri(db, { uri: record.uri })) return null
   const edit = await getBlueskyPostEdit(db, { uri: record.uri })
   return {
     editWindowStart: createdAt,
     editState: edit?.state ?? null,
+    // Another holder's reason (a relinked DID) is not this viewer's to see.
     editReason:
-      edit?.state === 'skipped' || edit?.state === 'not_shown'
+      (edit?.state === 'skipped' || edit?.state === 'not_shown') &&
+      edit.actorId === currentActorId
         ? (edit.error ?? null)
         : null
   }

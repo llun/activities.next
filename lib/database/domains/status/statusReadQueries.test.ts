@@ -3777,6 +3777,46 @@ describe('hydration context', () => {
       editReason: null
     })
 
+    // A reply Bluesky does not have yet (no cid), or a cross-post's copy:
+    // nothing.
+    await db
+      .updateTable('bluesky_records')
+      .set({ cid: '' })
+      .where('uri', '=', uri)
+      .execute()
+    expect(await hydrateStatusRow(db, row, viewer)).not.toHaveProperty(
+      'blueskyOwnEdit'
+    )
+    await db
+      .updateTable('bluesky_records')
+      .set({ cid: `bafyrei${'c'.repeat(52)}` })
+      .where('uri', '=', uri)
+      .execute()
+    const copiedId = await seedStatus({
+      id: `${viewer}/statuses/copied`,
+      actorId: viewer
+    })
+    await db
+      .insertInto('bluesky_crossposts')
+      .values({
+        statusId: copiedId,
+        actorId: viewer,
+        did,
+        uri,
+        cid: `bafyrei${'c'.repeat(52)}`,
+        state: 'posted',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      })
+      .execute()
+    expect(await hydrateStatusRow(db, row, viewer)).not.toHaveProperty(
+      'blueskyOwnEdit'
+    )
+    await db
+      .deleteFrom('bluesky_crossposts')
+      .where('statusId', '=', copiedId)
+      .execute()
+
     // Its edit turned away, with the reason.
     await db
       .insertInto('bluesky_post_edits')

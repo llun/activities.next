@@ -797,6 +797,34 @@ describe('GET /api/v1/statuses/[id]', () => {
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
     })
 
+    it('takes a client’s echo of the post’s own visibility, refusing a change', async () => {
+      const { statusId, uri } = await storeBluesky(
+        OWN_DID,
+        'own.bsky.social',
+        '3keditownvis'
+      )
+      await linkOwnAccount()
+
+      const narrowed = await putText(statusId, {
+        status: 'Edited text',
+        visibility: 'private'
+      })
+      expect(narrowed.status).toBe(422)
+      await expect(narrowed.json()).resolves.toEqual({
+        error: BLUESKY_EDIT_REFUSED_MESSAGE
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+
+      const echoed = await putText(statusId, {
+        status: 'Edited text',
+        visibility: 'public'
+      })
+      expect(echoed.status).toBe(200)
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending'
+      })
+    })
+
     it('still refuses another account’s Bluesky post', async () => {
       const { statusId, uri } = await storeBluesky(
         OTHER_DID,

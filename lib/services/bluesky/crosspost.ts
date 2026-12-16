@@ -82,7 +82,7 @@ export const MAX_CROSSPOST_IMAGES = 4
 export const GRAPHIC_MEDIA_LABEL = 'graphic-media'
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 
-const normalizeBlueskyLanguage = (
+export const normalizeBlueskyLanguage = (
   language: string | null | undefined
 ): string | null => {
   const normalized = language?.trim().replace(/_/g, '-')

@@ -6,7 +6,10 @@
 // its snapshot, and EditBlueskyPostJob (postEdit.ts) writes it, waits for the
 // AppView to show it and refreshes the stored post, or tells the author why
 // Bluesky kept the earlier version.
+import crypto from 'node:crypto'
+
 import { isBlueskyEditSendingEnabled } from '@/lib/config/bluesky'
+import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
 import type { Actor } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
@@ -19,9 +22,11 @@ import {
 } from '@/lib/utils/blueskyEditEligibility'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { BLUESKY_TOO_LONG_MESSAGE } from '@/lib/utils/blueskyText'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { BlueskyActionError } from './actionErrors'
-import { isActorUsable } from './crosspost'
+import { isActorUsable, normalizeBlueskyLanguage } from './crosspost'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
   type OwnBlueskyPostEditContent,
@@ -32,12 +37,18 @@ import { POST_COLLECTION } from './postRecord'
 import { blueskyPostToHtml, parseAtUri } from './records'
 import {
   BLUESKY_EDIT_REFUSED_MESSAGE,
+  BLUESKY_REPLY_RATE_LIMIT,
+  BlueskyReplyRateLimitError,
   buildBlueskyPostText,
   isTooLongForBluesky
 } from './reply'
 import { normalizeBlueskyMentions } from './richText'
 
 export const BLUESKY_OWN_EDIT_EMPTY_MESSAGE = 'Post text cannot be empty.'
+export const BLUESKY_OWN_EDIT_RATE_LIMIT_MESSAGE =
+  'Too many Bluesky edits. Try again in a few minutes.'
+export const BLUESKY_OWN_EDIT_LANGUAGE_MESSAGE =
+  'Bluesky can’t use that language code.'
 
 /** A request to edit a Bluesky post the actor does not own. */
 export class BlueskyNotOwnPostError extends Error {
@@ -99,6 +110,7 @@ export const editOwnBlueskyPost = async (
     statusId: status.id
   })
   const at = record ? parseAtUri(record.uri) : null
+  // A reply still being written has no cid yet: nothing to edit on Bluesky.
   if (
     !record ||
     !record.cid ||
@@ -106,7 +118,12 @@ export const editOwnBlueskyPost = async (
     at.did !== did ||
     at.collection !== POST_COLLECTION
   ) {
-    throw new BlueskyActionError('Record not found', 404)
+    throw new BlueskyActionError(BLUESKY_EDIT_REFUSED_MESSAGE)
+  }
+  // A cross-post's Bluesky copy takes its edit from the post it copies
+  // (postEdit.ts): editing the copy would spend it and split the pair.
+  if (await database.getBlueskyCrosspostByUri({ uri: record.uri })) {
+    throw new BlueskyActionError(BLUESKY_EDIT_REFUSED_MESSAGE)
   }
 
   if (!(await isBlueskyAllowed(database))) {
@@ -120,10 +137,23 @@ export const editOwnBlueskyPost = async (
     throw new BlueskyActionError(BLUESKY_EDIT_REFUSED_MESSAGE)
   }
 
+  // An edit Bluesky sees as no change frees the claim, so each try costs a
+  // budget: building the text may look up mentions on the AppView.
+  const actorDigest = crypto.createHash('sha256').update(actor.id).digest('hex')
+  const budget = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-edit:${actorDigest}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    ...BLUESKY_REPLY_RATE_LIMIT
+  })
+  if (!budget.allowed) {
+    throw new BlueskyReplyRateLimitError(BLUESKY_OWN_EDIT_RATE_LIMIT_MESSAGE)
+  }
+
   // The images stay as they are; only their alt text may change.
-  const requested = input.mediaIds?.map((id) =>
-    findAttachment(status.attachments, id)
-  )
+  // Many clients send an empty `media_ids` on every edit: that keeps them.
+  const requested = input.mediaIds?.length
+    ? input.mediaIds.map((id) => findAttachment(status.attachments, id))
+    : undefined
   const before = toBlueskyEditSnapshot(status) as BlueskyEditSnapshot
   const after: BlueskyEditSnapshot = {
     ...before,
@@ -140,7 +170,11 @@ export const editOwnBlueskyPost = async (
     windowStart: status.createdAt,
     // An edit Bluesky already showed is in the post's history.
     edited: Boolean(edit) || status.edits.length > 0,
-    editReason: edit?.state === 'skipped' ? edit.error : null,
+    // Another holder's reason (a relinked DID) is not this actor's to see.
+    editReason:
+      edit?.state === 'skipped' && edit.actorId === actor.id
+        ? edit.error
+        : null,
     before,
     after,
     now: Date.now()
@@ -171,17 +205,29 @@ export const editOwnBlueskyPost = async (
       ? (attachment.name ?? '')
       : (attribute.description ?? '')
   })
+  // Only a changed alt text is written: the stored copy of the others may be
+  // older than what Bluesky holds.
+  const altsChanged = alts.some(
+    (alt, index) => alt !== (status.attachments[index]?.name ?? '')
+  )
+  let langs: string[] | null = null
+  if (input.language !== undefined) {
+    const typedLanguage = input.language?.trim() ?? ''
+    const normalized = normalizeBlueskyLanguage(typedLanguage)
+    if (typedLanguage && !normalized) {
+      throw new BlueskyActionError(BLUESKY_OWN_EDIT_LANGUAGE_MESSAGE)
+    }
+    langs = normalized ? [normalized] : []
+  }
   // Unless the text changes, the record keeps its own, facets included.
   const written =
     typed === null ? null : await buildBlueskyPostText(database, actor, typed)
-  const language =
-    input.language === undefined ? status.language : input.language?.trim()
   const content: OwnBlueskyPostEditContent = {
     kind: 'own',
     text: written?.text ?? null,
     facets: written?.facets ?? null,
-    langs: input.language === undefined ? null : language ? [language] : [],
-    alts
+    langs,
+    alts: altsChanged ? alts : null
   }
 
   // The unique uri is the claim: a concurrent edit that lost it was the
@@ -197,14 +243,24 @@ export const editOwnBlueskyPost = async (
   if (!claimed) {
     throw new BlueskyActionError(BLUESKY_EDIT_REASONS.alreadyEdited)
   }
-  await publishBlueskyPostEdit(record.uri)
+  try {
+    await publishBlueskyPostEdit(record.uri)
+  } catch (error) {
+    // The edit is claimed: a row never queued is given up, and its author
+    // told, by the maintenance sweep.
+    logger.error({
+      message: 'Could not queue an edit of an own Bluesky post',
+      statusId: status.id,
+      err: toLoggableError(error)
+    })
+  }
 
   return {
     ...status,
     text: written
       ? blueskyPostToHtml(written.text, written.facets)
       : status.text,
-    language: language ?? null,
+    language: langs === null ? status.language : (langs[0] ?? null),
     attachments: status.attachments.map((attachment, index) => ({
       ...attachment,
       name: alts[index] ?? attachment.name

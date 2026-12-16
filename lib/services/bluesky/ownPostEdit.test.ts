@@ -7,6 +7,7 @@ import {
   getBlueskyAgent
 } from '@/lib/services/bluesky/agent'
 import {
+  BLUESKY_OWN_EDIT_LANGUAGE_MESSAGE,
   BlueskyNotOwnPostError,
   editOwnBlueskyPost
 } from '@/lib/services/bluesky/ownPostEdit'
@@ -24,6 +25,7 @@ import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotific
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import type { StatusNote } from '@/lib/types/domain/status'
+import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
   BLUESKY_EDIT_REASONS,
   BLUESKY_EDIT_WINDOW_MS
@@ -196,6 +198,8 @@ describe('editing your own Bluesky post', () => {
         kind: 'own',
         text: 'New text #tag',
         langs: ['th'],
+        // A text edit leaves Bluesky's alt text as it is.
+        alts: null,
         facets: [expect.objectContaining({ index: expect.any(Object) })]
       })
       expect(queue.publish).toHaveBeenCalledWith(
@@ -242,6 +246,126 @@ describe('editing your own Bluesky post', () => {
         editOwnBlueskyPost(database, actor, status, { text: 'Mine now' })
       ).rejects.toBeInstanceOf(BlueskyNotOwnPostError)
       expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses a post of another account linked here', async () => {
+      await database.createAccount({
+        email: `other@${TEST_DOMAIN}`,
+        username: 'other',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: TEST_DOMAIN,
+        privateKey: 'privateKey-other',
+        publicKey: 'publicKey-other'
+      })
+      await database.saveBlueskyAccount({
+        actorId: `https://${TEST_DOMAIN}/users/other`,
+        did: OTHER_DID,
+        handle: 'other.bsky.social',
+        pdsUrl: 'https://pds.example',
+        authType: 'hosted',
+        domainHandle: false
+      })
+      const { status, uri } = await blueskyPost({ did: OTHER_DID })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Mine now' })
+      ).rejects.toBeInstanceOf(BlueskyNotOwnPostError)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses the Bluesky copy of a cross-post', async () => {
+      const { status, uri } = await blueskyPost()
+      const noteId = `${actor.id}/statuses/copied-${counter}`
+      await database.createNote({
+        id: noteId,
+        url: noteId,
+        actorId: actor.id,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Original text'
+      })
+      await database.claimBlueskyCrosspost({
+        statusId: noteId,
+        actorId: actor.id,
+        did: OWN_DID
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: noteId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: noteId,
+        attemptId: attemptId ?? '',
+        uri,
+        cid: BASE_CID
+      })
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Split' })
+      ).rejects.toThrow(BLUESKY_EDIT_REFUSED_MESSAGE)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+    })
+
+    it('refuses a reply Bluesky does not have yet', async () => {
+      const { status, uri } = await blueskyPost()
+      // A reply written here has no cid until Bluesky has it.
+      await testDb.db
+        .updateTable('bluesky_records')
+        .set({ cid: '' })
+        .where('uri', '=', uri)
+        .execute()
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Too soon' })
+      ).rejects.toThrow(BLUESKY_EDIT_REFUSED_MESSAGE)
+    })
+
+    it('answers a lost claim as the post’s second edit', async () => {
+      const { status, uri } = await blueskyPost()
+      await database.claimBlueskyPostEdit({
+        uri,
+        statusId: status.id,
+        actorId: actor.id,
+        did: OWN_DID,
+        baseCid: BASE_CID
+      })
+      // Read before the other edit's claim landed.
+      vi.spyOn(database, 'getBlueskyPostEdit').mockResolvedValueOnce(null)
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, { text: 'Second' })
+      ).rejects.toThrow(BLUESKY_EDIT_REASONS.alreadyEdited)
+      expect(queue.publish).not.toHaveBeenCalled()
+    })
+
+    it('takes an empty media_ids as keeping the images', async () => {
+      const { status, uri } = await blueskyPost({ images: 1 })
+
+      await editOwnBlueskyPost(database, actor, status, {
+        text: 'Still with its picture',
+        mediaIds: []
+      })
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'pending'
+      })
+    })
+
+    it('normalizes the language and refuses one Bluesky can’t use', async () => {
+      const { status, uri } = await blueskyPost()
+
+      await expect(
+        editOwnBlueskyPost(database, actor, status, {
+          language: 'not a language'
+        })
+      ).rejects.toThrow(BLUESKY_OWN_EDIT_LANGUAGE_MESSAGE)
+      expect(await database.getBlueskyPostEdit({ uri })).toBeNull()
+
+      const edited = await editOwnBlueskyPost(database, actor, status, {
+        language: 'en_US'
+      })
+      expect((edited as StatusNote).language).toBe('en-US')
+      expect(
+        JSON.parse((await database.getBlueskyPostEdit({ uri }))?.snapshot ?? '')
+      ).toMatchObject({ langs: ['en-US'], text: null, alts: null })
     })
 
     it('refuses when the link can’t rewrite a post', async () => {
@@ -529,6 +653,53 @@ describe('editing your own Bluesky post', () => {
           ]
         }
       })
+    })
+
+    it('sets the alt text of a quote’s images', () => {
+      const quote = {
+        $type: 'app.bsky.embed.recordWithMedia',
+        record: { record: { uri: 'at://x/app.bsky.feed.post/1', cid: 'c' } },
+        media: images
+      }
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Same', embed: quote },
+          {
+            kind: 'own',
+            text: null,
+            facets: null,
+            langs: null,
+            alts: ['a', 'b']
+          }
+        )
+      ).toEqual({
+        text: 'Same',
+        embed: {
+          ...quote,
+          media: {
+            $type: 'app.bsky.embed.images',
+            images: [
+              { alt: 'a', image: { ref: 'a' } },
+              { alt: 'b', image: { ref: 'b' } }
+            ]
+          }
+        }
+      })
+    })
+
+    it('keeps the record’s alt text when none changed', () => {
+      expect(
+        buildOwnEditedRecord(
+          { text: 'Old', embed: images },
+          {
+            kind: 'own',
+            text: 'New',
+            facets: [],
+            langs: null,
+            alts: null
+          }
+        )
+      ).toEqual({ text: 'New', embed: images })
     })
 
     it('leaves the images when they no longer pair up', () => {
