@@ -618,13 +618,12 @@ const executeStatusDeletion = async ({
       .where('state', '<>', 'failed')
       .execute()
   )
-  // So does an edit of its Bluesky copy, unless it is the reason a
-  // notification shows.
+  // So does any edit of its Bluesky copy: the notification that showed a
+  // not_shown one's reason goes with the status too.
   await deleteByStatusIds((chunk) =>
     trx
       .deleteFrom('bluesky_post_edits')
       .where('statusId', 'in', chunk)
-      .where('state', '<>', 'not_shown')
       .execute()
   )
   const deletedBlueskyCrossposts: DeletedBlueskyCrosspost[] = []

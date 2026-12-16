@@ -892,7 +892,12 @@ export const getBlueskyCrosspostsByStatusIds = async (
     crossposts.set(row.statusId, {
       ...toBlueskyCrosspost(row),
       editState: (editState as BlueskyPostEditState | null) ?? null,
-      editReason: editState === 'skipped' ? (editError ?? null) : null
+      // Why the copy takes no edit: the skipped edit's reason, or why Bluesky
+      // kept the earlier version (the reason its author was told).
+      editReason:
+        editState === 'skipped' || editState === 'not_shown'
+          ? (editError ?? null)
+          : null
     })
   }
   return crossposts

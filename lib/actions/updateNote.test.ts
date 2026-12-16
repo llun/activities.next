@@ -8,6 +8,7 @@ import {
   FETCH_LINK_PREVIEW_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
+import { toBlueskyEditSnapshot } from '@/lib/services/bluesky/postEdit'
 import { getFederatedStatusDeliveryInboxes } from '@/lib/services/federation/statusDelivery'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
@@ -1503,10 +1504,18 @@ describe('Update note action', () => {
           attachments: [photo(mediaId, 'new alt text')]
         })
 
-        expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
-          state: 'pending'
-        })
+        const edit = await database.getBlueskyPostEdit({ uri })
+        expect(edit).toMatchObject({ state: 'pending' })
         expect(editJobs()).toHaveLength(1)
+        // The job reads the post back and compares it with the claim: an
+        // alt text edit must read back as the same images.
+        const stored = await database.getStatus({
+          statusId,
+          withReplies: false
+        })
+        expect(stored && toBlueskyEditSnapshot(stored)).toEqual(
+          JSON.parse(edit?.snapshot ?? 'null')
+        )
       })
 
       it.each([

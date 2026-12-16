@@ -253,7 +253,7 @@ export const StatusNote = StatusBase.extend({
       // edit window; null unless the copy is posted and edits are sent to it.
       editWindowStart: z.number().nullable().optional(),
       // The one edit sent to the copy, if any (bluesky_post_edits.state), and
-      // when it is `skipped`, why the copy takes no edit.
+      // when it is `skipped` or `not_shown`, why the copy takes no edit.
       editState: z
         .enum(['pending', 'sent', 'shown', 'not_shown', 'skipped'])
         .nullable()

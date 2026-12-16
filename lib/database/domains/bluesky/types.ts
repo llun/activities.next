@@ -96,7 +96,7 @@ export type BlueskyCrosspost = {
   updatedAt: number
   // The state of the one edit sent to the copy (postEdits.ts), read only by
   // getBlueskyCrosspostsByStatusIds; null when none was. `editReason` is the
-  // row's reason when it is `skipped`.
+  // row's reason when it is `skipped` or `not_shown`.
   editState?: BlueskyPostEditState | null
   editReason?: string | null
 }
