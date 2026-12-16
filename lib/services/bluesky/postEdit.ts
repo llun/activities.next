@@ -137,11 +137,6 @@ export const enqueueBlueskyPostEdit = async (
     const beforeSnapshot = toBlueskyEditSnapshot(before)
     const afterSnapshot = toBlueskyEditSnapshot(after)
     if (!did || !beforeSnapshot || !afterSnapshot) return
-    // A link whose grant can't rewrite a post sends no edit, and the composer
-    // says edits are not sent.
-    if (!(await database.canSendBlueskyPostEdits({ actorId: actor.id, did }))) {
-      return
-    }
     const edit = await database.getBlueskyPostEdit({ uri: crosspost.uri })
     const eligibility = getBlueskyEditEligibility({
       windowStart: crosspost.createdAt,
@@ -168,6 +163,13 @@ export const enqueueBlueskyPostEdit = async (
           skippedReason: eligibility.reason
         })
       }
+      return
+    }
+    // A link whose grant can't rewrite a post sends no edit, and the composer
+    // says edits are not sent. Checked after the skipped record above, so a
+    // copy that stopped matching while the link couldn't send still takes no
+    // later edit once it can.
+    if (!(await database.canSendBlueskyPostEdits({ actorId: actor.id, did }))) {
       return
     }
     // The unique uri is the claim: a concurrent edit that lost it was the

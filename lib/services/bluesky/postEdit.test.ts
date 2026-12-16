@@ -248,6 +248,24 @@ describe('Bluesky post edit job', () => {
       expect(queue.publish).not.toHaveBeenCalled()
     })
 
+    it('still records a copy that stopped matching while the link can’t send', async () => {
+      const { status, uri } = await crossposted({ summary: 'spoilers' })
+
+      await withEditGrant(false, () =>
+        enqueueBlueskyPostEdit(database, {
+          actor,
+          before: { ...status, summary: null },
+          after: status
+        })
+      )
+
+      expect(await database.getBlueskyPostEdit({ uri })).toMatchObject({
+        state: 'skipped',
+        error: BLUESKY_EDIT_REASONS.contentWarning
+      })
+      expect(queue.publish).not.toHaveBeenCalled()
+    })
+
     it('claims the edit and queues the job', async () => {
       const { status, uri } = await crossposted()
 

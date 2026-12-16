@@ -879,7 +879,8 @@ export const canSendBlueskyPostEdits = async (
       'bluesky_accounts.did'
     )
     .select(['bluesky_accounts.authType', 'bluesky_sessions.canEditPosts'])
-    .where('bluesky_accounts.actorId', '=', actorId)
+    // A hosted account's row is held by its owner (owner.ts).
+    .where('bluesky_accounts.actorId', '=', blueskyOwnerIdOf(db, actorId))
     .where('bluesky_accounts.did', '=', did)
     .executeTakeFirst()
   return linkCanEditPosts(row?.authType, row?.canEditPosts)
@@ -895,37 +896,53 @@ export const getBlueskyCrosspostsByStatusIds = async (
 ): Promise<Map<string, BlueskyCrosspost>> => {
   const crossposts = new Map<string, BlueskyCrosspost>()
   if (statusIds.length === 0) return crossposts
-  const rows = await selectInChunks(db, statusIds, (chunk) => {
-    const query = db
-      .selectFrom('bluesky_crossposts')
-      .leftJoin(
-        'bluesky_post_edits',
-        'bluesky_post_edits.uri',
-        'bluesky_crossposts.uri'
-      )
-      // The author's link to the copy's account, if it still is one.
-      .leftJoin('bluesky_accounts', (join) =>
-        join
-          .onRef('bluesky_accounts.actorId', '=', 'bluesky_crossposts.actorId')
-          .onRef('bluesky_accounts.did', '=', 'bluesky_crossposts.did')
-      )
-      .leftJoin(
-        'bluesky_sessions',
-        'bluesky_sessions.did',
-        'bluesky_crossposts.did'
-      )
-      .selectAll('bluesky_crossposts')
-      .select([
-        'bluesky_post_edits.state as editState',
-        'bluesky_post_edits.error as editError',
-        'bluesky_accounts.authType as linkAuthType',
-        'bluesky_sessions.canEditPosts as linkCanEditPosts'
-      ])
-      .where('bluesky_crossposts.statusId', 'in', chunk)
-    return (
-      actorId ? query.where('bluesky_crossposts.actorId', '=', actorId) : query
-    ).execute()
-  })
+  const rows = await selectInChunks(
+    db,
+    statusIds,
+    (chunk) => {
+      const query = db
+        .selectFrom('bluesky_crossposts')
+        .leftJoin(
+          'bluesky_post_edits',
+          'bluesky_post_edits.uri',
+          'bluesky_crossposts.uri'
+        )
+        // The author's link to the copy's account, if it still is one; a
+        // hosted account's row is held by its owner (owner.ts).
+        .leftJoin('bluesky_accounts', (join) =>
+          join
+            .on(
+              'bluesky_accounts.actorId',
+              '=',
+              blueskyOwnerIdOf(
+                db,
+                sql.ref<string>('bluesky_crossposts.actorId')
+              )
+            )
+            .onRef('bluesky_accounts.did', '=', 'bluesky_crossposts.did')
+        )
+        .leftJoin(
+          'bluesky_sessions',
+          'bluesky_sessions.did',
+          'bluesky_crossposts.did'
+        )
+        .selectAll('bluesky_crossposts')
+        .select([
+          'bluesky_post_edits.state as editState',
+          'bluesky_post_edits.error as editError',
+          'bluesky_accounts.authType as linkAuthType',
+          'bluesky_sessions.canEditPosts as linkCanEditPosts'
+        ])
+        .where('bluesky_crossposts.statusId', 'in', chunk)
+      return (
+        actorId
+          ? query.where('bluesky_crossposts.actorId', '=', actorId)
+          : query
+      ).execute()
+      // The owner lookup and the actor filter bind a few literals of their own.
+    },
+    20
+  )
   for (const {
     editState,
     editError,

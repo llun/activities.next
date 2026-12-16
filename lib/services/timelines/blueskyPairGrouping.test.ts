@@ -223,7 +223,8 @@ describe('Home groups a post and its Bluesky copy', () => {
       statements.filter(
         (statement) =>
           statement.sql.includes('bluesky_crossposts') &&
-          statement.sql.includes('bluesky_accounts')
+          statement.sql.includes('bluesky_accounts') &&
+          statement.sql.includes('"apStatusId"')
       )
     ).toHaveLength(1)
 

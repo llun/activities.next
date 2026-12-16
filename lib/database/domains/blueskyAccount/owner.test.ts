@@ -101,6 +101,40 @@ describe('Bluesky owner resolution', () => {
     ).length
 
   describe.each(SHAPES)('on the %s shape', (shape) => {
+    it('lets the hosted account send edits to its cross-posts', async () => {
+      const { actorId, did } = await seed(`own-${shape}-edits`, shape)
+      const statusId = `${actorId}/statuses/edited`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: [],
+        text: 'cross-posted'
+      })
+      await database.claimBlueskyCrosspost({ statusId, actorId, did })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId,
+        attemptId: attemptId ?? '',
+        uri: `at://${did}/app.bsky.feed.post/3kedited`,
+        cid: `bafyrei${'c'.repeat(52)}`
+      })
+
+      expect(await database.canSendBlueskyPostEdits({ actorId, did })).toBe(
+        true
+      )
+      expect(
+        (
+          await database.getBlueskyCrosspostsByStatusIds({
+            statusIds: [statusId]
+          })
+        ).get(statusId)?.editGranted
+      ).toBe(true)
+    })
+
     it('resolves the owner and the hosting profile both ways', async () => {
       const { actorId, owner } = await seed(`own-${shape}-resolve`, shape)
       expect(await database.getBlueskyOwnerActorId({ actorId })).toBe(owner)
