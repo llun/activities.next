@@ -261,7 +261,9 @@ export const editOwnBlueskyPost = async (
     text: written
       ? blueskyPostToHtml(written.text, written.facets)
       : status.text,
-    language: langs === null ? status.language : (langs[0] ?? null),
+    // The record's languages are not shown here (and a lone one may not
+    // replace them, buildOwnEditedRecord), so the answer keeps the post's.
+    language: status.language,
     attachments: status.attachments.map((attachment, index) => ({
       ...attachment,
       name: alts[index] ?? attachment.name

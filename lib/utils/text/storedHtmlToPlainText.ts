@@ -428,9 +428,10 @@ export const pollHtmlToBlueskyPlainText = (html: string): string => {
     .trim()
 }
 
-// Paragraphs records.ts appends to a stored Bluesky post for embeds that are
-// not attachments carry these labels when the post has no text of its own.
-const BLUESKY_EMBED_LINK_LABELS = new Set(['Quoted post', 'Video on Bluesky'])
+// records.ts marks each paragraph it appends to a stored Bluesky post for an
+// embed (a quote, a link card, a video without a poster) with this
+// attribute (`BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE`, not imported: server-only).
+const BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE = 'data-bluesky-embed'
 
 const nodeText = (nodes: HtmlDomNode[]): string =>
   nodes
@@ -441,28 +442,17 @@ const nodeText = (nodes: HtmlDomNode[]): string =>
     })
     .join('')
 
-const loneLinkLabel = (paragraph: HtmlElement): string | null => {
-  const children = paragraph.children.filter(
-    (child) => !isHtmlText(child) || child.data.trim() !== ''
-  )
-  const [only] = children
-  return children.length === 1 && isHtmlElement(only) && only.name === 'a'
-    ? nodeText(only.children)
-    : null
-}
-
-// A stored Bluesky post (records.ts `blueskyPostToHtml`, then one paragraph
-// per embed link) back to its record's own text, the text Bluesky edits:
-// the first paragraph only, each link as the text it shows (a link Bluesky
-// shortened stays short) and line breaks kept. A post with no text of its
-// own starts with an embed's paragraph, which is left out.
+// A stored Bluesky post (records.ts `blueskyPostToHtml`, then one marked
+// paragraph per embed link) back to its record's own text, the text Bluesky
+// edits: its one unmarked paragraph, each link as the text it shows (a link
+// Bluesky shortened stays short) and line breaks kept.
 export const blueskyStatusHtmlToRecordText = (html: string): string => {
   if (!html) return ''
-  const [first] = htmlToDOM(html).filter(
-    (node): node is HtmlElement => isHtmlElement(node) && node.name === 'p'
+  const [text] = htmlToDOM(html).filter(
+    (node): node is HtmlElement =>
+      isHtmlElement(node) &&
+      node.name === 'p' &&
+      node.attribs?.[BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE] === undefined
   )
-  if (!first) return ''
-  const label = loneLinkLabel(first)
-  if (label !== null && BLUESKY_EMBED_LINK_LABELS.has(label)) return ''
-  return nodeText(first.children)
+  return text ? nodeText(text.children) : ''
 }

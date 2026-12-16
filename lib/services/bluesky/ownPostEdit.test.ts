@@ -190,7 +190,7 @@ describe('editing your own Bluesky post', () => {
       expect(edited).toMatchObject({
         id: status.id,
         text: expect.stringContaining('New text'),
-        language: 'th'
+        language: status.language
       })
       const edit = await database.getBlueskyPostEdit({ uri })
       expect(edit).toMatchObject({
@@ -367,7 +367,8 @@ describe('editing your own Bluesky post', () => {
       const edited = await editOwnBlueskyPost(database, actor, status, {
         language: 'en_US'
       })
-      expect((edited as StatusNote).language).toBe('en-US')
+      // The answer keeps the post's: the job decides whether it applies.
+      expect((edited as StatusNote).language).toBeNull()
       expect(
         JSON.parse((await database.getBlueskyPostEdit({ uri }))?.snapshot ?? '')
       ).toMatchObject({ langs: ['en-US'], text: null, alts: null })

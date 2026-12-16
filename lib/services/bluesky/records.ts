@@ -74,8 +74,13 @@ const MAX_CARD_TITLE_LENGTH = 300
 
 const LINK_ATTRS = 'rel="nofollow noopener noreferrer" target="_blank"'
 
+// The attribute marks a paragraph added for an embed, so the post's own text
+// (the one Bluesky edits) can be read back without it
+// (`blueskyStatusHtmlToRecordText`). Sanitizing for display drops it.
+export const BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE = 'data-bluesky-embed'
+
 const linkParagraph = (href: string, label: string) =>
-  `<p><a href="${escapeHtml(href)}" ${LINK_ATTRS}>${escapeHtml(label)}</a></p>`
+  `<p ${BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE}><a href="${escapeHtml(href)}" ${LINK_ATTRS}>${escapeHtml(label)}</a></p>`
 
 const httpUrl = (value: unknown): string | null => {
   if (typeof value !== 'string') return null

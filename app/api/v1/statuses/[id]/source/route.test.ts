@@ -233,7 +233,7 @@ describe('GET /api/v1/statuses/[id]/source', () => {
       did,
       rkey: 'src1',
       actorId: blueskyActorId,
-      text: '<p>First line<br>See <a href="https://example.com/full/path" rel="nofollow noopener noreferrer" target="_blank">example.com/full...</a></p><p><a href="https://example.com/card" rel="nofollow noopener noreferrer" target="_blank">Card title</a></p>',
+      text: '<p>First line<br>See <a href="https://example.com/full/path" rel="nofollow noopener noreferrer" target="_blank">example.com/full...</a></p><p data-bluesky-embed><a href="https://example.com/card" rel="nofollow noopener noreferrer" target="_blank">Card title</a></p>',
       createdAt: Date.now(),
       attachments: []
     }))!

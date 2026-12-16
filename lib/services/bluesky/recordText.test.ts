@@ -56,7 +56,12 @@ describe('blueskyStatusHtmlToRecordText', () => {
 
   it.each([
     ['a quote', quote],
-    ['a video with no poster', video]
+    ['a video with no poster', video],
+    ['a link card', card],
+    [
+      'an untitled link card',
+      { ...card, external: { uri: 'https://example.com/a' } }
+    ]
   ])('is empty for a post with no text and %s', (_name, embed) => {
     expect(blueskyStatusHtmlToRecordText(stored('', [], embed))).toBe('')
   })
@@ -66,6 +71,15 @@ describe('blueskyStatusHtmlToRecordText', () => {
     expect(
       blueskyStatusHtmlToRecordText(
         stored(text, [link(0, text.length, text)], card)
+      )
+    ).toBe(text)
+  })
+
+  it('keeps text that reads like an embed’s link', () => {
+    const text = 'Quoted post'
+    expect(
+      blueskyStatusHtmlToRecordText(
+        stored(text, [link(0, text.length, 'https://example.com/q')], quote)
       )
     ).toBe(text)
   })

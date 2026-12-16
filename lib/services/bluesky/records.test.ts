@@ -258,7 +258,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://example.com/article" ${attrs}>Example Article</a></p>`
+      `<p data-bluesky-embed><a href="https://example.com/article" ${attrs}>Example Article</a></p>`
     )
 
     expect(
@@ -273,7 +273,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://example.com/no-title" ${attrs}>https://example.com/no-title</a></p>`
+      `<p data-bluesky-embed><a href="https://example.com/no-title" ${attrs}>https://example.com/no-title</a></p>`
     )
   })
 
@@ -290,7 +290,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://example.com/a?x=1&amp;y=2" ${attrs}>See &lt;script&gt;&quot;xss&quot;&lt;/script&gt; &amp; more</a></p>`
+      `<p data-bluesky-embed><a href="https://example.com/a?x=1&amp;y=2" ${attrs}>See &lt;script&gt;&quot;xss&quot;&lt;/script&gt; &amp; more</a></p>`
     )
   })
 
@@ -324,7 +324,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://example.com/long-title" ${attrs}>${'😀'.repeat(300)}</a></p>`
+      `<p data-bluesky-embed><a href="https://example.com/long-title" ${attrs}>${'😀'.repeat(300)}</a></p>`
     )
   })
 
@@ -380,7 +380,9 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl,
         postHtml
       )
-    ).toBe(`<p><a href="https://other.example/page" ${attrs}>Other</a></p>`)
+    ).toBe(
+      `<p data-bluesky-embed><a href="https://other.example/page" ${attrs}>Other</a></p>`
+    )
   })
 
   it('renders a quoted post link for record views and ignores other record kinds', () => {
@@ -396,7 +398,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
+      `<p data-bluesky-embed><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
     )
 
     for (const record of [
@@ -440,14 +442,16 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
+      `<p data-bluesky-embed><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
     )
   })
 
   it('renders a link to the Bluesky post for a video without a poster', () => {
     expect(
       blueskyEmbedLinksHtml({ $type: 'app.bsky.embed.video#view' }, postUrl)
-    ).toBe(`<p><a href="${postUrl}" ${attrs}>Video on Bluesky</a></p>`)
+    ).toBe(
+      `<p data-bluesky-embed><a href="${postUrl}" ${attrs}>Video on Bluesky</a></p>`
+    )
     expect(
       blueskyEmbedLinksHtml({ $type: 'app.bsky.embed.images#view' }, postUrl)
     ).toBe('')
@@ -668,7 +672,7 @@ describe('storing AppView views', () => {
     expect(
       await database.getStatus({ statusId: cardStatusId as string })
     ).toMatchObject({
-      text: `<p><a href="https://example.com/card" ${attrs}>Card title</a></p>`
+      text: `<p data-bluesky-embed><a href="https://example.com/card" ${attrs}>Card title</a></p>`
     })
 
     const text = 'Read example.com/card'
