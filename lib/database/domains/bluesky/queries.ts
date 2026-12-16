@@ -939,8 +939,8 @@ export const getBlueskyCrosspostsByStatusIds = async (
           ? query.where('bluesky_crossposts.actorId', '=', actorId)
           : query
       ).execute()
-      // The owner lookup and the actor filter bind a few literals of their own.
     },
+    // The owner lookup and the actor filter bind a few literals of their own.
     20
   )
   for (const {

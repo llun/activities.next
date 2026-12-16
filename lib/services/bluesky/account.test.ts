@@ -623,6 +623,58 @@ describe('Bluesky account service', () => {
       expect(legacyAuthorize).not.toHaveBeenCalled()
     })
 
+    it('asks for full access when the narrow retry is refused as a client', async () => {
+      const refusal = (error: string) =>
+        new OAuthResponseError(new Response(null, { status: 400 }), { error })
+      const scopedAuthorize = vi
+        .fn()
+        .mockRejectedValueOnce(refusal('invalid_scope'))
+        .mockRejectedValueOnce(refusal('invalid_client_metadata'))
+      const legacyAuthorize = vi
+        .fn()
+        .mockResolvedValue(new URL('https://auth.example.net/authorize?l=1'))
+      vi.mocked(getBlueskyOAuthClient).mockImplementation(((
+        _database: unknown,
+        _domain: string,
+        kind?: string
+      ) =>
+        Promise.resolve({
+          authorize: kind === 'scoped' ? scopedAuthorize : legacyAuthorize
+        })) as never)
+      expect(
+        await startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).toBe('https://auth.example.net/authorize?l=1')
+      expect(scopedAuthorize).toHaveBeenCalledTimes(2)
+      expect(legacyAuthorize).toHaveBeenCalledWith(DID, {
+        scope: BLUESKY_LEGACY_OAUTH_SCOPE,
+        state: 'actor-a'
+      })
+    })
+
+    it('does not fall back when the narrow retry fails otherwise', async () => {
+      const scopedAuthorize = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new OAuthResponseError(new Response(null, { status: 400 }), {
+            error: 'invalid_scope'
+          })
+        )
+        .mockRejectedValueOnce(new Error('network down'))
+      const legacyAuthorize = vi.fn()
+      vi.mocked(getBlueskyOAuthClient).mockImplementation(((
+        _database: unknown,
+        _domain: string,
+        kind?: string
+      ) =>
+        Promise.resolve({
+          authorize: kind === 'scoped' ? scopedAuthorize : legacyAuthorize
+        })) as never)
+      await expect(
+        startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).rejects.toMatchObject({ status: 502 })
+      expect(legacyAuthorize).not.toHaveBeenCalled()
+    })
+
     it('does not retry another sign-in error', async () => {
       const authorize = vi.fn().mockRejectedValue(
         new OAuthResponseError(new Response(null, { status: 400 }), {
