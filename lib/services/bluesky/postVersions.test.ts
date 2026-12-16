@@ -11,6 +11,7 @@ import {
 import {
   BLUESKY_POST_VERSIONS_COOLDOWN_MS,
   getBlueskyPostVersionsJobId,
+  queueBlueskyPostVersions,
   resetBlueskyPostVersionsQueueForTesting
 } from '@/lib/services/bluesky/postVersionsQueue'
 import {
@@ -294,6 +295,26 @@ describe('the history of a Bluesky post first stored already edited', () => {
         cid: 'cid-v2'
       })
     ).toBe(0)
+  })
+
+  it('asks for a status stored again after its history was filled', async () => {
+    const editedAt = Date.now() - 60 * 1000
+    const version = {
+      uri: uriOf('3krecreated'),
+      cid: 'cid-v2',
+      statusId: blueskyPostId(DID, '3krecreated'),
+      editedAt
+    }
+    // An earlier status of the post was seen with its history filled.
+    vi.spyOn(database, 'getStatusEditHistory').mockResolvedValueOnce([
+      {} as Awaited<ReturnType<typeof database.getStatusEditHistory>>[number]
+    ])
+    await queueBlueskyPostVersions(database, { ...version, created: false })
+    expect(publish).not.toHaveBeenCalled()
+
+    await queueBlueskyPostVersions(database, { ...version, created: true })
+
+    expect(publish).toHaveBeenCalledTimes(1)
   })
 
   it('does not wait on a job that runs inline', async () => {

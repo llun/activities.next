@@ -75,8 +75,11 @@ export const queueBlueskyPostVersions = async (
 ): Promise<void> => {
   const now = Date.now()
   const key = `${uri}#${cid}`
+  // A store that creates the status always asks: it has no history yet,
+  // whatever an earlier status of the same post was marked with.
   const queuedAt = askedAt.get(key)
   if (
+    !created &&
     queuedAt !== undefined &&
     now - queuedAt < BLUESKY_POST_VERSIONS_COOLDOWN_MS
   ) {
@@ -102,6 +105,7 @@ export const queueBlueskyPostVersions = async (
   // Again after the await above: a concurrent store may have asked already.
   const askedMeanwhile = askedAt.get(key)
   if (
+    !created &&
     askedMeanwhile !== undefined &&
     now - askedMeanwhile < BLUESKY_POST_VERSIONS_COOLDOWN_MS
   ) {
