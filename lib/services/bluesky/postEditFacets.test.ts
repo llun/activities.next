@@ -80,6 +80,89 @@ describe('carryRecordFacets', () => {
 
     expect(carryRecordFacets(before, recordFacets, after, built)).toEqual(built)
   })
+
+  it.each([
+    [
+      'a link given a path',
+      'https://example.com',
+      'https://example.com/post/1'
+    ],
+    ['a link given a longer domain', 'example.com', 'myexample.com'],
+    ['a tag given a suffix', '#rust', '#rustlang']
+  ])(
+    'uses the edit’s facets for %s, so its old target is not kept',
+    (_name, covered, lengthened) => {
+      const before = `See ${covered} now`
+      const after = `See ${lengthened} now`
+      const recordFacets = [appFacet(before, covered, LINK)]
+      const built = [
+        builtFacet(after, lengthened, {
+          $type: 'app.bsky.richtext.facet#link',
+          uri: lengthened
+        })
+      ]
+
+      expect(carryRecordFacets(before, recordFacets, after, built)).toEqual(
+        built
+      )
+    }
+  )
+
+  it('uses the edit’s facets when a facet’s text is lengthened where the edit finds none', () => {
+    // A mention whose new handle does not resolve gives no facet here.
+    const before = 'Hi @alice.bsky.social and #rust'
+    const after = 'Hi @alice.bsky.social.example and #rust'
+    const mention = {
+      $type: 'app.bsky.richtext.facet#mention',
+      did: 'did:plc:alice'
+    }
+    const recordFacets = [
+      appFacet(before, '@alice.bsky.social', mention),
+      appFacet(before, '#rust', {
+        $type: 'app.bsky.richtext.facet#tag',
+        tag: 'rust'
+      })
+    ]
+    const built = [
+      builtFacet(after, '#rust', {
+        $type: 'app.bsky.richtext.facet#tag',
+        tag: 'rust'
+      })
+    ]
+
+    expect(carryRecordFacets(before, recordFacets, after, built)).toEqual(built)
+  })
+
+  it('keeps a facet on the same occurrence of text that stands twice', () => {
+    const before = 'Read docs. I like docs'
+    const after = 'Please read docs. I like docs'
+    const second = bytes('Read docs. I like ')
+    const recordFacets = [
+      {
+        $type: 'app.bsky.richtext.facet',
+        index: { byteStart: second, byteEnd: second + bytes('docs') },
+        features: [LINK]
+      }
+    ]
+
+    expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([
+      {
+        ...recordFacets[0],
+        index: {
+          byteStart: bytes('Please read docs. I like '),
+          byteEnd: bytes('Please read docs. I like docs')
+        }
+      }
+    ])
+  })
+
+  it('uses the edit’s facets when an occurrence of the facet’s text is gone', () => {
+    const before = 'Read the docs. I like docs'
+    const after = 'I like docs'
+    const recordFacets = [appFacet(before, 'docs', LINK)]
+
+    expect(carryRecordFacets(before, recordFacets, after, [])).toEqual([])
+  })
 })
 
 describe('keepRecordFacetShapes', () => {

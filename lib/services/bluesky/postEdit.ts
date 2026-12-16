@@ -405,20 +405,42 @@ export const keepRecordFacetShapes = (
 
 const utf8 = new TextEncoder()
 
-const indexOfBytes = (
-  haystack: Uint8Array,
-  needle: Uint8Array,
-  from: number
-): number => {
-  if (needle.length === 0) return -1
-  outer: for (let at = from; at + needle.length <= haystack.length; at++) {
+// Every place `needle` starts in `haystack`, overlaps included.
+const placesOf = (haystack: Uint8Array, needle: Uint8Array): number[] => {
+  const places: number[] = []
+  if (needle.length === 0) return places
+  outer: for (let at = 0; at + needle.length <= haystack.length; at++) {
     for (let offset = 0; offset < needle.length; offset++) {
       if (haystack[at + offset] !== needle[offset]) continue outer
     }
-    return at
+    places.push(at)
   }
-  return -1
+  return places
 }
+
+// A byte that can continue a link, mention or tag: a letter or digit (any
+// non-ASCII byte too), or one of `-_./#@:`.
+const WORD_PUNCTUATION = new Set(Array.from('-_./#@:', (c) => c.charCodeAt(0)))
+const continuesWord = (byte: number | undefined) =>
+  byte !== undefined &&
+  (byte >= 0x80 ||
+    (byte >= 0x30 && byte <= 0x39) ||
+    (byte >= 0x41 && byte <= 0x5a) ||
+    (byte >= 0x61 && byte <= 0x7a) ||
+    WORD_PUNCTUATION.has(byte))
+
+// The edit did not lengthen the facet's text: each neighbouring byte either
+// cannot continue a link, mention or tag, or is the one the record had.
+const sameEdges = (
+  before: Uint8Array,
+  range: { start: number; end: number },
+  after: Uint8Array,
+  at: number,
+  end: number
+) =>
+  (!continuesWord(after[at - 1]) ||
+    after[at - 1] === before[range.start - 1]) &&
+  (!continuesWord(after[end]) || after[end] === before[range.end])
 
 const byteRange = (facet: unknown): { start: number; end: number } | null => {
   if (!isRecord(facet) || !isRecord(facet.index)) return null
@@ -437,8 +459,9 @@ const byteRange = (facet: unknown): { start: number; end: number } | null => {
  * mention whose handle changed), and the AppView refuses any change to a
  * facet's features, so the record's facets are carried over: each one moves
  * to where the text it covered (the same bytes) is found again, in order.
- * That holds only while every one of them is found and the edit's own
- * facets add none outside them; otherwise the edit's facets are used as
+ * That holds only while every one of them is found, at the same occurrence
+ * and not lengthened (a link given a path, a tag a suffix, keeps its old
+ * target otherwise), and every facet of the edit's own sits inside one; otherwise the edit's facets are used as
  * built, in the record's shape where they match, for the edit rule
  * (postEditRule.ts) to judge.
  */
@@ -469,21 +492,26 @@ export const carryRecordFacets = (
     if (!range || range.end > before.length || !isRecord(facet)) {
       return fallback()
     }
-    const at = indexOfBytes(
-      after,
-      before.subarray(range.start, range.end),
-      cursor
-    )
-    if (at < 0) return fallback()
-    const end = at + range.end - range.start
+    // The same text may stand more than once: the facet moves to the same
+    // occurrence of it, and only while the edit kept every occurrence.
+    const needle = before.subarray(range.start, range.end)
+    const was = placesOf(before, needle)
+    const now = placesOf(after, needle)
+    const at = now[was.indexOf(range.start)]
+    if (was.length !== now.length || at === undefined || at < cursor) {
+      return fallback()
+    }
+    const end = at + needle.length
+    if (!sameEdges(before, range, after, at, end)) return fallback()
     carried.push({ facet, start: at, end })
     cursor = end
   }
+  // Each facet the edit's text gives must sit inside one carried over.
   const covered = facets.every((built) => {
     const range = byteRange(built)
     return (
       range !== null &&
-      carried.some(({ start, end }) => range.start < end && start < range.end)
+      carried.some(({ start, end }) => start <= range.start && range.end <= end)
     )
   })
   if (!covered) return fallback()
