@@ -1,0 +1,75 @@
+app/(timeline)/notifications/NotificationItem.editNotShown.test.tsx
+  s_ba4e67c7457f2f::t_101d525632a433 1-176
+app/(timeline)/notifications/NotificationItem.tsx
+  s_ba4e67c7457f2f::t_7d9ba3296fd7b4 7,27,51-53,230-245,277-279
+app/(timeline)/notifications/NotificationsList.tsx
+  s_ba4e67c7457f2f::t_d4e302ec0cdbba 6,32
+app/(timeline)/notifications/blueskyEditNotShown.test.ts
+  s_ba4e67c7457f2f::t_488f9a6af109dc 1-108
+app/(timeline)/notifications/blueskyEditNotShown.ts
+  s_ba4e67c7457f2f::t_7bddcf603f982a 1-28
+app/(timeline)/notifications/components/BlueskyEditNotShownNotification.test.tsx
+  s_ba4e67c7457f2f::t_f4ea2c0aab6f72 1-165
+app/(timeline)/notifications/components/BlueskyEditNotShownNotification.tsx
+  s_ba4e67c7457f2f::t_17e0a2e5ad0d29 1-63
+app/(timeline)/notifications/notificationConfig.ts
+  s_ba4e67c7457f2f::t_d9d00d238f6b0e 35-37,39-44,146-151
+app/(timeline)/notifications/page.tsx
+  s_ba4e67c7457f2f::t_40cc4cb1cb8c28 21,121-125,133-134
+app/(timeline)/settings/notifications/page.tsx
+  s_ba4e67c7457f2f::t_cfd1e2d4cae7df 72-76
+app/api/v1/accounts/email-notifications/route.ts
+  s_ba4e67c7457f2f::t_46999140d8691f 18
+app/api/v1/accounts/push-notifications/route.ts
+  s_ba4e67c7457f2f::t_a5899e297c2906 18
+docs/mastodon-api-compatibility.md
+  s_ba4e67c7457f2f::t_508399695bd18d 1613
+lib/database/domains/actor/types.ts
+  s_ba4e67c7457f2f::t_254dcac3720cba 165,178
+lib/database/domains/bluesky/queries.ts
+  s_ba4e67c7457f2f::t_77f9a66d438d34 885
+lib/database/domains/notification/types.ts
+  s_ba4e67c7457f2f::t_76897a1eb6bba9 31-36
+lib/database/getSQLDatabase.ts
+  s_ba4e67c7457f2f::t_1911d6f494d3fd 18
+lib/services/accountImport/schemas/index.ts
+  s_ba4e67c7457f2f::t_0df94326474cc0 245-246
+lib/services/bluesky/editNotShownGroupKey.test.ts
+  s_ba4e67c7457f2f::t_c5d36e44b532bc 1-27
+lib/services/bluesky/editNotShownGroupKey.ts
+  s_ba4e67c7457f2f::t_72d2057de8ce30 1-16
+lib/services/email/layout/typeIcons.ts
+  s_ba4e67c7457f2f::t_8dde55920e906d 36,48-49,64-67
+lib/services/email/templates/blueskyEditNotShown.ts
+  s_ba4e67c7457f2f::t_3dfef5ca85d89c 1-71
+lib/services/email/templates/emailDesign.test.ts
+  s_ba4e67c7457f2f::t_bd55c8095c791f 11,238-249
+lib/services/notifications/createNotificationWithPolicy.ts
+  s_ba4e67c7457f2f::t_230aa9db23e7ed 30-31
+lib/services/notifications/getMastodonNotification.ts
+  s_ba4e67c7457f2f::t_bd50583184cbb1 138
+lib/services/notifications/notificationTypeMapping.test.ts
+  s_ba4e67c7457f2f::t_c48c6ccc91a63f 17-22,41-43
+lib/services/notifications/notificationTypeMapping.ts
+  s_ba4e67c7457f2f::t_e465e76ef48d41 42-43,111
+lib/services/notifications/pushNotification.ts
+  s_ba4e67c7457f2f::t_7c23c4d7292fd2 40-41,150-154
+lib/types/database/rows.ts
+  s_ba4e67c7457f2f::t_18fd7416c0b6a1 95,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9b5b0c638bddac51e899585d98208327fec827d1",
+  "prompts": {},
+  "sessions": {
+    "s_ba4e67c7457f2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9c713f3-f00d-4268-ab32-2c88115c1e66",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
