@@ -65,8 +65,14 @@ const nextConfig: NextConfig = {
   // dynamicImport, which the tracer cannot follow, so pg and its dependencies
   // are listed here; in an image built without that workspace these match
   // nothing.
+  // The standalone copy takes the union of every route's trace, so these are
+  // attached to one route that always exists rather than to all ~500: listing
+  // them on every route made each trace carry ~6,500 extra files, which cost
+  // about 1.6 GB of build memory and 400 MB of .nft.json in the image, for
+  // the same standalone node_modules. Moving or deleting that route fails
+  // test/next.config.test.ts.
   outputFileTracingIncludes: {
-    '/**/*': [
+    '/api/v1/instance/route': [
       './node_modules/sharp/**/*',
       './node_modules/@img/**/*',
       './node_modules/@google-cloud/**/*',
