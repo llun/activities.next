@@ -256,6 +256,20 @@ return {
       expect(mockFetch).not.toHaveBeenCalled()
     })
 
+    it('does not stage the shell for a signed-out GET /', async () => {
+      fetchShellFrom(SHELL_HTML)
+      const req = new Request('https://llun.social/')
+      Object.defineProperty(req, 'mode', { value: 'navigate' })
+      const responded: Promise<Response>[] = []
+      await dispatch('fetch', {
+        request: req,
+        respondWith: (p: Promise<Response>) => responded.push(p)
+      })
+      await responded[0]
+      expect(mockFetch).not.toHaveBeenCalledWith('/app', { cache: 'no-store' })
+      expect(await caches.keys()).toEqual([])
+    })
+
     it('does not restage the shell for a signed-out GET /app', async () => {
       fetchShellFrom(SHELL_HTML)
       const req = new Request('https://llun.social/app')
