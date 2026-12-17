@@ -13,6 +13,7 @@ const mockGetOfflineTimeline = vi.fn()
 const mockSaveOfflineTimeline = vi.fn().mockResolvedValue(undefined)
 const mockSaveClientBootstrapSnapshot = vi.fn().mockResolvedValue(undefined)
 const mockSetActiveOfflineSession = vi.fn().mockResolvedValue(undefined)
+const mockRequestAppShellStaging = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/lib/client/offline', () => ({
   requestPersistentOfflineStorage: () => mockRequestPersistentOfflineStorage(),
@@ -20,7 +21,8 @@ vi.mock('@/lib/client/offline', () => ({
   saveOfflineTimeline: (args: any) => mockSaveOfflineTimeline(args),
   saveClientBootstrapSnapshot: (args: any) =>
     mockSaveClientBootstrapSnapshot(args),
-  setActiveOfflineSession: (args: any) => mockSetActiveOfflineSession(args)
+  setActiveOfflineSession: (args: any) => mockSetActiveOfflineSession(args),
+  requestAppShellStaging: () => mockRequestAppShellStaging()
 }))
 
 const mockGetAccountBootstrap = vi.fn()
@@ -46,6 +48,25 @@ describe('OfflineCacheSeeder', () => {
     mockSaveClientBootstrapSnapshot.mockReset().mockResolvedValue(undefined)
     mockGetAccountBootstrap.mockReset()
     mockSetActiveOfflineSession.mockReset().mockResolvedValue(undefined)
+    mockRequestAppShellStaging.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('asks the service worker for the app shell after recording the session', async () => {
+    let recordSession: () => void = () => {}
+    mockSetActiveOfflineSession.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        recordSession = resolve
+      })
+    )
+    mockGetOfflineTimeline.mockResolvedValueOnce(null)
+
+    render(<OfflineCacheSeeder actorId="actor-1" initialStatuses={[]} />)
+
+    await waitFor(() => expect(mockSetActiveOfflineSession).toHaveBeenCalled())
+    expect(mockRequestAppShellStaging).not.toHaveBeenCalled()
+
+    recordSession()
+    await waitFor(() => expect(mockRequestAppShellStaging).toHaveBeenCalled())
   })
 
   it('requests persistent storage, seeds initial timeline when none cached, and saves bootstrap snapshot', async () => {
