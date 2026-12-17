@@ -6,6 +6,7 @@ import { getAccountBootstrap } from '@/lib/client/bootstrap'
 import {
   type ClientBootstrapSnapshot,
   getOfflineTimeline,
+  requestAppShellStaging,
   requestPersistentOfflineStorage,
   saveClientBootstrapSnapshot,
   saveOfflineTimeline,
@@ -31,7 +32,10 @@ export function OfflineCacheSeeder({
 }: OfflineCacheSeederProps) {
   useEffect(() => {
     void requestPersistentOfflineStorage()
-    void setActiveOfflineSession({ actorId, accountId })
+    // The worker stages the offline shell only once it sees this session.
+    void setActiveOfflineSession({ actorId, accountId }).then(() =>
+      requestAppShellStaging()
+    )
 
     void (async () => {
       try {

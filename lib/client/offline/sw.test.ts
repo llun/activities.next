@@ -110,6 +110,7 @@ return {
   MEDIA_CACHE_NAME,
   MAX_MEDIA_ENTRIES,
   SHELL_CACHE_PREFIX,
+  STAGE_APP_SHELL_MESSAGE,
   SHARE_TARGET_PATH,
   SHARE_TARGET_DB_NAME,
   SHARE_TARGET_DB_VERSION,
@@ -155,6 +156,118 @@ return {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  // An offline database holding a signed-in session, as the home page writes it.
+  const stubActiveSession = () => {
+    const mockIdb = {
+      open: vi.fn(() => {
+        const req: any = {}
+        setTimeout(() => {
+          req.result = {
+            objectStoreNames: { contains: (name: string) => name === 'meta' },
+            transaction: () => ({
+              objectStore: () => ({
+                get: () => {
+                  const getReq: any = {}
+                  setTimeout(() => {
+                    getReq.result = { key: 'activeSession', actorId: 'actor-1' }
+                    getReq.onsuccess?.()
+                  }, 0)
+                  return getReq
+                }
+              })
+            }),
+            close: vi.fn()
+          }
+          req.onsuccess?.()
+        }, 0)
+        return req
+      })
+    }
+    vi.stubGlobal('indexedDB', mockIdb)
+    ;(globalThis as any).indexedDB = mockIdb
+  }
+
+  const fetchShellFrom = (html: string) =>
+    mockFetch.mockImplementation(async (url: string) =>
+      url === '/app'
+        ? new Response(html, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' }
+          })
+        : new Response('asset content', { status: 200 })
+    )
+
+  const SHELL_HTML =
+    '<script src="/activities/_next/static/build-789/_buildManifest.js"></script>'
+
+  const dispatch = async (type: string, event: Record<string, unknown>) => {
+    const waits: Promise<unknown>[] = []
+    for (const listener of eventListeners[type] || []) {
+      listener({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) })
+    }
+    await Promise.all(waits)
+  }
+
+  describe('app shell only for signed-in devices', () => {
+    it('does not stage the shell on install for a signed-out visitor', async () => {
+      fetchShellFrom(SHELL_HTML)
+      await dispatch('install', {})
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(await caches.keys()).toEqual([])
+    })
+
+    it('stages the shell on install when a signed-in session exists', async () => {
+      stubActiveSession()
+      fetchShellFrom(SHELL_HTML)
+      await dispatch('install', {})
+      expect(mockFetch).toHaveBeenCalledWith('/app', { cache: 'no-store' })
+      expect(await caches.keys()).toContain('activities-shell-build-789')
+    })
+
+    it('stages the shell when the page asks after recording a session', async () => {
+      stubActiveSession()
+      fetchShellFrom(SHELL_HTML)
+      await dispatch('message', {
+        data: { type: swModule.STAGE_APP_SHELL_MESSAGE }
+      })
+      expect(await caches.keys()).toContain('activities-shell-build-789')
+    })
+
+    it('ignores the ask when the device already has a shell', async () => {
+      stubActiveSession()
+      await caches.open('activities-shell-v1')
+      fetchShellFrom(SHELL_HTML)
+      await dispatch('message', {
+        data: { type: swModule.STAGE_APP_SHELL_MESSAGE }
+      })
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('ignores the ask without a session, and other messages', async () => {
+      fetchShellFrom(SHELL_HTML)
+      await dispatch('message', {
+        data: { type: swModule.STAGE_APP_SHELL_MESSAGE }
+      })
+      stubActiveSession()
+      await dispatch('message', { data: { type: 'something-else' } })
+      await dispatch('message', { data: null })
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('does not restage the shell for a signed-out GET /app', async () => {
+      fetchShellFrom(SHELL_HTML)
+      const req = new Request('https://llun.social/app')
+      Object.defineProperty(req, 'mode', { value: 'navigate' })
+      const responded: Promise<Response>[] = []
+      await dispatch('fetch', {
+        request: req,
+        respondWith: (p: Promise<Response>) => responded.push(p)
+      })
+      await responded[0]
+      expect(mockFetch).not.toHaveBeenCalledWith('/app', { cache: 'no-store' })
+    })
   })
 
   describe('extractBuildId and extractAppShellAssets', () => {
@@ -409,6 +522,7 @@ return {
     })
 
     it('serves cached /app immediately for GET /app and triggers background staging', async () => {
+      stubActiveSession()
       const shellCache = await caches.open('activities-shell-v1')
       await shellCache.put(
         '/app',

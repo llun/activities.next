@@ -7,6 +7,9 @@ const MEDIA_CACHE_NAME = 'activities-media-v1'
 const MAX_MEDIA_ENTRIES = 150
 const SHELL_CACHE_PREFIX = 'activities-shell-'
 const OFFLINE_DB_NAME = 'activities_offline_v1'
+// What the page posts to ask for the app shell once a signed-in session is
+// recorded. Must match lib/client/offline/appShell.ts (sw.test.ts checks it).
+const STAGE_APP_SHELL_MESSAGE = 'activities:stage-app-shell'
 
 // Web Share Target staging. The worker answers the share POST itself, so the
 // files never reach the server: it writes them to a short-lived database of its
@@ -278,6 +281,16 @@ async function hasActiveOfflineSession() {
       resolve(false)
     }
   })
+}
+
+// Only a device with a signed-in account gets the app shell: it exists for
+// offline use, and staging it costs one request for /app plus one per shell
+// asset. Staging it for every visitor turned each page a crawler rendered into
+// dozens of requests. `onlyIfMissing` skips a device that already has a shell.
+async function stageAppShellForSession({ onlyIfMissing = false } = {}) {
+  if (!(await hasActiveOfflineSession())) return null
+  if (onlyIfMissing && (await getCurrentShellCacheKey())) return null
+  return stageAppShell()
 }
 
 const openShareTargetDb = () =>
@@ -552,7 +565,15 @@ sw.addEventListener('install', (event) => {
   if (typeof sw.skipWaiting === 'function') {
     sw.skipWaiting()
   }
-  event.waitUntil(stageAppShell())
+  event.waitUntil(stageAppShellForSession())
+})
+
+// The home page asks for the shell once it has recorded the signed-in session,
+// which happens after the worker installed on a first sign-in.
+sw.addEventListener('message', (event) => {
+  const data = event && event.data
+  if (!data || data.type !== STAGE_APP_SHELL_MESSAGE) return
+  event.waitUntil(stageAppShellForSession({ onlyIfMissing: true }))
 })
 
 sw.addEventListener('activate', (event) => {
@@ -630,7 +651,7 @@ sw.addEventListener('fetch', (event) => {
       event.respondWith(
         (async () => {
           const cached = await getCachedAppShell()
-          event.waitUntil(stageAppShell())
+          event.waitUntil(stageAppShellForSession())
           if (cached) {
             return cached
           }
