@@ -9,6 +9,7 @@ import {
   getElevationProfile,
   renderElevationBandSvg
 } from '@/lib/services/fitness-files/elevationBand'
+import { logger } from '@/lib/utils/logger'
 
 const hillyRide = (overrides: Partial<FitnessActivityData> = {}) =>
   ({
@@ -123,6 +124,17 @@ describe('getElevationBand', () => {
     expect(band?.labels.middle).toBe('↑ 300 m · max 400 m')
   })
 
+  it('reads a recording with more samples than one call takes arguments', () => {
+    const data = hillyRide({
+      elevationGainMeters: 2000,
+      metricPoints: Array.from({ length: 1_000_000 }, (_, index) => ({
+        distanceMeters: index,
+        altitude: index === 750_000 ? 1800 : 300
+      }))
+    })
+    expect(getElevationBand(data)?.labels.middle).toBe('↑ 2000 m · max 1800 m')
+  })
+
   it('keeps the sign of a highest point below sea level', () => {
     const data = hillyRide({
       elevationGainMeters: undefined,
@@ -199,8 +211,16 @@ describe('addElevationBand', () => {
   })
 
   it('returns the map unchanged when the band cannot be drawn', async () => {
-    const notAnImage = Buffer.from('not an image')
-    expect(await addElevationBand(notAnImage, hillyRide())).toBe(notAnImage)
+    const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    try {
+      const notAnImage = Buffer.from('not an image')
+      expect(await addElevationBand(notAnImage, hillyRide())).toBe(notAnImage)
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.objectContaining({ err: expect.anything() })
+      )
+    } finally {
+      errorLog.mockRestore()
+    }
   })
 
   it('returns the map unchanged when the ride has no altitude', async () => {

@@ -339,7 +339,12 @@ export const getElevationBand = (
     labels: getElevationBandLabels(
       data,
       profile,
-      Math.max(...recorded.map((point) => point.altitudeMeters))
+      // A loop, not a spread: a long recording can hold more samples
+      // than a function call takes arguments.
+      recorded.reduce(
+        (highest, point) => Math.max(highest, point.altitudeMeters),
+        -Infinity
+      )
     )
   }
 }
