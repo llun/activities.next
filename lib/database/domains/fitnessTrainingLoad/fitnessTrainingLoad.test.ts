@@ -1,12 +1,14 @@
 import {
-  databaseBeforeAll,
-  getTestDatabaseTable
+  type TestDatabaseTable,
+  databaseBeforeAll
 } from '@/lib/database/testUtils'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { withStaleFirstRead } from '@/lib/database/testing/staleRead'
 import type { Database } from '@/lib/database/types'
 import type { TrainingLoadInputs } from '@/lib/fitness/trainingLoad'
 import { seedDatabase } from '@/lib/stub/database'
 
-import { parseHeartRateHistogram } from './queries'
+import { fitnessTrainingLoadQueries, parseHeartRateHistogram } from './queries'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -21,7 +23,10 @@ const INPUTS: TrainingLoadInputs = {
 }
 
 describe('FitnessTrainingLoadDatabase', () => {
-  const table = getTestDatabaseTable()
+  const testDb = createTestDatabase()
+  const table: TestDatabaseTable = [
+    [testDb.backend, testDb.database, testDb.prepare]
+  ]
 
   beforeAll(async () => {
     await databaseBeforeAll(table)
@@ -564,7 +569,7 @@ describe('FitnessTrainingLoadDatabase', () => {
         })
       })
 
-      it('answers date_taken, not an error, for two saves of one instant at once', async () => {
+      it('answers date_taken, not an error, when another save takes the instant after the check', async () => {
         const actorId = await createActor(database)
         await database.recordFitnessThresholds({
           actorId,
@@ -572,20 +577,30 @@ describe('FitnessTrainingLoadDatabase', () => {
           ...values,
           previous: { ...values, functionalThresholdPower: 240 }
         })
-        const save = () =>
-          database.savePastFitnessThresholds({
-            actorId,
-            effectiveFrom: 3000,
-            ...values,
-            current: values,
-            now: 9000
-          })
+        const params = {
+          actorId,
+          effectiveFrom: 3000,
+          ...values,
+          current: values,
+          now: 9000
+        }
+        await expect(
+          database.savePastFitnessThresholds(params)
+        ).resolves.toMatchObject({ ok: true })
+        // The check does not see that save, as if it landed just after the
+        // check ran: the unique index stops this one.
+        const racing = withStaleFirstRead(
+          testDb.db,
+          'fitness_threshold_history',
+          (rows) => rows.filter((row) => row.source !== 'manual')
+        )
 
-        const results = await Promise.all([save(), save()])
-        expect(results.filter((result) => result.ok)).toHaveLength(1)
-        expect(results.filter((result) => !result.ok)).toEqual([
-          { ok: false, error: 'date_taken' }
-        ])
+        await expect(
+          fitnessTrainingLoadQueries.savePastFitnessThresholds(racing, params)
+        ).resolves.toEqual({ ok: false, error: 'date_taken' })
+        await expect(
+          database.getFitnessThresholdHistoryEntries({ actorId })
+        ).resolves.toHaveLength(3)
       })
 
       it('finds no entry of another actor', async () => {
