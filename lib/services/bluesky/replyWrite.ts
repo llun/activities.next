@@ -31,6 +31,18 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicPosts } from './appview'
+import {
+  BLUESKY_CROSSPOST_IMAGE_FORMAT_MESSAGE,
+  BLUESKY_CROSSPOST_IMAGE_TOO_LARGE_MESSAGE,
+  type CrosspostImage,
+  MAX_CROSSPOST_IMAGES,
+  buildImagesEmbed,
+  uploadImage
+} from './crosspost'
+import {
+  BlueskyImageFormatError,
+  BlueskyImageTooLargeError
+} from './crosspostText'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import {
   POST_COLLECTION,
@@ -71,7 +83,14 @@ export const BLUESKY_REPLY_UNEXPECTED_MESSAGE =
 export const BLUESKY_REPLY_REFUSED_MESSAGE = 'Bluesky did not accept the reply.'
 export const BLUESKY_REPLY_TIMED_OUT_MESSAGE =
   'Bluesky did not answer for 30 minutes.'
+export const BLUESKY_REPLY_IMAGE_MISSING_MESSAGE =
+  'An image in this reply could not be read.'
 const MAX_REASON_LENGTH = 300
+
+// A reply's images are uploaded by its job, not by the request: the stored
+// record carries this placeholder embed naming the author's media rows, and
+// the job writes the uploaded images in its place. It never reaches a PDS.
+export const PENDING_REPLY_IMAGES_TYPE = 'next.activities.pendingReplyImages'
 
 export const readPublicPostByUri = async (
   uri: string
@@ -238,6 +257,75 @@ const refreshFromAppView = async (
   }
 }
 
+// The images a stored record's placeholder embed names, uploaded to the
+// agent's PDS in order; an empty list when it names none. An image that cannot
+// be read or that Bluesky cannot take gives up on the reply.
+const uploadPendingImages = async (
+  database: Database,
+  agent: BlueskyAgent,
+  actorId: string,
+  record: Record<string, unknown>
+): Promise<CrosspostImage[]> => {
+  const embed = isRecord(record.embed) ? record.embed : null
+  if (embed?.$type !== PENDING_REPLY_IMAGES_TYPE) return []
+  const mediaIds = Array.isArray(embed.mediaIds)
+    ? embed.mediaIds.filter((id): id is string => typeof id === 'string')
+    : []
+  const actor = await database.getActorFromId({ id: actorId })
+  if (!actor || mediaIds.length === 0) {
+    throw new BlueskyActionError(BLUESKY_REPLY_IMAGE_MISSING_MESSAGE)
+  }
+  const images: CrosspostImage[] = []
+  for (const mediaId of mediaIds) {
+    const media = await database.getMediaByIdForAccount({
+      mediaId,
+      accountId: actor.account?.id ?? ''
+    })
+    let uploaded: CrosspostImage | null
+    try {
+      uploaded = media
+        ? await uploadImage(database, agent, actor, {
+            mediaId,
+            name: media.description ?? ''
+          })
+        : null
+    } catch (error) {
+      if (error instanceof BlueskyImageTooLargeError) {
+        throw new BlueskyActionError(BLUESKY_CROSSPOST_IMAGE_TOO_LARGE_MESSAGE)
+      }
+      if (error instanceof BlueskyImageFormatError) {
+        throw new BlueskyActionError(BLUESKY_CROSSPOST_IMAGE_FORMAT_MESSAGE)
+      }
+      throw error
+    }
+    if (!uploaded) {
+      throw new BlueskyActionError(BLUESKY_REPLY_IMAGE_MISSING_MESSAGE)
+    }
+    images.push(uploaded)
+  }
+  return images
+}
+
+// How many images `record` carries in an images or gallery embed; undefined
+// for a record with neither, or none to read.
+const recordImageCount = (
+  record: Record<string, unknown> | undefined
+): number | undefined => {
+  const embed = isRecord(record?.embed) ? record.embed : null
+  const list =
+    embed?.$type === 'app.bsky.embed.images'
+      ? embed.images
+      : embed?.$type === 'app.bsky.embed.gallery'
+        ? embed.items
+        : undefined
+  return Array.isArray(list) ? list.length : undefined
+}
+
+// A PDS that does not know an embed refuses the record with a 400 (a
+// duplicate rkey is handled by createOrRecoverPostRecord before this).
+const isRecordRefusal = (error: unknown): boolean =>
+  error instanceof BlueskyRequestError && error.status === 400
+
 const writeToPds = async (
   database: Database,
   write: BlueskyReplyWrite,
@@ -252,10 +340,18 @@ const writeToPds = async (
   if (!attemptId) return
 
   let cid: string
+  // The record on Bluesky now: the one sent, or the one an earlier attempt
+  // wrote when this one adopts it (a gallery's fallback, perhaps). The reply
+  // here keeps only as many images as it carries.
+  let written: Record<string, unknown> | undefined
   // Set once the write itself is about to be sent, for the check below.
   let target:
     | { agent: BlueskyAgent; rkey: string; record: Record<string, unknown> }
     | undefined
+  // Images are uploaded before every write, retries too: an image that can no
+  // longer be read on a retry says nothing about whether an earlier attempt's
+  // write landed.
+  let uploadingImages = false
   try {
     if (!(await isBlueskyAllowed(database))) {
       throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
@@ -272,12 +368,38 @@ const writeToPds = async (
       throw new BlueskyActionError(BLUESKY_REPLY_UNEXPECTED_MESSAGE)
     }
     target = { agent, rkey: at.rkey, record }
-    ;({ cid } = await createOrRecoverPostRecord(
+    const collision = () =>
+      new BlueskyActionError(BLUESKY_REPLY_COLLISION_MESSAGE)
+    uploadingImages = true
+    const images = await uploadPendingImages(
+      database,
       agent,
-      at.rkey,
-      record,
-      () => new BlueskyActionError(BLUESKY_REPLY_COLLISION_MESSAGE)
-    ))
+      write.actorId,
+      record
+    )
+    uploadingImages = false
+    const withImages = (list: CrosspostImage[]) =>
+      list.length > 0 ? { ...record, embed: buildImagesEmbed(list) } : record
+    const send = async (sent: Record<string, unknown>) => {
+      const result = await createOrRecoverPostRecord(
+        agent,
+        at.rkey,
+        sent,
+        collision
+      )
+      return { cid: result.cid, written: result.value ?? sent }
+    }
+    try {
+      ;({ cid, written } = await send(withImages(images)))
+    } catch (error) {
+      // An older PDS may not know a gallery: its first images go instead.
+      if (images.length <= MAX_CROSSPOST_IMAGES || !isRecordRefusal(error)) {
+        throw error
+      }
+      ;({ cid, written } = await send(
+        withImages(images.slice(0, MAX_CROSSPOST_IMAGES))
+      ))
+    }
   } catch (error) {
     const permanent = isPermanentWriteFailure(error)
     if (!permanent && !lastAttempt) {
@@ -287,11 +409,14 @@ const writeToPds = async (
       })
       throw error
     }
-    // About to give up. An unreadable answer, or a transient failure on the
-    // last attempt, may hide a write that landed: adopt the record if the PDS
-    // holds it rather than tell its author the reply was not posted.
+    // About to give up. An unreadable answer, a transient failure on the last
+    // attempt, or an image that failed before a retry's write may hide a write
+    // that landed: adopt the record if the PDS holds it rather than tell its
+    // author the reply was not posted.
     const mayHaveLanded =
-      !permanent || error instanceof BlueskyUnexpectedAnswerError
+      !permanent ||
+      error instanceof BlueskyUnexpectedAnswerError ||
+      uploadingImages
     const found =
       target && mayHaveLanded
         ? await findOwnPostRecord(target.agent, target.rkey, target.record)
@@ -306,17 +431,20 @@ const writeToPds = async (
       return
     }
     cid = found.cid
+    written = found.value
   }
 
   // Outside the try above: the record is on Bluesky now, so a failure here
   // must never remove the reply. The claim is released and the job retried,
   // and the retry adopts the record already written.
+  const imageCount = recordImageCount(written)
   let posted: boolean
   try {
     posted = await database.markBlueskyReplyWritePosted({
       statusId: write.statusId,
       attemptId,
-      cid
+      cid,
+      ...(imageCount !== undefined ? { imageCount } : {})
     })
   } catch (error) {
     await database

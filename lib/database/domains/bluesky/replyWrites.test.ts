@@ -1,4 +1,5 @@
 import { STALE_BLUESKY_REPLY_ATTEMPT_MS } from '@/lib/database/domains/bluesky/replyWrites'
+import type { BlueskyPostAttachment } from '@/lib/database/domains/bluesky/types'
 import { potentiallyReadableStatus } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
@@ -83,12 +84,14 @@ describe('Bluesky reply writes', () => {
     rkey = nextRkey(),
     text = 'Hello Bluesky',
     writerId = replierId,
-    idempotency
+    idempotency,
+    attachments = []
   }: {
     rkey?: string
     text?: string
     writerId?: string
     idempotency?: { actorId: string; key: string; contentHash: string }
+    attachments?: BlueskyPostAttachment[]
   } = {}) => {
     const statusId = await database.createPendingBlueskyReply({
       post: {
@@ -100,7 +103,7 @@ describe('Bluesky reply writes', () => {
         text: `<p>${text}</p>`,
         createdAt: Date.UTC(2026, 11, 7),
         replyToStatusId: parentStatusId,
-        attachments: [],
+        attachments,
         labels: []
       },
       write: {
@@ -433,6 +436,54 @@ describe('Bluesky reply writes', () => {
       expect(
         await database.getBlueskyRecordByStatusId({ statusId: id })
       ).toMatchObject({ cid: cid('c') })
+    })
+
+    it('keeps only the first images when Bluesky took fewer, each still linked to its media', async () => {
+      const images = Array.from({ length: 6 }, (_, index) => ({
+        mediaId: `${index + 1}`,
+        url: `https://${TEST_DOMAIN}/api/v1/files/image-${index + 1}.png`,
+        mediaType: 'image/png',
+        description: `Image ${index + 1}`
+      }))
+      const { statusId } = await createPending({
+        text: 'Six images',
+        attachments: images
+      })
+      const id = statusId!
+      const stored = () =>
+        testDb.db
+          .selectFrom('attachments')
+          .select(['url', 'mediaId'])
+          .where('statusId', '=', id)
+          .orderBy('createdAt')
+          .execute()
+      expect((await stored()).map((row) => Number(row.mediaId))).toEqual([
+        1, 2, 3, 4, 5, 6
+      ])
+      const attemptId = (await database.beginBlueskyReplyWriteAttempt({
+        statusId: id
+      }))!
+
+      expect(
+        await database.markBlueskyReplyWritePosted({
+          statusId: id,
+          attemptId,
+          cid: cid('g'),
+          imageCount: 4
+        })
+      ).toBe(true)
+
+      expect(
+        (await stored()).map((row) => ({
+          url: row.url,
+          mediaId: Number(row.mediaId)
+        }))
+      ).toEqual(
+        images.slice(0, 4).map((image) => ({
+          url: image.url,
+          mediaId: Number(image.mediaId)
+        }))
+      )
     })
 
     it("dates the author's last post once the reply is public, never earlier", async () => {

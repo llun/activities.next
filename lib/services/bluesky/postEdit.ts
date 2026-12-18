@@ -44,6 +44,7 @@ import {
 import { createBlueskyLock } from './client'
 import {
   GRAPHIC_MEDIA_LABEL,
+  MAX_CROSSPOST_GALLERY_ITEMS,
   MAX_CROSSPOST_IMAGES,
   type PostStatus,
   buildCrosspostTextFields,
@@ -572,16 +573,25 @@ export const buildEditedRecord = async (
   current: Record<string, unknown>
 ): Promise<Record<string, unknown>> => {
   const embed = isRecord(current.embed) ? current.embed : null
+  // The copy's images: an images embed's `images`, or a gallery's `items`.
+  const imagesKey =
+    embed?.$type === 'app.bsky.embed.images'
+      ? 'images'
+      : embed?.$type === 'app.bsky.embed.gallery'
+        ? 'items'
+        : null
   const recordImages =
-    embed?.$type === 'app.bsky.embed.images' && Array.isArray(embed.images)
-      ? embed.images
+    imagesKey && embed && Array.isArray(embed[imagesKey])
+      ? embed[imagesKey]
       : []
   const hasContentWarning = Boolean(status.summary?.trim())
   const imageAttachments = status.attachments.filter(isCrosspostImage)
-  const keptImages = imageAttachments.slice(0, MAX_CROSSPOST_IMAGES)
+  const imageLimit =
+    imagesKey === 'items' ? MAX_CROSSPOST_GALLERY_ITEMS : MAX_CROSSPOST_IMAGES
+  const keptImages = imageAttachments.slice(0, imageLimit)
   // As the cross-post decided: media the copy could not carry links back here.
   const hasDroppedMedia =
-    imageAttachments.length > MAX_CROSSPOST_IMAGES ||
+    imageAttachments.length > imageLimit ||
     status.attachments.length > imageAttachments.length ||
     (!hasContentWarning && recordImages.length < keptImages.length)
   const fields = await buildCrosspostTextFields(database, actor, status, {
@@ -604,12 +614,13 @@ export const buildEditedRecord = async (
   // to one (a later edit may have changed the images, which the copy keeps).
   if (
     embed &&
+    imagesKey &&
     recordImages.length > 0 &&
     recordImages.length === keptImages.length
   ) {
     next.embed = {
       ...embed,
-      images: recordImages.map((image, index) =>
+      [imagesKey]: recordImages.map((image, index) =>
         isRecord(image)
           ? { ...image, alt: keptImages[index]?.name ?? '' }
           : image

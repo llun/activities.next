@@ -19,8 +19,16 @@ export const BLUESKY_REPLY_DISABLED_MESSAGE =
 export const BLUESKY_REPLY_QUEUE_DISABLED_REASON =
   'Bluesky replies are posted right away, not queued.'
 
+// A Bluesky post (a cross-post's copy or a reply) carries at most this many
+// images: Bluesky's apps take 10 (app.bsky.embed.gallery's lexicon 20).
+export const BLUESKY_MAX_POST_IMAGES = 10
+
 export const BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE =
-  'Images in Bluesky replies are not supported yet. Remove them to post.'
+  'A Bluesky reply takes images only. Remove the other media to post.'
+
+// Whether a composer attachment can go in a Bluesky reply: images only.
+export const isBlueskyReplyAttachment = (attachment: { mediaType: string }) =>
+  attachment.mediaType.toLowerCase().startsWith('image/')
 
 export const BLUESKY_CROSSPOST_CUT_MESSAGE =
   "Longer than Bluesky's 300 characters: the Bluesky copy is cut at a sentence end, with a link to this post."

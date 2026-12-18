@@ -53,6 +53,19 @@ describe('buildBlueskyReplyFailedEmail', () => {
     expect(email.html).toMatch(/First line<\/p>[\s\S]*<p[^>]*>Second line/)
   })
 
+  it('says a reply of images alone had no text, with no empty quote', () => {
+    const email = buildBlueskyReplyFailedEmail({
+      recipient: actor,
+      reason: 'An image in this reply could not be read.',
+      text: ''
+    })
+    expect(email.text).toContain(
+      'An image in this reply could not be read. The reply was removed. It had images and no text.'
+    )
+    expect(email.text).not.toContain('Your reply:')
+    expect(email.text).not.toContain('its text is below')
+  })
+
   it('ends a reason Bluesky left without a full stop before the next sentence', () => {
     const email = buildBlueskyReplyFailedEmail({
       recipient: actor,
