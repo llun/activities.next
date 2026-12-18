@@ -360,10 +360,6 @@ const seedStatusRows = async (
       updatedAt: at
     })
     .execute()
-  await d
-    .insertInto('collection_timeline')
-    .values({ collectionSeq: next(), memberSeq: 1, statusId, sortKey: next() })
-    .execute()
   for (const id of [
     CounterKey.totalLike(statusId),
     CounterKey.totalReblog(statusId),

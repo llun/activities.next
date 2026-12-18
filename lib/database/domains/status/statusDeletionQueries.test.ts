@@ -329,10 +329,6 @@ const seedRowsFor = async (
     })
     .execute()
   await d
-    .insertInto('collection_timeline')
-    .values({ collectionSeq: next(), memberSeq: 1, statusId, sortKey: next() })
-    .execute()
-  await d
     .insertInto('notifications')
     .values({
       id: randomUUID(),
@@ -466,7 +462,6 @@ const STATUS_ID_TABLES = [
   'poll_voters',
   'poll_choices',
   'timelines',
-  'collection_timeline',
   'notifications',
   'direct_conversation_statuses',
   'status_mutes',
@@ -1602,7 +1597,6 @@ describe('statements', () => {
     'delete poll_voters',
     'delete poll_choices',
     'delete timelines',
-    'delete collection_timeline',
     'delete notifications',
     'delete direct_conversation_statuses',
     'delete status_mutes',
