@@ -10,7 +10,10 @@ import {
   PROFILE_FIELD_VALUE_MAX_LENGTH
 } from '@/lib/services/accounts/profileFieldLimits'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
-import { hasFederatedProfileChange } from '@/lib/services/actors/hasFederatedProfileChange'
+import {
+  hasDiscoveryOptOutChange,
+  hasFederatedProfileChange
+} from '@/lib/services/actors/hasFederatedProfileChange'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
@@ -25,6 +28,7 @@ import {
   MediaStorageSaveFileOutput
 } from '@/lib/services/medias/types'
 import { exceedsMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
+import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import { Scope } from '@/lib/types/database/operations'
 import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
@@ -449,6 +453,14 @@ export const updateCredentialsHandler = (
         (!before || hasFederatedProfileChange(before, updatedActor))
       ) {
         await publishActorUpdate({ actorId: currentActor.id })
+      } else if (
+        updatedActor &&
+        before &&
+        hasDiscoveryOptOutChange(before, updatedActor)
+      ) {
+        // The Person is unchanged (an unset flag already federates as false),
+        // but a Bluesky account hosted here still gets its opt-out record.
+        await enqueueHostedBlueskyProfileSync({ actorId: currentActor.id })
       }
       if (updatedActor && fields !== undefined) {
         await queueProfileLinkVerification({

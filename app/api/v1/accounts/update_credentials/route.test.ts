@@ -7,12 +7,17 @@ import { deleteServerSetting } from '@/lib/database/testing/fixtures'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { uploadImageFixture } from '@/lib/services/medias/uploadImage.fixture'
+import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 
 import { PATCH } from './route'
+
+vi.mock('@/lib/services/pds/profileQueue', () => ({
+  enqueueHostedBlueskyProfileSync: vi.fn().mockResolvedValue(undefined)
+}))
 
 vi.mock('@/lib/services/actors/actorUpdate', () => ({
   publishActorUpdate: vi.fn().mockResolvedValue(undefined)
@@ -197,6 +202,29 @@ describe('PATCH /api/v1/accounts/update_credentials', () => {
 
     expect(response.status).toBe(200)
     expect(publishActorUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('queues the hosted Bluesky opt-out sync when an unset discoverable is switched off, though the Person is unchanged', async () => {
+    const stored = await database.getActorFromId({ id: ACTOR1_ID })
+    if (!stored) throw new Error('actor not found')
+    vi.spyOn(database, 'updateActorWithPrevious').mockResolvedValueOnce({
+      before: { ...stored, discoverable: undefined },
+      after: { ...stored, discoverable: false }
+    })
+    vi.mocked(publishActorUpdate).mockClear()
+    vi.mocked(enqueueHostedBlueskyProfileSync).mockClear()
+
+    const form = new FormData()
+    form.set('discoverable', 'false')
+    const response = await PATCH(createRequest(form), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(200)
+    expect(publishActorUpdate).not.toHaveBeenCalled()
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID
+    })
   })
 
   it('decides the Update from the row read under the save lock, not an earlier read', async () => {

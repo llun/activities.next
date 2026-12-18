@@ -1,4 +1,7 @@
-import { hasFederatedProfileChange } from '@/lib/services/actors/hasFederatedProfileChange'
+import {
+  hasDiscoveryOptOutChange,
+  hasFederatedProfileChange
+} from '@/lib/services/actors/hasFederatedProfileChange'
 import { MockActor } from '@/lib/stub/actor'
 import { Actor } from '@/lib/types/domain/actor'
 import * as personModule from '@/lib/utils/getPersonFromActor'
@@ -125,5 +128,33 @@ describe('hasFederatedProfileChange', () => {
       throw new Error('cannot render')
     })
     expect(hasFederatedProfileChange(base(), base())).toBe(true)
+  })
+})
+
+describe('hasDiscoveryOptOutChange', () => {
+  it('is true when discovery is turned off from unset or on, or back on', () => {
+    const unset = base()
+    delete unset.discoverable
+    expect(
+      hasDiscoveryOptOutChange(unset, { ...unset, discoverable: false })
+    ).toBe(true)
+    // The Person is the same: an unset flag federates as false.
+    expect(
+      hasFederatedProfileChange(unset, { ...unset, discoverable: false })
+    ).toBe(false)
+    expect(
+      hasDiscoveryOptOutChange(
+        { ...unset, discoverable: false },
+        { ...unset, discoverable: true }
+      )
+    ).toBe(true)
+  })
+
+  it('is false between unset and on', () => {
+    const unset = base()
+    delete unset.discoverable
+    expect(
+      hasDiscoveryOptOutChange(unset, { ...unset, discoverable: true })
+    ).toBe(false)
   })
 })

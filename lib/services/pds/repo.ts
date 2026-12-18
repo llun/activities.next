@@ -788,27 +788,27 @@ export const putPdsRecord = async (
     putPdsRecordLocked(database, input, options)
   )
 
-export const deletePdsRecord = async (
-  database: Database,
-  {
-    did,
-    collection,
-    rkey,
-    swapCommit,
-    swapRecord
-  }: {
-    did: string
-    collection: string
-    rkey: string
-    swapCommit?: string
-    swapRecord?: string | null
-  },
-  options: { blobStore?: PdsBlobObjectStore } = {}
-): Promise<{
+type DeletePdsRecordInput = {
+  did: string
+  collection: string
+  rkey: string
+  swapCommit?: string
+  swapRecord?: string | null
+}
+
+type DeletePdsRecordResult = {
   deleted: boolean
   commit: { cid: string; rev: string } | null
   seq: number | null
-}> => {
+}
+
+const parseDeletePdsRecordInput = ({
+  did,
+  collection,
+  rkey,
+  swapCommit,
+  swapRecord
+}: DeletePdsRecordInput) => {
   if (!isValidDid(did)) {
     throw new PdsValidationError(`Invalid DID: ${did}`)
   }
@@ -818,43 +818,79 @@ export const deletePdsRecord = async (
   if (!isValidRecordKey(rkey)) {
     throw new PdsValidationError(`Invalid record key: ${rkey}`)
   }
+  return {
+    swapCommitCid: parseOptionalCid(swapCommit, 'swapCommit'),
+    swapRecordCid: parseSwapRecord(swapRecord)
+  }
+}
 
-  const swapCommitCid = parseOptionalCid(swapCommit, 'swapCommit')
-  const swapRecordCid = parseSwapRecord(swapRecord)
+const deleteParsedPdsRecordLocked = async (
+  database: Database,
+  { did, collection, rkey }: DeletePdsRecordInput,
+  {
+    swapCommitCid,
+    swapRecordCid
+  }: ReturnType<typeof parseDeletePdsRecordInput>,
+  options: { blobStore?: PdsBlobObjectStore }
+): Promise<DeletePdsRecordResult> => {
+  const repoRow = await assertActiveRepoForWrite(database, did)
+  const currentRootCid = parseCid(repoRow.rootCid as string)
+  if (swapCommitCid && !currentRootCid.equals(swapCommitCid)) {
+    throw new PdsInvalidSwapError(
+      `Commit was at ${currentRootCid.toString()}`,
+      currentRootCid.toString()
+    )
+  }
 
-  return withPdsRepoLock(database, did, async () => {
-    const repoRow = await assertActiveRepoForWrite(database, did)
-    const currentRootCid = parseCid(repoRow.rootCid as string)
-    if (swapCommitCid && !currentRootCid.equals(swapCommitCid)) {
-      throw new PdsInvalidSwapError(
-        `Commit was at ${currentRootCid.toString()}`,
-        currentRootCid.toString()
-      )
-    }
+  const existing = await database.getPdsRecord({ did, collection, rkey })
+  assertRecordSwap(swapRecordCid, existing?.cid ?? null)
+  if (!existing) {
+    return { deleted: false, commit: null, seq: null }
+  }
 
-    const existing = await database.getPdsRecord({ did, collection, rkey })
-    assertRecordSwap(swapRecordCid, existing?.cid ?? null)
-    if (!existing) {
-      return { deleted: false, commit: null, seq: null }
-    }
-
-    const prepared: PreparedPdsWrite = {
-      action: WriteOpAction.Delete,
-      collection: collection as NsidString,
-      rkey,
-      uri: AtUri.make(did, collection, rkey).toString()
-    }
-    const applied = await commitPreparedWritesLocked(database, {
-      did,
-      preparedWrites: [prepared],
-      swapCommitCid,
-      blobStore: options.blobStore,
-      dedupeBacklinks: false
-    })
-    return {
-      deleted: true,
-      commit: applied.commit,
-      seq: applied.seq
-    }
+  const prepared: PreparedPdsWrite = {
+    action: WriteOpAction.Delete,
+    collection: collection as NsidString,
+    rkey,
+    uri: AtUri.make(did, collection, rkey).toString()
+  }
+  const applied = await commitPreparedWritesLocked(database, {
+    did,
+    preparedWrites: [prepared],
+    swapCommitCid,
+    blobStore: options.blobStore,
+    dedupeBacklinks: false
   })
+  return {
+    deleted: true,
+    commit: applied.commit,
+    seq: applied.seq
+  }
+}
+
+/**
+ * The body of `deletePdsRecord` for a caller that already holds the repo lock,
+ * so a read and the delete it decides on happen under one lock.
+ */
+export const deletePdsRecordLocked = async (
+  database: Database,
+  input: DeletePdsRecordInput,
+  options: { blobStore?: PdsBlobObjectStore } = {}
+): Promise<DeletePdsRecordResult> =>
+  deleteParsedPdsRecordLocked(
+    database,
+    input,
+    parseDeletePdsRecordInput(input),
+    options
+  )
+
+export const deletePdsRecord = async (
+  database: Database,
+  input: DeletePdsRecordInput,
+  options: { blobStore?: PdsBlobObjectStore } = {}
+): Promise<DeletePdsRecordResult> => {
+  const parsed = parseDeletePdsRecordInput(input)
+  return withPdsRepoLock(database, input.did, () =>
+    deleteParsedPdsRecordLocked(database, input, parsed, options)
+  )
 }

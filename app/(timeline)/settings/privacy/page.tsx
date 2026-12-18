@@ -44,7 +44,7 @@ const Page = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Privacy"
-        description="Who can follow you and find your posts. Blocks, mutes and filters are next to this in the list."
+        description="Who can follow you, suggest your profile and find your posts. Blocks, mutes and filters are next to this in the list."
       />
 
       <form action="/api/v1/accounts/profile" method="post">
@@ -72,6 +72,33 @@ const Page = async () => {
                     name="manuallyApprovesFollowers"
                     aria-describedby={describedBy}
                     defaultChecked={profile.manuallyApprovesFollowers ?? true}
+                  />
+                </>
+              )}
+            </FormRow>
+          </FormGroup>
+          <FormGroup
+            title="Discovery"
+            description="Whether your profile is suggested to people who do not follow you."
+          >
+            <FormRow
+              label="Suggest my profile in discovery"
+              htmlFor="discoverableInput"
+              hint="When on, Explore here may suggest your profile. When off, other servers are asked not to, and a Bluesky account hosted here also asks Bluesky not to recommend you or your posts."
+              inline
+            >
+              {({ describedBy }) => (
+                <>
+                  <input
+                    type="hidden"
+                    name="discoverable_marker"
+                    value="true"
+                  />
+                  <Switch
+                    id="discoverableInput"
+                    name="discoverable"
+                    aria-describedby={describedBy}
+                    defaultChecked={actor.discoverable !== false}
                   />
                 </>
               )}

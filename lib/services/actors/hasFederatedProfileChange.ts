@@ -63,3 +63,13 @@ export const hasFederatedProfileChange = (
     return true
   }
 }
+
+/**
+ * Whether a save turned discovery off or back on. An unset flag federates as
+ * false like an explicit false, so the Person can stay the same while the
+ * hosted Bluesky account's algorithmic opt-out record (pds/profile.ts) still
+ * has to follow: a save with this and no federated change queues only that
+ * record's sync.
+ */
+export const hasDiscoveryOptOutChange = (before: Actor, after: Actor) =>
+  (before.discoverable === false) !== (after.discoverable === false)
