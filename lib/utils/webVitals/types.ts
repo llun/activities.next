@@ -30,8 +30,6 @@ export const WEB_VITAL_ROUTES = [
   '/[actor]/[status]',
   '/[actor]/followers',
   '/[actor]/following',
-  '/[actor]/fitness',
-  '/[actor]/fitness/heatmap',
   '/[actor]/albums/[id]',
   '/tags/[tag]',
   '/feeds',

@@ -2738,8 +2738,7 @@ false`), so users who never opted in are not advertised to remote servers
   - **Featured hashtags keep their own immediate save:**
     `FeaturedTagsSection` (one section with `id="featured-hashtags"`) sits
     outside the page's `<form>` because its add bar is a form of its own,
-    and never makes the page dirty. `/settings/featured-hashtags` is a
-    server redirect to `/settings/profile#featured-hashtags`.
+    and never makes the page dirty.
   - **Switching profiles:** the page sets the `?switched=1` Alert ("Switched
     to @handle. You're now posting as this profile.") above the editor, for
     the button that switches to another profile you own:

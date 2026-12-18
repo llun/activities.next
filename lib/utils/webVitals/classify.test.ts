@@ -13,8 +13,6 @@ describe('getWebVitalsRoute', () => {
     ['/@alice@example.com/0190abcd-1234', '/[actor]/[status]'],
     ['/@alice@example.com/followers', '/[actor]/followers'],
     ['/@alice@example.com/following', '/[actor]/following'],
-    ['/@alice@example.com/fitness', '/[actor]/fitness'],
-    ['/@alice@example.com/fitness/heatmap', '/[actor]/fitness/heatmap'],
     ['/@alice@example.com/albums/42', '/[actor]/albums/[id]'],
     ['/@alice@example.com/albums', 'other'],
     ['/@alice@example.com/a/b/c', 'other'],

@@ -40,14 +40,10 @@ const actorRoute = (rest: string[]): WebVitalRoute => {
     const [segment] = rest
     if (segment === 'followers') return '/[actor]/followers'
     if (segment === 'following') return '/[actor]/following'
-    if (segment === 'fitness') return '/[actor]/fitness'
     if (segment === 'albums') return 'other'
     return '/[actor]/[status]'
   }
   if (rest[0] === 'albums' && rest.length === 2) return '/[actor]/albums/[id]'
-  if (rest[0] === 'fitness' && rest[1] === 'heatmap' && rest.length === 2) {
-    return '/[actor]/fitness/heatmap'
-  }
   return 'other'
 }
 
