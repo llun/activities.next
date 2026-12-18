@@ -57,6 +57,10 @@ describe('Fitness general settings: training zones', () => {
       .deleteFrom('fitness_settings')
       .where('actorId', '=', ACTOR1_ID)
       .execute()
+    await db
+      .deleteFrom('fitness_threshold_history')
+      .where('actorId', '=', ACTOR1_ID)
+      .execute()
   })
 
   const post = (body: unknown) =>
@@ -136,6 +140,29 @@ describe('Fitness general settings: training zones', () => {
       maxHeartRate: 186,
       functionalThresholdPower: 280
     })
+  })
+
+  it('dates every change of the zones and skips a save that changes nothing', async () => {
+    await post(ZONES)
+    await post(ZONES)
+    await post({ generateRouteDescription: true })
+    // Each entry is keyed by the moment it was saved, to the millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await post({ ...ZONES, functionalThresholdPower: 280 })
+
+    const history = await database.getFitnessThresholdHistory({
+      actorId: ACTOR1_ID
+    })
+    expect(
+      history.map(({ effectiveFrom: _, ...thresholds }) => thresholds)
+    ).toEqual([ZONES, { ...ZONES, functionalThresholdPower: 280 }])
+  })
+
+  it('records nothing for a rejected zones payload', async () => {
+    await post({ ...ZONES, maxHeartRate: 99 })
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([])
   })
 
   it('clears every field', async () => {

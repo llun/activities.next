@@ -691,6 +691,19 @@ CREATE TABLE public.fitness_best_efforts (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public.fitness_file_loads (
+    "fitnessFileId" character varying(255) NOT NULL,
+    "actorId" character varying(255) NOT NULL,
+    "statusId" character varying(255) NOT NULL,
+    "activityType" character varying(255),
+    "activityDate" timestamp with time zone NOT NULL,
+    "powerSeconds" double precision,
+    "normalizedPower" double precision,
+    "heartRateSeconds" double precision,
+    "heartRateHistogram" text,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.fitness_file_route_data (
     "fitnessFileId" character varying(255) NOT NULL,
     "actorId" character varying(255) NOT NULL,
@@ -921,6 +934,17 @@ CREATE TABLE public.fitness_settings (
     "maxHeartRate" integer,
     "restingHeartRate" integer,
     "functionalThresholdPower" integer
+);
+
+CREATE TABLE public.fitness_threshold_history (
+    id character varying(255) NOT NULL,
+    "actorId" character varying(255) NOT NULL,
+    "effectiveFrom" timestamp with time zone NOT NULL,
+    "functionalThresholdPower" integer,
+    "maxHeartRate" integer,
+    "restingHeartRate" integer,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 CREATE TABLE public.followed_tags (
@@ -2210,6 +2234,9 @@ ALTER TABLE ONLY public.filters
 ALTER TABLE ONLY public.fitness_best_efforts
     ADD CONSTRAINT fitness_best_efforts_pkey PRIMARY KEY ("fitnessFileId", kind, key);
 
+ALTER TABLE ONLY public.fitness_file_loads
+    ADD CONSTRAINT fitness_file_loads_pkey PRIMARY KEY ("fitnessFileId");
+
 ALTER TABLE ONLY public.fitness_file_route_data
     ADD CONSTRAINT fitness_file_route_data_pkey PRIMARY KEY ("fitnessFileId");
 
@@ -2263,6 +2290,9 @@ ALTER TABLE ONLY public.fitness_route_heatmaps
 
 ALTER TABLE ONLY public.fitness_settings
     ADD CONSTRAINT fitness_settings_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.fitness_threshold_history
+    ADD CONSTRAINT fitness_threshold_history_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.followed_tags
     ADD CONSTRAINT followed_tags_actor_name_unique UNIQUE ("actorId", "nameNormalized");
@@ -2726,6 +2756,8 @@ CREATE INDEX filters_actor_created ON public.filters USING btree ("actorId", "cr
 
 CREATE INDEX fitness_best_efforts_actor_kind_key_date_idx ON public.fitness_best_efforts USING btree ("actorId", kind, key, "activityDate");
 
+CREATE INDEX fitness_file_loads_actor_date_idx ON public.fitness_file_loads USING btree ("actorId", "activityDate");
+
 CREATE INDEX fitness_file_route_data_actor_id_idx ON public.fitness_file_route_data USING btree ("actorId");
 
 CREATE INDEX fitness_file_routes_actor_id_idx ON public.fitness_file_routes USING btree ("actorId");
@@ -2771,6 +2803,8 @@ CREATE UNIQUE INDEX fitness_settings_unique_active ON public.fitness_settings US
 CREATE UNIQUE INDEX fitness_settings_wahoo_active_binding_uidx ON public.fitness_settings USING btree ("wahooWebhookTokenHash", "providerUserId") WHERE ((("serviceType")::text = 'wahoo'::text) AND ("deletedAt" IS NULL) AND ("wahooWebhookTokenHash" IS NOT NULL) AND ("providerUserId" IS NOT NULL));
 
 CREATE INDEX fitness_settings_webhook_token_idx ON public.fitness_settings USING btree ("webhookToken");
+
+CREATE UNIQUE INDEX fitness_threshold_history_actor_effective_unique ON public.fitness_threshold_history USING btree ("actorId", "effectiveFrom");
 
 CREATE INDEX followed_tags_name ON public.followed_tags USING btree ("nameNormalized");
 
@@ -3010,6 +3044,12 @@ ALTER TABLE ONLY public.fitness_best_efforts
 ALTER TABLE ONLY public.fitness_best_efforts
     ADD CONSTRAINT "fitness_best_efforts_fitnessFileId_fkey" FOREIGN KEY ("fitnessFileId") REFERENCES public.fitness_files(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.fitness_file_loads
+    ADD CONSTRAINT "fitness_file_loads_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.fitness_file_loads
+    ADD CONSTRAINT "fitness_file_loads_fitnessFileId_fkey" FOREIGN KEY ("fitnessFileId") REFERENCES public.fitness_files(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.fitness_file_route_data
     ADD CONSTRAINT "fitness_file_route_data_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
 
@@ -3054,6 +3094,9 @@ ALTER TABLE ONLY public.fitness_route_heatmaps
 
 ALTER TABLE ONLY public.fitness_settings
     ADD CONSTRAINT fitness_settings_actorid_foreign FOREIGN KEY ("actorId") REFERENCES public.actors(id);
+
+ALTER TABLE ONLY public.fitness_threshold_history
+    ADD CONSTRAINT "fitness_threshold_history_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.gallery_album_items
     ADD CONSTRAINT gallery_album_items_albumid_foreign FOREIGN KEY ("albumId") REFERENCES public.gallery_albums(id) ON DELETE CASCADE;

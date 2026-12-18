@@ -413,3 +413,7 @@ CREATE TABLE IF NOT EXISTS "bluesky_post_edits" ("uri" varchar(512) primary key,
 CREATE INDEX "bluesky_post_edits_actor_idx" on "bluesky_post_edits" ("actorId");
 CREATE INDEX "bluesky_post_edits_status_idx" on "bluesky_post_edits" ("statusId");
 CREATE INDEX "bluesky_post_edits_state_updated_idx" on "bluesky_post_edits" ("state", "updatedAt");
+CREATE TABLE IF NOT EXISTS "fitness_file_loads" ("fitnessFileId" varchar(255) primary key references "fitness_files" ("id") on delete cascade, "actorId" varchar(255) not null references "actors" ("id") on delete cascade, "statusId" varchar(255) not null, "activityType" varchar(255), "activityDate" datetime not null, "powerSeconds" float, "normalizedPower" float, "heartRateSeconds" float, "heartRateHistogram" text, "createdAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE INDEX "fitness_file_loads_actor_date_idx" on "fitness_file_loads" ("actorId", "activityDate");
+CREATE TABLE IF NOT EXISTS "fitness_threshold_history" ("id" varchar(255) primary key, "actorId" varchar(255) not null references "actors" ("id") on delete cascade, "effectiveFrom" datetime not null, "functionalThresholdPower" integer, "maxHeartRate" integer, "restingHeartRate" integer, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE UNIQUE INDEX "fitness_threshold_history_actor_effective_unique" on "fitness_threshold_history" ("actorId", "effectiveFrom");

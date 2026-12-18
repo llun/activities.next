@@ -812,10 +812,21 @@ const executeStatusDeletion = async ({
           .where('statusId', 'in', statusIdChunk)
       )
       .execute()
-    // A deleted post takes its activities' records with it. Matched through
-    // the files' current link, before it is cleared below.
+    // A deleted post takes its activities' records and training loads with
+    // it. Matched through the files' current link, before it is cleared below.
     await trx
       .deleteFrom('fitness_best_efforts')
+      .where(
+        'fitnessFileId',
+        'in',
+        trx
+          .selectFrom('fitness_files')
+          .select('id')
+          .where('statusId', 'in', statusIdChunk)
+      )
+      .execute()
+    await trx
+      .deleteFrom('fitness_file_loads')
       .where(
         'fitnessFileId',
         'in',

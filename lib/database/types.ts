@@ -16,6 +16,7 @@ import { FitnessPlannedRouteDatabase } from '@/lib/database/domains/fitnessPlann
 import { FitnessRouteHeatmapDatabase } from '@/lib/database/domains/fitnessRouteHeatmap/types'
 import { FitnessRouteHeatmapTileDatabase } from '@/lib/database/domains/fitnessRouteHeatmapTile/types'
 import { FitnessSettingsDatabase } from '@/lib/database/domains/fitnessSettings/types'
+import { FitnessTrainingLoadDatabase } from '@/lib/database/domains/fitnessTrainingLoad/types'
 import {
   GalleryAlbumDatabase,
   GalleryAlbumSuggestionDatabase,
@@ -93,6 +94,7 @@ export type Database = AccountDatabase &
   InstanceActivityDatabase &
   InstanceRuleDatabase &
   FitnessBestEffortDatabase &
+  FitnessTrainingLoadDatabase &
   FitnessFileDatabase &
   FitnessFileRouteDatabase &
   FitnessFileRouteDataDatabase &

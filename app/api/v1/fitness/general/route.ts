@@ -405,6 +405,20 @@ export const POST = traceApiRoute(
         return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
       }
 
+      // Every change of the zones is dated, so the training chart scores a
+      // past activity with the FTP and heart rates that applied then. Inside
+      // the try: if this fails the save answers 500 and a retry records it,
+      // because the history still differs from the saved values.
+      if (normalized.zones) {
+        await database.recordFitnessThresholds({
+          actorId: currentActor.id,
+          effectiveFrom: Date.now(),
+          functionalThresholdPower: saved.functionalThresholdPower ?? null,
+          maxHeartRate: saved.maxHeartRate ?? null,
+          restingHeartRate: saved.restingHeartRate ?? null
+        })
+      }
+
       return apiResponse({
         req,
         allowedMethods: [],

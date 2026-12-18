@@ -51,7 +51,7 @@ vi.mock('@/lib/services/altText/openai', () => ({
   generateRouteAltText: vi.fn()
 }))
 
-describe('processFitnessFileJob best efforts', () => {
+describe('processFitnessFileJob best efforts and training load', () => {
   const { database, prepare } = createTestDatabase()
   let actor: Actor
 
@@ -130,6 +130,33 @@ describe('processFitnessFileJob best efforts', () => {
       fitnessFileId,
       statusId,
       activityDate: defaultActivityData.startTime!.getTime()
+    })
+  })
+
+  it('stores the training load inputs beside the efforts', async () => {
+    const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
+      text: 'Steady ride'
+    })
+    mockParseFitnessFile.mockResolvedValue({
+      ...ride(600, 220),
+      heartRateSeries: new Array(600).fill(145)
+    })
+    await processFitnessFileJob(database, {
+      id: 'job-training-load-1',
+      name: PROCESS_FITNESS_FILE_JOB_NAME,
+      data: { actorId: actor.id, statusId, fitnessFileId }
+    })
+
+    const loads = await database.getFitnessFileLoads({ actorId: actor.id })
+    expect(loads.find((load) => load.fitnessFileId === fitnessFileId)).toEqual({
+      fitnessFileId,
+      statusId,
+      activityType: 'ride',
+      activityDate: defaultActivityData.startTime!.getTime(),
+      powerSeconds: 600,
+      normalizedPower: 220,
+      heartRateSeconds: 600,
+      heartRateHistogram: [[145, 600]]
     })
   })
 })
