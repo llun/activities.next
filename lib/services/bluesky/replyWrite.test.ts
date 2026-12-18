@@ -15,6 +15,7 @@ import { blueskyReplyFailedGroupKey } from '@/lib/services/bluesky/replyFailedGr
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
   BLUESKY_REPLY_COLLISION_MESSAGE,
+  BLUESKY_REPLY_IMAGE_MISSING_MESSAGE,
   BLUESKY_REPLY_NOT_LINKED_MESSAGE,
   BLUESKY_REPLY_REFUSED_MESSAGE,
   BLUESKY_REPLY_TIMED_OUT_MESSAGE,
@@ -22,9 +23,11 @@ import {
   BLUESKY_REPLY_WRITE_GIVE_UP_MS,
   BLUESKY_REPLY_WRITE_REQUEUE_MS,
   BLUESKY_REPLY_WRITE_RETENTION_MS,
+  PENDING_REPLY_IMAGES_TYPE,
   postPendingBlueskyReply,
   sweepBlueskyReplyWrites
 } from '@/lib/services/bluesky/replyWrite'
+import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -44,6 +47,10 @@ vi.mock('@/lib/services/bluesky/appview', () => ({
 vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isBlueskyAllowed: vi.fn()
+}))
+
+vi.mock('@/lib/services/medias/readStoredMedia', () => ({
+  readStoredImage: vi.fn()
 }))
 
 vi.mock('@/lib/services/notifications/sendNotificationAlerts', () => ({
@@ -84,6 +91,7 @@ describe('Bluesky reply write job', () => {
   let parentStatusId = ''
   const get = vi.fn()
   const post = vi.fn()
+  const uploadBlob = vi.fn()
 
   beforeAll(async () => {
     await testDb.prepare()
@@ -143,8 +151,18 @@ describe('Bluesky reply write job', () => {
         did: OWN_DID,
         pdsUrl: 'https://pds.example.net/',
         get,
-        post
+        post,
+        uploadBlob
       } as unknown as BlueskyAgent)
+    uploadBlob
+      .mockReset()
+      .mockImplementation(async (_bytes, mimeType: string) => ({
+        $type: 'blob',
+        ref: { $link: `blob-${uploadBlob.mock.calls.length}` },
+        mimeType,
+        size: 10
+      }))
+    vi.mocked(readStoredImage).mockReset()
     await testDb.db.deleteFrom('bluesky_reply_writes').execute()
     await testDb.db
       .deleteFrom('notifications')
@@ -152,7 +170,10 @@ describe('Bluesky reply write job', () => {
       .execute()
   })
 
-  const createPending = async (text = 'Hello Bluesky') => {
+  const createPending = async (
+    text = 'Hello Bluesky',
+    extra: Record<string, unknown> = {}
+  ) => {
     const rkey = nextRkey()
     const statusId = (await database.createPendingBlueskyReply({
       post: {
@@ -170,7 +191,7 @@ describe('Bluesky reply write job', () => {
       write: {
         actorId: replierId,
         parentStatusId,
-        record: JSON.stringify(recordFor(text)),
+        record: JSON.stringify({ ...recordFor(text), ...extra }),
         text
       }
     }))!
@@ -292,6 +313,117 @@ describe('Bluesky reply write job', () => {
       ).toMatchObject({ totalLikes: 3 })
       expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
       expect(await failedNotifications()).toHaveLength(0)
+    })
+
+    describe('images', () => {
+      const createImage = async (index: number) => {
+        const media = await database.createMedia({
+          actorId: replierId,
+          original: {
+            path: `medias/reply-${index}.png`,
+            bytes: 100,
+            mimeType: 'image/png',
+            metaData: { width: 4, height: 2 }
+          },
+          description: `Alt ${index}`
+        })
+        return media!.id
+      }
+      const pendingWithImages = async (mediaIds: string[]) =>
+        createPending('Photos', {
+          embed: { $type: PENDING_REPLY_IMAGES_TYPE, mediaIds }
+        })
+      const png = async () =>
+        (await import('sharp'))
+          .default({
+            create: { width: 4, height: 2, channels: 3, background: '#f00' }
+          })
+          .png()
+          .toBuffer()
+
+      it('uploads the images and writes them as an images embed', async () => {
+        const ids = [await createImage(1), await createImage(2)]
+        const buffer = await png()
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        const { statusId } = await pendingWithImages(ids)
+        answerCreate()
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(uploadBlob).toHaveBeenCalledTimes(2)
+        expect(readStoredImage).toHaveBeenCalledWith(
+          database,
+          'medias/reply-1.png'
+        )
+        const record = createCalls()[0][1].record
+        expect(record.embed).toEqual({
+          $type: 'app.bsky.embed.images',
+          images: [
+            {
+              image: expect.objectContaining({ $type: 'blob' }),
+              alt: 'Alt 1',
+              aspectRatio: { width: 4, height: 2 }
+            },
+            expect.objectContaining({ alt: 'Alt 2' })
+          ]
+        })
+        expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
+      })
+
+      it('writes five or more as a gallery, and four when the PDS refuses it', async () => {
+        const ids: string[] = []
+        for (let index = 0; index < 6; index++) {
+          ids.push(await createImage(10 + index))
+        }
+        const buffer = await png()
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        const { statusId } = await pendingWithImages(ids)
+        post.mockRejectedValueOnce(
+          new BlueskyRequestError(
+            'com.atproto.repo.createRecord',
+            400,
+            'InvalidRecord'
+          )
+        )
+        answerCreate()
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(createCalls()[0][1].record.embed).toMatchObject({
+          $type: 'app.bsky.embed.gallery',
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              $type: 'app.bsky.embed.gallery#image'
+            })
+          ])
+        })
+        expect(createCalls()[0][1].record.embed.items).toHaveLength(6)
+        expect(createCalls()[1][1].record.embed.$type).toBe(
+          'app.bsky.embed.images'
+        )
+        expect(createCalls()[1][1].record.embed.images).toHaveLength(4)
+        expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
+      })
+
+      it('gives up and tells the author when an image cannot be read', async () => {
+        const id = await createImage(30)
+        vi.mocked(readStoredImage).mockResolvedValue(null)
+        const { statusId } = await pendingWithImages([id])
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(createCalls()).toHaveLength(0)
+        expect(await database.getBlueskyReplyWrite({ statusId })).toMatchObject(
+          { state: 'failed', error: BLUESKY_REPLY_IMAGE_MISSING_MESSAGE }
+        )
+        expect(await failedNotifications()).toHaveLength(1)
+      })
     })
 
     it('still finishes when the AppView cannot be read yet', async () => {

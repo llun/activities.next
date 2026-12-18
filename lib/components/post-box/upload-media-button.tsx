@@ -3,7 +3,10 @@ import { FC, SyntheticEvent, useRef } from 'react'
 
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Button } from '@/lib/components/ui/button'
-import { ACCEPTED_FILE_TYPES } from '@/lib/services/medias/constants'
+import {
+  ACCEPTED_FILE_TYPES,
+  ACCEPTED_IMAGE_TYPES
+} from '@/lib/services/medias/constants'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
@@ -36,6 +39,8 @@ interface Props {
    * route map the fitness job adds takes the last slot.
    */
   maxAttachments?: number
+  /** Only images may be picked (a Bluesky reply takes no other media). */
+  imagesOnly?: boolean
 }
 
 export const UploadMediaButton: FC<Props> = ({
@@ -48,7 +53,8 @@ export const UploadMediaButton: FC<Props> = ({
   onDuplicateError,
   onFilesRejected,
   onUploadStart,
-  maxAttachments
+  maxAttachments,
+  imagesOnly = false
 }) => {
   const { maxMediaFileSize, maxMediaAttachments } = useInstanceLimits()
   const attachmentCap = maxAttachments ?? maxMediaAttachments
@@ -64,13 +70,32 @@ export const UploadMediaButton: FC<Props> = ({
     // Copy the (live) FileList first, then clear the input so picking the same
     // file again still fires `change` — including after an early return below.
     const input = event.currentTarget
-    const selectedFiles = input.files ? Array.from(input.files) : []
+    const pickedFiles = input.files ? Array.from(input.files) : []
     input.value = ''
+    const notImageNames = imagesOnly
+      ? pickedFiles
+          .filter((file) => !file.type.toLowerCase().startsWith('image/'))
+          .map((file) => file.name)
+      : []
+    const selectedFiles = imagesOnly
+      ? pickedFiles.filter((file) =>
+          file.type.toLowerCase().startsWith('image/')
+        )
+      : pickedFiles
 
     if (disabled) return
-    if (!selectedFiles.length) return
+    if (!pickedFiles.length) return
 
     onUploadStart()
+
+    const notImageMessage =
+      notImageNames.length > 0
+        ? `${notImageNames.join(', ')} ${notImageNames.length === 1 ? 'is not an image' : 'are not images'}: a Bluesky reply takes images only`
+        : null
+    if (!selectedFiles.length) {
+      if (notImageMessage) onFilesRejected?.(notImageMessage)
+      return
+    }
 
     // The instance's resolved posts.maxMediaAttachments, not a build-time
     // constant, so raising the admin setting raises the picker with it. The
@@ -100,7 +125,7 @@ export const UploadMediaButton: FC<Props> = ({
       maxAttachments: availableSlots
     })
 
-    const rejected: string[] = []
+    const rejected: string[] = notImageMessage ? [notImageMessage] : []
     if (oversizeFileNames.length > 0) {
       rejected.push(
         `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(maxMediaFileSize)} upload limit`
@@ -136,7 +161,9 @@ export const UploadMediaButton: FC<Props> = ({
         name="file"
         type="file"
         multiple
-        accept={ACCEPTED_FILE_TYPES.join(',')}
+        accept={(imagesOnly ? ACCEPTED_IMAGE_TYPES : ACCEPTED_FILE_TYPES).join(
+          ','
+        )}
         className="hidden"
         disabled={isDisabled}
         onChange={onSelectFile}

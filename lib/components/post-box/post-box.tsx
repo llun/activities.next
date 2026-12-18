@@ -104,10 +104,12 @@ import {
   BLUESKY_EDIT_WINDOW_MS
 } from '@/lib/utils/blueskyEditEligibility'
 import {
+  BLUESKY_MAX_POST_IMAGES,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_LOCKING_MESSAGES,
   BLUESKY_TOO_LONG_MESSAGE,
-  getBlueskyReplyLengthState
+  getBlueskyReplyLengthState,
+  isBlueskyReplyAttachment
 } from '@/lib/utils/blueskyText'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
@@ -1114,7 +1116,6 @@ export const PostBox: FC<Props> = ({
   // progress, the server reads the file's details, and Post only has to wait
   // for whatever is still in flight.
   const startUpload = (attachment: PostBoxAttachment) => {
-    if (isBlueskyReply) return
     const { file, posterFile } = attachment
     if (!file) return
     const tempId = attachment.id
@@ -1507,13 +1508,15 @@ export const PostBox: FC<Props> = ({
     event?.preventDefault()
     if (!allowPost) return
     if (isBlueskyReply && draftLockedRef.current) return
-    // A Bluesky reply restored from a draft that carries attachments must not
-    // upload or silently drop them: keep the draft and attachments until the
-    // user removes them.
+    // A Bluesky reply carrying media other than images (say, restored from a
+    // draft) must not upload or silently drop it: keep the draft and its
+    // attachments until the user removes them.
     if (
       isBlueskyReply &&
-      (postExtension.attachments.length > 0 ||
-        postExtensionRef.current.attachments.length > 0)
+      [
+        ...postExtension.attachments,
+        ...postExtensionRef.current.attachments
+      ].some((attachment) => !isBlueskyReplyAttachment(attachment))
     ) {
       return
     }
@@ -1781,7 +1784,7 @@ export const PostBox: FC<Props> = ({
         contentWarning: isBlueskyReply ? '' : contentWarning,
         replyStatus,
         quotedStatus,
-        attachments: isBlueskyReply ? [] : attachments,
+        attachments,
         fitnessFileId: isBlueskyReply ? undefined : fitnessFileId,
         visibility: isBlueskyReply ? 'public' : postExtension.visibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
@@ -2089,7 +2092,11 @@ export const PostBox: FC<Props> = ({
     // A picker batch that resolves after submit began must not change what is
     // being posted: the submit already captured the attachments, and a late
     // one would upload for nothing.
-    if (isBlueskyReply || submitInFlightRef.current || draftLockedRef.current) {
+    if (
+      (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
+      submitInFlightRef.current ||
+      draftLockedRef.current
+    ) {
       if (attachment.url.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.url)
       }
@@ -2106,10 +2113,12 @@ export const PostBox: FC<Props> = ({
     // check is not redundant with the picker's availableSlots gate or the
     // reducer's cap — do not delete it as a "already checked twice"
     // simplification.
-    const cap = getMediaAttachmentCap(
-      maxMediaAttachments,
-      Boolean(postExtensionRef.current.fitnessFile)
-    )
+    const cap = isBlueskyReply
+      ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
+      : getMediaAttachmentCap(
+          maxMediaAttachments,
+          Boolean(postExtensionRef.current.fitnessFile)
+        )
     if (postExtensionRef.current.attachments.length >= cap) {
       if (attachment.url.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.url)
@@ -2267,16 +2276,19 @@ export const PostBox: FC<Props> = ({
           if (!item.owned) postedMediaIdsRef.current.add(item.mediaId)
           continue
         }
+        // Media a Bluesky reply cannot carry stays in the draft unuploaded,
+        // for its author to remove.
+        const uploads = !isBlueskyReply || isBlueskyReplyAttachment(restored)
         const attachment: PostBoxAttachment = {
           ...restored,
-          isLoading: !isBlueskyReply
+          isLoading: uploads
         }
         attachments.push(attachment)
-        if (isBlueskyReply) {
+        if (uploads) {
+          pending.push(attachment)
+        } else {
           names[attachment.id] = item.fileName
           keys[attachment.id] = item.localId
-        } else {
-          pending.push(attachment)
         }
       }
 
@@ -2620,8 +2632,12 @@ export const PostBox: FC<Props> = ({
   const blueskyLengthState = isBlueskyLength
     ? getBlueskyReplyLengthState(text, maxStatusCharacters)
     : null
+  // Media a Bluesky reply cannot carry: anything but images.
   const hasBlueskyAttachments =
-    isBlueskyReply && postExtension.attachments.length > 0
+    isBlueskyReply &&
+    postExtension.attachments.some(
+      (attachment) => !isBlueskyReplyAttachment(attachment)
+    )
   const remainingCharacters = blueskyLengthState
     ? blueskyLengthState.remaining
     : maxStatusCharacters - text.length
@@ -2813,15 +2829,15 @@ export const PostBox: FC<Props> = ({
                 attachments={postExtension.attachments}
                 fileNames={fileNames}
                 disabled={isPosting || draftLocked}
-                disabledReason={
+                imagesOnly={isBlueskyReply}
+                maxAttachments={
                   isBlueskyReply
-                    ? 'Images in Bluesky replies are not supported yet.'
-                    : undefined
+                    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
+                    : getMediaAttachmentCap(
+                        maxMediaAttachments,
+                        Boolean(postExtension.fitnessFile)
+                      )
                 }
-                maxAttachments={getMediaAttachmentCap(
-                  maxMediaAttachments,
-                  Boolean(postExtension.fitnessFile)
-                )}
                 onAddAttachment={addAttachmentToComposer}
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')

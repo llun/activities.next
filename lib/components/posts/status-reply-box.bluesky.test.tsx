@@ -41,6 +41,10 @@ vi.mock('@/lib/client', () => ({
   uploadAttachment: vi.fn()
 }))
 
+vi.mock('@/lib/utils/resizeImage', () => ({
+  resizeImage: vi.fn((file: File) => Promise.resolve(file))
+}))
+
 vi.mock('@/lib/client/blueskyAccount', () => ({
   getBlueskyAccount: vi.fn().mockResolvedValue(null)
 }))
@@ -119,7 +123,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     resetBlueskyAccountStore()
   })
 
-  it('shows Bluesky reply note, 300-grapheme limit, warning over 300, and disables media and CW', async () => {
+  it('shows Bluesky reply note, 300-grapheme limit, warning over 300, and takes images only and disables CW', async () => {
     setLinkedBlueskyAccount(viewerProfile.id, {
       did: 'did:plc:viewer1234567890abcdef',
       handle: 'viewer.bsky.social',
@@ -158,11 +162,10 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         name: /Content warnings are not supported on Bluesky replies/i
       })
     ).toBeDisabled()
+    // Images are taken, up to Bluesky's ten.
     expect(
-      screen.getByRole('button', {
-        name: /Images in Bluesky replies are not supported yet\./i
-      })
-    ).toBeDisabled()
+      screen.getByRole('button', { name: /^Add media \(0\// })
+    ).toBeEnabled()
 
     fireEvent.change(textarea, { target: { value: 'x'.repeat(302) } })
     expect(screen.getByText(BLUESKY_TOO_LONG_MESSAGE)).toHaveClass(
@@ -190,6 +193,62 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         })
       )
     })
+  })
+
+  it('uploads the images of a Bluesky reply and posts them with it', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:reply-image')
+    URL.revokeObjectURL = vi.fn()
+    vi.mocked(uploadAttachment).mockImplementation((file: File) =>
+      Promise.resolve({
+        type: 'upload',
+        id: `uploaded-${file.name}`,
+        mediaType: file.type,
+        url: `https://activities.local/api/v1/files/${file.name}`,
+        width: 640,
+        height: 480,
+        name: file.name
+      })
+    )
+    vi.mocked(createNote).mockResolvedValue({
+      status: {
+        ...blueskyStatus,
+        id: 'https://bsky.app/profile/did:plc:viewer/post/3kimage'
+      },
+      attachments: []
+    })
+    const { container } = render(
+      <InstanceLimitsProvider maxStatusCharacters={500}>
+        <StatusReplyBox
+          profile={viewerProfile}
+          replyStatus={blueskyStatus}
+          isMediaUploadEnabled
+          onCancel={vi.fn()}
+          onPostCreated={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+
+    fireEvent.change(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      {
+        target: {
+          files: [new File(['img'], 'heron.png', { type: 'image/png' })]
+        }
+      }
+    )
+    const postButton = screen.getByRole('button', { name: 'Post' })
+    await waitFor(() => expect(postButton).toBeEnabled())
+    fireEvent.click(postButton)
+
+    await waitFor(() => {
+      expect(createNote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inReplyToId: blueskyStatus.id,
+          attachments: [expect.objectContaining({ id: 'uploaded-heron.png' })]
+        })
+      )
+    })
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
   })
 
   it('enforces both the instance .length limit and 300 graphemes and shows whichever message applies', () => {
@@ -412,8 +471,8 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     ).toBeInTheDocument()
   })
 
-  it('blocks submit and keeps draft and attachments when a Bluesky reply is restored with media', async () => {
-    const file = new File(['img-bytes'], 'photo.png', { type: 'image/png' })
+  it('blocks submit and keeps draft and a video when a Bluesky reply is restored with one', async () => {
+    const file = new File(['img-bytes'], 'photo.mp4', { type: 'video/mp4' })
     const originalCreateObjectURL = URL.createObjectURL
     const originalRevokeObjectURL = URL.revokeObjectURL
     URL.createObjectURL = vi.fn(() => 'blob:draft-photo')
@@ -421,7 +480,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     const loadFilesSpy = vi
       .spyOn(useComposerDraftModule, 'loadDraftFiles')
       .mockResolvedValue(
-        new Map([['local-1', { file, mimeType: 'image/png' }]])
+        new Map([['local-1', { file, mimeType: 'video/mp4' }]])
       )
 
     const draftWithAttachment: DraftRecord = {
@@ -442,8 +501,8 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         {
           localId: 'local-1',
           owned: true,
-          mediaType: 'image/png',
-          fileName: 'photo.png',
+          mediaType: 'video/mp4',
+          fileName: 'photo.mp4',
           description: 'A photo',
           decorative: false,
           hasBlob: true

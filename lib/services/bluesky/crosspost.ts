@@ -25,6 +25,7 @@ import {
   StatusType,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
+import { BLUESKY_MAX_POST_IMAGES } from '@/lib/utils/blueskyText'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
@@ -77,7 +78,11 @@ const POST_COLLECTION = 'app.bsky.feed.post'
 // hyphen-separated alphanumeric subtags (1–8 chars each).
 const BCP47_LANGUAGE_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/
 const MAX_LANGUAGE_LENGTH = 64
+// Up to this many images go as an `app.bsky.embed.images` embed, which every
+// Bluesky app shows; more go as an `app.bsky.embed.gallery`, up to
+// MAX_CROSSPOST_GALLERY_ITEMS (Bluesky's apps take 10, its lexicon 20).
 export const MAX_CROSSPOST_IMAGES = 4
+export const MAX_CROSSPOST_GALLERY_ITEMS = BLUESKY_MAX_POST_IMAGES
 // The self-label a sensitive post's images carry on Bluesky.
 export const GRAPHIC_MEDIA_LABEL = 'graphic-media'
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -214,12 +219,21 @@ const resolveReplyRefs = async (
   return { root, parent: parentRef }
 }
 
-const uploadImage = async (
+export type CrosspostImage = {
+  image: unknown
+  alt: string
+  aspectRatio: { width: number; height: number }
+}
+
+// Uploads one of `actor`'s own stored images (its media row's original file)
+// to the agent's PDS, fitted to Bluesky's limits. Null when the media row is
+// not the actor's, is still uploading or its file cannot be read.
+export const uploadImage = async (
   database: Database,
   agent: BlueskyAgent,
   actor: Actor,
-  attachment: PostStatus['attachments'][number]
-) => {
+  attachment: { mediaId?: string | null; name?: string | null }
+): Promise<CrosspostImage | null> => {
   // The attachment URL is client-supplied, so it is never read: only the media
   // row the status's own actor owns, and only that row's own stored file.
   const mediaId = attachment.mediaId
@@ -384,36 +398,63 @@ export const buildCrosspostTextFields = async (
   }
 }
 
-const buildRecord = async (
+/**
+ * The media embed for `images`: an images embed for up to
+ * MAX_CROSSPOST_IMAGES, a gallery for more. Shared by cross-posts and replies.
+ */
+export const buildImagesEmbed = (
+  images: CrosspostImage[]
+): Record<string, unknown> =>
+  images.length > MAX_CROSSPOST_IMAGES
+    ? {
+        $type: 'app.bsky.embed.gallery',
+        items: images.map((image) => ({
+          $type: 'app.bsky.embed.gallery#image',
+          ...image
+        }))
+      }
+    : { $type: 'app.bsky.embed.images', images }
+
+/**
+ * Uploads the status's own images (at most MAX_CROSSPOST_GALLERY_ITEMS) to
+ * the agent's PDS, in order. `hasDroppedMedia` says some media could not go:
+ * more images, other media, or an image that could not be read.
+ */
+export const uploadCrosspostImages = async (
+  database: Database,
+  agent: BlueskyAgent,
+  actor: Actor,
+  attachments: PostStatus['attachments']
+): Promise<{ images: CrosspostImage[]; hasDroppedMedia: boolean }> => {
+  const imageAttachments = attachments.filter(isCrosspostImage)
+  let hasDroppedMedia =
+    imageAttachments.length > MAX_CROSSPOST_GALLERY_ITEMS ||
+    attachments.length > imageAttachments.length
+  const images: CrosspostImage[] = []
+  for (const attachment of imageAttachments.slice(
+    0,
+    MAX_CROSSPOST_GALLERY_ITEMS
+  )) {
+    const uploaded = await uploadImage(database, agent, actor, attachment)
+    if (!uploaded) {
+      hasDroppedMedia = true
+      continue
+    }
+    images.push(uploaded)
+  }
+  return { images, hasDroppedMedia }
+}
+
+const assembleRecord = async (
   database: Database,
   agent: BlueskyAgent,
   actor: Actor,
   status: PostStatus,
-  replyRefs: { root: StrongRef; parent: StrongRef } | null
+  replyRefs: { root: StrongRef; parent: StrongRef } | null,
+  images: CrosspostImage[],
+  hasDroppedMedia: boolean
 ): Promise<Record<string, unknown>> => {
   const hasContentWarning = Boolean(status.summary?.trim())
-
-  const imageAttachments = status.attachments.filter(isCrosspostImage)
-  let hasDroppedMedia =
-    imageAttachments.length > MAX_CROSSPOST_IMAGES ||
-    status.attachments.length > imageAttachments.length
-
-  const images: Array<{
-    image: unknown
-    alt: string
-    aspectRatio: { width: number; height: number }
-  }> = []
-  if (!hasContentWarning) {
-    for (const attachment of imageAttachments.slice(0, MAX_CROSSPOST_IMAGES)) {
-      const uploaded = await uploadImage(database, agent, actor, attachment)
-      if (!uploaded) {
-        hasDroppedMedia = true
-        continue
-      }
-      images.push(uploaded)
-    }
-  }
-
   const textFields = await buildCrosspostTextFields(database, actor, status, {
     isReply: Boolean(replyRefs),
     hasDroppedMedia
@@ -424,7 +465,7 @@ const buildRecord = async (
   // be voted on.
   let embed: Record<string, unknown> | undefined
   if (images.length > 0) {
-    embed = { $type: 'app.bsky.embed.images', images }
+    embed = buildImagesEmbed(images)
   } else if (!hasContentWarning) {
     const preview = status.linkPreview
     if (preview?.title) {
@@ -460,6 +501,59 @@ const buildRecord = async (
     ...(textFields.langs ? { langs: textFields.langs } : {})
   }
 }
+
+/**
+ * The copy's record, and for a gallery the record to write instead when the
+ * PDS refuses it (an older PDS may not know `app.bsky.embed.gallery`): its
+ * first MAX_CROSSPOST_IMAGES images as an images embed, linking back here
+ * for the rest.
+ */
+const buildRecord = async (
+  database: Database,
+  agent: BlueskyAgent,
+  actor: Actor,
+  status: PostStatus,
+  replyRefs: { root: StrongRef; parent: StrongRef } | null
+): Promise<{
+  record: Record<string, unknown>
+  fallback: (() => Promise<Record<string, unknown>>) | null
+}> => {
+  const hasContentWarning = Boolean(status.summary?.trim())
+  const { images, hasDroppedMedia } = hasContentWarning
+    ? {
+        images: [],
+        hasDroppedMedia: status.attachments.length > 0
+      }
+    : await uploadCrosspostImages(database, agent, actor, status.attachments)
+  const record = await assembleRecord(
+    database,
+    agent,
+    actor,
+    status,
+    replyRefs,
+    images,
+    hasDroppedMedia
+  )
+  const fallback =
+    images.length > MAX_CROSSPOST_IMAGES
+      ? () =>
+          assembleRecord(
+            database,
+            agent,
+            actor,
+            status,
+            replyRefs,
+            images.slice(0, MAX_CROSSPOST_IMAGES),
+            true
+          )
+      : null
+  return { record, fallback }
+}
+
+// A PDS that does not know an embed refuses the record with a 400 (a
+// duplicate rkey is handled by createOrRecoverPostRecord before this).
+const isRecordRefusal = (error: unknown): boolean =>
+  error instanceof BlueskyRequestError && error.status === 400
 
 // A reply whose parent cross-post is still pending: the queue must run it again
 // once the parent has posted.
@@ -773,7 +867,7 @@ export const crosspostStatus = async (
         }
         state.attemptId = claimedAttemptId
 
-        const record = await buildRecord(
+        const { record, fallback } = await buildRecord(
           database,
           agent,
           currentActor,
@@ -786,12 +880,31 @@ export const crosspostStatus = async (
           uri: `at://${agent.did}/${POST_COLLECTION}/${rkey}`,
           expectedCreatedAt: new Date(currentStatus.createdAt).toISOString()
         }
-        const { uri, cid } = await createOrRecoverPostRecord(
-          agent,
-          rkey,
-          record,
-          () => new BlueskyCrosspostCollisionError()
-        )
+        const collision = () => new BlueskyCrosspostCollisionError()
+        let written: { uri: string; cid: string }
+        try {
+          written = await createOrRecoverPostRecord(
+            agent,
+            rkey,
+            record,
+            collision
+          )
+        } catch (error) {
+          if (!fallback || !isRecordRefusal(error)) throw error
+          logger.info({
+            message:
+              'The PDS refused a Bluesky gallery; cross-posting four images instead',
+            statusId,
+            err: toLoggableError(error)
+          })
+          written = await createOrRecoverPostRecord(
+            agent,
+            rkey,
+            await fallback(),
+            collision
+          )
+        }
+        const { uri, cid } = written
 
         // Record the uri before anything else can throw: a retry must never
         // post the same status twice.

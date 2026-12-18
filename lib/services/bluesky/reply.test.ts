@@ -29,7 +29,9 @@ import {
   isDeletedBlueskyReply,
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
+import { PENDING_REPLY_IMAGES_TYPE } from '@/lib/services/bluesky/replyWrite'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
+import { getAttachmentsFromMediaIds } from '@/lib/services/statuses/mediaIds'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
@@ -53,6 +55,21 @@ const publish = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({ publish })
 }))
+
+vi.mock('@/lib/services/statuses/mediaIds', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getAttachmentsFromMediaIds: vi.fn()
+}))
+
+const uploadedImage = (id: string) => ({
+  type: 'upload' as const,
+  id,
+  mediaType: 'image/png',
+  url: `https://social.example/api/v1/files/medias/${id}.png`,
+  width: 4,
+  height: 2,
+  name: `Alt ${id}`
+})
 
 vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -291,17 +308,88 @@ describe('Bluesky reply & delete service', () => {
       }
     )
 
-    it('refuses media attachments with 422', async () => {
+    it('refuses more than ten images, other media and media that is not the actor own', async () => {
       await expect(
         replyToBlueskyPost(database, actor, {
           parentStatusId,
           text: 'Hello',
-          mediaIds: ['media-1']
+          mediaIds: Array.from({ length: 11 }, (_, index) => `m${index}`)
         })
       ).rejects.toMatchObject({
         status: 422,
-        message: 'Images in Bluesky replies are not supported yet.'
+        message: 'A Bluesky reply takes at most 10 images.'
       })
+
+      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce(null)
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          parentStatusId,
+          text: 'Hello',
+          mediaIds: ['someone-else']
+        })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: 'An image in this reply could not be found.'
+      })
+
+      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce([
+        uploadedImage('1'),
+        { ...uploadedImage('2'), mediaType: 'video/mp4' }
+      ])
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          parentStatusId,
+          text: 'Hello',
+          mediaIds: ['1', '2']
+        })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: 'A Bluesky reply takes images only.'
+      })
+      expect(post).not.toHaveBeenCalled()
+      expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('stores images for the job to upload, shows them to the author and labels a sensitive reply', async () => {
+      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce([
+        uploadedImage('7'),
+        uploadedImage('8')
+      ])
+      mockParent()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        // A reply of images alone is a Bluesky post too.
+        text: '',
+        mediaIds: ['7', '8'],
+        sensitive: true
+      })
+
+      const { statusId, record } = await readWrite(result)
+      expect(record.embed).toEqual({
+        $type: PENDING_REPLY_IMAGES_TYPE,
+        mediaIds: ['7', '8']
+      })
+      expect(record.labels).toEqual({
+        $type: 'com.atproto.label.defs#selfLabels',
+        values: [{ val: 'graphic-media' }]
+      })
+      const stored = await database.getStatus({
+        statusId,
+        currentActorId: actor.id,
+        withReplies: false
+      })
+      expect(stored && 'attachments' in stored && stored.attachments).toEqual([
+        expect.objectContaining({
+          url: 'https://social.example/api/v1/files/medias/7.png',
+          mediaType: 'image/png',
+          name: 'Alt 7'
+        }),
+        expect.objectContaining({
+          url: 'https://social.example/api/v1/files/medias/8.png'
+        })
+      ])
+      expect(post).not.toHaveBeenCalled()
     })
 
     it('refuses polls, content warnings, empty text, and >300 graphemes', async () => {

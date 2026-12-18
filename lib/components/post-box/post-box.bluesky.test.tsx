@@ -32,6 +32,7 @@ import {
   BLUESKY_REPLY_QUEUE_DISABLED_REASON,
   BLUESKY_TOO_LONG_MESSAGE
 } from '@/lib/utils/blueskyText'
+import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { PostBox } from './post-box'
 import { createNoteMock, currentTime, profile } from './post-box.testUtils'
@@ -210,13 +211,15 @@ describe('PostBox replying to a Bluesky post', () => {
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
   })
 
-  it('disables media, locks visibility to public, and disables poll and content warning with reasons', async () => {
-    await renderPostBox()
+  it('takes images only, locks visibility to public, and disables poll and content warning with reasons', async () => {
+    const { container } = await renderPostBox()
 
-    const mediaButton = screen.getByRole('button', {
-      name: /Images in Bluesky replies are not supported yet\./i
-    })
-    expect(mediaButton).toBeDisabled()
+    const mediaButton = screen.getByRole('button', { name: /^Add media \(0\// })
+    expect(mediaButton).toBeEnabled()
+    const fileInput = container.querySelector('input[type="file"]')
+    expect(fileInput?.getAttribute('accept')?.split(',')).toEqual(
+      expect.not.arrayContaining(['video/mp4'])
+    )
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Post options' }), {
       key: 'ArrowDown'
@@ -242,6 +245,67 @@ describe('PostBox replying to a Bluesky post', () => {
     expect(
       screen.queryByRole('button', { name: /^Set visibility/ })
     ).not.toBeInTheDocument()
+  })
+
+  it('uploads an image for a Bluesky reply and posts it with the reply', async () => {
+    vi.mocked(resizeImage).mockImplementation((file) => Promise.resolve(file))
+    URL.createObjectURL = vi.fn(() => 'blob:bluesky-reply-image')
+    URL.revokeObjectURL = vi.fn()
+    vi.mocked(uploadAttachment).mockImplementation((file) =>
+      Promise.resolve({
+        type: 'upload',
+        id: `uploaded-${file.name}`,
+        mediaType: file.type,
+        url: `https://activities.local/api/v1/files/${file.name}`,
+        width: 640,
+        height: 480,
+        name: file.name
+      })
+    )
+    createNoteMock.mockResolvedValue({
+      status: {
+        ...blueskyReplyTarget,
+        id: 'https://bsky.app/profile/did:plc:me/post/3kwithimage'
+      },
+      attachments: []
+    })
+    const { container } = await renderPostBox()
+
+    fireEvent.change(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      {
+        target: {
+          files: [
+            new File(['img'], 'bird.png', { type: 'image/png' }),
+            new File(['vid'], 'clip.mp4', { type: 'video/mp4' })
+          ]
+        }
+      }
+    )
+
+    // The video is turned away; the image uploads.
+    expect(
+      await screen.findByText(/clip\.mp4 is not an image/)
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    })
+    expect(
+      screen.queryByText(BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE)
+    ).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'A bird' }
+    })
+    const postButton = screen.getByRole('button', { name: 'Post' })
+    await waitFor(() => expect(postButton).toBeEnabled())
+    fireEvent.click(postButton)
+    await waitFor(() => {
+      expect(createNoteMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attachments: [expect.objectContaining({ id: 'uploaded-bird.png' })]
+        })
+      )
+    })
   })
 
   it('submits the Bluesky reply with public visibility', async () => {
@@ -434,9 +498,9 @@ describe('PostBox replying to a Bluesky post', () => {
     ).toBeInTheDocument()
   })
 
-  it('blocks submit and does not upload or drop attachments when a Bluesky reply draft carries media', async () => {
-    const file = new File(['img-bytes'], 'draft-photo.png', {
-      type: 'image/png'
+  it('blocks submit and does not upload or drop a video when a Bluesky reply draft carries one', async () => {
+    const file = new File(['img-bytes'], 'draft-photo.mp4', {
+      type: 'video/mp4'
     })
     const originalCreateObjectURL = URL.createObjectURL
     const originalRevokeObjectURL = URL.revokeObjectURL
@@ -445,7 +509,7 @@ describe('PostBox replying to a Bluesky post', () => {
     const loadFilesSpy = vi
       .spyOn(useComposerDraftModule, 'loadDraftFiles')
       .mockResolvedValue(
-        new Map([['local-pb-1', { file, mimeType: 'image/png' }]])
+        new Map([['local-pb-1', { file, mimeType: 'video/mp4' }]])
       )
 
     const draftWithAttachment: DraftRecord = {
@@ -466,8 +530,8 @@ describe('PostBox replying to a Bluesky post', () => {
         {
           localId: 'local-pb-1',
           owned: true,
-          mediaType: 'image/png',
-          fileName: 'draft-photo.png',
+          mediaType: 'video/mp4',
+          fileName: 'draft-photo.mp4',
           description: '',
           decorative: false,
           hasBlob: true
@@ -517,7 +581,7 @@ describe('PostBox replying to a Bluesky post', () => {
 
       // Removing the attachment clears the warning and lets the reply post.
       fireEvent.click(
-        screen.getByRole('button', { name: 'Remove media draft-photo.png' })
+        screen.getByRole('button', { name: 'Remove media draft-photo.mp4' })
       )
       expect(
         screen.queryByText(BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE)

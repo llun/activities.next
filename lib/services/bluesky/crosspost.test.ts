@@ -372,9 +372,9 @@ describe('Bluesky cross-post', () => {
       )
     })
 
-    it('uploads up to four images with alt text, and links to the post for what it leaves out', async () => {
+    it('uploads up to four images as an images embed with alt text', async () => {
       const status = await createNote({ text: 'Photos', sensitive: true })
-      for (let index = 0; index < 5; index++) {
+      for (let index = 0; index < 4; index++) {
         await createImageAttachment({ status, index })
       }
       await claim(status)
@@ -400,12 +400,92 @@ describe('Bluesky cross-post', () => {
         alt: 'alt 0',
         aspectRatio: { width: 4, height: 2 }
       })
-      expect(record.text).toBe(`Photos\n\n${status.url}`)
+      expect(record.text).toBe('Photos')
       // Sensitive images without a content warning carry the label.
       expect(record.labels).toEqual({
         $type: 'com.atproto.label.defs#selfLabels',
         values: [{ val: 'graphic-media' }]
       })
+    })
+
+    it('sends five to ten images as a gallery, and links to the post past ten', async () => {
+      const status = await createNote({ text: 'Big set' })
+      for (let index = 0; index < 11; index++) {
+        await createImageAttachment({ status, index })
+      }
+      await claim(status)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      answerCreate('3kgallery')
+
+      await crosspostStatus(database, status.id)
+
+      expect(uploadBlob).toHaveBeenCalledTimes(10)
+      const record = createdRecord()
+      expect(record.embed.$type).toBe('app.bsky.embed.gallery')
+      expect(record.embed.items).toHaveLength(10)
+      expect(record.embed.items[9]).toEqual({
+        $type: 'app.bsky.embed.gallery#image',
+        image: expect.objectContaining({ $type: 'blob' }),
+        alt: 'alt 9',
+        aspectRatio: { width: 4, height: 2 }
+      })
+      expect(record.text).toBe(`Big set\n\n${status.url}`)
+    })
+
+    it('sends a gallery of six with no link back', async () => {
+      const status = await createNote({ text: 'Six' })
+      for (let index = 0; index < 6; index++) {
+        await createImageAttachment({ status, index })
+      }
+      await claim(status)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      answerCreate('3ksix')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.embed.$type).toBe('app.bsky.embed.gallery')
+      expect(record.embed.items).toHaveLength(6)
+      expect(record.text).toBe('Six')
+    })
+
+    it('falls back to four images and a link when the PDS refuses the gallery', async () => {
+      const status = await createNote({ text: 'Old PDS' })
+      for (let index = 0; index < 6; index++) {
+        await createImageAttachment({ status, index })
+      }
+      await claim(status)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.createRecord',
+          400,
+          'InvalidRecord'
+        )
+      )
+      answerCreate('3kfallback')
+
+      await crosspostStatus(database, status.id)
+
+      // Uploaded once; the fallback reuses the first four blobs.
+      expect(uploadBlob).toHaveBeenCalledTimes(6)
+      expect(createdRecord(0).embed.$type).toBe('app.bsky.embed.gallery')
+      const fallback = createdRecord(1)
+      expect(fallback.embed.$type).toBe('app.bsky.embed.images')
+      expect(fallback.embed.images).toHaveLength(4)
+      expect(fallback.text).toBe(`Old PDS\n\n${status.url}`)
+      expect(
+        await database.getBlueskyCrosspost({ statusId: status.id })
+      ).toEqual(expect.objectContaining({ state: 'posted' }))
     })
 
     it('skips an image the status actor does not own, a pending upload and a route map', async () => {
